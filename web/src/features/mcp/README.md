@@ -145,6 +145,49 @@ Hosts may cache the resource per conversation, so check view changes in a new on
 
 A host sends a view its tool result once. A view that starts again in the same frame, such as after a hot update while developing it, gets no result: after 30 seconds without one (or on `tool-cancelled`) it shows Retry. When the host sent no arguments either, Retry posts a request for the chart to the chat (`app.sendMessage`, when the host supports `message`), and the model draws a new one.
 
+### OIDC Bearer Authentication (self-hosted)
+
+Self-hosted deployments can additionally accept OIDC bearer JWTs from a
+configured identity provider, so MCP clients authenticate as a real Langfuse
+user rather than via a shared static API key.
+
+**Enabling:**
+
+```bash
+MCP_AUTH_OIDC_ENABLED=true
+MCP_AUTH_OIDC_ISSUER=https://idp.example.com
+MCP_AUTH_OIDC_AUDIENCE=langfuse-mcp        # optional; if set, `aud` must match
+MCP_AUTH_OIDC_JWKS_URI=                    # optional; defaults to <issuer>/.well-known/jwks.json
+MCP_AUTH_OIDC_USER_CLAIM=email             # `email` (default) or `sub`
+```
+
+**Request flow:**
+
+```
+1. Client sends:
+     Authorization: Bearer <JWT>
+     X-Langfuse-Project-Id: <projectId>
+   ↓
+2. JWT verified against MCP_AUTH_OIDC_ISSUER via its JWKS
+   (issuer + optional audience checked)
+   ↓
+3. Resolve Langfuse user by MCP_AUTH_OIDC_USER_CLAIM (email or sub)
+   ↓
+4. Require ProjectMembership for the requested projectId
+   ↓
+5. Build ServerContext with the real userId; apiKeyId is
+   synthesized as `oidc:<userId>` for audit-log compatibility
+```
+
+Each tool then authorizes against the user's own Langfuse roles (the same
+role assignments that govern the UI), so e.g. a project `VIEWER` can use
+read-only tools but not mutating ones.
+
+The user must already exist in Langfuse and be a member of the target
+project — this PR does not auto-provision users from JWT claims. BasicAuth
+remains the default; OIDC is only consulted when the Authorization header
+carries a Bearer token and `MCP_AUTH_OIDC_ENABLED=true`.
+
 ---
 
 # Connecting Clients
