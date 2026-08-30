@@ -26,12 +26,17 @@ fi
 if [ -n "${CLICKHOUSE_MIGRATION_USER}" ]; then
   MIGRATION_USER="${CLICKHOUSE_MIGRATION_USER}"
   MIGRATION_PASSWORD="${CLICKHOUSE_MIGRATION_PASSWORD}"
+  MIGRATION_PASSWORD_IS_SET="${CLICKHOUSE_MIGRATION_PASSWORD+x}"
 else
   MIGRATION_USER="${CLICKHOUSE_USER}"
   MIGRATION_PASSWORD="${CLICKHOUSE_PASSWORD}"
+  MIGRATION_PASSWORD_IS_SET="${CLICKHOUSE_PASSWORD+x}"
 fi
 
-if [ "$MIGRATE_WITH_JWT" != "true" ] && { [ -z "${MIGRATION_USER}" ] || [ -z "${MIGRATION_PASSWORD}" ]; }; then
+# The password has to be set, but an explicitly empty value is accepted to
+# support instances whose user has no password (matches the application, which
+# validates the password as a plain string and allows "").
+if [ "$MIGRATE_WITH_JWT" != "true" ] && { [ -z "${MIGRATION_USER}" ] || [ -z "${MIGRATION_PASSWORD_IS_SET}" ]; }; then
   echo "Error: ClickHouse migrations need a user and a password."
   if [ -n "${CLICKHOUSE_MIGRATION_USER}" ]; then
     echo "Please set CLICKHOUSE_MIGRATION_PASSWORD next to CLICKHOUSE_MIGRATION_USER."
