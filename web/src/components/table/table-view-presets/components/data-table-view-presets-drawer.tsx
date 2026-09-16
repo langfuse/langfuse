@@ -71,7 +71,7 @@ import {
 import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { api, reportNonTrpcError } from "@/src/utils/api";
+import { api, getBaseUrl, reportNonTrpcError } from "@/src/utils/api";
 import {
   Form,
   FormControl,
@@ -745,7 +745,8 @@ function TableViewPresetsDrawerContentBody({
           viewId,
           projectId,
           tableName,
-          baseUrl: window.location.origin,
+          // origin alone drops NEXT_PUBLIC_BASE_PATH; getBaseUrl() is origin + base path.
+          baseUrl: getBaseUrl(),
         });
         await copyPermalink(viewId, permalink);
       } catch (error) {
