@@ -53,7 +53,7 @@ import { isTrpcZodValidationError } from "@/src/utils/trpcValidationError";
 
 setUpSuperjson();
 
-const getBaseUrl = () => {
+export const getBaseUrl = () => {
   const hostname = (() => {
     if (typeof window !== "undefined") {
       return window.location.origin;
