@@ -115,7 +115,7 @@ types:
         type: optional<nullable<string>>
         docs: The internal model ID matched by Langfuse
       modelParameters:
-        type: optional<map<string, MapValue>>
+        type: optional<map<string, unknown>>
         docs: The parameters of the model used for the observation
 
       # Usage fields (field group: usage)

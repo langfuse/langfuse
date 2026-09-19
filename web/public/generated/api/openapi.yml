@@ -10544,8 +10544,7 @@ components:
           description: The internal model ID matched by Langfuse
         modelParameters:
           type: object
-          additionalProperties:
-            $ref: '#/components/schemas/MapValue'
+          additionalProperties: true
           nullable: true
           description: The parameters of the model used for the observation
         usageDetails:
