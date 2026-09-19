@@ -10543,6 +10543,9 @@ components:
           nullable: true
           description: The internal model ID matched by Langfuse
         modelParameters:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/MapValue'
           nullable: true
           description: The parameters of the model used for the observation
         usageDetails:
@@ -11035,6 +11038,9 @@ components:
           nullable: true
           description: Description of the dataset
         metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
           description: Metadata associated with the dataset
         inputSchema:
           type: object
@@ -11058,9 +11064,6 @@ components:
         - id
         - name
         - description
-        - metadata
-        - inputSchema
-        - expectedOutputSchema
         - projectId
         - createdAt
         - updatedAt
@@ -11077,6 +11080,9 @@ components:
         expectedOutput:
           description: Expected output for the dataset item
         metadata:
+          type: object
+          additionalProperties: true
+          nullable: true
           description: Metadata associated with the dataset item
         sourceTraceId:
           type: string
@@ -11119,7 +11125,6 @@ components:
         - status
         - input
         - expectedOutput
-        - metadata
         - sourceTraceId
         - sourceObservationId
         - datasetId
@@ -11257,6 +11262,9 @@ components:
             Legacy tokenizer identifier retained for API compatibility.
             Ingestion no longer uses it to infer observation usage.
         tokenizerConfig:
+          type: object
+          additionalProperties: true
+          nullable: true
           description: >-
             Legacy tokenizer configuration retained for API compatibility.
             Ingestion no longer uses it to infer observation usage.
@@ -11801,6 +11809,8 @@ components:
         expectedOutput:
           nullable: true
         metadata:
+          type: object
+          additionalProperties: true
           nullable: true
         sourceTraceId:
           type: string
@@ -11857,13 +11867,19 @@ components:
           type: string
           nullable: true
         metadata:
+          type: object
+          additionalProperties: true
           nullable: true
         inputSchema:
+          type: object
+          additionalProperties: true
           nullable: true
           description: >-
             JSON Schema for validating dataset item inputs. When set, all new
             and existing dataset items will be validated against this schema.
         expectedOutputSchema:
+          type: object
+          additionalProperties: true
           nullable: true
           description: >-
             JSON Schema for validating dataset item expected outputs. When set,
@@ -14808,6 +14824,8 @@ components:
             Legacy tokenizer identifier retained for API compatibility.
             Ingestion no longer uses it to infer observation usage.
         tokenizerConfig:
+          type: object
+          additionalProperties: true
           nullable: true
           description: >-
             Legacy tokenizer configuration retained for API compatibility.
@@ -14928,12 +14946,15 @@ components:
       description: Individual span representing a unit of work or operation
       properties:
         traceId:
+          type: string
           nullable: true
           description: Trace ID (16 bytes, hex-encoded string in JSON or Buffer in binary)
         spanId:
+          type: string
           nullable: true
           description: Span ID (8 bytes, hex-encoded string in JSON or Buffer in binary)
         parentSpanId:
+          type: string
           nullable: true
           description: Parent span ID if this is a child span
         name:
@@ -14959,6 +14980,8 @@ components:
             Span attributes including Langfuse-specific attributes
             (langfuse.observation.*)
         status:
+          type: object
+          additionalProperties: true
           nullable: true
           description: Span status object
     OtelAttribute:
@@ -15471,6 +15494,9 @@ components:
           type: string
           format: date-time
         lastConfig:
+          type: object
+          additionalProperties: true
+          nullable: true
           description: >-
             Config object of the most recent prompt version that matches the
             filters (if any are provided)
@@ -15546,6 +15572,8 @@ components:
           items:
             $ref: '#/components/schemas/ChatMessageWithPlaceholders'
         config:
+          type: object
+          additionalProperties: true
           nullable: true
         type:
           $ref: '#/components/schemas/CreateChatPromptType'
@@ -15585,6 +15613,8 @@ components:
         prompt:
           type: string
         config:
+          type: object
+          additionalProperties: true
           nullable: true
         type:
           $ref: '#/components/schemas/CreateTextPromptType'
@@ -15653,7 +15683,9 @@ components:
           type: string
         version:
           type: integer
-        config: {}
+        config:
+          type: object
+          additionalProperties: true
         labels:
           type: array
           items:

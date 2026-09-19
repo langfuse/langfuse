@@ -115,7 +115,7 @@ types:
         type: optional<nullable<string>>
         docs: The internal model ID matched by Langfuse
       modelParameters:
-        type: optional<unknown>
+        type: optional<map<string, MapValue>>
         docs: The parameters of the model used for the observation
 
       # Usage fields (field group: usage)
@@ -360,7 +360,7 @@ types:
         type: nullable<string>
         docs: Description of the dataset
       metadata:
-        type: unknown
+        type: optional<map<string, unknown>>
         docs: Metadata associated with the dataset
       inputSchema:
         type: nullable<map<string, unknown>>
@@ -383,7 +383,7 @@ types:
         type: unknown
         docs: Expected output for the dataset item
       metadata:
-        type: unknown
+        type: optional<map<string, unknown>>
         docs: Metadata associated with the dataset item
       sourceTraceId:
         type: nullable<string>
@@ -481,7 +481,7 @@ types:
         type: nullable<string>
       tokenizerConfig:
         docs: Legacy tokenizer configuration retained for API compatibility. Ingestion no longer uses it to infer observation usage.
-        type: unknown
+        type: map<string, unknown>
       scope:
         docs: Owner of the model definition. Only `PROJECT` models can be changed through the project models API.
         type: ModelScope
