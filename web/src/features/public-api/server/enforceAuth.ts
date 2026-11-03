@@ -48,10 +48,10 @@ const projectIdHeader = "langfuse-project-id";
 
 /** projectErrors are the 403 messages for a request whose target project cannot be resolved for the key. */
 export const projectErrors = {
-  missing: `Organization API keys require the 'x-${projectIdHeader}' header to select a project`,
+  missing: `Organization API keys require the '${projectIdHeader}' header to select a project`,
   pathMismatch:
     "The project in the URL does not match the project this API key belongs to",
-  headerMismatch: `The 'x-${projectIdHeader}' header does not match the project this API key belongs to`,
+  headerMismatch: `The '${projectIdHeader}' header does not match the project this API key belongs to`,
 } as const;
 
 /** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
