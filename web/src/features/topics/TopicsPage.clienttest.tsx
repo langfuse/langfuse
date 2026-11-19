@@ -87,6 +87,7 @@ vi.mock("next/router", () => ({
       map: state.map,
     },
     push: state.push,
+    replace: vi.fn(),
   }),
 }));
 vi.mock("@/src/components/layouts/Page", () => ({
