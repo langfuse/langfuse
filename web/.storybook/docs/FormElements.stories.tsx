@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { type FilterState } from "@langfuse/shared";
 import { Plus } from "@langfuse/icons";
 import { expect } from "storybook/test";
 
@@ -7,9 +8,10 @@ import { Button } from "../../src/components/design-system/Button/Button";
 import { Checkbox } from "../../src/components/design-system/Checkbox/Checkbox";
 import { CopyInput } from "../../src/components/design-system/CopyInput/CopyInput";
 import { DateRangeInput } from "../../src/components/design-system/DateRangeInput/DateRangeInput";
+import { FilterInput } from "../../src/components/design-system/FilterInput/FilterInput";
 import { IconButton } from "../../src/components/design-system/IconButton/IconButton";
 import { Input } from "../../src/components/design-system/Input/Input";
-import { AsyncSelectInput } from "../../src/components/design-system/AsyncSelectInput/AsyncSelectInput";
+import { ControlledSelectInput } from "../../src/components/design-system/ControlledSelectInput/ControlledSelectInput";
 import { MultiSelectInput } from "../../src/components/design-system/MultiSelectInput/MultiSelectInput";
 import { MultiSelectTagInput } from "../../src/components/design-system/MultiSelectTagInput/MultiSelectTagInput";
 import { PasswordInput } from "../../src/components/design-system/PasswordInput/PasswordInput";
@@ -93,14 +95,26 @@ function QueryField({ size }: { size: "default" | "large" }) {
 }
 
 function StandardControls() {
+  const [filters, setFilters] = useState<FilterState>([]);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("one");
   const [multi, setMulti] = useState<string[]>([]);
   const [tags, setTags] = useState<string[]>([]);
+  const [selectOpen, setSelectOpen] = useState(false);
   const [asyncSearch, setAsyncSearch] = useState("");
 
   return (
     <Row name="standard">
+      <Field name="filter" label="FilterInput">
+        <FilterInput
+          aiFilterGeneration={false}
+          columns={[
+            { id: "name", name: "Name", type: "string", internal: "name" },
+          ]}
+          value={filters}
+          onChange={setFilters}
+        />
+      </Field>
       <Field name="input" label="Input">
         <Input aria-label="Input" placeholder="Input" />
       </Field>
@@ -158,8 +172,9 @@ function StandardControls() {
           emptyMessage="None"
         />
       </Field>
-      <Field name="async-select" label="AsyncSelectInput">
-        <AsyncSelectInput
+      <Field name="async-select" label="ControlledSelectInput">
+        <ControlledSelectInput
+          openState={{ open: selectOpen, onOpenChange: setSelectOpen }}
           aria-label="Searchable select"
           value={
             selectOptions.find((option) => option.value === selected) ?? null

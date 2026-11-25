@@ -82,7 +82,7 @@ export const Wide = meta.story({
 });
 
 export const Narrow = meta.story({
-  name: "(Test) Narrow table layout",
+  name: "(Test) Narrow filter layout",
   args,
   render: (storyArgs) => (
     <div className="w-[560px]">
@@ -93,14 +93,14 @@ export const Narrow = meta.story({
     await withVitestViewport(1024, 768, async () => {
       const canvas = within(canvasElement);
       await waitFor(() => {
-        expect(canvas.getByRole("table")).toBeInTheDocument();
+        expect(canvas.getAllByLabelText("Column")).toHaveLength(4);
       });
     });
   },
 });
 
 export const Compact = meta.story({
-  name: "(Test) Compact row layout",
+  name: "(Test) Compact filter layout",
   args,
   render: (storyArgs) => (
     <div className="w-[420px]">
@@ -110,8 +110,7 @@ export const Compact = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await waitFor(() => {
-      expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-      expect(canvas.getByText("Where")).toBeInTheDocument();
+      expect(canvas.getAllByLabelText("Column")).toHaveLength(4);
     });
   },
 });
