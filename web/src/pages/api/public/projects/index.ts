@@ -4,9 +4,11 @@ import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
-import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
+import {
+  enforceAuth,
+  isProjectError,
+} from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
-import { projectErrors } from "@/src/features/public-api/server/enforceAuth";
 
 /** projectKeyRequired is the 403 body when the project-scoped GET receives a key without project access. */
 const projectKeyRequired =
@@ -14,9 +16,7 @@ const projectKeyRequired =
 
 /** getForbiddenMessage keeps the project-selection 403s, which name the fix, and masks the rest as a wrong-key hint. */
 const getForbiddenMessage = (message: string): string =>
-  Object.values<string>(projectErrors).includes(message)
-    ? message
-    : projectKeyRequired;
+  isProjectError(message) ? message : projectKeyRequired;
 
 export default async function handler(
   req: NextApiRequest,
