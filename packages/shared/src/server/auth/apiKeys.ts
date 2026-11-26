@@ -17,6 +17,7 @@ import {
   type TenantId,
   type UserId,
 } from "../../features/rbac/types";
+import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { assignRole } from "../../features/rbac/roleAssignmentService";
 import { afterCommit, withTransaction } from "../utils/withTransaction";
 import { invalidateCachedApiKeys } from "./invalidateApiKeys";
@@ -211,6 +212,10 @@ async function generateKeyMaterial({
   const salt = env.SALT;
   if (!salt) {
     throw new Error("SALT is not set");
+  }
+
+  if (predefinedKeys && !predefinedKeys.publicKey.startsWith("pk-lf-")) {
+    throw new InvalidRequestError("Public keys must start with 'pk-lf-'");
   }
 
   let keys = predefinedKeys;
