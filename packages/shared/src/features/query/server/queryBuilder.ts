@@ -23,6 +23,7 @@ import { astViewsByDeclaration, type BuildContext } from "./astViewQuery";
  * The builder of each declaration that compiles through the query AST,
  * except the billable-units view, which `QueryBuilder.build` builds on its
  * own; `QueryBuilder.build` assembles every other one as SQL text.
+ * @internal
  */
 export const AST_VIEWS = astViewsByDeclaration([
   eventsObservationsAstView,
