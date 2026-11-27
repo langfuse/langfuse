@@ -41,6 +41,7 @@ vi.mock("@/src/env.mjs", () => ({
 
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import { inputRequired, ProtocolErrorCode } from "@modelcontextprotocol/server";
+import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 const context: ServerContext = {
   projectId: "project-id",
@@ -50,29 +51,11 @@ const context: ServerContext = {
   plan: "oss",
   rateLimitOverrides: [],
   accessAuditLogEnabled: false,
-  auth: {
-    principal: {
-      kind: "apiKey",
-      apiKeyId: "api-key-id",
-      userId: null,
-      isInAppAgentKey: false,
-      publicKey: "pk-lf-test",
-      scope: "PROJECT",
-      presentation: "privateKey",
-      organizations: [
-        {
-          orgId: "org-id",
-          projectIds: ["project-id"],
-          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
-          plan: "oss",
-          rateLimitOverrides: [],
-          isIngestionSuspended: false,
-        },
-      ],
-      boundResource: { orgId: "org-id", projectId: "project-id" },
-    },
-    policies: [],
-  },
+  auth: mockAuthContext({
+    orgId: "org-id",
+    projectId: "project-id",
+    actions: [],
+  }),
 };
 
 describe("runMcpTool outcome telemetry", () => {
