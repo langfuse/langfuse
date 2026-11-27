@@ -96,6 +96,22 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });
+
+  // Splices a second compile of the trace query into the legacy observation
+  // query alongside the traceIds and limit params.
+  it("getSessionTracesFromEvents filter=observation traceIds=[a,b] limit=5", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [
+        { type: "string", column: "name", operator: "=", value: "golden-obs" },
+        { type: "string", column: "level", operator: "=", value: "ERROR" },
+      ],
+      traceIds: ["golden-trace-a", "golden-trace-b"],
+      limit: 5,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
 });
 
 describeWithClickhouse("golden: sessions table aggregation family", () => {

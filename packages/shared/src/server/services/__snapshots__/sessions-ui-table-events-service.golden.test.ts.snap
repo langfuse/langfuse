@@ -166,6 +166,83 @@ ORDER BY timestamp ASC",
 ]
 `;
 
+exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents filter=observation traceIds=[a,b] limit=5 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-session",
+      "param3": [
+        "golden-trace-a",
+        "golden-trace-b",
+      ],
+      "param4": "golden-project",
+      "param5": "golden-project",
+      "param6": "golden-obs",
+      "param7": "ERROR",
+    },
+    "route": "unknown",
+    "sql": "WITH
+    session_traces AS
+    (
+        SELECT
+            e.trace_id AS id,
+            e.project_id AS project_id,
+            coalesce(
+                nullIf(argMaxIf(e.trace_name, e.event_ts, e.trace_name != ''), ''),
+                nullIf(
+                    argMaxIf(
+                        e.name,
+                        e.event_ts,
+                        (((e.parent_span_id = '') OR (e.is_app_root = true)) AND (e.name != ''))
+                    ),
+                    ''
+                )
+            ) AS name,
+            min(e.start_time) AS timestamp,
+            argMaxIf(e.environment, e.event_ts, e.environment != '') AS environment,
+            argMaxIf(e.user_id, e.event_ts, e.user_id != '') AS user_id,
+            if(
+                max(e.end_time) IS NULL,
+                NULL,
+                dateDiff('millisecond', min(e.start_time), greatest(max(e.start_time), max(e.end_time)))
+            ) AS latency_milliseconds,
+            length(
+                groupUniqArrayIf(e.span_id, ((e.span_id != '') AND (e.span_id != concat('t-', e.trace_id))))
+            ) AS observation_count
+        FROM events_core AS e
+        WHERE (e.project_id = {param1:String})
+            AND (e.session_id = {param2:String})
+            AND (e.trace_id IN ({param3:Array(String)}))
+        GROUP BY
+            trace_id,
+            project_id
+        ORDER BY timestamp ASC
+    )
+SELECT t.*
+FROM session_traces AS t
+WHERE (1 = 1)
+    AND (t.id IN (
+        SELECT e.trace_id
+        FROM events_core AS e
+        WHERE (e.project_id = {param4:String})
+            AND ((e.project_id = {param5:String}) AND ((lower(e.name) = lower({param6:String})) AND (e.name = {param6:String})) AND (e.level = {param7:String}))
+            AND (e.is_deleted = 0)
+            AND (e.trace_id IN (
+                SELECT e.trace_id
+                FROM events_core AS e
+                WHERE (e.project_id = {param1:String})
+                    AND (e.session_id = {param2:String})
+                    AND (e.trace_id IN ({param3:Array(String)}))
+            ))
+    ))
+ORDER BY t.timestamp ASC
+LIMIT 5",
+  },
+]
+`;
+
 exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents limit=5 1`] = `
 [
   {
