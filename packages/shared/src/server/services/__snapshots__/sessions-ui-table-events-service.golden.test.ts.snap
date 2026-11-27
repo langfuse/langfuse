@@ -11,6 +11,8 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
       "param4": "golden-project",
       "param5": "golden-obs",
       "param6": "ERROR",
+      "param7": "golden-project",
+      "param8": "golden-session",
     },
     "route": "unknown",
     "sql": "WITH
@@ -61,8 +63,8 @@ WHERE (1 = 1)
             AND (e.trace_id IN (
                 SELECT e.trace_id
                 FROM events_core AS e
-                WHERE (e.project_id = {param1:String})
-                    AND (e.session_id = {param2:String})
+                WHERE (e.project_id = {param7:String})
+                    AND (e.session_id = {param8:String})
             ))
     ))
 ORDER BY t.timestamp ASC",
@@ -172,6 +174,10 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
     "fn": "queryClickhouse",
     "params": {
       "param1": "golden-project",
+      "param10": [
+        "golden-trace-a",
+        "golden-trace-b",
+      ],
       "param2": "golden-session",
       "param3": [
         "golden-trace-a",
@@ -181,6 +187,8 @@ exports[`golden: sessions simple aggregates family > getSessionTracesFromEvents 
       "param5": "golden-project",
       "param6": "golden-obs",
       "param7": "ERROR",
+      "param8": "golden-project",
+      "param9": "golden-session",
     },
     "route": "unknown",
     "sql": "WITH
@@ -232,9 +240,9 @@ WHERE (1 = 1)
             AND (e.trace_id IN (
                 SELECT e.trace_id
                 FROM events_core AS e
-                WHERE (e.project_id = {param1:String})
-                    AND (e.session_id = {param2:String})
-                    AND (e.trace_id IN ({param3:Array(String)}))
+                WHERE (e.project_id = {param8:String})
+                    AND (e.session_id = {param9:String})
+                    AND (e.trace_id IN ({param10:Array(String)}))
             ))
     ))
 ORDER BY t.timestamp ASC

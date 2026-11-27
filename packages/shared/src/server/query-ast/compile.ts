@@ -51,30 +51,35 @@ export type ClickhouseCompilable = {
 };
 
 /**
- * The choke point. Every query that should produce ClickHouse SQL goes
- * through here: the `projectId` parameter is required, so a caller cannot
- * compile without a tenancy scope — omitting it is a compile-time type error.
- * The query reads exactly that one project. Only selects compile. CTE names
- * that could mean two relations are rejected (`ctes.ts`), and so are names
- * ClickHouse would read before a relation's (`shadowing.ts`). The logical `events` relation is
- * routed to `events_core` or `events_full`, tenancy is injected from that
- * project, per-table dedup is applied from the registry, and the dialect
- * compiler refuses to emit SQL unless the tree was identity-stamped by the
- * tenancy and dedup passes (a copied property is not enough). The runtime
- * `requireProjectId` guard remains as defense-in-depth for the one case the
- * type cannot express (an empty `projectId`) and for callers reaching this
- * through an `any` boundary.
+ * The choke point: every query that produces ClickHouse SQL compiles here,
+ * scoped to exactly one project.
  *
- * `paramPrefix` names the placeholders (`<prefix>1`, `<prefix>2`, …). Pass
- * one when the SQL is spliced into a query that binds its own parameters;
- * the rules of {@link compileClickhouseCondition} apply.
+ * Guarantees:
+ * - `projectId` is required: omitting it is a type error, and an empty one
+ *   (or one passed through an `any` boundary) throws in `requireProjectId`.
+ * - Only selects compile.
+ * - CTE names that could mean two relations are rejected (`ctes.ts`), and so
+ *   are names ClickHouse would read before a relation's (`shadowing.ts`).
+ * - The logical `events` relation is routed to `events_core` or
+ *   `events_full`.
+ * - Tenancy is injected from `projectId`, and per-table dedup is applied from
+ *   the registry.
+ * - The dialect compiler refuses to emit SQL unless the tenancy and dedup
+ *   passes identity-stamped the tree (a copied property is not enough).
+ *
+ * `paramPrefix` names the placeholders (`<prefix>1`, `<prefix>2`, …) and
+ * defaults to `p`. A query compiled on its own keeps the default. Pass a
+ * prefix of its own only to a compile whose SQL is spliced into SQL that is
+ * not on the AST and binds its own parameters: one AST query numbers all of
+ * its placeholders once. The rules of {@link compileClickhouseCondition}
+ * apply: a plain identifier not ending in a digit.
  */
 export function compileClickhouseQuery(
   query: ClickhouseCompilable,
   projectId: string,
-  paramPrefix?: string,
+  paramPrefix = "p",
 ): CompiledClickhouseQuery {
-  if (paramPrefix !== undefined) assertParamPrefix(paramPrefix);
+  assertParamPrefix(paramPrefix);
   const stamped = applyCompilerPasses(query, projectId);
   const compiler = new ClickHouseQueryCompiler(paramPrefix);
   const compiled = compiler.compileQuery(stamped, createQueryId());

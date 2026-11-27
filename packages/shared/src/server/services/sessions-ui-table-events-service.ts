@@ -117,6 +117,7 @@ export const getSessionTracesFromEvents = async (props: {
   const sessionTraceIdsQuery = compileClickhouseQuery(
     builder.clearSelect().select("e.trace_id").clearGroupBy().clearOrderBy(),
     projectId,
+    "sti_",
   );
   let observationQuery: {
     query: string;

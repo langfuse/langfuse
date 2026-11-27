@@ -66,6 +66,7 @@ must carry the `.golden.test.ts` suffix to run there.
 ## Using it
 
 - **Compile only through `compileClickhouseQuery(query, projectId)`.** It is the one supported path from a builder to `{ sql, params }`; a read runs it through `queryClickhouseAst` (see below). `projectId` is required — omitting it is a compile-time type error and an empty one throws. There is no multi-project scope: a query reads one project.
+- **Name a compile's placeholders only when its SQL is spliced.** `paramPrefix`, the optional third argument, defaults to `p` (`p1`, `p2`, …); a query compiled on its own keeps it. Pass a prefix of its own only when the compiled SQL is spliced into SQL that is not on the AST and binds its own parameters (`../services/sessions-ui-table-events-service.ts`); one AST query numbers all of its placeholders once. A prefix is a plain identifier that does not end in a digit: `p` and `p1` would both name `p11` (the 11th of `p`, the 1st of `p1`).
 - **Never filter `project_id` yourself.** The compile step injects
   `project_id = {projectId}` into every tenanted relation, so call sites pass
   only `projectId` (see `../repositories/environments.ts`).
