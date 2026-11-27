@@ -1,4 +1,10 @@
 import * as z from "zod";
+import {
+  CancellationFeedbackSchema,
+  CancellationReasonPlacementSchema,
+} from "@/src/ee/features/billing/utils/cancellationReasons";
+import { recordCancellationSurvey } from "@/src/ee/features/billing/server/cancellationSurvey";
+import { captureBillingEvent } from "@/src/ee/features/billing/server/billingEvents";
 
 import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 
@@ -13,12 +19,14 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { logger } from "@langfuse/shared/src/server";
 import {
   type BillingProvider,
+  type Plan,
   LangfuseNotFoundError,
   parseDbOrg,
 } from "@langfuse/shared";
 import {
   resolveBillingProvider,
   resolveBillingService,
+  type CloudBillingService,
 } from "./resolveBillingService";
 import { redeemEnterpriseTrial } from "./enterpriseTrial";
 import { isCloudBillingEnabled } from "../utils/isCloudBillingEnabled";
@@ -32,6 +40,24 @@ const PROVIDER_LABEL: Record<BillingProvider, string> = {
   clickhouse: "ClickHouse Billing",
 };
 
+/** Who acted and on which organization, for a billing event. */
+const billingEventContext = (
+  ctx: {
+    session: {
+      user: { id: string; organizations: { id: string; plan: Plan }[] };
+    };
+  },
+  orgId: string,
+  billingProvider: BillingProvider,
+) => ({
+  userId: ctx.session.user.id,
+  organizationId: orgId,
+  plan:
+    ctx.session.user.organizations.find((org) => org.id === orgId)?.plan ??
+    null,
+  billingProvider,
+});
+
 /**
  * Names the provider that actually failed. Both procedures below can dispatch
  * to either provider, so a hardcoded "Stripe error:" would point on-call at
@@ -43,6 +69,31 @@ const billingErrorMessage = (
 ) => {
   const label = PROVIDER_LABEL[billingProvider];
   return `${label} error: ${error instanceof Error ? error.message : `Unknown ${label} error`}`;
+};
+
+/** Stores the reason for a cancel that already went through; a failed lookup or write is logged, never thrown. */
+const storeCancellationFeedback = async ({
+  service,
+  survey,
+}: {
+  service: CloudBillingService;
+  survey: Omit<Parameters<typeof recordCancellationSurvey>[0], "periodEnd">;
+}) => {
+  const periodEnd = await service
+    .getSubscriptionInfo(survey.orgId)
+    .then(({ billingPeriod }) =>
+      billingPeriod ? new Date(billingPeriod.end) : null,
+    )
+    .catch(() => null);
+  try {
+    await recordCancellationSurvey({ ...survey, periodEnd });
+  } catch (error) {
+    logger.error("cloudBilling.cancel: cancellation survey not stored", {
+      orgId: survey.orgId,
+      // Name only: a Prisma error message can carry the note's text.
+      errorName: error instanceof Error ? error.name : "unknown",
+    });
+  }
 };
 
 export const cloudBillingRouter = createTRPCRouter({
@@ -176,6 +227,8 @@ export const cloudBillingRouter = createTRPCRouter({
       z.object({
         orgId: z.string(),
         opId: z.string().optional(),
+        feedback: CancellationFeedbackSchema.optional(),
+        placement: CancellationReasonPlacementSchema.optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -198,9 +251,38 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
-      await service.cancel(input.orgId, input.opId);
+      await service.cancel(input.orgId, input.opId, input.feedback);
+
+      const eventContext = billingEventContext(
+        ctx,
+        input.orgId,
+        billingProvider,
+      );
+      captureBillingEvent(eventContext, "billing:cancellation_scheduled", {
+        reason: input.feedback?.reason ?? null,
+        reasonPosition: input.placement?.reasonPosition ?? null,
+        hasNote: Boolean(input.feedback?.note),
+      });
+
+      if (input.feedback) {
+        await storeCancellationFeedback({
+          service,
+          survey: {
+            prisma: ctx.prisma,
+            orgId: input.orgId,
+            user: ctx.session.user,
+            feedback: input.feedback,
+            placement: input.placement,
+            plan: eventContext.plan,
+            billingProvider,
+          },
+        });
+      }
 
       return { ok: true } as const;
     }),
@@ -231,9 +313,18 @@ export const cloudBillingRouter = createTRPCRouter({
         });
       }
 
-      const { service } = await resolveBillingService(ctx, input.orgId);
+      const { billingProvider, service } = await resolveBillingService(
+        ctx,
+        input.orgId,
+      );
 
       await service.reactivate(input.orgId, input.opId);
+
+      captureBillingEvent(
+        billingEventContext(ctx, input.orgId, billingProvider),
+        "billing:cancellation_reverted",
+        {},
+      );
 
       return { ok: true } as const;
     }),
