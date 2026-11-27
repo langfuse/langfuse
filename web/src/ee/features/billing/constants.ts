@@ -9,3 +9,6 @@ export const CHB_CHECKOUT_RETURN_QUERY = {
   key: "checkout",
   value: "return",
 } as const;
+
+/** Anchor of the spend alerts section on the billing page. */
+export const SPEND_ALERTS_SECTION_ID = "spend-alerts";
