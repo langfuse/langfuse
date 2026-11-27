@@ -2,29 +2,43 @@
 
 import { useId } from "react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
+import { cva } from "class-variance-authority";
 import { RadioGroup } from "../RadioGroup/RadioGroup";
+
+const radioCardGroupVariants = cva("flex gap-2", {
+  variants: {
+    orientation: {
+      horizontal: "",
+      vertical: "flex-col",
+    },
+  },
+});
 
 export function RadioCardGroup<TValue extends string>({
   options,
   value,
   onValueChange,
+  orientation = "horizontal",
   ...props
 }: {
   id?: string;
   "aria-label": string;
   "aria-describedby"?: string;
   options: readonly { value: TValue; label: string }[];
-  value: TValue;
+  /** `null` while nothing is picked yet. */
+  value: TValue | null;
   onValueChange: (value: TValue) => void;
+  /** "vertical" stacks the cards, for more options than fit in a row. */
+  orientation?: "horizontal" | "vertical";
 }) {
   const groupId = useId();
 
   return (
     <RadioGroupPrimitive.Root
       {...props}
-      className="flex gap-2"
-      orientation="horizontal"
-      value={value}
+      className={radioCardGroupVariants({ orientation })}
+      orientation={orientation}
+      value={value ?? ""}
       onValueChange={(nextValue) => {
         const option = options.find((option) => option.value === nextValue);
         if (option) onValueChange(option.value);
