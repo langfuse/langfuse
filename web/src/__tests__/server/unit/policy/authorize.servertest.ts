@@ -451,6 +451,18 @@ describe("authorizeProject", () => {
     expect(decision.success).toBe(false);
   });
 
+  it("allows an admin in any project", () => {
+    const admin: AuthorizationContext = {
+      principal: { kind: "admin", userId: null },
+      policies: [
+        [policy({ tenantId: WILDCARD_TENANT, resources: [WILDCARD] })],
+      ],
+    };
+    expect(
+      authorizeProject(admin, "prompts:read", "prj_other_org").success,
+    ).toBe(true);
+  });
+
   it.each(["prj_other_org", "*"])(
     "denies project %s outside the principal's organizations",
     (projectId) => {
