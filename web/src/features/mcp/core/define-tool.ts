@@ -266,4 +266,4 @@ export function defineTool<TInput, const TName extends string>(
 }
 
 /** McpToolAction is the action an MCP tool requires: a project action, or none for tools that skip authz. */
-export type McpToolAction = ProjectAction | typeof __dangerouslySkipAuthz;
+type McpToolAction = ProjectAction | typeof __dangerouslySkipAuthz;
