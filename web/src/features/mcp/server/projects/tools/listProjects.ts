@@ -19,7 +19,7 @@ export const [listProjectsTool, handleListProjects] = defineTool({
     "List the projects this API key can access, as id and name. Pass a project's id as `projectId` to run other tools in it.",
   baseSchema: listProjectsInput,
   inputSchema: listProjectsInput,
-  handler: async (_input, context) =>
+  handler: async (_input, context: ServerContext) =>
     runMcpTool({
       spanName: "mcp.projects.list",
       context,

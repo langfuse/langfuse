@@ -27,8 +27,6 @@ vi.mock("@/src/features/mcp/server/tools", () => ({
   getEnabledTool: vi.fn(),
   canCallTool: () => true,
   projectIdArgument: "projectId",
-  skipsAuthz: (tool: { definition: { action: string } }) =>
-    tool.definition.action === "__dangerouslySkipAuthz",
 }));
 
 const context: ServerContext = {
