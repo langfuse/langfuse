@@ -30,7 +30,7 @@ export function RegistryModelSelect({
   value: { id: string; label: string } | null;
   onSelect: (entry: RegistryModelRow | null) => void;
   id?: string;
-  /** Entries not marked for this capability get a note in their label. */
+  /** Entries marked as not supporting this capability get a note in their label. */
   requiredCapability?: CapabilityKey;
   disabled?: boolean;
 }) {
