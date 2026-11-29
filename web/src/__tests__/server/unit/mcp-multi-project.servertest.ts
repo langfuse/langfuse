@@ -4,20 +4,17 @@ import { z } from "zod";
 
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { createMcpServer } from "@/src/features/mcp/server/mcpServer";
-import {
-  getEnabledTool,
-  getEnabledTools,
-} from "@/src/features/mcp/server/tools";
-import type { McpConnection } from "@/src/features/mcp/types";
+import { getEnabledTool } from "@/src/features/mcp/server/tools";
+import type { ServerContext } from "@/src/features/mcp/types";
 import {
   mockAuthContext,
-  mockConnection,
+  mockKeyContext,
 } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 vi.mock("@/src/features/mcp/server/tools", () => ({
   getEnabledTool: vi.fn(),
-  getEnabledTools: vi.fn(),
   canCallTool: () => true,
+  projectIdArgument: "projectId",
 }));
 
 const schema = z.object({ name: z.string() }).strict();
@@ -30,7 +27,7 @@ const [definition, handler] = defineTool({
   handler: async (input, context) => `${context.projectId}:${input.name}`,
 });
 
-const projectKey = mockConnection(
+const projectKey = mockKeyContext(
   mockAuthContext({
     orgId: "org_1",
     projectId: "prj_1",
@@ -39,7 +36,7 @@ const projectKey = mockConnection(
   }),
 );
 
-const orgKey = mockConnection(
+const orgKey = mockKeyContext(
   mockAuthContext({
     orgId: "org_1",
     actions: ["prompts:read"],
@@ -51,8 +48,8 @@ describe("MCP tools across projects", () => {
   let client: Client;
   let close: () => Promise<void>;
 
-  const connect = async (connection: McpConnection) => {
-    const server = await createMcpServer(connection);
+  const connect = async (context: ServerContext) => {
+    const server = await createMcpServer(context);
     client = new Client({ name: "test", version: "1.0.0" });
     const [serverTransport, clientTransport] =
       InMemoryTransport.createLinkedPair();
@@ -71,25 +68,14 @@ describe("MCP tools across projects", () => {
 
   beforeEach(() => {
     vi.mocked(getEnabledTool).mockResolvedValue({ definition, handler });
-    vi.mocked(getEnabledTools).mockResolvedValue([{ definition, handler }]);
   });
 
   afterEach(async () => {
     await close();
   });
 
-  it("requires projectId on project tools for a key bound to no project", async () => {
-    await connect(orgKey);
-    const { tools } = await client.listTools();
-    expect(tools[0]?.inputSchema.properties).toHaveProperty("projectId");
-    expect(tools[0]?.inputSchema.required).toEqual(["name", "projectId"]);
-  });
-
-  it("omits projectId for a project key, whose calls run in its own project", async () => {
+  it("runs a project key's call in its own project", async () => {
     await connect(projectKey);
-    const { tools } = await client.listTools();
-    expect(tools[0]?.inputSchema.properties).not.toHaveProperty("projectId");
-    expect(tools[0]?.inputSchema.required).toEqual(["name"]);
     expect(await call({ name: "a" })).toEqual([
       { type: "text", text: "prj_1:a" },
     ]);

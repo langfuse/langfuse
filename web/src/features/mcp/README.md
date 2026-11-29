@@ -22,7 +22,7 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
    - Navigate to `http://localhost:3000/project/{project-id}/settings`
    - Create a project-scoped API key and copy its secret key (`sk-lf-...`)
    - Copy the project ID from the URL or the project settings
-   - Organization keys work too, across every project of the organization; see [Multi-project access](#multi-project-access-organization-keys)
+   - Organization keys work too; see [Multi-project access](#multi-project-access)
 
 2. **Encode Credentials**
 
@@ -79,7 +79,7 @@ This design:
 
 - Eliminates session management complexity
 - Prevents state leaks between projects
-- Simplifies authentication (the connection is the API key; each tool call names its project)
+- Simplifies authentication (project context derived from API key)
 
 `server/transport.ts` serves both protocol eras through the SDK's `createMcpHandler`: 2026-07-28 requests are answered directly (JSON unless a tool streams), 2025-era requests through its stateless legacy fallback, which always responds with SSE (`text/event-stream`).
 
@@ -90,43 +90,34 @@ Resources are served by the SDK: the bundled Langfuse skills through its Skills 
 ```
 1. Client sends request with Authorization header
    ↓
-2. API endpoint authenticates the secret key (Basic PROJECT_ID:SECRET_KEY, or Bearer SECRET_KEY)
-   and rejects a public key alone, which only grants score ingestion
+2. API endpoint validates BasicAuth (PROJECT_ID:SECRET_KEY) or Bearer (SECRET_KEY)
    ↓
-3. Build the McpConnection from the API key: its authorization context and,
-   for a project key, the project it is bound to
+3. Verify the API key's secret key was presented
    ↓
-4. Create fresh MCP server with the connection in closure
+4. Build ServerContext from API key metadata
    ↓
-5. On each tools/call: resolve the project (the `projectId` argument, else the
-   key's own project), authorize the tool's action on it, and run the handler
-   with the resolved ServerContext
+5. Create fresh MCP server with context in closure
    ↓
-6. Discard server instance
+6. Handle request (context auto-injected to handlers)
+   ↓
+7. Discard server instance
 ```
 
-The connection is authenticated only; every tool call is authorized against its project with the key's policies, whatever `API_AUTH_MIGRATION` is set to.
-
-**ServerContext** (what a project tool's handler receives):
+**ServerContext:**
 
 ```typescript
 {
-  projectId: "proj-123",      // The project this call runs in
-  orgId: "org-456",           // The organization that owns projectId
+  projectId: "proj-123",      // Auto-injected from API key; absent for organization keys
+  orgId: "org-456",           // Auto-injected from API key
   apiKeyId: "key-789",        // For audit logging
   publicKey: "pk-lf-...",     // For reference
-  auth: { principal, policies } // The key's authorization context
+  auth: { principal, policies } // Authorizes each tool call
 }
 ```
 
-### Multi-project access (organization keys)
+### Multi-project access
 
-An organization key is not bound to a project, so it connects with its secret key alone (`Authorization: Bearer sk-lf-...`). For a key bound to no project, such as an organization key, tools/list adds a required `projectId` argument to every project tool. A project key's tools don't list it: its calls run in its own project. tools/call removes `projectId` before the tool validates its own input.
-
-- `listProjects` lists the projects the key may read (`project:read`), as id and name.
-- A project key's calls run in its own project. A project key that passes `projectId` anyway may name only that project; another project is denied.
-- An organization key's calls must name a project. A project outside the key's organization is denied: the call is authorized in the organization that owns the project, never in the key's bound organization, so the key's `project/*` policy cannot match a project elsewhere.
-- What the key may do in a project is its role's. A legacy organization key holds `project:read` but no data actions, so it can list projects and little else; give the key a role (for example Admin or Viewer) for data access.
+Keys bound to no project, such as organization keys, pass a required `projectId` on every project tool call; `listProjects` lists the projects they can access. Each call is authorized on the project it names.
 
 ### Tool Annotations
 
@@ -175,7 +166,7 @@ A host sends a view its tool result once. A view that starts again in the same f
 
 ## Authentication
 
-Clients authenticate with a Langfuse secret key: as BasicAuth with your project ID as the username, or as `Bearer sk-lf-...`. An organization key connects with Bearer and passes `projectId` on its tool calls (see [Multi-project access](#multi-project-access-organization-keys)).
+All clients require BasicAuth authentication using your project ID and a Langfuse secret key, or Bearer authentication using the secret key alone.
 
 ### 1. Generate Basic Auth Token
 

@@ -19,7 +19,8 @@ import { prisma, type SystemRole } from "@langfuse/shared/src/db";
 import mcpHandler from "@/src/pages/api/public/mcp";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { handleListProjects } from "@/src/features/mcp/server/projects/tools/listProjects";
-import type { McpConnection } from "@/src/features/mcp/types";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
+import { mockKeyContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 type KeyPair = { publicKey: string; secretKey: string };
 
@@ -76,19 +77,13 @@ async function createKey(params: {
 }
 
 /** connect authenticates a key the way the MCP route does. */
-async function connect(key: KeyPair): Promise<McpConnection> {
+async function connect(key: KeyPair): Promise<AuthorizedServerContext> {
   const auth = await authenticator.authenticate({
     headers: { authorization: `Bearer ${key.secretKey}` },
   });
   if (!auth.success) throw auth.error;
-  const { principal } = auth.context;
-  if (principal.kind !== "apiKey") throw new Error("expected an api key");
-  return {
-    auth: auth.context,
-    apiKeyId: principal.apiKeyId,
-    publicKey: principal.publicKey,
-    boundProjectId: principal.boundResource.projectId,
-  };
+  // listProjects skips authz, so it runs without a project.
+  return mockKeyContext(auth.context) as AuthorizedServerContext;
 }
 
 describe("MCP route auth", () => {
