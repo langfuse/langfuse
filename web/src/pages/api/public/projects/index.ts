@@ -5,6 +5,8 @@ import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects
 import { type NextApiRequest, type NextApiResponse } from "next";
 import {
   type BaseError,
+  type ForbiddenError,
+  type LangfuseNotFoundError,
   hasEntitlementBasedOnPlan,
   publicKeyPrefix,
   secretKeyPrefix,
@@ -14,7 +16,13 @@ import { writeProjectError } from "@/src/features/public-api/server/writeError";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
-import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import {
+  forbiddenError,
+  notFoundError,
+  type AuthorizationContext,
+  type ErrorResult,
+  type Success,
+} from "@/src/features/auth/policy/types";
 import { authorize } from "@/src/features/rbac/authorize";
 
 /** projectIdHeader names the project an organization key selects. */
@@ -37,22 +45,8 @@ export default async function handler(
     try {
       const auth = await authenticator.authenticate({ headers: req.headers });
       if (!auth.success) return writeAuthError(res, auth.error);
-      const bound = boundProjectId(auth.context);
-      const named = namedProjectId(req);
-      if (bound && named && named !== bound) {
-        return res.status(403).json({
-          message: `The API Key is not authorized to access project '${named}'`,
-        });
-      }
-      const selected = bound ?? named;
-      const projectIds = candidateProjectIds(auth.context, selected).filter(
-        (projectId) => canReadProject(auth.context, projectId),
-      );
-      if (selected && projectIds.length === 0) {
-        return res.status(404).json({
-          message: "Project not found or you don't have access to it",
-        });
-      }
+      const readable = readableProjectIds(auth.context, req);
+      if (!readable.success) return writeAuthError(res, readable.error);
 
       // Do not apply rate limits as it can break applications on lower tier plans when using auth_check in prod
 
@@ -70,7 +64,7 @@ export default async function handler(
           },
         },
         where: {
-          id: { in: projectIds },
+          id: { in: readable.projectIds },
           deletedAt: null,
         },
       });
@@ -119,13 +113,44 @@ export default async function handler(
   }
 }
 
-/** writeAuthError writes an authentication failure, hiding the detail of a server error. */
+/** writeAuthError writes an authentication or authorization failure, hiding the detail of a server error. */
 function writeAuthError(res: NextApiResponse, error: BaseError) {
   if (error.httpCode < 500) {
     return res.status(error.httpCode).json({ message: error.message });
   }
   logger.error("Public API authentication failed", { error: error.message });
   return res.status(error.httpCode).json({ message: "Internal server error" });
+}
+
+/** readableProjectIds lists the projects a request may read, or the error refusing it. */
+function readableProjectIds(
+  ctx: AuthorizationContext,
+  req: NextApiRequest,
+): ReadableProjectIds {
+  const selected = selectedProjectId(ctx, req);
+  if (!selected.success) return selected;
+  const projectIds = candidateProjectIds(ctx, selected.projectId).filter(
+    (projectId) => canReadProject(ctx, projectId),
+  );
+  if (selected.projectId && projectIds.length === 0) {
+    return notFoundError("Project not found or you don't have access to it");
+  }
+  return { success: true, projectIds };
+}
+
+/** selectedProjectId is the project a request is limited to, refusing a bound key that names another. */
+function selectedProjectId(
+  ctx: AuthorizationContext,
+  req: NextApiRequest,
+): SelectedProjectId {
+  const bound = boundProjectId(ctx);
+  const named = namedProjectId(req);
+  if (bound && named && named !== bound) {
+    return forbiddenError(
+      `The API Key is not authorized to access project '${named}'`,
+    );
+  }
+  return { success: true, projectId: bound ?? named };
 }
 
 /** boundProjectId is the project an API key is bound to, if any. */
@@ -176,3 +201,13 @@ function canReadProject(ctx: AuthorizationContext, projectId: string): boolean {
     ProjectId(projectId),
   ).success;
 }
+
+/** ReadableProjectIds is the projects a request may read, or the error refusing it. */
+type ReadableProjectIds =
+  | (Success & { projectIds: string[] })
+  | ErrorResult<ForbiddenError | LangfuseNotFoundError>;
+
+/** SelectedProjectId is the project a request is limited to, if any, or the error refusing it. */
+type SelectedProjectId =
+  | (Success & { projectId: string | undefined })
+  | ErrorResult<ForbiddenError>;
