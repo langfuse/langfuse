@@ -43,6 +43,7 @@ import {
   reportedTopicSummaryState,
   sameTopicGeometry,
   topicTimeRangeSchema,
+  TOPICS_SLICE_MAX_TRACES,
 } from "@langfuse/shared/topics";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -774,7 +775,12 @@ async function updateTopics(
                 timeRange: execution.input.timeRange,
                 seed: analysis.seed,
               })
-            : undefined;
+            : {
+                sample: {
+                  seed: "topics-snapshot",
+                  limit: TOPICS_SLICE_MAX_TRACES,
+                },
+              };
           const summaries = await getTopicClusteringSummaries(
             execution.projectId,
             facet.facetId,
@@ -935,12 +941,8 @@ async function scheduledModels(
   return models;
 }
 
-// Fits leave a fifth of the clustering capacity as headroom.
 const refitLimits = () => ({
-  maxRows: Math.max(
-    topicClusterSettings(false).minimumCount,
-    Math.floor(MAX_CLUSTERING_ROWS * 0.8),
-  ),
+  maxRows: TOPICS_SLICE_MAX_TRACES,
   maxBytes: Math.max(1, Math.floor(MAX_CLUSTERING_BYTES * 0.8)),
 });
 
