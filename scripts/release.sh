@@ -9,11 +9,9 @@ LOG_PREFIX="release"
 source "${SCRIPT_DIR}/release-preflight.sh"
 
 RELEASE_WORKFLOW_FILE="cut-release.yml"
-MAJOR_CONFIRMATION_TOKEN="RELEASE MAJOR"
 
 ARG_BUMP=""
 ARG_DRY_RUN="false"
-CONFIRMED_MAJOR=""
 
 usage() {
   cat <<'EOF'
@@ -66,29 +64,14 @@ prompt_version_choice() {
 
   echo
   log "Current version: v${current_version} (branch: ${branch}, HEAD: ${expected_sha:0:10})"
-  echo "Select version bump:"
-  echo "  1) patch"
-  echo "  2) minor"
-  echo "  3) major"
-  read -r -p "Choice [1-3]: " choice
+  read -r -p "Enter version bump (patch, minor, or major): " choice
 
   case "$choice" in
-    1 | patch) ARG_BUMP="patch" ;;
-    2 | minor) ARG_BUMP="minor" ;;
-    3 | major) ARG_BUMP="major" ;;
+    patch | minor | major) ARG_BUMP="$choice" ;;
     *)
-      fail "Invalid selection '${choice}'. Aborting release."
+      fail "Invalid selection '${choice}'. Expected patch, minor, or major."
       ;;
   esac
-}
-
-confirm_major_bump() {
-  echo
-  log "Major version bump requested."
-  read -r -p "Type '${MAJOR_CONFIRMATION_TOKEN}' to confirm: " CONFIRMED_MAJOR
-  if [[ "$CONFIRMED_MAJOR" != "$MAJOR_CONFIRMATION_TOKEN" ]]; then
-    fail "Major release confirmation failed. Aborting release."
-  fi
 }
 
 dispatch_release_workflow() {
@@ -103,10 +86,6 @@ dispatch_release_workflow() {
     -f "confirm_migrations=${PREFLIGHT_MIGRATIONS_CONFIRMED}"
     -f "dry_run=${ARG_DRY_RUN}"
   )
-
-  if [[ -n "$CONFIRMED_MAJOR" ]]; then
-    gh_args+=(-f "confirm_major=${CONFIRMED_MAJOR}")
-  fi
 
   log "Triggering workflow '${RELEASE_WORKFLOW_FILE}' on '${branch}' (bump=${ARG_BUMP}, dry_run=${ARG_DRY_RUN})..."
   gh "${gh_args[@]}"
@@ -133,10 +112,6 @@ main() {
 
   if [[ -z "$ARG_BUMP" ]]; then
     prompt_version_choice "$current_version" "$branch" "$expected_sha"
-  fi
-
-  if [[ "$ARG_BUMP" == "major" ]]; then
-    confirm_major_bump
   fi
 
   dispatch_release_workflow "$branch" "$expected_sha"

@@ -22,11 +22,6 @@ on:
         required: false
         type: string
         default: ""
-      confirm_major:
-        description: "Type 'RELEASE MAJOR' to confirm a major version bump"
-        required: false
-        type: string
-        default: ""
       dry_run:
         description: "Run release-it in dry-run mode and verify token minting without pushing"
         required: false
@@ -125,7 +120,6 @@ jobs:
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          INPUT_CONFIRM_MAJOR: ${{ inputs.confirm_major }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
@@ -137,11 +131,6 @@ jobs:
               exit 1
               ;;
           esac
-
-          if [[ "${INPUT_VERSION}" == "major" && "${INPUT_CONFIRM_MAJOR}" != "RELEASE MAJOR" ]]; then
-            echo "::error::Major version bump requires confirm_major='RELEASE MAJOR'."
-            exit 1
-          fi
 
           current_version="$(node -p "require('./package.json').version")"
 
