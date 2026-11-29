@@ -935,12 +935,10 @@ async function scheduledModels(
   return models;
 }
 
-// Fits leave a fifth of the clustering capacity as headroom.
+// Nightly refits sample at most 10k summaries so the fit finishes within its deadline.
+const MAX_REFIT_ROWS = 10_000;
 const refitLimits = () => ({
-  maxRows: Math.max(
-    topicClusterSettings(false).minimumCount,
-    Math.floor(MAX_CLUSTERING_ROWS * 0.8),
-  ),
+  maxRows: MAX_REFIT_ROWS,
   maxBytes: Math.max(1, Math.floor(MAX_CLUSTERING_BYTES * 0.8)),
 });
 
