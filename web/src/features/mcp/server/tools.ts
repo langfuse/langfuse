@@ -132,7 +132,7 @@ if (reservedProjectIdTool) {
   );
 }
 
-/** The tools a request in this context lists; without a project, project tools take a projectId argument. */
+/** getEnabledTools lists the tools enabled in context, adding a projectId argument when no project is bound. */
 export async function getEnabledTools(
   context: ServerContext,
 ): Promise<RegisteredTool[]> {
