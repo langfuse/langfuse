@@ -184,18 +184,12 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} toolchain AS builder
 
 WORKDIR /app
 
-# Every release bumps the package.json versions, which re-runs the install
-# below. The store lives in a cache mount so that run re-links packages
-# instead of downloading all of them.
-ENV pnpm_config_store_dir=/pnpm/store
-
 # First install the dependencies (as they change less often)
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY --from=pruner /app/out/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=pruner /app/out/json/ .
 
-RUN --mount=type=cache,id=langfuse-pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # pnpm can verify dependencies before each `pnpm run`, so every command
 # spawned by turbo re-checks node_modules via file mtimes. Cached install
@@ -234,8 +228,7 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} builder AS prod-deps
 # we only need the prod + generated prisma client plus .prisma artifacts
 # pnpm deploy materializes linked workspace packages into the standalone artifact.
 COPY scripts/docker/prune-node-modules.sh /usr/local/bin/prune-node-modules
-RUN --mount=type=cache,id=langfuse-pnpm-store,target=/pnpm/store \
-    pnpm --filter worker deploy --prod /prod/worker && \
+RUN pnpm --filter worker deploy --prod /prod/worker && \
     builder_prisma_client_dir="$(find /app/node_modules/.pnpm -path '*/node_modules/@prisma/client' -type d | head -n 1)" && \
     deployed_prisma_client_dir="$(find /prod/worker/node_modules/.pnpm -path '*/node_modules/@prisma/client' -type d | head -n 1)" && \
     builder_prisma_runtime_dir="$(dirname "$(dirname "$builder_prisma_client_dir")")/.prisma" && \
