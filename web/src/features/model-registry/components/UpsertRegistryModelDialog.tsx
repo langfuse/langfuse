@@ -6,8 +6,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { AsyncSelectInput } from "@/src/components/design-system/AsyncSelectInput/AsyncSelectInput";
-import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
+import {
+  CAPABILITY_STATES,
+  capabilitiesFromStates,
+  getCapabilityState,
+} from "@/src/features/model-registry/capabilityState";
 import {
   defaultParamsFromFields,
   fieldsFromDefaultParams,
@@ -26,15 +30,17 @@ import { api } from "@/src/utils/api";
 const AUTOMATIC_PRICING = "none";
 const AUTOMATIC_LABEL = "Automatic";
 
-const CAPABILITY_DESCRIPTIONS: Record<
-  (typeof CAPABILITY_KEYS)[number],
+const CAPABILITY_STATE_LABELS: Record<
+  (typeof CAPABILITY_STATES)[number],
   string
 > = {
-  tools: "This model supports tool calling.",
-  vision: "This model supports vision.",
-  jsonMode: "This model supports JSON mode.",
-  reasoning: "This model supports reasoning.",
+  unknown: "Unknown",
+  supported: "Supported",
+  unsupported: "Not supported",
 };
+
+const CAPABILITY_DESCRIPTION =
+  "Capabilities: leave a capability as Unknown if you have not checked it. Langfuse only warns about one marked Not supported.";
 
 // Numbers are kept as text while editing and converted on submit.
 const optionalPositiveInt = z
@@ -59,10 +65,10 @@ const FormSchema = z.object({
   status: z.enum(REGISTRY_MODEL_STATUSES),
   contextWindow: optionalPositiveInt,
   maxOutputTokens: optionalPositiveInt,
-  tools: z.boolean(),
-  vision: z.boolean(),
-  jsonMode: z.boolean(),
-  reasoning: z.boolean(),
+  tools: z.enum(CAPABILITY_STATES),
+  vision: z.enum(CAPABILITY_STATES),
+  jsonMode: z.enum(CAPABILITY_STATES),
+  reasoning: z.enum(CAPABILITY_STATES),
   temperature: optionalNumber,
   topP: optionalNumber,
   maxTokens: optionalPositiveInt,
@@ -88,10 +94,10 @@ function toFormValues(model?: RegistryModelRow): FormValues {
     status: model?.status ?? "active",
     contextWindow: toText(model?.contextWindow),
     maxOutputTokens: toText(model?.maxOutputTokens),
-    tools: Boolean(model?.capabilities.tools),
-    vision: Boolean(model?.capabilities.vision),
-    jsonMode: Boolean(model?.capabilities.jsonMode),
-    reasoning: Boolean(model?.capabilities.reasoning),
+    tools: getCapabilityState(model?.capabilities ?? {}, "tools"),
+    vision: getCapabilityState(model?.capabilities ?? {}, "vision"),
+    jsonMode: getCapabilityState(model?.capabilities ?? {}, "jsonMode"),
+    reasoning: getCapabilityState(model?.capabilities ?? {}, "reasoning"),
     ...fieldsFromDefaultParams(model?.defaultParams),
     // An automatic match stays automatic: saving it as a link would freeze it.
     pricingModelId:
@@ -183,12 +189,7 @@ export function UpsertRegistryModelDialog({
       status: values.status,
       contextWindow: toNumber(values.contextWindow) ?? null,
       maxOutputTokens: toNumber(values.maxOutputTokens) ?? null,
-      capabilities: {
-        tools: values.tools,
-        vision: values.vision,
-        jsonMode: values.jsonMode,
-        reasoning: values.reasoning,
-      },
+      capabilities: capabilitiesFromStates(values),
       defaultParams,
       pricingModelId:
         values.pricingModelId === AUTOMATIC_PRICING
@@ -269,25 +270,21 @@ export function UpsertRegistryModelDialog({
             label="Max output tokens"
             inputMode="numeric"
           />
+          <p className="text-muted-foreground text-sm">
+            {CAPABILITY_DESCRIPTION}
+          </p>
           {CAPABILITY_KEYS.map((key) => (
-            <Form.Field
+            <Form.SelectInputField
               key={key}
               control={form.control}
               name={key}
               label={CAPABILITY_LABELS[key]}
-            >
-              {(field) => (
-                <SwitchInput
-                  id={field.id}
-                  name={field.name}
-                  checked={field.value}
-                  onCheckedChange={field.onChange}
-                  onBlur={field.onBlur}
-                  description={CAPABILITY_DESCRIPTIONS[key]}
-                  aria-describedby={field.inputDescribedById}
-                />
-              )}
-            </Form.Field>
+              placeholder="Select"
+              options={CAPABILITY_STATES.map((state) => ({
+                value: state,
+                label: CAPABILITY_STATE_LABELS[state],
+              }))}
+            />
           ))}
           <Form.InputField
             control={form.control}
