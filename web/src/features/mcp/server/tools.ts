@@ -6,7 +6,6 @@
  */
 
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
-import type { ProjectAction } from "@langfuse/shared/rbac";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
 import type { ServerContext } from "../types";
 import { promptsFeature } from "./prompts";
@@ -40,9 +39,10 @@ const projectIdArgumentDescription =
   "ID of the project to run this tool in. Take it from a Langfuse URL (`/project/<projectId>/...`) when the user gives one; otherwise call listProjects and match the project's name, and ask the user if more than one matches.";
 
 /** A tool's definition (for the MCP protocol) and its handler. */
-export type RegisteredTool<TName extends string = string> =
-  | SkipAuthzTool<TName>
-  | ProjectTool<TName>;
+export interface RegisteredTool<TName extends string = string> {
+  definition: ToolDefinition<TName>;
+  handler: ToolHandler<any>;
+}
 
 /**
  * A feature domain (prompts, datasets, ...) and its tools.
@@ -185,15 +185,10 @@ export function canCallTool(
   );
 }
 
-/** skipsAuthz reports whether a tool runs without authorizing a project. */
-export function skipsAuthz(tool: RegisteredTool): tool is SkipAuthzTool {
-  return tool.definition.action === __dangerouslySkipAuthz;
-}
-
 /** withProjectIdArgument adds the required projectId argument to a project tool's input schema. */
 function withProjectIdArgument(tool: RegisteredTool): RegisteredTool {
-  if (skipsAuthz(tool)) return tool;
   const { definition } = tool;
+  if (definition.action === __dangerouslySkipAuthz) return tool;
   const { inputSchema } = definition;
   return {
     ...tool,
@@ -213,15 +208,3 @@ function withProjectIdArgument(tool: RegisteredTool): RegisteredTool {
     },
   };
 }
-
-/** SkipAuthzTool is a tool that runs in no project, such as getHealth and listProjects. */
-type SkipAuthzTool<TName extends string = string> = {
-  definition: ToolDefinition<TName, typeof __dangerouslySkipAuthz>;
-  handler: ToolHandler<any, ServerContext>;
-};
-
-/** ProjectTool is a tool authorized in, and run in, one project. */
-type ProjectTool<TName extends string = string> = {
-  definition: ToolDefinition<TName, ProjectAction>;
-  handler: ToolHandler<any>;
-};
