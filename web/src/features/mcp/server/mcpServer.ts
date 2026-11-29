@@ -267,7 +267,9 @@ function requireProjectId(
   args: Record<string, unknown> | undefined,
 ): string {
   const requested = args?.[projectIdArgument];
-  assertValidProjectId(requested);
+  if (!isValidProjectIdArg(requested)) {
+    throw new InvalidRequestError("`projectId` must be a non-empty string.");
+  }
   const projectId = requested ?? context.projectId;
   if (projectId) return projectId;
   throw new InvalidRequestError(
@@ -275,14 +277,9 @@ function requireProjectId(
   );
 }
 
-/** assertValidProjectId rejects a projectId argument that is present but not a non-empty string. */
-function assertValidProjectId(
-  projectId: unknown,
-): asserts projectId is string | undefined {
-  if (projectId === undefined) return;
-  if (typeof projectId !== "string" || projectId.length === 0) {
-    throw new InvalidRequestError("`projectId` must be a non-empty string.");
-  }
+/** isValidProjectIdArg reports whether a projectId argument is absent or a non-empty string. */
+function isValidProjectIdArg(pid: unknown): pid is string | undefined {
+  return pid === undefined || (typeof pid === "string" && pid.length > 0);
 }
 
 /** withoutProjectId removes the projectId argument before the tool validates its own input. */
