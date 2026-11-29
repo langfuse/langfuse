@@ -126,7 +126,7 @@ describe("model registry tRPC router", () => {
         maxReasoningTokens: 2048,
         providerOptions: { reasoning_effort: "high" },
       },
-      connectionAvailable: false,
+      connection: "no_connection",
     });
   });
 
@@ -238,7 +238,49 @@ describe("model registry tRPC router", () => {
       "custom-a",
       "custom-b",
     ]);
-    expect(models.every((m) => m.connectionAvailable)).toBe(true);
+    expect(models.every((m) => m.connection === "available")).toBe(true);
+  });
+
+  it("says why an entry cannot run: no connection, or a connection that does not list the model", async () => {
+    const { projectId, caller } = await createCaller();
+    await prisma.llmApiKeys.create({
+      data: {
+        projectId,
+        provider: "my-openai",
+        adapter: "openai",
+        secretKey: "not-a-real-secret",
+        displaySecretKey: "...cret",
+        customModels: ["listed"],
+        withDefaultModels: false,
+      },
+    });
+    const listed = await caller.modelRegistry.upsert(
+      baseModel(projectId, { provider: "my-openai", modelId: "listed" }),
+    );
+    const unlisted = await caller.modelRegistry.upsert(
+      baseModel(projectId, { provider: "my-openai", modelId: "newer-model" }),
+    );
+    const noConnection = await caller.modelRegistry.upsert(
+      baseModel(projectId, { provider: "no-such-connection", modelId: "x" }),
+    );
+
+    const { models } = await caller.modelRegistry.getAll({
+      projectId,
+      searchString: "",
+      page: 0,
+      limit: 50,
+    });
+    const statusOf = (id: string) =>
+      models.find((m) => m.id === id)?.connection;
+    expect(statusOf(listed.id)).toBe("available");
+    expect(statusOf(unlisted.id)).toBe("model_not_listed");
+    expect(statusOf(noConnection.id)).toBe("no_connection");
+
+    const one = await caller.modelRegistry.getById({
+      projectId,
+      id: unlisted.id,
+    });
+    expect(one.connection).toBe("model_not_listed");
   });
 
   it("lets a project member read the registry but not change it", async () => {

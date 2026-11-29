@@ -18,6 +18,7 @@ import {
   saveRegistryModel,
 } from "@/src/features/model-registry/server/registryModelService";
 import {
+  type RegistryConnectionStatus,
   RegistryModelListInputSchema,
   UpsertRegistryModelSchema,
 } from "@/src/features/model-registry/validation";
@@ -55,23 +56,37 @@ type ProjectOwner = {
   organizationId: string;
 };
 
-/** Which `provider` + `modelId` pairs an effective LLM connection can run. */
+/** Which `provider` + `modelId` pairs an effective LLM connection can run, and which providers have one. */
 async function getRunnableModelKeys(owner: ProjectOwner) {
   const { data } =
     await new LlmConnectionService().listEffectiveWithAvailableModels({
       owner,
     });
   const keys = new Set<string>();
+  const providers = new Set<string>();
   for (const connection of data) {
+    providers.add(connection.provider);
     for (const model of connection.availableModels) {
       keys.add(`${connection.provider}::${model}`);
     }
   }
-  return { keys, connections: data };
+  return { keys, providers, connections: data };
 }
 
 const runnableKey = (provider: string, modelId: string) =>
   `${provider}::${modelId}`;
+
+function getConnectionStatus(
+  runnable: { keys: Set<string>; providers: Set<string> },
+  entry: { provider: string; modelId: string },
+): RegistryConnectionStatus {
+  if (runnable.keys.has(runnableKey(entry.provider, entry.modelId))) {
+    return "available";
+  }
+  return runnable.providers.has(entry.provider)
+    ? "model_not_listed"
+    : "no_connection";
+}
 
 export const modelRegistryRouter = createTRPCRouter({
   getAll: protectedProjectProcedure
@@ -123,7 +138,7 @@ export const modelRegistryRouter = createTRPCRouter({
         models: rows.map((row) =>
           toRegistryModelRow(
             row,
-            runnable.keys.has(runnableKey(row.provider, row.modelId)),
+            getConnectionStatus(runnable, row),
             pricing ? (pricing.get(row.id) ?? null) : undefined,
           ),
         ),
@@ -156,7 +171,7 @@ export const modelRegistryRouter = createTRPCRouter({
       });
       return toRegistryModelRow(
         row,
-        runnable.keys.has(runnableKey(row.provider, row.modelId)),
+        getConnectionStatus(runnable, row),
         pricing.get(row.id) ?? null,
       );
     }),
