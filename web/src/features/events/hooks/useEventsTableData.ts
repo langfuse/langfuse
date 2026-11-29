@@ -354,26 +354,18 @@ export function useTraceTotalCosts({
   enabled,
 }: {
   projectId: string;
-  rows:
-    | ReadonlyArray<{ traceId?: string | null; startTime?: Date | null }>
-    | undefined;
+  rows: ReadonlyArray<{ traceId?: string | null }> | undefined;
   enabled: boolean;
-}): ReadonlyMap<string, number> {
+}): { costs: ReadonlyMap<string, number>; isLoading: boolean } {
   const payload = useMemo(() => {
-    const withTrace = (rows ?? []).filter(
-      (o): o is { traceId: string; startTime: Date } =>
-        Boolean(o.traceId && o.startTime),
-    );
-    if (withTrace.length === 0) {
-      return null;
-    }
-    return {
-      projectId,
-      traceIds: Array.from(new Set(withTrace.map((o) => o.traceId))),
-      minStartTime: new Date(
-        Math.min(...withTrace.map((o) => o.startTime.getTime())),
+    const traceIds = Array.from(
+      new Set(
+        (rows ?? [])
+          .map((o) => o.traceId)
+          .filter((id): id is string => Boolean(id)),
       ),
-    };
+    );
+    return traceIds.length > 0 ? { projectId, traceIds } : null;
   }, [rows, projectId]);
 
   const query = api.events.traceTotalCosts.useQuery(payload!, {
@@ -382,11 +374,13 @@ export function useTraceTotalCosts({
     refetchOnWindowFocus: false,
   });
 
-  return useMemo(
+  const costs = useMemo(
     () =>
       query.data
         ? new Map(query.data.map((r) => [r.traceId, r.totalCost]))
         : EMPTY_TRACE_TOTAL_COSTS,
     [query.data],
   );
+
+  return { costs, isLoading: query.isLoading };
 }

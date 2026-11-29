@@ -3797,7 +3797,6 @@ exports[`golden: events point-reads & existence family > getTraceTotalCostsFromE
         "golden-trace",
         "golden-trace-b",
       ],
-      "param3": "2025-12-29 23:00:00.000",
     },
     "route": "unknown",
     "sql": "SELECT
@@ -3806,7 +3805,6 @@ exports[`golden: events point-reads & existence family > getTraceTotalCostsFromE
 FROM events_core AS e
 WHERE (e.project_id = {param1:String})
     AND (e.trace_id IN ({param2:Array(String)}))
-    AND (e.start_time >= {param3:DateTime64(6)})
 GROUP BY e.trace_id",
   },
 ]

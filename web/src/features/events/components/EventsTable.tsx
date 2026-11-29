@@ -244,6 +244,7 @@ export type EventsTableRow = {
   usageDetails: Record<string, number>;
   totalCost?: number;
   traceTotalCost?: number;
+  traceTotalCostLoading?: boolean;
   cost: {
     inputCost?: number;
     outputCost?: number;
@@ -504,6 +505,7 @@ export default function ObservationsEventsTable({
       utils.events.countAll.invalidate(),
       // Invalidate filterOptions too so the "Total ≈ X" count refreshes.
       utils.events.filterOptions.invalidate(),
+      utils.events.traceTotalCosts.invalidate(),
       utils.dashboard.executeQuery.invalidate(),
     ]);
   }, [utils]);
@@ -1168,6 +1170,7 @@ export default function ObservationsEventsTable({
       utils.events.countAll.invalidate();
       // Refresh filterOptions so the "Total ≈ X" count updates after a delete.
       utils.events.filterOptions.invalidate();
+      utils.events.traceTotalCosts.invalidate();
       utils.traces.all.invalidate();
     },
   });
@@ -1502,8 +1505,11 @@ export default function ObservationsEventsTable({
       },
       cell: ({ row }) => {
         const value: number | undefined = row.getValue("traceTotalCost");
-        return value !== undefined ? (
-          <span>{usdFormatter(value)}</span>
+        if (value !== undefined) {
+          return <span>{usdFormatter(value)}</span>;
+        }
+        return row.original.traceTotalCostLoading ? (
+          <Skeleton className="h-4 w-1/2" />
         ) : undefined;
       },
       enableHiding: true,
@@ -1836,11 +1842,12 @@ export default function ObservationsEventsTable({
     columns,
   );
 
-  const traceTotalCosts = useTraceTotalCosts({
-    projectId,
-    rows: observations.status === "success" ? observations.rows : undefined,
-    enabled: !chartActive && columnVisibility.traceTotalCost !== false,
-  });
+  const { costs: traceTotalCosts, isLoading: isTraceTotalCostLoading } =
+    useTraceTotalCosts({
+      projectId,
+      rows: observations.status === "success" ? observations.rows : undefined,
+      enabled: !chartActive && columnVisibility.traceTotalCost !== false,
+    });
 
   const peekNavigationProps = usePeekNavigation({
     queryParams: ["observation", "display", "timestamp", "traceId"],
@@ -1957,6 +1964,7 @@ export default function ObservationsEventsTable({
               traceTotalCost: observation.traceId
                 ? traceTotalCosts.get(observation.traceId)
                 : undefined,
+              traceTotalCostLoading: isTraceTotalCostLoading,
               cost: {
                 inputCost: observation.inputCost ?? undefined,
                 outputCost: observation.outputCost ?? undefined,
@@ -2010,7 +2018,7 @@ export default function ObservationsEventsTable({
         : [];
 
     return result;
-  }, [observations, traceTotalCosts]);
+  }, [observations, traceTotalCosts, isTraceTotalCostLoading]);
 
   const visibleRows = useMemo(
     () =>
