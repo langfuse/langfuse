@@ -12,7 +12,7 @@ export function PromptModelFields({ projectId }: { projectId: string }) {
   const selectedId = watch("registryModelId") ?? NO_MODEL;
 
   const registry = api.modelRegistry.getAll.useQuery(
-    { projectId, searchString: "", page: 0, limit: 200 },
+    { projectId, searchString: "", page: 0, limit: 200, includePricing: false },
     { refetchOnWindowFocus: false },
   );
   const models = useMemo(() => registry.data?.models ?? [], [registry.data]);

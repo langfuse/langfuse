@@ -49,7 +49,13 @@ export const SaveToPromptButton = ({
       })) ?? [];
 
   const registryModels = api.modelRegistry.getAll.useQuery(
-    { projectId: projectId as string, searchString: "", page: 0, limit: 200 },
+    {
+      projectId: projectId as string,
+      searchString: "",
+      page: 0,
+      limit: 200,
+      includePricing: false,
+    },
     { enabled: Boolean(projectId), refetchOnWindowFocus: false },
   );
   // The registry model the playground is currently set to, if there is one.

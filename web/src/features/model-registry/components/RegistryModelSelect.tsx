@@ -39,7 +39,13 @@ export function RegistryModelSelect({
   const applyQuery = useDebounce(setQuery, 300);
 
   const models = api.modelRegistry.getAll.useQuery(
-    { projectId, searchString: query, page: 0, limit: 100 },
+    {
+      projectId,
+      searchString: query,
+      page: 0,
+      limit: 100,
+      includePricing: false,
+    },
     { refetchOnWindowFocus: false },
   );
   // Deprecated models stay in the registry but are not offered for new runs.

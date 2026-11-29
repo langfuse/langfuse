@@ -53,6 +53,10 @@ export const RegistryModelListInputSchema = z.object({
   // Zero-based, matching the table's pagination state.
   page: z.number().int().nonnegative().default(0),
   limit: z.number().int().positive().max(200).default(50),
+  // Finding each entry's pricing definition matches its model id against every definition, so it
+  // is the costly part of a list. A caller that does not show pricing, such as a model picker,
+  // turns it off and gets no `pricingModel` on the rows.
+  includePricing: z.boolean().default(true),
 });
 
 /** The model definition that prices a registry entry, and where the link comes from. */
@@ -74,7 +78,8 @@ export type RegistryModelRow = {
   maxOutputTokens: number | null;
   capabilities: RegistryModelCapabilities;
   defaultParams: z.infer<typeof ZodModelConfig> | null;
-  pricingModel: RegistryPricing | null;
+  // Null when no definition prices the entry. Absent when the list was read without pricing.
+  pricingModel?: RegistryPricing | null;
   // True when an effective LLM connection for `provider` can run `modelId`.
   connectionAvailable: boolean;
   createdAt: Date;

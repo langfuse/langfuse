@@ -807,6 +807,20 @@ describe("model registry tRPC router", () => {
       expect(byName.Auto).toMatchObject({ id: matching.id, source: "matched" });
       expect(byName.Picked).toMatchObject({ id: picked.id, source: "linked" });
       expect(byName.None).toBeNull();
+
+      // A picker does not show pricing, so it can leave the lookup out. Nothing is returned for
+      // an entry then, which is not the same as "no definition matches".
+      const withoutPricing = await caller.modelRegistry.getAll({
+        projectId,
+        searchString: "",
+        page: 0,
+        limit: 50,
+        includePricing: false,
+      });
+      expect(withoutPricing.models).toHaveLength(models.length);
+      for (const model of withoutPricing.models) {
+        expect(model.pricingModel).toBeUndefined();
+      }
     });
 
     it("counts a generation for the entry named like it, and finds entries by their definition", async () => {

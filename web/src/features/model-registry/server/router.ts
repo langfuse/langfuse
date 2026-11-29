@@ -112,17 +112,19 @@ export const modelRegistryRouter = createTRPCRouter({
         }),
       ]);
 
-      const pricing = await resolveRegistryPricing({
-        projectId: input.projectId,
-        entries: rows,
-      });
+      const pricing = input.includePricing
+        ? await resolveRegistryPricing({
+            projectId: input.projectId,
+            entries: rows,
+          })
+        : null;
 
       return {
         models: rows.map((row) =>
           toRegistryModelRow(
             row,
             runnable.keys.has(runnableKey(row.provider, row.modelId)),
-            pricing.get(row.id) ?? null,
+            pricing ? (pricing.get(row.id) ?? null) : undefined,
           ),
         ),
         totalCount,
