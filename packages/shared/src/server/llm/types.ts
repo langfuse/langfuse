@@ -358,23 +358,22 @@ export const ZodModelConfig = z.object({
   providerOptions: JSONObjectSchema.optional(),
 });
 
-// Experiment config
-export const ExperimentMetadataSchema = z
-  .object({
-    prompt_id: z.string(),
-    provider: z.string(),
-    model: z.string(),
-    // The model registry entry the run was started from. Provider and model are what run;
-    // the id lets the run keep pointing at its entry if the entry is edited later.
-    registry_model_id: z.string().optional(),
-    model_params: ZodModelConfig,
-    structured_output_schema: LLMJSONSchema.optional(),
-    experiment_name: z.string().optional(),
-    experiment_run_name: z.string().optional(),
-    error: z.string().optional(),
-    dataset_version: z.coerce.date().optional(),
-  })
-  .strict();
+// Experiment config. Written by web and parsed by the worker. Keys the schema does not know are
+// ignored, not rejected, so web can add a key without requiring the worker to deploy first.
+export const ExperimentMetadataSchema = z.object({
+  prompt_id: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  // The model registry entry the run was started from. Provider and model are what run;
+  // the id lets the run keep pointing at its entry if the entry is edited later.
+  registry_model_id: z.string().optional(),
+  model_params: ZodModelConfig,
+  structured_output_schema: LLMJSONSchema.optional(),
+  experiment_name: z.string().optional(),
+  experiment_run_name: z.string().optional(),
+  error: z.string().optional(),
+  dataset_version: z.coerce.date().optional(),
+});
 export type ExperimentMetadata = z.infer<typeof ExperimentMetadataSchema>;
 
 // NOTE: Update docs page when changing this! https://langfuse.com/docs/prompt-management/features/playground#openai-playground--anthropic-playground
