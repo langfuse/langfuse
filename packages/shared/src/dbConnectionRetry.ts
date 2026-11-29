@@ -1,3 +1,6 @@
+// Prisma extension that retries read queries on transient Postgres connection
+// loss; writes and raw queries are never retried.
+
 import { Prisma } from "@prisma/client";
 import { backOff } from "exponential-backoff";
 import { logger } from "./server/logger";
@@ -47,13 +50,13 @@ const isConnectionError = (error: unknown): boolean => {
 // Retries cover a Postgres restart (e.g. an Aurora minor-version upgrade or
 // failover), which refuses connections for one to two seconds.
 // Writes and raw queries are never retried: a dropped connection may already
-// have committed them, and a retried operation from a batch $transaction would
-// run outside that transaction.
+// have committed them.
 const isRetryable = (error: unknown, operation: string): boolean =>
   READ_OPERATIONS.has(operation) && isConnectionError(error);
 
 const MAX_ATTEMPTS = 4;
 
+/** @internal */
 export const withPostgresConnectionRetry = <T>(
   context: { model?: string; operation: string },
   run: () => Promise<T>,
@@ -79,7 +82,16 @@ export const withPostgresConnectionRetry = <T>(
 export const postgresConnectionRetryExtension = Prisma.defineExtension({
   name: "postgresConnectionRetry",
   query: {
-    $allOperations({ model, operation, args, query }) {
+    $allOperations(params) {
+      const { model, operation, args, query } = params;
+      // Prisma exposes transaction membership only through undocumented runtime
+      // metadata. Batch read retries can escape the transaction; interactive
+      // read retries cannot recover a transaction whose connection is gone.
+      const { __internalParams } = params as typeof params & {
+        __internalParams?: { transaction?: unknown };
+      };
+      if (__internalParams?.transaction !== undefined) return query(args);
+
       return withPostgresConnectionRetry({ model, operation }, () =>
         query(args),
       );

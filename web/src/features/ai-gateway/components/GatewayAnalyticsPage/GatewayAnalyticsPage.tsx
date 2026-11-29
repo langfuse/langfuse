@@ -1,108 +1,158 @@
-import { ChartColumn } from "@langfuse/icons";
-
-import Header from "@/src/components/layouts/header";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { useState } from "react";
+import { TimeRangePicker } from "@/src/components/date-picker";
+import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { Skeleton } from "@/src/components/ui/skeleton";
 import { GatewayAnalyticsDashboard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsDashboard/GatewayAnalyticsDashboard";
-import { GatewaySetupEmptyState } from "@/src/features/ai-gateway/components/GatewaySetupEmptyState/GatewaySetupEmptyState";
-import { useGatewayConfig } from "@/src/features/ai-gateway/components/GatewaySetupPage/hooks/useGatewayConfig";
-import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
+import { GatewayAnalyticsNoKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsNoKeysEmptyState/GatewayAnalyticsNoKeysEmptyState";
+import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
+import { GATEWAY_ANALYTICS_WIDGETS } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgets";
+import { useGatewayAnalyticsView } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsView";
+import {
+  GATEWAY_ANALYTICS_DOCS_URL,
+  GATEWAY_FIRST_REQUEST_DOCS_URL,
+} from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
+import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
+import { ConnectedGatewayCreateFirstKeyPlaceholder } from "@/src/features/ai-gateway/components/GatewayCreateFirstKeyPlaceholder/ConnectedGatewayCreateFirstKeyPlaceholder";
+import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { GatewayTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayTrafficDiagram";
+import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
+import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import type { TimeRange } from "@/src/utils/date-range-utils";
+import { cn } from "@/src/utils/tailwind";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/constants/gatewayAnalyticsTimeRangePresets";
 
-/** Managers only; the settings route sends them to Setup until ingestion is configured. */
+/**
+ * Managers see all gateway usage; members see only their own, which the
+ * server enforces. The settings route sends managers to Setup until ingestion
+ * is configured.
+ */
 export function GatewayAnalyticsPage({
   organizationId,
 }: {
   organizationId: string;
 }) {
-  const configState = useGatewayConfig(organizationId);
-  const v4WriteMode = useLangfuseV4WriteMode();
+  // Above the view switch, so the new key's dialog stays open when the view changes.
+  return (
+    <CreateGatewayApiKeyDialogController organizationId={organizationId}>
+      {({ openDialog }) => (
+        <GatewayAnalyticsContent
+          organizationId={organizationId}
+          onCreateKey={openDialog}
+        />
+      )}
+    </CreateGatewayApiKeyDialogController>
+  );
+}
 
-  // Widgets run v2 queries, which legacy write mode does not serve.
-  if (v4WriteMode === "legacy") {
-    return <AnalyticsNeedEvents />;
-  }
-  if (configState.status === "pending") {
-    return <AnalyticsSkeleton />;
-  }
-  if (configState.status === "error") {
-    return <AnalyticsLoadError retry={configState.retry} />;
-  }
+function GatewayAnalyticsContent({
+  organizationId,
+  onCreateKey,
+}: {
+  organizationId: string;
+  onCreateKey: () => void;
+}) {
+  const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  const view = useGatewayAnalyticsView(organizationId);
+  const [timeRange, setTimeRange] = useState<TimeRange>({
+    range: "last30Days",
+  });
 
-  const project = configState.config?.defaultIngestionProject;
-  if (
-    configState.config?.ingestionMode === "NONE" ||
-    !project ||
-    project.deletedAt
-  ) {
-    return <AnalyticsUnavailable organizationId={organizationId} />;
+  if (view === "notSetUp") return <ConnectedGatewayNotSetUpNotice />;
+  if (view === "notRecorded") {
+    return <AnalyticsNotRecorded canManageGateway={canManageGateway} />;
+  }
+  if (view === "noKeys") {
+    return canManageGateway ? (
+      <NoKeysEmptyState organizationId={organizationId} />
+    ) : (
+      <ConnectedGatewayCreateFirstKeyPlaceholder
+        organizationId={organizationId}
+        onCreateKey={onCreateKey}
+      />
+    );
   }
   return (
-    <GatewayAnalyticsDashboard
-      organizationId={organizationId}
-      projectId={project.id}
+    <>
+      {/* Rendered while the setup status loads too, so the header controls do not pop in. */}
+      <PageHeaderControlsPortal>
+        <TimeRangePicker
+          timeRange={timeRange}
+          onTimeRangeChange={setTimeRange}
+          timeRangePresets={GATEWAY_ANALYTICS_TIME_RANGE_PRESETS}
+          className="my-0 max-w-full overflow-x-auto"
+          triggerClassName="px-2"
+        />
+      </PageHeaderControlsPortal>
+      {view === "loading" ? (
+        <AnalyticsSkeleton />
+      ) : (
+        <GatewayAnalyticsDashboard
+          organizationId={organizationId}
+          timeRange={timeRange}
+          canManageGateway={canManageGateway}
+        />
+      )}
+    </>
+  );
+}
+
+function NoKeysEmptyState({ organizationId }: { organizationId: string }) {
+  return (
+    <GatewayAnalyticsNoKeysEmptyState
+      gatewayKeysHref={buildGatewayPagePath(
+        organizationId,
+        GATEWAY_PAGE_SLUGS.apiKeys,
+      )}
+      docsHref={GATEWAY_FIRST_REQUEST_DOCS_URL}
     />
   );
 }
 
-function AnalyticsUnavailable({ organizationId }: { organizationId: string }) {
+function AnalyticsNotRecorded({
+  canManageGateway,
+}: {
+  canManageGateway: boolean;
+}) {
   return (
-    <div className="flex flex-col gap-4">
-      <Header title="Gateway analytics" />
-      <GatewaySetupEmptyState
-        icon={ChartColumn}
-        title="Gateway requests are not recorded"
-        description="Analytics are built from the traces the gateway writes to its ingestion project. Turn on usage or full ingestion in Setup to see cost and usage here."
-        actions={[
-          {
-            type: "link",
-            label: "Open Setup",
-            href: `/organization/${organizationId}/settings/ai-gateway`,
-          },
-        ]}
+    <GatewayPlaceholder.Frame
+      title="Gateway requests aren’t recorded"
+      description={
+        canManageGateway
+          ? "Analytics are built from the traces the gateway writes to its ingestion project. Turn on usage or full ingestion with the Ingestion button at the top right to see cost and usage here."
+          : "Ask your organization admin to turn on usage or full ingestion for the AI Gateway to see your cost and usage here."
+      }
+    >
+      <Button
+        variant="outline"
+        text="How gateway analytics work"
+        href={GATEWAY_ANALYTICS_DOCS_URL}
       />
-    </div>
+      <GatewayTrafficDiagram />
+    </GatewayPlaceholder.Frame>
   );
 }
 
-function AnalyticsNeedEvents() {
-  return (
-    <div className="flex flex-col gap-4">
-      <Header title="Gateway analytics" />
-      <GatewaySetupEmptyState
-        icon={ChartColumn}
-        title="Analytics are not available on this deployment"
-        description="Gateway analytics read from the events tables, which are not written while LANGFUSE_MIGRATION_V4_WRITE_MODE is legacy."
-      />
-    </div>
-  );
-}
-
-function AnalyticsLoadError({ retry }: { retry: () => void }) {
-  return (
-    <div className="flex flex-col gap-4">
-      <Header title="Gateway analytics" />
-      <Alert variant="destructive">
-        <Alert.Title>Gateway configuration could not be loaded</Alert.Title>
-        <Alert.Description>
-          Analytics need the gateway&apos;s ingestion project.
-        </Alert.Description>
-      </Alert>
-      <div>
-        <Button text="Retry" variant="secondary" onClick={retry} />
-      </div>
-    </div>
-  );
-}
-
+/** Mirrors the dashboard's widget grid so nothing moves when it loads. */
 function AnalyticsSkeleton() {
   return (
     <div
       className="flex flex-col gap-4"
       data-testid="gateway-analytics-loading"
     >
-      <Skeleton className="h-7 w-48" />
-      <Skeleton className="h-80 w-full" />
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
+        {GATEWAY_ANALYTICS_WIDGETS.map((widget) => (
+          <Skeleton
+            key={widget.id}
+            className={cn(
+              "rounded-lg",
+              GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES[widget.size],
+            )}
+          />
+        ))}
+      </div>
     </div>
   );
 }

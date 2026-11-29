@@ -1,62 +1,65 @@
-import { useMemo } from "react";
+import { type ComponentProps, useMemo } from "react";
 import type { FilterState } from "@langfuse/shared";
 
+import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
 import { buildGatewayAnalyticsQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/fns/buildGatewayAnalyticsQuery";
-import type { GatewayAnalyticsWidget } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
-import { DashboardCard } from "@/src/features/dashboard/components/cards/DashboardCard";
-import { WidgetContent } from "@/src/features/widgets";
-import { NoDataOrLoading } from "@/src/components/NoDataOrLoading";
+import type { GatewayAnalyticsFetchQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFetchQuery";
+import type {
+  GatewayAnalyticsGranularity,
+  GatewayAnalyticsWidget,
+} from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/types/gatewayAnalyticsWidget";
+import { ConnectedWidgetChartCard } from "@/src/features/widgets/components/ConnectedWidgetChartCard";
 import { cn } from "@/src/utils/tailwind";
 
-const SIZE_CLASSES: Record<GatewayAnalyticsWidget["size"], string> = {
-  small: "h-40",
-  medium: "h-96 lg:col-span-3",
-  full: "h-96 lg:col-span-6",
-};
-
-// A breakdown bar chart draws nothing but empty axes when there are no rows,
-// unlike the time-series and number tiles that already fail into a "No data"
-// card themselves. Hand it one explicitly. Stable node so the chart memo holds.
-const NO_DATA_PLACEHOLDER = <NoDataOrLoading isLoading={false} />;
-
-const BAR_CHART_TYPES = new Set<GatewayAnalyticsWidget["chartType"]>([
-  "HORIZONTAL_BAR",
-  "VERTICAL_BAR",
-]);
-
-export function GatewayAnalyticsWidgetCard({
-  projectId,
-  widget,
-  timeRange,
-  filters,
-  dimensionLabelMap,
-}: {
-  projectId: string;
+type GatewayAnalyticsWidgetCardProps = Pick<
+  ComponentProps<typeof ConnectedWidgetChartCard>,
+  "filter" | "tabs" | "actions" | "displayError"
+> & {
+  fetchQuery: GatewayAnalyticsFetchQuery;
   widget: GatewayAnalyticsWidget;
   timeRange: { from: Date; to: Date };
   filters: FilterState;
+  granularity?: GatewayAnalyticsGranularity;
   dimensionLabelMap?: ReadonlyMap<string, string>;
-}) {
+  /** Keep the card loading while labels resolve so raw IDs never flash. */
+  isWaitingForLabels?: boolean;
+};
+
+export function GatewayAnalyticsWidgetCard({
+  fetchQuery,
+  widget,
+  timeRange,
+  filters,
+  granularity,
+  dimensionLabelMap,
+  isWaitingForLabels = false,
+  filter,
+  tabs,
+  actions,
+  displayError,
+}: GatewayAnalyticsWidgetCardProps) {
   const query = useMemo(
-    () => buildGatewayAnalyticsQuery(widget, timeRange, filters),
-    [widget, timeRange, filters],
+    () => buildGatewayAnalyticsQuery(widget, timeRange, filters, granularity),
+    [widget, timeRange, filters, granularity],
   );
 
   return (
-    <DashboardCard
+    <div
       className={cn(
         // Series labels can be member names, emails and key notes.
-        "ph-no-capture min-w-0 lg:col-span-2",
-        SIZE_CLASSES[widget.size],
+        "ph-no-capture min-w-0",
+        GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES[widget.size],
       )}
-      title={widget.name}
-      description={widget.description}
-      // WidgetContent renders its own loading state.
-      isLoading={false}
-      cardContentClassName="min-h-0"
     >
-      <WidgetContent
-        projectId={projectId}
+      <ConnectedWidgetChartCard
+        title={widget.name}
+        description={widget.description}
+        filter={filter}
+        tabs={tabs}
+        actions={actions}
+        isDisplayLoading={isWaitingForLabels}
+        displayError={displayError}
+        fetchQuery={fetchQuery}
         query={query}
         version="v2"
         chartType={widget.chartType}
@@ -67,12 +70,8 @@ export function GatewayAnalyticsWidgetCard({
         schedulerId={`ai-gateway-analytics:${widget.id}`}
         layoutHint="compact"
         dimensionLabelMap={dimensionLabelMap}
-        emptyState={
-          BAR_CHART_TYPES.has(widget.chartType)
-            ? NO_DATA_PLACEHOLDER
-            : undefined
-        }
+        usdPrecision="cents"
       />
-    </DashboardCard>
+    </div>
   );
 }

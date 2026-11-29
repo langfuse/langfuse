@@ -1,10 +1,14 @@
 import { Plus } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
+import {
+  Stepper,
+  type RichDescription,
+} from "@/src/components/design-system/Stepper/Stepper";
 import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetupPage/constants/gatewaySetup";
 import type { getSetupStepStatus } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/GatewaySetupGuide/fns/getSetupStepStatus";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
+import { formatAvailableGatewayProviderNames } from "@/src/features/ai-gateway/fns/formatAvailableGatewayProviderNames";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 
 export type CredentialStepProps = {
@@ -13,30 +17,24 @@ export type CredentialStepProps = {
   onAddCredential: () => void;
 };
 
-function CredentialStepDescription({
+function credentialStepDescription({
   status,
   firstConnection,
-}: Pick<CredentialStepProps, "status" | "firstConnection">) {
+}: Pick<CredentialStepProps, "status" | "firstConnection">): RichDescription {
   if (status === "complete" && firstConnection) {
-    return <>{providerLabels[firstConnection.provider]} credential added</>;
+    return `${providerLabels[firstConnection.provider]} connection added`;
   }
-  return (
-    <>
-      Connect {Object.values(providerLabels).join(" or ")} with an API key.
-      Available models are loaded from the provider.
-      {status === "current" ? (
-        <>
-          {" "}
-          <Button
-            variant="text"
-            size="sm"
-            text="How provider credentials work"
-            href={GATEWAY_SETUP.docsUrl}
-          />
-        </>
-      ) : null}
-    </>
-  );
+  const providerNames = formatAvailableGatewayProviderNames();
+  const text = `Connect ${providerNames} with an API key. Available models are loaded from the provider.`;
+  if (status !== "current") return text;
+  return [
+    { type: "text", text: `${text} ` },
+    {
+      type: "link",
+      text: "How provider connections work",
+      href: GATEWAY_SETUP.docsUrl,
+    },
+  ];
 }
 
 export function CredentialStep({
@@ -47,20 +45,14 @@ export function CredentialStep({
   return (
     <Stepper
       number={2}
-      title="Add a provider credential"
-      size="sm"
+      title="Add a provider connection"
       status={status}
       isCollapsible={false}
-      description={
-        <CredentialStepDescription
-          status={status}
-          firstConnection={firstConnection}
-        />
-      }
+      description={credentialStepDescription({ status, firstConnection })}
     >
       {status === "current" ? (
         <div className="flex flex-col items-start pt-1">
-          <Button text="Add credential" icon={Plus} onClick={onAddCredential} />
+          <Button text="Add connection" icon={Plus} onClick={onAddCredential} />
         </div>
       ) : null}
     </Stepper>
