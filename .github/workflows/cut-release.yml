@@ -12,12 +12,6 @@ on:
           - patch
           - minor
           - major
-          - custom
-      custom_version:
-        description: "Explicit semver (e.g. 4.89.0 or 4.89.0-rc.1); used only when version is custom"
-        required: false
-        type: string
-        default: ""
       expected_sha:
         description: "Expected branch HEAD SHA from local preflight (fails if branch moved)"
         required: false
@@ -131,75 +125,31 @@ jobs:
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          INPUT_CUSTOM_VERSION: ${{ inputs.custom_version }}
           INPUT_CONFIRM_MAJOR: ${{ inputs.confirm_major }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          case "${INPUT_VERSION}" in
+            patch | minor | major)
+              ;;
+            *)
+              echo "::error::Unsupported version bump '${INPUT_VERSION}'. Expected patch, minor, or major."
+              exit 1
+              ;;
+          esac
+
+          if [[ "${INPUT_VERSION}" == "major" && "${INPUT_CONFIRM_MAJOR}" != "RELEASE MAJOR" ]]; then
+            echo "::error::Major version bump requires confirm_major='RELEASE MAJOR'."
+            exit 1
+          fi
+
           current_version="$(node -p "require('./package.json').version")"
-          current_major="${current_version%%.*}"
-
-          if [[ "${INPUT_VERSION}" == "custom" ]]; then
-            target="${INPUT_CUSTOM_VERSION#v}"
-            CURRENT_VERSION="${current_version}" TARGET_VERSION="${target}" node <<'NODE'
-          const parse = (v) => {
-            const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/.exec(v);
-            if (!m) throw new Error(`Invalid custom_version '${v}'.`);
-            const pre = m[4] ? m[4].split(".") : [];
-            for (const p of pre) {
-              if (!p || (/^\d+$/.test(p) && p.length > 1 && p.startsWith("0"))) {
-                throw new Error(`Invalid prerelease identifier in custom_version '${v}'.`);
-              }
-            }
-            return { core: [+m[1], +m[2], +m[3]], pre };
-          };
-          const cmp = (a, b) => {
-            for (let i = 0; i < 3; i++) if (a.core[i] !== b.core[i]) return a.core[i] - b.core[i];
-            if (!a.pre.length && !b.pre.length) return 0;
-            if (!a.pre.length) return 1;
-            if (!b.pre.length) return -1;
-            for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
-              const [x, y] = [a.pre[i], b.pre[i]];
-              if (x === undefined) return -1;
-              if (y === undefined) return 1;
-              if (x === y) continue;
-              const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
-              if (xn && yn) return +x - +y;
-              if (xn) return -1;
-              if (yn) return 1;
-              return x < y ? -1 : 1;
-            }
-            return 0;
-          };
-          const cur = parse(process.env.CURRENT_VERSION);
-          const next = parse(process.env.TARGET_VERSION);
-          if (cmp(next, cur) <= 0) {
-            console.error(`::error::custom_version '${process.env.TARGET_VERSION}' must be strictly greater than current version '${process.env.CURRENT_VERSION}'.`);
-            process.exit(1);
-          }
-          NODE
-          else
-            target="${INPUT_VERSION}"
-          fi
-
-          if [[ "${INPUT_VERSION}" == "major" ]]; then
-            if [[ "${INPUT_CONFIRM_MAJOR}" != "RELEASE MAJOR" ]]; then
-              echo "::error::Major version bump requires confirm_major='RELEASE MAJOR'."
-              exit 1
-            fi
-          elif [[ "${INPUT_VERSION}" == "custom" ]]; then
-            target_major="${target%%.*}"
-            if [[ "${target_major}" -gt "${current_major}" && "${INPUT_CONFIRM_MAJOR}" != "RELEASE MAJOR" ]]; then
-              echo "::error::Major version bump (${current_version} -> ${target}) requires confirm_major='RELEASE MAJOR'."
-              exit 1
-            fi
-          fi
 
           git config user.name "langfuse-bot"
           git config user.email "langfuse-bot@langfuse.com"
 
           release_args=(
-            "${target}"
+            "${INPUT_VERSION}"
             --ci
             --no-git.push
             --no-git.requireUpstream
