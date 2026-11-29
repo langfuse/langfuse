@@ -33,7 +33,7 @@ const CONNECTION_LABELS: Record<RegistryConnectionStatus, string | undefined> =
   };
 
 const CONNECTION_DESCRIPTION =
-  "Connected: an LLM connection with this provider name lists the model. Model not listed: the connection exists, but the model is not in its model list; add it as a custom model on the connection to use it in the playground and experiments. No connection: no LLM connection has this provider name.";
+  "Connected: an LLM connection with this provider name lists the model. Model not listed: the connection exists, but the model is not in its model list. Experiments can still use it, but the playground does not pre-fill it and the model dropdowns do not offer it; add it as a custom model on the connection to pick it there. No connection: no LLM connection has this provider name.";
 
 const PRICING_DESCRIPTION =
   "The model definition that prices this model. Langfuse matches it from the model ID, the same way it prices a generation, unless you pick one when you edit the model.";
