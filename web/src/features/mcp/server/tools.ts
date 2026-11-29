@@ -5,8 +5,9 @@
  * create a module in /server/[feature-name]/ and list it in MCP_FEATURES.
  */
 
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import type { ToolDefinition, ToolHandler } from "../core/define-tool";
-import type { McpConnection } from "../types";
+import type { ServerContext } from "../types";
 import { promptsFeature } from "./prompts";
 import { skillsFeature } from "./skills";
 import { observationsFeature } from "./observations";
@@ -31,10 +32,16 @@ import { topicsFeature } from "./topics";
 import { v4MigrationFeature } from "./v4Migration";
 import { appsFeature } from "./apps";
 
+/** projectIdArgument names the project a tool call runs in, for keys bound to no project. */
+export const projectIdArgument = "projectId";
+
+const projectIdArgumentDescription =
+  "ID of the project to run this tool in. Take it from a Langfuse URL (`/project/<projectId>/...`) when the user gives one; otherwise call listProjects and match the project's name, and ask the user if more than one matches.";
+
 /** A tool's definition (for the MCP protocol) and its handler. */
 export interface RegisteredTool<TName extends string = string> {
   definition: ToolDefinition<TName>;
-  handler: ToolHandler<any, any>;
+  handler: ToolHandler<any>;
 }
 
 /**
@@ -63,7 +70,7 @@ export interface McpFeatureModule {
   tools: readonly RegisteredTool[];
 
   /** Whether the feature is offered in the given context (entitlements, flags). */
-  isEnabled?: (context: McpConnection) => boolean | Promise<boolean>;
+  isEnabled?: (context: ServerContext) => boolean | Promise<boolean>;
 }
 
 const MCP_FEATURES = [
@@ -116,9 +123,18 @@ if (duplicate) {
   );
 }
 
-/** The tools a request in this context lists. */
+const reservedProjectIdTool = MCP_TOOLS.find(
+  (tool) => projectIdArgument in (tool.definition.inputSchema.properties ?? {}),
+);
+if (reservedProjectIdTool) {
+  throw new Error(
+    `MCP tool '${reservedProjectIdTool.definition.name}' declares '${projectIdArgument}', which selects the project`,
+  );
+}
+
+/** The tools a request in this context lists; without a project, project tools take a projectId argument. */
 export async function getEnabledTools(
-  context: McpConnection,
+  context: ServerContext,
 ): Promise<RegisteredTool[]> {
   const enabled = await Promise.all(
     MCP_FEATURES.map(async (feature: McpFeatureModule) =>
@@ -127,7 +143,9 @@ export async function getEnabledTools(
         : [],
     ),
   );
-  return enabled.flat();
+  const tools = enabled.flat();
+  if (context.projectId) return tools;
+  return tools.map(withProjectIdArgument);
 }
 
 /**
@@ -136,7 +154,7 @@ export async function getEnabledTools(
  */
 export async function getEnabledTool(
   name: string,
-  context: McpConnection,
+  context: ServerContext,
 ): Promise<RegisteredTool | undefined> {
   for (const feature of MCP_FEATURES as readonly McpFeatureModule[]) {
     const tool = feature.tools.find((t) => t.definition.name === name);
@@ -156,7 +174,7 @@ export async function getEnabledTool(
  */
 export function canCallTool(
   tool: RegisteredTool,
-  context: McpConnection,
+  context: ServerContext,
 ): boolean {
   const { inAppAgent } = context;
   return (
@@ -165,4 +183,28 @@ export function canCallTool(
     (inAppAgent.permissions === "tool-allowlist" &&
       inAppAgent.allowedToolNames.some((name) => name === tool.definition.name))
   );
+}
+
+/** withProjectIdArgument adds the required projectId argument to a project tool's input schema. */
+function withProjectIdArgument(tool: RegisteredTool): RegisteredTool {
+  const { definition } = tool;
+  if (definition.action === __dangerouslySkipAuthz) return tool;
+  const { inputSchema } = definition;
+  return {
+    ...tool,
+    definition: {
+      ...definition,
+      inputSchema: {
+        ...inputSchema,
+        properties: {
+          ...inputSchema.properties,
+          [projectIdArgument]: {
+            type: "string",
+            description: projectIdArgumentDescription,
+          },
+        },
+        required: [...(inputSchema.required ?? []), projectIdArgument],
+      },
+    },
+  };
 }
