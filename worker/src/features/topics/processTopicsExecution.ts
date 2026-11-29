@@ -26,10 +26,12 @@ import {
   readTopicMapAssignments,
   getTopicClusteringSummaries,
   getSampledTopicClusteringSummaries,
+  streamTopicClusteringSummaries,
   summarizedTopicMatchesQuery,
   saveTopicRun,
   getTopicsModels,
   type TopicsModels,
+  type TopicCohortTraces,
 } from "@langfuse/shared/topics/server";
 import {
   type TopicEmbeddingConfig,
@@ -93,6 +95,8 @@ type FitScope = Pick<
   batchActionId: string | null;
   /** A setup fit on few or not yet all summaries; the next nightly refit replaces it. */
   provisional?: boolean;
+  /** Window whose summaries outside the fit's sample are classified onto the finished map. */
+  unsampled?: { timeRange: TopicTimeRange; traces?: TopicCohortTraces };
   save: (phase: string) => Promise<void>;
 };
 type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
@@ -219,6 +223,73 @@ async function assignSummaries(
         metrics.result("assignment", "assigned", progress.counts.assigned);
         metrics.result("assignment", "outlier", progress.counts.outlier);
       });
+    },
+  );
+}
+
+/**
+ * Classifies the window's summaries the fit did not sample onto the finished map. They are
+ * written as online assignments, so the map's discovery cohort and continuity stay the sample.
+ */
+async function assignUnsampledSummaries(
+  scope: FitScope,
+  facet: TopicFacetVersion,
+  sampled: TopicSummary[],
+  run: TopicRun,
+) {
+  const window = scope.unsampled;
+  if (!window || !run.topics.length) return;
+  const sampledTraceIds = new Set(sampled.map((summary) => summary.traceId));
+  await instrumentAsync(
+    { name: "topics.assignment.unsampled", traceScope: "topics" },
+    async (span) => {
+      const createdAt = new Date().toISOString();
+      let classified = 0;
+      let batch: TopicSummary[] = [];
+      const write = async () => {
+        const rows: ReturnType<typeof topicAssignmentRows> = [];
+        for (let offset = 0; offset < batch.length; offset += 64) {
+          rows.push(
+            ...topicAssignmentRows({
+              projectId: scope.projectId,
+              facet: { facetId: facet.facetId, version: facet.version },
+              embeddingConfig: scope.embeddingConfig,
+              summaries: batch.slice(offset, offset + 64),
+              run,
+              ruleId: run.ruleId ?? null,
+              origin: "online",
+              createdAt,
+            }),
+          );
+          await yieldToEventLoop();
+        }
+        await writeTopicAssignments(rows);
+        classified += rows.length;
+        batch = [];
+      };
+      try {
+        for await (const summary of streamTopicClusteringSummaries(
+          scope.projectId,
+          facet,
+          scope.embeddingConfig,
+          window.timeRange,
+          window.traces,
+        )) {
+          if (sampledTraceIds.has(summary.traceId)) continue;
+          batch.push(summary);
+          if (batch.length >= 1000) await write();
+        }
+        if (batch.length) await write();
+      } catch (error) {
+        // The published map stays valid; unclassified traces wait for the next refit.
+        logger.warn("Topics could not classify unsampled summaries", {
+          projectId: scope.projectId,
+          runId: run.id,
+          classified,
+          error: errorMessage(error),
+        });
+      }
+      span.setAttribute("langfuse.topics.unsampled_assigned", classified);
     },
   );
 }
@@ -592,6 +663,7 @@ async function clusterFacet(
       run,
       coordinates,
     );
+    await assignUnsampledSummaries(scope, facet, summaries, run);
     const unnamed = run.topics.filter(
       (topic) => topic.metadata.namingFailure === "content_filter",
     ).length;
@@ -709,6 +781,10 @@ async function updateTopics(
     ...execution.input,
     ruleId: null,
     batchActionId: execution.id,
+    // An analysis is defined by its sample; other snapshots classify the rest of their window.
+    unsampled: execution.input.analysis
+      ? undefined
+      : { timeRange: execution.input.timeRange },
     save: (phase) => saveProgress(metrics, execution, phase),
   };
   for (const { facet, progress } of await pendingFacets(execution)) {
@@ -962,9 +1038,9 @@ async function refitCohort({
   facet: TopicFacetVersion;
   embeddingConfig: TopicEmbeddingConfig;
   scheduled: TopicTimeRange;
-}): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
+}) {
   const filter = (await getTopicRule(projectId, ruleId))?.filter ?? [];
-  const { summaries, timeRange } = await getSampledTopicClusteringSummaries(
+  const sampled = await getSampledTopicClusteringSummaries(
     projectId,
     facet,
     embeddingConfig,
@@ -980,9 +1056,10 @@ async function refitCohort({
   );
   getCurrentSpan()?.setAttribute(
     "langfuse.topics.refit_window_days",
-    (timeRange.to.getTime() - timeRange.from.getTime()) / 86_400_000,
+    (sampled.timeRange.to.getTime() - sampled.timeRange.from.getTime()) /
+      86_400_000,
   );
-  return { summaries, timeRange };
+  return sampled;
 }
 
 /**
@@ -1078,7 +1155,7 @@ export async function processTopicRuleRefit({
           run.facetVersion,
         );
         if (!facet) throw new Error("Facet version not found in this project.");
-        const { summaries, timeRange } = await refitCohort({
+        const { summaries, timeRange, cohort } = await refitCohort({
           projectId,
           ruleId,
           facet,
@@ -1102,6 +1179,7 @@ export async function processTopicRuleRefit({
               (run.config.refresh === true &&
                 summaries.length < topicClusterSettings(false).minimumCount),
             provisional: run.config.provisional === true,
+            unsampled: { timeRange, traces: cohort?.traces },
             ruleId,
             batchActionId: null,
             save: async () => {},

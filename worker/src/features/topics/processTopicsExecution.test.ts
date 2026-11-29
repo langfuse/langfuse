@@ -190,6 +190,24 @@ vi.mock("@langfuse/shared/topics/server", () => {
             a.traceId < b.traceId ? -1 : a.traceId > b.traceId ? 1 : 0,
           ),
     ),
+    streamTopicClusteringSummaries: async function* (
+      projectId: string,
+      facet: TopicFacetRef,
+      embeddingConfig: TopicEmbeddingConfig,
+      timeRange: TopicTimeRange,
+    ) {
+      yield* [...state.summaries.values()].filter(
+        (row) =>
+          row.projectId === projectId &&
+          row.facetId === facet.facetId &&
+          row.facetVersion === facet.version &&
+          row.traceId !== null &&
+          row.state === "complete" &&
+          row.embeddingModel === embeddingConfig.embeddingModel &&
+          row.embedding.length === embeddingConfig.embeddingDimensions &&
+          inTimeRange(row, timeRange),
+      );
+    },
     getSampledTopicClusteringSummaries: async (
       projectId: string,
       facet: TopicFacetRef,
@@ -775,6 +793,29 @@ describe("Topics execution", () => {
         },
       ]);
     }
+  });
+
+  it("classifies a snapshot's unsampled summaries onto its map as online assignments", async () => {
+    seedSummaries(150);
+    vi.mocked(getTopicClusteringSummaries).mockImplementationOnce(async () =>
+      [...state.summaries.values()].filter(
+        (row) => Number(row.traceId!.replace("trace", "")) < 100,
+      ),
+    );
+
+    await updateSelection("sampled");
+
+    const run = [...state.runs.values()].at(-1)!;
+    expect(run.status).toBe("completed");
+    const rows = [...state.assignments.values()].filter(
+      (row) => row.runId === run.id,
+    );
+    expect(rows.filter((row) => row.origin === "initial")).toHaveLength(100);
+    const online = rows.filter((row) => row.origin === "online");
+    expect(online.map((row) => row.traceId).sort()).toEqual(
+      Array.from({ length: 50 }, (_, i) => `trace${i + 100}`).sort(),
+    );
+    expect(online.every((row) => row.coordinates === null)).toBe(true);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {
