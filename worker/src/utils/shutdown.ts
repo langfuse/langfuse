@@ -13,6 +13,7 @@ import {
 import { abortActiveInAppAgentRuns } from "../features/in-app-agent/executeInAppAgentRun";
 import { prisma } from "@langfuse/shared/src/db";
 import { BackgroundMigrationManager } from "../backgroundMigrations/backgroundMigrationManager";
+import { shutdownInstrumentation } from "../instrumentation";
 import {
   batchProjectCleaners,
   batchDataRetentionCleaners,
@@ -39,11 +40,13 @@ import {
 // health server makes the orchestrator send SIGTERM): an export that crashes
 // the worker would otherwise loop across the fleet without ever failing.
 let drainStartedBySignal = false;
+let fatalDrainRequested = false;
 
 export const onShutdown: NodeJS.SignalsListener = async (signal) => {
   logger.info(`Received ${signal}, closing server...`);
   if (!drainPromise) drainStartedBySignal = true;
   await drainAndClose();
+  if (drainStartedBySignal && !fatalDrainRequested) process.exit(0);
 };
 
 let drainPromise: Promise<void> | null = null;
@@ -52,7 +55,8 @@ let drainPromise: Promise<void> | null = null;
 // and flush pending writes, then close connections. Shared by the
 // SIGTERM/SIGINT path and the fatal-error path; memoized so concurrent
 // triggers reuse one drain instead of closing workers/connections twice.
-export const drainAndClose = (): Promise<void> => {
+export const drainAndClose = (fatal = false): Promise<void> => {
+  if (fatal) fatalDrainRequested = true;
   if (!drainPromise) {
     drainPromise = runDrainAndClose();
   }
@@ -155,6 +159,12 @@ const runDrainAndClose = async () => {
 
   // Shutdown clickhouse connections
   await ClickHouseClientManager.getInstance().closeAllConnections();
+
+  try {
+    await shutdownInstrumentation();
+  } catch (error) {
+    logger.warn("OpenTelemetry shutdown failed", error);
+  }
 
   logger.info("Shutdown complete, exiting process...");
 };
