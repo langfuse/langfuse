@@ -129,12 +129,10 @@ function readableProjectIds(
 ): ReadableProjectIds {
   const selected = selectedProjectId(ctx, req);
   if (!selected.success) return selected;
-  const projectIds = candidateProjectIds(ctx, selected.projectId).filter(
-    (projectId) => canReadProject(ctx, projectId),
+  if (selected.projectId) return readSelectedProject(ctx, selected.projectId);
+  const projectIds = organizationProjectIds(ctx).filter(
+    (projectId) => readProject(ctx, projectId).success,
   );
-  if (selected.projectId && projectIds.length === 0) {
-    return notFoundError("Project not found or you don't have access to it");
-  }
   return { success: true, projectIds };
 }
 
@@ -161,13 +159,21 @@ function boundProjectId(ctx: AuthorizationContext): string | undefined {
 
 /** namedProjectId reads the project a request names in its header or Basic auth username. */
 function namedProjectId(req: NextApiRequest): string | undefined {
-  const header = req.headers[projectIdHeader];
-  if (typeof header === "string" && header) return header;
+  const header = firstValue(
+    req.headers[`x-${projectIdHeader}`] ?? req.headers[projectIdHeader],
+  );
+  if (header) return header;
   const credential = parseAuthorizationHeader(req.headers.authorization);
   if (credential.kind !== "basic" || isApiKey(credential.publicKey)) {
     return undefined;
   }
   return credential.publicKey;
+}
+
+/** firstValue normalizes a repeated header to its first value. */
+function firstValue(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return value;
 }
 
 /** isApiKey reports whether a Basic auth username is a key rather than a project id. */
@@ -177,29 +183,48 @@ function isApiKey(username: string): boolean {
   );
 }
 
-/** candidateProjectIds lists the selected project, else every project of the key's organizations. */
-function candidateProjectIds(
+/** readSelectedProject limits the result to the selected project when the key may read it. */
+function readSelectedProject(
   ctx: AuthorizationContext,
-  selected: string | undefined,
-): string[] {
-  if (selected) return [selected];
+  projectId: string,
+): ReadableProjectIds {
+  const decision = readProject(ctx, projectId);
+  if (!decision.success) return decision;
+  return { success: true, projectIds: [projectId] };
+}
+
+/** organizationProjectIds lists every project of the key's organizations. */
+function organizationProjectIds(ctx: AuthorizationContext): string[] {
   if (!("organizations" in ctx.principal)) return [];
   return ctx.principal.organizations.flatMap((org) => org.projectIds);
 }
 
-/** canReadProject reports whether ctx holds project:read on a project of its organizations. */
-function canReadProject(ctx: AuthorizationContext, projectId: string): boolean {
-  if (!("organizations" in ctx.principal)) return false;
-  const org = ctx.principal.organizations.find((candidate) =>
-    candidate.projectIds.includes(projectId),
-  );
-  if (!org) return false;
+/** readProject authorizes project:read on a project, 404ing when none of the key's organizations owns it. */
+function readProject(
+  ctx: AuthorizationContext,
+  projectId: string,
+): Success | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
+  const orgId = owningOrgId(ctx, projectId);
+  if (!orgId) {
+    return notFoundError("Project not found or you don't have access to it");
+  }
   return authorize(
     ctx,
-    OrganizationId(org.orgId),
+    OrganizationId(orgId),
     "project:read",
     ProjectId(projectId),
-  ).success;
+  );
+}
+
+/** owningOrgId is the organization of the key that owns projectId, if any. */
+function owningOrgId(
+  ctx: AuthorizationContext,
+  projectId: string,
+): string | undefined {
+  if (!("organizations" in ctx.principal)) return undefined;
+  return ctx.principal.organizations.find((org) =>
+    org.projectIds.includes(projectId),
+  )?.orgId;
 }
 
 /** ReadableProjectIds is the projects a request may read, or the error refusing it. */
