@@ -165,16 +165,37 @@ RUN cargo install --locked --root /usr/local --features cli cargo-about@0.9.2 &&
     printf '#!/bin/sh\nexec /usr/local/bin/cargo auditable "$@"\n' > /usr/local/bin/cargo-auditable-shim && \
     chmod 0755 /usr/local/bin/cargo-auditable-shim
 
+# The license notices depend only on the addon's manifests, so they are rendered
+# from those files alone and stay cached while the addon's source changes.
+# `cargo fetch` pulls every target's dependency sources, which cargo metadata
+# reads; `generate` then reads licenses only from local crate sources and fails
+# on any dependency whose license packages/native/about.toml does not accept.
+FROM --platform=${TARGETPLATFORM:-linux/amd64} audit-tools AS native-licenses
+
+WORKDIR /src/native
+COPY packages/native/Cargo.toml packages/native/Cargo.lock packages/native/build.rs packages/native/about.toml packages/native/about.hbs ./
+RUN mkdir -p src /usr/share/licenses/langfuse-native && \
+    touch src/lib.rs && \
+    cargo fetch --locked && \
+    cargo about generate --frozen --fail about.hbs \
+    -o /usr/share/licenses/langfuse-native/THIRD_PARTY_LICENSES.txt
+
 FROM --platform=${TARGETPLATFORM:-linux/amd64} toolchain AS builder
 
 WORKDIR /app
+
+# Every release bumps the package.json versions, which re-runs the install
+# below. The store lives in a cache mount so that run re-links packages
+# instead of downloading all of them.
+ENV pnpm_config_store_dir=/pnpm/store
 
 # First install the dependencies (as they change less often)
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY --from=pruner /app/out/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=pruner /app/out/json/ .
 
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=langfuse-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile
 
 # pnpm can verify dependencies before each `pnpm run`, so every command
 # spawned by turbo re-checks node_modules via file mtimes. Cached install
@@ -195,18 +216,17 @@ COPY --from=pruner /app/out/full/ .
 
 # Only the audited build needs these binaries; the dependency install above can
 # run while audit-tools compiles them.
-COPY --from=audit-tools /usr/local/bin/cargo-about /usr/local/bin/cargo-auditable /usr/local/bin/cargo-auditable-shim /usr/local/bin/
-RUN CARGO=/usr/local/bin/cargo-auditable-shim turbo run build --filter=worker...
-
-# Runs after the build so `cargo fetch` adds the sources the build skipped (dev
-# and other-target dependencies) that cargo metadata still reads; `generate`
-# then reads licenses only from local crate sources and fails on any dependency
-# whose license packages/native/about.toml does not accept.
-RUN cd packages/native && \
-    mkdir -p /usr/share/licenses/langfuse-native && \
-    cargo fetch --locked && \
-    cargo about generate --frozen --fail about.hbs \
-    -o /usr/share/licenses/langfuse-native/THIRD_PARTY_LICENSES.txt
+COPY --from=audit-tools /usr/local/bin/cargo-auditable /usr/local/bin/cargo-auditable-shim /usr/local/bin/
+COPY scripts/docker/reuse-cargo-build.sh /usr/local/bin/reuse-cargo-build
+# Cargo's registry and the addon's target directory persist in cache mounts.
+# Compiled dependencies are reused across builds, and reuse-cargo-build skips
+# the addon's own compile and LTO link when its sources match the cached build.
+ARG TARGETARCH
+RUN --mount=type=cache,id=langfuse-cargo-registry-${TARGETARCH},target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,id=langfuse-cargo-git-${TARGETARCH},target=/root/.cargo/git,sharing=locked \
+    --mount=type=cache,id=langfuse-native-target-${TARGETARCH},target=/app/packages/native/target,sharing=locked \
+    CARGO=/usr/local/bin/cargo-auditable-shim reuse-cargo-build packages/native \
+    turbo run build --filter=worker...
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} builder AS prod-deps
 
@@ -214,7 +234,8 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} builder AS prod-deps
 # we only need the prod + generated prisma client plus .prisma artifacts
 # pnpm deploy materializes linked workspace packages into the standalone artifact.
 COPY scripts/docker/prune-node-modules.sh /usr/local/bin/prune-node-modules
-RUN pnpm --filter worker deploy --prod /prod/worker && \
+RUN --mount=type=cache,id=langfuse-pnpm-store,target=/pnpm/store \
+    pnpm --filter worker deploy --prod /prod/worker && \
     builder_prisma_client_dir="$(find /app/node_modules/.pnpm -path '*/node_modules/@prisma/client' -type d | head -n 1)" && \
     deployed_prisma_client_dir="$(find /prod/worker/node_modules/.pnpm -path '*/node_modules/@prisma/client' -type d | head -n 1)" && \
     builder_prisma_runtime_dir="$(dirname "$(dirname "$builder_prisma_client_dir")")/.prisma" && \
@@ -250,7 +271,7 @@ ENV DOCKER_BUILD 0
 
 # Copy only production worker payload instead of full builder workspace (just /prod/worker not entire /app)
 COPY --from=prod-deps --chown=expressjs:expressjs /prod/worker ./worker
-COPY --from=builder /usr/share/licenses/langfuse-native /usr/share/licenses/langfuse-native
+COPY --from=native-licenses /usr/share/licenses/langfuse-native /usr/share/licenses/langfuse-native
 RUN chmod +x ./worker/entrypoint.sh
 # Numeric USER (uid of expressjs) so runAsNonRoot checks and Iron Bank
 # hardening validation can verify the user without resolving names.
