@@ -16,22 +16,24 @@ import {
   ProtocolError,
   ProtocolErrorCode,
   isInputRequiredResult,
+  type CallToolRequest,
+  type CallToolResult,
+  type InputRequiredResult,
   type ClientCapabilities,
   type ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
 import { InvalidRequestError } from "@langfuse/shared";
-import type { ProjectAction } from "@langfuse/shared/rbac";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProject } from "@/src/features/rbac/authorize";
 import { formatErrorForUser } from "../core/error-formatting";
 import type { AuthorizedServerContext, ServerContext } from "../types";
+import type { ToolDefinition } from "../core/define-tool";
 import {
   canCallTool,
   getEnabledTool,
   getEnabledTools,
   projectIdArgument,
-  skipsAuthz,
-  type RegisteredTool,
 } from "./tools";
 import {
   clientMayRenderApps,
@@ -150,71 +152,83 @@ export async function createMcpServer(
   });
 
   // CallTool handler - route to registered tool handlers
-  server.server.setRequestHandler(
-    "tools/call",
-    withFormattedErrors(async (request, ctx) => {
-      const { name, arguments: args } = request.params;
+  const callTool = async (
+    request: CallToolRequest,
+    ctx: McpRequestContext,
+  ): Promise<CallToolResult | InputRequiredResult> => {
+    const { name, arguments: args } = request.params;
 
-      logger.debug("MCP CallTool", {
-        projectId: context.projectId,
-        toolName: name,
-      });
+    logger.debug("MCP CallTool", {
+      projectId: context.projectId,
+      toolName: name,
+    });
 
-      // Tools of disabled features and tools the context may not call fail the
-      // same way as absent tools.
-      const registeredTool = await getEnabledTool(name, context);
+    // Tools of disabled features and tools the context may not call fail the
+    // same way as absent tools.
+    const registeredTool = await getEnabledTool(name, context);
 
-      if (!registeredTool || !canCallTool(registeredTool, context)) {
-        throw new ProtocolError(
-          ProtocolErrorCode.InvalidParams,
-          `Unknown tool: ${name}`,
-        );
-      }
+    if (!registeredTool || !canCallTool(registeredTool, context)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Unknown tool: ${name}`,
+      );
+    }
 
-      const call = prepareToolCall(registeredTool, context, args, ctx);
+    const callContext = assertToolAuthorized(
+      registeredTool.definition.action,
+      context,
+      args,
+    );
 
-      // Execute handler with context
-      // Handler validates input; errors are formatted only at this boundary.
-      const clickHouseCtx = contextWithLangfuseProps({
-        projectId: call.projectId,
-        apiKeyId: context.apiKeyId,
-        clickhouse: {
-          surface: "mcp",
-          route: name,
-        },
-      });
-      try {
-        const result = await otelContext.with(clickHouseCtx, call.run);
+    // Execute handler with context
+    // Handler validates input; errors are formatted only at this boundary.
+    const clickHouseCtx = contextWithLangfuseProps({
+      projectId: callContext.projectId,
+      apiKeyId: context.apiKeyId,
+      clickhouse: {
+        surface: "mcp",
+        route: name,
+      },
+    });
+    try {
+      const result = await otelContext.with(clickHouseCtx, () =>
+        registeredTool.handler(
+          withoutProjectId(args),
+          // Tools that skip authz declare a plain ServerContext.
+          callContext as AuthorizedServerContext,
+          ctx,
+        ),
+      );
 
-        if (isInputRequiredResult(result)) return result;
+      if (isInputRequiredResult(result)) return result;
 
-        if (isAppToolResult(result)) {
-          return {
-            content: [{ type: "text", text: result.text }],
-            _meta: result.meta,
-          };
-        }
-
+      if (isAppToolResult(result)) {
         return {
-          content: [
-            {
-              type: "text",
-              text:
-                typeof result === "string"
-                  ? result
-                  : JSON.stringify(result, null, 2),
-            },
-          ],
-        };
-      } catch (error) {
-        const { message } = formatErrorForUser(error);
-        return {
-          content: [{ type: "text", text: message }],
-          isError: true,
+          content: [{ type: "text", text: result.text }],
+          _meta: result.meta,
         };
       }
-    }),
-  );
+
+      return {
+        content: [
+          {
+            type: "text",
+            text:
+              typeof result === "string"
+                ? result
+                : JSON.stringify(result, null, 2),
+          },
+        ],
+      };
+    } catch (error) {
+      const { message } = formatErrorForUser(error);
+      return {
+        content: [{ type: "text", text: message }],
+        isError: true,
+      };
+    }
+  };
+  server.server.setRequestHandler("tools/call", withFormattedErrors(callTool));
 
   return server;
 }
@@ -234,36 +248,13 @@ function withFormattedErrors<TArgs extends unknown[], TResult>(
   };
 }
 
-/** prepareToolCall authorizes a tool call and returns the project it runs in and how to run it. */
-function prepareToolCall(
-  tool: RegisteredTool,
-  context: ServerContext,
-  args: Record<string, unknown> | undefined,
-  mcpRequest: McpRequestContext,
-): { projectId: string | undefined; run: () => Promise<unknown> } {
-  if (skipsAuthz(tool)) {
-    return {
-      projectId: context.projectId,
-      run: () => tool.handler(args, context, mcpRequest),
-    };
-  }
-  const authorized = assertToolAuthorized(
-    tool.definition.action,
-    context,
-    args,
-  );
-  return {
-    projectId: authorized.projectId,
-    run: () => tool.handler(withoutProjectId(args), authorized, mcpRequest),
-  };
-}
-
 /** assertToolAuthorized authorizes action in the call's project and returns the context the tool runs in. */
 function assertToolAuthorized(
-  action: ProjectAction,
+  action: ToolDefinition["action"],
   context: ServerContext,
   args: Record<string, unknown> | undefined,
-): AuthorizedServerContext {
+): ServerContext | AuthorizedServerContext {
+  if (action === __dangerouslySkipAuthz) return context;
   const projectId = requireProjectId(context, args);
   const decision = authorizeProject(context.auth, action, projectId);
   if (!decision.success) throw decision.error;
