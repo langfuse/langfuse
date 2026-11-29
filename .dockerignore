@@ -16,3 +16,23 @@ README.md
 ai-gateway/target
 packages/native/target
 packages/native/*.node
+
+# `turbo prune` copies whole workspace directories into the build. Nothing the
+# images build or run reads the files below, so editing them must not
+# invalidate the web and worker builds.
+web/Dockerfile
+worker/Dockerfile
+**/AGENTS.md
+**/CLAUDE.md
+**/__tests__
+**/__e2e__
+**/*.servertest.ts
+**/*.clienttest.ts
+**/*.clienttest.tsx
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/*.spec.tsx
+**/*.stories.tsx
+web/.storybook
+packages/native/proptest-regressions
