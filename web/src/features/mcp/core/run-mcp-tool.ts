@@ -11,7 +11,7 @@ import { ZodError } from "zod";
 import { StructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
 
 import { isUserInputError, McpQueryCooldownError } from "./errors";
-import type { McpConnection, ServerContext } from "../types";
+import type { ServerContext } from "../types";
 
 type McpToolAttribute = string | number | boolean;
 
@@ -22,8 +22,7 @@ export const runMcpTool = async <TResult>({
   fn,
 }: {
   spanName: string;
-  /** The call's ServerContext, or the bare connection for tools that run in no project. */
-  context: ServerContext | McpConnection;
+  context: ServerContext;
   attributes?: Record<string, McpToolAttribute | undefined>;
   fn: (span: Span) => Promise<TResult>;
 }): Promise<TResult> =>
@@ -32,7 +31,8 @@ export const runMcpTool = async <TResult>({
     async (span) => {
       addUserToSpan(
         {
-          ...projectAttributes(context),
+          projectId: context.projectId,
+          orgId: context.orgId,
           apiKeyId: context.apiKeyId,
         },
         span,
@@ -89,12 +89,3 @@ export const runMcpTool = async <TResult>({
       }
     },
   );
-
-/** projectAttributes are the span attributes of the project a tool call runs in, if any. */
-function projectAttributes(context: ServerContext | McpConnection): {
-  projectId?: string;
-  orgId?: string;
-} {
-  if (!("projectId" in context)) return {};
-  return { projectId: context.projectId, orgId: context.orgId };
-}

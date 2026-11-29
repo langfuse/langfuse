@@ -11,33 +11,9 @@ import type { McpToolName } from "./server/tools";
  * Following stateless design pattern from Sentry MCP server.
  */
 
-/** McpConnection is the authenticated API key of one MCP request, before a tool call picks its project. */
-export interface McpConnection {
-  /** auth is the API key's policy context that every tool call is authorized against. */
-  auth: AuthorizationContext;
-
-  /** API Key ID for audit logging */
-  apiKeyId: string;
-
-  /** Public key of the API key, stamped on audit events */
-  publicKey: string;
-
-  /** boundProjectId is the project a project key is bound to. */
-  boundProjectId?: string;
-
-  /** User agent from the MCP client's HTTP request */
-  userAgent?: string;
-
-  /** Client IP, User-Agent and request id stored on access audit events */
-  auditRequest?: AuditRequestContext;
-
-  /** In-app-agent-specific MCP authorization state. */
-  inAppAgent?: InAppAgentContext;
-}
-
 /**
- * ServerContext is a connection resolved to the one project a tool call runs
- * in. Stateless design: all context comes from the request, no session storage.
+ * Server context captured from authenticated request.
+ * Stateless design - all context from request, no session storage.
  *
  * SECURITY & COMPLIANCE:
  *
@@ -46,20 +22,29 @@ export interface McpConnection {
  *
  * PII Protection: userId is PII - use sanitized logging
  *
- * RBAC: tools/call authorizes the tool's action on projectId before the handler runs
+ * RBAC: Each tool authorizes its action against `auth` before operating
  *
+ * Rate Limiting: Use RateLimitService from public API
+ *
+ * @see /web/src/features/public-api/server/apiAuth.ts - Auth patterns
  * @see /web/src/features/audit-logs/auditLog.ts - Audit logging
  * @see /web/src/features/rbac/README.md - RBAC patterns
  */
-export interface ServerContext extends McpConnection {
-  /** The project the tool call runs in */
-  projectId: string;
+export interface ServerContext {
+  /** Project ID the API key is bound to; absent for organization keys until a tool call names one */
+  projectId?: string;
 
-  /** The organization that owns projectId */
+  /** Organization ID from authenticated API key */
   orgId: string;
 
   /** User ID from authenticated user (optional for API key auth) */
   userId?: string;
+
+  /** API Key ID for audit logging */
+  apiKeyId: string;
+
+  /** Public key used for authentication */
+  publicKey: string;
 
   /** Billing plan of the organization, for plan-based rate limiting */
   plan: ApiAccessScope["plan"];
@@ -69,7 +54,22 @@ export interface ServerContext extends McpConnection {
 
   /** The org's opt-in for read-access audit events */
   accessAuditLogEnabled: ApiAccessScope["accessAuditLogEnabled"];
+
+  /** User agent from the MCP client's HTTP request */
+  userAgent?: string;
+
+  /** Client IP, User-Agent and request id stored on access audit events */
+  auditRequest?: AuditRequestContext;
+
+  /** In-app-agent-specific MCP authorization state. */
+  inAppAgent?: InAppAgentContext;
+
+  /** The API key's policy-core context that every tool call is authorized against */
+  auth: AuthorizationContext;
 }
+
+/** AuthorizedServerContext is a ServerContext whose tool call was authorized in projectId. */
+export type AuthorizedServerContext = ServerContext & { projectId: string };
 
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */
 type InAppAgentContext =

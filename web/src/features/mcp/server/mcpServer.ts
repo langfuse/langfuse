@@ -19,17 +19,20 @@ import {
   type ClientCapabilities,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import { type ApiAction } from "@/src/features/public-api/server/enforceAuth";
+import { ForbiddenError } from "@langfuse/shared";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import { getOrganization } from "@/src/features/auth/policy/helpers";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import { authorize } from "@/src/features/rbac/authorize";
 import { formatErrorForUser } from "../core/error-formatting";
-import type { McpConnection, ServerContext } from "../types";
+import type { AuthorizedServerContext, ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
-import { canCallTool, getEnabledTool, getEnabledTools } from "./tools";
 import {
-  isProjectAction,
-  withProjectIdArgument,
-  resolveToolContext,
-  splitProjectId,
-} from "./toolContext";
+  canCallTool,
+  getEnabledTool,
+  getEnabledTools,
+  projectIdArgument,
+} from "./tools";
 import {
   clientMayRenderApps,
   isAppTool,
@@ -49,7 +52,6 @@ const MCP_SERVER_NAME = "langfuse";
 const MCP_SERVER_VERSION = "0.4.0-unstable";
 const MCP_SERVER_INSTRUCTIONS = [
   "Use this server for project-scoped Langfuse data and actions such as prompts, datasets, scores, comments, metrics, observations etc.",
-  "Project tools run in the API key's project. Keys that are not bound to a project, such as organization keys, pass `projectId` on every project tool call: take it from a Langfuse URL (`/project/<projectId>/...`) when the user gives one, or call listProjects to find the projects the key can access.",
   "Inspect the available tools and their schemas dynamically; do not assume a fixed tool list.",
   "Dashboard widget writes accept only the current definition contract (schemaVersion, kind, config), not classic view/metrics/chartType bodies. Read getDashboardWidgetGuide before authoring: it includes Markdown sections, named formula-only comparisons using filtered queries when a breakdown is restricted, and backend query limits. Re-read tool schemas after a validation error rather than repeating an old request format.",
   "For conceptual Langfuse product guidance, SDK/API documentation, instrumentation help, or prompt-migration guidance, prefer the Langfuse docs MCP server or installed Langfuse agent skills when they are available.",
@@ -72,7 +74,7 @@ export const getMcpServerInstructions = (): string =>
  *
  * Tools come from the feature modules listed in `tools.ts`.
  *
- * @param connection - The authenticated connection (captured in closures)
+ * @param context - Server context from authenticated request (captured in closures)
  * @param clientCapabilities - Capabilities the request declared, if any;
  *   decides whether MCP App tools and their resources are offered
  * @returns Configured MCP Server instance
@@ -85,7 +87,7 @@ export const getMcpServerInstructions = (): string =>
  * // Server discarded after request
  */
 export async function createMcpServer(
-  connection: McpConnection,
+  context: ServerContext,
   clientCapabilities?: ClientCapabilities,
 ): Promise<McpServer> {
   const server = new McpServer(
@@ -123,11 +125,11 @@ export async function createMcpServer(
   // ListTools handler - dynamically load from registry
   server.server.setRequestHandler("tools/list", async () => {
     // Protocol fields only: `action` is for the server's permission check.
-    const definitions = (await getEnabledTools(connection)).map(
+    const definitions = (await getEnabledTools(context)).map(
       ({ definition }) => ({
         name: definition.name,
         description: definition.description,
-        inputSchema: advertisedInputSchema(definition, connection),
+        inputSchema: definition.inputSchema,
         annotations: definition.annotations,
         _meta: definition._meta,
       }),
@@ -139,7 +141,7 @@ export async function createMcpServer(
         : definitions.filter((definition) => !isAppTool(definition));
 
     logger.debug("MCP ListTools", {
-      boundProjectId: connection.boundProjectId,
+      projectId: context.projectId,
       toolCount: tools.length,
       toolNames: tools.map((t) => t.name),
     });
@@ -151,32 +153,33 @@ export async function createMcpServer(
   server.server.setRequestHandler("tools/call", async (request, ctx) => {
     const { name, arguments: args } = request.params;
 
-    // Tools of disabled features and tools the connection may not call fail
-    // the same way as absent tools.
-    const registeredTool = await getEnabledTool(name, connection);
+    logger.debug("MCP CallTool", {
+      projectId: context.projectId,
+      toolName: name,
+    });
 
-    if (!registeredTool || !canCallTool(registeredTool, connection)) {
+    // Tools of disabled features and tools the context may not call fail the
+    // same way as absent tools.
+    const registeredTool = await getEnabledTool(name, context);
+
+    if (!registeredTool || !canCallTool(registeredTool, context)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         `Unknown tool: ${name}`,
       );
     }
 
-    const { action } = registeredTool.definition;
-    const { projectId, input } = splitProjectId(args);
-    const projectContext = resolveProjectContext(connection, action, projectId);
-    const context = projectContext ?? connection;
-
-    logger.debug("MCP CallTool", {
-      projectId: projectContext?.projectId,
-      toolName: name,
-    });
+    const callContext = assertToolAuthorized(
+      registeredTool.definition,
+      context,
+      args,
+    );
 
     // Execute handler with context
     // Handler validates input; errors are formatted only at this boundary.
     const clickHouseCtx = contextWithLangfuseProps({
-      projectId: projectContext?.projectId,
-      apiKeyId: connection.apiKeyId,
+      projectId: callContext.projectId,
+      apiKeyId: context.apiKeyId,
       clickhouse: {
         surface: "mcp",
         route: name,
@@ -184,7 +187,12 @@ export async function createMcpServer(
     });
     try {
       const result = await otelContext.with(clickHouseCtx, () =>
-        registeredTool.handler(input, context, ctx),
+        registeredTool.handler(
+          withoutProjectId(args),
+          // Tools that skip authz declare a plain ServerContext.
+          callContext as AuthorizedServerContext,
+          ctx,
+        ),
       );
 
       if (isInputRequiredResult(result)) return result;
@@ -219,23 +227,74 @@ export async function createMcpServer(
   return server;
 }
 
-/** advertisedInputSchema adds the required projectId argument to project tools for keys bound to no project; a project key always runs in its own project. */
-function advertisedInputSchema(
+/** assertToolAuthorized authorizes a tool's action in the call's project and returns the context the tool runs in. */
+function assertToolAuthorized(
   definition: ToolDefinition,
-  connection: McpConnection,
-): ToolDefinition["inputSchema"] {
-  if (!isProjectAction(definition.action) || connection.boundProjectId) {
-    return definition.inputSchema;
+  context: ServerContext,
+  args: Record<string, unknown> | undefined,
+): ServerContext | AuthorizedServerContext {
+  if (definition.action === __dangerouslySkipAuthz) return context;
+  const projectId = requireProjectId(context, args);
+  if (
+    !getOrganization(context.auth, context.orgId)?.projectIds.includes(
+      projectId,
+    )
+  ) {
+    throwProtocolError(
+      new ForbiddenError(
+        "Project not found or this API key has no access to it.",
+      ),
+    );
   }
-  return withProjectIdArgument(definition.inputSchema);
+  const decision = authorize(
+    context.auth,
+    OrganizationId(context.orgId),
+    definition.action,
+    ProjectId(projectId),
+  );
+  if (!decision.success) throwProtocolError(decision.error);
+  return { ...context, projectId };
 }
 
-/** resolveProjectContext resolves and authorizes a project tool's call; tools that run in no project get none. */
-function resolveProjectContext(
-  connection: McpConnection,
-  action: ApiAction,
-  projectId: string | undefined,
-): ServerContext | undefined {
-  if (!isProjectAction(action)) return undefined;
-  return resolveToolContext(connection, action, projectId);
+/** requireProjectId returns the projectId a call names, else the key's own project. */
+function requireProjectId(
+  context: ServerContext,
+  args: Record<string, unknown> | undefined,
+): string {
+  const requested = args?.[projectIdArgument];
+  if (requested !== undefined && !isNonEmptyString(requested)) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidParams,
+      "`projectId` must be a non-empty string.",
+    );
+  }
+  const projectId = requested ?? context.projectId;
+  if (projectId) return projectId;
+  throw new ProtocolError(
+    ProtocolErrorCode.InvalidParams,
+    "This API key is not bound to a project. Pass `projectId`, or call `listProjects` to find one.",
+  );
 }
+
+/** throwProtocolError reports a denial as an MCP protocol error. */
+function throwProtocolError(error: unknown): never {
+  const { code, message } = formatErrorForUser(error);
+  throw new ProtocolError(code, message);
+}
+
+/** isNonEmptyString reports whether value is a non-empty string. */
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+/** withoutProjectId removes the projectId argument before the tool validates its own input. */
+function withoutProjectId(
+  args: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!args || !(projectIdArgument in args)) return args;
+  const { [projectIdArgument]: _projectId, ...input } = args;
+  return input;
+}
+
+/** @internal */
+export const __test = { assertToolAuthorized };

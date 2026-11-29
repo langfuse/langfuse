@@ -19,21 +19,15 @@ import type {
 } from "@modelcontextprotocol/server";
 import type { ProjectAction } from "@langfuse/shared/rbac";
 import type { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
-import type { McpConnection, ServerContext } from "../types";
-import { projectIdArgument } from "../server/toolContext";
+import type { AuthorizedServerContext } from "../types";
 import { toMcpAppToolMeta, type McpAppToolUi } from "./mcp-app";
 
 /**
- * Tool handler function type. Project tools get the call's resolved
- * ServerContext; tools that skip authz (getHealth, listProjects) run on the
- * bare McpConnection.
+ * Tool handler function type
  */
-export type ToolHandler<
-  TInput,
-  TContext extends McpConnection = ServerContext,
-> = (
+export type ToolHandler<TInput> = (
   input: TInput,
-  context: TContext,
+  context: AuthorizedServerContext,
   /** The SDK's context of the tools/call request; absent in direct calls. */
   mcpRequest?: McpRequestContext,
 ) => Promise<unknown>;
@@ -52,11 +46,7 @@ type ToolAccessAudit<TInput> = Omit<AccessAuditMeta, "idKey"> & {
 /**
  * Tool definition options
  */
-export interface DefineToolOptions<
-  TInput,
-  TName extends string = string,
-  TContext extends McpConnection = ServerContext,
-> {
+export interface DefineToolOptions<TInput, TName extends string = string> {
   /** Tool name (must be unique across all tools) */
   name: TName;
 
@@ -70,7 +60,7 @@ export interface DefineToolOptions<
   inputSchema: z.ZodType<TInput>;
 
   /** Handler function that executes the tool logic */
-  handler: ToolHandler<TInput, TContext>;
+  handler: ToolHandler<TInput>;
 
   /** Action the caller must hold to run this tool. */
   action: ProjectAction | typeof __dangerouslySkipAuthz;
@@ -100,7 +90,7 @@ interface DefineAuditedToolOptions<
   /** Handler that reports what its response contains through `audit`. */
   handler: (
     input: TInput,
-    context: ServerContext,
+    context: AuthorizedServerContext,
     audit: AccessAuditRecorder,
   ) => Promise<unknown>;
 }
@@ -171,18 +161,14 @@ function hasJsonSchemaUnion(value: unknown): boolean {
 export function defineTool<TInput, const TName extends string>(
   options: DefineAuditedToolOptions<TInput, TName>,
 ): [ToolDefinition<TName>, ToolHandler<TInput>];
-export function defineTool<
-  TInput,
-  const TName extends string,
-  TContext extends McpConnection = ServerContext,
->(
-  options: DefineToolOptions<TInput, TName, TContext>,
-): [ToolDefinition<TName>, ToolHandler<TInput, TContext>];
+export function defineTool<TInput, const TName extends string>(
+  options: DefineToolOptions<TInput, TName>,
+): [ToolDefinition<TName>, ToolHandler<TInput>];
 export function defineTool<TInput, const TName extends string>(
   options:
     | DefineAuditedToolOptions<TInput, TName>
-    | DefineToolOptions<TInput, TName, McpConnection>,
-): [ToolDefinition<TName>, ToolHandler<TInput, any>] {
+    | DefineToolOptions<TInput, TName>,
+): [ToolDefinition<TName>, ToolHandler<TInput>] {
   const {
     name,
     description,
@@ -225,14 +211,14 @@ export function defineTool<TInput, const TName extends string>(
     name,
     description,
     action,
-    inputSchema: assertNoProjectIdInput(name, jsonSchemaObject),
+    inputSchema: jsonSchemaObject,
     ...(annotations ? { annotations } : {}),
     ...(ui ? { _meta: toMcpAppToolMeta(ui) } : {}),
   };
 
-  const wrappedHandler: ToolHandler<TInput, any> = async (
+  const wrappedHandler: ToolHandler<TInput> = async (
     rawInput: unknown,
-    context: McpConnection,
+    context: AuthorizedServerContext,
     mcpRequest?: McpRequestContext,
   ) => {
     // Validate input with the full schema (including refinements)
@@ -242,29 +228,14 @@ export function defineTool<TInput, const TName extends string>(
       return await options.handler(validatedInput, context, mcpRequest);
     }
 
-    // Audited tools always read a project, so they get a ServerContext.
-    const projectContext = context as ServerContext;
     const { audit, toRead } = collectAccessRead(options.accessAudit);
-    const result = await options.handler(validatedInput, projectContext, audit);
+    const result = await options.handler(validatedInput, context, audit);
     await recordMcpAccess(
-      projectContext,
+      context,
       toRead(name, validatedInput as Record<string, unknown>),
     );
     return result;
   };
 
   return [toolDefinition, wrappedHandler];
-}
-
-/** assertNoProjectIdInput rejects a tool that declares projectId, which is reserved for selecting the project. */
-function assertNoProjectIdInput(
-  name: string,
-  schema: Tool["inputSchema"],
-): Tool["inputSchema"] {
-  if (schema.properties && projectIdArgument in schema.properties) {
-    throw new Error(
-      `MCP tool '${name}' declares a '${projectIdArgument}' input, which is reserved for selecting the project.`,
-    );
-  }
-  return schema;
 }

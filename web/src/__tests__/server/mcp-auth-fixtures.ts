@@ -6,7 +6,7 @@ import {
 } from "@langfuse/shared/rbac";
 import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 import type { Policy } from "@/src/features/rbac/types";
-import type { McpConnection } from "@/src/features/mcp/types";
+import type { ServerContext } from "@/src/features/mcp/types";
 
 /** mockAuthContext builds an api-key context bound to projectId, or to the organization with project/* policies. */
 export function mockAuthContext(params: {
@@ -34,13 +34,19 @@ export function mockAuthContext(params: {
   };
 }
 
-/** mockConnection is the MCP connection of an authorization context. */
-export function mockConnection(auth: AuthorizationContext): McpConnection {
+/** mockKeyContext is the MCP server context of an authorization context's api key. */
+export function mockKeyContext(auth: AuthorizationContext): ServerContext {
+  const { principal } = auth;
+  if (principal.kind !== "apiKey") throw new Error("expected an api key");
   return {
+    projectId: principal.boundResource.projectId,
+    orgId: principal.boundResource.orgId,
+    apiKeyId: principal.apiKeyId,
+    publicKey: principal.publicKey,
+    plan: "cloud:hobby",
+    rateLimitOverrides: [],
+    accessAuditLogEnabled: false,
     auth,
-    apiKeyId: "key_1",
-    publicKey: "pk-lf-1",
-    boundProjectId: boundProjectIdOf(auth),
   };
 }
 
@@ -94,13 +100,6 @@ function toPrincipalOrganization(org: FixtureOrg) {
     isIngestionSuspended: false,
     accessAuditLogEnabled: false,
   };
-}
-
-/** boundProjectIdOf is the project an api-key principal is bound to. */
-function boundProjectIdOf(auth: AuthorizationContext): string | undefined {
-  const { principal } = auth;
-  if (principal.kind !== "apiKey") return undefined;
-  return principal.boundResource.projectId;
 }
 
 type FixtureOrg = { orgId: string; projectIds: string[] };

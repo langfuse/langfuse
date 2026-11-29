@@ -3,7 +3,7 @@ import { FTS_MATCH_OPERATOR, InvalidRequestError } from "@langfuse/shared";
 import { ClickHouseResourceError } from "@langfuse/shared/src/server";
 import { formatErrorForUser } from "@/src/features/mcp/core/error-formatting";
 import { z } from "zod";
-import type { ServerContext } from "@/src/features/mcp/types";
+import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import type { Redis } from "ioredis";
 import { RateLimitService } from "@/src/features/public-api/server/RateLimitService";
 import { handleListObservations } from "@/src/features/mcp/server/observations/tools/listObservations";
@@ -43,7 +43,7 @@ import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
 import { inputRequired, ProtocolErrorCode } from "@modelcontextprotocol/server";
 import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
-const context: ServerContext = {
+const context: AuthorizedServerContext = {
   projectId: "project-id",
   orgId: "org-id",
   apiKeyId: "api-key-id",
