@@ -3,9 +3,22 @@ import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
+import {
+  type BaseError,
+  hasEntitlementBasedOnPlan,
+  publicKeyPrefix,
+  secretKeyPrefix,
+} from "@langfuse/shared";
 import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
+import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
+import { authenticator } from "@/src/features/apiKey/authenticator";
+import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
+import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import { authorize } from "@/src/features/rbac/authorize";
+
+/** projectIdHeader names the project an organization key selects. */
+const projectIdHeader = "langfuse-project-id";
 
 export default async function handler(
   req: NextApiRequest,
@@ -21,19 +34,19 @@ export default async function handler(
   }
 
   if (req.method === "GET") {
-    const auth = await enforceAuth({
-      req,
-      action: "project:read",
-    });
-    if (!auth.success) {
-      return res
-        .status(auth.error.httpCode)
-        .json({ message: auth.error.message });
-    }
-    // project:read guarantees a project-scoped key, so projectId is always set.
-    const projectId = auth.scope.projectId as string;
-
     try {
+      const auth = await authenticator.authenticate({ headers: req.headers });
+      if (!auth.success) return writeAuthError(res, auth.error);
+      const selected = selectedProjectId(auth.context, req);
+      const projectIds = candidateProjectIds(auth.context, selected).filter(
+        (projectId) => canReadProject(auth.context, projectId),
+      );
+      if (selected && projectIds.length === 0) {
+        return res.status(404).json({
+          message: "Project not found or you don't have access to it",
+        });
+      }
+
       // Do not apply rate limits as it can break applications on lower tier plans when using auth_check in prod
 
       const projects = await prisma.project.findMany({
@@ -50,7 +63,7 @@ export default async function handler(
           },
         },
         where: {
-          id: projectId,
+          id: { in: projectIds },
           deletedAt: null,
         },
       });
@@ -97,4 +110,70 @@ export default async function handler(
 
     return handleCreateProject(req, res, authCheck.scope);
   }
+}
+
+/** writeAuthError writes an authentication failure, hiding the detail of a server error. */
+function writeAuthError(res: NextApiResponse, error: BaseError) {
+  if (error.httpCode < 500) {
+    return res.status(error.httpCode).json({ message: error.message });
+  }
+  logger.error("Public API authentication failed", { error: error.message });
+  return res.status(error.httpCode).json({ message: "Internal server error" });
+}
+
+/** selectedProjectId is the project a request is limited to: the key's bound project, else the one it names. */
+function selectedProjectId(
+  ctx: AuthorizationContext,
+  req: NextApiRequest,
+): string | undefined {
+  if (
+    ctx.principal.kind === "apiKey" &&
+    ctx.principal.boundResource.projectId
+  ) {
+    return ctx.principal.boundResource.projectId;
+  }
+  return namedProjectId(req);
+}
+
+/** namedProjectId reads the project a request names in its header or Basic auth username. */
+function namedProjectId(req: NextApiRequest): string | undefined {
+  const header = req.headers[projectIdHeader];
+  if (typeof header === "string" && header) return header;
+  const credential = parseAuthorizationHeader(req.headers.authorization);
+  if (credential.kind !== "basic" || isApiKey(credential.publicKey)) {
+    return undefined;
+  }
+  return credential.publicKey;
+}
+
+/** isApiKey reports whether a Basic auth username is a key rather than a project id. */
+function isApiKey(username: string): boolean {
+  return (
+    username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix)
+  );
+}
+
+/** candidateProjectIds lists the selected project, else every project of the key's organizations. */
+function candidateProjectIds(
+  ctx: AuthorizationContext,
+  selected: string | undefined,
+): string[] {
+  if (selected) return [selected];
+  if (!("organizations" in ctx.principal)) return [];
+  return ctx.principal.organizations.flatMap((org) => org.projectIds);
+}
+
+/** canReadProject reports whether ctx holds project:read on a project of its organizations. */
+function canReadProject(ctx: AuthorizationContext, projectId: string): boolean {
+  if (!("organizations" in ctx.principal)) return false;
+  const org = ctx.principal.organizations.find((candidate) =>
+    candidate.projectIds.includes(projectId),
+  );
+  if (!org) return false;
+  return authorize(
+    ctx,
+    OrganizationId(org.orgId),
+    "project:read",
+    ProjectId(projectId),
+  ).success;
 }

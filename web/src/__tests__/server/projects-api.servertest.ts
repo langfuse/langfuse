@@ -280,6 +280,56 @@ describe("Projects API", () => {
       });
     });
 
+    it("lists every project an organization key can read when it names none", async () => {
+      const response = await makeZodVerifiedAPICall(
+        ProjectResponseSchema,
+        "GET",
+        "/api/public/projects",
+        undefined,
+        `Bearer ${orgSecretKey}`,
+        200,
+      );
+
+      const orgProjectIds = (
+        await prisma.project.findMany({
+          where: { orgId: "seed-org-id", deletedAt: null },
+          select: { id: true },
+        })
+      ).map((project) => project.id);
+      expect(response.body.data.map((project) => project.id).sort()).toEqual(
+        orgProjectIds.sort(),
+      );
+    });
+
+    it("returns only the project an organization key names", async () => {
+      const response = await makeZodVerifiedAPICall(
+        ProjectResponseSchema,
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        200,
+      );
+
+      expect(response.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
+    it("returns 404 when an organization key names a project outside its organization", async () => {
+      const { projectId: otherProjectId } = await createOrgProjectAndApiKey();
+
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        `Bearer ${orgSecretKey}`,
+        { "langfuse-project-id": otherProjectId },
+      );
+
+      expect(result.status).toBe(404);
+    });
+
     it("should return 401 when invalid API keys are provided", async () => {
       const result = await makeAPICall<{ message: string }>(
         "GET",
