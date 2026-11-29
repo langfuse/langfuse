@@ -330,6 +330,17 @@ describe("Projects API", () => {
       expect(result.status).toBe(404);
     });
 
+    it("returns 403 when a project key names another project", async () => {
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader("other-project", projectSecretKey),
+      );
+
+      expect(result.status).toBe(403);
+    });
+
     it("should return 401 when invalid API keys are provided", async () => {
       const result = await makeAPICall<{ message: string }>(
         "GET",

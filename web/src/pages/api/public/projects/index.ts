@@ -37,7 +37,14 @@ export default async function handler(
     try {
       const auth = await authenticator.authenticate({ headers: req.headers });
       if (!auth.success) return writeAuthError(res, auth.error);
-      const selected = selectedProjectId(auth.context, req);
+      const bound = boundProjectId(auth.context);
+      const named = namedProjectId(req);
+      if (bound && named && named !== bound) {
+        return res.status(403).json({
+          message: `The API Key is not authorized to access project '${named}'`,
+        });
+      }
+      const selected = bound ?? named;
       const projectIds = candidateProjectIds(auth.context, selected).filter(
         (projectId) => canReadProject(auth.context, projectId),
       );
@@ -121,18 +128,10 @@ function writeAuthError(res: NextApiResponse, error: BaseError) {
   return res.status(error.httpCode).json({ message: "Internal server error" });
 }
 
-/** selectedProjectId is the project a request is limited to: the key's bound project, else the one it names. */
-function selectedProjectId(
-  ctx: AuthorizationContext,
-  req: NextApiRequest,
-): string | undefined {
-  if (
-    ctx.principal.kind === "apiKey" &&
-    ctx.principal.boundResource.projectId
-  ) {
-    return ctx.principal.boundResource.projectId;
-  }
-  return namedProjectId(req);
+/** boundProjectId is the project an API key is bound to, if any. */
+function boundProjectId(ctx: AuthorizationContext): string | undefined {
+  if (ctx.principal.kind !== "apiKey") return undefined;
+  return ctx.principal.boundResource.projectId;
 }
 
 /** namedProjectId reads the project a request names in its header or Basic auth username. */
