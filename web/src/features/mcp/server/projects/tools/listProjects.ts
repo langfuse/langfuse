@@ -1,9 +1,8 @@
 import { z } from "zod";
 
 import { prisma } from "@langfuse/shared/src/db";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { getOrganization } from "@/src/features/auth/policy/helpers";
-import { authorize } from "@/src/features/rbac/authorize";
+import { authorizeProject } from "@/src/features/rbac/authorize";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { defineTool } from "../../../core/define-tool";
 import { runMcpTool } from "../../../core/run-mcp-tool";
@@ -20,7 +19,7 @@ export const [listProjectsTool, handleListProjects] = defineTool({
     "List the projects this API key can access, as id and name. Pass a project's id as `projectId` to run other tools in it.",
   baseSchema: listProjectsInput,
   inputSchema: listProjectsInput,
-  handler: async (_input, context: ServerContext) =>
+  handler: async (_input, context) =>
     runMcpTool({
       spanName: "mcp.projects.list",
       context,
@@ -49,10 +48,5 @@ function readableProjectIds(context: ServerContext): string[] {
 
 /** canReadProject reports whether the API key holds project:read on projectId. */
 function canReadProject(context: ServerContext, projectId: string): boolean {
-  return authorize(
-    context.auth,
-    OrganizationId(context.orgId),
-    "project:read",
-    ProjectId(projectId),
-  ).success;
+  return authorizeProject(context.auth, "project:read", projectId).success;
 }
