@@ -8,6 +8,8 @@ import {
   isReactDevtoolsInternalEvent,
   isStaleChunkLoadErrorEvent,
   isStaleChunkParseErrorEvent,
+  scrubEmailFromSpanAttributes,
+  scrubUserEmailFromEvent,
   STALE_CHUNK_LOAD_FINGERPRINT,
   STALE_CHUNK_PARSE_FINGERPRINT,
 } from "@/src/utils/sentryFilters";
@@ -137,8 +139,17 @@ Sentry.init({
       event.fingerprint = [STALE_CHUNK_LOAD_FINGERPRINT];
     }
 
+    scrubUserEmailFromEvent(event);
     return event;
   },
+
+  // Pageload/navigation use traceLifecycle: "static", so wrap for SpanJSON.data.
+  // Scope user email is not set (see _app setUser); this still strips any
+  // email-named span attributes before they leave the browser.
+  beforeSendSpan: Sentry.withStaticSpan((span) => {
+    scrubEmailFromSpanAttributes(span.data);
+    return span;
+  }),
 
   // Replay may only be enabled for the client-side
   integrations: [

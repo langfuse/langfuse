@@ -48,6 +48,7 @@ vi.mock("@sentry/nextjs", () => ({
   captureConsoleIntegration: vi.fn(() => ({ name: "CaptureConsole" })),
   browserProfilingIntegration: vi.fn(() => ({ name: "BrowserProfiling" })),
   captureRouterTransitionStart: vi.fn(),
+  withStaticSpan: (callback: (span: unknown) => unknown) => callback,
   setTag: vi.fn(),
   getActiveSpan: vi.fn(),
   getRootSpan: vi.fn(),
