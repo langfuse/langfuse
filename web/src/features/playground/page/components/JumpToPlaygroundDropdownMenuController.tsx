@@ -154,7 +154,7 @@ export function useJumpToPlayground(
   const promptModelParams = useMemo(() => {
     // Like a generation's model, a prompt's model is only pre-filled when a
     // connection can run it.
-    if (!registryModel.data?.connectionAvailable) return undefined;
+    if (registryModel.data?.connection !== "available") return undefined;
 
     const effective = resolveEffectivePromptModel({
       registryModel: registryModel.data,

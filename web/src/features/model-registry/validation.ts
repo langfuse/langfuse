@@ -67,6 +67,17 @@ export type RegistryPricing = {
   source: "linked" | "matched";
 };
 
+/**
+ * Whether the project's LLM connections can run an entry. A model can only be used in the
+ * playground and in experiments when a connection with the entry's provider name lists it, so an
+ * entry can fail either because there is no such connection or because the connection does not
+ * list the model.
+ */
+export type RegistryConnectionStatus =
+  | "available"
+  | "model_not_listed"
+  | "no_connection";
+
 export type RegistryModelRow = {
   id: string;
   provider: string;
@@ -80,8 +91,7 @@ export type RegistryModelRow = {
   defaultParams: z.infer<typeof ZodModelConfig> | null;
   // Null when no definition prices the entry. Absent when the list was read without pricing.
   pricingModel?: RegistryPricing | null;
-  // True when an effective LLM connection for `provider` can run `modelId`.
-  connectionAvailable: boolean;
+  connection: RegistryConnectionStatus;
   createdAt: Date;
   updatedAt: Date;
 };

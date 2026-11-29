@@ -3,6 +3,7 @@ import { ZodModelConfig } from "@langfuse/shared";
 import {
   RegistryModelCapabilitiesSchema,
   RegistryModelStatusSchema,
+  type RegistryConnectionStatus,
   type RegistryModelRow,
   type RegistryPricing,
 } from "@/src/features/model-registry/validation";
@@ -17,7 +18,7 @@ type RegistryModelWithPricing = Prisma.RegistryModelGetPayload<{
 
 export function toRegistryModelRow(
   row: RegistryModelWithPricing,
-  connectionAvailable: boolean,
+  connection: RegistryConnectionStatus,
   pricing: RegistryPricing | null | undefined,
 ): RegistryModelRow {
   const status = RegistryModelStatusSchema.safeParse(row.status);
@@ -39,7 +40,7 @@ export function toRegistryModelRow(
     defaultParams:
       row.defaultParams && defaultParams.success ? defaultParams.data : null,
     pricingModel: pricing,
-    connectionAvailable,
+    connection,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
