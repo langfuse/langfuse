@@ -1,3 +1,4 @@
+import { getCapabilityState } from "@/src/features/model-registry/capabilityState";
 import {
   CAPABILITY_LABELS,
   type CapabilityKey,
@@ -6,9 +7,8 @@ import {
 
 /**
  * The text of one entry in a registry model picker. A note says when the entry cannot run
- * (no connection) or is not marked for a capability the caller needs. Entries are never hidden
- * for a missing capability: capabilities default to off, so "not marked" can also mean "never
- * filled in".
+ * (no connection) or is marked as not supporting a capability the caller needs. A capability
+ * nobody filled in is unknown and gets no note. Entries are never hidden for a capability.
  */
 export function getRegistryModelOptionLabel(
   model: Pick<
@@ -20,8 +20,9 @@ export function getRegistryModelOptionLabel(
   const notes = [
     model.provider,
     ...(model.connectionAvailable ? [] : ["no connection"]),
-    ...(requiredCapability && !model.capabilities[requiredCapability]
-      ? [`not marked for ${CAPABILITY_LABELS[requiredCapability]}`]
+    ...(requiredCapability &&
+    getCapabilityState(model.capabilities, requiredCapability) === "unsupported"
+      ? [`${CAPABILITY_LABELS[requiredCapability]} not supported`]
       : []),
   ];
   return `${model.displayName} (${notes.join(", ")})`;

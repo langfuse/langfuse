@@ -30,10 +30,12 @@ describe("experimentCapabilityWarnings", () => {
     expect(warn({})).toEqual([]);
   });
 
-  it("warns about each missing capability the run needs", () => {
-    const bare = { ...capable, capabilities: {} };
-    const codes = warn({
-      model: bare,
+  it("warns about each capability the registry marks as unsupported and the run needs", () => {
+    const unsupported = {
+      ...capable,
+      capabilities: { tools: false, vision: false, jsonMode: false },
+    };
+    const needsEverything = {
       datasetStats: {
         maxInputChars: 400,
         itemsWithMedia: 3,
@@ -42,12 +44,43 @@ describe("experimentCapabilityWarnings", () => {
       },
       promptHasTools: true,
       structuredOutputEnabled: true,
-    }).map((w) => w.code);
-    expect(codes).toEqual(["vision", "tools", "jsonMode"]);
+    };
+    const warnings = warn({ model: unsupported, ...needsEverything });
+    expect(warnings.map((w) => w.code)).toEqual([
+      "vision",
+      "tools",
+      "jsonMode",
+    ]);
+    expect(warnings[1]?.message).toBe(
+      "The prompt defines tools, but GPT-4o is marked as not supporting tool calling in the registry.",
+    );
+  });
+
+  it("stays silent about capabilities nobody filled in", () => {
+    expect(
+      warn({
+        model: { ...capable, capabilities: {} },
+        datasetStats: {
+          maxInputChars: 400,
+          itemsWithMedia: 3,
+          scannedItems: 10,
+          sampled: false,
+        },
+        promptHasTools: true,
+        structuredOutputEnabled: true,
+      }),
+    ).toEqual([]);
   });
 
   it("does not warn for a capability the run does not use", () => {
-    expect(warn({ model: { ...capable, capabilities: {} } })).toEqual([]);
+    expect(
+      warn({
+        model: {
+          ...capable,
+          capabilities: { tools: false, vision: false, jsonMode: false },
+        },
+      }),
+    ).toEqual([]);
   });
 
   it("warns when the longest item is over the context window, and not at it", () => {
@@ -101,7 +134,11 @@ describe("experimentCapabilityWarnings", () => {
 
   it("says the figures describe the first items when the dataset was only sampled", () => {
     const [vision, context] = warn({
-      model: { ...capable, capabilities: {}, contextWindow: 1000 },
+      model: {
+        ...capable,
+        capabilities: { vision: false },
+        contextWindow: 1000,
+      },
       datasetStats: {
         maxInputChars: 4004,
         itemsWithMedia: 39,
@@ -119,7 +156,7 @@ describe("experimentCapabilityWarnings", () => {
 
   it("reports a dataset that could not be checked, and still warns about the model", () => {
     const warnings = warn({
-      model: { ...capable, capabilities: {} },
+      model: { ...capable, capabilities: { tools: false } },
       datasetStats: null,
       promptHasTools: true,
     });

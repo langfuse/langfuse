@@ -17,12 +17,21 @@ describe("getRegistryModelOptionLabel", () => {
     ).toBe("GPT-4o (openai, no connection)");
   });
 
-  it("notes a missing required capability instead of hiding the entry", () => {
+  it("notes a capability marked as unsupported instead of hiding the entry", () => {
     expect(getRegistryModelOptionLabel(model, "jsonMode")).toBe(
       "GPT-4o (openai)",
     );
     expect(
+      getRegistryModelOptionLabel(
+        { ...model, capabilities: { jsonMode: false } },
+        "jsonMode",
+      ),
+    ).toBe("GPT-4o (openai, JSON mode not supported)");
+  });
+
+  it("says nothing about a capability nobody filled in", () => {
+    expect(
       getRegistryModelOptionLabel({ ...model, capabilities: {} }, "jsonMode"),
-    ).toBe("GPT-4o (openai, not marked for JSON mode)");
+    ).toBe("GPT-4o (openai)");
   });
 });

@@ -6,8 +6,8 @@ import { api } from "@/src/utils/api";
  * "Registry model" field above an evaluator's model fields. Picking an entry fills the model
  * fields, which stay editable. The field shows the entry whose provider and model the fields
  * hold, whether it was just picked or already stored on the evaluator, and "Other model" once
- * they match none. Evaluators read structured output from the judge, so entries not marked for
- * JSON mode carry a note.
+ * they match none. Evaluators read structured output from the judge, so entries marked as not
+ * supporting JSON mode carry a note.
  */
 export function EvaluatorRegistryModelField({
   projectId,
