@@ -74,6 +74,46 @@ prompt_version_choice() {
   esac
 }
 
+latest_dispatch_run() {
+  local branch="$1"
+  gh run list \
+    --workflow "$RELEASE_WORKFLOW_FILE" \
+    --branch "$branch" \
+    --event workflow_dispatch \
+    --limit 1 \
+    --json databaseId,url \
+    --jq '.[0] | "\(.databaseId // "")|\(.url // "")"' 2>/dev/null || true
+}
+
+resolve_run_url() {
+  local branch="$1"
+  local dispatch_output="$2"
+  local previous_run_id="$3"
+  local fallback_url="https://github.com/langfuse/langfuse/actions/workflows/${RELEASE_WORKFLOW_FILE}"
+
+  local direct_url
+  direct_url="$(printf '%s\n' "$dispatch_output" | grep -Eo 'https://github\.com/[^[:space:]]+/actions/runs/[0-9]+' | head -n 1 || true)"
+  if [[ -n "$direct_url" ]]; then
+    printf '%s\n' "$direct_url"
+    return 0
+  fi
+
+  local attempts="${RELEASE_RUN_LOOKUP_ATTEMPTS:-5}"
+  local attempt entry run_id run_url
+  for ((attempt = 1; attempt <= attempts; attempt += 1)); do
+    sleep 1
+    entry="$(latest_dispatch_run "$branch")"
+    run_id="${entry%%|*}"
+    run_url="${entry#*|}"
+    if [[ -n "$run_id" && "$run_id" != "$previous_run_id" && -n "$run_url" ]]; then
+      printf '%s\n' "$run_url"
+      return 0
+    fi
+  done
+
+  printf '%s\n' "$fallback_url"
+}
+
 dispatch_release_workflow() {
   local branch="$1"
   local expected_sha="$2"
@@ -87,9 +127,20 @@ dispatch_release_workflow() {
     -f "dry_run=${ARG_DRY_RUN}"
   )
 
+  local previous_entry previous_run_id dispatch_output run_url
+  previous_entry="$(latest_dispatch_run "$branch")"
+  previous_run_id="${previous_entry%%|*}"
+
   log "Triggering workflow '${RELEASE_WORKFLOW_FILE}' on '${branch}' (bump=${ARG_BUMP}, dry_run=${ARG_DRY_RUN})..."
-  gh "${gh_args[@]}"
-  log "Workflow dispatched successfully."
+  if ! dispatch_output="$(gh "${gh_args[@]}" 2>&1)"; then
+    printf '%s\n' "$dispatch_output" >&2
+    fail "Failed to dispatch '${RELEASE_WORKFLOW_FILE}'."
+  fi
+  run_url="$(resolve_run_url "$branch" "$dispatch_output" "$previous_run_id")"
+
+  echo
+  log "Workflow run: ${run_url}"
+  log "🚨 Request approval from another maintainer on the run above so the release can proceed."
 }
 
 main() {

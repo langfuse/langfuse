@@ -48,21 +48,33 @@ cat > "${STUB_BIN}/gh" <<EOF
 if [[ "\$1" == "auth" && "\$2" == "status" ]]; then
   exit 0
 fi
+if [[ "\$1" == "run" && "\$2" == "list" ]]; then
+  exit 0
+fi
 printf '%s\n' "\$*" >> "${GH_LOG}"
+printf 'https://github.com/langfuse/langfuse/actions/runs/123456789\n'
 EOF
 chmod +x "${STUB_BIN}/gh"
 
-# 1. Clean repo (no unpromoted migrations): dispatches cut-release.yml with expected_sha and confirm_migrations=none
+# 1. Clean repo (no unpromoted migrations): dispatches cut-release.yml with expected_sha and prints run URL + approval reminder
 (
   cd "$WORK_DIR"
   head_sha="$(git rev-parse HEAD)"
-  PATH="${STUB_BIN}:${PATH}" bash ./scripts/release.sh minor --dry-run >/dev/null
+  out="$(PATH="${STUB_BIN}:${PATH}" bash ./scripts/release.sh minor --dry-run)"
   recorded="$(cat "$GH_LOG")"
   expected="workflow run cut-release.yml --ref main -f version=minor -f expected_sha=${head_sha} -f confirm_migrations=none -f dry_run=true"
   if [[ "$recorded" != "$expected" ]]; then
     echo "FAIL: unexpected gh args:"
     echo "  got:      $recorded"
     echo "  expected: $expected"
+    exit 1
+  fi
+  if [[ "$out" != *"https://github.com/langfuse/langfuse/actions/runs/123456789"* ]]; then
+    echo "FAIL: expected dispatched run URL in output, got: $out"
+    exit 1
+  fi
+  if [[ "$out" != *"🚨 Request approval from another maintainer"* ]]; then
+    echo "FAIL: expected maintainer approval prompt in output, got: $out"
     exit 1
   fi
 )
