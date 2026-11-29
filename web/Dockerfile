@@ -151,6 +151,8 @@ RUN /usr/local/go/bin/go install -trimpath -tags 'clickhouse' -ldflags='-s -w' \
 # CLICKHOUSE_AUTH_MODE=jwt run through this wrapper around the same driver.
 # Its unit tests run here, for the build platform, because no CI job has a Go
 # toolchain.
+COPY packages/shared/clickhouse/jwt-migrate/go.mod packages/shared/clickhouse/jwt-migrate/go.sum /src/clickhouse-jwt-migrate/
+RUN cd /src/clickhouse-jwt-migrate && /usr/local/go/bin/go mod download
 COPY packages/shared/clickhouse/jwt-migrate /src/clickhouse-jwt-migrate
 RUN cd /src/clickhouse-jwt-migrate && \
     GOOS= GOARCH= /usr/local/go/bin/go test ./... && \
@@ -167,12 +169,18 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} build-base AS builder
 
 WORKDIR /app
 
+# Every release bumps the package.json versions, which re-runs the install
+# below. The store lives in a cache mount so that run re-links packages
+# instead of downloading all of them.
+ENV pnpm_config_store_dir=/pnpm/store
+
 # First install the dependencies (as they change less often)
 COPY --from=pruner /app/out/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY --from=pruner /app/out/pnpm-workspace.yaml ./pnpm-workspace.yaml
 COPY --from=pruner /app/out/json/ .
 
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=langfuse-pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile
 
 # pnpm can verify dependencies before each `pnpm run`, so every command
 # spawned by turbo re-checks node_modules via file mtimes. Cached install
@@ -264,7 +272,12 @@ ENV NEXT_MANUAL_SIG_HANDLE true
 # set the CI flag to true to get CI specific logs
 ENV CI true
 
-RUN NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter=web...
+# .next/cache holds the Turbopack build cache and the incremental type-check
+# state. Both are keyed on file contents, so a cache from an older commit only
+# skips work for modules that did not change.
+ARG TARGETARCH
+RUN --mount=type=cache,id=langfuse-web-next-cache-${TARGETARCH},target=/app/web/.next/cache,sharing=locked \
+    NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter=web...
 
 # Next copies .next/server/pages into the standalone output wholesale, including
 # the *.nft.json build traces (~300MB) that server.js never reads.
