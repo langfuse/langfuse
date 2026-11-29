@@ -3215,10 +3215,15 @@ export const deleteEventsOlderThanDays = async (
 export const getTraceTotalCostsFromEventsTable = async (opts: {
   projectId: string;
   traceIds: string[];
+  minStartTime: Date;
 }): Promise<Array<{ traceId: string; totalCost: number }>> => {
   if (opts.traceIds.length === 0) {
     return [];
   }
+
+  const lowerBound = observationsToTraceLowerBound(
+    new Date(opts.minStartTime.getTime() - 60 * 60 * 1000),
+  );
 
   const builder = getClickhouseKysely()
     .selectFrom("events as e")
@@ -3227,6 +3232,7 @@ export const getTraceTotalCostsFromEventsTable = async (opts: {
       eb.fn.sum("e.total_cost").as("total_cost"),
     ])
     .where("e.trace_id", "in", opts.traceIds)
+    .where("e.start_time", ">=", lowerBound)
     .groupBy("e.trace_id");
 
   const { sql: query, params } = compileClickhouseQuery(

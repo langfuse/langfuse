@@ -161,6 +161,7 @@ type BatchIOInput = z.infer<typeof BatchIOInput>;
 const TraceTotalCostsInput = zodSchema.object({
   projectId: zodSchema.string(),
   traceIds: zodSchema.array(zodSchema.string()).max(500),
+  minStartTime: zodSchema.date(),
 });
 
 export const eventsRouter = createTRPCRouter({
@@ -319,6 +320,7 @@ export const eventsRouter = createTRPCRouter({
           return getTraceTotalCostsFromEventsTable({
             projectId: ctx.session.projectId,
             traceIds: input.traceIds,
+            minStartTime: input.minStartTime,
           });
         },
       );

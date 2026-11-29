@@ -354,18 +354,26 @@ export function useTraceTotalCosts({
   enabled,
 }: {
   projectId: string;
-  rows: ReadonlyArray<{ traceId?: string | null }> | undefined;
+  rows:
+    | ReadonlyArray<{ traceId?: string | null; startTime?: Date | null }>
+    | undefined;
   enabled: boolean;
 }): { costs: ReadonlyMap<string, number>; isLoading: boolean } {
   const payload = useMemo(() => {
-    const traceIds = Array.from(
-      new Set(
-        (rows ?? [])
-          .map((o) => o.traceId)
-          .filter((id): id is string => Boolean(id)),
-      ),
+    const withTrace = (rows ?? []).filter(
+      (o): o is { traceId: string; startTime: Date } =>
+        Boolean(o.traceId && o.startTime),
     );
-    return traceIds.length > 0 ? { projectId, traceIds } : null;
+    if (withTrace.length === 0) {
+      return null;
+    }
+    return {
+      projectId,
+      traceIds: Array.from(new Set(withTrace.map((o) => o.traceId))),
+      minStartTime: new Date(
+        Math.min(...withTrace.map((o) => o.startTime.getTime())),
+      ),
+    };
   }, [rows, projectId]);
 
   const query = api.events.traceTotalCosts.useQuery(payload!, {
