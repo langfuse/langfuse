@@ -17,21 +17,21 @@ import {
   ProtocolErrorCode,
   isInputRequiredResult,
   type ClientCapabilities,
+  type ServerContext as McpRequestContext,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import { ForbiddenError } from "@langfuse/shared";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
-import { getOrganization } from "@/src/features/auth/policy/helpers";
-import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
-import { authorize } from "@/src/features/rbac/authorize";
+import { InvalidRequestError } from "@langfuse/shared";
+import type { ProjectAction } from "@langfuse/shared/rbac";
+import { authorizeProject } from "@/src/features/rbac/authorize";
 import { formatErrorForUser } from "../core/error-formatting";
 import type { AuthorizedServerContext, ServerContext } from "../types";
-import type { ToolDefinition } from "../core/define-tool";
 import {
   canCallTool,
   getEnabledTool,
   getEnabledTools,
   projectIdArgument,
+  skipsAuthz,
+  type RegisteredTool,
 } from "./tools";
 import {
   clientMayRenderApps,
@@ -150,109 +150,123 @@ export async function createMcpServer(
   });
 
   // CallTool handler - route to registered tool handlers
-  server.server.setRequestHandler("tools/call", async (request, ctx) => {
-    const { name, arguments: args } = request.params;
+  server.server.setRequestHandler(
+    "tools/call",
+    withFormattedErrors(async (request, ctx) => {
+      const { name, arguments: args } = request.params;
 
-    logger.debug("MCP CallTool", {
-      projectId: context.projectId,
-      toolName: name,
-    });
+      logger.debug("MCP CallTool", {
+        projectId: context.projectId,
+        toolName: name,
+      });
 
-    // Tools of disabled features and tools the context may not call fail the
-    // same way as absent tools.
-    const registeredTool = await getEnabledTool(name, context);
+      // Tools of disabled features and tools the context may not call fail the
+      // same way as absent tools.
+      const registeredTool = await getEnabledTool(name, context);
 
-    if (!registeredTool || !canCallTool(registeredTool, context)) {
-      throw new ProtocolError(
-        ProtocolErrorCode.InvalidParams,
-        `Unknown tool: ${name}`,
-      );
-    }
-
-    const callContext = assertToolAuthorized(
-      registeredTool.definition,
-      context,
-      args,
-    );
-
-    // Execute handler with context
-    // Handler validates input; errors are formatted only at this boundary.
-    const clickHouseCtx = contextWithLangfuseProps({
-      projectId: callContext.projectId,
-      apiKeyId: context.apiKeyId,
-      clickhouse: {
-        surface: "mcp",
-        route: name,
-      },
-    });
-    try {
-      const result = await otelContext.with(clickHouseCtx, () =>
-        registeredTool.handler(
-          withoutProjectId(args),
-          // Tools that skip authz declare a plain ServerContext.
-          callContext as AuthorizedServerContext,
-          ctx,
-        ),
-      );
-
-      if (isInputRequiredResult(result)) return result;
-
-      if (isAppToolResult(result)) {
-        return {
-          content: [{ type: "text", text: result.text }],
-          _meta: result.meta,
-        };
+      if (!registeredTool || !canCallTool(registeredTool, context)) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidParams,
+          `Unknown tool: ${name}`,
+        );
       }
 
-      return {
-        content: [
-          {
-            type: "text",
-            text:
-              typeof result === "string"
-                ? result
-                : JSON.stringify(result, null, 2),
-          },
-        ],
-      };
-    } catch (error) {
-      const { message } = formatErrorForUser(error);
-      return {
-        content: [{ type: "text", text: message }],
-        isError: true,
-      };
-    }
-  });
+      const call = prepareToolCall(registeredTool, context, args, ctx);
+
+      // Execute handler with context
+      // Handler validates input; errors are formatted only at this boundary.
+      const clickHouseCtx = contextWithLangfuseProps({
+        projectId: call.projectId,
+        apiKeyId: context.apiKeyId,
+        clickhouse: {
+          surface: "mcp",
+          route: name,
+        },
+      });
+      try {
+        const result = await otelContext.with(clickHouseCtx, call.run);
+
+        if (isInputRequiredResult(result)) return result;
+
+        if (isAppToolResult(result)) {
+          return {
+            content: [{ type: "text", text: result.text }],
+            _meta: result.meta,
+          };
+        }
+
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                typeof result === "string"
+                  ? result
+                  : JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      } catch (error) {
+        const { message } = formatErrorForUser(error);
+        return {
+          content: [{ type: "text", text: message }],
+          isError: true,
+        };
+      }
+    }),
+  );
 
   return server;
 }
 
-/** assertToolAuthorized authorizes a tool's action in the call's project and returns the context the tool runs in. */
-function assertToolAuthorized(
-  definition: ToolDefinition,
+/** withFormattedErrors reports what a request handler throws as an MCP protocol error, formatted for the user. */
+function withFormattedErrors<TArgs extends unknown[], TResult>(
+  handler: (...args: TArgs) => Promise<TResult>,
+): (...args: TArgs) => Promise<TResult> {
+  return async (...args) => {
+    try {
+      return await handler(...args);
+    } catch (error) {
+      if (error instanceof ProtocolError) throw error;
+      const { code, message } = formatErrorForUser(error);
+      throw new ProtocolError(code, message);
+    }
+  };
+}
+
+/** prepareToolCall authorizes a tool call and returns the project it runs in and how to run it. */
+function prepareToolCall(
+  tool: RegisteredTool,
   context: ServerContext,
   args: Record<string, unknown> | undefined,
-): ServerContext | AuthorizedServerContext {
-  if (definition.action === __dangerouslySkipAuthz) return context;
-  const projectId = requireProjectId(context, args);
-  if (
-    !getOrganization(context.auth, context.orgId)?.projectIds.includes(
-      projectId,
-    )
-  ) {
-    throwProtocolError(
-      new ForbiddenError(
-        "Project not found or this API key has no access to it.",
-      ),
-    );
+  mcpRequest: McpRequestContext,
+): { projectId: string | undefined; run: () => Promise<unknown> } {
+  if (skipsAuthz(tool)) {
+    return {
+      projectId: context.projectId,
+      run: () => tool.handler(args, context, mcpRequest),
+    };
   }
-  const decision = authorize(
-    context.auth,
-    OrganizationId(context.orgId),
-    definition.action,
-    ProjectId(projectId),
+  const authorized = assertToolAuthorized(
+    tool.definition.action,
+    context,
+    args,
   );
-  if (!decision.success) throwProtocolError(decision.error);
+  return {
+    projectId: authorized.projectId,
+    run: () => tool.handler(withoutProjectId(args), authorized, mcpRequest),
+  };
+}
+
+/** assertToolAuthorized authorizes action in the call's project and returns the context the tool runs in. */
+function assertToolAuthorized(
+  action: ProjectAction,
+  context: ServerContext,
+  args: Record<string, unknown> | undefined,
+): AuthorizedServerContext {
+  const projectId = requireProjectId(context, args);
+  const decision = authorizeProject(context.auth, action, projectId);
+  if (!decision.success) throw decision.error;
   return { ...context, projectId };
 }
 
@@ -263,23 +277,13 @@ function requireProjectId(
 ): string {
   const requested = args?.[projectIdArgument];
   if (requested !== undefined && !isNonEmptyString(requested)) {
-    throw new ProtocolError(
-      ProtocolErrorCode.InvalidParams,
-      "`projectId` must be a non-empty string.",
-    );
+    throw new InvalidRequestError("`projectId` must be a non-empty string.");
   }
   const projectId = requested ?? context.projectId;
   if (projectId) return projectId;
-  throw new ProtocolError(
-    ProtocolErrorCode.InvalidParams,
+  throw new InvalidRequestError(
     "This API key is not bound to a project. Pass `projectId`, or call `listProjects` to find one.",
   );
-}
-
-/** throwProtocolError reports a denial as an MCP protocol error. */
-function throwProtocolError(error: unknown): never {
-  const { code, message } = formatErrorForUser(error);
-  throw new ProtocolError(code, message);
 }
 
 /** isNonEmptyString reports whether value is a non-empty string. */

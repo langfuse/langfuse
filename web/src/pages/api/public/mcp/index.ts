@@ -36,8 +36,11 @@ import { BaseError, ForbiddenError, safeJsonParse } from "@langfuse/shared";
 import { ZodError } from "zod";
 import { isUserInputError } from "@/src/features/mcp/core/errors";
 import { authenticator } from "@/src/features/apiKey/authenticator";
-import { type Principal } from "@/src/features/auth/policy/types";
-import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
+import {
+  type AuthorizationContext,
+  type Principal,
+} from "@/src/features/auth/policy/types";
+import { getOrganization } from "@/src/features/auth/policy/helpers";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
@@ -85,21 +88,18 @@ export default async function handler(
     const ctx = authResult.context;
     const principal = requireSecretKeyPrincipal(ctx.principal);
     const { orgId, projectId } = principal.boundResource;
-    const scope = toApiAccessScope(principal, {
-      orgId,
-      projectId: projectId ?? null,
-    });
+    const org = requireOrganization(ctx, orgId);
 
     addUserToSpan({
-      apiKeyId: scope.apiKeyId,
-      publicKey: scope.publicKey,
+      apiKeyId: principal.apiKeyId,
+      publicKey: principal.publicKey,
       projectId,
-      orgId: scope.orgId,
-      plan: scope.plan,
+      orgId,
+      plan: org.plan,
     });
 
     // Check if ingestion is suspended due to usage limits
-    if (scope.isIngestionSuspended) {
+    if (org.isIngestionSuspended) {
       throw new ForbiddenError(
         "Access suspended: Usage threshold exceeded. Please upgrade your plan.",
       );
@@ -107,10 +107,7 @@ export default async function handler(
 
     // Rate limit MCP requests
     const rateLimitCheck =
-      await RateLimitService.getInstance().rateLimitRequest(
-        scope,
-        "public-api",
-      );
+      await RateLimitService.getInstance().rateLimitRequest(org, "public-api");
 
     if (rateLimitCheck?.isRateLimited()) {
       return rateLimitCheck.sendRestResponseIfLimited(res);
@@ -121,19 +118,19 @@ export default async function handler(
     // without it via their MCP readOnlyHint annotation.
     const context: ServerContext = {
       projectId,
-      orgId: scope.orgId,
+      orgId,
       userId: undefined, // API keys don't have associated users
-      apiKeyId: scope.apiKeyId,
-      publicKey: scope.publicKey,
-      plan: scope.plan,
-      rateLimitOverrides: scope.rateLimitOverrides,
-      accessAuditLogEnabled: scope.accessAuditLogEnabled,
+      apiKeyId: principal.apiKeyId,
+      publicKey: principal.publicKey,
+      plan: org.plan,
+      rateLimitOverrides: org.rateLimitOverrides,
+      accessAuditLogEnabled: org.accessAuditLogEnabled ?? false,
       userAgent: req.headers["user-agent"],
       auditRequest: getAuditRequestContext(
         req.headers,
         req.socket.remoteAddress,
       ),
-      inAppAgent: getInAppAgentContext(req, scope.isInAppAgentKey),
+      inAppAgent: getInAppAgentContext(req, principal.isInAppAgentKey),
       auth: ctx,
     };
 
@@ -203,6 +200,13 @@ function requireSecretKeyPrincipal(principal: Principal): ApiKeyPrincipal {
   throw new ForbiddenError(
     "Access denied: MCP requires an API key's secret key",
   );
+}
+
+/** requireOrganization returns the API key's organization from its authorization context. */
+function requireOrganization(ctx: AuthorizationContext, orgId: string) {
+  const org = getOrganization(ctx, orgId);
+  if (org) return org;
+  throw new ForbiddenError("Access denied: API key has no organization");
 }
 
 export function getInAppAgentContext(
