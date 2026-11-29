@@ -34,7 +34,7 @@ A complete list of tools can be seen under [mcp.reference.langfuse.com](https://
 
    ```
    // Example. Real token will be much longer
-   cGstbGYteHh4OnNrLWxmLXh4eA==
+   e3Byb2plY3QtaWR9OnNrLWxmLXh4eA==
    ```
 
 3. **Add to Claude Code**
@@ -172,7 +172,7 @@ Encode your project ID and secret key (Project ID:Secret Key) to base64:
 echo -n "your-project-id:sk-lf-your-secret-key" | base64
 ```
 
-This outputs your BasicAuth token (e.g., `cGstbGYt...`).
+This outputs your BasicAuth token (e.g., `eW91ci1w...`).
 
 ### 2. Choose Your Langfuse URL
 
