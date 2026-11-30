@@ -113,7 +113,7 @@ export function ConnectedGatewayApiKeysTable({
           {({ openDialog: openResetDialog }) => (
             <EditGatewayApiKeyDialogController organizationId={organizationId}>
               {({ openDialog: openEditDialog }) => (
-                <div className="flex h-full min-h-0 flex-col gap-4">
+                <div className="flex h-full min-h-0 flex-col gap-3">
                   {hasNoKeys ? null : description}
                   <div className="flex min-h-0 flex-1 flex-col">
                     <GatewayApiKeysTable

@@ -78,26 +78,22 @@ export function GatewayBudgetsPage({
             exceeded={exceededBudget.exceeded}
           />
         ) : null}
-        <div className="flex flex-col gap-2">
-          {isRecording === undefined && (
-            <Skeleton className="h-80 rounded-lg" />
-          )}
-          <GatewayBudgetsTabContent
-            key={tab}
-            organizationId={organizationId}
-            tab={tab}
-            chart={
-              canQueryAnalytics
-                ? {
-                    fetchQuery,
-                    timeRange: absoluteTimeRange,
-                    interval: spendInterval,
-                    onIntervalChange: setSpendInterval,
-                  }
-                : null
-            }
-          />
-        </div>
+        {isRecording === undefined && <Skeleton className="h-80 rounded-lg" />}
+        <GatewayBudgetsTabContent
+          key={tab}
+          organizationId={organizationId}
+          tab={tab}
+          chart={
+            canQueryAnalytics
+              ? {
+                  fetchQuery,
+                  timeRange: absoluteTimeRange,
+                  interval: spendInterval,
+                  onIntervalChange: setSpendInterval,
+                }
+              : null
+          }
+        />
       </div>
     </>
   );
