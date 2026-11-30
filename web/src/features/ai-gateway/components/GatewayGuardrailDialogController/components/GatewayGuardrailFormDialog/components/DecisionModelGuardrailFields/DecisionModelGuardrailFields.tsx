@@ -1,6 +1,5 @@
 import { useId, useMemo, useState } from "react";
 import { Trash2 } from "@langfuse/icons";
-import * as SliderPrimitive from "@radix-ui/react-slider";
 import {
   useController,
   useFormState,
@@ -23,6 +22,7 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/Input/Input";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Slider } from "@/src/components/ui/Slider";
 import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
@@ -560,8 +560,7 @@ function DecisionModelGuardrailQuestionCard({
     ? question.threshold
     : GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD;
   const thresholdPercent = Math.round(threshold * 100);
-  const isBlockAction = action === "BLOCK";
-  const actionLabel = isBlockAction ? "Block" : "Log";
+  const actionLabel = action === "BLOCK" ? "Block" : "Log";
 
   return (
     <CollapsibleCard
@@ -645,7 +644,7 @@ function DecisionModelGuardrailQuestionCard({
               {thresholdPercent}%
             </span>
           </div>
-          <SliderPrimitive.Root
+          <Slider
             id={`${id}-threshold`}
             min={0}
             max={100}
@@ -657,28 +656,10 @@ function DecisionModelGuardrailQuestionCard({
               }
             }}
             aria-label="Threshold"
-            className="relative flex w-full touch-none items-center py-1 select-none"
-          >
-            <SliderPrimitive.Track
-              className={cn(
-                "relative h-1.5 w-full grow overflow-hidden rounded-full",
-                isBlockAction ? "bg-destructive" : "bg-dark-yellow",
-              )}
-            >
-              <SliderPrimitive.Range className="bg-border absolute h-full" />
-            </SliderPrimitive.Track>
-            <SliderPrimitive.Thumb className="bg-background border-foreground ring-offset-background focus-visible:ring-ring block size-4 rounded-full border-2 shadow-2xs transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden" />
-          </SliderPrimitive.Root>
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Passes</span>
-            <span
-              className={cn(
-                "font-medium",
-                isBlockAction ? "text-destructive" : "text-dark-yellow",
-              )}
-            >
-              {actionLabel}
-            </span>
+          />
+          <div className="text-muted-foreground flex items-center justify-between text-xs">
+            <span>Passes</span>
+            <span>{actionLabel}</span>
           </div>
           {errors?.threshold ? (
             <p className="text-destructive text-xs">{errors.threshold}</p>
