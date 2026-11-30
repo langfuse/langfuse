@@ -64,8 +64,8 @@ import {
   GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayGuardrailsLimitFeedbackReason } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
+import { toDecisionModelQuestionDrafts } from "@/src/features/ai-gateway/fns/toDecisionModelQuestionDrafts";
 import {
-  GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
@@ -859,66 +859,34 @@ export function GatewayGuardrailFormDialog({
         </div>
 
         {!isExternal || templateKind === "decision_model" ? (
-          <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
-            {templateKind === "decision_model" ? (
-              <DecisionModelGuardrailTestPanel
-                value={testText}
-                onChange={handleTestTextChange}
-                action={selectedAction}
-                canRun={canTestExternal && testText.trim().length > 0}
-                isPending={isTesting}
-                outcome={decisionModelTestOutcome}
-                onRunTest={handleTestDecisionModel}
-              />
-            ) : (
-              <GatewayGuardrailTestInput
-                value={testText}
-                onChange={handleTestTextChange}
-                presets={
-                  templateKind === "contains" || isCustomRegex
-                    ? []
-                    : selectedPresets
-                }
-                secretPrefixes={
-                  templateKind === "secrets" ? secretPrefixes : undefined
-                }
-                containsWords={
-                  templateKind === "contains" ? parsedContains : undefined
-                }
-                customMatches={isCustomRegex ? customRegexMatches : undefined}
-                customMatchesTruncated={
-                  isCustomRegex ? customRegexTruncated : undefined
-                }
-                usesGatewayPreview={isCustomRegex}
-              />
-            )}
-          </aside>
+          <GuardrailTestAside
+            templateKind={templateKind}
+            isCustomRegex={isCustomRegex}
+            testText={testText}
+            onTestTextChange={handleTestTextChange}
+            selectedAction={selectedAction}
+            canTestExternal={canTestExternal}
+            isTesting={isTesting}
+            decisionModelTestOutcome={decisionModelTestOutcome}
+            onTestDecisionModel={handleTestDecisionModel}
+            selectedPresets={selectedPresets}
+            secretPrefixes={secretPrefixes}
+            parsedContains={parsedContains}
+            customRegexMatches={customRegexMatches}
+            customRegexTruncated={customRegexTruncated}
+          />
         ) : null}
       </div>
 
       <footer className="bg-modal flex shrink-0 flex-col-reverse gap-2 rounded-b-lg border-t px-5 py-3.5 sm:flex-row sm:justify-end">
         {externalTest && templateKind !== "decision_model" ? (
-          <>
-            {externalTest.outcome ? (
-              <ConnectionTestStatus
-                status={externalTest.outcome.status}
-                failure={externalTest.outcome.failure}
-              />
-            ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              text={
-                externalTest.outcome &&
-                externalTest.outcome.status !== "pending"
-                  ? "Test again"
-                  : "Test"
-              }
-              loading={isTesting}
-              disabled={!canTestExternal || isBusy}
-              onClick={handleTestExternal}
-            />
-          </>
+          <ExternalTestFooterControls
+            externalTest={externalTest}
+            isTesting={isTesting}
+            canTestExternal={canTestExternal}
+            isBusy={isBusy}
+            onTestExternal={handleTestExternal}
+          />
         ) : null}
         <Button
           type="submit"
@@ -1675,48 +1643,112 @@ function toExternalConfigFormValues(
     if (value !== undefined) values[key] = value;
   }
   if (template?.guardrailType === "DECISION_MODEL") {
-    const rawQuestions = Array.isArray(values.questions)
-      ? values.questions
-      : [];
-    values.questions =
-      rawQuestions.length > 0
-        ? rawQuestions.map((entry, index) => {
-            const record =
-              entry && typeof entry === "object"
-                ? (entry as Record<string, unknown>)
-                : {};
-            const criteria =
-              record.criteria && typeof record.criteria === "object"
-                ? (record.criteria as Record<string, unknown>)
-                : {};
-            return {
-              id:
-                typeof record.id === "string" && record.id.trim().length > 0
-                  ? record.id
-                  : `q_${index + 1}`,
-              question:
-                typeof record.question === "string" ? record.question : "",
-              criteria: {
-                true: typeof criteria.true === "string" ? criteria.true : "",
-                false: typeof criteria.false === "string" ? criteria.false : "",
-              },
-              threshold:
-                typeof record.threshold === "number" &&
-                Number.isFinite(record.threshold)
-                  ? record.threshold
-                  : GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
-            };
-          })
-        : [
-            {
-              id: "q_1",
-              question: "",
-              criteria: { true: "", false: "" },
-              threshold: GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
-            },
-          ];
+    values.questions = toDecisionModelQuestionDrafts(values.questions);
   }
   return values;
+}
+
+function GuardrailTestAside({
+  templateKind,
+  isCustomRegex,
+  testText,
+  onTestTextChange,
+  selectedAction,
+  canTestExternal,
+  isTesting,
+  decisionModelTestOutcome,
+  onTestDecisionModel,
+  selectedPresets,
+  secretPrefixes,
+  parsedContains,
+  customRegexMatches,
+  customRegexTruncated,
+}: {
+  templateKind: GatewayGuardrailTemplateKind;
+  isCustomRegex: boolean;
+  testText: string;
+  onTestTextChange: (value: string) => void;
+  selectedAction: GatewayGuardrailUiAction;
+  canTestExternal: boolean;
+  isTesting: boolean;
+  decisionModelTestOutcome: ExternalGuardrailTestControl["outcome"];
+  onTestDecisionModel: () => void;
+  selectedPresets: GatewayGuardrailPreset[];
+  secretPrefixes: string[];
+  parsedContains: string[];
+  customRegexMatches: Array<{ start: number; end: number }>;
+  customRegexTruncated: boolean;
+}) {
+  if (templateKind === "decision_model") {
+    return (
+      <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
+        <DecisionModelGuardrailTestPanel
+          value={testText}
+          onChange={onTestTextChange}
+          action={selectedAction}
+          canRun={canTestExternal && testText.trim().length > 0}
+          isPending={isTesting}
+          outcome={decisionModelTestOutcome}
+          onRunTest={onTestDecisionModel}
+        />
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
+      <GatewayGuardrailTestInput
+        value={testText}
+        onChange={onTestTextChange}
+        presets={
+          templateKind === "contains" || isCustomRegex ? [] : selectedPresets
+        }
+        secretPrefixes={templateKind === "secrets" ? secretPrefixes : undefined}
+        containsWords={templateKind === "contains" ? parsedContains : undefined}
+        customMatches={isCustomRegex ? customRegexMatches : undefined}
+        customMatchesTruncated={
+          isCustomRegex ? customRegexTruncated : undefined
+        }
+        usesGatewayPreview={isCustomRegex}
+      />
+    </aside>
+  );
+}
+
+function ExternalTestFooterControls({
+  externalTest,
+  isTesting,
+  canTestExternal,
+  isBusy,
+  onTestExternal,
+}: {
+  externalTest: ExternalGuardrailTestControl;
+  isTesting: boolean;
+  canTestExternal: boolean;
+  isBusy: boolean;
+  onTestExternal: () => void;
+}) {
+  const hasFinishedTest =
+    Boolean(externalTest.outcome) && externalTest.outcome?.status !== "pending";
+
+  return (
+    <>
+      {externalTest.outcome ? (
+        <ConnectionTestStatus
+          status={externalTest.outcome.status}
+          failure={externalTest.outcome.failure}
+        />
+      ) : null}
+      <Button
+        type="button"
+        variant="secondary"
+        text={hasFinishedTest ? "Test again" : "Test"}
+        loading={isTesting}
+        disabled={!canTestExternal || isBusy}
+        onClick={onTestExternal}
+      />
+    </>
+  );
 }
 
 function isExternalGuardrailAlternativeError(

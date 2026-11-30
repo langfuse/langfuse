@@ -9,10 +9,7 @@ import {
   type Path,
 } from "react-hook-form";
 
-import {
-  BooleanCriteriaEditor,
-  type BooleanCriteriaDraft,
-} from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
+import { BooleanCriteriaEditor } from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
 import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -27,6 +24,10 @@ import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
+import {
+  toDecisionModelQuestionDrafts,
+  type DecisionModelQuestionFormDraft,
+} from "@/src/features/ai-gateway/fns/toDecisionModelQuestionDrafts";
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import {
   GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
@@ -47,13 +48,6 @@ const CUSTOM_MODEL_VALUE = "custom";
 const CUSTOM_MODEL_OPTION = {
   value: CUSTOM_MODEL_VALUE,
   label: "Custom model",
-};
-
-export type DecisionModelQuestionFormDraft = {
-  id: string;
-  question: string;
-  criteria: BooleanCriteriaDraft;
-  threshold: number;
 };
 
 type QuestionDraftErrors = {
@@ -108,7 +102,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
     typeof connectionField.value === "string" ? connectionField.value : "";
   const selectedModel =
     typeof modelField.value === "string" ? modelField.value : "";
-  const questions = toQuestionDrafts(questionsField.value);
+  const questions = toDecisionModelQuestionDrafts(questionsField.value);
 
   const [expandedQuestionId, setExpandedQuestionId] = useState<string | null>(
     () => questions[0]?.id ?? null,
@@ -658,45 +652,6 @@ function decodeModelOptionValue(
   const model = value.slice(separatorIndex + 1);
   if (!connectionId || !model) return null;
   return { connectionId, model };
-}
-
-function toQuestionDrafts(value: unknown): DecisionModelQuestionFormDraft[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    return [
-      {
-        id: "q_1",
-        question: "",
-        criteria: { true: "", false: "" },
-        threshold: GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
-      },
-    ];
-  }
-  return value.map((entry, index) => {
-    const record =
-      entry && typeof entry === "object"
-        ? (entry as Record<string, unknown>)
-        : {};
-    const criteria =
-      record.criteria && typeof record.criteria === "object"
-        ? (record.criteria as Record<string, unknown>)
-        : {};
-    return {
-      id:
-        typeof record.id === "string" && record.id.trim().length > 0
-          ? record.id
-          : `q_${index + 1}`,
-      question: typeof record.question === "string" ? record.question : "",
-      criteria: {
-        true: typeof criteria.true === "string" ? criteria.true : "",
-        false: typeof criteria.false === "string" ? criteria.false : "",
-      },
-      threshold:
-        typeof record.threshold === "number" &&
-        Number.isFinite(record.threshold)
-          ? record.threshold
-          : GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
-    };
-  });
 }
 
 function nextQuestionId(

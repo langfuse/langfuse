@@ -6,6 +6,8 @@ import type {
 import { z } from "zod/v4";
 
 import {
+  GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
+  GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
@@ -17,6 +19,7 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -501,6 +504,29 @@ const GatewayDecisionModelQuestionSchema = z.object({
     .max(1, "Threshold must be between 0 and 1"),
 });
 
+const decisionModelByteEncoder = new TextEncoder();
+
+/** UTF-8 byte size of a decision-model guardrail's formatted questions JSON as sent in `/resolve`. */
+export function measureDecisionModelQuestionsBytes(
+  questions: ReadonlyArray<{
+    id: string;
+    question: string;
+    criteria?: { true?: string; false?: string };
+    threshold: number;
+  }>,
+): number {
+  const wireQuestions = questions.map((question) => ({
+    name: question.id,
+    instructions: formatDecisionModelPredicateInstructions(
+      question.question,
+      question.criteria,
+    ),
+    threshold: question.threshold,
+  }));
+  return decisionModelByteEncoder.encode(JSON.stringify(wireQuestions))
+    .byteLength;
+}
+
 const GatewayDecisionModelGuardrailConfigSchema = z.object({
   connectionId: z.string().trim().min(1, "Select a connection"),
   model: z
@@ -523,6 +549,12 @@ const GatewayDecisionModelGuardrailConfigSchema = z.object({
         new Set(questions.map((question) => question.id)).size ===
         questions.length,
       "Question IDs must be unique",
+    )
+    .refine(
+      (questions) =>
+        measureDecisionModelQuestionsBytes(questions) <=
+        GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
+      GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
     ),
 });
 

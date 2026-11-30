@@ -22,6 +22,8 @@ import {
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
+  GATEWAY_DECISION_MODEL_MAX_ORG_BYTES,
+  GATEWAY_DECISION_MODEL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
   GATEWAY_GUARDRAIL_FLAGGED_WINDOW_DAYS,
   GATEWAY_GUARDRAIL_LIMIT_ERROR_MESSAGE,
@@ -71,6 +73,7 @@ import {
   GatewayRegexGuardrailConfigSchema,
   isExternalGuardrailType,
   isKnownGuardrailPreset,
+  measureDecisionModelQuestionsBytes,
   resolveSupportedGuardrailAction,
   resolveSupportedGuardrailScope,
   type DecisionModelGuardrailTestQuestionResult,
@@ -499,6 +502,7 @@ export class GatewayGuardrailService {
       params.type === "REGEX" ? params.redactionLabel : undefined,
     );
     let config: Prisma.InputJsonValue;
+    let decisionModelConfig: GatewayDecisionModelGuardrailConfig | null = null;
     let encryptedCredential: string | null = null;
     let compiledPatterns: string[] | null = null;
     if (params.type !== "REGEX") {
@@ -513,6 +517,7 @@ export class GatewayGuardrailService {
           parsedConfig.model,
         );
         await validateDecisionModelGuardrail(parsedConfig, connection);
+        decisionModelConfig = parsedConfig;
         config = parsedConfig;
       } else {
         if (!params.apiKey) {
@@ -554,15 +559,24 @@ export class GatewayGuardrailService {
       if (compiledPatterns !== null) {
         await assertOrgSizeLimit(repo, params.organizationId, compiledPatterns);
       }
+      const resolvedScope = resolveSupportedGuardrailScope(
+        params.action,
+        params.scope ?? "LAST_TURN",
+      );
+      if (decisionModelConfig !== null) {
+        await assertOrgDecisionModelSizeLimit(
+          repo,
+          params.organizationId,
+          decisionModelConfig,
+          resolvedScope,
+        );
+      }
       const record = await repo.create({
         organizationId: params.organizationId,
         name: params.name,
         type: params.type,
         action: params.action,
-        scope: resolveSupportedGuardrailScope(
-          params.action,
-          params.scope ?? "LAST_TURN",
-        ),
+        scope: resolvedScope,
         redactionLabel,
         config,
         encryptedCredential,
@@ -671,15 +685,34 @@ export class GatewayGuardrailService {
         { existingApiKeyIds, existingUserIds, repository: repo },
       );
 
+      const resolvedScope = resolveSupportedGuardrailScope(
+        params.action,
+        params.scope ?? existing.scope,
+      );
       let config: Prisma.InputJsonValue;
       let encryptedCredential: string | undefined;
       if (params.type !== "REGEX") {
         const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-        config = provider.requireConfig(params.config);
-        if (!provider.usesGatewayConnection && params.apiKey !== undefined) {
-          encryptedCredential = encrypt(
-            provider.encodeCredential(params.apiKey),
+        if (params.type === "DECISION_MODEL") {
+          const parsedConfig =
+            EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.requireConfig(
+              params.config,
+            );
+          await assertOrgDecisionModelSizeLimit(
+            repo,
+            params.organizationId,
+            parsedConfig,
+            resolvedScope,
+            existing.id,
           );
+          config = parsedConfig;
+        } else {
+          config = provider.requireConfig(params.config);
+          if (!provider.usesGatewayConnection && params.apiKey !== undefined) {
+            encryptedCredential = encrypt(
+              provider.encodeCredential(params.apiKey),
+            );
+          }
         }
       } else {
         // Preserve stored preset IDs unknown to this build (e.g. from a newer pod during rollout).
@@ -717,10 +750,7 @@ export class GatewayGuardrailService {
         id: existing.id,
         name: params.name,
         action: params.action,
-        scope: resolveSupportedGuardrailScope(
-          params.action,
-          params.scope ?? existing.scope,
-        ),
+        scope: resolvedScope,
         redactionLabel,
         config,
         encryptedCredential,
@@ -1213,6 +1243,45 @@ async function assertOrgSizeLimit(
   if (!report.ok) {
     throw new InvalidRequestError(
       GATEWAY_GUARDRAIL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
+    );
+  }
+}
+
+function decisionModelResolveBytes(
+  config: GatewayDecisionModelGuardrailConfig,
+  scope: GatewayGuardrailRecord["scope"],
+): number {
+  const singleCopyBytes = measureDecisionModelQuestionsBytes(config.questions);
+  // Input-and-output scopes emit the guardrail into both `guardrails` and `response_guardrails`.
+  const copies =
+    scope === "LAST_TURN_AND_OUTPUT" || scope === "ENTIRE_INPUT_AND_OUTPUT"
+      ? 2
+      : 1;
+  return singleCopyBytes * copies;
+}
+
+async function assertOrgDecisionModelSizeLimit(
+  repo: GatewayGuardrailRepository,
+  organizationId: string,
+  nextConfig: GatewayDecisionModelGuardrailConfig,
+  nextScope: GatewayGuardrailRecord["scope"],
+  excludeId?: string,
+) {
+  const existing = await repo.listDecisionModelConfigsByOrganization({
+    organizationId,
+    excludeId,
+  });
+  let totalBytes = decisionModelResolveBytes(nextConfig, nextScope);
+  for (const row of existing) {
+    const parsed = EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.parseConfig(
+      row.config,
+    );
+    if (!parsed) continue;
+    totalBytes += decisionModelResolveBytes(parsed, row.scope);
+  }
+  if (totalBytes > GATEWAY_DECISION_MODEL_MAX_ORG_BYTES) {
+    throw new InvalidRequestError(
+      GATEWAY_DECISION_MODEL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
     );
   }
 }

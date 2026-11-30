@@ -2352,4 +2352,119 @@ describe("aiGateway guardrails tRPC", () => {
     expect(editedWhileDisabled.action).toBe("BLOCK");
     expect(editedWhileDisabled.name).toBe("Prompt injection judge paused");
   });
+
+  it("caps decision-model question payload bytes per guardrail and per organization", async () => {
+    Object.assign(env, {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const owner = await createUser("Owner");
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+    const ownerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          questions?: Array<{ name: string }>;
+        };
+        return new Response(
+          JSON.stringify({
+            answers: (body.questions ?? []).map((question) => ({
+              type: "predicate",
+              name: question.name,
+              probability: 0.1,
+            })),
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      });
+
+    const openaiConn = await prisma.gatewayAiConnection.create({
+      data: {
+        organizationId: orgId,
+        name: "Decision OpenAI Limit",
+        provider: "OPENAI",
+        encryptedCredential: encrypt("sk-openai-limit"),
+        displaySecret: "sk-...imit",
+        status: "ENABLED",
+      },
+    });
+
+    const longQuestion = "x".repeat(3_500);
+    // 10 x 3,500 bytes > 32 KiB per-guardrail cap
+    const oversizedQuestions = Array.from({ length: 10 }, (_, index) => ({
+      id: `q_${index + 1}`,
+      question: longQuestion,
+      threshold: 0.7,
+    }));
+
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "DECISION_MODEL",
+        name: "Oversized single decision guardrail",
+        action: "BLOCK",
+        scope: "LAST_TURN",
+        config: {
+          connectionId: openaiConn.id,
+          model: "gpt-6-luna",
+          questions: oversizedQuestions,
+        },
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    // 7 x 3,500 bytes ~= 25 KiB per copy; LAST_TURN_AND_OUTPUT counts twice (~50 KiB <= 64 KiB)
+    const largeQuestions = Array.from({ length: 7 }, (_, index) => ({
+      id: `q_${index + 1}`,
+      question: longQuestion,
+      threshold: 0.7,
+    }));
+    const first = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "DECISION_MODEL",
+      name: "Large decision guardrail 1",
+      action: "BLOCK",
+      scope: "LAST_TURN_AND_OUTPUT",
+      config: {
+        connectionId: openaiConn.id,
+        model: "gpt-6-luna",
+        questions: largeQuestions,
+      },
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    expect(first.id).toBeTruthy();
+
+    // Adding a second ~25 KiB guardrail pushes org total to ~75 KiB > 64 KiB cap
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "DECISION_MODEL",
+        name: "Large decision guardrail 2",
+        action: "BLOCK",
+        scope: "LAST_TURN",
+        config: {
+          connectionId: openaiConn.id,
+          model: "gpt-6-luna",
+          questions: largeQuestions,
+        },
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    expect(fetchSpy).toHaveBeenCalled();
+  });
 });

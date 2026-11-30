@@ -43,8 +43,6 @@ export function DecisionModelGuardrailTestPanel({
   const inputId = useId();
   const results =
     outcome?.status === "success" ? (outcome.decisionModelResults ?? []) : null;
-  const matchBadgeColor = action === "BLOCK" ? "error" : "warning";
-  const matchLabel = action === "BLOCK" ? "Block" : "Log";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -86,37 +84,50 @@ export function DecisionModelGuardrailTestPanel({
       ) : null}
 
       {results && results.length > 0 ? (
-        <div className="flex flex-col gap-2 pt-1">
-          <span className="text-muted-foreground text-xs font-medium">
-            Results
-          </span>
-          <ul className="border-border divide-border flex flex-col divide-y rounded-md border">
-            {results.map((result) => (
-              <li
-                key={result.id}
-                className="flex items-start justify-between gap-2.5 p-2.5 text-xs"
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span
-                    className="text-foreground truncate font-medium"
-                    title={result.question}
-                  >
-                    {result.question}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    Score {Math.round(result.probability * 100)}% (threshold ≥{" "}
-                    {Math.round(result.threshold * 100)}%)
-                  </span>
-                </div>
-                <Badge
-                  color={result.matched ? matchBadgeColor : "success"}
-                  text={result.matched ? matchLabel : "Pass"}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
+        <DecisionModelTestResultsList results={results} action={action} />
       ) : null}
+    </div>
+  );
+}
+
+function DecisionModelTestResultsList({
+  results,
+  action,
+}: {
+  results: DecisionModelGuardrailTestQuestionResult[];
+  action: GatewayGuardrailUiAction;
+}) {
+  const matchBadgeColor = action === "BLOCK" ? "error" : "warning";
+  const matchLabel = action === "BLOCK" ? "Block" : "Log";
+
+  return (
+    <div className="flex flex-col gap-2 pt-1">
+      <span className="text-muted-foreground text-xs font-medium">Results</span>
+      <ul className="border-border divide-border flex flex-col divide-y rounded-md border">
+        {results.map((result) => (
+          <li
+            key={result.id}
+            className="flex items-start justify-between gap-2.5 p-2.5 text-xs"
+          >
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span
+                className="text-foreground truncate font-medium"
+                title={result.question}
+              >
+                {result.question}
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                Score {Math.round(result.probability * 100)}% (threshold ≥{" "}
+                {Math.round(result.threshold * 100)}%)
+              </span>
+            </div>
+            <Badge
+              color={result.matched ? matchBadgeColor : "success"}
+              text={result.matched ? matchLabel : "Pass"}
+            />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
