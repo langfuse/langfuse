@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { type FilterState, LangfuseNotFoundError } from "@langfuse/shared";
 import {
   orderByFacetIds,

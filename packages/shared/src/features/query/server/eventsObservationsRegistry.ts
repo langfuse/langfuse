@@ -24,6 +24,8 @@ import {
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import {
   arrayDistinct,
+  arrayMap,
+  concat,
   countEqual,
   arrayLength,
   dateDiff,
@@ -33,6 +35,7 @@ import {
   literal,
   mapKeys,
   firstMetadataValue,
+  ifNull,
   mapValue,
   mapValues,
   nullIf,
@@ -41,7 +44,9 @@ import {
   templateAggregate,
   toBool,
   toNullable,
+  toStringValue,
   tupleArrayField,
+  tupleElement,
   typedNull,
   uniq,
   type TemplateAggregate,
@@ -292,6 +297,29 @@ const arrayDimension = (value: Read<StringArray>): ArrayDimension => ({
   filter: { kind: "array", value },
 });
 
+/**
+ * `arrayMap(skill -> concat(skill.skillName, ifNull(concat('@',
+ * toString(skill.skillVersion)), '')), skills)`: `name@version` per skill, the
+ * format of the tracing table's skill version filters, or the bare name of a
+ * skill without a Langfuse version.
+ */
+const skillVersionLabels = (skills: Expression<unknown[]>) =>
+  arrayMap(
+    (skill) =>
+      concat(
+        tupleElement<string>(skill, "skillName"),
+        ifNull(
+          concat(
+            literal("@"),
+            toStringValue(tupleElement<number | null>(skill, "skillVersion")),
+          ),
+          literal(""),
+        ),
+      ),
+    skills,
+    "skill",
+  );
+
 /** Dimensions of the v2 observations view, keyed by name, in view order. */
 /** @internal */
 export const EVENTS_OBSERVATIONS_DIMENSIONS = {
@@ -383,6 +411,24 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   loadedFilePaths: arrayDimension((eb) =>
     arrayDistinct(
       tupleArrayField(eb.ref("e.skills_resource_loaded"), "filePath"),
+    ),
+  ),
+  skillVersionsAvailable: arrayDimension((eb) =>
+    arrayDistinct(skillVersionLabels(eb.ref("e.skills_available"))),
+  ),
+  // Paired with the skill name: the same path in two skills is two files.
+  skillFilesLoaded: arrayDimension((eb) =>
+    arrayDistinct(
+      arrayMap(
+        (skill) =>
+          concat(
+            tupleElement<string>(skill, "skillName"),
+            literal("/"),
+            tupleElement<string>(skill, "filePath"),
+          ),
+        eb.ref("e.skills_resource_loaded"),
+        "skill",
+      ),
     ),
   ),
   toolNames: arrayDimension((eb) => mapKeys(eb.ref("e.tool_definitions"))),

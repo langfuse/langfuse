@@ -3550,6 +3550,153 @@ describe("AI gateway control plane", () => {
     ]);
   });
 
+  itWithEventsTable(
+    "reports the broadest exceeded budget per caller role in Organization > User > API key priority",
+    async () => {
+      const owner = await prepare();
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const admin = await createCallerForOrganizationRole(owner, Role.ADMIN);
+      const member = await createCallerForOrganizationRole(
+        owner,
+        Role.AI_GATEWAY,
+      );
+
+      const firstKey = await member.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Self-set key",
+        metadata: {},
+        spendLimit: { interval: "DAILY", limitUsd: 5 },
+      });
+      const secondKey = await member.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Second key",
+        metadata: {},
+        spendLimit: { interval: "DAILY", limitUsd: 5 },
+      });
+      const memberUserId = (
+        await prisma.apiKey.findUniqueOrThrow({ where: { id: firstKey.id } })
+      ).userId!;
+
+      const statusFor = (caller: typeof owner.caller) =>
+        caller.aiGateway.getExceededBudgetStatus({ orgId: owner.org.id });
+
+      expect(await statusFor(owner.caller)).toBeNull();
+      expect(await statusFor(admin)).toBeNull();
+      expect(await statusFor(member)).toBeNull();
+
+      // Record spend exceeding only the member's first key ($10 > $5).
+      await SharedServer.createEventsCh([
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: (Date.now() + 1000) * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: firstKey.id,
+          cost_details: { total: 10 },
+          metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+          metadata_values: [memberUserId],
+        }),
+      ]);
+
+      expect(await statusFor(member)).toEqual({
+        scope: "API_KEY",
+        exceededCount: 1,
+        key: {
+          name: "Self-set key",
+          interval: "DAILY",
+          canManageBudget: true,
+        },
+      });
+      // Owners and admins only see the banner when the organization budget is exceeded.
+      expect(await statusFor(owner.caller)).toBeNull();
+      expect(await statusFor(admin)).toBeNull();
+
+      // Once an admin overwrites the key's budget, the member can no longer manage it.
+      await owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "API_KEY",
+        subjects: { type: "ids", subjectIds: [firstKey.id] },
+        spendLimit: { interval: "DAILY", limitUsd: 6 },
+      });
+      expect(await statusFor(member)).toEqual({
+        scope: "API_KEY",
+        exceededCount: 1,
+        key: {
+          name: "Self-set key",
+          interval: "DAILY",
+          canManageBudget: false,
+        },
+      });
+
+      // Exceeding a second key switches to the multi-key summary without naming one key.
+      await SharedServer.createEventsCh([
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: (Date.now() + 2000) * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: secondKey.id,
+          cost_details: { total: 10 },
+          metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+          metadata_values: [memberUserId],
+        }),
+      ]);
+      expect(await statusFor(member)).toEqual({
+        scope: "API_KEY",
+        exceededCount: 2,
+      });
+
+      // A user budget that is exceeded takes precedence over exceeded API key budgets.
+      await owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "USER",
+        subjects: { type: "ids", subjectIds: [memberUserId] },
+        spendLimit: { interval: "WEEKLY", limitUsd: 15 },
+      });
+      await prisma.gatewaySpendLimit.updateMany({
+        where: {
+          organizationId: owner.org.id,
+          scope: "USER",
+          userId: memberUserId,
+        },
+        data: { countingStartedAt: new Date(Date.now() - 10_000) },
+      });
+      expect(await statusFor(member)).toEqual({
+        scope: "USER",
+        interval: "WEEKLY",
+      });
+      expect(await statusFor(owner.caller)).toBeNull();
+      expect(await statusFor(admin)).toBeNull();
+
+      // An exceeded organization budget takes precedence over both user and key budgets
+      // and surfaces for owners, admins, and members alike.
+      await owner.caller.aiGateway.setOrganizationSpendLimit({
+        orgId: owner.org.id,
+        spendLimit: { interval: "MONTHLY", limitUsd: 15 },
+      });
+      await prisma.gatewaySpendLimit.updateMany({
+        where: { organizationId: owner.org.id, scope: "ORGANIZATION" },
+        data: { countingStartedAt: new Date(Date.now() - 10_000) },
+      });
+      expect(await statusFor(owner.caller)).toEqual({
+        scope: "ORGANIZATION",
+        interval: "MONTHLY",
+      });
+      expect(await statusFor(admin)).toEqual({
+        scope: "ORGANIZATION",
+        interval: "MONTHLY",
+      });
+      expect(await statusFor(member)).toEqual({
+        scope: "ORGANIZATION",
+        interval: "MONTHLY",
+      });
+    },
+  );
+
   it("rejects budget reads and changes from another organization and from callers without the gateway scope they need", async () => {
     const owner = await prepare();
     const other = await prepare();
@@ -3603,6 +3750,7 @@ describe("AI gateway control plane", () => {
     const matchingAll = { type: "matching" as const, status: "all" as const };
     const keyBudgetRequests = (caller: Caller, orgId: string) => [
       caller.aiGateway.getApiKeysSpend({ orgId, apiKeyIds: [ownerKey.id] }),
+      caller.aiGateway.getExceededBudgetStatus({ orgId }),
       caller.aiGateway.listBudgets({ orgId, scope: "API_KEY" }),
       caller.aiGateway.listMatchingBudgetSubjects({ orgId, scope: "API_KEY" }),
       caller.aiGateway.createSpendLimits({
