@@ -74,6 +74,8 @@ Langfuse 是一个 **开源 AI 工程平台**，专注于 **AI 代理评估与�
 
 - [AI 可观测性](https://langfuse.com/docs/observability/overview)：为你的应用添加埋点，并开始将追踪数据发送到 Langfuse，从而追踪 LLM 调用及应用中的其他相关逻辑（如检索、嵌入或代理操作）。检查并调试复杂日志及用户会话。基于 OpenTelemetry 构建。试试互动 [演示](https://langfuse.com/docs/demo) 看看效果。
 
+- [Topics](https://langfuse.com/docs/observability/features/topics)（beta）按 Intent、Sentiment、Outcome 和 Issues 四个维度将生产追踪持续聚类为命名主题，让你无需逐条阅读追踪即可了解代理的使用方式和问题所在。可在界面中浏览实时地图和一次性快照，或通过 API、MCP 和 CLI 查询主题。阅读 [Introducing Topics](https://langfuse.com/blog/introducing-topics) 了解更多。
+
 - [提示管理](https://langfuse.com/docs/prompt-management/overview) 帮助你集中管理、版本控制并协作迭代提示。得益于服务器和客户端的高效缓存，你可以在不增加应用延迟的情况下迭代提示。[LLM 试玩平台](https://langfuse.com/docs/prompt-management/features/playground) 可用于测试提示和模型配置；当你在追踪中发现不理想的结果时，可以直接跳转到试玩平台进行迭代。
 
 - [技能管理](https://langfuse.com/docs/skill-management/overview)（beta）为代理技能提供版本控制和标签：每个技能包含一个带有任务指令的 `SKILL.md` 以及可选的辅助文件。无需修改应用代码即可推广或回滚版本，并将技能版本与其产生的追踪关联起来。

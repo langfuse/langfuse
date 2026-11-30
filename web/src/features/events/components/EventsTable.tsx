@@ -1,5 +1,6 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure, react/no-unstable-nested-components */
 import { eventsSearchRegistry } from "../config/eventsSearchRegistry";
+import { withKeyedFieldOptions } from "@/src/features/search-bar/lib/fields";
 import { useEventsSearchBar } from "@/src/features/search-bar/hooks/useEventsSearchBar";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import { EventsSearchBarRow } from "@/src/features/search-bar/components/EventsSearchBarRow";
@@ -57,7 +58,6 @@ import {
   getCachedInputMetric,
 } from "@langfuse/shared";
 import { formatIntervalSeconds } from "@/src/utils/dates";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDurationTableColumn } from "@/src/components/design-system/table/columns/createDurationTableColumn";
@@ -841,17 +841,31 @@ export default function ObservationsEventsTable({
   // (full-text search — bare text and content:/input:/output: — goes inline in
   // the bar); the sidebar and time/refresh controls stay.
   const searchBarMode = showSearchBar && !externalFilterState;
-  const searchRegistry = eventsSearchRegistry(
-    [
-      ...(eventsFilterConfig.omittedFilterColumns ?? []),
-      ...(userId ? ["userId"] : []),
-      ...(sessionId ? ["sessionId"] : []),
-      ...(promptName ? ["promptName"] : []),
-      ...(promptVersion ? ["promptVersion"] : []),
-    ],
+  const searchRegistry = useMemo(() => {
+    const base = eventsSearchRegistry(
+      [
+        ...(eventsFilterConfig.omittedFilterColumns ?? []),
+        ...(userId ? ["userId"] : []),
+        ...(sessionId ? ["sessionId"] : []),
+        ...(promptName ? ["promptName"] : []),
+        ...(promptVersion ? ["promptVersion"] : []),
+      ],
+      tableStatePolicy.useHostSearchScopes,
+      showTopicFilter,
+    );
+    return showTopicFilter && topicFilterOptions
+      ? withKeyedFieldOptions(base, "topics", topicFilterOptions)
+      : base;
+  }, [
+    eventsFilterConfig.omittedFilterColumns,
+    userId,
+    sessionId,
+    promptName,
+    promptVersion,
     tableStatePolicy.useHostSearchScopes,
     showTopicFilter,
-  );
+    topicFilterOptions,
+  ]);
   const sidebarAiFiltersEnabled =
     !searchBarMode || !searchRegistry.aiFilterPrompt;
 
@@ -1457,7 +1471,7 @@ export default function ObservationsEventsTable({
       },
       enableHiding: true,
       enableSorting,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (level) =>
         level ? <ObservationLevelTag level={level} /> : <EmptyValue />,
     }),
@@ -1519,7 +1533,7 @@ export default function ObservationsEventsTable({
       defaultHidden: true,
       cell: () => {
         return observations.status === "loading" ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1603,7 +1617,7 @@ export default function ObservationsEventsTable({
       defaultHidden: true,
       cell: () => {
         return observations.status === "loading" ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1729,7 +1743,9 @@ export default function ObservationsEventsTable({
       enableHiding: true,
       defaultHidden: true,
       cell: () => {
-        return isColumnLoading ? <Skeleton className="h-4 w-1/2" /> : null;
+        return isColumnLoading ? (
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
+        ) : null;
       },
       columns: scoreColumns,
     },

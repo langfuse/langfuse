@@ -21,6 +21,7 @@
 - CloudWatch metrics: `recordGauge` batches values; windowed measurements can
   call `flushMetricsToCloudWatch` from the server barrel after recording to
   submit them before the next gauge replaces the cached value.
+- Shadow-run metrics: inside `shadowRunContext(name)`, `recordIncrement`, `recordGauge`, `recordHistogram` and `recordDistribution` send a stat as `langfuse.shadow.<rest>` instead of `langfuse.<rest>`, in Datadog and CloudWatch, so production series exclude it. The marker is an OpenTelemetry context value: it follows async work, survives `startNewTrace`, and is not carried by request headers or queue jobs.
 - Server cache utilities: `src/server/cache/*`
 - Blob storage clients: `StorageServiceFactory.getInstance` in
   `src/server/services/StorageService.ts` takes one `credentials` value:
@@ -97,9 +98,9 @@
   non-null transcript; `Transcript` itself stays conversational.
   `schema.ts` owns the current transcript shape; `types.ts` infers its output
   types. Message/part types come from `src/utils/normalized-io/schema.ts`.
-  `topics-model-input.ts` owns what the Topics summarizer receives
+  `src/server/topics/render/model-input.ts` owns what the Topics summarizer receives
   (`renderStoredTopicText`, `prepareAssembledTopicTranscript`,
-  `TOPICS_TEXT_VERSION`); the worker and the internal trace "Show topics
+  `TOPICS_TEXT_VERSION`); the worker and the trace "Show topics
   transcript" dialog share it.
 
 - `src/server/eventsDispatch`: versioned trace transcript storage through the server barrel.
@@ -239,10 +240,7 @@ the same PR.
    - Use `{CLICKHOUSE_CLUSTER_CLAUSE}` for every cluster-aware DDL clause.
    - Use `{CLICKHOUSE_REPLICATION_PREFIX}` only on table engines that should
      be replicated in clustered mode and plain in unclustered mode.
-   - Put clustered-only synchronization fragments inside
-     `{CLICKHOUSE_CLUSTERED_ONLY:...}`. Use
-     `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only when preserving a deliberate
-     mode-specific difference.
+   - Put literal `SETTINGS alter_sync = 2` on new column and index metadata ALTERs for tables that can be replicated. Unclustered deployments can use replicated tables too. Reserve mode-specific placeholders for SQL that actually differs between modes.
    - Run `src/server/clickhouse/prepareMigrations.test.ts`; it validates both
      rendered modes and protects the historical migration output.
    - Redefining views or materialized views follows strict patterns (no

@@ -1,6 +1,5 @@
 /* eslint-disable @repo/no-style-props */
 import { ItemBadge, type LangfuseItemType } from "@/src/components/ItemBadge";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useExtractVariables } from "@/src/features/evals/hooks/useExtractVariables";
 import { type VariableMapping } from "@/src/features/evals/utils/evaluator-form-utils";
 import { cn } from "@/src/utils/tailwind";
@@ -147,7 +146,7 @@ export const EvaluationPromptPreview = ({
   });
 
   if (isExtracting) {
-    return <Skeleton className="h-[200px] w-full" />;
+    return <div className="bg-skeleton h-[200px] w-full rounded-md" />;
   }
 
   // Helper function for prompt rendering

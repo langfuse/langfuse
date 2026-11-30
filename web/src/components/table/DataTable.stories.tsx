@@ -37,7 +37,6 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createIOTableColumn } from "@/src/components/design-system/table/columns/createIOTableColumn";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
 import { createTokenUsageTableColumn } from "@/src/components/design-system/table/columns/createTokenUsageTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import { IdTableCell } from "@/src/components/design-system/table/components/IdTableCell/IdTableCell";
 import {
@@ -341,7 +340,7 @@ function buildTraceColumns(
       id: "levelCounts",
       header: "Observation Levels",
       size: 150,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value = row.original.levelCounts;
         const counts: LevelCount[] = Object.entries(value).map(
@@ -360,7 +359,7 @@ function buildTraceColumns(
       header: "Latency",
       size: 100,
       enableSorting: true,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value = row.original.latency;
         return value !== undefined ? (
@@ -393,7 +392,7 @@ function buildTraceColumns(
       id: "totalCost",
       header: "Total Cost",
       size: 130,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const cost = row.original.totalCost;
         return cost != null ? (
@@ -416,7 +415,7 @@ function buildTraceColumns(
       header: "Environment",
       id: "environment",
       size: 150,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       cell: ({ row }) => {
         const value = row.original.environment;
         return value ? <Badge color="filled" size="md" text={value} /> : null;
@@ -1257,7 +1256,7 @@ const promptColumns: LangfuseColumnDef<PromptRow>[] = [
       // Real cell shows a Skeleton h-3 w-1/2 while metrics load; here metrics
       // are "loaded", so it always renders the TextLink (0 still links).
       if (n === undefined) {
-        return <Skeleton className="h-3 w-1/2" />;
+        return <div className="bg-skeleton h-3 w-1/2 rounded-md" />;
       }
       return (
         <TextLink

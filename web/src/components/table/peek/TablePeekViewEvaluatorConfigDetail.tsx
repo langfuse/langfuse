@@ -1,6 +1,5 @@
 /* eslint-disable no-nested-ternary -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import { CardDescription } from "@/src/components/ui/card";
 import {
@@ -61,7 +60,7 @@ const PeekViewEvaluatorConfigDetail = ({
   });
 
   if (!evalConfig) {
-    return <Skeleton className="h-full w-full rounded-none" />;
+    return <div className="bg-skeleton h-full w-full rounded-none" />;
   }
 
   const displayStatus =
