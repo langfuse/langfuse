@@ -95,12 +95,12 @@ const rule = createRule<[], "emptyRenderProp">({
     type: "problem",
     docs: {
       description:
-        "Disallow a children render prop whose function renders nothing.",
+        "Disallow a children render prop that renders nothing. An overlay controller should render its trigger here and call the open callback. `initialState` only opens an overlay on mount from the URL or saved state.",
     },
     schema: [],
     messages: {
       emptyRenderProp:
-        "This children render prop renders nothing. Render the trigger here and call its open callback. `initialState` only opens an overlay on mount from the URL or saved state.",
+        "This children render prop renders nothing. Return the element this component wraps or controls.",
     },
   },
   defaultOptions: [],
