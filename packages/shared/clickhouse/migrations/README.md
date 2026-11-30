@@ -12,9 +12,7 @@ cluster name is rendered from `canonical/` into a temporary directory at
 runtime. Source checkouts contain only `canonical/`, so the migration scripts
 render a temporary directory for every mode during local development.
 
-Do not edit or treat the generated `clustered/` and `unclustered/` directories as migration sources. Migrations 0001-0047 preserve the SQL shipped before the canonical templates, with one exception. Unclustered 0035 waits for replicas to apply each column change on `scores` before the next statement runs.
-
-If `scores` is replicated, run 0035 while all its replicas are active. A replica that stays offline past `replication_wait_for_inactive_replica_timeout` can cause ClickHouse to return `UNFINISHED`. If the migration is marked dirty, restore replication and check which column changes were applied before following the [migration recovery procedure](https://langfuse.com/faq/all/self-hosting-clickhouse-handling-failed-migrations).
+Do not edit or treat the generated `clustered/` and `unclustered/` directories as migration sources. The compatibility test pins the SQL shipped for migrations 0001-0047. The only changes to that SQL are `alter_sync = 2` settings in unclustered migrations where a later statement can reach a replica before it has applied the preceding schema change.
 
 Use these explicit placeholders:
 
