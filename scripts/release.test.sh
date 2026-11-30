@@ -57,10 +57,10 @@ printf 'https://github.com/langfuse/langfuse/actions/runs/123456789\n'
 EOF
 chmod +x "${STUB_BIN}/gh"
 
-for opener in open xdg-open; do
+for opener in open xdg-open cmd.exe; do
   cat > "${STUB_BIN}/${opener}" <<EOF
 #!/usr/bin/env bash
-printf '%s\n' "\$*" >> "${OPEN_LOG}"
+printf '%s\n' "\${@: -1}" >> "${OPEN_LOG}"
 EOF
   chmod +x "${STUB_BIN}/${opener}"
 done
