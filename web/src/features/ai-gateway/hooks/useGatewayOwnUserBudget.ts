@@ -6,12 +6,12 @@ export function useGatewayOwnUserBudget(organizationId: string) {
   const { canManageGateway, isRecording } =
     useGatewaySettingsAccess(organizationId);
   const shouldFetch = !canManageGateway && isRecording === true;
-  const { data } = api.aiGateway.getOwnUserBudget.useQuery(
+  const { data } = api.aiGateway.getBudgetStatus.useQuery(
     { orgId: organizationId },
     { enabled: shouldFetch },
   );
 
-  if (!shouldFetch || !data) return null;
+  if (!shouldFetch || !data?.userBudget) return null;
 
-  return data;
+  return data.userBudget;
 }

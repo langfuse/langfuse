@@ -681,60 +681,81 @@ export class GatewaySpendLimitService {
   }
 
   /**
-   * Broadest exceeded spend budget that blocks the caller's traffic, in
-   * priority order Organization > User > API key, or null when none is
-   * exceeded. Gateway managers only check the organization budget; members and
-   * AI Gateway users check the organization budget, their own user budget, and
-   * their own gateway keys. Returns only banner metadata, never org spend totals.
+   * The caller's current budget status: the broadest exceeded spend budget
+   * blocking their traffic in priority order Organization > User > API key,
+   * and (for non-managers) their own effective user-level budget (explicit
+   * USER limit or fallback USER_DEFAULT) with its current-window spend.
+   * Gateway managers only check the organization budget. Never returns
+   * organization spend totals.
    */
-  async getExceededBudgetStatus(params: {
+  async getBudgetStatus(params: {
     organizationId: string;
     usageScope: GatewayUsageScope;
-  }): Promise<GatewayExceededBudgetStatus | null> {
+  }): Promise<GatewayBudgetStatusResult> {
     const recordingProjectId = await this.getRecordingProjectId(
       params.organizationId,
     );
-    if (!recordingProjectId) return null;
+    if (!recordingProjectId) return { exceeded: null, userBudget: null };
 
-    const orgLimit = await this.repository.findSubjectless({
-      organizationId: params.organizationId,
-      scope: GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
-    });
-    if (orgLimit) {
-      const orgSpend = await readSpend(recordingProjectId, "ORGANIZATION", [
-        { subjectId: recordingProjectId, limit: orgLimit },
-      ]);
-      if (
-        (orgSpend.get(recordingProjectId) ?? 0) >= orgLimit.limitUsd.toNumber()
-      ) {
-        return {
+    const userId =
+      params.usageScope.scope === "ownUsage" ? params.usageScope.userId : null;
+    const [orgLimit, userLimit] = await Promise.all([
+      this.repository.findSubjectless({
+        organizationId: params.organizationId,
+        scope: GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
+      }),
+      userId
+        ? this.findEffectiveUserLimit(params.organizationId, userId)
+        : Promise.resolve(null),
+    ]);
+
+    const [orgSpend, userSpend] = await Promise.all([
+      orgLimit
+        ? readSpend(recordingProjectId, "ORGANIZATION", [
+            { subjectId: recordingProjectId, limit: orgLimit },
+          ])
+        : Promise.resolve(null),
+      userLimit && userId
+        ? readSpend(recordingProjectId, "USER", [
+            { subjectId: userId, limit: userLimit },
+          ])
+        : Promise.resolve(null),
+    ]);
+
+    const userBudget: GatewayOwnUserBudget | null =
+      userLimit && userId
+        ? {
+            interval: userLimit.interval,
+            limitUsd: userLimit.limitUsd.toNumber(),
+            spentUsd: userSpend?.get(userId) ?? 0,
+          }
+        : null;
+
+    if (
+      orgLimit &&
+      (orgSpend?.get(recordingProjectId) ?? 0) >= orgLimit.limitUsd.toNumber()
+    ) {
+      return {
+        exceeded: {
           scope: "ORGANIZATION",
           interval: orgLimit.interval,
-        };
-      }
+        },
+        userBudget,
+      };
     }
 
-    if (params.usageScope.scope === "organization") {
-      return null;
+    if (!userId) {
+      return { exceeded: null, userBudget: null };
     }
 
-    const userLimit = await this.findEffectiveUserLimit(
-      params.organizationId,
-      params.usageScope.userId,
-    );
-    if (userLimit) {
-      const userSpend = await readSpend(recordingProjectId, "USER", [
-        { subjectId: params.usageScope.userId, limit: userLimit },
-      ]);
-      if (
-        (userSpend.get(params.usageScope.userId) ?? 0) >=
-        userLimit.limitUsd.toNumber()
-      ) {
-        return {
+    if (userBudget && userBudget.spentUsd >= userBudget.limitUsd) {
+      return {
+        exceeded: {
           scope: "USER",
-          interval: userLimit.interval,
-        };
-      }
+          interval: userBudget.interval,
+        },
+        userBudget,
+      };
     }
 
     const exceededKeys = await this.listSubjects({
@@ -743,47 +764,34 @@ export class GatewaySpendLimitService {
       scope: "API_KEY",
       status: "exceeded",
     });
-    if (exceededKeys.totalCount === 0) return null;
+    if (exceededKeys.totalCount === 0) {
+      return { exceeded: null, userBudget };
+    }
 
     if (exceededKeys.totalCount === 1) {
       const onlyKey = exceededKeys.rows[0];
       if (onlyKey?.spendLimit) {
         return {
-          scope: "API_KEY",
-          exceededCount: 1,
-          key: {
-            name: onlyKey.name,
-            interval: onlyKey.spendLimit.interval,
-            canManageBudget: onlyKey.isEditable && onlyKey.canResetBudget,
+          exceeded: {
+            scope: "API_KEY",
+            exceededCount: 1,
+            key: {
+              name: onlyKey.name,
+              interval: onlyKey.spendLimit.interval,
+              canManageBudget: onlyKey.isEditable && onlyKey.canResetBudget,
+            },
           },
+          userBudget,
         };
       }
     }
 
     return {
-      scope: "API_KEY",
-      exceededCount: exceededKeys.totalCount,
-    };
-  }
-
-  /**
-   * The caller's effective user-level budget (explicit USER limit or fallback
-   * USER_DEFAULT) with what ClickHouse has recorded against it in its current
-   * window, or null when no user budget applies or spend is not recorded.
-   */
-  async getOwnUserBudget(params: { organizationId: string; userId: string }) {
-    const [recordingProjectId, userLimit] = await Promise.all([
-      this.getRecordingProjectId(params.organizationId),
-      this.findEffectiveUserLimit(params.organizationId, params.userId),
-    ]);
-    if (!recordingProjectId || !userLimit) return null;
-    const spend = await readSpend(recordingProjectId, "USER", [
-      { subjectId: params.userId, limit: userLimit },
-    ]);
-    return {
-      interval: userLimit.interval,
-      limitUsd: userLimit.limitUsd.toNumber(),
-      spentUsd: spend.get(params.userId) ?? 0,
+      exceeded: {
+        scope: "API_KEY",
+        exceededCount: exceededKeys.totalCount,
+      },
+      userBudget,
     };
   }
 
@@ -1105,6 +1113,17 @@ function audit(
 type SpendLimitChange = {
   write: (tx: Prisma.TransactionClient) => Promise<void>;
   invalidateResolveCache: () => Promise<void>;
+};
+
+type GatewayOwnUserBudget = {
+  interval: GatewaySpendLimitInterval;
+  limitUsd: number;
+  spentUsd: number;
+};
+
+type GatewayBudgetStatusResult = {
+  exceeded: GatewayExceededBudgetStatus | null;
+  userBudget: GatewayOwnUserBudget | null;
 };
 
 type GatewayExceededBudgetStatus =
