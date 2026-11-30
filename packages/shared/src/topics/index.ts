@@ -169,8 +169,8 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 export const TOPICS_MAX_RULES = 5;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
-/** Largest random cohort a one-off analysis selects. */
-export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 10_000;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */

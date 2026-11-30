@@ -1,5 +1,6 @@
 import { RotateCw, Sparkles, X } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { cn } from "@/src/utils/tailwind";
 
 export type VersionUpdateBannerViewProps = {
@@ -54,20 +55,20 @@ export function VersionUpdateBannerView({
       <span className="text-foreground text-sm whitespace-nowrap">
         Langfuse just got an update
       </span>
-      <Button size="sm" className="rounded-full" onClick={onReload}>
-        <RotateCw size="base" __rawClassName="mr-1.5" />
-        Reload
-      </Button>
       <Button
-        size="icon-sm"
+        icon={RotateCw}
+        onClick={onReload}
+        size="sm"
+        text="Reload"
         variant="ghost"
-        className="text-muted-foreground rounded-full"
+      />
+      <IconButton
+        icon={X}
+        label="Dismiss"
         onClick={onDismiss}
-        aria-label="Dismiss"
-        title="Dismiss"
-      >
-        <X size="base" color="default" />
-      </Button>
+        size="sm"
+        variant="ghost"
+      />
     </div>
   );
 }
