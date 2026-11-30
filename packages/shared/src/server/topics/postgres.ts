@@ -235,10 +235,12 @@ export async function deleteTopicRule(
     });
     if (!existing)
       throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    // Resolve before deleting the rule so legacy runs owned by the oldest rule are included.
+    const runWhere = await topicRuleRunWhere(projectId, existing.id, tx);
     await tx.evaluationRule.delete({ where: { id: existing.id } });
     // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
     await tx.topicClusteringRun.deleteMany({
-      where: { projectId, ruleId: existing.id },
+      where: { projectId, ...runWhere },
     });
     return topicRule(existing);
   });
@@ -667,8 +669,9 @@ export async function createTopicRun(input: {
 export async function topicRuleRunWhere(
   projectId: string,
   ruleId: string,
+  db: Pick<Prisma.TransactionClient, "evaluationRule"> = prisma,
 ): Promise<Prisma.TopicClusteringRunWhereInput> {
-  const oldest = await prisma.evaluationRule.findFirst({
+  const oldest = await db.evaluationRule.findFirst({
     where: topicRuleWhere(projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
