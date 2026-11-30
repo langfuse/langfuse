@@ -4,6 +4,8 @@ Each widget contains one visualization. Add series to compare independently filt
 
 Click the widget title to rename it. The editor updates its preview as query settings change. Formula edits and legend toggles use data already in memory. Save chart persists the definition; Cancel preserves the saved widget.
 
+**Where** uses the shared filter/search composer with a registry derived from the current query view's supported filters. Opening it suggests observed fields and values; metadata values use the existing filter-options requests. Complete conditions apply on selection, Enter or blur. Unfinished text stays local to the composer: the chart continues using applied filters, and saving waits until the draft is applied or discarded. Saved filters that the grammar cannot represent remain visible and removable, and are preserved when other conditions change. The stored `FilterState` and query endpoints are unchanged.
+
 Choose **Add formula** and type a series name to find its metrics. Pick with the mouse or arrow keys and **Enter**. For example, enter `Observations with key / All observations` and choose **Percentage** to chart coverage. The input suggests operators and accepts numbers and parentheses. Series shortcuts such as `A / B` also work. Multi-metric series include the metric name, such as `Support · Total cost`.
 
 Unnamed formulas use their expression as the legend label. Renaming a source updates its displayed name without changing stable metric references. Explicit formula names stay as entered. Incomplete formulas remain editable while other series continue to plot. Missing values and zero denominators produce gaps, not fabricated zeros.

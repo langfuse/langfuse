@@ -175,6 +175,7 @@ export function useMetricsFilterBuilderData({
       evaluatorOptions: evaluatorNameOptions,
     });
     return {
+      observedFilterOptions: undefined,
       columns: getMetricsFilterColumns(params),
       columnsWithCustomSelect: getMetricsColumnsWithCustomSelect(params),
       stringObjectValueOptions: undefined,
@@ -192,6 +193,7 @@ export function useMetricsFilterBuilderData({
     ),
   });
   return {
+    observedFilterOptions: eventsFilterOptions.data,
     columns: getMetricsFilterColumns(params),
     columnsWithCustomSelect: getMetricsColumnsWithCustomSelect(params),
     stringObjectValueOptions: metadataValueOptions,

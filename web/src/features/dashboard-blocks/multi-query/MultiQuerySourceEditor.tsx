@@ -1,10 +1,8 @@
-import { useState } from "react";
 import {
   CopyPlusIcon,
   PlusIcon,
   TrashIcon,
   EllipsisVertical,
-  X,
 } from "@langfuse/icons";
 import {
   getViewDeclaration,
@@ -17,14 +15,7 @@ import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/Dropdo
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import { MultiSelectTagInput } from "@/src/components/design-system/MultiSelectTagInput/MultiSelectTagInput";
-import { TagShell } from "@/src/components/design-system/Tag/Tag";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/src/components/ui/popover";
-import { ConnectedMetricsFilterBuilder } from "@/src/features/metrics/components/ConnectedMetricsFilterBuilder";
+import { MultiQueryFilterBar } from "./MultiQueryFilterBar";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { EditorFieldRow } from "./EditorFieldRow";
 import { InlineNameField } from "./InlineNameField";
@@ -46,29 +37,6 @@ function dataSourceName(view: string) {
     : readableMultiQueryField(view.replaceAll("-", " "));
 }
 
-/** Chip text for one filter, e.g. "Type is any of 8 values". */
-function filterChip(filter: MultiQuerySource["filters"][number]) {
-  const name = readableMultiQueryField(filter.column);
-  const column = "key" in filter && filter.key ? `${name}.${filter.key}` : name;
-  const raw: unknown = "value" in filter ? filter.value : "";
-  const values = (Array.isArray(raw) ? raw : [raw]).map((value) =>
-    value instanceof Date ? value.toLocaleString() : String(value ?? ""),
-  );
-  const operator =
-    {
-      "=": "is",
-      "any of": "is any of",
-      "none of": "is none of",
-      "all of": "has all of",
-    }[filter.operator as string] ?? filter.operator;
-  return {
-    column,
-    operator,
-    value: values.length > 2 ? `${values.length} values` : values.join(", "),
-    title: `${column} ${operator} ${values.join(", ")}`.trim(),
-  };
-}
-
 export function MultiQuerySourceEditor({
   source,
   index,
@@ -76,7 +44,6 @@ export function MultiQuerySourceEditor({
   onChange,
   onDuplicate,
   onRemove,
-  hasInvalidFilters,
   onHasInvalidFiltersChange,
 }: {
   source: MultiQuerySource;
@@ -85,10 +52,8 @@ export function MultiQuerySourceEditor({
   onChange: (source: MultiQuerySource) => void;
   onDuplicate: (() => void) | undefined;
   onRemove: (() => void) | undefined;
-  hasInvalidFilters: boolean;
   onHasInvalidFiltersChange: (hasInvalidFilters: boolean) => void;
 }) {
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const version = resolveWidgetEditorVersion({
     baseMinVersion: 1,
     activeVersion: context.readPath === "v4" ? "v2" : "v1",
@@ -270,11 +235,6 @@ export function MultiQuerySourceEditor({
             onChange={(label) => onChange({ ...source, label })}
           />
         </div>
-        {hasInvalidFilters ? (
-          <span className="text-xs text-amber-600" role="status">
-            Incomplete filter
-          </span>
-        ) : null}
         {menuItems.length > 0 ? (
           <DropdownMenu
             ariaLabel={`Series ${letter} actions`}
@@ -338,76 +298,19 @@ export function MultiQuerySourceEditor({
           </div>
         </EditorFieldRow>
         <EditorFieldRow label="Where">
-          <Popover
-            open={filtersOpen}
-            onOpenChange={(open) => {
-              setFiltersOpen(open);
-              if (!open) onHasInvalidFiltersChange(false);
+          <MultiQueryFilterBar
+            key={`${source.view}:${version}`}
+            onHasInvalidFiltersChange={onHasInvalidFiltersChange}
+            version={version}
+            view={getWidgetQueryView(source.view)}
+            projectId={context.projectId}
+            dateRange={context.dateRange}
+            filters={source.filters}
+            onChange={(filters) => {
+              onChange({ ...source, filters });
+              track("multi_query_filter_changed", filters.length);
             }}
-          >
-            <PopoverAnchor asChild>
-              <div className="border-input bg-background focus-within:ring-ring flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-md border px-1.5 py-1 focus-within:ring-2 focus-within:ring-offset-2">
-                {source.filters.map((filter, filterIndex) => {
-                  const chip = filterChip(filter);
-                  return (
-                    <TagShell key={filterIndex}>
-                      <button
-                        type="button"
-                        className="min-w-0 truncate py-0.5 text-left"
-                        title={chip.title}
-                        aria-label={`Edit filter ${chip.column}`}
-                        onClick={() => setFiltersOpen(true)}
-                      >
-                        {chip.column}
-                        <span className="text-foreground-tertiary mx-1">
-                          {chip.operator}
-                        </span>
-                        {chip.value}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Remove filter ${chip.column}`}
-                        className="text-foreground-tertiary hover:text-foreground -mr-0.5 flex shrink-0 items-center rounded-sm"
-                        onClick={() => {
-                          const filters = source.filters.filter(
-                            (_, position) => position !== filterIndex,
-                          );
-                          onChange({ ...source, filters });
-                          track("multi_query_filter_changed", filters.length);
-                        }}
-                      >
-                        <X size="sm" />
-                      </button>
-                    </TagShell>
-                  );
-                })}
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="Add filter"
-                    className="h-5 min-w-8 flex-1 outline-hidden"
-                  />
-                </PopoverTrigger>
-              </div>
-            </PopoverAnchor>
-            <PopoverContent
-              align="start"
-              className="ph-no-capture w-lg max-w-[90vw]"
-            >
-              <ConnectedMetricsFilterBuilder
-                onHasInvalidFiltersChange={onHasInvalidFiltersChange}
-                version={version}
-                view={getWidgetQueryView(source.view)}
-                projectId={context.projectId}
-                dateRange={context.dateRange}
-                filters={source.filters}
-                onChange={(filters) => {
-                  onChange({ ...source, filters });
-                  track("multi_query_filter_changed", filters.length);
-                }}
-              />
-            </PopoverContent>
-          </Popover>
+          />
         </EditorFieldRow>
         {source.metrics.map((metric, metricIndex) => (
           <EditorFieldRow

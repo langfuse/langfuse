@@ -100,11 +100,7 @@ export function MultiQueryEditor({
         ),
       }
     : active;
-  const runtime = useMultiQueryWidget(
-    previewTab,
-    context,
-    activeFiltersComplete,
-  );
+  const runtime = useMultiQueryWidget(previewTab, context, true);
   const plotUnits = incompatibleTabUnits(previewTab, readPath);
   const schemaIssue = !schema.success ? schema.error.issues[0] : undefined;
   const definitionError = (() => {
@@ -126,9 +122,9 @@ export function MultiQueryEditor({
   const error =
     saveError ||
     submitError ||
-    (!activeFiltersComplete
-      ? "Finish or remove the incomplete filter."
-      : (schemaMessage ?? definitionError ?? runtime.validationError));
+    schemaMessage ||
+    definitionError ||
+    runtime.validationError;
   const canSave =
     activeFiltersComplete &&
     schema.success &&
@@ -246,15 +242,7 @@ export function MultiQueryEditor({
               track("multi_query_chart_type_changed");
             }}
           />
-          {!activeFiltersComplete && (
-            <VisualizationFrame
-              content={{
-                type: "empty",
-                message: "Complete the series filters",
-              }}
-            />
-          )}
-          {activeFiltersComplete && plotUnits.length > 1 && (
+          {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
               <p className="text-sm font-bold">
                 These series use different units
@@ -265,8 +253,7 @@ export function MultiQueryEditor({
               </p>
             </div>
           )}
-          {activeFiltersComplete &&
-            plotUnits.length === 0 &&
+          {plotUnits.length === 0 &&
             (incompleteFormulas && !runtime.hasVisibleMetrics ? (
               <VisualizationFrame
                 content={{
@@ -275,7 +262,7 @@ export function MultiQueryEditor({
                 }}
               />
             ) : (
-              <div className="flex min-h-64 shrink-0 flex-col">
+              <div className="flex min-h-64 flex-1 flex-col">
                 <MultiQueryResultView
                   key={active.id}
                   config={runtime.config}

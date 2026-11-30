@@ -73,7 +73,6 @@ export function MultiQueryTabSources({
           source={source}
           index={index}
           context={context}
-          hasInvalidFilters={invalidSources.has(source.id)}
           onHasInvalidFiltersChange={(invalid) =>
             onInvalidChange(source.id, invalid)
           }
