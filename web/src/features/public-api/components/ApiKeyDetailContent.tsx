@@ -32,13 +32,13 @@ const bearerCurl = `curl -H "Authorization: Bearer ${GATEWAY_KEY_PLACEHOLDER}"`;
 export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
   const { scope, secretKey, baseUrl, className, showApiAndMcpTabs } = props;
   const [activeTab, setActiveTab] = useState<string>("sdk");
-  const [activeMcpTab, setActiveMcpTab] = useState<string>("claude-code");
+  const [activeMcpClient, setActiveMcpClient] = useState<string>("claude-code");
   const projectId = exampleProjectId(props);
   const tabs = [
     sdkUsageTab(baseUrl, projectId, secretKey),
     ...apiUsageTabs(baseUrl, scope, projectId, secretKey, showApiAndMcpTabs),
   ];
-  const mcpTabs = mcpUsageTabs(baseUrl, secretKey, showApiAndMcpTabs);
+  const clients = mcpClients(baseUrl, secretKey, showApiAndMcpTabs);
 
   return (
     <div className={cn("flex flex-col gap-4", className)}>
@@ -63,7 +63,7 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
                 icon={tab.icon}
               />
             ))}
-            {mcpTabs.length > 0 && (
+            {clients.length > 0 && (
               <Tabs.Trigger value="mcp" label="MCP" icon={Plug} />
             )}
           </Tabs.List>
@@ -72,12 +72,12 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
               <UsagePanel tab={tab} className="pt-4" />
             </Tabs.Content>
           ))}
-          {mcpTabs.length > 0 && (
+          {clients.length > 0 && (
             <Tabs.Content value="mcp">
               <McpPanel
-                tabs={mcpTabs}
-                activeTab={activeMcpTab}
-                onActiveTabChange={setActiveMcpTab}
+                clients={clients}
+                activeClient={activeMcpClient}
+                onActiveClientChange={setActiveMcpClient}
               />
             </Tabs.Content>
           )}
@@ -87,11 +87,11 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
   );
 }
 
-/** McpPanel lets the user pick an MCP client and shows its setup. */
+/** McpPanel shows the MCP clients as tabs on one well that holds the selected client's setup. */
 function McpPanel(props: {
-  tabs: UsageTab[];
-  activeTab: string;
-  onActiveTabChange: (tab: string) => void;
+  clients: McpHarnessCommand[];
+  activeClient: string;
+  onActiveClientChange: (client: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-3 pt-4">
@@ -103,28 +103,81 @@ function McpPanel(props: {
         </DocsLink>
         .
       </p>
-      <Tabs value={props.activeTab} onValueChange={props.onActiveTabChange}>
-        <Tabs.List variant="inset" size="sm" aria-label="MCP client">
-          {props.tabs.map((tab) => (
-            <Tabs.Trigger
-              key={tab.id}
-              value={tab.id}
-              label={tab.label}
-              icon={tab.icon}
-            />
+      <Tabs
+        value={props.activeClient}
+        onValueChange={props.onActiveClientChange}
+      >
+        <div className="flex min-w-0 flex-col overflow-hidden rounded-md border">
+          <div className="flex h-9 shrink-0 items-center border-b px-1 sm:px-0">
+            <Tabs.List
+              variant="underline"
+              overflow="menu"
+              aria-label="MCP client"
+            >
+              {props.clients.map((client) => (
+                <Tabs.Trigger
+                  key={client.id}
+                  value={client.id}
+                  label={client.label}
+                  icon={client.icon}
+                />
+              ))}
+            </Tabs.List>
+          </div>
+          {props.clients.map((client) => (
+            <Tabs.Content key={client.id} value={client.id}>
+              <McpClientSetup client={client} />
+            </Tabs.Content>
           ))}
-        </Tabs.List>
-        {props.tabs.map((tab) => (
-          <Tabs.Content key={tab.id} value={tab.id}>
-            <UsagePanel tab={tab} className="pt-3" />
-          </Tabs.Content>
-        ))}
+        </div>
       </Tabs>
     </div>
   );
 }
 
-/** UsagePanel shows a usage tab's description, install button and snippet. */
+/** McpClientSetup shows a client's one-click install, or its terminal command filling the well. */
+function McpClientSetup({ client }: { client: McpHarnessCommand }) {
+  if (client.install) {
+    return (
+      <McpInstallPanel product={client.product} install={client.install} />
+    );
+  }
+  return (
+    <GatewaySecretKeyContext value={{ value: client.secret }}>
+      <StepCodeSection code={client.code} language="sh" variant="plain" />
+    </GatewaySecretKeyContext>
+  );
+}
+
+/** McpInstallPanel opens a client's install link, built on click so the key-bearing link never sits in the DOM. */
+function McpInstallPanel({
+  product,
+  install,
+}: {
+  product: string;
+  install: McpInstall;
+}) {
+  const openInstallLink = () => {
+    // eslint-disable-next-line @repo/no-location-navigation -- a cursor:// install link opens the Cursor app, not an in-app page
+    window.location.href = install.link();
+  };
+  return (
+    <div className="flex flex-col items-start gap-2 p-3">
+      <p className="text-muted-foreground text-sm">
+        Add Langfuse to {product} with one click.
+      </p>
+      <div className="ph-no-capture">
+        <Button
+          text={`Add to ${product}`}
+          variant="secondary"
+          onClick={openInstallLink}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** UsagePanel shows a usage tab's description and snippet. */
 function UsagePanel(props: { tab: UsageTab; className?: string }) {
   const { tab } = props;
   return (
@@ -132,20 +185,9 @@ function UsagePanel(props: { tab: UsageTab; className?: string }) {
       {tab.description && (
         <p className="text-muted-foreground text-sm">{tab.description}</p>
       )}
-      {tab.install && (
-        <div className="ph-no-capture">
-          <Button
-            text={tab.install.label}
-            variant="secondary"
-            onClick={tab.install.open}
-          />
-        </div>
-      )}
-      {tab.code && (
-        <GatewaySecretKeyContext value={{ value: tab.secret }}>
-          <StepCodeSection code={tab.code} language={tab.language} />
-        </GatewaySecretKeyContext>
-      )}
+      <GatewaySecretKeyContext value={{ value: tab.secret }}>
+        <StepCodeSection code={tab.code} language={tab.language} />
+      </GatewaySecretKeyContext>
     </div>
   );
 }
@@ -247,65 +289,14 @@ function apiCurlCommand(
   ].join("\n");
 }
 
-/** mcpUsageTabs lists one usage tab per MCP client, or none when the API and MCP tabs are hidden. */
-function mcpUsageTabs(
+/** mcpClients lists the MCP clients a key can connect, or none when the API and MCP tabs are hidden. */
+function mcpClients(
   baseUrl: string,
   secretKey: string,
   showApiAndMcpTabs: boolean,
-): UsageTab[] {
+): McpHarnessCommand[] {
   if (!showApiAndMcpTabs) return [];
-  return buildMcpHarnessCommands(`${baseUrl}/api/public/mcp`, secretKey).map(
-    toMcpUsageTab,
-  );
-}
-
-/** toMcpUsageTab shows an MCP client's setup command as a usage tab. */
-function toMcpUsageTab(command: McpHarnessCommand): UsageTab {
-  return {
-    id: command.id,
-    label: command.label,
-    icon: command.icon,
-    description: mcpDescription(command),
-    code: command.code,
-    language: "sh",
-    secret: command.secret,
-    install: mcpInstallButton(command),
-  };
-}
-
-/** mcpDescription tells the user how to set up an MCP client. */
-function mcpDescription(command: McpHarnessCommand): ReactNode {
-  if (command.install) {
-    return `Add Langfuse to ${command.product} with one click.`;
-  }
-  const run = `Run in your terminal to connect ${command.product} to Langfuse.`;
-  if (command.envVar) {
-    return (
-      <>
-        {run}
-        <br />
-        <strong>Note:</strong> You must add the{" "}
-        <code className="bg-muted rounded px-1 py-0.5">{command.envVar}</code>{" "}
-        export to your shell profile.
-      </>
-    );
-  }
-  return run;
-}
-
-/** mcpInstallButton opens an MCP client's one-click install link, built on click so the key-bearing link never sits in the DOM. */
-function mcpInstallButton(
-  command: McpHarnessCommand,
-): UsageTab["install"] | undefined {
-  const { install } = command;
-  if (!install) return undefined;
-  return {
-    label: `Add to ${command.product}`,
-    open: () => {
-      // eslint-disable-next-line @repo/no-location-navigation -- a cursor:// install link opens the Cursor app, not an in-app page
-      window.location.href = install.link();
-    },
-  };
+  return buildMcpHarnessCommands(`${baseUrl}/api/public/mcp`, secretKey);
 }
 
 /** buildMcpHarnessCommands lists the MCP setup command for each supported agent harness, authenticating with the secret key as a bearer token. */
@@ -338,9 +329,9 @@ function buildMcpHarnessCommands(
       product: "Codex",
       icon: SiOpenai,
       // Codex sends HTTP MCP credentials only as a bearer token read from an environment variable.
-      envVar: codexTokenEnvVar,
       code: [
         `export ${codexTokenEnvVar}="${GATEWAY_KEY_PLACEHOLDER}"`,
+        "# Codex reads the token on every start, so save it to your shell profile",
         `echo "export ${codexTokenEnvVar}=\\"$${codexTokenEnvVar}\\"" >> ~/.zshrc`,
         shellCommand(
           `codex mcp add ${mcpServerName}`,
@@ -421,33 +412,35 @@ export type ApiKeyDetailContentProps = {
   showApiAndMcpTabs: boolean;
 } & ({ scope: "project"; projectId: string } | { scope: "organization" });
 
-/** UsageTab is one usage instruction: a description, an optional install button and a snippet. */
+/** UsageTab is one usage instruction: a description and a snippet. */
 type UsageTab = {
   id: string;
   label: string;
   icon: IconComponent;
   description?: ReactNode;
-  /** Snippet with GATEWAY_KEY_PLACEHOLDER where `secret` goes; omitted when the install button is the whole setup. */
-  code?: string;
+  /** Snippet with GATEWAY_KEY_PLACEHOLDER where `secret` goes. */
+  code: string;
   language: "sh" | "json";
   secret: string;
-  /** install opens a one-click install link for the tab's product. */
-  install?: { label: string; open: () => void };
 };
 
-/** McpHarnessCommand is a terminal command that registers the Langfuse MCP server in one agent harness. */
+/** McpHarnessCommand registers the Langfuse MCP server in one agent harness, by terminal command or one-click install. */
 type McpHarnessCommand = {
   id: "claude-code" | "codex" | "cursor" | "opencode" | "pi" | "copilot-cli";
   /** Tab label and icon, matching the AI Gateway's setup tabs. */
   label: string;
   icon: IconComponent;
-  /** Product name used in the tab's instruction. */
+  /** Product name used in the install instruction. */
   product: string;
-  /** Terminal command with GATEWAY_KEY_PLACEHOLDER where `secret` goes; omitted for harnesses set up by `install`. */
-  code?: string;
   secret: string;
-  /** install is a one-click install link, for harnesses without a terminal command. */
-  install?: { link: () => string };
-  /** envVar is the environment variable the harness reads the key from at runtime. */
-  envVar?: string;
-};
+} & (
+  | {
+      /** Terminal command with GATEWAY_KEY_PLACEHOLDER where `secret` goes. */
+      code: string;
+      install?: never;
+    }
+  | { install: McpInstall; code?: never }
+);
+
+/** McpInstall builds a one-click install link, for harnesses without a terminal command. */
+type McpInstall = { link: () => string };

@@ -148,32 +148,42 @@ export const CreatedOrganizationKey = meta.story({
     await expect(body.textContent).toContain("Authorization: Bearer");
     await expect(body.textContent).not.toContain("Authorization: Basic");
 
-    await expect(body.textContent).toContain(
-      "Run in your terminal to connect Claude Code to Langfuse.",
-    );
     await expect(body.textContent).toContain("claude mcp add langfuse");
-    await userEvent.click(screen.getByRole("tab", { name: "Codex" }));
+    await selectMcpClient(screen, "Codex");
     await expect(body.textContent).toContain(
       "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
     );
     await expect(body.textContent).toContain(
-      "You must add the LANGFUSE_MCP_TOKEN export to your shell profile.",
+      "# Codex reads the token on every start, so save it to your shell profile",
     );
     await expect(body.textContent).toContain(
       'echo "export LANGFUSE_MCP_TOKEN=\\"$LANGFUSE_MCP_TOKEN\\"" >> ~/.zshrc',
     );
     await expect(body.textContent).not.toContain(SECRET_KEY);
 
-    await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
+    await selectMcpClient(screen, "Cursor");
     await expect(
       screen.getByRole("button", { name: "Add to Cursor" }),
     ).toBeInTheDocument();
-    await expect(body.textContent).not.toContain('"mcpServers"');
     // The install link carries the key, so it is built on click and never rendered.
     await expect(body.innerHTML).not.toContain("cursor-deeplink");
     await expect(body.innerHTML).not.toContain(SECRET_KEY);
 
-    await userEvent.click(screen.getByRole("tab", { name: "Pi" }));
+    await selectMcpClient(screen, "Pi");
     await expect(body.textContent).toContain("pi mcp add langfuse");
   },
 });
+
+/** selectMcpClient picks an MCP client tab, opening the overflow menu when the tab does not fit. */
+async function selectMcpClient(
+  screen: ReturnType<typeof within>,
+  name: string,
+) {
+  const tab = screen.queryByRole("tab", { name });
+  if (tab) {
+    await userEvent.click(tab);
+    return;
+  }
+  await userEvent.click(screen.getByRole("button", { name: "More tabs" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name }));
+}
