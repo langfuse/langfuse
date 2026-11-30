@@ -2073,12 +2073,19 @@ export const FilterByNameFromHeader = meta.story({
     );
   },
   play: async ({ args, canvas, canvasElement, userEvent }) => {
-    await expect(
-      canvas.getByRole("button", { name: "Filter by name" }),
-    ).toBeEnabled();
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Filter by name" }),
+    const trigger = canvas.getByRole("button", { name: "Filter by name" });
+    await expect(trigger).toBeEnabled();
+    const header = canvas.getByRole("columnheader", { name: "Name" });
+    const { left, right, top } = header.getBoundingClientRect();
+    const paddingTarget = header.ownerDocument.elementFromPoint(
+      left + 2,
+      top + 2,
     );
+    await expect(paddingTarget).toBe(trigger);
+    await expect(
+      header.ownerDocument.elementFromPoint(right - 2, top + 2),
+    ).toHaveStyle({ cursor: "col-resize" });
+    await userEvent.click(trigger);
     const dialog = await within(canvasElement.ownerDocument.body).findByRole(
       "dialog",
       { name: "Filter by name" },

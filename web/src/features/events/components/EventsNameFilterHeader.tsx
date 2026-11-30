@@ -38,7 +38,7 @@ export function EventsNameFilterHeader({
             type="button"
             disabled={disabled}
             aria-label={`Filter by ${label.toLowerCase()}`}
-            className="hover:text-foreground focus-visible:ring-ring flex w-full items-center gap-1 rounded-sm text-left focus-visible:ring-2 focus-visible:outline-hidden"
+            className="hover:text-foreground focus-visible:ring-ring flex w-full items-center gap-1 rounded-sm text-left after:absolute after:inset-0 focus-visible:ring-2 focus-visible:outline-hidden"
           >
             <span className="truncate" title={label}>
               {label}
