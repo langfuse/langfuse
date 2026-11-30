@@ -287,12 +287,28 @@ type ScoreRowsBuilder = ExpressionBuilder<
 >;
 
 /**
- * The score arrays of one score aggregate, from `buildScoresAggregationCTE`
- * (query-fragments.ts) with its tuple encoding:
- * `scores_avg` (numeric and boolean scores as `(name, avg_value, data_type,
- * string_value)`), `score_categories` (`'<name>:<value>'`), `score_booleans`
- * (`'<name>:true|false'`) and `score_categories_tuples` (`(name, value,
- * data_type)`, safe to parse when a name contains a colon).
+ * The score arrays of one score aggregate, as `buildScoresAggregationCTE`
+ * (query-fragments.ts) builds them with its tuple encoding. One array each:
+ *
+ * - `scores_avg`: numeric and boolean scores, `(name, avg_value, data_type,
+ *   string_value)`.
+ * - `score_categories`: categorical and text scores, `'<name>:<value>'`.
+ * - `score_booleans`: boolean scores, `'<name>:true|false'`, deduplicated.
+ * - `score_categories_tuples`: categorical and text scores, `(name, value,
+ *   data_type)`, safe to parse when a name contains a colon.
+ *
+ * Renders as:
+ *
+ *     groupArrayIf(tuple(name, avg_value, data_type, string_value),
+ *       (data_type IN ('NUMERIC', 'BOOLEAN'))) AS scores_avg,
+ *     groupArrayIf(concat(name, ':', string_value),
+ *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
+ *       AS score_categories,
+ *     groupUniqArrayIf(concat(name, ':', lowerUTF8(string_value)),
+ *       ((data_type = 'BOOLEAN') AND notEmpty(string_value))) AS score_booleans,
+ *     groupArrayIf(tuple(name, string_value, data_type),
+ *       ((data_type IN ('CATEGORICAL', 'TEXT')) AND notEmpty(string_value)))
+ *       AS score_categories_tuples
  */
 const scoreArraySelects = (eb: ScoreRowsBuilder) => {
   const categorical = eb.and([
