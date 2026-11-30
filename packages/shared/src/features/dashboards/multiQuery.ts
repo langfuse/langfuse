@@ -132,7 +132,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
   const dimensions = new Map<string, string>();
   const histograms = new Set<string>();
   const sample = new Map<string, { value: number; unit?: string }>();
-  if (!tab.label.length)
+  if (tab.label.length === 0)
     ctx.addIssue({
       code: "custom",
       path: ["label"],
@@ -147,7 +147,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
         message: "Series identifiers must be unique",
       });
     ids.add(q.id);
-    if (!q.label.length)
+    if (q.label.length === 0)
       ctx.addIssue({
         code: "custom",
         path: [...queryPath, "label"],
@@ -194,7 +194,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
       const declarations = [current, legacy].flatMap((v) =>
         Object.hasOwn(v.measures, m.measure) ? [v.measures[m.measure]!] : [],
       );
-      if (!declarations.length)
+      if (declarations.length === 0)
         ctx.addIssue({
           code: "custom",
           path: [...path, "measure"],

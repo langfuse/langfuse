@@ -206,7 +206,7 @@ export function MultiQuerySourceEditor({
       {!expanded ? (
         <p className="text-muted-foreground px-3 pb-2 text-xs break-words">
           {source.metrics.map(multiQueryMetricLabel).join(", ")}
-          {source.dimensions.length
+          {source.dimensions.length > 0
             ? ` · By ${source.dimensions.map((dimension) => readableMultiQueryField(dimension.field)).join(", ")}`
             : ""}
           {source.filters.length > 0

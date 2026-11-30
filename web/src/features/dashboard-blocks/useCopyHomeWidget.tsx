@@ -70,9 +70,7 @@ export function useCopyHomeWidget({
           }}
         />
       )}
-    >
-      {() => null}
-    </DialogController>
+    />
   );
   return { copy, selectionDialog };
 }

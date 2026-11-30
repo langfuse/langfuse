@@ -95,8 +95,8 @@ export function prepareMultiQueryUnitVisualization(
     content.type === "horizontal-bar" &&
     !rows.some(
       (row) =>
-        config.queries.find((query) => query.id === row.queryId)?.orderBy
-          ?.length,
+        (config.queries.find((query) => query.id === row.queryId)?.orderBy
+          ?.length ?? 0) > 0,
     )
   )
     ordered.sort((a, b) => {

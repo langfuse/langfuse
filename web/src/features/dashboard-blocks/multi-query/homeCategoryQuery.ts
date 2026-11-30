@@ -22,7 +22,7 @@ export function homeCategoryQuery(query: QueryType) {
     query.dimensions.length !== 1 ||
     query.dimensions[0]?.field !== field ||
     query.timeDimension?.granularity !== "auto" ||
-    query.orderBy?.length
+    (query.orderBy?.length ?? 0) > 0
   ) {
     throw new InvalidRequestError(
       "A Home category query on v3 needs a time chart, automatic intervals, and the sum grouped by its category.",

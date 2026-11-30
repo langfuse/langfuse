@@ -84,7 +84,7 @@ export function applyMultiQueryFormulas(
   readPath: ResolvedReadPath = "v4",
 ): Result {
   if (
-    !tab.formulas?.length &&
+    (tab.formulas?.length ?? 0) === 0 &&
     !tab.queries.some((q) => q.hidden || q.metrics.some((m) => m.hidden))
   )
     return result;
@@ -155,7 +155,7 @@ export function applyMultiQueryFormulas(
         const group = Object.entries(sample.dimensions).sort(([a], [b]) =>
           a.localeCompare(b),
         );
-        const id = `formula:${formula.id}${group.length ? ":" + JSON.stringify(group) : ""}`;
+        const id = `formula:${formula.id}${group.length > 0 ? ":" + JSON.stringify(group) : ""}`;
         const unit = formula.format === "percent" ? "percent" : cell.unit;
         if (!lines.has(id)) {
           const colorIndex = nextColor++;
@@ -198,7 +198,7 @@ export function applyMultiQueryFormulas(
   }
   let status = result.status;
   if (failures.length > result.failures.length)
-    status = values.length ? "partial" : "error";
+    status = values.length > 0 ? "partial" : "error";
   return {
     ...result,
     series,

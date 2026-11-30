@@ -161,7 +161,7 @@ export function scoreAnalytics(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
   const supported = selected.filter((s) =>
     ["NUMERIC", "BOOLEAN", "CATEGORICAL"].includes(s.dataType),
   );
-  if (!supported.length)
+  if (supported.length === 0)
     return {
       reason:
         "Select a numeric, boolean or categorical score on the Home card to create its distribution and trend.",

@@ -58,6 +58,13 @@ export type PreviewState = {
 // Previews may include separate light/dark illustrations.
 const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
   {
+    flag: "dashboardWidgets",
+    description:
+      "Build charts with multiple series, browser formulas and Markdown widgets.",
+    details:
+      "Use the widget editor to compare filtered populations in one chart, calculate metrics from returned data, and explain results with text. Existing dashboards remain readable.",
+  },
+  {
     flag: "traceTranscriptEvals",
     description:
       "Evaluate a whole trace from its conversation transcript instead of a single observation.",

@@ -87,7 +87,7 @@ export function SeriesLegend({
             {matches.map((item) => (
               <div key={item.id}>{itemButton(item, true)}</div>
             ))}
-            {!matches.length && (
+            {matches.length === 0 && (
               <p
                 role="status"
                 className="text-muted-foreground px-2 py-3 text-xs"

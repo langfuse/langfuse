@@ -66,7 +66,8 @@ type DialogProps = {
     label?: string;
   };
   /** An interactive title keeps the dialog's accessible name separate from its control. */
-  title: string | { label: string; control: React.ReactElement };
+  title: string;
+  renderTitle?: () => React.ReactElement;
   onCloseAutoFocus?: React.ComponentProps<
     typeof DialogPrimitive.Content
   >["onCloseAutoFocus"];
@@ -92,6 +93,7 @@ function DialogRoot({
   text,
   back,
   title,
+  renderTitle,
 }: DialogProps) {
   const container = useLayerContainer("modal");
   const [popoverContainer, setPopoverContainer] =
@@ -140,7 +142,7 @@ function DialogRoot({
             return;
           }
 
-          if (typeof title !== "string") {
+          if (renderTitle) {
             event.preventDefault();
             headingRef.current?.focus();
             return;
@@ -206,13 +208,11 @@ function DialogRoot({
                 ) : null}
                 <DialogPrimitive.Title
                   ref={headingRef}
-                  tabIndex={typeof title === "string" ? undefined : -1}
-                  aria-label={
-                    typeof title === "string" ? undefined : title.label
-                  }
+                  tabIndex={renderTitle ? -1 : undefined}
+                  aria-label={renderTitle ? title : undefined}
                   className="min-w-0 flex-1 text-xl leading-none font-bold tracking-tight outline-none"
                 >
-                  {typeof title === "string" ? title : title.control}
+                  {renderTitle ? renderTitle() : title}
                 </DialogPrimitive.Title>
               </div>
               {requireExplicitClose ? null : (

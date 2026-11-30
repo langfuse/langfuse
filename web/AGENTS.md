@@ -39,7 +39,7 @@
   `src/server/**`, `src/pages/api/**`, and server tests.
 - Use `@langfuse/shared/src/db` only in backend or test code that needs direct
   Prisma access; never route it into client bundles.
-- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration.
+- Dashboard editors use `@langfuse/shared/dashboards` for saved layouts, widget definitions and multi-query configuration. Each new chart widget has one visualization; Home-card conversion uses `HomeCardConversionDialog`. Halo authoring is a separate gated MCP module in `src/features/mcp/server/dashboardWidgets/authoring.ts`; it rechecks the key creator's policies and feature access and requires write approval.
 - Use narrower subpaths such as `@langfuse/shared/src/env` or
   `@langfuse/shared/encryption` only when that focused surface is the clearest
   dependency.

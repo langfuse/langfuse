@@ -112,7 +112,7 @@ export function homeScoreRows(
     numericCount: 0,
     numericSum: 0,
   });
-  if (!query.dimensions.length) groups.set("[]", createGroup({}));
+  if (query.dimensions.length === 0) groups.set("[]", createGroup({}));
   for (const row of rows) {
     const dimensions = Object.fromEntries(
       query.dimensions.map((d) => [

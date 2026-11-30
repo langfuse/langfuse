@@ -269,8 +269,6 @@ export function SavedWidgetEditor({
           </MultiQueryEditor>
         );
       }}
-    >
-      {() => null}
-    </DialogController>
+    />
   );
 }

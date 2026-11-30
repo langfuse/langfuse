@@ -40,7 +40,7 @@ function traces(
     dimensions,
     spec.filters,
     spec.view === "traces" ? "traces" : "observations",
-    dimensions.length
+    dimensions.length > 0
       ? descending(`${traceCount.aggregation}_${traceCount.measure}`)
       : undefined,
   );

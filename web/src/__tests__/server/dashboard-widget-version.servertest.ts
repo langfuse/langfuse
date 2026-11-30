@@ -482,7 +482,7 @@ describe("dashboard widget minVersion", () => {
       const createdIds = [...neededIds].filter(
         (id) => !existing.some((item) => item.id === id),
       );
-      if (createdIds.length)
+      if (createdIds.length > 0)
         expect(
           (await internal.dashboard.getHomeDashboard({ projectId })).dashboard
             ?.definition,

@@ -16,7 +16,7 @@ export function modelRecipe(
   id: "home-model-usage" | "home-generation-latency",
   ctx: HomeWidgetRecipeContext,
 ): HomeWidgetRecipe {
-  if (!ctx.models?.length)
+  if (ctx.models === undefined || ctx.models.length === 0)
     return {
       reason:
         "Select at least one model on the Home card to keep its population in the editable widget.",

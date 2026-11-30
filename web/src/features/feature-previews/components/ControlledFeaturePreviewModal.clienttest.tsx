@@ -21,6 +21,10 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
 }));
 vi.mock("@/src/utils/api", () => ({
   api: {
+    useUtils: () => ({
+      dashboard: { invalidate: vi.fn() },
+      dashboardWidgets: { invalidate: vi.fn() },
+    }),
     userAccount: {
       setFeaturePreviewEnabled: {
         useMutation: () => ({ mutate: mocks.mutate, isPending: false }),

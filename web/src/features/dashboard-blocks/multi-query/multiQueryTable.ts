@@ -18,7 +18,7 @@ export function groupedMetricTable(
   const first = values[0];
   if (!first) return;
   const dimensions = Object.keys(first.dimensions);
-  if (!dimensions.length) return;
+  if (dimensions.length === 0) return;
   const metricColumns = new Map<string, DataTableProps["columns"][number]>();
   const returnedCounts = new Map<string, number>();
   const rows = new Map<

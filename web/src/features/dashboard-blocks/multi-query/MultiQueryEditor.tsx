@@ -137,7 +137,7 @@ export function MultiQueryEditor({
     !definitionError &&
     !runtime.validationError &&
     runtime.result.status === "complete" &&
-    !plotUnits.length &&
+    plotUnits.length === 0 &&
     !savePending;
   const track = (action: string, count?: number) =>
     capture("dashboard:block_interaction", {
@@ -292,7 +292,7 @@ export function MultiQueryEditor({
           )}
           {activeFiltersComplete &&
             enabled &&
-            !plotUnits.length &&
+            plotUnits.length === 0 &&
             (incompleteFormulas && !runtime.hasVisibleMetrics ? (
               <VisualizationFrame
                 content={{
@@ -342,44 +342,42 @@ export function MultiQueryEditor({
   );
   return (
     <Dialog
-      title={{
-        label: config.title,
-        control: (
-          <DialogController
-            renderDialog={({ closeDialog }) => (
-              <WidgetNameDialog
-                title="Rename widget"
-                fieldLabel="Widget name"
-                initialName={config.title}
-                submitLabel="Rename"
-                onClose={closeDialog}
-                returnFocus={() => widgetTitle.current?.focus()}
-                onConfirm={(name) => {
-                  if (name === config.title) return;
-                  setValue("title", name);
-                  track("multi_query_widget_renamed");
-                }}
-              />
-            )}
-          >
-            {({ openDialog }) => (
-              <button
-                type="button"
-                ref={widgetTitle}
-                onClick={() => openDialog()}
-                aria-label={`Rename widget, ${config.title}`}
-                disabled={savePending}
-                className="hover:bg-accent focus-visible:ring-ring -ms-2 inline-flex min-h-8 max-w-full items-center gap-2 rounded-md px-2 py-1 text-left leading-6 focus-visible:ring-2 focus-visible:outline-hidden"
-              >
-                <span className="truncate" title={config.title}>
-                  {config.title}
-                </span>
-                <PencilIcon size="sm" color="muted" aria-hidden />
-              </button>
-            )}
-          </DialogController>
-        ),
-      }}
+      title={config.title}
+      renderTitle={() => (
+        <DialogController
+          renderDialog={({ closeDialog }) => (
+            <WidgetNameDialog
+              title="Rename widget"
+              fieldLabel="Widget name"
+              initialName={config.title}
+              submitLabel="Rename"
+              onClose={closeDialog}
+              returnFocus={() => widgetTitle.current?.focus()}
+              onConfirm={(name) => {
+                if (name === config.title) return;
+                setValue("title", name);
+                track("multi_query_widget_renamed");
+              }}
+            />
+          )}
+        >
+          {({ openDialog }) => (
+            <button
+              type="button"
+              ref={widgetTitle}
+              onClick={() => openDialog()}
+              aria-label={`Rename widget, ${config.title}`}
+              disabled={savePending}
+              className="hover:bg-accent focus-visible:ring-ring -ms-2 inline-flex min-h-8 max-w-full items-center gap-2 rounded-md px-2 py-1 text-left leading-6 focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              <span className="truncate" title={config.title}>
+                {config.title}
+              </span>
+              <PencilIcon size="sm" color="muted" aria-hidden />
+            </button>
+          )}
+        </DialogController>
+      )}
       size="xxl"
       noCapture
       requireExplicitClose={savePending}
