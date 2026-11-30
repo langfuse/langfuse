@@ -33,11 +33,10 @@ export function assertBedrockRolePartition(roleArn: string, region: string) {
   }
 }
 
-// Role-chained STS sessions cap at 1 hour. Guaranteeing at least 30 minutes
-// remaining covers long generations plus post-response output guardrails while
-// keeping proactive refreshes 25 minutes apart on warm pods.
-const GATEWAY_BEDROCK_ROLE_MIN_REMAINING_MS = 30 * 60 * 1000;
-const GATEWAY_BEDROCK_ROLE_REFRESH_MARGIN_MS = 35 * 60 * 1000;
+// Gateway requests can run up to 10 minutes before an output guardrail runs,
+// so sessions handed out at /resolve must keep at least 15 minutes remaining.
+const GATEWAY_BEDROCK_ROLE_MIN_REMAINING_MS = 15 * 60 * 1000;
+const GATEWAY_BEDROCK_ROLE_REFRESH_MARGIN_MS = 20 * 60 * 1000;
 
 export type GatewayBedrockRoleScope = "invoke" | "discover" | "guardrail";
 
