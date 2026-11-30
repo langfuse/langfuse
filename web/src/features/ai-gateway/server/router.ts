@@ -14,7 +14,6 @@ import {
   protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
-import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 import {
   GatewayConnectionStatus,
@@ -30,7 +29,6 @@ import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
 } from "./apiKey/gatewayApiKeyService";
-import { requireGatewayEnabledForOrganization } from "./availability";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import {
   MAX_MEMBER_SEARCH_LENGTH,
@@ -44,6 +42,7 @@ import {
   getGatewayUsageScope,
   requireGatewayAdmin,
   requireGatewayInvoke,
+  requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
 import {
@@ -60,6 +59,7 @@ import { GatewaySpendLimitService } from "./spendLimits/gatewaySpendLimitService
 import { GatewaySpendLimitRepository } from "./spendLimits/gatewaySpendLimitRepository";
 import { GatewayTeamService } from "./team/gatewayTeamService";
 import {
+  gatewayApiFormats,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -154,39 +154,6 @@ function requireBudgetScopeAccess(
     return;
   }
   requireGatewayInvoke({ session, orgId });
-}
-
-function requireGatewayRead(params: { session: Session; orgId: string }) {
-  requireGatewayEnabledForOrganization(params.orgId);
-  const canManageGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:manage",
-  });
-  const canReadGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
-  if (
-    !canReadGatewayModels({
-      organizationId: params.orgId,
-      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
-      canReadGateway,
-      canManageGateway,
-    })
-  ) {
-    throwIfNoOrganizationAccess({
-      session: params.session,
-      organizationId: params.orgId,
-      scope: "gateway:manage",
-    });
-  }
-  throwIfNoOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
 }
 
 export const aiGatewayRouter = createTRPCRouter({
@@ -568,16 +535,25 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   listModelConnections: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayModelCatalogService(ctx.prisma).listModelConnections(
         input.orgId,
+        { apiFormat: input.apiFormat },
       );
     }),
 
   refreshModels: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({
         session: ctx.session,
@@ -591,8 +567,12 @@ export const aiGatewayRouter = createTRPCRouter({
       const catalogService = new GatewayModelCatalogService(ctx.prisma);
       // Readers see disabled models too; `listModelConnections` tells them which are enabled.
       return canManageGateway
-        ? await catalogService.refreshAllModels(input.orgId)
-        : await catalogService.listAllModels(input.orgId);
+        ? await catalogService.refreshAllModels(input.orgId, false, {
+            apiFormat: input.apiFormat,
+          })
+        : await catalogService.listAllModels(input.orgId, {
+            apiFormat: input.apiFormat,
+          });
     }),
 
   getConnectionModels: protectedOrganizationProcedure
@@ -882,6 +862,20 @@ export const aiGatewayRouter = createTRPCRouter({
         organizationId: input.orgId,
         limit: input.spendLimit,
         session: ctx.session,
+      });
+    }),
+
+  /** Broadest exceeded spend budget that blocks the caller's traffic, or null when none is exceeded. */
+  getExceededBudgetStatus: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getExceededBudgetStatus({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
       });
     }),
 

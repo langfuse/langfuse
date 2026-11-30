@@ -141,6 +141,14 @@ const GatewayFailClosedCachedGuardrailSchema =
     scope: GatewayCachedGuardrailScopeSchema.optional(),
   }).strict();
 
+const GatewayDecisionModelWireQuestionSchema = z
+  .object({
+    name: z.string().min(1),
+    instructions: z.string().min(1),
+    threshold: z.number().min(0).max(1),
+  })
+  .strict();
+
 /**
  * Cached shape in Redis: external guardrail credentials stay encrypted until
  * `/resolve` builds the response, matching provider connections.
@@ -183,6 +191,21 @@ export const GatewayCachedGuardrailsSchema = z.array(
         region: z.string(),
         project_id: z.string().optional(),
         encrypted_credential: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("decision_model"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        provider: z.enum(gatewayProviderIds),
+        base_url: z.url(),
+        model: z.string(),
+        questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
+        encrypted_credential: z.string(),
+        encrypted_extra_headers: z.string().nullable().optional(),
       })
       .strict(),
   ]),
@@ -236,6 +259,23 @@ const GatewayResolveGuardrailsSchema = z.array(
         region: z.string(),
         project_id: z.string().optional(),
         api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("decision_model"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        provider: z.enum(gatewayProviderIds),
+        base_url: z.url(),
+        model: z.string(),
+        questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
+        api_key: z.string(),
+        extra_headers: z.record(z.string(), z.string()).optional(),
       })
       .strict(),
   ]),

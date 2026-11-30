@@ -8,7 +8,7 @@ import { RotateCcw } from "@langfuse/icons";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Skeleton } from "@/src/components/ui/skeleton";
-import { CollapsibleCard } from "@/src/features/evals/v2/components/CollapsibleCard/CollapsibleCard";
+import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import {
   EvaluatorDefinitionView,
   type EvaluatorDefinition,

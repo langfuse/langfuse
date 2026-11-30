@@ -157,9 +157,11 @@ overrides:
   # CVE-2026-104844: quadratic flat-selector parsing, fixed in 6.1.5.
   # @tailwindcss/typography pins exactly 6.0.10, including at its latest release.
   "@tailwindcss/typography>postcss-selector-parser": 6.1.5
-  # Hono 4.13.16 fixes middleware bypasses, multipart validation,
-  # CSS injection, and hyperlink-auditing CSRF. All dependents allow it.
-  hono: 4.13.16
+  # Hono 4.13.18 fixes middleware bypasses, multipart and Content-Type
+  # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
+  # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.
+  # All dependents allow it.
+  hono: 4.13.18
   # CVE-2026-126204: MemoryStore.resetClient lets in-flight requests extend
   # the next window's limit, fixed in 8.7.2. @modelcontextprotocol/sdk declares
   # ^8.2.1, which the vulnerable 8.6.1 already satisfies.

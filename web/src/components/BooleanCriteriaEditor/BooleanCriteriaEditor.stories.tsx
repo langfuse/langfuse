@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { fn } from "storybook/test";
 
-import preview from "../../../../../../../../.storybook/preview";
-import { NoulCriteriaEditor } from "./NoulCriteriaEditor";
+import preview from "../../../.storybook/preview";
+import { BooleanCriteriaEditor } from "./BooleanCriteriaEditor";
 
-const meta = preview.meta({ component: NoulCriteriaEditor });
+const meta = preview.meta({ component: BooleanCriteriaEditor });
 
 export const Collapsed = meta.story({
   args: { criteria: { true: "", false: "" }, onChange: fn() },
   render: (args) => {
     const [criteria, setCriteria] = useState(args.criteria);
     return (
-      <NoulCriteriaEditor
+      <BooleanCriteriaEditor
         {...args}
         criteria={criteria}
         onChange={(next) => {

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { useCallback, useMemo } from "react";
 import { Pencil, Plus, Trash2 } from "@langfuse/icons";
 

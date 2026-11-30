@@ -6,10 +6,10 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
 import { Input } from "@/src/components/ui/input";
-import { CollapsibleCard } from "@/src/features/evals/v2/components/CollapsibleCard/CollapsibleCard";
+import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
 import { ChoiceOptionsEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/ChoiceOptionsEditor/ChoiceOptionsEditor";
-import { NoulCriteriaEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/NoulCriteriaEditor/NoulCriteriaEditor";
+import { BooleanCriteriaEditor } from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
 import { QuestionInstructionsField } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/QuestionInstructionsField/QuestionInstructionsField";
 import {
   QUESTION_TYPE_COPY,
@@ -74,7 +74,7 @@ function CriteriaEditor({
       return (
         // Lines up with the controls of the labelled rows.
         <div className="pl-30 @max-sm/fields:pl-0">
-          <NoulCriteriaEditor
+          <BooleanCriteriaEditor
             criteria={question.criteria}
             onChange={(criteria) => onChange({ ...question, criteria })}
           />

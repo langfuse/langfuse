@@ -6,22 +6,40 @@ import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { cn } from "@/src/utils/tailwind";
 
-export type NoulCriteriaDraft = { true: string; false: string };
+export type BooleanCriteriaDraft = { true: string; false: string };
+type BooleanCriteriaErrors = Partial<Record<"true" | "false", string>>;
+
+export type BooleanCriteriaEditorProps = {
+  criteria: BooleanCriteriaDraft;
+  onChange: (criteria: BooleanCriteriaDraft) => void;
+  errors?: BooleanCriteriaErrors;
+  yesPlaceholder?: string;
+  noPlaceholder?: string;
+  disabled?: boolean;
+};
+
+const DEFAULT_YES_PLACEHOLDER =
+  "The user clearly asks for money back, a refund, or a chargeback.";
+const DEFAULT_NO_PLACEHOLDER =
+  "A complaint or question without asking for money back.";
 
 /**
  * Optional refinement of a yes/no question. Collapsed by default: most
  * questions are clear without it, and the model returns P(true) either way.
  */
-export function NoulCriteriaEditor({
+export function BooleanCriteriaEditor({
   criteria,
   onChange,
-}: {
-  criteria: NoulCriteriaDraft;
-  onChange: (criteria: NoulCriteriaDraft) => void;
-}) {
+  errors,
+  yesPlaceholder = DEFAULT_YES_PLACEHOLDER,
+  noPlaceholder = DEFAULT_NO_PLACEHOLDER,
+  disabled = false,
+}: BooleanCriteriaEditorProps) {
   const id = useId();
   const hasContent = Boolean(criteria.true.trim() || criteria.false.trim());
-  const [open, setOpen] = useState(hasContent);
+  const hasErrors = Boolean(errors?.true || errors?.false);
+  const [open, setOpen] = useState(hasContent || hasErrors);
+  const isOpen = open || hasErrors;
 
   return (
     <div className="@container flex flex-col gap-2">
@@ -29,8 +47,9 @@ export function NoulCriteriaEditor({
         type="button"
         variant="link"
         size="sm"
-        className="h-auto min-h-6 w-fit justify-start gap-x-1 pl-0 @max-sm/fields:flex-wrap"
-        aria-expanded={open}
+        className="h-auto min-h-6 w-fit justify-start gap-x-1 pl-0 @max-sm:flex-wrap"
+        aria-expanded={isOpen}
+        disabled={disabled}
         onClick={() => setOpen((value) => !value)}
       >
         Refine what yes and no mean
@@ -42,36 +61,48 @@ export function NoulCriteriaEditor({
             color="tertiary"
             __rawClassName={cn(
               "translate-y-px transition-transform",
-              open ? "rotate-180" : "rotate-0",
+              isOpen ? "rotate-180" : "rotate-0",
             )}
           />
         </span>
       </Button>
-      {open ? (
+      {isOpen ? (
         <div className="grid gap-3 @md:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-true`}>Yes means</Label>
             <Textarea
               id={`${id}-true`}
               value={criteria.true}
+              disabled={disabled}
+              aria-invalid={Boolean(errors?.true)}
+              className={cn(errors?.true && "border-destructive")}
               onChange={(event) =>
                 onChange({ ...criteria, true: event.target.value })
               }
-              placeholder="The user clearly asks for money back, a refund, or a chargeback."
+              placeholder={yesPlaceholder}
               rows={3}
             />
+            {errors?.true ? (
+              <p className="text-destructive text-xs">{errors.true}</p>
+            ) : null}
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${id}-false`}>No means</Label>
             <Textarea
               id={`${id}-false`}
               value={criteria.false}
+              disabled={disabled}
+              aria-invalid={Boolean(errors?.false)}
+              className={cn(errors?.false && "border-destructive")}
               onChange={(event) =>
                 onChange({ ...criteria, false: event.target.value })
               }
-              placeholder="A complaint or question without asking for money back."
+              placeholder={noPlaceholder}
               rows={3}
             />
+            {errors?.false ? (
+              <p className="text-destructive text-xs">{errors.false}</p>
+            ) : null}
           </div>
         </div>
       ) : null}
