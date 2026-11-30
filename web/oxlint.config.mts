@@ -427,6 +427,8 @@ export default defineConfig({
         "src/components/design-system/factories/**",
         "src/components/design-system/internal/**",
         "src/components/design-system/table/**",
+        // Private fns live beside the component, not as their own PascalCase folder.
+        "src/components/design-system/**/fns/**",
       ],
       jsPlugins: ["eslint-plugin-check-file"],
       rules: {
