@@ -77,7 +77,7 @@ export function TopicRuleDialogView({
             />
           </TopicSliceFields.LiveUpdates>
           {paused ? null : costEstimateField}
-          {filterError && filter.length ? (
+          {filterError && filter.length > 0 ? (
             <TopicsErrorMessage message={filterError} />
           ) : null}
           {saveError ? <TopicsErrorMessage message={saveError} /> : null}
