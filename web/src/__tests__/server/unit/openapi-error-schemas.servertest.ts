@@ -2,12 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { parse } from "yaml";
 
-type Schema = Record<string, unknown>;
+type Schema = { $ref?: string; properties?: Record<string, unknown> };
 type Operation = {
   responses: Record<string, { content?: Record<string, { schema?: Schema }> }>;
 };
 type OpenApiDocument = {
   paths: Record<string, Record<string, Operation>>;
+  components: { schemas: Record<string, Schema> };
 };
 
 const openApiPath = path.resolve(
@@ -16,7 +17,7 @@ const openApiPath = path.resolve(
 );
 
 describe("OpenAPI error responses", () => {
-  it("declares a schema for every JSON client error response", () => {
+  it("declares body properties for every JSON client error response", () => {
     const spec = parse(fs.readFileSync(openApiPath, "utf8"), {
       maxAliasCount: -1,
     }) as OpenApiDocument;
@@ -28,7 +29,10 @@ describe("OpenAPI error responses", () => {
             .filter(([status]) => status.startsWith("4"))
             .filter(([, response]) => {
               const json = response.content?.["application/json"];
-              return json && Object.keys(json.schema ?? {}).length === 0;
+              if (!json) return false;
+              const name = json.schema?.$ref?.split("/").pop();
+              const schema = name ? spec.components.schemas[name] : json.schema;
+              return !schema?.properties;
             })
             .map(([status]) => `${method} ${endpointPath} ${status}`),
         ),
