@@ -1,6 +1,11 @@
+/* eslint-disable @repo/no-abstracted-overlay-trigger -- The reaction control owns both its trigger and the emoji panel. Callers do not supply a different trigger. */
 import { EmojiPicker } from "@/src/components/design-system/EmojiPicker/EmojiPicker";
-import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/src/components/ui/popover";
 import { SmilePlusIcon } from "@langfuse/icons";
 import { useState } from "react";
 
@@ -16,33 +21,27 @@ export function ReactionPicker({
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <FloatingController
-      enabled={!disabled}
-      interaction="click"
-      onOpenChange={setIsOpen}
-      open={isOpen}
-      placement="bottom-start"
-      renderContent={(floatingProps) => (
-        <div {...floatingProps}>
-          <EmojiPicker
-            onSelect={(emoji) => {
-              onEmojiSelect(emoji);
-              setIsOpen(false);
-            }}
-          />
-        </div>
-      )}
-    >
-      {({ getTriggerProps }) => (
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger asChild>
         <IconButton
-          {...getTriggerProps()}
           disabled={disabled}
           icon={SmilePlusIcon}
           label="Add reaction"
           size="sm"
           variant="ghost"
         />
-      )}
-    </FloatingController>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-fit border-none bg-transparent p-0 shadow-none"
+      >
+        <EmojiPicker
+          onSelect={(emoji) => {
+            onEmojiSelect(emoji);
+            setIsOpen(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

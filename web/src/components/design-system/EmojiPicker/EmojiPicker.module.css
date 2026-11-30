@@ -5,16 +5,16 @@
   not expose a className or render prop for.
 */
 .surface :global(button[data-emoji]) {
-  --emoji-hover-color: var(--color-accent) !important;
+  --emoji-hover-color: hsl(var(--accent)) !important;
 }
 
 .surface :global(div:has(> [data-testid="emoji-picker-list-header"])) {
-  background-color: var(--color-muted) !important;
+  background-color: hsl(var(--muted)) !important;
   backdrop-filter: none !important;
 }
 
 .surface :global([data-testid="emoji-picker-list-header"]),
 .surface :global(.text-zinc-400),
 .surface :global(.text-zinc-500) {
-  color: var(--color-muted-foreground) !important;
+  color: hsl(var(--muted-foreground)) !important;
 }

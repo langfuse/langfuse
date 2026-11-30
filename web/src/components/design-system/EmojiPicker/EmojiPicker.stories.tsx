@@ -4,10 +4,11 @@ import preview from "../../../../.storybook/preview";
 
 import { EmojiPicker } from "./EmojiPicker";
 
-function pickerRootOf(node: Element | null) {
+function clipRootOf(node: Element | null) {
   let current = node?.parentElement ?? null;
   while (current) {
-    if (current.classList.contains("w-80")) return current;
+    const overflow = getComputedStyle(current).overflow;
+    if (overflow === "hidden" || overflow === "clip") return current;
     current = current.parentElement;
   }
   return null;
@@ -32,7 +33,7 @@ export const TestFitsEveryColumn = meta.story({
   },
   play: async ({ canvasElement }) => {
     const buttons = canvasElement.querySelectorAll("button[data-emoji]");
-    const picker = pickerRootOf(buttons.item(0));
+    const picker = clipRootOf(buttons.item(0));
     if (!picker) {
       throw new Error("Emoji picker did not render");
     }
