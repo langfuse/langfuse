@@ -1,6 +1,7 @@
 import { buildColoredAttachmentSlackMessage } from "../../../server/services/buildColoredAttachmentSlackMessage";
 import { buildSlackLinkSection } from "../../../server/services/buildSlackLinkSection";
 import { type SlackMessage } from "../../../server/services/SlackService";
+import { monitorDataTable } from "../dataTable";
 import { type MonitorAlert, type MonitorSeverity } from "../types";
 
 /** severityVisual maps MonitorSeverity to its Slack attachment color. */
@@ -17,8 +18,9 @@ const severityVisual: Record<MonitorSeverity, { color: string }> = {
 export function buildMonitorAlertSlackMessage(
   alert: MonitorAlert,
 ): SlackMessage {
+  const dataTable = monitorDataTable(alert.view);
   const secondaryLabel =
-    alert.view === "observations" ? "View observations" : "View scores";
+    dataTable === "observations" ? "View observations" : "View scores";
   const dataLinkFits =
     !!alert.permalink &&
     !!alert.dataPermalink &&
@@ -27,7 +29,7 @@ export function buildMonitorAlertSlackMessage(
       { label: secondaryLabel, url: alert.dataPermalink },
     ]).text.text.includes(alert.dataPermalink);
   const missingScoreLink =
-    alert.view !== "observations" &&
+    dataTable === "scores" &&
     alert.permalink &&
     !dataLinkFits &&
     (alert.severity === "ALERT" || alert.severity === "WARNING");
