@@ -20,6 +20,10 @@ Dashboards use their existing `widgets` array of placements. Saving a chart crea
 
 Dashboard documents contain placements only. Existing classic widgets remain readable without a JSON definition. All newly authored charts and Markdown use the widget definition above.
 
+Dashboard navigation lists metadata without parsing the layout, so one unsupported saved layout cannot prevent opening other dashboards in its project. Opening an unsupported layout reports an error and leaves its stored JSON untouched. The list does not migrate or repair it. Public API exports still validate complete dashboard documents.
+
+Local databases shared with experimental branches may contain inline `text` or `query` placements, or a separate `blocks` array. These are prototype formats, not released dashboard formats. Do not seed them for this branch or silently convert them to empty layouts. Use the current seed CLI and saved-widget placements for shared design work; retain the original prototype checkout when inspecting its older fixtures.
+
 Malformed saved widgets are returned with `invalid: true`, their identity and metadata, and the original stored JSON fields. Valid widgets return `invalid: false`. Lists retain them and dashboards show an error card in the original placement. Failed parsing never deletes content or silently removes a placement. Unknown formats cannot be edited; known configurations with query errors remain editable for repair.
 
 ## Home card templates

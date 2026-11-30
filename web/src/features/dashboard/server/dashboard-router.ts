@@ -510,25 +510,12 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:read",
       });
 
-      const result = await DashboardService.listDashboards({
+      return DashboardService.listDashboardSummaries({
         projectId: input.projectId,
         limit: input.limit,
         page: input.page,
         orderBy: input.orderBy,
       });
-
-      return {
-        ...result,
-        dashboards: await Promise.all(
-          result.dashboards.map((dashboard) =>
-            resolveCuratedDashboard(
-              dashboard,
-              canAuthorDashboardBlocks(ctx.session),
-              ctx.session.user.v4BetaEnabled === true,
-            ),
-          ),
-        ),
-      };
     }),
 
   getDashboard: protectedProjectProcedure

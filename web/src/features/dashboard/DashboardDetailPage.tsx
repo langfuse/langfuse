@@ -1744,20 +1744,19 @@ function DashboardDetailView({
                       onSelectPreset={addPresetToDashboard}
                       dashboardId={dashboardId}
                     />
-                    {(dashboard.isPending || !dashboardDefinition) && (
-                      <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-                        <Skeleton className="h-full w-full" />
-                      </div>
-                    )}
-                    {!dashboard.isPending &&
-                      dashboardDefinition &&
-                      dashboard.isError && (
-                        <div className="flex h-64 items-center justify-center">
-                          <div className="text-destructive">
-                            Error: {dashboard.error.message}
-                          </div>
+                    {!dashboard.isError &&
+                      (dashboard.isPending || !dashboardDefinition) && (
+                        <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
+                          <Skeleton className="h-full w-full" />
                         </div>
                       )}
+                    {dashboard.isError && (
+                      <div className="flex h-64 items-center justify-center">
+                        <div className="text-destructive">
+                          Error: {dashboard.error.message}
+                        </div>
+                      </div>
+                    )}
                     {!dashboard.isPending &&
                       dashboardDefinition &&
                       !dashboard.isError && (

@@ -67,6 +67,56 @@ async function createOwnerCaller() {
 }
 
 describe("dashboard.allDashboards", () => {
+  it("lists dashboards with unsupported layouts without changing their saved content", async () => {
+    const { projectId, caller } = await createOwnerCaller();
+    const valid = await DashboardService.createDashboard(
+      projectId,
+      "Current",
+      "",
+    );
+    const unsupportedDefinition = {
+      widgets: [{ type: "text", id: "old-text", content: "Keep this content" }],
+    };
+    const unsupported = await prisma.dashboard.create({
+      data: {
+        projectId,
+        name: "Earlier experiment",
+        description: "",
+        definition: unsupportedDefinition,
+      },
+    });
+
+    const result = await caller.dashboard.allDashboards({
+      projectId,
+      page: 0,
+      limit: 50,
+      orderBy: null,
+    });
+    expect(result.dashboards).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: valid.id, name: "Current" }),
+        expect.objectContaining({
+          id: unsupported.id,
+          name: "Earlier experiment",
+        }),
+      ]),
+    );
+    await expect(
+      caller.dashboard.getDashboard({ projectId, dashboardId: unsupported.id }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message:
+        "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+    });
+    expect(
+      (
+        await prisma.dashboard.findUniqueOrThrow({
+          where: { id: unsupported.id },
+        })
+      ).definition,
+    ).toEqual(unsupportedDefinition);
+  });
+
   it.each(["startTime", "name; SELECT pg_sleep(1)"])(
     "returns BAD_REQUEST for unsupported sort column %s",
     async (column) => {

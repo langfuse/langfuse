@@ -196,6 +196,20 @@ export class DashboardService {
     };
   }
 
+  public static async listDashboardSummaries(props: DashboardPageOptions) {
+    const { dashboards, totalCount } = await this.findDashboardPage(props);
+    const summarySchema = DashboardDomainSchema.omit({ definition: true });
+    return {
+      dashboards: dashboards.map((dashboard) =>
+        summarySchema.parse({
+          ...dashboard,
+          owner: dashboard.projectId ? "PROJECT" : "LANGFUSE",
+        }),
+      ),
+      totalCount,
+    };
+  }
+
   /**
    * Creates a new dashboard.
    */
@@ -384,6 +398,12 @@ export class DashboardService {
 
     if (!dashboard) {
       return null;
+    }
+
+    if (!DashboardDefinitionSchema.safeParse(dashboard.definition).success) {
+      throw new InvalidRequestError(
+        "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+      );
     }
 
     return DashboardDomainSchema.parse({
