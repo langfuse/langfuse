@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { logger } from "@langfuse/shared/src/server";
 import {
   isEnterpriseSupportPlan,

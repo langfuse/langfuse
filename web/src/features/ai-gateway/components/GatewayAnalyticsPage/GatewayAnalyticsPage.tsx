@@ -12,11 +12,13 @@ import {
   GATEWAY_FIRST_REQUEST_DOCS_URL,
 } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
+import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { ConnectedGatewayCreateFirstKeyPlaceholder } from "@/src/features/ai-gateway/components/GatewayCreateFirstKeyPlaceholder/ConnectedGatewayCreateFirstKeyPlaceholder";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayTrafficDiagram";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
+import { useGatewayExceededBudgetStatus } from "@/src/features/ai-gateway/hooks/useGatewayExceededBudgetStatus";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import type { TimeRange } from "@/src/utils/date-range-utils";
 import { cn } from "@/src/utils/tailwind";
@@ -55,6 +57,7 @@ function GatewayAnalyticsContent({
   onCreateKey: () => void;
 }) {
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
   const view = useGatewayAnalyticsView(organizationId);
   const [timeRange, setTimeRange] = useState<TimeRange>({
     range: "last30Days",
@@ -64,14 +67,28 @@ function GatewayAnalyticsContent({
   if (view === "notRecorded") {
     return <AnalyticsNotRecorded canManageGateway={canManageGateway} />;
   }
+  const exceededBanner = exceededBudget ? (
+    <GatewayBudgetExceededBanner
+      organizationId={organizationId}
+      page="overview"
+      canManageGateway={exceededBudget.canManageGateway}
+      exceeded={exceededBudget.exceeded}
+    />
+  ) : null;
+
   if (view === "noKeys") {
-    return canManageGateway ? (
-      <NoKeysEmptyState organizationId={organizationId} />
-    ) : (
-      <ConnectedGatewayCreateFirstKeyPlaceholder
-        organizationId={organizationId}
-        onCreateKey={onCreateKey}
-      />
+    return (
+      <div className="flex flex-col gap-4">
+        {exceededBanner}
+        {canManageGateway ? (
+          <NoKeysEmptyState organizationId={organizationId} />
+        ) : (
+          <ConnectedGatewayCreateFirstKeyPlaceholder
+            organizationId={organizationId}
+            onCreateKey={onCreateKey}
+          />
+        )}
+      </div>
     );
   }
   return (
@@ -86,15 +103,18 @@ function GatewayAnalyticsContent({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      {view === "loading" ? (
-        <AnalyticsSkeleton />
-      ) : (
-        <GatewayAnalyticsDashboard
-          organizationId={organizationId}
-          timeRange={timeRange}
-          canManageGateway={canManageGateway}
-        />
-      )}
+      <div className="flex flex-col gap-4">
+        {exceededBanner}
+        {view === "loading" ? (
+          <AnalyticsSkeleton />
+        ) : (
+          <GatewayAnalyticsDashboard
+            organizationId={organizationId}
+            timeRange={timeRange}
+            canManageGateway={canManageGateway}
+          />
+        )}
+      </div>
     </>
   );
 }

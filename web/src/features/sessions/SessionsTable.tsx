@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, react/no-unstable-nested-components */
 import { useRouter } from "next/router";
 import { DataTable } from "@/src/components/table/data-table";

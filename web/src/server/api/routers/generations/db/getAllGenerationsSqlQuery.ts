@@ -1,3 +1,4 @@
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 import {
   filterAndValidateDbScoreList,
