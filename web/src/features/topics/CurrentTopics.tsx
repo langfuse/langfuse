@@ -211,9 +211,7 @@ function CurrentFacet({
   });
   const peekView = { itemType: "TRACE" as const, ...peekNavigation };
   const hiddenByCategoryFilter =
-    hasCategories &&
-    resultFacet.topics.length > 0 &&
-    facet.topics.length === 0;
+    hasCategories && resultFacet.topics.length > 0 && facet.topics.length === 0;
   return (
     <FacetTraceSource.Provider value={traceSource}>
       {hasCategories && visibleLabels && (

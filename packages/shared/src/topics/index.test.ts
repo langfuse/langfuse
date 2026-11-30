@@ -93,22 +93,19 @@ describe("topic label display helpers", () => {
     expect(primaryTopicLabel(["Negative"])).toBe("Negative");
     expect(primaryTopicLabel([])).toBeNull();
     expect(
-      stripLeadingTopicLabel(
-        "Negative: user frustrated by duplicate charge.",
-        ["Negative"],
-      ),
+      stripLeadingTopicLabel("Negative: user frustrated by duplicate charge.", [
+        "Negative",
+      ]),
     ).toBe("user frustrated by duplicate charge.");
     expect(
-      stripLeadingTopicLabel(
-        "negative: user frustrated by duplicate charge.",
-        ["Negative"],
-      ),
+      stripLeadingTopicLabel("negative: user frustrated by duplicate charge.", [
+        "Negative",
+      ]),
     ).toBe("user frustrated by duplicate charge.");
     expect(
-      stripLeadingTopicLabel(
-        "Billing error: duplicate charge on renewal.",
-        ["Negative"],
-      ),
+      stripLeadingTopicLabel("Billing error: duplicate charge on renewal.", [
+        "Negative",
+      ]),
     ).toBe("Billing error: duplicate charge on renewal.");
   });
 });

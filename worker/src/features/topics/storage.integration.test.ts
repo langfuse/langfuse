@@ -819,6 +819,7 @@ describe("Topics definition persistence", () => {
       sessionId: summary.sessionId,
       state: summary.state,
       summary: summary.summary,
+      labels: [],
       unitStartTime: summary.unitStartTime,
       createdAt: summary.createdAt,
     };

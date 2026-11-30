@@ -146,7 +146,8 @@ const ENTERPRISE_INTENT_TOPICS: SeedTopic[] = [
 const SENTIMENT_TOPICS: SeedTopic[] = [
   {
     name: "Routine billing and invoice inquiries",
-    description: "Matter-of-fact questions about billing settings and invoices.",
+    description:
+      "Matter-of-fact questions about billing settings and invoices.",
     count: 24,
     label: "Neutral",
   },
@@ -158,7 +159,8 @@ const SENTIMENT_TOPICS: SeedTopic[] = [
   },
   {
     name: "Account configuration and export lookups",
-    description: "Straightforward requests about retention and warehouse exports.",
+    description:
+      "Straightforward requests about retention and warehouse exports.",
     count: 13,
     label: "Neutral",
   },
@@ -170,7 +172,8 @@ const SENTIMENT_TOPICS: SeedTopic[] = [
   },
   {
     name: "Blocked by production API crashes",
-    description: "Engineers frustrated by unhandled runtime errors in production.",
+    description:
+      "Engineers frustrated by unhandled runtime errors in production.",
     count: 9,
     label: "Negative",
   },
@@ -182,19 +185,22 @@ const SENTIMENT_TOPICS: SeedTopic[] = [
   },
   {
     name: "Praising fast trace export setup",
-    description: "Positive feedback after getting data warehouse exports running.",
+    description:
+      "Positive feedback after getting data warehouse exports running.",
     count: 9,
     label: "Positive",
   },
   {
     name: "Happy with prompt versioning workflow",
-    description: "Users expressing satisfaction with prompt labels and rollbacks.",
+    description:
+      "Users expressing satisfaction with prompt labels and rollbacks.",
     count: 6,
     label: "Positive",
   },
   {
     name: "Appreciates UI but wants retention controls",
-    description: "Positive overall sentiment paired with missing retention features.",
+    description:
+      "Positive overall sentiment paired with missing retention features.",
     count: 6,
     label: "Mixed",
   },
@@ -271,7 +277,8 @@ const ESCALATION_RISK_OUTPUT_DEFINITION: TopicFacetOutputDefinition = {
 const ESCALATION_TOPICS: SeedTopic[] = [
   {
     name: "Self-serve documentation answers",
-    description: "Low-risk product questions answered directly by the assistant.",
+    description:
+      "Low-risk product questions answered directly by the assistant.",
     count: 38,
     label: "Low",
   },
@@ -289,7 +296,8 @@ const ESCALATION_TOPICS: SeedTopic[] = [
   },
   {
     name: "Intermittent request handler timeouts",
-    description: "Recurring latency or error spikes needing engineering triage.",
+    description:
+      "Recurring latency or error spikes needing engineering triage.",
     count: 11,
     label: "Medium",
   },
@@ -1004,7 +1012,8 @@ function islandCoordinates(
   const row = Math.floor(islandIndex / cols);
   const cellSpan = 22;
   const centerX = (col - (cols - 1) / 2) * cellSpan;
-  const centerY = -(row - (Math.ceil(distinctLabels.length / cols) - 1) / 2) * cellSpan;
+  const centerY =
+    -(row - (Math.ceil(distinctLabels.length / cols) - 1) / 2) * cellSpan;
 
   if (k === undefined) {
     return [

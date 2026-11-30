@@ -46,6 +46,7 @@ type FacetOutput = {
   label?: string;
 };
 
+/** @internal */
 export function topicEmbeddingInput(
   summary: string,
   labels: readonly string[],

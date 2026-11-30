@@ -148,7 +148,9 @@ export function facetForVisibleLabels(
     return facet;
   }
   const active = new Set(visibleLabels);
-  const hasLabeledTopics = facet.topics.some((topic) => topic.labels.length > 0);
+  const hasLabeledTopics = facet.topics.some(
+    (topic) => topic.labels.length > 0,
+  );
   if (active.size === 0) {
     return {
       ...facet,
@@ -192,7 +194,8 @@ export function facetForVisibleLabels(
       total,
       outlier: Math.max(0, total - assigned),
     },
-    map: facet.map && mapTopics ? { ...facet.map, topics: mapTopics } : facet.map,
+    map:
+      facet.map && mapTopics ? { ...facet.map, topics: mapTopics } : facet.map,
   };
 }
 

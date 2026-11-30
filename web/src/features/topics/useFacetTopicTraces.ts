@@ -22,7 +22,8 @@ export function useFacetTopicTraces(
   query: TopicTraceQuery | null,
 ): TopicTracesResult {
   const source = useContext(FacetTraceSource);
-  const emptyLabels = source?.labels !== undefined && source.labels.length === 0;
+  const emptyLabels =
+    source?.labels !== undefined && source.labels.length === 0;
   const effectiveQuery = query === null || emptyLabels ? null : query;
   const result = api.topics.traces.useInfiniteQuery(
     {
