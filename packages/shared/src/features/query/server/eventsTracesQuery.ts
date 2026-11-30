@@ -12,7 +12,7 @@ import {
   type SqlBool,
 } from "kysely";
 import { eventsTracesView } from "../dataModel";
-import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
+import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
@@ -35,11 +35,7 @@ import {
   type TracesBuilder,
   type TracesDb,
 } from "./eventsTracesRegistry";
-import {
-  defineAstView,
-  levelIfAllowed,
-  type QueryFilter,
-} from "./astViewQuery";
+import { defineAstView, levelIfAllowed, type ViewSource } from "./astViewQuery";
 import type { QueryLevel } from "./registryEntry";
 import {
   type AppliedDimensionType,
@@ -49,7 +45,6 @@ import {
   type FilterColumn,
   HOUR_MS,
   atLevel,
-  dimensionAlias,
 } from "./viewQuerySteps";
 
 /**
@@ -58,6 +53,9 @@ import {
  * conjuncts follow the time windows, the others precede them.
  */
 type TracesFilter = { pruning: boolean; conjuncts: Expression<SqlBool>[] };
+
+/** The builder the view's entries read, detached from the query. */
+const tracesEb = expressionBuilder<TracesDb, "e">();
 
 /**
  * The v2 traces view on the query AST: its entries from
@@ -82,15 +80,10 @@ type TracesFilter = { pruning: boolean; conjuncts: Expression<SqlBool>[] };
  * `shouldSkipScoresDedup`), the `scores` join reads `scores` without `FINAL`
  * and drops deleted scores in its ON clause instead.
  */
-export const eventsTracesAstView = defineAstView<
-  TracesDb,
-  "e",
-  TracesFilter,
-  undefined
->({
+export const eventsTracesAstView = defineAstView<TracesDb, "e", TracesFilter>({
   serves: [eventsTracesView],
   lowerFilter: lowerTracesFilter,
-  plan: (input) => ({ level: levelIfAllowed(input), plan: undefined }),
+  plan: (input) => ({ level: levelIfAllowed(input) }),
   source: ({ window, filters, relations, ctx }) => {
     const windowHours = window.durationMs / HOUR_MS;
     return astTracesSource({
@@ -107,12 +100,12 @@ export const eventsTracesAstView = defineAstView<
   },
   dimension: astTracesDimension,
   measure: astTracesMeasure,
-  bucket: (eb) => ({
-    time: eb.ref("e.start_time"),
-    entity: (field) => eventsTracesDimension(field).expression(eb),
-    perEntityTime: (bucketOf) => rootEventTimeBucket(eb, bucketOf),
+  bucketValues: () => ({
+    time: tracesEb.ref("e.start_time"),
+    entity: (field) => eventsTracesDimension(field).expression(tracesEb),
+    perEntityTime: (bucketOf) => rootEventTimeBucket(tracesEb, bucketOf),
   }),
-  perRow: { keys: ["e.project_id", "e.trace_id"], alias: "per_trace" },
+  perEntity: { keys: ["e.project_id", "e.trace_id"], alias: "per_trace" },
 });
 
 /**
@@ -125,9 +118,8 @@ export const eventsTracesAstView = defineAstView<
  */
 function lowerTracesFilter(
   column: FilterColumn,
-  filter: QueryFilter,
+  condition: PredicateCondition,
 ): TracesFilter {
-  const condition = conditionFromFilter(filter);
   const eb = expressionBuilder<TracesDb, "e">();
   const { filter: lowering, prunedBy } = eventsTracesFilterLowering(column);
   const own = lowerEventsFieldCondition(eb, lowering, condition);
@@ -157,7 +149,7 @@ function astTracesSource({
   joinsScores: boolean;
   skipScoresFinal: boolean;
   restrictToRootEvents: boolean;
-}) {
+}): ViewSource<TracesDb, "e"> {
   let events = getClickhouseKysely().selectFrom("events as e");
   for (const { conjuncts } of filters.filter((f) => !f.pruning)) {
     for (const conjunct of conjuncts) events = events.where(conjunct);
@@ -226,15 +218,13 @@ function rootEventTraceIds(window: TimeWindow) {
  * its per-trace value, or `any(<row value>)` for the group key `id`.
  */
 function astTracesDimension(
-  eb: TracesBuilder,
   dimension: AppliedDimensionType,
   level: QueryLevel,
-) {
+): AliasableExpression<unknown> {
   const entry = eventsTracesDimension(dimension.name);
-  const alias = dimensionAlias(dimension);
-  if (level === "single") return entry.expression(eb).as(alias);
-  if (entry.perTrace) return entry.perTrace(eb).as(alias);
-  return atLevel(entry.expression(eb), "two").as(alias);
+  if (level === "single") return entry.expression(tracesEb);
+  if (entry.perTrace) return entry.perTrace(tracesEb);
+  return atLevel(entry.expression(tracesEb), "two");
 }
 
 /**
@@ -245,7 +235,6 @@ function astTracesDimension(
  * aggregate (`canUseSingleLevelQuery`).
  */
 function astTracesMeasure(
-  eb: TracesBuilder,
   metric: AppliedMetricType,
   level: QueryLevel,
 ): AliasableExpression<unknown> {
@@ -258,7 +247,7 @@ function astTracesMeasure(
   if ("relationTable" in entry) {
     return entry.expression(expressionBuilder<TracesDb, "e" | "scores">());
   }
-  return entry.expression(eb);
+  return entry.expression(tracesEb);
 }
 
 /**

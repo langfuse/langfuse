@@ -7,11 +7,9 @@
  */
 import { expressionBuilder, type AliasableExpression } from "kysely";
 import { eventsObservationsView } from "../dataModel";
-import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
 import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import {
-  aliasRef,
   arrayJoin,
   arrayJoinElements,
   useFinal,
@@ -24,13 +22,13 @@ import {
   eventsObservationsFilterLowering,
   eventsObservationsMeasure,
   eventsObservationsScoresJoin,
-  type ObservationsBuilder,
   type ObservationsDb,
 } from "./eventsObservationsRegistry";
 import {
   defineAstView,
   levelIfAllowed,
-  type QueryFilter,
+  type ViewPlan,
+  type ViewSource,
 } from "./astViewQuery";
 import { type QueryLevel } from "./registryEntry";
 import {
@@ -48,6 +46,14 @@ type ObservationsFilter = {
   lowering: EventsFieldLowering;
   condition: PredicateCondition;
 };
+
+/** The query's level and its one pairExpand dimension, which the source ARRAY JOINs. */
+type ObservationsPlan = ViewPlan & {
+  pairDimension: AppliedDimensionType | undefined;
+};
+
+/** The builder the view's entries read, detached from the query. */
+const observationsEb = expressionBuilder<ObservationsDb, "e">();
 
 /**
  * The v2 observations view on the query AST: its entries from
@@ -74,13 +80,13 @@ export const eventsObservationsAstView = defineAstView<
   ObservationsDb,
   "e",
   ObservationsFilter,
-  AppliedDimensionType | undefined
+  ObservationsPlan
 >({
   serves: [eventsObservationsView],
   numericMetadata: true,
   lowerFilter: lowerObservationsFilter,
   plan: (input) => ({
-    plan: pairExpandDimension(input.dimensions),
+    pairDimension: pairExpandDimension(input.dimensions),
     level: levelIfAllowed(input),
   }),
   source: ({ window, filters, relations, ctx, plan }) =>
@@ -89,23 +95,16 @@ export const eventsObservationsAstView = defineAstView<
       filters,
       joinsScores: relations.has("scores"),
       skipScoresFinal: ctx.skipScoresFinal,
-      pairDimension: plan,
+      pairDimension: plan.pairDimension,
     }),
   dimension: astObservationsDimension,
   measure: astObservationsMeasure,
-  bucket: (eb) => ({
-    time: eb.ref("e.start_time"),
-    entity: (field) => eventsObservationsDimension(field).expression(eb),
+  bucketValues: () => ({
+    time: observationsEb.ref("e.start_time"),
+    entity: (field) =>
+      eventsObservationsDimension(field).expression(observationsEb),
   }),
-  perRow: {
-    keys: ["e.project_id", "e.span_id"],
-    alias: "per_span",
-    // An exploded or pair-expanded dimension has one inner row per element.
-    extraGroupBy: (dimensions) =>
-      dimensions
-        .filter((d) => d.explodeArray || d.pairExpand)
-        .map((d) => aliasRef(dimensionAlias(d))),
-  },
+  perEntity: { keys: ["e.project_id", "e.span_id"], alias: "per_span" },
 });
 
 /**
@@ -115,12 +114,9 @@ export const eventsObservationsAstView = defineAstView<
  */
 function lowerObservationsFilter(
   column: FilterColumn,
-  filter: QueryFilter,
+  condition: PredicateCondition,
 ): ObservationsFilter {
-  return {
-    lowering: eventsObservationsFilterLowering(column),
-    condition: conditionFromFilter(filter),
-  };
+  return { lowering: eventsObservationsFilterLowering(column), condition };
 }
 
 /**
@@ -141,7 +137,7 @@ function astObservationsSource({
   joinsScores: boolean;
   skipScoresFinal: boolean;
   pairDimension: AppliedDimensionType | undefined;
-}) {
+}): ViewSource<ObservationsDb, "e"> {
   const db = getClickhouseKysely();
   // from events_truncated as e where <filters> and e.start_time between <from> and <to>
   let events = db.selectFrom("events_truncated as e");
@@ -195,27 +191,25 @@ function astObservationsSource({
 
 /**
  * A dimension of the single-level select or the inner select of a
- * two-level one. Grouping keys of that select are bare: the ARRAY JOIN
- * alias of a pairExpand dimension, the `arrayJoin(…)` of an exploded one.
- * Other dimensions are `any(…)` in the inner select, whose rows are one per
- * observation.
+ * two-level one. An exploded dimension, a grouping key of that select, is
+ * its bare `arrayJoin(…)`. Other dimensions are `any(…)` in the inner
+ * select, whose rows are one per observation.
  */
 function astObservationsDimension(
-  eb: ObservationsBuilder,
   dimension: AppliedDimensionType,
   level: QueryLevel,
-) {
-  const alias = dimensionAlias(dimension);
-  if (dimension.pairExpand) return getClickhouseKysely().dynamic.ref(alias);
+): AliasableExpression<unknown> {
   if (dimension.explodeArray) {
     const { expression } = eventsObservationsArrayDimension(
       dimension.name,
       "explode",
     );
-    return arrayJoinElements(expression(eb)).as(alias);
+    return arrayJoinElements(expression(observationsEb));
   }
-  const value = eventsObservationsDimension(dimension.name).expression(eb);
-  return atLevel(value, level).as(alias);
+  const value = eventsObservationsDimension(dimension.name).expression(
+    observationsEb,
+  );
+  return atLevel(value, level);
 }
 
 /**
@@ -224,18 +218,17 @@ function astObservationsDimension(
  * and not by that alias; the outer select aggregates it.
  */
 function astObservationsMeasure(
-  eb: ObservationsBuilder,
   metric: AppliedMetricType,
   level: QueryLevel,
 ): AliasableExpression<unknown> {
   const entry = eventsObservationsMeasure(metric.measureName);
-  if ("aggs" in entry) return entry.expression(eb, level);
+  if ("aggs" in entry) return entry.expression(observationsEb, level);
   if ("relationTable" in entry) {
     // Typed with the scores join, which the query adds for this measure.
     return entry.expression(
       expressionBuilder<ObservationsDb, "e" | "scores">(),
     );
   }
-  const value = entry.expression(eb);
+  const value = entry.expression(observationsEb);
   return atLevel(value, level);
 }

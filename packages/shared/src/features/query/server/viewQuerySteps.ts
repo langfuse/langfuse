@@ -528,9 +528,8 @@ export function withRequiredDimensions(
 /**
  * Throws `InvalidRequestError` for a filter whose type the view's column
  * does not take. Metadata takes `stringObject`, and also `numberObject`
- * with `numericMetadata`: only views whose filters are lowered by the
- * events predicate lowering (the v2 observations view) compare metadata
- * as numbers.
+ * with `numericMetadata`, a per-view choice: only the v2 observations view
+ * sets it, the v2 traces view deliberately does not.
  */
 export function validateFilters(
   filters: z.infer<typeof queryModel>["filters"],

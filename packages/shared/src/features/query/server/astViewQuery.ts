@@ -1,6 +1,6 @@
 /**
  * The dashboard views that compile through the query AST, as declarations: an
- * {@link AstView} supplies what differs per view (filter lowering, relations,
+ * {@link AstView} supplies what differs per view (filter lowering, plan and
  * level, FROM/JOIN/WHERE, the per-entry expressions, the inner select's
  * keys), and {@link defineAstView} runs the steps every such view shares, in
  * one order, so every view validates a query in the same order. Server-only:
@@ -8,16 +8,14 @@
  */
 import type {
   AliasableExpression,
-  AliasedExpression,
-  DynamicReferenceBuilder,
-  Expression,
-  ExpressionBuilder,
   SelectQueryBuilder,
   StringReference,
 } from "kysely";
+import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
+import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
-import { utcDateTime } from "../../../server/query-ast/extensions";
+import { aliasRef, utcDateTime } from "../../../server/query-ast/extensions";
 import type { QueryType, ViewDeclarationType, ViewVersion } from "../types";
 import type { QueryLevel } from "./registryEntry";
 import {
@@ -37,6 +35,7 @@ import {
   canUseSingleLevelQuery,
   collectRelationTables,
   compileWithOuterClauses,
+  dimensionAlias,
   mapDimensions,
   mapMetrics,
   resolveFilterColumn,
@@ -56,12 +55,9 @@ export type BuildContext = {
   enableSingleLevelOptimization: boolean;
   /** The project never updates its scores, so they are read without `FINAL`. */
   skipScoresFinal: boolean;
-  /** Longest window the v2 traces view restricts to root events on; 0: every window. */
+  /** Read by the v2 traces view only: the longest window it restricts to root events on; 0: every window. */
   rootEventConditionMaxWindowHours: number;
 };
-
-/** One element of a dashboard query's `filters`. */
-export type QueryFilter = QueryType["filters"][number];
 
 /**
  * What the hooks after filter lowering read: the declaration the query was
@@ -78,32 +74,54 @@ export type ViewQueryInput<F> = {
   filters: F[];
 };
 
-/** A dimension in a select: aliased, or a bare ARRAY JOIN alias (`costType`). */
-type DimensionSelection =
-  | AliasedExpression<unknown, string>
-  | DynamicReferenceBuilder<string>;
+/** What `plan` reads: {@link ViewQueryInput} and the relations of the output, each checked against the declaration. */
+export type PlanInput<F> = ViewQueryInput<F> & {
+  relations: ReadonlySet<string>;
+};
+
+/** What `source` reads: {@link PlanInput}, the view's plan and the query's time window. */
+type SourceInput<F, P> = PlanInput<F> & { plan: P; window: TimeWindow };
+
+/** What every view's `plan` returns: the query's level, besides what the view adds. */
+export type ViewPlan = { level: QueryLevel };
+
+/** The FROM, JOINs and WHERE a view's selects read, typed over `Base`. */
+export type ViewSource<DB, Base extends keyof DB & string> = SelectQueryBuilder<
+  DB,
+  Base,
+  {}
+>;
 
 /**
  * What one AST view supplies. `DB` and `Base` type the view's source: the
  * relations it can read and the one every select reads (`e` for the events
- * views, `scores` for the score views); the hooks get the select's builder,
- * typed over `Base` alone, and an entry that reads a joined relation builds
+ * views, `scores` for the score views). The entry hooks take no builder:
+ * each view builds its expressions with its own builder detached from the
+ * query, typed over `Base`, and an entry that reads a joined relation builds
  * a builder with that relation by name in its own module. `F` is a lowered
- * dashboard filter, `P` what the view's planning step hands its source
- * (`undefined` for a view with nothing to plan, as the traces view).
+ * dashboard filter, `P` the view's plan, which its source reads.
  */
-export type AstView<DB, Base extends keyof DB & string, F, P> = {
+export type AstView<
+  DB,
+  Base extends keyof DB & string,
+  F,
+  P extends ViewPlan = ViewPlan,
+> = {
   /**
    * The declarations it compiles; one in both version maps serves v1 and v2.
    * Dispatch matches by object identity: list the `dataModel.ts` declaration
    * itself, since a copy or spread of it stays on the SQL-text builder.
    */
   serves: readonly ViewDeclarationType[];
-  /** `validateFilters` also takes `numberObject` metadata filters. */
+  /**
+   * A per-view choice to accept `numberObject` metadata filters in
+   * `validateFilters`: only the observations view sets it, the traces view
+   * deliberately does not.
+   */
   numericMetadata?: true;
   /**
-   * One dashboard filter, on the column {@link resolveFilterColumn} resolved;
-   * the view reads the condition from `filter`. Filters on the time dimension
+   * One dashboard filter's condition, on the column
+   * {@link resolveFilterColumn} resolved. Filters on the time dimension
    * arrive here too, besides the `window` the source applies. The view lowers
    * through its registry: the events views through the `filter` entries
    * (`EventsFieldLowering`), the score views through a `FieldLowering` that
@@ -111,64 +129,47 @@ export type AstView<DB, Base extends keyof DB & string, F, P> = {
    */
   lowerFilter: (
     column: FilterColumn,
-    filter: QueryFilter,
+    condition: PredicateCondition,
     view: ViewDeclarationType,
   ) => F;
-  /**
-   * The relations the query reads, each checked against the declaration;
-   * absent: those of the output (`collectRelationTables`).
-   */
-  relations?: (input: ViewQueryInput<F>) => ReadonlySet<string>;
-  /** The query's level, and what the view decides from its relations. */
-  plan: (input: ViewQueryInput<F> & { relations: ReadonlySet<string> }) => {
-    level: QueryLevel;
-    plan: P;
-  };
+  /** The query's plan: its level, and what the view decides from its relations. */
+  plan: (input: PlanInput<F>) => P;
   /**
    * FROM, JOINs, ARRAY JOIN and WHERE. The driver adds no time predicate:
    * the source applies `window`.
    */
-  source: (
-    input: ViewQueryInput<F> & {
-      relations: ReadonlySet<string>;
-      plan: P;
-      window: TimeWindow;
-    },
-  ) => SelectQueryBuilder<DB, Base, {}>;
+  source: (input: SourceInput<F, P>) => ViewSource<DB, Base>;
   /**
-   * A dimension in the single-level select or the inner select, aliased
-   * `dimensionAlias(dimension)`, which the outer clauses reference; or the
-   * bare reference to an ARRAY JOIN alias of that name.
+   * A dimension's value in the single-level select or the inner select; the
+   * driver aliases it `dimensionAlias(dimension)`, which the outer clauses
+   * reference. Not called for a pairExpand dimension: the driver selects
+   * its ARRAY JOIN alias.
    */
   dimension: (
-    eb: ExpressionBuilder<DB, Base>,
     dimension: AppliedDimensionType,
     level: QueryLevel,
-  ) => DimensionSelection;
+  ) => AliasableExpression<unknown>;
   /**
    * A measure's value. At level `single`, the per-row value the metric's
    * aggregation wraps. At level `two`, one value per entity row, which the
    * outer select aggregates: `atLevel` for a column of the entity's rows,
-   * an aggregate over those rows (a per-trace count) as it is. The types
-   * accept a wrong level, so the goldens pin it.
+   * an aggregate over those rows (a per-trace count) as it is. Omitting
+   * `atLevel` at level `two` selects a non-aggregate under GROUP BY, which
+   * only ClickHouse rejects, so a view needs one executed two-level case.
    */
   measure: (
-    eb: ExpressionBuilder<DB, Base>,
     metric: AppliedMetricType,
     level: QueryLevel,
   ) => AliasableExpression<unknown>;
-  bucket: (eb: ExpressionBuilder<DB, Base>) => BucketValues;
+  /** The time column the time bucket truncates and the values an entity bucket reads. */
+  bucketValues: () => BucketValues;
   /**
    * The inner select of a two-level query, one row per entity: the keys it
-   * selects and groups by, its alias, and the GROUP BY items a dimension
-   * adds after the keys (`extraGroupBy`).
+   * selects and groups by, and its alias.
    */
-  perRow: {
+  perEntity: {
     keys: readonly StringReference<DB, Base>[];
     alias: string;
-    extraGroupBy?: (
-      dimensions: AppliedDimensionType[],
-    ) => Expression<unknown>[];
   };
 };
 
@@ -203,11 +204,15 @@ type DefinedAstView = {
  * filters, check the relations, plan, validate ORDER BY, build the source and
  * the outer clauses, select, compile. A two-level query selects
  * `<keys>, <dimensions>, <bucket>, <measures>` from the source, grouped by
- * the keys, under `perRow.alias`.
+ * the keys and then by each exploded or pairExpand dimension, under
+ * `perEntity.alias`.
  */
-export function defineAstView<DB, Base extends keyof DB & string, F, P>(
-  spec: AstView<DB, Base, F, P>,
-): DefinedAstView {
+export function defineAstView<
+  DB,
+  Base extends keyof DB & string,
+  F,
+  P extends ViewPlan = ViewPlan,
+>(spec: AstView<DB, Base, F, P>): DefinedAstView {
   return {
     serves: spec.serves,
     build: (query, view, ctx) => buildAstViewQuery(spec, query, view, ctx),
@@ -236,7 +241,12 @@ export function astViewsByDeclaration(
 }
 
 /** The SQL and parameters of `query` on `view`, built with `spec` (the steps of {@link defineAstView}). */
-function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
+function buildAstViewQuery<
+  DB,
+  Base extends keyof DB & string,
+  F,
+  P extends ViewPlan,
+>(
   spec: AstView<DB, Base, F, P>,
   query: QueryType,
   view: ViewDeclarationType,
@@ -250,7 +260,11 @@ function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
     numericMetadata: spec.numericMetadata,
   });
   const filters = query.filters.map((filter) =>
-    spec.lowerFilter(resolveFilterColumn(view, filter.column), filter, view),
+    spec.lowerFilter(
+      resolveFilterColumn(view, filter.column),
+      conditionFromFilter(filter),
+      view,
+    ),
   );
   const input: ViewQueryInput<F> = {
     view,
@@ -260,11 +274,9 @@ function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
     bucket,
     filters,
   };
-  const relations =
-    spec.relations?.(input) ??
-    collectRelationTables(dimensions, metrics, bucket);
+  const relations = collectRelationTables(dimensions, metrics, bucket);
   assertKnownRelationTables(view, relations);
-  const { level, plan } = spec.plan({ ...input, relations });
+  const plan = spec.plan({ ...input, relations });
   const orderBy = validateAndProcessOrderBy(
     query.orderBy,
     dimensions,
@@ -294,7 +306,7 @@ function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
     bucket,
     bins: ctx.chartConfig?.bins,
   };
-  if (level === "single") {
+  if (plan.level === "single") {
     return compileWithOuterClauses(
       ctx.projectId,
       outerClauses,
@@ -310,7 +322,7 @@ function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
 
 /** What both select shapes read: the view's source and the query's mapped output. */
 type AstSelectInput<DB, Base extends keyof DB & string> = {
-  source: SelectQueryBuilder<DB, Base, {}>;
+  source: ViewSource<DB, Base>;
   dimensions: AppliedDimensionType[];
   metrics: AppliedMetricType[];
   bucket: AppliedBucketingDimension;
@@ -318,18 +330,43 @@ type AstSelectInput<DB, Base extends keyof DB & string> = {
   bins: number | undefined;
 };
 
+/**
+ * A dimension in the single-level select or the inner select: the view's
+ * value aliased `dimensionAlias(dimension)`, or the bare ARRAY JOIN alias
+ * of a pairExpand dimension.
+ */
+function dimensionSelection<
+  DB,
+  Base extends keyof DB & string,
+  F,
+  P extends ViewPlan,
+>(
+  spec: AstView<DB, Base, F, P>,
+  dimension: AppliedDimensionType,
+  level: QueryLevel,
+) {
+  const alias = dimensionAlias(dimension);
+  if (dimension.pairExpand) return getClickhouseKysely().dynamic.ref(alias);
+  return spec.dimension(dimension, level).as(alias);
+}
+
 /** One select over the source rows, aggregating them per output group. */
-function singleLevelSelect<DB, Base extends keyof DB & string, F, P>(
+function singleLevelSelect<
+  DB,
+  Base extends keyof DB & string,
+  F,
+  P extends ViewPlan,
+>(
   spec: AstView<DB, Base, F, P>,
   { source, dimensions, metrics, bucket, bins }: AstSelectInput<DB, Base>,
 ) {
   return source.select((eb) => [
-    ...dimensions.map((d) => spec.dimension(eb, d, "single")),
-    ...astBucketSelection(bucket, "single", spec.bucket(eb)),
+    ...dimensions.map((d) => dimensionSelection(spec, d, "single")),
+    ...astBucketSelection(bucket, "single", spec.bucketValues()),
     ...astSingleLevelMetrics(
       eb,
       metrics,
-      (metric) => spec.measure(eb, metric, "single"),
+      (metric) => spec.measure(metric, "single"),
       bins,
     ),
   ]);
@@ -337,26 +374,34 @@ function singleLevelSelect<DB, Base extends keyof DB & string, F, P>(
 
 /**
  * The outer select over an inner select of one row per entity
- * (`perRow.keys`), aggregating those rows per output group.
+ * (`perEntity.keys`), aggregating those rows per output group. An exploded
+ * or pairExpand dimension has one inner row per element, so the inner
+ * select also groups by its alias, after the keys.
  */
-function twoLevelSelect<DB, Base extends keyof DB & string, F, P>(
+function twoLevelSelect<
+  DB,
+  Base extends keyof DB & string,
+  F,
+  P extends ViewPlan,
+>(
   spec: AstView<DB, Base, F, P>,
   { source, dimensions, metrics, bucket, bins }: AstSelectInput<DB, Base>,
 ) {
   const db = getClickhouseKysely();
-  const keys = spec.perRow.keys.map((key) => db.dynamic.ref(key));
+  const keys = spec.perEntity.keys.map((key) => db.dynamic.ref(key));
+  const perElementKeys = dimensions
+    .filter((d) => d.explodeArray || d.pairExpand)
+    .map((d) => aliasRef(dimensionAlias(d)));
   const inner = source
     .select((eb) => [
       ...keys,
-      ...dimensions.map((d) => spec.dimension(eb, d, "two")),
-      ...astBucketSelection(bucket, "two", spec.bucket(eb)),
-      ...astInnerMetrics(eb, metrics, (metric) =>
-        spec.measure(eb, metric, "two"),
-      ),
+      ...dimensions.map((d) => dimensionSelection(spec, d, "two")),
+      ...astBucketSelection(bucket, "two", spec.bucketValues()),
+      ...astInnerMetrics(eb, metrics, (metric) => spec.measure(metric, "two")),
     ])
-    .groupBy([...keys, ...(spec.perRow.extraGroupBy?.(dimensions) ?? [])]);
+    .groupBy([...keys, ...perElementKeys]);
   return astOuterSelect(
-    inner.as(spec.perRow.alias),
+    inner.as(spec.perEntity.alias),
     dimensions,
     bucket,
     metrics,
