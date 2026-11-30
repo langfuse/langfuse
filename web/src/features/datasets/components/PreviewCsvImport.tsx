@@ -7,7 +7,7 @@ import {
   MeasuringStrategy,
   DragOverlay,
 } from "@dnd-kit/core";
-import { useState, useEffect, useEffectEvent } from "react";
+import { useState } from "react";
 import { Button } from "@/src/components/ui/button";
 import { api } from "@/src/utils/api";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
@@ -86,14 +86,27 @@ export function PreviewCsvImport({
     expectedOutputSchemaKeys: effectiveExpectedOutputSchemaKeys,
   });
 
-  const resetMappingOnDirectModeChange = useEffectEvent(() => {
-    mapping.reset();
-  });
+  const handleToggleDirectMappingForInput = (value: boolean) => {
+    mapping.reset({
+      inputSchemaKeys: value ? undefined : (inputSchemaKeys ?? undefined),
+      expectedOutputSchemaKeys: useDirectMappingForExpectedOutput
+        ? undefined
+        : (expectedOutputSchemaKeys ?? undefined),
+    });
+    setUseDirectMappingForInput(value);
+  };
 
-  // Reset mappings when switching direct-mapping modes.
-  useEffect(() => {
-    resetMappingOnDirectModeChange();
-  }, [useDirectMappingForInput, useDirectMappingForExpectedOutput]);
+  const handleToggleDirectMappingForExpectedOutput = (value: boolean) => {
+    mapping.reset({
+      inputSchemaKeys: useDirectMappingForInput
+        ? undefined
+        : (inputSchemaKeys ?? undefined),
+      expectedOutputSchemaKeys: value
+        ? undefined
+        : (expectedOutputSchemaKeys ?? undefined),
+    });
+    setUseDirectMappingForExpectedOutput(value);
+  };
 
   // Drag and drop
   const dragAndDrop = useCsvDragAndDrop({
@@ -185,9 +198,11 @@ export function PreviewCsvImport({
                 useDirectMappingForExpectedOutput={
                   useDirectMappingForExpectedOutput
                 }
-                onToggleDirectMappingForInput={setUseDirectMappingForInput}
+                onToggleDirectMappingForInput={
+                  handleToggleDirectMappingForInput
+                }
                 onToggleDirectMappingForExpectedOutput={
-                  setUseDirectMappingForExpectedOutput
+                  handleToggleDirectMappingForExpectedOutput
                 }
               />
             </div>

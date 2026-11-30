@@ -19,7 +19,10 @@ type CsvMappingActions = {
   removeColumnFromMetadata: (columnName: string) => void;
   removeColumnFromAll: (columnName: string) => void;
   isEmpty: () => boolean;
-  reset: () => void;
+  reset: (schemaKeys?: {
+    inputSchemaKeys?: string[];
+    expectedOutputSchemaKeys?: string[];
+  }) => void;
 };
 
 function createFreeformField(): FreeformField {
@@ -286,13 +289,24 @@ export function useCsvMapping({
     return inputEmpty && expectedOutputEmpty;
   };
 
-  const reset = () => {
+  const reset = (schemaKeys?: {
+    inputSchemaKeys?: string[];
+    expectedOutputSchemaKeys?: string[];
+  }) => {
+    const nextInputSchemaKeys = schemaKeys?.inputSchemaKeys ?? inputSchemaKeys;
+    const nextExpectedOutputSchemaKeys =
+      schemaKeys?.expectedOutputSchemaKeys ?? expectedOutputSchemaKeys;
+    const nextHasInputSchema =
+      nextInputSchemaKeys && nextInputSchemaKeys.length > 0;
+    const nextHasExpectedSchema =
+      nextExpectedOutputSchemaKeys && nextExpectedOutputSchemaKeys.length > 0;
+
     setMapping({
-      input: hasInputSchema
-        ? createSchemaField(inputSchemaKeys!)
+      input: nextHasInputSchema
+        ? createSchemaField(nextInputSchemaKeys)
         : createFreeformField(),
-      expectedOutput: hasExpectedSchema
-        ? createSchemaField(expectedOutputSchemaKeys!)
+      expectedOutput: nextHasExpectedSchema
+        ? createSchemaField(nextExpectedOutputSchemaKeys)
         : createFreeformField(),
       metadata: [],
     });
