@@ -59,6 +59,7 @@ import { GatewaySpendLimitService } from "./spendLimits/gatewaySpendLimitService
 import { GatewaySpendLimitRepository } from "./spendLimits/gatewaySpendLimitRepository";
 import { GatewayTeamService } from "./team/gatewayTeamService";
 import {
+  gatewayApiFormats,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
@@ -573,16 +574,25 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   listModelConnections: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayModelCatalogService(ctx.prisma).listModelConnections(
         input.orgId,
+        { apiFormat: input.apiFormat },
       );
     }),
 
   refreshModels: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({
         session: ctx.session,
@@ -596,8 +606,12 @@ export const aiGatewayRouter = createTRPCRouter({
       const catalogService = new GatewayModelCatalogService(ctx.prisma);
       // Readers see disabled models too; `listModelConnections` tells them which are enabled.
       return canManageGateway
-        ? await catalogService.refreshAllModels(input.orgId)
-        : await catalogService.listAllModels(input.orgId);
+        ? await catalogService.refreshAllModels(input.orgId, false, {
+            apiFormat: input.apiFormat,
+          })
+        : await catalogService.listAllModels(input.orgId, {
+            apiFormat: input.apiFormat,
+          });
     }),
 
   getConnectionModels: protectedOrganizationProcedure

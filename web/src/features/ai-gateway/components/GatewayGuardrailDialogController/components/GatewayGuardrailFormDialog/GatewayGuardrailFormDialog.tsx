@@ -42,11 +42,14 @@ import {
   type GatewayBedrockAuthMethod,
 } from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
 import type { GatewayBedrockRoleAuthState } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
+import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailFields/DecisionModelGuardrailFields";
+import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
 import {
   GatewayGuardrailTargetsInput,
   type GatewayGuardrailTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
+import type { GatewayDecisionModelConnectionsState } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import {
   GATEWAY_GUARDRAIL_PRESET_LABELS,
   GATEWAY_GUARDRAIL_TEMPLATES,
@@ -77,6 +80,7 @@ import {
   GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayGuardrailsLimitFeedbackReason } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
+import { toDecisionModelQuestionDrafts } from "@/src/features/ai-gateway/fns/toDecisionModelQuestionDrafts";
 import {
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
@@ -92,6 +96,7 @@ import {
   supportsEntireInputScope,
   validateContainsWordsText,
   validateSecretPrefix,
+  type DecisionModelGuardrailTestQuestionResult,
   type GatewayGuardrailPreset,
   type GatewayGuardrailTemplateKind,
   type GatewayGuardrailUiAction,
@@ -181,7 +186,7 @@ function createGuardrailFormSchema(
         ),
       containsText: z.string(),
       customRegex: z.string(),
-      externalConfig: z.record(z.string(), z.string()),
+      externalConfig: z.record(z.string(), z.unknown()),
       apiKey: z.string(),
       bedrockAuthMethod: z.enum(["api_key", "iam_role"]),
       bedrockRoleArn: z.string(),
@@ -243,7 +248,7 @@ function createGuardrailFormSchema(
               message: STORAGE_ROLE_ARN_INVALID_MESSAGE,
             });
           }
-        } else {
+        } else if (!capabilities.usesGatewayConnection) {
           const canKeepSavedApiKey =
             hasSavedApiKey &&
             (guardrailType !== "BEDROCK" ||
@@ -268,7 +273,7 @@ function createGuardrailFormSchema(
         for (const issue of configResult.error?.issues ?? []) {
           ctx.addIssue({
             code: "custom",
-            path: ["externalConfig", String(issue.path[0] ?? "")],
+            path: ["externalConfig", ...issue.path.map(String)],
             message: issue.message,
           });
         }
@@ -353,12 +358,16 @@ export type GatewayGuardrailFormValues = {
 export type ExternalGuardrailTestOutcome = {
   status: "pending" | "success" | "error";
   failure?: ConnectionTestFailure;
+  decisionModelResults?: DecisionModelGuardrailTestQuestionResult[];
 };
 
 export type ExternalGuardrailTestControl = {
   isPending: boolean;
   outcome: ExternalGuardrailTestOutcome | null;
-  onTest: (values: GatewayGuardrailFormValues) => void;
+  onTest: (
+    values: GatewayGuardrailFormValues,
+    options?: { sampleInput?: string },
+  ) => void;
 };
 
 type CustomRegexPreviewResult = {
@@ -383,10 +392,14 @@ export type GatewayGuardrailFormDialogProps = {
   availablePresets: readonly GatewayGuardrailPreset[];
   initialValues: GatewayGuardrailFormValues;
   initialTestText?: string;
+  /** True when editing an existing guardrail. */
+  isEditMode?: boolean;
   /** True when editing an existing external guardrail so a blank key keeps the saved secret. */
   hasSavedApiKey?: boolean;
   externalTest?: ExternalGuardrailTestControl;
   bedrockRoleAuth?: GatewayBedrockRoleAuthState;
+  decisionModelConnections?: GatewayDecisionModelConnectionsState;
+  gatewayModelsHref?: string;
   customRegexPreview?: CustomRegexPreviewControl;
   targetPicker: GatewayGuardrailTargetPicker;
   isSubmitting: boolean;
@@ -401,9 +414,12 @@ export function GatewayGuardrailFormDialog({
   availablePresets,
   initialValues,
   initialTestText = "",
+  isEditMode = false,
   hasSavedApiKey = false,
   externalTest,
   bedrockRoleAuth,
+  decisionModelConnections,
+  gatewayModelsHref,
   customRegexPreview,
   targetPicker,
   isSubmitting,
@@ -487,19 +503,38 @@ export function GatewayGuardrailFormDialog({
   const isBusy = isSubmitting || isTesting;
   const isBedrockIamRole =
     guardrailType === "BEDROCK" && bedrockAuthMethod === "iam_role";
-  const isCredentialReady = isBedrockIamRole
-    ? STORAGE_ROLE_ARN_REGEX.test(bedrockRoleArn.trim())
-    : (hasSavedApiKey &&
-        (guardrailType !== "BEDROCK" ||
-          initialBedrockAuthMethod === "api_key") &&
-        apiKey.trim().length === 0) ||
-      GatewayExternalGuardrailApiKeySchema.safeParse(apiKey).success;
+  const isApiKeyReady =
+    (hasSavedApiKey &&
+      (guardrailType !== "BEDROCK" || initialBedrockAuthMethod === "api_key") &&
+      apiKey.trim().length === 0) ||
+    GatewayExternalGuardrailApiKeySchema.safeParse(apiKey).success;
+  const isCredentialReady =
+    capabilities.usesGatewayConnection ||
+    (isBedrockIamRole
+      ? STORAGE_ROLE_ARN_REGEX.test(bedrockRoleArn.trim())
+      : isApiKeyReady);
   const canTestExternal =
     isExternalGuardrailType(guardrailType) &&
     isCredentialReady &&
     GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[guardrailType].safeParse(
       externalConfig,
     ).success;
+  const decisionModelTestKey =
+    templateKind === "decision_model"
+      ? JSON.stringify({
+          config: externalConfig,
+          sampleInput: testText.trim(),
+        })
+      : null;
+  const [lastDecisionModelTestKey, setLastDecisionModelTestKey] = useState<
+    string | null
+  >(() => (externalTest?.outcome ? decisionModelTestKey : null));
+  const decisionModelTestOutcome =
+    externalTest?.outcome &&
+    (externalTest.outcome.status === "pending" ||
+      lastDecisionModelTestKey === decisionModelTestKey)
+      ? externalTest.outcome
+      : null;
 
   const isCustomRegex = templateKind === "custom_regex";
   const activeCustomRegexPreview =
@@ -567,7 +602,9 @@ export function GatewayGuardrailFormDialog({
           targets: values.targets,
         };
       }
-      const apiKey = values.apiKey.trim();
+      const apiKey = capabilities.usesGatewayConnection
+        ? ""
+        : values.apiKey.trim();
       return {
         name: values.name.trim(),
         presets: [],
@@ -634,8 +671,31 @@ export function GatewayGuardrailFormDialog({
     form.clearErrors(["apiKey", "bedrockRoleArn"]);
   };
 
+  const handleTestDecisionModel = () => {
+    const trimmedSample = testText.trim();
+    if (!trimmedSample) return;
+    setLastDecisionModelTestKey(decisionModelTestKey);
+    externalTest?.onTest(toFormValues(form.getValues(), false), {
+      sampleInput: trimmedSample,
+    });
+  };
+
   const handlePresetsChange = (nextPresets: GatewayGuardrailPreset[]) => {
     form.setValue("presets", nextPresets, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+  };
+
+  const handleDecisionModelSelect = (
+    nextConnectionId: string,
+    nextModel: string,
+  ) => {
+    form.setValue("externalConfig.connectionId", nextConnectionId, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+    form.setValue("externalConfig.model", nextModel, {
       shouldValidate: true,
       shouldDirty: true,
     });
@@ -726,10 +786,15 @@ export function GatewayGuardrailFormDialog({
               customRegexLength={customRegex.length}
               customRegexErrorMessage={customRegexServerError}
               customRegexErrorCode={customRegexServerErrorCode}
+              selectedAction={selectedAction}
+              isEditMode={isEditMode}
               hasSavedApiKey={hasSavedApiKey}
               initialBedrockAuthMethod={initialBedrockAuthMethod}
               bedrockRoleAuth={bedrockRoleAuth}
               onAfterBedrockAuthMethodChange={handleBedrockAuthMethodChange}
+              decisionModelConnections={decisionModelConnections}
+              gatewayModelsHref={gatewayModelsHref}
+              onDecisionModelSelect={handleDecisionModelSelect}
               presetErrorMessage={
                 form.formState.errors.presets?.message ??
                 form.formState.errors.secretPrefixes?.message
@@ -901,51 +966,34 @@ export function GatewayGuardrailFormDialog({
           </Form>
         </div>
 
-        {!isExternal ? (
-          <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
-            <GatewayGuardrailTestInput
-              value={testText}
-              onChange={handleTestTextChange}
-              presets={
-                templateKind === "contains" || isCustomRegex
-                  ? []
-                  : selectedPresets
-              }
-              secretPrefixes={
-                templateKind === "secrets" ? secretPrefixes : undefined
-              }
-              containsWords={
-                templateKind === "contains" ? parsedContains : undefined
-              }
-              customMatches={isCustomRegex ? customRegexMatches : undefined}
-              customMatchesTruncated={
-                isCustomRegex ? customRegexTruncated : undefined
-              }
-              usesGatewayPreview={isCustomRegex}
-            />
-          </aside>
+        {!isExternal || templateKind === "decision_model" ? (
+          <GuardrailTestAside
+            templateKind={templateKind}
+            isCustomRegex={isCustomRegex}
+            testText={testText}
+            onTestTextChange={handleTestTextChange}
+            selectedAction={selectedAction}
+            canTestExternal={canTestExternal}
+            isTesting={isTesting}
+            decisionModelTestOutcome={decisionModelTestOutcome}
+            onTestDecisionModel={handleTestDecisionModel}
+            selectedPresets={selectedPresets}
+            secretPrefixes={secretPrefixes}
+            parsedContains={parsedContains}
+            customRegexMatches={customRegexMatches}
+            customRegexTruncated={customRegexTruncated}
+          />
         ) : null}
       </div>
 
       <footer className="bg-modal flex shrink-0 flex-col-reverse gap-2 rounded-b-lg border-t px-5 py-3.5 sm:flex-row sm:justify-end">
-        {externalTest?.outcome ? (
-          <ConnectionTestStatus
-            status={externalTest.outcome.status}
-            failure={externalTest.outcome.failure}
-          />
-        ) : null}
-        {externalTest ? (
-          <Button
-            type="button"
-            variant="secondary"
-            text={
-              externalTest.outcome && externalTest.outcome.status !== "pending"
-                ? "Test again"
-                : "Test"
-            }
-            loading={isTesting}
-            disabled={!canTestExternal || isBusy}
-            onClick={handleTestExternal}
+        {externalTest && templateKind !== "decision_model" ? (
+          <ExternalTestFooterControls
+            externalTest={externalTest}
+            isTesting={isTesting}
+            canTestExternal={canTestExternal}
+            isBusy={isBusy}
+            onTestExternal={handleTestExternal}
           />
         ) : null}
         <Button
@@ -973,10 +1021,15 @@ type TemplateRuleFieldsProps = {
   customRegexLength: number;
   customRegexErrorMessage?: string;
   customRegexErrorCode?: string;
+  selectedAction: GatewayGuardrailUiAction;
+  isEditMode: boolean;
   hasSavedApiKey: boolean;
   initialBedrockAuthMethod: GatewayBedrockAuthMethod;
   bedrockRoleAuth?: GatewayBedrockRoleAuthState;
   onAfterBedrockAuthMethodChange: () => void;
+  decisionModelConnections?: GatewayDecisionModelConnectionsState;
+  gatewayModelsHref?: string;
+  onDecisionModelSelect: (connectionId: string, model: string) => void;
   presetErrorMessage?: string;
   onPresetsChange: (presets: GatewayGuardrailPreset[]) => void;
   onSecretPrefixesChange: (prefixes: string[]) => void;
@@ -994,10 +1047,15 @@ function TemplateRuleFields({
   customRegexLength,
   customRegexErrorMessage,
   customRegexErrorCode,
+  selectedAction,
+  isEditMode,
   hasSavedApiKey,
   initialBedrockAuthMethod,
   bedrockRoleAuth,
   onAfterBedrockAuthMethodChange,
+  decisionModelConnections,
+  gatewayModelsHref,
+  onDecisionModelSelect,
   presetErrorMessage,
   onPresetsChange,
   onSecretPrefixesChange,
@@ -1032,6 +1090,19 @@ function TemplateRuleFields({
       <LakeraGuardrailFields
         control={control}
         hasSavedApiKey={hasSavedApiKey}
+      />
+    );
+  }
+  if (templateKind === "decision_model") {
+    return (
+      <DecisionModelGuardrailFields
+        control={control}
+        action={selectedAction}
+        isEditMode={isEditMode}
+        connections={decisionModelConnections?.connections}
+        isLoadingConnections={decisionModelConnections?.isLoading ?? false}
+        modelsHref={gatewayModelsHref}
+        onModelSelect={onDecisionModelSelect}
       />
     );
   }
@@ -1139,9 +1210,10 @@ function BedrockGuardrailFields({
             label="Guardrail ID"
             registerLabelTooltip={getTriggerProps}
           >
-            {({ id, inputDescribedById, error, ...field }) => (
+            {({ id, inputDescribedById, error, value, ...field }) => (
               <Input
                 {...field}
+                value={typeof value === "string" ? value : ""}
                 id={id}
                 aria-describedby={inputDescribedById}
                 aria-invalid={Boolean(error)}
@@ -1168,9 +1240,10 @@ function BedrockGuardrailFields({
               label="Version"
               registerLabelTooltip={getTriggerProps}
             >
-              {({ id, inputDescribedById, error, ...field }) => (
+              {({ id, inputDescribedById, error, value, ...field }) => (
                 <Input
                   {...field}
+                  value={typeof value === "string" ? value : ""}
                   id={id}
                   aria-describedby={inputDescribedById}
                   aria-invalid={Boolean(error)}
@@ -1194,7 +1267,7 @@ function BedrockGuardrailFields({
               aria-invalid={Boolean(error)}
               error={Boolean(error)}
               groups={bedrockRegionGroups}
-              value={value}
+              value={typeof value === "string" ? value : ""}
               onChange={onChange}
               onBlur={onBlur}
             />
@@ -1345,9 +1418,10 @@ function LakeraGuardrailFields({
               label="Project ID"
               registerLabelTooltip={getTriggerProps}
             >
-              {({ id, inputDescribedById, error, ...field }) => (
+              {({ id, inputDescribedById, error, value, ...field }) => (
                 <Input
                   {...field}
+                  value={typeof value === "string" ? value : ""}
                   id={id}
                   aria-describedby={inputDescribedById}
                   aria-invalid={Boolean(error)}
@@ -1726,15 +1800,123 @@ function getLimitFeedbackReason(
 function toExternalConfigFormValues(
   templateKind: GatewayGuardrailTemplateKind,
   config: GatewayExternalGuardrailConfig | undefined,
-): Record<string, string> {
+): Record<string, unknown> {
   const template = GATEWAY_GUARDRAIL_TEMPLATES.find(
     (candidate) => candidate.id === templateKind,
   );
-  const values = { ...template?.external?.defaultConfig };
+  const values: Record<string, unknown> = {
+    ...template?.external?.defaultConfig,
+  };
   for (const [key, value] of Object.entries(config ?? {})) {
-    if (key !== "roleArn" && typeof value === "string") values[key] = value;
+    if (key !== "roleArn" && value !== undefined) values[key] = value;
+  }
+  if (template?.guardrailType === "DECISION_MODEL") {
+    values.questions = toDecisionModelQuestionDrafts(values.questions);
   }
   return values;
+}
+
+function GuardrailTestAside({
+  templateKind,
+  isCustomRegex,
+  testText,
+  onTestTextChange,
+  selectedAction,
+  canTestExternal,
+  isTesting,
+  decisionModelTestOutcome,
+  onTestDecisionModel,
+  selectedPresets,
+  secretPrefixes,
+  parsedContains,
+  customRegexMatches,
+  customRegexTruncated,
+}: {
+  templateKind: GatewayGuardrailTemplateKind;
+  isCustomRegex: boolean;
+  testText: string;
+  onTestTextChange: (value: string) => void;
+  selectedAction: GatewayGuardrailUiAction;
+  canTestExternal: boolean;
+  isTesting: boolean;
+  decisionModelTestOutcome: ExternalGuardrailTestControl["outcome"];
+  onTestDecisionModel: () => void;
+  selectedPresets: GatewayGuardrailPreset[];
+  secretPrefixes: string[];
+  parsedContains: string[];
+  customRegexMatches: Array<{ start: number; end: number }>;
+  customRegexTruncated: boolean;
+}) {
+  if (templateKind === "decision_model") {
+    return (
+      <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
+        <DecisionModelGuardrailTestPanel
+          value={testText}
+          onChange={onTestTextChange}
+          action={selectedAction}
+          canRun={canTestExternal && testText.trim().length > 0}
+          isPending={isTesting}
+          outcome={decisionModelTestOutcome}
+          onRunTest={onTestDecisionModel}
+        />
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
+      <GatewayGuardrailTestInput
+        value={testText}
+        onChange={onTestTextChange}
+        presets={
+          templateKind === "contains" || isCustomRegex ? [] : selectedPresets
+        }
+        secretPrefixes={templateKind === "secrets" ? secretPrefixes : undefined}
+        containsWords={templateKind === "contains" ? parsedContains : undefined}
+        customMatches={isCustomRegex ? customRegexMatches : undefined}
+        customMatchesTruncated={
+          isCustomRegex ? customRegexTruncated : undefined
+        }
+        usesGatewayPreview={isCustomRegex}
+      />
+    </aside>
+  );
+}
+
+function ExternalTestFooterControls({
+  externalTest,
+  isTesting,
+  canTestExternal,
+  isBusy,
+  onTestExternal,
+}: {
+  externalTest: ExternalGuardrailTestControl;
+  isTesting: boolean;
+  canTestExternal: boolean;
+  isBusy: boolean;
+  onTestExternal: () => void;
+}) {
+  const hasFinishedTest =
+    Boolean(externalTest.outcome) && externalTest.outcome?.status !== "pending";
+
+  return (
+    <>
+      {externalTest.outcome ? (
+        <ConnectionTestStatus
+          status={externalTest.outcome.status}
+          failure={externalTest.outcome.failure}
+        />
+      ) : null}
+      <Button
+        type="button"
+        variant="secondary"
+        text={hasFinishedTest ? "Test again" : "Test"}
+        loading={isTesting}
+        disabled={!canTestExternal || isBusy}
+        onClick={onTestExternal}
+      />
+    </>
+  );
 }
 
 function isExternalGuardrailAlternativeError(

@@ -9,7 +9,7 @@ pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
-pub(crate) use contracts::{SpendLimit, string_enum};
+pub(crate) use contracts::{SpendLimit, string_enum, valid_extra_header};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},

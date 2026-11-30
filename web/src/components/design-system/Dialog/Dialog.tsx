@@ -23,6 +23,7 @@ const dialogContentVariants = cva(
         default: "sm:max-w-lg",
         md: "sm:max-w-2xl",
         lg: "sm:max-w-4xl",
+        xl: "sm:max-w-6xl",
         xxl: "sm:h-[90vh] sm:max-w-[95vw]",
       },
     },

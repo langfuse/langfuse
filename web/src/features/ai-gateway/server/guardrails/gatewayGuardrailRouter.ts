@@ -131,9 +131,18 @@ const externalGuardrailWriteFields = (type: GatewayExternalGuardrailType) => ({
   config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
 });
 
+const API_KEY_EXTERNAL_GUARDRAIL_TYPES =
+  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.filter(
+    (type) => !GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].usesGatewayConnection,
+  );
+const CONNECTION_EXTERNAL_GUARDRAIL_TYPES =
+  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.filter(
+    (type) => GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].usesGatewayConnection,
+  );
+
 const createGuardrailInput = z.union([
   organizationInput.and(regexWriteSchema),
-  ...GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     organizationInput
       .extend({
         ...externalGuardrailWriteFields(type),
@@ -142,11 +151,16 @@ const createGuardrailInput = z.union([
       })
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
+  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    organizationInput
+      .extend(externalGuardrailWriteFields(type))
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+  ),
 ]);
 
 const updateGuardrailInput = z.union([
   guardrailIdInput.and(regexWriteSchema),
-  ...GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     guardrailIdInput
       .extend({
         ...externalGuardrailWriteFields(type),
@@ -155,10 +169,17 @@ const updateGuardrailInput = z.union([
       })
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
+  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    guardrailIdInput
+      .extend(externalGuardrailWriteFields(type))
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+  ),
 ]);
 
-const testGuardrailInput = z.union(
-  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+const DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH = 16_000;
+
+const testGuardrailInput = z.union([
+  ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     organizationInput.extend({
       id: z.string().optional(),
       type: z.literal(type),
@@ -167,7 +188,20 @@ const testGuardrailInput = z.union(
       bedrockExternalIdNonce: z.uuid().optional(),
     }),
   ),
-);
+  ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    organizationInput.extend({
+      id: z.string().optional(),
+      type: z.literal(type),
+      config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
+      sampleInput: z
+        .string()
+        .trim()
+        .min(1, "Enter sample text to test")
+        .max(DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH)
+        .optional(),
+    }),
+  ),
+]);
 
 const bulkTargetInput = z.discriminatedUnion("type", [
   z.object({
@@ -350,8 +384,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           action: input.action,
           scope: input.scope,
           config: input.config,
-          apiKey: input.apiKey,
-          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
+          apiKey: "apiKey" in input ? input.apiKey : undefined,
+          bedrockExternalIdNonce:
+            "bedrockExternalIdNonce" in input
+              ? input.bedrockExternalIdNonce
+              : undefined,
           assignments: input.assignments,
           session: ctx.session,
         });
@@ -390,8 +427,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           action: input.action,
           scope: input.scope,
           config: input.config,
-          apiKey: input.apiKey,
-          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
+          apiKey: "apiKey" in input ? input.apiKey : undefined,
+          bedrockExternalIdNonce:
+            "bedrockExternalIdNonce" in input
+              ? input.bedrockExternalIdNonce
+              : undefined,
           assignments: input.assignments,
           session: ctx.session,
         });
