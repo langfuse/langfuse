@@ -24,11 +24,12 @@ const migrationSourceDirectory = join(
 );
 const historicalMigrationCount = 94;
 const historicalMigrationVersion = 47;
-// Compatibility baselines for migrations 0001-0047 as shipped in each mode.
+// Compatibility baselines for migrations 0001-0047.
 const historicalClusteredHash =
   "1f1cceaf0d89af2c78ec6f527dc9722900a572aa743f7650a83b277c7ae49fc2";
+// Unclustered 0035 includes the replica wait on its three ADDs and three DROPs.
 const historicalUnclusteredHash =
-  "26de8baf42d0690445c9e8ec11951b1c85696b63d8bd47845c695803fced0aa3";
+  "5025f96bcac5a3c441818dc3a0da7bab2445b3c124b56799b56bbb88e189d625";
 const temporaryDirectories: string[] = [];
 
 type MigrationMode = "clustered" | "unclustered";
@@ -303,7 +304,7 @@ describe("ClickHouse migration preparation", () => {
     );
     expect(allSql).not.toMatch(/\bON\s+CLUSTER\b/);
     expect(allSql).not.toMatch(/\bReplicated[A-Za-z]*MergeTree\b/);
-    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(6);
+    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(12);
     expect(countMatches(allSql, /\bmutations_sync = 2\b/g)).toBe(18);
     expect(readMigration(run, "0015_add_scores_trace_index.up.sql")).toContain(
       "SETTINGS mutations_sync = 2",

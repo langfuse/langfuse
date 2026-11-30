@@ -13,8 +13,9 @@ runtime. Source checkouts contain only `canonical/`, so the migration scripts
 render a temporary directory for every mode during local development.
 
 Do not edit or treat the generated `clustered/` and `unclustered/` directories
-as migration sources. Migrations 0001-0047 render byte-for-byte identically to
-the files shipped before the canonical template was introduced.
+as migration sources. Migrations 0001-0047 preserve the SQL shipped before the
+canonical templates, with one exception. Unclustered 0035 waits for replicas to
+apply each column change on `scores` before the next statement runs.
 
 Use these explicit placeholders:
 
