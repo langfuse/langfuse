@@ -12,6 +12,7 @@ import {
   CommandList,
 } from "@/src/components/ui/command";
 import { PopoverController } from "@/src/components/ui/popover";
+import { filterRegionOption } from "@/src/features/ai-gateway/fns/filterRegionOption";
 import type { RegionGroup } from "@/src/features/ai-gateway/types/regionGroup";
 import { cn } from "@/src/utils/tailwind";
 
@@ -117,7 +118,7 @@ function RegionOptionsList({
   onSelect,
 }: RegionOptionsListProps) {
   return (
-    <Command>
+    <Command filter={filterRegionOption}>
       <CommandInput placeholder="Search regions" />
       <CommandList id={listId}>
         <CommandEmpty>No matching region</CommandEmpty>
