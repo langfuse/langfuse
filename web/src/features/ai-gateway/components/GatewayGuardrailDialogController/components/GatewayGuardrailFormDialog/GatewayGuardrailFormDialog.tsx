@@ -452,6 +452,22 @@ export function GatewayGuardrailFormDialog({
     GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[guardrailType].safeParse(
       externalConfig,
     ).success;
+  const decisionModelTestKey =
+    templateKind === "decision_model"
+      ? JSON.stringify({
+          config: externalConfig,
+          sampleInput: testText.trim(),
+        })
+      : null;
+  const [lastDecisionModelTestKey, setLastDecisionModelTestKey] = useState<
+    string | null
+  >(() => (externalTest?.outcome ? decisionModelTestKey : null));
+  const decisionModelTestOutcome =
+    externalTest?.outcome &&
+    (externalTest.outcome.status === "pending" ||
+      lastDecisionModelTestKey === decisionModelTestKey)
+      ? externalTest.outcome
+      : null;
 
   const isCustomRegex = templateKind === "custom_regex";
   const activeCustomRegexPreview =
@@ -553,6 +569,7 @@ export function GatewayGuardrailFormDialog({
   const handleTestDecisionModel = () => {
     const trimmedSample = testText.trim();
     if (!trimmedSample) return;
+    setLastDecisionModelTestKey(decisionModelTestKey);
     externalTest?.onTest(toFormValues(form.getValues()), {
       sampleInput: trimmedSample,
     });
@@ -850,7 +867,7 @@ export function GatewayGuardrailFormDialog({
                 action={selectedAction}
                 canRun={canTestExternal && testText.trim().length > 0}
                 isPending={isTesting}
-                outcome={externalTest?.outcome ?? null}
+                outcome={decisionModelTestOutcome}
                 onRunTest={handleTestDecisionModel}
               />
             ) : (
