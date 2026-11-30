@@ -1,5 +1,6 @@
-import { type ComponentProps, useMemo, useRef } from "react";
-import { CircleAlert } from "@langfuse/icons";
+import { type ComponentProps, useMemo, useRef, useState } from "react";
+import { CircleAlert, EyeOff } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { TopicsCenteredState } from "./TopicsCenteredState";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import { cn } from "@/src/utils/tailwind";
@@ -22,10 +23,14 @@ import { MobileTopicsView } from "./MobileTopicsView";
 import { type TopicsActions } from "./prepare-topics-actions";
 import { splitTopicTraceFilters } from "./topic-trace-filters";
 import {
+  defaultVisibleTopicLabels,
+  facetForVisibleLabels,
   facetWithoutUnassigned,
+  mapForVisibleLabels,
   mapWithoutUnassigned,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
+import { TopicLabelFilterPills } from "./TopicLabelFilterPills";
 import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
 import {
   FacetTraceSource,
@@ -115,6 +120,51 @@ function CurrentFacet({
 }: CurrentFacetProps) {
   const isHandheld = useIsHandheld();
   const mobileVisualization = useMobileTopicsVisualization();
+  const [visibleLabelsByFacet, setVisibleLabelsByFacet] = useState<
+    Record<string, string[]>
+  >({});
+  const categories = useMemo(
+    () => resultFacet.labelDefinition?.categories ?? [],
+    [resultFacet.labelDefinition?.categories],
+  );
+  const defaultHidden = resultFacet.labelDefinition?.defaultHidden ?? [];
+  const hasCategories = categories.length > 0;
+  const visibleLabels = hasCategories
+    ? (visibleLabelsByFacet[resultFacet.facetId] ??
+      defaultVisibleTopicLabels(resultFacet))
+    : undefined;
+  const allCategoriesVisible =
+    !hasCategories ||
+    (visibleLabels !== undefined &&
+      visibleLabels.length === categories.length &&
+      categories.every((category) => visibleLabels.includes(category)));
+  const activeLabelsFilter =
+    hasCategories && !allCategoriesVisible ? visibleLabels : undefined;
+
+  const toggleLabel = (label: string) => {
+    const current = visibleLabels ?? defaultVisibleTopicLabels(resultFacet);
+    const next = current.includes(label)
+      ? current.filter((item) => item !== label)
+      : [...current, label];
+    setVisibleLabelsByFacet((prev) => ({
+      ...prev,
+      [resultFacet.facetId]: next,
+    }));
+  };
+  const showAllLabels = () => {
+    setVisibleLabelsByFacet((prev) => ({
+      ...prev,
+      [resultFacet.facetId]: [...categories],
+    }));
+  };
+  const resetDefaultLabels = () => {
+    setVisibleLabelsByFacet((prev) => {
+      const next = { ...prev };
+      delete next[resultFacet.facetId];
+      return next;
+    });
+  };
+
   // Only the Map view needs the run's projection.
   const mapQuery = useCurrentTopicMap(
     projectId,
@@ -123,23 +173,36 @@ function CurrentFacet({
       : undefined,
   );
   // Stable identities keep the map camera and grid layout across re-renders.
-  const facet = useMemo(
-    () => (showUnassigned ? resultFacet : facetWithoutUnassigned(resultFacet)),
-    [resultFacet, showUnassigned],
-  );
+  const facet = useMemo(() => {
+    const labeled = facetForVisibleLabels(resultFacet, activeLabelsFilter);
+    return showUnassigned ? labeled : facetWithoutUnassigned(labeled);
+  }, [resultFacet, activeLabelsFilter, showUnassigned]);
 
   const { ruleId, analysisId } = scope;
   const traceSource = useMemo(
-    () => ({ projectId, facetId: facet.facetId, ruleId, analysisId }),
-    [projectId, facet.facetId, ruleId, analysisId],
+    () => ({
+      projectId,
+      facetId: facet.facetId,
+      ruleId,
+      analysisId,
+      labels: activeLabelsFilter,
+      categories: hasCategories ? categories : undefined,
+    }),
+    [
+      projectId,
+      facet.facetId,
+      ruleId,
+      analysisId,
+      activeLabelsFilter,
+      hasCategories,
+      categories,
+    ],
   );
-  const mapData = useMemo(
-    () =>
-      showUnassigned || !mapQuery.data
-        ? mapQuery.data
-        : mapWithoutUnassigned(mapQuery.data),
-    [mapQuery.data, showUnassigned],
-  );
+  const mapData = useMemo(() => {
+    if (!mapQuery.data) return mapQuery.data;
+    const labeled = mapForVisibleLabels(mapQuery.data, activeLabelsFilter);
+    return showUnassigned ? labeled : mapWithoutUnassigned(labeled);
+  }, [mapQuery.data, activeLabelsFilter, showUnassigned]);
   const mapResult = { data: mapData, error: mapQuery.error };
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
@@ -147,9 +210,39 @@ function CurrentFacet({
     queryParams: ["observation", "display", "timestamp", "traceId"],
   });
   const peekView = { itemType: "TRACE" as const, ...peekNavigation };
+  const hiddenByCategoryFilter =
+    hasCategories &&
+    resultFacet.topics.length > 0 &&
+    facet.topics.length === 0;
   return (
     <FacetTraceSource.Provider value={traceSource}>
-      {renderView()}
+      {hasCategories && visibleLabels && (
+        <TopicLabelFilterPills
+          categories={categories}
+          defaultHidden={defaultHidden}
+          visibleLabels={visibleLabels}
+          labelCounts={resultFacet.labelCounts}
+          onToggleLabel={toggleLabel}
+          onShowAll={showAllLabels}
+          onResetDefaults={resetDefaultLabels}
+        />
+      )}
+      {hiddenByCategoryFilter ? (
+        <TopicsCenteredState
+          icon={<EyeOff size="lg" color="muted" aria-hidden />}
+          title="No categories selected"
+          body="Toggle one or more categories above to view their topics and traces."
+        >
+          <Button
+            text="Show all categories"
+            variant="secondary"
+            size="sm"
+            onClick={showAllLabels}
+          />
+        </TopicsCenteredState>
+      ) : (
+        renderView()
+      )}
     </FacetTraceSource.Provider>
   );
   function renderView() {

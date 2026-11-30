@@ -1,5 +1,8 @@
 import { useId, type ReactNode } from "react";
+import { Plus } from "@langfuse/icons";
+import type { TopicFacet } from "@langfuse/shared/topics";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Input } from "@/src/components/design-system/Input/Input";
 import { Slider } from "@/src/components/ui/Slider";
@@ -29,56 +32,102 @@ function TopicDialogSection({
   );
 }
 
-type TopicFacetOption = {
-  id: string;
-  name: string;
-  description: string;
+type TopicFacetOption = Pick<TopicFacet, "id" | "name" | "description"> & {
+  isBuiltIn?: boolean;
+  versions?: TopicFacet["versions"];
 };
 
-/** The facets a map answers, one row each with its description. */
+/** The facets a map answers, one row each with its description and label mode. */
 function TopicFacetChecklist({
   facets,
   selectedIds,
   onChange,
+  onCreateFacet,
   disabled,
 }: {
   facets: TopicFacetOption[];
   selectedIds: string[];
   onChange: (ids: string[]) => void;
+  onCreateFacet?: () => void;
   disabled?: boolean;
 }) {
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-bold">
-        Facets{" "}
-        <span className="text-muted-foreground font-normal">
-          · What to look for
-        </span>
-      </h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold">
+          Facets{" "}
+          <span className="text-muted-foreground font-normal">
+            · What to look for
+          </span>
+        </h3>
+        {onCreateFacet && (
+          <Button
+            text="New facet"
+            icon={Plus}
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            onClick={onCreateFacet}
+          />
+        )}
+      </div>
       <div className="divide-y rounded-md border">
-        {facets.map((facet) => (
-          <div
-            key={facet.id}
-            className="grid grid-cols-[16px_minmax(0,1fr)] items-center gap-x-2.5 gap-y-1 px-3 py-2.5 sm:grid-cols-[16px_96px_minmax(0,1fr)]"
-          >
-            <Checkbox
-              checked={selectedIds.includes(facet.id)}
-              disabled={disabled}
-              aria-label={facet.name}
-              onCheckedChange={(next) =>
-                onChange(
-                  next === true
-                    ? [...selectedIds, facet.id]
-                    : selectedIds.filter((id) => id !== facet.id),
-                )
-              }
-            />
-            <span className="text-sm font-bold">{facet.name}</span>
-            <span className="text-muted-foreground col-start-2 text-sm sm:col-start-auto">
-              {facet.description}
-            </span>
-          </div>
-        ))}
+        {facets.map((facet) => {
+          const outputDef = facet.versions?.[0]?.outputDefinition;
+          const categories = outputDef?.labels?.categories ?? [];
+          const clusteringLabel =
+            outputDef?.clusteringMode === "global"
+              ? "global clustering"
+              : "per-category";
+          return (
+            <div
+              key={facet.id}
+              className="grid grid-cols-[16px_minmax(0,1fr)] items-start gap-x-2.5 gap-y-1 px-3 py-2.5 sm:grid-cols-[16px_132px_minmax(0,1fr)]"
+            >
+              <span className="mt-0.5">
+                <Checkbox
+                  checked={selectedIds.includes(facet.id)}
+                  disabled={disabled}
+                  aria-label={facet.name}
+                  onCheckedChange={(next) =>
+                    onChange(
+                      next === true
+                        ? [...selectedIds, facet.id]
+                        : selectedIds.filter((id) => id !== facet.id),
+                    )
+                  }
+                />
+              </span>
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="truncate text-sm font-bold" title={facet.name}>
+                  {facet.name}
+                </span>
+                {facet.isBuiltIn === false && (
+                  <Badge text="Custom" size="sm" color="filled" />
+                )}
+              </span>
+              <div className="col-start-2 flex min-w-0 flex-col gap-1 sm:col-start-auto">
+                {facet.description ? (
+                  <span className="text-muted-foreground text-sm">
+                    {facet.description}
+                  </span>
+                ) : null}
+                {categories.length > 0 && (
+                  <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
+                    <Badge
+                      text={`${categories.length} categories · ${clusteringLabel}`}
+                      size="sm"
+                      color="outline"
+                    />
+                    <span className="truncate" title={categories.join(", ")}>
+                      {categories.join(", ")}
+                    </span>
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </section>
   );

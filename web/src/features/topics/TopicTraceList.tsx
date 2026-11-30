@@ -22,6 +22,11 @@ import { useElementSize } from "@/src/hooks/useElementSize";
 import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { type DataTablePeekViewProps } from "@/src/components/table/peek";
+import {
+  primaryTopicLabel,
+  stripLeadingTopicLabel,
+} from "@langfuse/shared/topics";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -32,7 +37,10 @@ import {
   topicTracesHref,
 } from "./facet-topics";
 import { FacetTraceSource } from "./useFacetTopicTraces";
-import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
+import {
+  topicLabelBadgeColor,
+  UNASSIGNED_TOPIC_ID,
+} from "./prepare-topic-display";
 import { TopicsTraceToolbar } from "./TopicsTraceToolbar";
 
 /** With the table's own 4px (8px on the first column), cells end up 16px from each edge. */
@@ -145,7 +153,9 @@ export function TopicTraceList({
   const descriptionTooltip = useTruncatedTitle(description ?? "", "line-clamp");
   const { isV4 } = useReadPath();
   // Analysis snapshots have their own topics, which the tracing filter can't match.
-  const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const traceSource = useContext(FacetTraceSource);
+  const isAnalysis = Boolean(traceSource?.analysisId);
+  const labelCategories = traceSource?.categories;
   const tracingHref = topicTracesHref(
     projectId,
     rows,
@@ -230,17 +240,37 @@ export function TopicTraceList({
       size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
-        const summary = row.original.summary || "No applicable summary.";
+        const label = primaryTopicLabel(row.original.labels);
+        const cleanSummary = row.original.summary
+          ? stripLeadingTopicLabel(row.original.summary, row.original.labels)
+          : "No applicable summary.";
         return (
-          <p
+          <div
             className={cn(
-              wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
               CELL,
+              "flex min-w-0 gap-2",
+              wrapsSummary ? "items-start" : "items-center",
             )}
-            title={summary}
           >
-            {summary}
-          </p>
+            {label && (
+              <span className={cn("shrink-0", wrapsSummary && "mt-0.5")}>
+                <Badge
+                  text={label}
+                  size="sm"
+                  color={topicLabelBadgeColor(label, labelCategories)}
+                />
+              </span>
+            )}
+            <p
+              className={cn(
+                "min-w-0 flex-1",
+                wrapsSummary ? "break-words whitespace-pre-wrap" : "truncate",
+              )}
+              title={cleanSummary}
+            >
+              {cleanSummary}
+            </p>
+          </div>
         );
       },
     },

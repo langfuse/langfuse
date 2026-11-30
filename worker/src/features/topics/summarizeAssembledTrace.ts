@@ -1,8 +1,11 @@
 import type { TopicsModels } from "@langfuse/shared/topics/server";
 import {
   DEFAULT_TOPIC_FACETS,
+  primaryTopicLabel,
+  stripLeadingTopicLabel,
   topicProcessingConfigSchema,
   type TopicFacet,
+  type TopicFacetOutputDefinition,
   type TopicProcessingConfig,
   type TopicFacetVersion,
   type TopicRule,
@@ -40,7 +43,22 @@ import {
 type FacetOutput = {
   summary: string;
   status: "applicable" | "not_applicable" | "insufficient_input";
+  label?: string;
 };
+
+export function topicEmbeddingInput(
+  summary: string,
+  labels: readonly string[],
+  outputDefinition?: TopicFacetOutputDefinition | null,
+): string {
+  const cleanSummary = stripLeadingTopicLabel(summary, labels);
+  const label = primaryTopicLabel(labels);
+  const shouldPrefix =
+    Boolean(label) &&
+    (outputDefinition?.embedWithLabel ??
+      outputDefinition?.clusteringMode === "global");
+  return shouldPrefix && label ? `${label}: ${cleanSummary}` : cleanSummary;
+}
 const NO_USAGE: TopicModelUsage = {
   providedUsageDetails: {},
   usageDetails: {},
@@ -230,7 +248,24 @@ async function summarizeEnabledTrace(
         }
         return [];
       }
-      return [{ base: bases[index], output: result.output }];
+      const facetVersion = pending[index].version;
+      const labels =
+        result.output.status === "applicable" && result.output.label?.trim()
+          ? [result.output.label.trim()]
+          : [];
+      const cleanSummary =
+        result.output.status === "applicable"
+          ? stripLeadingTopicLabel(result.output.summary, labels)
+          : "";
+      return [
+        {
+          base: bases[index],
+          facetVersion,
+          output: result.output,
+          labels,
+          cleanSummary,
+        },
+      ];
     });
     const applicable = accepted.filter(
       ({ output }) => output.status === "applicable",
@@ -241,7 +276,13 @@ async function summarizeEnabledTrace(
         embedded = await metrics.measure("embedding", () =>
           embedTopicSummaries(
             models.embedding,
-            applicable.map(({ output }) => output.summary.trim()),
+            applicable.map(({ cleanSummary, labels, facetVersion }) =>
+              topicEmbeddingInput(
+                cleanSummary,
+                labels,
+                facetVersion.outputDefinition,
+              ),
+            ),
             models.embedding.dimensions,
             models.projectId,
             callMetadata(applicable.map(({ base }) => base)),
@@ -262,12 +303,16 @@ async function summarizeEnabledTrace(
       : [];
     const generated: TopicSummary[] = [];
     let embeddingIndex = 0;
-    for (const [index, { base, output }] of accepted.entries()) {
+    for (const [
+      index,
+      { base, output, labels, cleanSummary },
+    ] of accepted.entries()) {
       if (output.status !== "applicable")
         generated.push({
           ...base,
           ...summaryShares[index],
           state: output.status,
+          labels: [],
         });
       else if (embedded)
         generated.push({
@@ -277,7 +322,8 @@ async function summarizeEnabledTrace(
             embeddingShares[embeddingIndex],
           ),
           state: "complete",
-          summary: output.summary.trim(),
+          summary: cleanSummary,
+          labels,
           embedding: embedded.embeddings[embeddingIndex++],
         });
     }
@@ -376,14 +422,22 @@ async function summarizeTraceFacets(params: {
             withoutSummary.add(key);
             return [
               key,
-              { ...output, status: "insufficient_input", summary: "" },
+              {
+                ...output,
+                status: "insufficient_input",
+                summary: "",
+                ...(output.label !== undefined ? { label: "" } : {}),
+              },
             ];
           },
         ),
       );
-      for (const { key } of keyed) {
+      for (const { key, facet } of keyed) {
         const message = outputs[key]
-          ? topicSummaryOutputError(outputs[key])
+          ? topicSummaryOutputError(
+              outputs[key],
+              facet.outputDefinition?.labels?.categories,
+            )
           : "The model response is missing a facet.";
         if (!message) continue;
         const error = new TopicsProviderUnavailable(message, "invalid_output");
@@ -476,6 +530,7 @@ function baseTopicSummary(params: {
     traceName: params.traceName,
     state: "empty_input",
     summary: "",
+    labels: [],
     embedding: [],
     transcriptId: params.transcriptId,
     transcriptVersion: TOPICS_TEXT_VERSION,

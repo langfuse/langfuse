@@ -8,21 +8,26 @@ import {
   createEventsCh,
 } from "../../../src/server";
 import {
+  createTopicFacet,
+  createTopicFacetVersion,
   createTopicRun,
   getTopicRuleMapCosts,
   ensureDefaultTopicFacets,
+  listTopicFacets,
   listTopicRules,
   saveTopicRule,
   writeTopicAssignments,
   writeTopicSummaries,
 } from "../../../src/server/topics";
-import type {
-  TopicAssignment,
-  TopicDefinition,
-  TopicRule,
-  TopicSummary,
+import {
+  DEFAULT_TOPIC_FACETS,
+  TOPICS_MIN_EMBEDDING_DIMENSIONS,
+  type TopicAssignment,
+  type TopicDefinition,
+  type TopicFacetOutputDefinition,
+  type TopicRule,
+  type TopicSummary,
 } from "../../../src/topics";
-import { TOPICS_MIN_EMBEDDING_DIMENSIONS } from "../../../src/topics";
 import { prepareTopicsCostEstimate } from "./topics-cost-estimate";
 import {
   saveSeedCostRun,
@@ -34,7 +39,12 @@ import { jitter, Rng, utcDayStartMs } from "./rng";
 import { ScenarioDefinition, SeedError } from "./types";
 import { countRows } from "./verify";
 
-type SeedTopic = { name: string; description: string; count: number };
+type SeedTopic = {
+  name: string;
+  description: string;
+  count: number;
+  label?: string;
+};
 
 // Sizes span two orders of magnitude so treemap tiles, grid cells and map
 // clusters range from dominant to a single trace; some names are long enough
@@ -130,6 +140,173 @@ const ENTERPRISE_INTENT_TOPICS: SeedTopic[] = [
     count: 14,
   },
 ];
+
+// Labeled per-category topics for Sentiment, Outcome, and a custom Escalation risk facet.
+// Each sums to 107 traces (+ 5 labeled outliers = 112 assigned cohort traces).
+const SENTIMENT_TOPICS: SeedTopic[] = [
+  {
+    name: "Routine billing and invoice inquiries",
+    description: "Matter-of-fact questions about billing settings and invoices.",
+    count: 24,
+    label: "Neutral",
+  },
+  {
+    name: "Standard API and SDK setup questions",
+    description: "Neutral technical questions referencing documentation.",
+    count: 18,
+    label: "Neutral",
+  },
+  {
+    name: "Account configuration and export lookups",
+    description: "Straightforward requests about retention and warehouse exports.",
+    count: 13,
+    label: "Neutral",
+  },
+  {
+    name: "Frustrated by duplicate renewal charges",
+    description: "Users upset about unexpected or repeated billing charges.",
+    count: 12,
+    label: "Negative",
+  },
+  {
+    name: "Blocked by production API crashes",
+    description: "Engineers frustrated by unhandled runtime errors in production.",
+    count: 9,
+    label: "Negative",
+  },
+  {
+    name: "Angry about SSO sign-in loops",
+    description: "Teams locked out after certificate rotation or SSO changes.",
+    count: 6,
+    label: "Negative",
+  },
+  {
+    name: "Praising fast trace export setup",
+    description: "Positive feedback after getting data warehouse exports running.",
+    count: 9,
+    label: "Positive",
+  },
+  {
+    name: "Happy with prompt versioning workflow",
+    description: "Users expressing satisfaction with prompt labels and rollbacks.",
+    count: 6,
+    label: "Positive",
+  },
+  {
+    name: "Appreciates UI but wants retention controls",
+    description: "Positive overall sentiment paired with missing retention features.",
+    count: 6,
+    label: "Mixed",
+  },
+  {
+    name: "Likes cost dashboards but confused by pricing",
+    description: "Helpful dashboards tempered by billing tier confusion.",
+    count: 4,
+    label: "Mixed",
+  },
+];
+
+const OUTCOME_TOPICS: SeedTopic[] = [
+  {
+    name: "Billing question resolved cleanly",
+    description: "User received exact invoice or subscription steps.",
+    count: 30,
+    label: "Completed",
+  },
+  {
+    name: "API error fixed with guidance",
+    description: "Handler bug diagnosed and resolved during the conversation.",
+    count: 20,
+    label: "Completed",
+  },
+  {
+    name: "Export and SSO setup finished",
+    description: "Configuration verified end-to-end by the user.",
+    count: 14,
+    label: "Completed",
+  },
+  {
+    name: "Blocked during invoice troubleshooting",
+    description: "Run stopped before duplicate renewal charge was refunded.",
+    count: 13,
+    label: "Not completed",
+  },
+  {
+    name: "Waiting on IdP certificate details",
+    description: "Assistant asked the user for SAML metadata to continue.",
+    count: 9,
+    label: "Needs input",
+  },
+  {
+    name: "Custom retention window not supported",
+    description: "Requested per-tag retention rule is unavailable in settings.",
+    count: 7,
+    label: "Not supported",
+  },
+  {
+    name: "Workaround given pending product fix",
+    description: "Temporary mitigation shared; underlying issue remains open.",
+    count: 9,
+    label: "Partial",
+  },
+  {
+    name: "Billing update unverified by tool output",
+    description: "Assistant reported change without confirmation response.",
+    count: 5,
+    label: "Unconfirmed",
+  },
+];
+
+const ESCALATION_RISK_FACET_NAME = "Escalation risk";
+const ESCALATION_RISK_OUTPUT_DEFINITION: TopicFacetOutputDefinition = {
+  labels: {
+    description: "Likelihood that the conversation requires human escalation.",
+    categories: ["High", "Medium", "Low"],
+    shouldAllowMultipleMatches: false,
+    defaultHidden: ["Low"],
+  },
+  clusteringMode: "per_label",
+  embedWithLabel: true,
+};
+const ESCALATION_TOPICS: SeedTopic[] = [
+  {
+    name: "Self-serve documentation answers",
+    description: "Low-risk product questions answered directly by the assistant.",
+    count: 38,
+    label: "Low",
+  },
+  {
+    name: "Standard workspace configuration requests",
+    description: "Routine setup requests with no urgency or outage signal.",
+    count: 26,
+    label: "Low",
+  },
+  {
+    name: "Repeated billing follow-ups",
+    description: "Customers returning after an unresolved invoice question.",
+    count: 17,
+    label: "Medium",
+  },
+  {
+    name: "Intermittent request handler timeouts",
+    description: "Recurring latency or error spikes needing engineering triage.",
+    count: 11,
+    label: "Medium",
+  },
+  {
+    name: "Production outage blocking enterprise launch",
+    description: "Urgent SSO or API failures impacting live customer traffic.",
+    count: 9,
+    label: "High",
+  },
+  {
+    name: "Double-charged enterprise renewal dispute",
+    description: "High-value billing dispute threatening churn or chargeback.",
+    count: 6,
+    label: "High",
+  },
+];
+const LABELED_OUTLIERS = 5;
 const OUTLIERS = 7;
 const AWAITING = 4;
 const EMBEDDING_MODEL = "text-embedding-3-small";
@@ -165,7 +342,7 @@ const OUTLIER_REQUESTS = [
 export const topicsMapScenario: ScenarioDefinition = {
   name: "topics-map",
   description:
-    "Published Intent and Issues maps for 116 traces, two live rules with shared processing costs, and two snapshots with fully or partially priced results. Includes long topic names, outliers and traces awaiting a map. Needs Topics enabled for the project. Makes no model calls.",
+    "Published Intent, Issues, Sentiment, Outcome, and custom Escalation risk maps for 116 traces, two live rules with shared processing costs, and two snapshots with fully or partially priced results. Includes per-label clusters, default-hidden categories, disjoint 2D label islands, long topic names, outliers and traces awaiting a map. Needs Topics enabled for the project. Makes no model calls.",
   supportsV4: true,
   flags: [],
   run: async (ctx, params) => {
@@ -195,11 +372,11 @@ export const topicsMapScenario: ScenarioDefinition = {
       observations: traceCount,
       events: traceCount * 2,
       rules: RULE_NAMES.length,
-      maps: 3,
+      maps: 6,
       costSnapshots: 2,
       pricedLiveMaps: RULE_NAMES.length,
-      summaries: traceCount * 2,
-      assignments: assignedCount * 3 + ISSUES_APPLICABLE + SECOND_RULE_TRACES,
+      summaries: traceCount * 5,
+      assignments: assignedCount * 6 + ISSUES_APPLICABLE + SECOND_RULE_TRACES,
     };
     const summary = {
       scenario: "topics-map",
@@ -296,20 +473,77 @@ export const topicsMapScenario: ScenarioDefinition = {
       ]),
     );
 
-    const facets = await ensureDefaultTopicFacets(ctx.projectId);
-    const facet = (name: string) => {
+    let facets = await ensureDefaultTopicFacets(ctx.projectId);
+    // Ensure Sentiment & Outcome built-in facets carry the latest categorical
+    // outputDefinition even when seeding an existing local DB that had v1 rows.
+    for (const def of DEFAULT_TOPIC_FACETS) {
+      if (!def.outputDefinition) continue;
+      const existing = facets.find(
+        (item) => item.isBuiltIn && item.name === def.name,
+      );
+      const latest = existing?.versions[0];
+      if (existing && latest && !latest.outputDefinition) {
+        await prisma.evaluatorVersion.create({
+          data: {
+            evaluatorId: existing.id,
+            version: latest.version + 1,
+            prompt: def.prompt.trim(),
+            outputDefinition: def.outputDefinition,
+          },
+        });
+      }
+    }
+    facets = await listTopicFacets(ctx.projectId);
+    const builtInFacet = (name: string) => {
       const found = facets.find((item) => item.isBuiltIn && item.name === name);
       if (!found?.versions[0])
         throw new SeedError(`Built-in "${name}" facet not found.`);
       return { id: found.id, version: found.versions[0].version };
     };
+    let customEscalation = facets.find(
+      (item) => !item.isBuiltIn && item.name === ESCALATION_RISK_FACET_NAME,
+    );
+    if (!customEscalation) {
+      customEscalation = await createTopicFacet({
+        projectId: ctx.projectId,
+        name: ESCALATION_RISK_FACET_NAME,
+        description:
+          "How likely the trace is to need human engineering or support escalation.",
+        prompt:
+          "Summarize the escalation risk in one concise sentence, focusing on urgency, customer impact, and whether a human needs to step in.",
+        outputDefinition: ESCALATION_RISK_OUTPUT_DEFINITION,
+      });
+    } else if (!customEscalation.versions[0]?.outputDefinition?.labels) {
+      await createTopicFacetVersion({
+        projectId: ctx.projectId,
+        facetId: customEscalation.id,
+        prompt:
+          "Summarize the escalation risk in one concise sentence, focusing on urgency, customer impact, and whether a human needs to step in.",
+        outputDefinition: ESCALATION_RISK_OUTPUT_DEFINITION,
+      });
+      facets = await listTopicFacets(ctx.projectId);
+      customEscalation = facets.find(
+        (item) => !item.isBuiltIn && item.name === ESCALATION_RISK_FACET_NAME,
+      );
+    }
+    if (!customEscalation?.versions[0]) {
+      throw new SeedError(
+        `Custom "${ESCALATION_RISK_FACET_NAME}" facet not found after save.`,
+      );
+    }
     const geometry = {
       embeddingModel: EMBEDDING_MODEL,
       dimensions: TOPICS_MIN_EMBEDDING_DIMENSIONS,
     };
     await prepareTopicsCostEstimate(ctx.projectId, geometry);
-    const intent = facet("Intent");
-    const issues = facet("Issues");
+    const intent = builtInFacet("Intent");
+    const issues = builtInFacet("Issues");
+    const sentiment = builtInFacet("Sentiment");
+    const outcome = builtInFacet("Outcome");
+    const escalation = {
+      id: customEscalation.id,
+      version: customEscalation.versions[0].version,
+    };
     const existingRules = await listTopicRules(ctx.projectId);
     const rules: TopicRule[] = [];
     for (const [index, name] of RULE_NAMES.entries())
@@ -319,7 +553,10 @@ export const topicsMapScenario: ScenarioDefinition = {
           projectId: ctx.projectId,
           name,
           filter: index === 0 ? [] : SECOND_RULE_FILTER,
-          facetIds: index === 0 ? [intent.id, issues.id] : [intent.id],
+          facetIds:
+            index === 0
+              ? [intent.id, issues.id, sentiment.id, outcome.id, escalation.id]
+              : [intent.id],
         }),
       );
 
@@ -337,10 +574,16 @@ export const topicsMapScenario: ScenarioDefinition = {
       topics: SeedTopic[],
       topicOf: (index: number) => number | undefined,
       applicable: (index: number) => boolean,
+      fallbackLabels?: readonly string[],
     ): TopicSummary[] =>
       traceIds.map((_, index) => {
         const topic = topics[topicOf(index) ?? -1];
         const complete = applicable(index);
+        const label =
+          topic?.label ??
+          (fallbackLabels && fallbackLabels.length > 0
+            ? fallbackLabels[index % fallbackLabels.length]
+            : undefined);
         return {
           ...source(index),
           facetId: facetRef.id,
@@ -357,6 +600,7 @@ export const topicsMapScenario: ScenarioDefinition = {
           executionId: null,
           state: complete ? "complete" : "not_applicable",
           summary: complete ? summaryText(topic, requests[index]!) : "",
+          labels: complete && label ? [label] : [],
           embedding: complete
             ? embedding(topicOf(index) ?? topics.length, rng)
             : [],
@@ -374,6 +618,9 @@ export const topicsMapScenario: ScenarioDefinition = {
         };
       });
     const issuesOf = topicIndexes(ISSUE_TOPICS, OUTLIERS);
+    const sentimentOf = topicIndexes(SENTIMENT_TOPICS, LABELED_OUTLIERS);
+    const outcomeOf = topicIndexes(OUTCOME_TOPICS, LABELED_OUTLIERS);
+    const escalationOf = topicIndexes(ESCALATION_TOPICS, LABELED_OUTLIERS);
     const intentSummaries = summaries(
       intent,
       INTENT_TOPICS,
@@ -385,6 +632,34 @@ export const topicsMapScenario: ScenarioDefinition = {
       ISSUE_TOPICS,
       (index) => issuesOf[index],
       (index) => index < ISSUES_APPLICABLE || index >= assignedCount,
+    );
+    const sentimentSummaries = summaries(
+      sentiment,
+      SENTIMENT_TOPICS,
+      (index) => sentimentOf[index],
+      () => true,
+      ["Negative", "Neutral", "Positive", "Mixed"],
+    );
+    const outcomeSummaries = summaries(
+      outcome,
+      OUTCOME_TOPICS,
+      (index) => outcomeOf[index],
+      () => true,
+      [
+        "Not completed",
+        "Partial",
+        "Needs input",
+        "Not supported",
+        "Unconfirmed",
+        "Completed",
+      ],
+    );
+    const escalationSummaries = summaries(
+      escalation,
+      ESCALATION_TOPICS,
+      (index) => escalationOf[index],
+      () => true,
+      ["High", "Medium", "Low"],
     );
     // Each cost snapshot owns two Intent summaries. Both live maps share the next one.
     const snapshotSummaries = intentSummaries.slice(0, 4);
@@ -415,6 +690,7 @@ export const topicsMapScenario: ScenarioDefinition = {
         topicOf: (index: number) => intentOf[index],
         members: (index: number) => index < assignedCount,
         summaries: intentSummaries,
+        clusteringMode: "global" as const,
       },
       {
         runId: `${runPrefix}-issues`,
@@ -424,6 +700,37 @@ export const topicsMapScenario: ScenarioDefinition = {
         topicOf: (index: number) => issuesOf[index],
         members: (index: number) => index < ISSUES_APPLICABLE,
         summaries: issueSummaries,
+        clusteringMode: "global" as const,
+      },
+      {
+        runId: `${runPrefix}-sentiment`,
+        rule: rules[0]!,
+        facet: sentiment,
+        topics: SENTIMENT_TOPICS,
+        topicOf: (index: number) => sentimentOf[index],
+        members: (index: number) => index < assignedCount,
+        summaries: sentimentSummaries,
+        clusteringMode: "per_label" as const,
+      },
+      {
+        runId: `${runPrefix}-outcome`,
+        rule: rules[0]!,
+        facet: outcome,
+        topics: OUTCOME_TOPICS,
+        topicOf: (index: number) => outcomeOf[index],
+        members: (index: number) => index < assignedCount,
+        summaries: outcomeSummaries,
+        clusteringMode: "per_label" as const,
+      },
+      {
+        runId: `${runPrefix}-escalation`,
+        rule: rules[0]!,
+        facet: escalation,
+        topics: ESCALATION_TOPICS,
+        topicOf: (index: number) => escalationOf[index],
+        members: (index: number) => index < assignedCount,
+        summaries: escalationSummaries,
+        clusteringMode: "per_label" as const,
       },
       {
         runId: `${runPrefix}-enterprise-intent`,
@@ -433,6 +740,7 @@ export const topicsMapScenario: ScenarioDefinition = {
         topicOf: (index: number) => intentOf[index],
         members: (index: number) => index < SECOND_RULE_TRACES,
         summaries: intentSummaries,
+        clusteringMode: "global" as const,
       },
     ];
     // Completed runs never change, so a re-run replaces them.
@@ -451,7 +759,13 @@ export const topicsMapScenario: ScenarioDefinition = {
     const ruleIds = rules.map((rule) => rule.id);
     const previousMapCosts = await getTopicRuleMapCosts(ctx.projectId);
     ctx.log("writing summaries");
-    await writeTopicSummaries([...liveSummaries, ...issueSummaries]);
+    await writeTopicSummaries([
+      ...liveSummaries,
+      ...issueSummaries,
+      ...sentimentSummaries,
+      ...outcomeSummaries,
+      ...escalationSummaries,
+    ]);
     summary.links.push(`${summary.links[0]}?map=rule:${rules[0]!.id}`);
     const snapshotRunIds: string[] = [];
     for (const map of maps) {
@@ -461,6 +775,7 @@ export const topicsMapScenario: ScenarioDefinition = {
           to: new Date(cohortTo).toISOString(),
         },
         ...geometry,
+        clusteringMode: map.clusteringMode,
       };
       const definitions: TopicDefinition[] = map.topics.map((topic, k) => ({
         // The centroid geometry is immutable for a given version.
@@ -469,7 +784,7 @@ export const topicsMapScenario: ScenarioDefinition = {
         topicId: `${map.runId}-topic-${k}`,
         createdByRunId: map.runId,
         createdAt: definitionCreatedAt,
-        labels: [],
+        labels: topic.label ? [topic.label] : [],
         name: topic.name,
         description: topic.description,
         centroid: unit(k),
@@ -490,10 +805,18 @@ export const topicsMapScenario: ScenarioDefinition = {
         ruleId: map.rule.id,
         config,
       });
+      const distinctLabels = Array.from(
+        new Set(
+          map.topics
+            .map((topic) => topic.label)
+            .filter((label): label is string => Boolean(label)),
+        ),
+      );
       const assignments: TopicAssignment[] = traceIds.flatMap((_, index) => {
         if (!map.members(index)) return [];
         const k = map.topicOf(index);
         const definition = k === undefined ? undefined : definitions[k];
+        const summaryLabel = map.summaries[index]?.labels?.[0];
         return [
           {
             ...source(index),
@@ -507,7 +830,16 @@ export const topicsMapScenario: ScenarioDefinition = {
             distance: definition ? 0.05 + rng.next() * 0.2 : null,
             runnerUpDistance: definition ? 0.5 + rng.next() * 0.3 : null,
             origin: "initial",
-            coordinates: coordinates(k, map.topics.length, rng),
+            coordinates:
+              map.clusteringMode === "per_label" && distinctLabels.length > 0
+                ? islandCoordinates(
+                    k,
+                    map.topics,
+                    summaryLabel ?? distinctLabels[0]!,
+                    distinctLabels,
+                    rng,
+                  )
+                : coordinates(k, map.topics.length, rng),
             createdAt,
           },
         ];
@@ -634,7 +966,9 @@ function embedding(k: number, rng: Rng) {
 }
 
 function summaryText(topic: SeedTopic | undefined, request: string) {
-  return topic ? `${topic.name}: ${request}` : request;
+  if (!topic) return request;
+  if (topic.label) return topic.description;
+  return `${topic.name}: ${request}`;
 }
 
 /** Topics sit on a ring; outliers scatter across the whole plane. */
@@ -650,5 +984,45 @@ function coordinates(
   return [
     Math.cos(angle) * 6 + Math.cos(theta) * spread,
     Math.sin(angle) * 6 + Math.sin(theta) * spread,
+  ];
+}
+
+/**
+ * Places each category label into its own disjoint 2D island region so Scatter
+ * view visually separates label partitions and toggling categories hides islands.
+ */
+function islandCoordinates(
+  k: number | undefined,
+  topics: SeedTopic[],
+  label: string,
+  distinctLabels: readonly string[],
+  rng: Rng,
+): [number, number] {
+  const islandIndex = Math.max(0, distinctLabels.indexOf(label));
+  const cols = Math.ceil(Math.sqrt(distinctLabels.length));
+  const col = islandIndex % cols;
+  const row = Math.floor(islandIndex / cols);
+  const cellSpan = 22;
+  const centerX = (col - (cols - 1) / 2) * cellSpan;
+  const centerY = -(row - (Math.ceil(distinctLabels.length / cols) - 1) / 2) * cellSpan;
+
+  if (k === undefined) {
+    return [
+      centerX + (rng.next() * 2 - 1) * 6.5,
+      centerY + (rng.next() * 2 - 1) * 6.5,
+    ];
+  }
+  const sameLabelIndices = topics.flatMap((topic, idx) =>
+    topic.label === label ? [idx] : [],
+  );
+  const localIndex = Math.max(0, sameLabelIndices.indexOf(k));
+  const localCount = Math.max(1, sameLabelIndices.length);
+  const angle = (localIndex / localCount) * Math.PI * 2;
+  const ringRadius = localCount === 1 ? 0 : 4.2;
+  const spread = 0.45 + rng.next() * 1.1;
+  const theta = rng.next() * Math.PI * 2;
+  return [
+    centerX + Math.cos(angle) * ringRadius + Math.cos(theta) * spread,
+    centerY + Math.sin(angle) * ringRadius + Math.sin(theta) * spread,
   ];
 }

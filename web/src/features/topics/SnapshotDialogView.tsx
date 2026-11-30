@@ -93,6 +93,7 @@ export function SnapshotDialogView({
   facets,
   facetIds,
   onFacetIdsChange,
+  onCreateFacet,
   preview,
   summarize,
   onSummarizeChange,
@@ -131,6 +132,7 @@ export function SnapshotDialogView({
             facets={facets}
             selectedIds={facetIds}
             onChange={onFacetIdsChange}
+            onCreateFacet={onCreateFacet}
           />
           {filterField}
           <div className="-mt-3 flex flex-col gap-4">
@@ -368,6 +370,7 @@ type SnapshotDialogViewProps = {
   facets: TopicFacet[];
   facetIds: string[];
   onFacetIdsChange: (facetIds: string[]) => void;
+  onCreateFacet?: () => void;
   /** Counts for the current filter and window; null while they load. */
   preview: SnapshotPreview | null;
   summarize: SnapshotSummarize;

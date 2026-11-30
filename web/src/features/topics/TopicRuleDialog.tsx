@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type { FilterState } from "@langfuse/shared";
 import {
@@ -6,6 +7,7 @@ import {
   type TopicRule,
 } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
+import { CreateTopicFacetDialog } from "./CreateTopicFacetDialog";
 import { TOPIC_SETUP_BACKFILL_DAYS } from "./topic-setup-flow";
 import { TopicCostEstimate } from "./TopicCostEstimate";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
@@ -88,44 +90,62 @@ export function TopicRuleDialog({
     closeDialog();
   }
 
+  const [createFacetOpen, setCreateFacetOpen] = useState(false);
+
   return (
-    <TopicRuleDialogView
-      projectId={projectId}
-      facets={facets}
-      name={name}
-      onNameChange={(next) => form.setValue("name", next)}
-      filter={filter}
-      onFilterChange={(next) => form.setValue("filter", next)}
-      traceFilter={traceFilter}
-      filterError={filterError}
-      facetIds={facetIds}
-      onFacetIdsChange={(next) => form.setValue("facetIds", next)}
-      paused={paused}
-      onPausedChange={(next) => form.setValue("paused", next)}
-      samplingPercent={samplingPercent}
-      onSamplingPercentChange={(next) => form.setValue("samplingPercent", next)}
-      dailyTraces={dailyTraces}
-      costEstimateField={
-        <TopicCostEstimate
-          projectId={projectId}
-          filter={filter}
-          facetIds={filterError ? [] : facetIds}
-          samplingPercent={samplingPercent}
-          dailyTraces={dailyTraces}
-          backfillTraces={null}
-          source="edit_map"
-        />
-      }
-      canSave={
-        name.trim().length > 0 && traceFilter.ready && facetIds.length > 0
-      }
-      saving={save.isPending || setEnabled.isPending}
-      saveError={(save.error ?? setEnabled.error)?.message ?? null}
-      onSave={() => {
-        form
-          .handleSubmit(submit)()
-          .catch(() => undefined);
-      }}
-    />
+    <>
+      <TopicRuleDialogView
+        projectId={projectId}
+        facets={facets}
+        name={name}
+        onNameChange={(next) => form.setValue("name", next)}
+        filter={filter}
+        onFilterChange={(next) => form.setValue("filter", next)}
+        traceFilter={traceFilter}
+        filterError={filterError}
+        facetIds={facetIds}
+        onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+        onCreateFacet={() => setCreateFacetOpen(true)}
+        paused={paused}
+        onPausedChange={(next) => form.setValue("paused", next)}
+        samplingPercent={samplingPercent}
+        onSamplingPercentChange={(next) =>
+          form.setValue("samplingPercent", next)
+        }
+        dailyTraces={dailyTraces}
+        costEstimateField={
+          <TopicCostEstimate
+            projectId={projectId}
+            filter={filter}
+            facetIds={filterError ? [] : facetIds}
+            samplingPercent={samplingPercent}
+            dailyTraces={dailyTraces}
+            backfillTraces={null}
+            source="edit_map"
+          />
+        }
+        canSave={
+          name.trim().length > 0 && traceFilter.ready && facetIds.length > 0
+        }
+        saving={save.isPending || setEnabled.isPending}
+        saveError={(save.error ?? setEnabled.error)?.message ?? null}
+        onSave={() => {
+          form
+            .handleSubmit(submit)()
+            .catch(() => undefined);
+        }}
+      />
+      <CreateTopicFacetDialog.Nested
+        open={createFacetOpen}
+        onOpenChange={setCreateFacetOpen}
+        projectId={projectId}
+        onCreated={(createdId) => {
+          const current = form.getValues("facetIds");
+          if (!current.includes(createdId)) {
+            form.setValue("facetIds", [...current, createdId]);
+          }
+        }}
+      />
+    </>
   );
 }

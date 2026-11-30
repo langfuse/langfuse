@@ -223,16 +223,21 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               runId: definition.createdByRunId,
               name: definition.name,
               description: definition.description,
+              labels: definition.labels,
               count: topic.count,
             },
           ]
         : [];
     });
     const members = count.assigned + count.outliers;
+    const outputDefinition = facet.versions[0]?.outputDefinition ?? null;
     return {
       facetId: facet.id,
       name: facet.name,
       facetVersion: facet.versions[0]?.version ?? null,
+      labelDefinition: outputDefinition?.labels ?? null,
+      clusteringMode: outputDefinition?.clusteringMode ?? null,
+      labelCounts: count.labelCounts,
       window,
       usableCount: membersOnly ? members : count.usable,
       awaitingCount: membersOnly ? 0 : count.awaiting,
@@ -267,6 +272,7 @@ async function facetMapCounts(projectId: string, maps: FacetMap[]) {
               runId: topic.createdByRunId,
               name: topic.name,
               description: topic.description,
+              labels: topic.labels,
             })),
           }
         : null,
@@ -398,6 +404,7 @@ async function currentTopicRows(
             return {
               traceId: summary.traceId,
               summary: summary.summary,
+              labels: summary.labels ?? [],
               outcome,
               topicId: assignment?.topicId ?? null,
               topicName: assignment?.topicVersionId
@@ -441,6 +448,7 @@ export async function traceFacetResults(
           ? facet.ruleName
           : null,
       summary: row?.summary ?? null,
+      labels: row?.labels ?? [],
       outcome: row?.outcome ?? null,
       topicId: row?.topicId ?? null,
       topicName: row?.topicName ?? null,
@@ -467,6 +475,7 @@ export async function listTopicTraces(input: {
     operator: "any of" | "none of";
     values: (TopicAssignmentStatus | TopicSummaryState)[];
   };
+  labels?: string[];
   assigned?: boolean;
   traceId?: string;
   /** Tracing filters on the trace, as a rule filter takes them. */
@@ -478,6 +487,11 @@ export async function listTopicTraces(input: {
     conditions.push({ column: "topicId", match: input.topicIds });
   if (input.statuses)
     conditions.push({ column: "assignmentStatus", match: input.statuses });
+  if (input.labels?.length)
+    conditions.push({
+      column: "labels",
+      match: { operator: "any of", values: input.labels },
+    });
   if (input.assigned !== undefined)
     conditions.push({ column: "assigned", match: input.assigned });
   if (input.traceId)
@@ -536,6 +550,7 @@ export async function listTopicTraces(input: {
         unitStartTime: row.timestamp.toISOString(),
         facetVersion: row.facetVersion,
         summary: row.summary,
+        labels: row.labels,
         outcome: row.assignment?.status ?? row.state,
         topicId: row.assignment?.topicId ?? null,
         topicName: topicVersionId ? (names.get(topicVersionId) ?? null) : null,

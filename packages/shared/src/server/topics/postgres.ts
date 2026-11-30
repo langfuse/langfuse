@@ -3,10 +3,12 @@ import {
   DEFAULT_TOPIC_FACETS,
   DEFAULT_TOPIC_RULE_NAME,
   TOPICS_MAX_RULES,
+  topicFacetOutputDefinitionSchema,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
   type TopicFacet,
+  type TopicFacetOutputDefinition,
   type TopicFacetVersion,
   type TopicRun,
   type TopicRule,
@@ -32,6 +34,23 @@ type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
 type RunRow = Prisma.TopicClusteringRunGetPayload<object>;
 
+function parseFacetOutputDefinition(
+  raw: Prisma.JsonValue | null | undefined,
+): TopicFacetOutputDefinition | null {
+  if (raw === null || raw === undefined) return null;
+  const parsed = topicFacetOutputDefinitionSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
+
+function serializeFacetOutputDefinition(
+  outputDefinition: TopicFacetOutputDefinition | null | undefined,
+): Prisma.InputJsonValue | typeof Prisma.DbNull {
+  if (!outputDefinition) return Prisma.DbNull;
+  const parsed = topicFacetOutputDefinitionSchema.parse(outputDefinition);
+  if (!parsed.labels) return Prisma.DbNull;
+  return parsed as unknown as Prisma.InputJsonValue;
+}
+
 function facetVersion(
   row: FacetVersionRow,
   projectId: string,
@@ -42,6 +61,7 @@ function facetVersion(
     facetId: row.evaluatorId,
     version: row.version,
     prompt: row.prompt,
+    outputDefinition: parseFacetOutputDefinition(row.outputDefinition),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -89,6 +109,7 @@ export async function getTopicFacetVersion(
 interface FacetVersionInput {
   projectId: string;
   prompt: string;
+  outputDefinition?: TopicFacetOutputDefinition | null;
 }
 
 export async function createTopicFacet(
@@ -100,7 +121,15 @@ export async function createTopicFacet(
       type: "FACET",
       name: input.name.trim(),
       description: input.description.trim(),
-      versions: { create: { version: 1, prompt: input.prompt.trim() } },
+      versions: {
+        create: {
+          version: 1,
+          prompt: input.prompt.trim(),
+          outputDefinition: serializeFacetOutputDefinition(
+            input.outputDefinition,
+          ),
+        },
+      },
     },
     include: { versions: true },
   });
@@ -110,6 +139,10 @@ export async function createTopicFacet(
 export async function createTopicFacetVersion(
   input: FacetVersionInput & { facetId: string },
 ): Promise<TopicFacetVersion> {
+  const normalizedOutputDefinition =
+    input.outputDefinition && input.outputDefinition.labels
+      ? topicFacetOutputDefinitionSchema.parse(input.outputDefinition)
+      : null;
   const row = await prisma.$transaction(async (tx) => {
     const facets = await tx.$queryRaw<
       { id: string; isBuiltIn: boolean }[]
@@ -124,12 +157,23 @@ export async function createTopicFacetVersion(
       where: { evaluatorId: input.facetId },
       orderBy: { version: "desc" },
     });
-    if (last?.prompt === input.prompt.trim()) return last;
+    if (
+      last &&
+      last.prompt === input.prompt.trim() &&
+      isEqual(
+        parseFacetOutputDefinition(last.outputDefinition),
+        normalizedOutputDefinition,
+      )
+    )
+      return last;
     return tx.evaluatorVersion.create({
       data: {
         evaluatorId: input.facetId,
         version: (last?.version ?? 0) + 1,
         prompt: input.prompt.trim(),
+        outputDefinition: serializeFacetOutputDefinition(
+          normalizedOutputDefinition,
+        ),
       },
     });
   });
@@ -155,7 +199,7 @@ export async function ensureDefaultTopicFacets(
       where: { projectId, type: "FACET", isBuiltIn: true },
       select: { name: true },
     });
-    for (const { prompt, ...preset } of presets) {
+    for (const { prompt, outputDefinition, ...preset } of presets) {
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
@@ -163,7 +207,14 @@ export async function ensureDefaultTopicFacets(
             ...preset,
             type: "FACET",
             isBuiltIn: true,
-            versions: { create: { version: 1, prompt } },
+            versions: {
+              create: {
+                version: 1,
+                prompt,
+                outputDefinition:
+                  serializeFacetOutputDefinition(outputDefinition),
+              },
+            },
           },
         });
     }

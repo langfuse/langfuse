@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import type { FilterState } from "@langfuse/shared";
 import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { api } from "@/src/utils/api";
+import { CreateTopicFacetDialog } from "./CreateTopicFacetDialog";
 import {
   TOPIC_SETUP_BACKFILL_DAYS,
   TOPIC_SETUP_BACKFILL_LIMIT,
@@ -94,72 +96,88 @@ export function NewMapDialog({
     onCreated(rule.id);
   }
 
+  const [createFacetOpen, setCreateFacetOpen] = useState(false);
+
   return (
-    <NewMapDialogView
-      name={name}
-      onNameChange={(next) => form.setValue("name", next)}
-      filterField={
-        <TopicTraceFilterSection
-          projectId={projectId}
-          filters={filter}
-          onFiltersChange={setFilter}
-          model={traceFilter}
-        />
-      }
-      facets={facets}
-      facetIds={facetIds}
-      onFacetIdsChange={(next) => form.setValue("facetIds", next)}
-      disabledReason={disabledReason}
-      samplingField={
-        <TopicSliceFields.Sampling
-          value={samplingPercent}
-          onChange={(next) => form.setValue("samplingPercent", next)}
-          dailyTraces={
-            traceCounts.data
-              ? traceCounts.data.finished7d / TOPIC_SETUP_BACKFILL_DAYS
-              : null
+    <>
+      <NewMapDialogView
+        name={name}
+        onNameChange={(next) => form.setValue("name", next)}
+        filterField={
+          <TopicTraceFilterSection
+            projectId={projectId}
+            filters={filter}
+            onFiltersChange={setFilter}
+            model={traceFilter}
+          />
+        }
+        facets={facets}
+        facetIds={facetIds}
+        onFacetIdsChange={(next) => form.setValue("facetIds", next)}
+        onCreateFacet={() => setCreateFacetOpen(true)}
+        disabledReason={disabledReason}
+        samplingField={
+          <TopicSliceFields.Sampling
+            value={samplingPercent}
+            onChange={(next) => form.setValue("samplingPercent", next)}
+            dailyTraces={
+              traceCounts.data
+                ? traceCounts.data.finished7d / TOPIC_SETUP_BACKFILL_DAYS
+                : null
+            }
+            tooltip="Share of new matching traces this map analyzes."
+          />
+        }
+        costEstimateField={
+          <TopicCostEstimate
+            projectId={projectId}
+            filter={filter}
+            facetIds={filterError ? [] : facetIds}
+            samplingPercent={samplingPercent}
+            dailyTraces={
+              traceCounts.data
+                ? traceCounts.data.finished7d / TOPIC_SETUP_BACKFILL_DAYS
+                : null
+            }
+            backfillTraces={
+              traceCounts.data
+                ? Math.min(
+                    TOPIC_SETUP_BACKFILL_LIMIT,
+                    traceCounts.data.finished30d,
+                  )
+                : null
+            }
+            source="new_map"
+          />
+        }
+        canStart={
+          name.trim().length > 0 &&
+          traceFilter.ready &&
+          !filterError &&
+          facetIds.length > 0
+        }
+        starting={createRule.isPending || startRuleSetup.isPending}
+        errors={[
+          filterError && filter.length ? filterError : null,
+          createRule.error?.message ?? null,
+        ].flatMap((message) => (message ? [message] : []))}
+        onStart={() => {
+          form
+            .handleSubmit(submit)()
+            .catch(() => undefined);
+        }}
+      />
+      <CreateTopicFacetDialog.Nested
+        open={createFacetOpen}
+        onOpenChange={setCreateFacetOpen}
+        projectId={projectId}
+        onCreated={(createdId) => {
+          const current = form.getValues("facetIds");
+          if (!current.includes(createdId)) {
+            form.setValue("facetIds", [...current, createdId]);
           }
-          tooltip="Share of new matching traces this map analyzes."
-        />
-      }
-      costEstimateField={
-        <TopicCostEstimate
-          projectId={projectId}
-          filter={filter}
-          facetIds={filterError ? [] : facetIds}
-          samplingPercent={samplingPercent}
-          dailyTraces={
-            traceCounts.data
-              ? traceCounts.data.finished7d / TOPIC_SETUP_BACKFILL_DAYS
-              : null
-          }
-          backfillTraces={
-            traceCounts.data
-              ? Math.min(
-                  TOPIC_SETUP_BACKFILL_LIMIT,
-                  traceCounts.data.finished30d,
-                )
-              : null
-          }
-          source="new_map"
-        />
-      }
-      canStart={
-        name.trim().length > 0 &&
-        traceFilter.ready &&
-        !filterError &&
-        facetIds.length > 0
-      }
-      starting={createRule.isPending || startRuleSetup.isPending}
-      errors={[
-        filterError && filter.length ? filterError : null,
-        createRule.error?.message ?? null,
-      ].flatMap((message) => (message ? [message] : []))}
-      onStart={() => {
-        form
-          .handleSubmit(submit)()
-          .catch(() => undefined);
-      }}
-    />
+        }}
+      />
+    </>
   );
 }

@@ -1,6 +1,6 @@
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useState } from "react";
-import { ChevronLeft } from "@langfuse/icons";
+import { ChevronLeft, Plus } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -39,6 +39,7 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
 import { AutomaticProcessingDialogController } from "./AutomaticProcessingDialogController";
@@ -581,6 +582,7 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
+      onFacetCreated={(facetId) => traceFilters.selectFacet(facetId)}
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
@@ -608,6 +610,20 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
+                {canWrite && (
+                  <Button
+                    text="New facet"
+                    icon={Plus}
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      openSliceDialog({
+                        kind: "facet",
+                        rule: selectedRule,
+                      })
+                    }
+                  />
+                )}
               </span>
             )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}

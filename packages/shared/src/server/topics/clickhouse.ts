@@ -359,7 +359,7 @@ const summaryColumns = `project_id AS projectId, facet_id AS facetId,
   trace_id AS traceId, session_id AS sessionId, trigger_type AS triggerType,
   rule_ids AS ruleIds, execution_id AS executionId, environment, trace_name AS traceName,
   toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
-  processing_state AS state, summary, embedding,
+  processing_state AS state, summary, labels, embedding,
   transcript_id AS transcriptId, transcript_version AS transcriptVersion, transcript_bytes AS transcriptBytes,
   summary_model AS summaryModel, embedding_model AS embeddingModel,
   provided_usage_details AS providedUsageDetails, usage_details AS usageDetails,
@@ -395,6 +395,7 @@ function summaryResult(row: SummaryRow): TopicSummary {
   const { metadataJson, unitStartTimeMs, createdAtMs, ...rest } = row;
   return {
     ...rest,
+    labels: row.labels ?? [],
     ...summarySourceAndTimestamps(row),
     executionId: row.executionId || null,
     providedUsageDetails: numberMap(row.providedUsageDetails),
@@ -427,12 +428,13 @@ export async function getLatestFacetSummaries(
         | "sessionId"
         | "state"
         | "summary"
+        | "labels"
         | "environment"
       > & { unitStartTimeMs: string; createdAtMs: string }
     >({
       query: `SELECT project_id AS projectId, facet_id AS facetId,
       facet_version AS facetVersion, trace_id AS traceId, session_id AS sessionId,
-      processing_state AS state, summary, environment,
+      processing_state AS state, summary, labels, environment,
       toUnixTimestamp64Milli(unit_start_time) AS unitStartTimeMs,
       toUnixTimestamp64Milli(created_at) AS createdAtMs
       FROM topic_facet_summaries
@@ -463,6 +465,7 @@ export async function getLatestFacetSummaries(
       facetVersion: row.facetVersion,
       state: row.state,
       summary: row.summary,
+      labels: row.labels ?? [],
       ...summarySourceAndTimestamps(row),
     }));
 }
@@ -1127,6 +1130,7 @@ export function topicSummaryRecord(row: TopicSummary) {
     ),
     processing_state: row.state,
     summary: row.summary,
+    labels: row.labels ?? [],
     embedding: row.embedding,
     transcript_id: row.transcriptId,
     transcript_version: row.transcriptVersion,

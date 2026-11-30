@@ -11,10 +11,14 @@ export type TopicModelUsage = Pick<
 /** @knipignore Tests exercise the oversized-summary path relative to the current limit. */
 export const MAX_TOPIC_SUMMARY_CHARACTERS = 2000;
 
-export function topicSummaryOutputError(output: {
-  summary: string;
-  status: "applicable" | "not_applicable" | "insufficient_input";
-}): string | undefined {
+export function topicSummaryOutputError(
+  output: {
+    summary: string;
+    status: "applicable" | "not_applicable" | "insufficient_input";
+    label?: string;
+  },
+  allowedLabels?: readonly string[],
+): string | undefined {
   const summary = output.summary.trim();
   // Models sometimes add text to a non-applicable result; callers keep the status and drop the text.
   // An empty applicable summary is stored as insufficient input before this check.
@@ -23,6 +27,11 @@ export function topicSummaryOutputError(output: {
     summary.length > MAX_TOPIC_SUMMARY_CHARACTERS
   )
     return "Applicable facet summary must contain a concise summary.";
+  if (output.status === "applicable" && allowedLabels?.length) {
+    const label = output.label?.trim() ?? "";
+    if (!allowedLabels.includes(label))
+      return "Applicable labeled facet summary must select a configured category label.";
+  }
 }
 
 // Token counts are stored as integers and costs with 12 decimals.

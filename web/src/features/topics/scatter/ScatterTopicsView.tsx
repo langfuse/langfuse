@@ -21,6 +21,7 @@ import {
 } from "../facet-topics";
 import {
   prepareTopicDisplay,
+  topicLabelBadgeColor,
   type TopicDisplay,
   UNASSIGNED_TOPIC_ID,
 } from "../prepare-topic-display";
@@ -39,6 +40,8 @@ import {
 } from "../topic-trace-filters";
 import { type useTopicTraceFilters } from "../useTopicTraceFilters";
 import { useTopicResultsTraceSuggestions } from "../useTopicTraceFilter";
+import { primaryTopicLabel } from "@langfuse/shared/topics";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { useTopicsCapture } from "../useTopicsCapture";
 import { ScatterMap } from "./ScatterMap";
@@ -216,6 +219,7 @@ export function ScatterTopicsView({
         <li key={topic.id}>
           <TopicRow
             topic={topic}
+            categories={facet.labelDefinition?.categories}
             maxCount={maxCount}
             selected={topic.id === selected?.id}
             onSelect={() => selectTopic(topic.id, "row")}
@@ -374,22 +378,25 @@ function MapAndRowsSplit({ map, rows }: { map: ReactNode; rows: ReactNode }) {
 /** One line per topic, with a short bar beside the count. */
 function TopicRow({
   topic,
+  categories,
   maxCount,
   selected,
   onSelect,
 }: {
   topic: TopicDisplay;
+  categories?: readonly string[];
   maxCount: number;
   selected: boolean;
   onSelect: () => void;
 }) {
+  const label = primaryTopicLabel(topic.labels);
   return (
     <button
       type="button"
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-4 rounded-md px-3 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-hidden",
+        "hover:bg-muted focus-visible:ring-ring flex w-full items-center gap-3 rounded-md px-3 py-1.5 text-left focus-visible:ring-2 focus-visible:outline-hidden",
         selected && "bg-muted",
       )}
     >
@@ -403,7 +410,14 @@ function TopicRow({
       >
         {topic.name}
       </span>
-      <span aria-hidden className="bg-muted h-1 w-36 shrink-0 rounded-full">
+      {label && (
+        <Badge
+          text={label}
+          size="sm"
+          color={topicLabelBadgeColor(label, categories)}
+        />
+      )}
+      <span aria-hidden className="bg-muted h-1 w-32 shrink-0 rounded-full">
         <span
           className="block h-full rounded-full"
           style={{

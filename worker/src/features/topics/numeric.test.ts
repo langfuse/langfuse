@@ -2,7 +2,12 @@ import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { runTopicClustering, topicClusterSettings } from "./numeric";
+import {
+  packDisjointLabelIslands,
+  partitionClusterSettings,
+  runTopicClustering,
+  topicClusterSettings,
+} from "./numeric";
 
 vi.mock("node:child_process", () => ({ spawn: vi.fn() }));
 
@@ -83,4 +88,71 @@ it("does not start a child or deadline if the request cannot be serialized", asy
   ).rejects.toThrow("Invalid string length");
   expect(spawn).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("adapts partition clustering thresholds for minority label cohorts", () => {
+  const small = partitionClusterSettings(20, false);
+  const large = partitionClusterSettings(200, false);
+  expect(small.minClusterSize).toBeLessThan(large.minClusterSize);
+  expect(small.minClusterSize).toBeGreaterThanOrEqual(2);
+  expect(small.minSamples).toBeLessThanOrEqual(small.minClusterSize);
+});
+
+it("packs per-label 2D coordinates into deterministic disjoint islands", () => {
+  const partitions: { label: string; coordinates: [number, number][] }[] = [
+    {
+      label: "Negative",
+      coordinates: [
+        [-2, -1],
+        [3, 4],
+        [0, 1],
+      ],
+    },
+    {
+      label: "Neutral",
+      coordinates: [
+        [-10, 5],
+        [10, -5],
+      ],
+    },
+    {
+      label: "Positive",
+      coordinates: [[0, 0]],
+    },
+    {
+      label: "Mixed",
+      coordinates: [
+        [1, 1],
+        [2, 2],
+      ],
+    },
+  ];
+  const first = packDisjointLabelIslands(partitions);
+  const second = packDisjointLabelIslands(partitions);
+  expect(first).toEqual(second);
+
+  const boxes = partitions.map(({ label }) => {
+    const pts = first.get(label)!;
+    const xs = pts.map(([x]) => x);
+    const ys = pts.map(([, y]) => y);
+    return {
+      label,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  });
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!;
+      const b = boxes[j]!;
+      const separated =
+        a.maxX < b.minX ||
+        b.maxX < a.minX ||
+        a.maxY < b.minY ||
+        b.maxY < a.minY;
+      expect(separated).toBe(true);
+    }
+  }
 });
