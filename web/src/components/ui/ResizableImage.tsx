@@ -5,7 +5,6 @@ import Image from "next/image";
 import { Button } from "@/src/components/ui/button";
 import { ImageOff, Maximize2, Minimize2 } from "@langfuse/icons";
 import { api } from "@/src/utils/api";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useSession } from "next-auth/react";
 import { buildResizableImageSrc } from "./resizable-image.utils";
 import { getSafeImageUrl } from "@/src/components/ui/safe-url";
@@ -100,9 +99,9 @@ export const ResizableImage = ({
 
   if (isValidImage.isLoading && isImageVisible) {
     return (
-      <Skeleton className="h-8 w-1/2 items-center p-2 text-xs">
+      <div className="bg-skeleton h-8 w-1/2 items-center rounded-md p-2 text-xs">
         <span className="opacity-80">Loading image...</span>
-      </Skeleton>
+      </div>
     );
   }
 

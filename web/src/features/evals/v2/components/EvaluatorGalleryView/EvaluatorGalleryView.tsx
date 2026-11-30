@@ -2,7 +2,6 @@
 import { useCallback, type RefObject } from "react";
 import type { EvalTemplateType } from "@langfuse/shared";
 
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { EvaluatorGalleryStartRow } from "./components/EvaluatorGalleryStartRow/EvaluatorGalleryStartRow";
 import { EvaluatorGallerySection } from "./components/EvaluatorGallerySection/EvaluatorGallerySection";
 import { EvaluatorGallerySidebar } from "./components/EvaluatorGallerySidebar/EvaluatorGallerySidebar";
@@ -23,10 +22,10 @@ import {
 function GallerySkeleton() {
   return (
     <div className="flex flex-col gap-3 pt-2">
-      <Skeleton className="h-5 w-32" />
+      <div className="bg-skeleton h-5 w-32 rounded-md" />
       <div className="flex flex-col gap-2">
         {Array.from({ length: 6 }).map((_, index) => (
-          <Skeleton key={index} className="h-10 rounded-md" />
+          <div key={index} className="bg-skeleton h-10 rounded-md" />
         ))}
       </div>
     </div>
