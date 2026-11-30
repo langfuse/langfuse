@@ -1172,6 +1172,7 @@ describe("processEval", () => {
           projectId,
           organizationId: "test-org-123",
           jobExecutionId,
+          targetType: "observation",
           template: expect.objectContaining({
             id: "template-456",
             type: EvalTemplateType.CODE,
