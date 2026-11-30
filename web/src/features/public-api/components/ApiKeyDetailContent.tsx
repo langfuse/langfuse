@@ -31,8 +31,6 @@ const tracingQuickstartUrl =
 const mcpDocsUrl =
   "https://langfuse.com/docs/api-and-data-platform/features/mcp-server";
 const skillInstallCommand = 'npx skills add langfuse/skills --skill "langfuse"';
-/** setupPanelClassName keeps a setup tab at least as tall as the Claude example, so short tabs don't shrink the dialog. */
-const setupPanelClassName = "min-h-44";
 const tracingPrompt =
   "Use the Langfuse skill to add tracing to this application with Langfuse following best practices.";
 
@@ -123,15 +121,11 @@ function SetupTabs(props: { envCode: string; clients: McpHarnessCommand[] }) {
         </Tabs.List>
       </div>
       <Tabs.Content value="sdk">
-        <div className={setupPanelClassName}>
-          <SdkSetupSteps envCode={props.envCode} />
-        </div>
+        <SdkSetupSteps envCode={props.envCode} />
       </Tabs.Content>
       {props.clients.map((client) => (
         <Tabs.Content key={client.id} value={client.id}>
-          <div className={setupPanelClassName}>
-            <McpClientPanel client={client} />
-          </div>
+          <McpClientPanel client={client} />
         </Tabs.Content>
       ))}
     </Tabs>
