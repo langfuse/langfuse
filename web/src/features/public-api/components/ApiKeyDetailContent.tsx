@@ -31,8 +31,8 @@ const tracingQuickstartUrl =
 const mcpDocsUrl =
   "https://langfuse.com/docs/api-and-data-platform/features/mcp-server";
 const skillInstallCommand = 'npx skills add langfuse/skills --skill "langfuse"';
-/** setupPanelClassName caps a setup tab on desktop at the Claude example's height; longer tabs scroll. */
-const setupPanelClassName = "sm:max-h-44 sm:overflow-y-auto";
+/** setupPanelClassName keeps a setup tab at least as tall as the Claude example, so short tabs don't shrink the dialog. */
+const setupPanelClassName = "min-h-44";
 const tracingPrompt =
   "Use the Langfuse skill to add tracing to this application with Langfuse following best practices.";
 
