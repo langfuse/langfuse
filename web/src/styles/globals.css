@@ -38,7 +38,7 @@
      overrides the built-in 700. font-medium / font-semibold / raw numbers
      are drift. */
   --font-weight-normal: 400;
-  --font-weight-bold: 500;
+  --font-weight-bold: 520;
 }
 
 @theme inline {
@@ -877,6 +877,12 @@
   div#__next,
   [data-overlay-root] > [data-layer] > * {
     touch-action: pan-x pan-y;
+  }
+
+  /* Preflight's `bolder` resolves to 700, outside the weight roles. */
+  b,
+  strong {
+    font-weight: var(--font-weight-bold);
   }
 
   body {

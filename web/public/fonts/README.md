@@ -17,9 +17,8 @@ ids.
   together.
 
 `IBMPlexMono-Bold.woff2` is the real Bold face (`usWeightClass` 700). It is
-declared at CSS `weight: 500` in `fonts.ts` because `--font-weight-bold` is 500
-in this app, so that is the weight the browser asks for. Declared any heavier,
-a request for 500 resolves to the Regular face and bold mono text is not bold.
+declared at CSS `weight: 600` in `fonts.ts` because `--font-weight-bold` is 600
+in this app, so that is the weight the browser asks for.
 
 ## Coverage contract
 
@@ -93,7 +92,7 @@ Layouts in this app were sized on the system font, so the face is matched to it 
 - `size-adjust: 102%` in `fonts.ts` equalises x-height.
 - `ascent-override: 94.8%`, `descent-override: 20.69%` and `line-gap-override: 0%` give the face the system font's line metrics (ascent 0.967em, descent 0.211em; the overrides are multiplied by `size-adjust`). Browsers round ascent and descent to whole pixels, so without them 12px text sits a pixel lower and 9px text a pixel higher than in the system font. Safari ignores these three descriptors.
 - `adjustFontFallback: false` turns off the Arial-based fallback face `next/font` generates. It is sized from the file's raw metrics, not the descriptors above, so text set in it runs about 3% narrower and reflows when the face loads. The system font is within 0.5%.
-- The weight roles in `globals.css` are 400 (regular) and 500 (bold). The weights whose stroke matches the system font at 400 / 600 are 410 / 560; both roles are set lighter than that by choice.
+- The weight roles in `globals.css` are 400 (regular) and 520 (bold). The weights whose stroke matches the system font at 400 / 600 are 410 / 560; both roles are set lighter than that by choice. Keep the bold role above 500: IBM Plex Mono ships Regular and Bold only, and a request for 500 or less resolves to its Regular face.
 
 Digits are tabular by default (every digit has the same advance), so numbers line up with or without `tabular-nums`.
 
