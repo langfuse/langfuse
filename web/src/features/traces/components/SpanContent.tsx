@@ -22,7 +22,6 @@ import { type TreeNode } from "../types/treeNode";
 import { GroupedScoreBadges } from "@/src/components/GroupedScoreBadges";
 import { ObservationLevelBadge } from "@/src/features/traces/components/ObservationLevelBadge";
 import { CommentCountIcon } from "@/src/features/comments/CommentCountIcon";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 import { formatIntervalSeconds } from "@/src/utils/dates";
 import { usdFormatter, numberFormatter } from "@/src/utils/numbers";
@@ -63,10 +62,10 @@ function SpanContentLoading() {
     <div className={rootClassName}>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex h-5 items-center">
-          <Skeleton className="h-3.5 w-32" />
+          <div className="bg-skeleton h-3.5 w-32 rounded-md" />
         </div>
         <div className="flex h-4 items-center">
-          <Skeleton className="h-3 w-10" />
+          <div className="bg-skeleton h-3 w-10 rounded-md" />
         </div>
       </div>
     </div>

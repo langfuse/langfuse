@@ -58,7 +58,7 @@ export function useSaveGatewayIngestion(
       await Promise.all([
         utils.aiGateway.getConfig.invalidate({ orgId: organizationId }),
         utils.aiGateway.getSetupStatus.invalidate({ orgId: organizationId }),
-        utils.aiGateway.getExceededBudgetStatus.invalidate({
+        utils.aiGateway.getBudgetStatus.invalidate({
           orgId: organizationId,
         }),
       ]);

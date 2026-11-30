@@ -2,7 +2,6 @@ import { type EvalTemplate, type EvalTargetObject } from "@langfuse/shared";
 import { InnerEvaluatorForm } from "@/src/features/evals/components/InnerEvaluatorForm";
 import { type PartialConfig } from "@/src/features/evals/types";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useIsCodeEvalEnabled } from "@/src/features/evals/hooks/useIsCodeEvalEnabled";
 import {
   isCodeEvalTemplate,
@@ -31,7 +30,7 @@ export const EvaluatorForm = (props: {
   });
 
   return evalCapabilities.isLoading ? (
-    <Skeleton className="h-[30dvh] w-full" />
+    <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
   ) : (
     <InnerEvaluatorForm
       projectId={props.projectId}

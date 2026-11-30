@@ -64,6 +64,10 @@ import {
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
+import {
+  getGatewayBedrockCrossAccountRole,
+  getGatewayBedrockExternalId,
+} from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
@@ -364,6 +368,35 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** The deployment's AWS cross-account role ARN that Bedrock IAM roles must trust, or null when unconfigured. */
+  getBedrockCrossAccountRole: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return getGatewayBedrockCrossAccountRole();
+    }),
+
+  /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
+  getBedrockExternalId: protectedOrganizationProcedureWithoutTracing
+    .input(
+      organizationInput.extend({
+        nonce: z.uuid(),
+        /** An edited connection or guardrail keeps the external ID it was saved with. */
+        connectionId: z.string().optional(),
+        guardrailId: z.string().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return getGatewayBedrockExternalId({
+        prisma: ctx.prisma,
+        organizationId: input.orgId,
+        nonce: input.nonce,
+        connectionId: input.connectionId,
+        guardrailId: input.guardrailId,
+      });
+    }),
+
   testConnection: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
@@ -372,6 +405,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -388,6 +422,7 @@ export const aiGatewayRouter = createTRPCRouter({
           config: input.config,
           baseURL: input.baseURL,
           extraHeaders: input.extraHeaders,
+          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         });
         return { success: true as const, modelListingDenied };
       } catch (error) {
@@ -410,6 +445,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -423,6 +459,7 @@ export const aiGatewayRouter = createTRPCRouter({
         config: input.config,
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
       return connection;
@@ -434,6 +471,7 @@ export const aiGatewayRouter = createTRPCRouter({
         id: z.string(),
         name: connectionNameSchema.optional(),
         credential: z.string().min(1).optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
         status: z
           .enum([
@@ -453,6 +491,7 @@ export const aiGatewayRouter = createTRPCRouter({
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
         status: input.status,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
     }),
@@ -865,12 +904,12 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  /** Broadest exceeded spend budget that blocks the caller's traffic, or null when none is exceeded. */
-  getExceededBudgetStatus: protectedOrganizationProcedure
+  /** Broadest exceeded spend budget blocking the caller's traffic and, for non-managers, their own user-level budget. */
+  getBudgetStatus: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      return new GatewaySpendLimitService(ctx.prisma).getExceededBudgetStatus({
+      return new GatewaySpendLimitService(ctx.prisma).getBudgetStatus({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
           session: ctx.session,

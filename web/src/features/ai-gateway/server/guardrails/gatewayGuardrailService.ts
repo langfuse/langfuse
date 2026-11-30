@@ -7,6 +7,7 @@ import {
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
+  parseBedrockIamRole,
 } from "@langfuse/shared";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { Prisma, Role, type PrismaClient } from "@langfuse/shared/src/db";
@@ -49,7 +50,11 @@ import {
   EXTERNAL_GUARDRAIL_PROVIDERS,
   type ResolvedGuardrailConnection,
 } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
-import { bedrockRuntimeOrigin } from "@/src/features/ai-gateway/server/provider/bedrock";
+import {
+  bedrockRuntimeOrigin,
+  rethrowBedrockRoleValidationError,
+  signGatewayBedrockRoleRequest,
+} from "@/src/features/ai-gateway/server/provider/bedrock";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
 import { GatewayProviderRepository } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderRepository";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
@@ -225,7 +230,7 @@ export class GatewayGuardrailService {
         case "LAKERA": {
           const fields = EXTERNAL_GUARDRAIL_PROVIDERS[
             guardrail.type
-          ].toCachedFields(guardrail.config);
+          ].toCachedFields(guardrail.config, guardrail.externalId);
           if (!fields || !guardrail.encryptedCredential) {
             logger.error(
               "External gateway guardrail has invalid config or missing credential; failing closed",
@@ -411,6 +416,7 @@ export class GatewayGuardrailService {
     type: GatewayExternalGuardrailType;
     config: unknown;
     apiKey?: string;
+    bedrockExternalIdNonce?: string;
     sampleInput?: string;
   }) {
     if (params.type === "DECISION_MODEL") {
@@ -430,8 +436,32 @@ export class GatewayGuardrailService {
       );
       return { success: true as const, decisionModelResults };
     }
-    const apiKey = params.apiKey || (await this.readStoredApiKey(params));
-    await validateApiKeyGuardrail(params.type, params.config, apiKey);
+    const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+    const existing = params.id
+      ? await this.findExternalCredential({
+          organizationId: params.organizationId,
+          id: params.id,
+          type: params.type,
+        })
+      : null;
+    const apiKey =
+      params.apiKey ||
+      (existing
+        ? decryptStoredApiKey(params.type, existing.encryptedCredential)
+        : (() => {
+            throw new InvalidRequestError("Enter an API key");
+          })());
+    const externalId = provider.prepareExternalId({
+      organizationId: params.organizationId,
+      credential: apiKey,
+      config: params.config,
+      externalIdNonce: params.bedrockExternalIdNonce,
+      storedExternalId: existing?.externalId,
+    });
+    await validateApiKeyGuardrail(params.type, params.config, apiKey, {
+      organizationId: params.organizationId,
+      externalId,
+    });
     return { success: true as const };
   }
 
@@ -493,6 +523,7 @@ export class GatewayGuardrailService {
           action: GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
           config: unknown;
           apiKey?: string;
+          bedrockExternalIdNonce?: string;
         }
     ),
   ) {
@@ -504,6 +535,7 @@ export class GatewayGuardrailService {
     let config: Prisma.InputJsonValue;
     let decisionModelConfig: GatewayDecisionModelGuardrailConfig | null = null;
     let encryptedCredential: string | null = null;
+    let externalId: string | null = null;
     let compiledPatterns: string[] | null = null;
     if (params.type !== "REGEX") {
       if (params.type === "DECISION_MODEL") {
@@ -523,13 +555,28 @@ export class GatewayGuardrailService {
         if (!params.apiKey) {
           throw new InvalidRequestError("Enter an API key");
         }
-        await validateApiKeyGuardrail(
-          params.type,
+        const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+        const parsedConfig = provider.requireConfig(
           params.config,
           params.apiKey,
         );
-        const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-        config = provider.requireConfig(params.config);
+        externalId =
+          provider.prepareExternalId({
+            organizationId: params.organizationId,
+            credential: params.apiKey,
+            config: parsedConfig,
+            externalIdNonce: params.bedrockExternalIdNonce,
+          }) ?? null;
+        await validateApiKeyGuardrail(
+          params.type,
+          parsedConfig,
+          params.apiKey,
+          {
+            organizationId: params.organizationId,
+            externalId,
+          },
+        );
+        config = parsedConfig;
         encryptedCredential = encrypt(provider.encodeCredential(params.apiKey));
       }
     } else {
@@ -580,6 +627,7 @@ export class GatewayGuardrailService {
         redactionLabel,
         config,
         encryptedCredential,
+        externalId,
         assignments,
         createdBy: params.session.user.id,
       });
@@ -621,6 +669,7 @@ export class GatewayGuardrailService {
           action: GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
           config: unknown;
           apiKey?: string;
+          bedrockExternalIdNonce?: string;
         }
     ),
   ) {
@@ -629,6 +678,7 @@ export class GatewayGuardrailService {
       params.action,
       params.type === "REGEX" ? params.redactionLabel : undefined,
     );
+    let nextExternalId: string | undefined;
     if (params.type !== "REGEX") {
       const existing = await this.findExternalCredential(params);
       if (params.type === "DECISION_MODEL") {
@@ -644,15 +694,33 @@ export class GatewayGuardrailService {
         }
       } else {
         const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-        if (
+        const normalizedConfig = provider.requireConfig(
+          params.config,
+          params.apiKey,
+          existing.config,
+        );
+        const needsValidation =
           params.apiKey !== undefined ||
-          !provider.isSameConfig(existing.config, params.config)
-        ) {
+          !provider.isSameConfig(existing.config, normalizedConfig);
+        if (needsValidation) {
+          const effectiveCredential =
+            params.apiKey ??
+            decryptStoredApiKey(params.type, existing.encryptedCredential);
+          nextExternalId = provider.prepareExternalId({
+            organizationId: params.organizationId,
+            credential: effectiveCredential,
+            config: normalizedConfig,
+            externalIdNonce: params.bedrockExternalIdNonce,
+            storedExternalId: existing.externalId,
+          });
           await validateApiKeyGuardrail(
             params.type,
-            params.config,
-            params.apiKey ??
-              decryptStoredApiKey(params.type, existing.encryptedCredential),
+            normalizedConfig,
+            effectiveCredential,
+            {
+              organizationId: params.organizationId,
+              externalId: nextExternalId,
+            },
           );
         }
       }
@@ -692,7 +760,6 @@ export class GatewayGuardrailService {
       let config: Prisma.InputJsonValue;
       let encryptedCredential: string | undefined;
       if (params.type !== "REGEX") {
-        const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
         if (params.type === "DECISION_MODEL") {
           const parsedConfig =
             EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.requireConfig(
@@ -707,8 +774,13 @@ export class GatewayGuardrailService {
           );
           config = parsedConfig;
         } else {
-          config = provider.requireConfig(params.config);
-          if (!provider.usesGatewayConnection && params.apiKey !== undefined) {
+          const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+          config = provider.requireConfig(
+            params.config,
+            params.apiKey,
+            existing.config,
+          );
+          if (params.apiKey !== undefined) {
             encryptedCredential = encrypt(
               provider.encodeCredential(params.apiKey),
             );
@@ -754,6 +826,7 @@ export class GatewayGuardrailService {
         redactionLabel,
         config,
         encryptedCredential,
+        ...(nextExternalId !== undefined ? { externalId: nextExternalId } : {}),
         assignments,
       });
       await audit(tx, {
@@ -921,19 +994,6 @@ export class GatewayGuardrailService {
       throw new InvalidRequestError("Guardrail type cannot be changed");
     }
     return existing;
-  }
-
-  private async readStoredApiKey(params: {
-    organizationId: string;
-    id?: string;
-    type: GatewayExternalGuardrailType;
-  }): Promise<string> {
-    if (!params.id) throw new InvalidRequestError("Enter an API key");
-    const existing = await this.findExternalCredential({
-      ...params,
-      id: params.id,
-    });
-    return decryptStoredApiKey(params.type, existing.encryptedCredential);
   }
 
   private async resolveBulkTargetIds(
@@ -1435,23 +1495,66 @@ async function validateApiKeyGuardrail(
   type: Exclude<GatewayExternalGuardrailType, "DECISION_MODEL">,
   rawConfig: unknown,
   apiKey: string,
+  context?: { organizationId?: string; externalId?: string | null },
 ): Promise<void> {
   switch (type) {
     case "BEDROCK": {
       const config =
         EXTERNAL_GUARDRAIL_PROVIDERS.BEDROCK.requireConfig(rawConfig);
       const origin = bedrockRuntimeOrigin({ region: config.region });
+      const url = `${origin}/guardrail/${encodeURIComponent(config.guardrailId)}/version/${encodeURIComponent(config.guardrailVersion)}/apply`;
+      const body = { source: "INPUT", content: [{ text: { text: "Hello" } }] };
+      const isExpectedResponse = (json: unknown) => {
+        const action = (json as { action?: unknown } | null)?.action;
+        return action === "NONE" || action === "GUARDRAIL_INTERVENED";
+      };
+      const iamRole = parseBedrockIamRole(apiKey);
+      if (!iamRole) {
+        await postExternalGuardrailTest({
+          url,
+          apiKey,
+          body,
+          providerName: "Amazon Bedrock",
+          unreachableMessage:
+            "Could not reach Amazon Bedrock in the selected region.",
+          isExpectedResponse,
+        });
+        return;
+      }
+      if (!context?.organizationId || !context?.externalId) {
+        throw new InvalidRequestError(
+          "The external ID for IAM role auth is missing. Reopen the form and try again.",
+        );
+      }
+      const serializedBody = JSON.stringify(body);
+      let signedHeaders: Record<string, string>;
+      try {
+        signedHeaders = await signGatewayBedrockRoleRequest({
+          method: "POST",
+          url: new URL(url),
+          region: config.region,
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json",
+          },
+          body: serializedBody,
+          organizationId: context.organizationId,
+          roleArn: iamRole.roleArn,
+          externalId: context.externalId,
+          scope: "guardrail",
+        });
+      } catch (error) {
+        rethrowBedrockRoleValidationError(error);
+      }
       await postExternalGuardrailTest({
-        url: `${origin}/guardrail/${encodeURIComponent(config.guardrailId)}/version/${encodeURIComponent(config.guardrailVersion)}/apply`,
-        apiKey,
-        body: { source: "INPUT", content: [{ text: { text: "Hello" } }] },
+        url,
+        headers: signedHeaders,
+        body,
+        serializedBody,
         providerName: "Amazon Bedrock",
         unreachableMessage:
           "Could not reach Amazon Bedrock in the selected region.",
-        isExpectedResponse: (json) => {
-          const action = (json as { action?: unknown } | null)?.action;
-          return action === "NONE" || action === "GUARDRAIL_INTERVENED";
-        },
+        isExpectedResponse,
       });
       return;
     }
@@ -1555,16 +1658,21 @@ async function validateDecisionModelGuardrail(
   });
 }
 
-async function postExternalGuardrailTest(params: {
-  url: string;
-  apiKey: string;
-  body: unknown;
-  providerName: string;
-  unreachableMessage: string;
-  isExpectedResponse: (json: unknown) => boolean;
-  baseURL?: string | null;
-  extraHeaders?: Record<string, string>;
-}) {
+async function postExternalGuardrailTest(
+  params: {
+    url: string;
+    body: unknown;
+    serializedBody?: string;
+    providerName: string;
+    unreachableMessage: string;
+    isExpectedResponse: (json: unknown) => boolean;
+    baseURL?: string | null;
+    extraHeaders?: Record<string, string>;
+  } & (
+    | { apiKey: string; headers?: undefined }
+    | { apiKey?: undefined; headers: Record<string, string> }
+  ),
+) {
   const extraHeaders = params.extraHeaders ?? {};
   const fetcher = getGatewayFetch({
     baseURL: params.baseURL ?? null,
@@ -1572,19 +1680,22 @@ async function postExternalGuardrailTest(params: {
     logContext: `AI Gateway ${params.providerName} guardrail validation`,
   });
 
+  const headers = params.headers ?? {
+    ...extraHeaders,
+    authorization: `Bearer ${params.apiKey}`,
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+  const bodyString = params.serializedBody ?? JSON.stringify(params.body);
+
   let response: Response;
   try {
     response = await fetcher(params.url, {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(EXTERNAL_GUARDRAIL_TEST_TIMEOUT_MS),
-      headers: {
-        ...extraHeaders,
-        authorization: `Bearer ${params.apiKey}`,
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: JSON.stringify(params.body),
+      headers,
+      body: bodyString,
     });
   } catch (error) {
     if (error instanceof InvalidRequestError) throw error;

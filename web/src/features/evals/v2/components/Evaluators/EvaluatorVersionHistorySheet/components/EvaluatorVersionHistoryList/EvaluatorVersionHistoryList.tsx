@@ -7,7 +7,6 @@ import { RotateCcw } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import {
   EvaluatorDefinitionView,
@@ -79,8 +78,8 @@ export function EvaluatorVersionHistoryList({
   if (isLoading) {
     return (
       <div className="flex flex-col gap-2">
-        <Skeleton className="h-20 w-full" />
-        <Skeleton className="h-20 w-full" />
+        <div className="bg-skeleton h-20 w-full rounded-md" />
+        <div className="bg-skeleton h-20 w-full rounded-md" />
       </div>
     );
   }

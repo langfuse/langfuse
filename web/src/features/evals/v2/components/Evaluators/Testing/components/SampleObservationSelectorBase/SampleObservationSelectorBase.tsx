@@ -27,7 +27,6 @@ import {
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import {
@@ -784,7 +783,7 @@ export function SampleObservationSelectorBase(
           />
         )}
         {datasets.isPending ? (
-          <Skeleton className="h-10 w-full" />
+          <div className="bg-skeleton h-10 w-full rounded-md" />
         ) : filterMode === "query" ? (
           <EventsSearchBarRow
             projectId={projectId}

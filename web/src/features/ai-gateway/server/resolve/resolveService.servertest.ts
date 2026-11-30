@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import type * as Encryption from "@langfuse/shared/encryption";
+import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
@@ -33,6 +34,24 @@ vi.mock("@/src/server/utils/jwt", () => ({
   createEs256JwtVerifier: vi.fn(() => ({ verify: vi.fn() })),
 }));
 
+const assumeGatewayBedrockRole = vi.hoisted(() =>
+  vi.fn(async () => ({
+    accessKeyId: "ASIA-BEDROCK-ROLE",
+    secretAccessKey: "bedrock-role-secret",
+    sessionToken: "bedrock-role-session",
+  })),
+);
+
+vi.mock(
+  "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof BedrockRoleCredentials>()),
+    createGatewayBedrockRoleCredentialProvider: vi.fn(
+      () => assumeGatewayBedrockRole,
+    ),
+  }),
+);
+
 const { encrypt: realEncrypt } = await vi.importActual<typeof Encryption>(
   "@langfuse/shared/encryption",
 );
@@ -42,9 +61,15 @@ vi.mock("@langfuse/shared/encryption", () => ({
     if (value === "corrupt-bedrock-guardrail") {
       throw new Error("Unsupported state or unable to authenticate data");
     }
-    return value === "encrypted-bedrock-guardrail"
-      ? JSON.stringify({ apiKey: "bedrock-guardrail-key" })
-      : "sk-test";
+    if (value === "encrypted-bedrock-guardrail") {
+      return JSON.stringify({ apiKey: "bedrock-guardrail-key" });
+    }
+    if (value === "encrypted-bedrock-role") {
+      return JSON.stringify({
+        roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+      });
+    }
+    return "sk-test";
   }),
 }));
 
@@ -736,6 +761,142 @@ describe("GatewayResolveService", () => {
         },
       ],
     });
+  });
+
+  it("resolves Bedrock IAM role connections and guardrails to aws-sigv4 and fails closed on STS errors", async () => {
+    assumeGatewayBedrockRole.mockResolvedValue({
+      accessKeyId: "ASIA-BEDROCK-ROLE",
+      secretAccessKey: "bedrock-role-secret",
+      sessionToken: "bedrock-role-session",
+    });
+
+    const bedrockRow = {
+      ...row({}),
+      organization: {
+        ...row({}).organization,
+        gatewayAiConnections: [
+          {
+            id: "conn-bedrock-role",
+            name: "Bedrock Role",
+            provider: "BEDROCK",
+            encryptedCredential: "encrypted-bedrock-role",
+            externalId: "encrypted-external-id",
+            allowedModels: null,
+            config: { region: "us-east-1" },
+            baseURL: null,
+            extraHeaders: null,
+          },
+        ],
+      },
+    };
+    const roleGuardrails = [
+      {
+        id: "gr-bedrock-role",
+        name: "Bedrock role guardrail",
+        type: "BEDROCK",
+        action: "ENFORCE",
+        scope: "LAST_TURN",
+        redactionLabel: null,
+        config: {
+          guardrailId: "abc123def",
+          guardrailVersion: "1",
+          region: "us-east-1",
+        },
+        encryptedCredential: "encrypted-bedrock-role",
+        externalId: "encrypted-guardrail-external-id",
+      },
+    ];
+
+    const prisma = {
+      apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
+      gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      roleAssignment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              systemRole: "AI_GATEWAY_INFERENCE",
+              orgId: "org-1",
+              projectId: null,
+            },
+          ]),
+      },
+    } as unknown as PrismaClient;
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const service = new GatewayResolveService();
+
+    const context = await authenticator.authenticateRequest({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+      model: "Bedrock Role:global.openai.gpt-5.4",
+    });
+    const resolved = await service.resolve({
+      context,
+      apiFormat: "openai.responses",
+      pricing: service.findPricing(context),
+    });
+
+    expect(GatewayResolveResponseSchema.parse(resolved)).toMatchObject({
+      connection: {
+        id: "conn-bedrock-role",
+        provider: "bedrock",
+        base_url: "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+        auth: {
+          type: "aws-sigv4",
+          access_key_id: "ASIA-BEDROCK-ROLE",
+          secret_access_key: "bedrock-role-secret",
+          session_token: "bedrock-role-session",
+          region: "us-east-1",
+          service: "bedrock",
+        },
+      },
+      guardrails: [
+        {
+          id: "gr-bedrock-role",
+          type: "bedrock",
+          guardrail_id: "abc123def",
+          auth: {
+            type: "aws-sigv4",
+            access_key_id: "ASIA-BEDROCK-ROLE",
+            secret_access_key: "bedrock-role-secret",
+            session_token: "bedrock-role-session",
+            region: "us-east-1",
+            service: "bedrock",
+          },
+        },
+      ],
+    });
+
+    // When STS fails, a Bedrock IAM role connection fails with 503 and a
+    // Bedrock IAM role guardrail fails closed.
+    assumeGatewayBedrockRole.mockRejectedValueOnce(new Error("AccessDenied"));
+    await expect(
+      service.resolve({
+        context,
+        apiFormat: "openai.responses",
+        pricing: service.findPricing(context),
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+
+    const openAiWithRoleGuardrail = serviceWith(
+      () => Promise.resolve(row({})),
+      "org-1",
+      roleGuardrails,
+    );
+    assumeGatewayBedrockRole.mockRejectedValueOnce(new Error("AccessDenied"));
+    const failedGuardrail = await openAiWithRoleGuardrail.resolve({
+      fastHashedSecretKey: "hashed-secret-key",
+      apiFormat: "openai.responses",
+    });
+    expect(failedGuardrail.guardrails).toEqual([
+      {
+        id: "gr-bedrock-role",
+        name: "Bedrock role guardrail",
+        type: "fail_closed",
+        action: "enforce",
+        scope: "last_turn",
+        patterns: [],
+      },
+    ]);
   });
 
   it("resolves decision-model guardrails from gateway connections and fails closed when unavailable", async () => {
