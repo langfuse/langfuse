@@ -1,4 +1,4 @@
-/* oxlint-disable default-param-last, prefer-object-has-own -- baseline before rule enablement */
+/* oxlint-disable default-param-last -- baseline before rule enablement */
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
@@ -78,7 +78,7 @@ export function convertNumericRecord(
   if (!record) return {};
   const result: Record<string, number> = {};
   for (const key in record) {
-    if (Object.prototype.hasOwnProperty.call(record, key)) {
+    if (Object.hasOwn(record, key)) {
       result[key] = Number(record[key]);
     }
   }

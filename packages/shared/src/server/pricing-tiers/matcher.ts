@@ -1,4 +1,3 @@
-/* oxlint-disable prefer-object-has-own -- baseline before rule enablement */
 import { PricingTierCondition } from "../../features/model-pricing/validation";
 import { logger } from "../logger";
 import type {
@@ -31,7 +30,7 @@ function evaluateCondition(
           ? attributes.modelParameters
           : attributes.metadata;
 
-      if (!Object.prototype.hasOwnProperty.call(values ?? {}, condition.key)) {
+      if (!Object.hasOwn(values ?? {}, condition.key)) {
         return false;
       }
 

@@ -1,4 +1,3 @@
-/* oxlint-disable prefer-object-has-own -- baseline before rule enablement */
 /**
  * Row Counting Utility for JSON Data
  *
@@ -59,7 +58,7 @@ export function countJsonRows(data: unknown): number {
       count += 1;
       const obj = node as Record<string, unknown>;
       for (const key in obj) {
-        if (Object.prototype.hasOwnProperty.call(obj, key)) {
+        if (Object.hasOwn(obj, key)) {
           stack.push(obj[key]);
         }
       }
