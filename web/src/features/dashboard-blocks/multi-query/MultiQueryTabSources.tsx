@@ -9,7 +9,7 @@ import { SelectInput } from "@/src/components/design-system/SelectInput/SelectIn
 import { Input } from "@/src/components/design-system/Input/Input";
 import { MultiQuerySourceEditor } from "./MultiQuerySourceEditor";
 import { MultiQueryFormulaEditor } from "./MultiQueryFormulaEditor";
-import { createMultiQueryTab, multiQueryMetricLabel } from "./multiQueryModel";
+import { createMultiQueryTab } from "./multiQueryModel";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { nextEditorId } from "./multiQueryTabEditing";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
@@ -196,34 +196,6 @@ export function MultiQueryTabSources({
               />
             </label>
           )}
-          <label className="flex flex-col gap-1">
-            Subtotal
-            <SelectInput
-              aria-label="Subtotal"
-              placeholder="Choose metric"
-              value={tab.display.subtotalMetric ?? "none"}
-              options={[
-                { value: "none", label: "None" },
-                ...tab.queries.flatMap((source) =>
-                  source.metrics
-                    .filter((metric) =>
-                      ["count", "sum", "uniq"].includes(metric.aggregation),
-                    )
-                    .map((metric) => ({
-                      value: source.id + "." + metric.id,
-                      label:
-                        source.label + " · " + multiQueryMetricLabel(metric),
-                    })),
-                ),
-              ]}
-              onValueChange={(value) => {
-                display({
-                  subtotalMetric: value === "none" ? undefined : value,
-                });
-                track("multi_query_subtotal_changed");
-              }}
-            />
-          </label>
           {tab.display.chartType === "PIVOT_TABLE" && (
             <label className="flex flex-col gap-1">
               Missing breakdown values

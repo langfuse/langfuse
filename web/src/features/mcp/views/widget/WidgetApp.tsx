@@ -202,8 +202,6 @@ function WidgetCard({
           payload={payload}
           rich={payload.rich}
           loading={busy}
-          canChangeTab={widget.canRerender}
-          onSelectTab={(tabId) => widget.rerender(payload.timeRange, { tabId })}
           onRefresh={() => widget.rerender(payload.timeRange)}
         />
       </ErrorBoundary>

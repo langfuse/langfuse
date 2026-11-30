@@ -163,7 +163,9 @@ export function DashboardWidgetTable({
           if (row.invalid) return "Invalid configuration";
           if (row.definition?.kind === "markdown") return "Text";
           if (row.definition?.kind === "multiQuery")
-            return `${row.definition.config.tabs.length} chart tabs`;
+            return row.definition.version === 1
+              ? `${row.definition.config.tabs.length} charts`
+              : `${row.definition.config.queries.length} series`;
           return chartDisplayModes[row.chartType as DashboardWidgetChartType];
         },
         id: "displayMode",

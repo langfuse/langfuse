@@ -9,14 +9,15 @@ import {
 } from "@/src/features/dashboard/lib/buildTableFilterHref";
 import {
   type MultiQueryConfig,
+  type LegacyMultiQueryConfig,
+  flattenMultiQueryTab,
+  singleChart,
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
 import {
   DataCardActionBar,
   type DataCardActions,
 } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   useMultiQueryWidget,
@@ -24,20 +25,36 @@ import {
 } from "./useMultiQueryWidget";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 
-export function MultiQueryChart({
+type ChartProps = MultiQueryWidgetContext & {
+  config: MultiQueryConfig | LegacyMultiQueryConfig;
+  actions?: DataCardActions;
+};
+export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
+  if ("tabs" in config)
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
+        {config.tabs.map((chart, index) => (
+          <div key={chart.id} className="min-h-80 shrink-0">
+            <SingleQueryChart
+              config={flattenMultiQueryTab(config, chart)}
+              actions={index === 0 ? actions : undefined}
+              {...context}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  return <SingleQueryChart config={config} actions={actions} {...context} />;
+}
+function SingleQueryChart({
   config,
-  selectedTabId,
-  onSelectTab,
   actions,
   ...context
 }: MultiQueryWidgetContext & {
   config: MultiQueryConfig;
-  selectedTabId?: string;
-  onSelectTab: (id: string) => void;
   actions?: DataCardActions;
 }) {
-  const active =
-    config.tabs.find((tab) => tab.id === selectedTabId) ?? config.tabs[0]!;
+  const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();
   const plot = (
@@ -51,11 +68,7 @@ export function MultiQueryChart({
     <DialogController<"data" | "sources">
       renderDialog={({ state }) =>
         state === "data" ? (
-          <Dialog
-            title={`${config.title} · ${active.label}`}
-            size="xxl"
-            noCapture
-          >
+          <Dialog title={config.title} size="xxl" noCapture>
             <Dialog.Body>
               <div className="flex h-[65vh] min-h-0 flex-col">
                 <MultiQueryResultView
@@ -200,7 +213,7 @@ export function MultiQueryChart({
                           Unit: row.unit ?? "",
                           Evaluations: row.evaluationCount ?? "",
                         })),
-                        `${config.title} - ${active.label}`,
+                        config.title,
                       );
                       capture("dashboard:block_interaction", {
                         blockKind: "multiQuery",
@@ -218,35 +231,7 @@ export function MultiQueryChart({
               {config.description}
             </p>
           ) : null}
-          {config.tabs.length > 1 ? (
-            <Tabs
-              layout="fill"
-              value={active.id}
-              onValueChange={(id) => {
-                if (id === active.id) return;
-                onSelectTab(id);
-                capture("dashboard:block_interaction", {
-                  blockKind: "multiQuery",
-                  action: "multi_query_tab_changed",
-                  isV4: runtime.isV4,
-                });
-              }}
-            >
-              <TabBar
-                label="Widget tabs"
-                tabs={config.tabs.map((tab) => ({
-                  value: tab.id,
-                  label: tab.label,
-                  noCapture: true,
-                }))}
-              />
-              <Tabs.Content layout="fill" value={active.id}>
-                {plot}
-              </Tabs.Content>
-            </Tabs>
-          ) : (
-            plot
-          )}
+          {plot}
         </section>
       )}
     </DialogController>

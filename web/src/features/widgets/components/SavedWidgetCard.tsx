@@ -9,7 +9,7 @@ import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import {
   Pencil,
@@ -23,6 +23,7 @@ import { DashboardBlocksContext } from "@/src/features/dashboard-blocks/dashboar
 import { MultiQueryChart } from "@/src/features/dashboard-blocks/multi-query/MultiQueryChart";
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
 import { type DashboardWidget } from "./DashboardWidget";
+import { WidgetChartCard } from "./WidgetChartCard";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
@@ -51,8 +52,30 @@ export function SavedWidgetCard({
     projectId: props.projectId,
     scope: "dashboards:CUD",
   });
-  const [selectedTabId, setSelectedTabId] = useState<string>();
   const definition = widget.definition;
+  const chartContainer = useRef<HTMLDivElement>(null);
+  const [hasEnteredViewport, setHasEnteredViewport] = useState(false);
+
+  useEffect(() => {
+    const container = chartContainer.current;
+    if (definition.kind !== "multiQuery" || hasEnteredViewport || !container)
+      return;
+    if (typeof IntersectionObserver === "undefined") {
+      setHasEnteredViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setHasEnteredViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [definition.kind, hasEnteredViewport]);
 
   const editable =
     !props.readOnly &&
@@ -71,8 +94,7 @@ export function SavedWidgetCard({
       definition,
       widgetId: widget.id,
       expectedRevision: widget.revision,
-      initialTabId: selectedTabId,
-      onTabSaved: setSelectedTabId,
+      placementId: props.placement.id,
     });
   };
   const exportSource: WidgetExportSource = {
@@ -170,15 +192,24 @@ export function SavedWidgetCard({
       actions={actions}
     />
   ) : (
-    <MultiQueryChart
-      config={definition.config}
-      selectedTabId={selectedTabId}
-      onSelectTab={setSelectedTabId}
-      projectId={props.projectId}
-      dateRange={props.dateRange}
-      filterState={props.filterState}
-      readPath={props.readPath}
-      actions={actions}
-    />
+    <div ref={chartContainer} className="h-full min-h-0">
+      {hasEnteredViewport ? (
+        <MultiQueryChart
+          config={definition.config}
+          projectId={props.projectId}
+          dateRange={props.dateRange}
+          filterState={props.filterState}
+          readPath={props.readPath}
+          actions={actions}
+        />
+      ) : (
+        <WidgetChartCard
+          title={definition.config.title}
+          description={definition.config.description}
+          content={{ type: "loading", progress: { type: "spinner" } }}
+          actions={actions}
+        />
+      )}
+    </div>
   );
 }

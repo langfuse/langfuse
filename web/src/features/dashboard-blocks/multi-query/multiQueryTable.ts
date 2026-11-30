@@ -2,40 +2,12 @@ import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { type Visualization } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
 import {
-  multiQueryMetricLabel,
   readableMultiQueryField,
   type MultiQueryValue,
 } from "./multiQueryModel";
 import { multiQueryFormatter } from "./multiQueryPresentation";
 
 type DataTableProps = Omit<Extract<Visualization, { type: "table" }>, "type">;
-
-export function returnedRowsSubtotal(
-  queries: MultiQueryTab["queries"],
-  ref: string | undefined,
-  values: MultiQueryValue[],
-) {
-  if (!ref) return;
-  const [queryId, metricId] = ref.split(".");
-  const metric = queries
-    .find((query) => query.id === queryId)
-    ?.metrics.find((m) => m.id === metricId);
-  if (!metric || !["count", "sum", "uniq"].includes(metric.aggregation)) return;
-  let total: number | undefined;
-  let unit: string | undefined;
-  for (const row of values) {
-    if (
-      row.queryId !== queryId ||
-      row.metricId !== metricId ||
-      row.value === null
-    )
-      continue;
-    total = (total ?? 0) + row.value;
-    unit = row.unit;
-  }
-  if (total === undefined) return;
-  return { value: total, unit, label: multiQueryMetricLabel(metric) };
-}
 
 /** Independent metrics can share a table row only when their breakdown fields match. */
 export function groupedMetricTable(

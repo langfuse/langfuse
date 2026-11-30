@@ -185,7 +185,7 @@ export function buildHomeWidgetRecipe(
           : "Traces and observations by time",
         "Counts records within each dashboard time bucket.",
         tabs,
-        ["The full-period totals are available in their own tabs."],
+        ["The full-period totals are available as separate charts."],
         ctx.activeTab,
         legacy,
       );
@@ -202,7 +202,7 @@ export function buildHomeWidgetRecipe(
       );
       return recipe(
         "User consumption",
-        "Each tab ranks its top 20 users. The subtotal sums only those returned groups.",
+        "Each chart ranks its top 20 users.",
         [
           tab("cost", "Token cost", "HORIZONTAL_BAR", costByUser, {
             rowLimit: 20,

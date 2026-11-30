@@ -25,6 +25,7 @@ export type BlockEditorRequest = (
     }
 ) & {
   onTabSaved?: (tabId: string) => void;
+  placementId?: string;
   widgetId?: string;
   expectedRevision?: number;
 };

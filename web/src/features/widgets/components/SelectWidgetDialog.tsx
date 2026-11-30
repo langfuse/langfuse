@@ -71,7 +71,9 @@ function WidgetRow({
     if (widget.definition?.kind === "markdown") return "Markdown";
     if (widget.definition?.kind === "multiQuery") {
       const config = widget.definition.config;
-      return `${config.tabs.length} chart ${config.tabs.length === 1 ? "tab" : "tabs"}`;
+      return "tabs" in config
+        ? `${config.tabs.length} charts`
+        : `${config.queries.length} series`;
     }
     return `${getChartTypeDisplayName(widget.chartType as DashboardWidgetChartType)} · ${startCase(widget.view.toLowerCase())}`;
   })();

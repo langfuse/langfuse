@@ -1,7 +1,14 @@
 import { MultiQueryEditor } from "./multi-query/MultiQueryEditor";
 import { useState } from "react";
 import { type FilterState } from "@langfuse/shared";
-import { type WidgetDefinition } from "@langfuse/shared/dashboards";
+import {
+  flattenMultiQueryTab,
+  type EditableWidgetDefinition,
+  type MultiQueryConfig,
+} from "@langfuse/shared/dashboards";
+import { type DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
+import { HomeCardConversionDialog } from "./HomeCardConversionDialog";
+import { HomeChartTemplateDialog } from "./HomeChartTemplateDialog";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { api } from "@/src/utils/api";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -12,6 +19,7 @@ import { DashboardMarkdownEditor } from "./DashboardMarkdownEditor";
 import { DashboardBlockPlacement } from "./DashboardBlockPlacement";
 export function DashboardBlockEditor({
   request,
+  placement,
   projectId,
   dashboardId,
   canEdit,
@@ -20,11 +28,13 @@ export function DashboardBlockEditor({
   filterState,
   placementOptions,
   onSaved,
+  onConversion,
   onPlacementChanged,
   onPreview,
   onCancel,
 }: {
   request: BlockEditorRequest;
+  placement: DashboardPlacement | undefined;
   projectId: string;
   dashboardId: string;
   canEdit: boolean;
@@ -33,11 +43,17 @@ export function DashboardBlockEditor({
   filterState: FilterState;
   placementOptions: { value: string | null; label: string }[];
   onSaved: () => void;
+  onConversion?: (
+    action: "opened" | "succeeded",
+    sourceKind: "home_card" | "saved_widget",
+    chartCount: number,
+  ) => void;
   onPlacementChanged: () => void;
   onPreview: () => void;
   onCancel: () => void;
 }) {
   const utils = api.useUtils();
+  const [sourcePlacement] = useState(placement);
   const [recipe, setRecipe] = useState(() =>
     request.kind === "multiQuery" && request.preset
       ? buildHomeWidgetRecipe(request.preset.source.presetId, {
@@ -46,6 +62,21 @@ export function DashboardBlockEditor({
         })
       : undefined,
   );
+  const [templateConfig, setTemplateConfig] = useState<MultiQueryConfig>();
+  const convert = api.dashboardWidgets.convertToCharts.useMutation({
+    onSuccess: async (_result, variables) => {
+      onConversion?.(
+        "succeeded",
+        request.preset ? "home_card" : "saved_widget",
+        variables.definitions.length,
+      );
+      await Promise.all([
+        utils.dashboard.invalidate(),
+        utils.dashboardWidgets.invalidate(),
+      ]);
+      onSaved();
+    },
+  });
   const [beforePlacementId, setBeforePlacementId] = useState<string | null>(
     null,
   );
@@ -62,12 +93,9 @@ export function DashboardBlockEditor({
       ]);
     },
   });
-  const finishSave = (activeTabId?: string) => {
-    if (activeTabId) request.onTabSaved?.(activeTabId);
-    onSaved();
-  };
+  const finishSave = () => onSaved();
   const error = saveErrorMessage(mutation.isError, mutation.error?.data?.code);
-  const save = (content: WidgetDefinition, activeTabId?: string) => {
+  const save = (content: EditableWidgetDefinition) => {
     if (!canEdit || mutation.isPending) return;
     mutation.mutate(
       {
@@ -78,7 +106,7 @@ export function DashboardBlockEditor({
         beforePlacementId: beforePlacementId ?? undefined,
         definition: content,
       },
-      { onSuccess: () => finishSave(activeTabId) },
+      { onSuccess: () => finishSave() },
     );
   };
   if (!canEdit)
@@ -128,6 +156,7 @@ export function DashboardBlockEditor({
           filterState={filterState}
           version={readPath === "v4" ? "v2" : "v1"}
           onContinue={setRecipe}
+          actionLabel="Choose charts"
         />
       );
     return (
@@ -138,13 +167,64 @@ export function DashboardBlockEditor({
       </Dialog>
     );
   }
+  const legacyConfig =
+    request.definition?.kind === "multiQuery" &&
+    request.definition.version === 1
+      ? request.definition.config
+      : undefined;
+  if ((recipe && !request.preset?.template) || legacyConfig) {
+    if (!sourcePlacement)
+      return (
+        <Dialog title="Conversion unavailable" closeLabel="Close" noCapture>
+          <Dialog.Body>
+            This card is no longer on the dashboard. Close and reopen it.
+          </Dialog.Body>
+        </Dialog>
+      );
+    return (
+      <HomeCardConversionDialog
+        onOpened={(chartCount) =>
+          onConversion?.(
+            "opened",
+            request.preset ? "home_card" : "saved_widget",
+            chartCount,
+          )
+        }
+        config={legacyConfig ?? recipe!.config}
+        context={{ projectId, readPath, dateRange, filterState }}
+        pending={convert.isPending}
+        error={saveErrorMessage(convert.isError, convert.error?.data?.code)}
+        onConvert={(definitions) => {
+          if (!canEdit || convert.isPending) return;
+          convert.mutate({
+            projectId,
+            dashboardId,
+            placement: sourcePlacement,
+            expectedRevision: request.expectedRevision,
+            definitions,
+          });
+        }}
+      />
+    );
+  }
+  if (recipe && !templateConfig && recipe.config.tabs.length > 1)
+    return (
+      <HomeChartTemplateDialog
+        config={recipe.config}
+        description="Choose a starting point. You can change its series, filters and visualization in the editor."
+        onChoose={setTemplateConfig}
+      />
+    );
   return (
     <MultiQueryEditor
-      initialTabId={recipe?.initialTabId ?? request.initialTabId}
       initial={
-        request.definition?.kind === "multiQuery"
+        request.definition?.kind === "multiQuery" &&
+        request.definition.version === 2
           ? request.definition.config
-          : recipe?.config
+          : (templateConfig ??
+            (recipe
+              ? flattenMultiQueryTab(recipe.config, recipe.config.tabs[0]!)
+              : undefined))
       }
       projectId={projectId}
       dateRange={dateRange}
@@ -152,25 +232,7 @@ export function DashboardBlockEditor({
       readPath={readPath}
       savePending={mutation.isPending}
       saveError={error}
-      onSave={(config, activeTabId) => {
-        if (!request.preset)
-          return save({ version: 1, kind: "multiQuery", config }, activeTabId);
-        if (!canEdit || mutation.isPending) return;
-        mutation.mutate(
-          {
-            projectId,
-            dashboardId,
-            replacePlacementId: request.preset.template
-              ? undefined
-              : request.preset.source.placementId,
-            replacePresetId: request.preset.template
-              ? undefined
-              : request.preset.source.presetId,
-            definition: { version: 1, kind: "multiQuery", config },
-          },
-          { onSuccess: () => finishSave(activeTabId) },
-        );
-      }}
+      onSave={(config) => save({ version: 2, kind: "multiQuery", config })}
       onCancel={onCancel}
     >
       {!request.definition &&
@@ -187,22 +249,6 @@ export function DashboardBlockEditor({
         <p className="text-muted-foreground text-sm">
           Changes apply wherever this widget is used.
         </p>
-      )}
-      {recipe && (
-        <div className="mb-3 space-y-1 px-1 text-sm">
-          <p>
-            {request.preset?.template
-              ? "Save creates a widget from this template."
-              : "Save creates a widget and replaces this Home card in the same position."}
-          </p>
-          {recipe.limitations.length > 0 && (
-            <ul className="text-muted-foreground list-disc space-y-1 pl-5">
-              {recipe.limitations.map((limitation) => (
-                <li key={limitation}>{limitation}</li>
-              ))}
-            </ul>
-          )}
-        </div>
       )}
     </MultiQueryEditor>
   );

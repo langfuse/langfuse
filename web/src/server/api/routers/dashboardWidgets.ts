@@ -14,6 +14,8 @@ import { DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import {
   DashboardService,
   SaveWidgetDefinitionInput,
+  ConvertWidgetToChartsInput,
+  convertWidgetToCharts,
   DimensionSchema,
   MetricSchema,
   ChartConfigSchema,
@@ -63,6 +65,22 @@ const GetDashboardWidgetInput = z.object({
 });
 
 export const dashboardWidgetRouter = createTRPCRouter({
+  convertToCharts: protectedProjectProcedure
+    .input(ConvertWidgetToChartsInput.and(z.object({ projectId: z.string() })))
+    .mutation(async ({ ctx, input }) => {
+      throwIfNoProjectAccess({
+        session: ctx.session,
+        projectId: input.projectId,
+        scope: "dashboards:CUD",
+      });
+      if (!canAuthorDashboardBlocks(ctx.session))
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message:
+            "Widget authoring requires an employee account in Internal view.",
+        });
+      return convertWidgetToCharts(input.projectId, input, ctx.session.user.id);
+    }),
   saveDefinition: protectedProjectProcedure
     .input(SaveWidgetDefinitionInput.and(z.object({ projectId: z.string() })))
     .mutation(async ({ ctx, input }) => {

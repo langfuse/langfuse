@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
+import { flattenMultiQueryTab } from "@langfuse/shared/dashboards";
 import { buildHomeWidgetRecipe } from "@/src/features/dashboard-blocks/homeWidgetRecipes";
 import { prisma } from "@langfuse/shared/src/db";
 import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
@@ -16,25 +17,19 @@ describe("project dashboard blocks", () => {
   const multiQueryConfig = {
     title: "Records",
     description: "",
-    tabs: [
+    queries: [
       {
-        id: "main",
+        id: "a",
         label: "Records",
-        queries: [
-          {
-            id: "a",
-            label: "Records",
-            view: "observations" as const,
-            metrics: [
-              { id: "count", measure: "count", aggregation: "count" as const },
-            ],
-            filters: [],
-            dimensions: [],
-          },
+        view: "observations" as const,
+        metrics: [
+          { id: "count", measure: "count", aggregation: "count" as const },
         ],
-        display: { chartType: "NUMBER" as const },
+        filters: [],
+        dimensions: [],
       },
     ],
+    display: { chartType: "NUMBER" as const },
   };
 
   function caller(
@@ -140,6 +135,210 @@ describe("project dashboard blocks", () => {
     });
   });
 
+  it("converts a Home card to independent charts atomically without moving its neighbors", async () => {
+    const placement = {
+      id: "convert-usage",
+      type: "preset" as const,
+      presetId: "home-model-usage",
+      x: 6,
+      y: 2,
+      x_size: 6,
+      y_size: 4,
+    };
+    const neighbor = {
+      id: "neighbor",
+      type: "preset" as const,
+      presetId: "home-traces",
+      x: 0,
+      y: 0,
+      x_size: 6,
+      y_size: 8,
+    };
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId,
+        name: "Convert Home card",
+        description: "",
+        definition: { widgets: [neighbor, placement] },
+      },
+    });
+    const definitions = ["Cost", "Usage"].map((title) => ({
+      version: 2 as const,
+      kind: "multiQuery" as const,
+      config: { ...multiQueryConfig, title },
+    }));
+    const input = {
+      projectId,
+      dashboardId: dashboard.id,
+      placement,
+      definitions,
+    };
+    const before = await prisma.dashboardWidget.count({ where: { projectId } });
+    await expect(
+      caller(projectId, "ADMIN", {
+        internalView: false,
+      }).dashboardWidgets.convertToCharts(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller(projectId, "VIEWER").dashboardWidgets.convertToCharts(input),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      caller(otherProjectId).dashboardWidgets.convertToCharts({
+        ...input,
+        projectId: otherProjectId,
+      }),
+    ).rejects.toThrow();
+    await expect(
+      caller(projectId).dashboardWidgets.convertToCharts({
+        ...input,
+        placement: { ...placement, y: 9 },
+      }),
+    ).rejects.toThrow();
+    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
+      before,
+    );
+    const converted =
+      await caller(projectId).dashboardWidgets.convertToCharts(input);
+    expect(converted.widgets).toHaveLength(2);
+    const saved = await prisma.dashboard.findUniqueOrThrow({
+      where: { id: dashboard.id },
+    });
+    expect(saved.definition).toEqual({
+      widgets: [
+        neighbor,
+        {
+          id: placement.id,
+          type: "widget",
+          widgetId: converted.widgets[0]!.id,
+          x: 6,
+          y: 2,
+          x_size: 6,
+          y_size: 4,
+        },
+        {
+          id: expect.any(String),
+          type: "widget",
+          widgetId: converted.widgets[1]!.id,
+          x: 6,
+          y: 8,
+          x_size: 6,
+          y_size: 4,
+        },
+      ],
+    });
+    for (const [index, widget] of converted.widgets.entries()) {
+      expect(widget.definition).toMatchObject({
+        version: 2,
+        kind: "multiQuery",
+        config: { title: definitions[index]!.config.title },
+      });
+    }
+    await expect(
+      caller(projectId).dashboardWidgets.convertToCharts(input),
+    ).rejects.toThrow();
+    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
+      before + 2,
+    );
+  });
+
+  it("converts only the selected placement of a tabbed saved widget and rejects stale revisions", async () => {
+    const author = caller(projectId);
+    const saved = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      definition: {
+        version: 2,
+        kind: "multiQuery",
+        config: multiQueryConfig,
+      },
+    });
+    const oldDefinition = {
+      version: 1,
+      kind: "multiQuery",
+      config: {
+        title: "Old tabs",
+        description: "",
+        tabs: [
+          {
+            id: "first",
+            label: "First",
+            queries: multiQueryConfig.queries,
+            display: multiQueryConfig.display,
+          },
+          {
+            id: "second",
+            label: "Second",
+            queries: multiQueryConfig.queries,
+            display: multiQueryConfig.display,
+          },
+        ],
+      },
+    };
+    await prisma.dashboardWidget.update({
+      where: { id: saved.widget.id },
+      data: { definition: oldDefinition, revision: { increment: 1 } },
+    });
+    const placement = {
+      type: "widget" as const,
+      id: "old-chart",
+      widgetId: saved.widget.id,
+      x: 0,
+      y: 0,
+      x_size: 6,
+      y_size: 5,
+    };
+    const dashboards = await Promise.all(
+      ["Convert here", "Keep shared source"].map((name) =>
+        prisma.dashboard.create({
+          data: {
+            projectId,
+            name,
+            description: "",
+            definition: { widgets: [placement] },
+          },
+        }),
+      ),
+    );
+    const input = {
+      projectId,
+      dashboardId: dashboards[0]!.id,
+      placement,
+      expectedRevision: 1,
+      definitions: ["First", "Second"].map((title) => ({
+        version: 2 as const,
+        kind: "multiQuery" as const,
+        config: { ...multiQueryConfig, title },
+      })),
+    };
+    const before = await prisma.dashboardWidget.count({ where: { projectId } });
+    await expect(
+      author.dashboardWidgets.convertToCharts(input),
+    ).rejects.toThrow("source widget changed");
+    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
+      before,
+    );
+    await author.dashboardWidgets.convertToCharts({
+      ...input,
+      expectedRevision: 2,
+    });
+    expect(
+      (
+        await prisma.dashboard.findUniqueOrThrow({
+          where: { id: dashboards[1]!.id },
+        })
+      ).definition,
+    ).toEqual({ widgets: [placement] });
+    expect(
+      (
+        await prisma.dashboardWidget.findUniqueOrThrow({
+          where: { id: saved.widget.id },
+        })
+      ).definition,
+    ).toEqual(oldDefinition);
+    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
+      before + 2,
+    );
+  });
+
   it("stores rich content on reusable widgets and replaces a Home placement atomically", async () => {
     const author = caller(projectId);
     const reader = caller(projectId, "VIEWER", { internalView: false });
@@ -161,7 +360,7 @@ describe("project dashboard blocks", () => {
       },
     });
     const definition = {
-      version: 1 as const,
+      version: 2 as const,
       kind: "multiQuery" as const,
       config: multiQueryConfig,
     };
@@ -313,23 +512,25 @@ describe("project dashboard blocks", () => {
             ],
           });
           if ("reason" in recipe) throw new Error(recipe.reason);
-          const definition = {
-            version: 1 as const,
-            kind: "multiQuery" as const,
-            config: recipe.config,
-          };
-          const { widget } = await author.dashboardWidgets.saveDefinition({
-            projectId,
-            definition,
-          });
-          const stored = await reader.dashboardWidgets.get({
-            projectId,
-            widgetId: widget.id,
-          });
-          expect(stored?.revision).toBe(1);
-          expect(stored?.definition).toEqual(
-            JSON.parse(JSON.stringify(definition)),
-          );
+          for (const tab of recipe.config.tabs) {
+            const definition = {
+              version: 2 as const,
+              kind: "multiQuery" as const,
+              config: flattenMultiQueryTab(recipe.config, tab),
+            };
+            const { widget } = await author.dashboardWidgets.saveDefinition({
+              projectId,
+              definition,
+            });
+            const stored = await reader.dashboardWidgets.get({
+              projectId,
+              widgetId: widget.id,
+            });
+            expect(stored?.revision).toBe(1);
+            expect(stored?.definition).toEqual(
+              JSON.parse(JSON.stringify(definition)),
+            );
+          }
         } catch (error) {
           failures.push(
             `${version} ${preset}: ${error instanceof Error ? error.message : String(error)}`,
@@ -343,7 +544,7 @@ describe("project dashboard blocks", () => {
   it("keeps query errors readable while rejecting invalid edits", async () => {
     const author = caller(projectId);
     const definition = {
-      version: 1 as const,
+      version: 2 as const,
       kind: "multiQuery" as const,
       config: multiQueryConfig,
     };
@@ -355,17 +556,14 @@ describe("project dashboard blocks", () => {
       ...definition,
       config: {
         ...multiQueryConfig,
-        tabs: multiQueryConfig.tabs.map((tab) => ({
-          ...tab,
-          formulas: [
-            {
-              id: "broken",
-              label: "Missing operand",
-              expression: "missing.count",
-              format: "number" as const,
-            },
-          ],
-        })),
+        formulas: [
+          {
+            id: "broken",
+            label: "Missing operand",
+            expression: "missing.count",
+            format: "number" as const,
+          },
+        ],
       },
     };
     await prisma.dashboardWidget.update({

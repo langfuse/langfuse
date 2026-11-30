@@ -45,9 +45,16 @@ export const isInternalViewEnabled = (session: Session | null | undefined) =>
       session?.environment?.enableExperimentalFeatures === true,
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
 
+export const hasDashboardWidgetAccess = (
+  user: { email?: string | null; featureFlags: Flags } | null | undefined,
+) =>
+  (hasInternalEmailDomain(user?.email) &&
+    user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false) ||
+  (isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: true }) &&
+    user?.featureFlags.dashboardWidgets === true);
+
 export const canAuthorDashboardBlocks = (session: Session | null | undefined) =>
-  hasInternalEmailDomain(session?.user?.email) &&
-  isInternalViewEnabled(session);
+  hasDashboardWidgetAccess(session?.user);
 
 export const parseFlags = (
   dbFlags: string[],

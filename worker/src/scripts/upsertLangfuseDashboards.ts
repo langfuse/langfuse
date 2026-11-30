@@ -1,11 +1,15 @@
 import { z } from "zod";
-import { prisma } from "@langfuse/shared/src/db";
-import langfuseDashboards from "../constants/langfuse-dashboards.json";
+import { prisma, Prisma } from "@langfuse/shared/src/db";
+import {
+  langfuseDashboardCatalog,
+  curatedDashboardWidgets,
+} from "@langfuse/shared/dashboards";
 import { LANGFUSE_HOME_DASHBOARD } from "@langfuse/shared";
 import {
   logger,
   WidgetDomainSchema,
   DashboardDomainSchema,
+  queryViewToDashboardWidgetView,
 } from "@langfuse/shared/src/server";
 
 /**
@@ -57,7 +61,51 @@ export const upsertLangfuseDashboards = async (force = false) => {
   try {
     logger.debug(`Starting upsert of Langfuse dashboards (force = ${force})`);
 
-    const parsed = FileSchema.parse(langfuseDashboards);
+    const parsed = FileSchema.parse(langfuseDashboardCatalog);
+    const richWidgets = curatedDashboardWidgets.map(
+      ({ id, definition, createdAt, updatedAt }) => {
+        const source =
+          definition.kind === "multiQuery"
+            ? definition.config.queries[0]!
+            : null;
+        const display =
+          definition.kind === "multiQuery" ? definition.config.display : null;
+        return RawWidgetSchema.parse({
+          id,
+          definition,
+          createdAt,
+          updatedAt,
+          projectId: null,
+          createdBy: null,
+          updatedBy: null,
+          owner: "LANGFUSE",
+          name: definition.config.title || "Section",
+          description:
+            definition.kind === "markdown"
+              ? definition.config.content
+              : definition.config.description,
+          view: source
+            ? queryViewToDashboardWidgetView[
+                source.view === "scores" ? "scores-numeric" : source.view
+              ]
+            : "OBSERVATIONS",
+          dimensions: source?.dimensions ?? [],
+          metrics:
+            source?.metrics.map((item) => ({
+              measure: item.measure,
+              agg: item.aggregation,
+            })) ?? [],
+          filters: source?.filters ?? [],
+          chartType: display?.chartType ?? "NUMBER",
+          chartConfig: {
+            type: display?.chartType ?? "NUMBER",
+            row_limit: display?.rowLimit,
+            bins: display?.bins,
+            defaultSort: display?.defaultSort,
+          },
+        });
+      },
+    );
 
     // The curated Home dashboard lives in @langfuse/shared (the web app falls
     // back to the same constant when this row does not exist yet). Its
@@ -70,7 +118,7 @@ export const upsertLangfuseDashboards = async (force = false) => {
       owner: "LANGFUSE",
     });
 
-    await upsertWidgets(parsed.widgets, force);
+    await upsertWidgets([...parsed.widgets, ...richWidgets], force);
     await upsertDashboards([...parsed.dashboards, homeDashboard], force);
 
     logger.info(
@@ -120,6 +168,7 @@ async function upsertWidgets(widgets: ParsedWidgets, force: boolean) {
       filters: widget.filters,
       chartType: widget.chartType,
       chartConfig: widget.chartConfig,
+      definition: widget.definition ?? Prisma.DbNull,
       updatedAt: widget.updatedAt,
     };
 
@@ -128,6 +177,7 @@ async function upsertWidgets(widgets: ParsedWidgets, force: boolean) {
         where: { id: widget.id },
         update: {
           ...baseWidget,
+          ...(widget.definition ? { revision: { increment: 1 } } : {}),
         },
         create: {
           id: widget.id,

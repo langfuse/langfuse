@@ -16286,39 +16286,13 @@ components:
     unstableWidgetDefinition:
       title: unstableWidgetDefinition
       oneOf:
-        - type: object
-          allOf:
-            - type: object
-              properties:
-                kind:
-                  type: string
-                  enum:
-                    - multiQuery
-            - $ref: '#/components/schemas/unstableMultiQueryWidget'
-          required:
-            - kind
-          title: UnstableMultiQueryWidget
-        - type: object
-          allOf:
-            - type: object
-              properties:
-                kind:
-                  type: string
-                  enum:
-                    - markdown
-            - $ref: '#/components/schemas/unstableMarkdownWidget'
-          required:
-            - kind
-          title: UnstableMarkdownWidget
+        - $ref: '#/components/schemas/unstableMultiQueryWidget'
+        - $ref: '#/components/schemas/unstableLegacyMultiQueryWidget'
+        - $ref: '#/components/schemas/unstableMarkdownWidget'
       description: >-
-        Read-only widget content. When present, use this definition to render
-        every tab, formula or Markdown. The flat fields describe its classic
-        projection.
-      required:
-        - version
-      properties:
-        version:
-          $ref: '#/components/schemas/unstableWidgetDefinitionVersion'
+        Read-only widget content. Version 2 charts contain one visualization
+        with multiple queries and formulas. Version 1 chart definitions remain
+        readable for conversion into separate widgets.
     unstableDashboardWidgetRead:
       title: unstableDashboardWidgetRead
       oneOf:
@@ -16443,21 +16417,58 @@ components:
         scores;
 
         the legacy trace read path also includes text and correction scores.
+    unstableWidgetDefinitionVersion2:
+      title: unstableWidgetDefinitionVersion2
+      type: integer
+      enum:
+        - 2
     unstableMarkdownWidget:
       title: unstableMarkdownWidget
       type: object
       properties:
+        version:
+          $ref: '#/components/schemas/unstableWidgetDefinitionVersion'
+        kind:
+          type: string
+          const: markdown
         config:
           $ref: '#/components/schemas/unstableDashboardMarkdownConfig'
       required:
+        - version
+        - kind
         - config
     unstableMultiQueryWidget:
       title: unstableMultiQueryWidget
       type: object
       properties:
+        version:
+          $ref: '#/components/schemas/unstableWidgetDefinitionVersion2'
+        kind:
+          type: string
+          const: multiQuery
         config:
           $ref: '#/components/schemas/unstableDashboardMultiQueryConfig'
       required:
+        - version
+        - kind
+        - config
+    unstableLegacyMultiQueryWidget:
+      title: unstableLegacyMultiQueryWidget
+      type: object
+      description: >-
+        Prerelease multi-chart content. Render each tab as a separate chart
+        until converted.
+      properties:
+        version:
+          $ref: '#/components/schemas/unstableWidgetDefinitionVersion'
+        kind:
+          type: string
+          const: multiQuery
+        config:
+          $ref: '#/components/schemas/unstableLegacyDashboardMultiQueryConfig'
+      required:
+        - version
+        - kind
         - config
     unstableDashboardMarkdownConfig:
       title: unstableDashboardMarkdownConfig
@@ -16479,13 +16490,37 @@ components:
           type: string
         description:
           type: string
+        queries:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardMultiQueryTabSource'
+          description: Between one and five independent source queries.
+        display:
+          $ref: '#/components/schemas/unstableDashboardMultiQueryDisplay'
+        formulas:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardMultiQueryFormula'
+          nullable: true
+          description: Up to five calculations over metrics in this chart.
+      required:
+        - title
+        - description
+        - queries
+        - display
+    unstableLegacyDashboardMultiQueryConfig:
+      title: unstableLegacyDashboardMultiQueryConfig
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
         tabs:
           type: array
           items:
             $ref: '#/components/schemas/unstableDashboardMultiQueryTab'
-          description: >-
-            One to nine ordered independent tabs with unique IDs. The first tab
-            is shown by default.
+          description: One to nine independent prerelease chart definitions.
       required:
         - title
         - description
@@ -16504,13 +16539,13 @@ components:
             $ref: '#/components/schemas/unstableDashboardMultiQueryTabSource'
           description: Between one and five independent source queries.
         display:
-          $ref: '#/components/schemas/unstableDashboardMultiQueryDisplay'
+          $ref: '#/components/schemas/unstableLegacyDashboardMultiQueryDisplay'
         formulas:
           type: array
           items:
             $ref: '#/components/schemas/unstableDashboardMultiQueryFormula'
           nullable: true
-          description: Up to five calculations over metrics in this tab.
+          description: Up to five calculations over metrics in this chart.
       required:
         - id
         - label
@@ -16531,7 +16566,7 @@ components:
         expression:
           type: string
           description: >-
-            Arithmetic on queryId.metricId references from this tab, numeric
+            Arithmetic on queryId.metricId references from this chart, numeric
             literals, and parentheses. Null or missing operands and division by
             zero have no value.
         format:
@@ -16657,12 +16692,6 @@ components:
         legend:
           type: boolean
           nullable: true
-        subtotalMetric:
-          type: string
-          nullable: true
-          description: >-
-            A source.metric reference to a count or sum. The subtotal includes
-            returned groups before table display filters.
         hideUnattributedRows:
           type: boolean
           nullable: true
@@ -16675,6 +16704,18 @@ components:
             one.
       required:
         - chartType
+    unstableLegacyDashboardMultiQueryDisplay:
+      title: unstableLegacyDashboardMultiQueryDisplay
+      type: object
+      properties:
+        subtotalMetric:
+          type: string
+          nullable: true
+          description: >-
+            A source.metric reference to a count or sum. The subtotal includes
+            returned groups before table display filters.
+      allOf:
+        - $ref: '#/components/schemas/unstableDashboardMultiQueryDisplay'
     unstableDashboardTimeBuckets:
       title: unstableDashboardTimeBuckets
       type: string

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
-import { multiQueryConfigSaveSchema } from "@langfuse/shared/dashboards";
+import {
+  flattenMultiQueryTab,
+  multiQueryConfigSaveSchema,
+} from "@langfuse/shared/dashboards";
 import { buildMultiQueryPlan } from "./multi-query/multiQueryModel";
 import { homeScoreRows } from "./multi-query/homeScoreAggregate";
 import {
@@ -30,8 +33,8 @@ describe.each(["v1", "v2"] as const)(
       "builds a saved, executable %s using the project's read path",
       (preset) => {
         const { config } = editable(preset, { version, models, scores });
-        multiQueryConfigSaveSchema.parse(config);
         for (const tab of config.tabs) {
+          multiQueryConfigSaveSchema.parse(flattenMultiQueryTab(config, tab));
           const plan = buildMultiQueryPlan(
             {
               id: tab.id,

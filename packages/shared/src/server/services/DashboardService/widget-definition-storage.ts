@@ -6,7 +6,7 @@ import {
   widgetDefinitionSaveSchema,
   getWidgetQueryView,
   DashboardDefinitionSchema,
-  type WidgetDefinition,
+  type EditableWidgetDefinition,
   type DashboardDefinition,
 } from "../../../features/dashboards";
 import { LangfuseConflictError } from "../../../errors/ConflictError";
@@ -52,7 +52,7 @@ export const SaveWidgetDefinitionInput = z
       });
   });
 
-function projectedWidget(definition: WidgetDefinition) {
+export function projectedWidget(definition: EditableWidgetDefinition) {
   if (definition.kind === "markdown")
     return {
       name: definition.config.title || "Text",
@@ -66,11 +66,12 @@ function projectedWidget(definition: WidgetDefinition) {
       minVersion: 1,
     };
   const config = definition.config;
-  const tab = config.tabs[0];
+  const tab = config;
   const query = tab.queries[0];
-  const queries = config.tabs.flatMap((item) =>
-    item.queries.map((source) => ({ source, display: item.display })),
-  );
+  const queries = config.queries.map((source) => ({
+    source,
+    display: config.display,
+  }));
   const minVersion = Math.max(
     ...queries.map(({ source, display }) => {
       const input = {
@@ -216,13 +217,21 @@ export async function saveWidgetDefinition(
         throw new LangfuseConflictError(
           "This widget changed or is unavailable. Reload it and try again.",
         );
-      if (
-        existing.definition != null &&
-        !widgetDefinitionSchema.safeParse(existing.definition).success
-      )
-        throw new LangfuseConflictError(
-          "This widget definition cannot be edited by this version of Langfuse.",
-        );
+      if (existing.definition != null) {
+        const stored = widgetDefinitionSchema.safeParse(existing.definition);
+        if (!stored.success)
+          throw new LangfuseConflictError(
+            "This widget definition cannot be edited by this version of Langfuse.",
+          );
+        if (
+          stored.data.kind === "multiQuery" &&
+          stored.data.version === 1 &&
+          stored.data.config.tabs.length > 1
+        )
+          throw new LangfuseConflictError(
+            "Convert this widget into separate charts before editing it.",
+          );
+      }
       data.minVersion = Math.max(data.minVersion, existing.minVersion);
       const result = await tx.dashboardWidget.updateMany({
         where: {

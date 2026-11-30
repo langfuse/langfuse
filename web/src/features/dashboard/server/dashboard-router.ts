@@ -19,6 +19,7 @@ import {
   getObservationCostByTypeByTime,
   getObservationUsageByTypeByTime,
   DashboardService,
+  resolveCuratedDashboard,
   DashboardDefinitionSchema,
 } from "@langfuse/shared/src/server";
 import { executeQuery } from "@langfuse/shared/query/server";
@@ -515,7 +516,18 @@ export const dashboardRouter = createTRPCRouter({
         orderBy: input.orderBy,
       });
 
-      return result;
+      return {
+        ...result,
+        dashboards: await Promise.all(
+          result.dashboards.map((dashboard) =>
+            resolveCuratedDashboard(
+              dashboard,
+              canAuthorDashboardBlocks(ctx.session),
+              ctx.session.user.v4BetaEnabled === true,
+            ),
+          ),
+        ),
+      };
     }),
 
   getDashboard: protectedProjectProcedure
@@ -539,7 +551,11 @@ export const dashboardRouter = createTRPCRouter({
         });
       }
 
-      return dashboard;
+      return resolveCuratedDashboard(
+        dashboard,
+        canAuthorDashboardBlocks(ctx.session),
+        ctx.session.user.v4BetaEnabled === true,
+      );
     }),
 
   getDashboardBlockCapabilities: protectedProjectProcedure
@@ -625,8 +641,20 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:CUD",
       });
 
+      const source = await DashboardService.getDashboard(
+        input.dashboardId,
+        input.projectId,
+      );
+      const viewedSource =
+        source &&
+        (await resolveCuratedDashboard(
+          source,
+          canAuthorDashboardBlocks(ctx.session),
+          ctx.session.user.v4BetaEnabled === true,
+        ));
       return DashboardService.cloneDashboard({
         ...input,
+        definition: input.definition ?? viewedSource?.definition,
         userId: ctx.session.user.id,
       });
     }),
@@ -664,7 +692,13 @@ export const dashboardRouter = createTRPCRouter({
       return {
         // null only when the curated row is also absent — the client then
         // renders from the shared constant.
-        dashboard,
+        dashboard: dashboard
+          ? await resolveCuratedDashboard(
+              dashboard,
+              canAuthorDashboardBlocks(ctx.session),
+              ctx.session.user.v4BetaEnabled === true,
+            )
+          : null,
         homeDashboardId: pointedDashboard
           ? (project?.homeDashboardId ?? null)
           : null,

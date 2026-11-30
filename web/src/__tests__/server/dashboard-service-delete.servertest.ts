@@ -1,3 +1,4 @@
+import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { v4 as uuidv4 } from "uuid";
 import {
   createOrgProjectAndApiKey,
@@ -33,6 +34,7 @@ async function createOwnerCaller() {
       id: `widget-delete-user-${uuidv4()}`,
       name: "Test User",
       featureFlags: {
+        ...testFeatureFlags(),
         templateFlag: true,
         v4BetaToggleVisible: false,
         experimentsV4Enabled: false,

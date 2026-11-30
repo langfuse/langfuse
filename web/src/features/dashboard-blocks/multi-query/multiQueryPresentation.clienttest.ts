@@ -12,9 +12,9 @@ import {
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
 import { toFullMetricString } from "@/src/features/widgets/chart-library/utils";
-import { groupedMetricTable, returnedRowsSubtotal } from "./multiQueryTable";
+import { groupedMetricTable } from "./multiQueryTable";
 
-it("keeps ranked models and their metric columns together, including unattributed costs in the subtotal", () => {
+it("keeps ranked models and their metric columns together", () => {
   const example: MultiQueryValue = {
     queryId: "costs",
     queryLabel: "Models",
@@ -38,12 +38,6 @@ it("keeps ranked models and their metric columns together, including unattribute
     { ...example, dimensions: { providedModelName: null }, value: 5 },
     { ...example, dimensions: { providedModelName: "Alpha" }, value: 0 },
   ];
-  const config = createMultiQueryTab();
-  config.queries[0] = {
-    ...config.queries[0]!,
-    id: "costs",
-    metrics: [{ id: "usd", measure: "totalCost", aggregation: "sum" }],
-  };
   const table = groupedMetricTable(values, true)!;
   expect(table.columns.map((c) => c.label)).toEqual([
     "Model",
@@ -52,13 +46,6 @@ it("keeps ranked models and their metric columns together, including unattribute
   ]);
   expect(table.rows.map((r) => r.cells[0]!.value)).toEqual(["Beta", "Alpha"]);
   expect(table.rows[1]!.cells[2]!.value).toBe("—");
-  expect(returnedRowsSubtotal(config.queries, "costs.usd", values)?.value).toBe(
-    13,
-  );
-  config.queries[0].metrics[0]!.aggregation = "p95";
-  expect(
-    returnedRowsSubtotal(config.queries, "costs.usd", values),
-  ).toBeUndefined();
 });
 
 it("renders calculated percentage points once, including a measured zero", () => {

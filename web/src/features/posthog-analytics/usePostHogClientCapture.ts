@@ -292,6 +292,7 @@ const events = {
   ],
   dashboard: [
     "block_interaction",
+    "widget_conversion",
     "view",
     "widget_saved",
     "clone_dashboard",

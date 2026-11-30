@@ -117,7 +117,7 @@ export function modelRecipe(
   ];
   if (ctx.version === "v1")
     limitations.push(
-      "On v3, the category tabs support the Home time series and filters.",
+      "On v3, the category charts support the Home time series and filters.",
     );
   return recipe(
     "Model usage",

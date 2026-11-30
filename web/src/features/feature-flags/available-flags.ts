@@ -4,6 +4,7 @@ export const userFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
   "unifiedTraceSessionView",
+  "dashboardWidgets",
 ] as const;
 
 export type UserFeaturePreviewFlag = (typeof userFeaturePreviewFlags)[number];
@@ -67,6 +68,7 @@ export const featurePreviewLabels = {
   sessionViewV2Timeline: "Session Timeline",
   traceTranscriptEvals: "Trace transcript evals",
   unifiedTraceSessionView: "Unified Trace and Session View",
+  dashboardWidgets: "New dashboards",
 } satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {
@@ -77,6 +79,9 @@ export const isFeaturePreviewAvailable = (
   flag: FeaturePreviewFlag,
   context: FeaturePreviewAvailabilityContext,
 ) => {
+  // The customer preview follows the internal design and compatibility review.
+  if (flag === "dashboardWidgets") return false;
+
   if (
     flag === "sessionViewV2" ||
     flag === "sessionViewV2Timeline" ||

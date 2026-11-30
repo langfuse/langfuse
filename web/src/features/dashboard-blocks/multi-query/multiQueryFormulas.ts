@@ -22,7 +22,7 @@ import { formatMultiQueryFormula } from "./formulaOperands";
 type TabQuery = MultiQueryTab["queries"][number];
 type Result = ReturnType<typeof normalizeMultiQueryResults>;
 
-export function multiQueryMetricUnit(
+function multiQueryMetricUnit(
   source: TabQuery,
   metric: TabQuery["metrics"][number],
   readPath: ResolvedReadPath,

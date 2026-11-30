@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { DashboardWidgetChartType } from "@langfuse/shared";
+import {
+  DashboardWidgetChartType,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
 import { metricAggregations } from "@langfuse/shared/query";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
@@ -9,6 +12,8 @@ import {
 } from "@/src/features/mcp/server/dashboardWidgets/tools/createDashboardWidget";
 import {
   buildDashboardUrl,
+  DashboardService,
+  resolveCuratedDashboard,
   buildDashboardWidgetUrl,
 } from "@langfuse/shared/src/server";
 import {
@@ -27,6 +32,7 @@ import {
   getPublicDashboardWidget,
   listPublicDashboardWidgets,
   updatePublicDashboardWidget,
+  toApiDashboardWidgetRead,
 } from "@/src/features/widgets/server/public-dashboard-widget-service";
 import {
   addPublicDashboardPlacement,
@@ -35,9 +41,12 @@ import {
   deletePublicDashboardPlacement,
   getPublicDashboard,
   listPublicDashboards,
+  toApiDashboard,
   updatePublicDashboard,
   updatePublicDashboardPlacement,
 } from "@/src/features/dashboard/server/public-dashboard-service";
+
+import { getDashboardAuthoringUser } from "../authoringAccess";
 
 const auditScope = (context: { orgId: string; apiKeyId: string }) => ({
   orgId: context.orgId,
@@ -206,16 +215,25 @@ export const [getDashboardWidgetTool, handleGetDashboardWidget] = defineTool({
     runMcpTool({
       spanName: "mcp.dashboard_widgets.get",
       context,
-      fn: async () => ({
-        ...(await getPublicDashboardWidget({
-          projectId: context.projectId,
-          widgetId: input.widgetId,
-        })),
-        url: buildDashboardWidgetUrl({
-          projectId: context.projectId,
-          widgetId: input.widgetId,
-        }),
-      }),
+      fn: async () => {
+        const author = await getDashboardAuthoringUser(context);
+        const widget = author
+          ? await DashboardService.getWidget(input.widgetId, context.projectId)
+          : undefined;
+        return {
+          ...(widget
+            ? toApiDashboardWidgetRead(widget)
+            : await getPublicDashboardWidget({
+                projectId: context.projectId,
+                widgetId: input.widgetId,
+              })),
+          ...(widget ? { readOnly: widget.owner === "LANGFUSE" } : {}),
+          url: buildDashboardWidgetUrl({
+            projectId: context.projectId,
+            widgetId: input.widgetId,
+          }),
+        };
+      },
     }),
 });
 export const [updateDashboardWidgetTool, handleUpdateDashboardWidget] =
@@ -265,7 +283,8 @@ export const [deleteDashboardWidgetTool, handleDeleteDashboardWidget] =
 
 export const [listDashboardsTool, handleListDashboards] = defineTool({
   name: "listDashboards",
-  description: "List editable dashboards in the current project.",
+  description:
+    "List project dashboards. When the new dashboard feature is enabled in Halo, also includes read-only Langfuse-managed examples. Inspect owner/readOnly before changing a dashboard.",
   action: "dashboards:read",
   baseSchema: GetUnstableDashboardsQuery,
   inputSchema: GetUnstableDashboardsQuery,
@@ -275,6 +294,38 @@ export const [listDashboardsTool, handleListDashboards] = defineTool({
       spanName: "mcp.dashboards.list",
       context,
       fn: async () => {
+        const author = await getDashboardAuthoringUser(context);
+        if (author) {
+          const managed = await DashboardService.listDashboards({
+            projectId: context.projectId,
+            ...input,
+          });
+          return {
+            data: await Promise.all(
+              managed.dashboards.map(async (dashboard) => ({
+                ...toApiDashboard(
+                  await resolveCuratedDashboard(
+                    dashboard,
+                    true,
+                    author.v4BetaEnabled,
+                  ),
+                ),
+                owner: dashboard.owner,
+                readOnly: dashboard.owner === "LANGFUSE",
+                url: buildDashboardUrl({
+                  projectId: context.projectId,
+                  dashboardId: dashboard.id,
+                }),
+              })),
+            ),
+            meta: {
+              page: input.page,
+              limit: input.limit,
+              totalItems: managed.totalCount,
+              totalPages: Math.ceil(managed.totalCount / input.limit),
+            },
+          };
+        }
         const result = await listPublicDashboards({
           projectId: context.projectId,
           ...input,
@@ -296,7 +347,7 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
   name: "getDashboard",
   action: "dashboards:read",
   description:
-    "Get an editable dashboard by ID. Its definition.widgets array places saved widgets and presets on a 12-column grid.",
+    "Get a project dashboard by ID, or a read-only Langfuse-managed example when the new dashboard feature is enabled in Halo. Its definition.widgets array places saved widgets and presets on a 12-column grid. Managed dashboards cannot be edited; create a project dashboard using their placements instead.",
   baseSchema: DashboardIdQuery,
   inputSchema: DashboardIdQuery,
   annotations: { readOnlyHint: true },
@@ -304,16 +355,42 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
     runMcpTool({
       spanName: "mcp.dashboards.get",
       context,
-      fn: async () => ({
-        ...(await getPublicDashboard({
-          projectId: context.projectId,
-          dashboardId: input.dashboardId,
-        })),
-        url: buildDashboardUrl({
-          projectId: context.projectId,
-          dashboardId: input.dashboardId,
-        }),
-      }),
+      fn: async () => {
+        const author = await getDashboardAuthoringUser(context);
+        if (author) {
+          const dashboard = await DashboardService.getDashboard(
+            input.dashboardId,
+            context.projectId,
+          );
+          if (!dashboard)
+            throw new LangfuseNotFoundError("Dashboard not found");
+          return {
+            ...toApiDashboard(
+              await resolveCuratedDashboard(
+                dashboard,
+                true,
+                author.v4BetaEnabled,
+              ),
+            ),
+            owner: dashboard.owner,
+            readOnly: dashboard.owner === "LANGFUSE",
+            url: buildDashboardUrl({
+              projectId: context.projectId,
+              dashboardId: dashboard.id,
+            }),
+          };
+        }
+        return {
+          ...(await getPublicDashboard({
+            projectId: context.projectId,
+            dashboardId: input.dashboardId,
+          })),
+          url: buildDashboardUrl({
+            projectId: context.projectId,
+            dashboardId: input.dashboardId,
+          }),
+        };
+      },
     }),
 });
 export const [createDashboardTool, handleCreateDashboard] = defineTool({

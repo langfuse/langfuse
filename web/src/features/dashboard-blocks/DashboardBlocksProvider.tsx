@@ -45,6 +45,23 @@ export function DashboardBlocksProvider({
   children: ReactNode;
 }) {
   const capture = usePostHogClientCapture();
+  const conversion = useRef<
+    { sourceKind: "home_card" | "saved_widget"; chartCount: number } | undefined
+  >(undefined);
+  const trackConversion = (
+    action: "opened" | "succeeded",
+    sourceKind: "home_card" | "saved_widget",
+    chartCount: number,
+  ) => {
+    capture("dashboard:widget_conversion", {
+      action,
+      sourceKind,
+      chartCount,
+      isV4: readPath === "v4",
+    });
+    conversion.current =
+      action === "opened" ? { sourceKind, chartCount } : undefined;
+  };
   const [pendingEdit] = useState(() =>
     getPendingPresetEdit(projectId, dashboardId),
   );
@@ -111,14 +128,23 @@ export function DashboardBlocksProvider({
       initialState={() =>
         presetInCopy && { kind: "multiQuery", preset: presetInCopy }
       }
-      onDismiss={() =>
-        track(
-          "cancel",
-          dismissPreset.current ? "multiQuery" : undefined,
-          false,
-          dismissPreset.current,
-        )
-      }
+      onDismiss={() => {
+        if (conversion.current) {
+          capture("dashboard:widget_conversion", {
+            action: "cancelled",
+            ...conversion.current,
+            isV4: readPath === "v4",
+          });
+          conversion.current = undefined;
+        } else {
+          track(
+            "cancel",
+            dismissPreset.current ? "multiQuery" : undefined,
+            false,
+            dismissPreset.current,
+          );
+        }
+      }}
       renderDialog={({ state: request, closeDialog }) => {
         const preset =
           request.kind === "multiQuery" ? request.preset : undefined;
@@ -150,6 +176,12 @@ export function DashboardBlocksProvider({
         return (
           <DashboardBlockEditor
             request={request}
+            onConversion={trackConversion}
+            placement={widgets.find(
+              (widget) =>
+                widget.id ===
+                (preset?.source.placementId ?? request.placementId),
+            )}
             projectId={projectId}
             dashboardId={dashboardId}
             canEdit={canEdit && capabilities[request.kind]}

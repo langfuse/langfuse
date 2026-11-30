@@ -93,12 +93,37 @@ export const multiQueryTabSchema = z.object({
   formulas: z.array(formulaSchema).max(5).optional(),
 });
 
-export const multiQueryConfigSchema = z.object({
+export const legacyMultiQueryConfigSchema = z.object({
   title: z.string(),
   description: z.string(),
   tabs: z.array(multiQueryTabSchema).min(1).max(9),
 });
+export type LegacyMultiQueryConfig = z.infer<
+  typeof legacyMultiQueryConfigSchema
+>;
+export const multiQueryConfigSchema = multiQueryTabSchema
+  .omit({ id: true, label: true })
+  .extend({
+    title: z.string(),
+    description: z.string(),
+    display: displaySchema.omit({ subtotalMetric: true }),
+  });
 export type MultiQueryConfig = z.infer<typeof multiQueryConfigSchema>;
+export function singleChart(config: MultiQueryConfig): MultiQueryTab {
+  return { ...config, id: "main", label: config.title };
+}
+export function flattenMultiQueryTab(
+  config: LegacyMultiQueryConfig,
+  tab: MultiQueryTab,
+): MultiQueryConfig {
+  return multiQueryConfigSchema.parse({
+    title: config.tabs.length > 1 ? tab.label : config.title,
+    description: config.description,
+    queries: tab.queries,
+    display: { ...tab.display, subtotalMetric: undefined },
+    formulas: tab.formulas,
+  });
+}
 export type MultiQueryTab = z.infer<typeof multiQueryTabSchema>;
 export type MultiQueryFormula = z.infer<typeof formulaSchema>;
 
@@ -111,7 +136,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
     ctx.addIssue({
       code: "custom",
       path: ["label"],
-      message: "Enter a tab name",
+      message: "Enter a chart name",
     });
   for (const [queryIndex, q] of tab.queries.entries()) {
     const queryPath = ["queries", queryIndex];
@@ -225,7 +250,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
       ctx.addIssue({
         code: "custom",
         path,
-        message: "Series and formula identifiers must be unique in a tab",
+        message: "Series and formula identifiers must be unique in a chart",
       });
     ids.add(formula.id);
     try {
@@ -236,7 +261,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
       for (const ref of references) {
         const grain = dimensions.get(ref);
         if (grain === undefined)
-          throw new Error(`Unknown metric in this tab: ${ref}`);
+          throw new Error(`Unknown metric in this chart: ${ref}`);
         if (histograms.has(ref))
           throw new Error("Use a scalar metric in a formula");
         grains.add(grain);
@@ -262,16 +287,5 @@ export const multiQueryTabSaveSchema =
   multiQueryTabSchema.superRefine(validateTab);
 
 export const multiQueryConfigSaveSchema = multiQueryConfigSchema
-  .extend({
-    title: z.string().min(1),
-    description: z.string().max(10_000),
-    tabs: z.array(multiQueryTabSaveSchema).min(1).max(9),
-  })
-  .superRefine((config, ctx) => {
-    if (new Set(config.tabs.map((tab) => tab.id)).size !== config.tabs.length)
-      ctx.addIssue({
-        code: "custom",
-        path: ["tabs"],
-        message: "Tab identifiers must be unique",
-      });
-  });
+  .extend({ title: z.string().min(1), description: z.string().max(10_000) })
+  .superRefine((config, ctx) => validateTab(singleChart(config), ctx));

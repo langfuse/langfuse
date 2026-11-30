@@ -1,4 +1,7 @@
-import { widgetDefinitionSchema } from "@langfuse/shared/dashboards";
+import {
+  widgetDefinitionSchema,
+  toEditableWidgetDefinition,
+} from "@langfuse/shared/dashboards";
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
 import { useRouter } from "next/router";
@@ -659,13 +662,15 @@ function DashboardDetailView({
         const result = widget.definition
           ? await saveDefinitionAsync({
               projectId,
-              definition: widgetDefinitionSchema.parse({
-                ...widget.definition,
-                config: {
-                  ...widget.definition.config,
-                  title: `${widget.name.slice(0, 190)} (Copy)`,
-                },
-              }),
+              definition: toEditableWidgetDefinition(
+                widgetDefinitionSchema.parse({
+                  ...widget.definition,
+                  config: {
+                    ...widget.definition.config,
+                    title: `${widget.name.slice(0, 190)} (Copy)`,
+                  },
+                }),
+              ),
             })
           : await createWidgetAsync({
               projectId,
@@ -748,7 +753,7 @@ function DashboardDetailView({
         const result = parsed.widget.definition
           ? await saveDefinitionAsync({
               projectId,
-              definition: parsed.widget.definition,
+              definition: toEditableWidgetDefinition(parsed.widget.definition),
             })
           : await createWidgetAsync({
               projectId,
@@ -964,11 +969,11 @@ function DashboardDetailView({
           p.type === "widget" ? [p] : [],
         );
         const settled = await Promise.allSettled(
-          widgetPlacements.map((p) =>
+          widgetPlacements.map(async (p) =>
             p.widget.definition
               ? saveDefinitionAsync({
                   projectId,
-                  definition: p.widget.definition,
+                  definition: toEditableWidgetDefinition(p.widget.definition),
                 })
               : createWidgetAsync({
                   projectId,

@@ -1,3 +1,4 @@
+import { type EditableWidgetDefinition } from "@langfuse/shared/dashboards";
 import Page from "@/src/components/layouts/Page";
 import { MultiQueryChart } from "@/src/features/dashboard-blocks/multi-query/MultiQueryChart";
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
@@ -46,7 +47,6 @@ export function SavedWidgetEditor({
     from: new Date(Date.now() - 30 * 86400000),
     to: new Date(),
   }));
-  const [selectedTabOverride, setSelectedTabId] = useState<string>();
   const dateRange = useMemo(() => {
     const value = router.query.dateRange;
     return typeof value === "string"
@@ -78,14 +78,6 @@ export function SavedWidgetEditor({
           config: { title: "", content: "" },
         }
       : undefined);
-  const requestedTabId =
-    typeof router.query.tabId === "string" ? router.query.tabId : undefined;
-  const selectedTabId =
-    definition?.kind === "multiQuery"
-      ? definition.config.tabs.find(
-          (tab) => tab.id === (selectedTabOverride ?? requestedTabId),
-        )?.id
-      : undefined;
   const back = () =>
     router.push(
       dashboardId
@@ -106,7 +98,7 @@ export function SavedWidgetEditor({
       await back();
     },
   });
-  const save = (next: NonNullable<typeof definition>) =>
+  const save = (next: EditableWidgetDefinition) =>
     mutation.mutate({
       projectId,
       widgetId: editingOwnedWidget ? widget.id : undefined,
@@ -121,7 +113,10 @@ export function SavedWidgetEditor({
     isResolved &&
     readPath !== "unknown" &&
     !capabilities.isPending &&
-    !capabilities.data?.[widget.definition.kind]
+    (!capabilities.data?.[widget.definition.kind] ||
+      (widget.definition.kind === "multiQuery" &&
+        widget.definition.version === 1 &&
+        widget.definition.config.tabs.length > 1))
   ) {
     return (
       <Page
@@ -145,8 +140,6 @@ export function SavedWidgetEditor({
               readPath={readPath}
               dateRange={dateRange}
               filterState={[]}
-              selectedTabId={selectedTabId}
-              onSelectTab={setSelectedTabId}
             />
           </div>
         )}
@@ -195,6 +188,7 @@ export function SavedWidgetEditor({
         )
           return (
             <DashboardBlockEditor
+              placement={undefined}
               request={{
                 kind: "multiQuery",
                 preset: {
@@ -242,10 +236,18 @@ export function SavedWidgetEditor({
               }}
             />
           );
+        if (definition?.kind === "multiQuery" && definition.version === 1)
+          return (
+            <Dialog title="Convert this widget" noCapture>
+              <Dialog.Body>
+                Open this widget on a dashboard to split its charts into
+                separate widgets.
+              </Dialog.Body>
+            </Dialog>
+          );
         return (
           <MultiQueryEditor
             initial={definition?.config}
-            initialTabId={selectedTabId}
             projectId={projectId}
             dateRange={dateRange}
             filterState={[]}
@@ -253,7 +255,7 @@ export function SavedWidgetEditor({
             savePending={mutation.isPending}
             saveError={error}
             onSave={(config) =>
-              save({ version: 1, kind: "multiQuery", config })
+              save({ version: 2, kind: "multiQuery", config })
             }
             onCancel={() => {
               back();

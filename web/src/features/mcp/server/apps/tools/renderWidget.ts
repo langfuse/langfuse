@@ -67,12 +67,6 @@ const timeRanges = z.enum([...WIDGET_TIME_RANGES.keys()] as [
 ]);
 
 const renderOptions = {
-  tabId: z
-    .string()
-    .optional()
-    .describe(
-      "Named tab ID in a saved multi-query widget. Defaults to the first tab.",
-    ),
   widgetId: z
     .string()
     .optional()
@@ -106,17 +100,17 @@ const RenderWidgetBaseSchema = CreateDashboardWidgetBaseSchema.partial().extend(
     ...renderOptions,
     definition: z
       .object({
-        version: z.literal(1),
+        version: z.number().int().describe("2 for a chart, 1 for Markdown."),
         kind: z.enum(["multiQuery", "markdown"]),
         config: z
           .looseObject({})
           .describe(
-            "Markdown has title and content. Charts have title, description and tabs with queries, display and optional formulas. Use the same structure returned by getDashboardWidget.",
+            "Markdown has title and content. A chart has title, description, queries, display and optional formulas. Use getDashboardWidgetGuide when available for schema and examples; there are no tabs.",
           ),
       })
       .optional()
       .describe(
-        "Render a tabbed multi-query chart or Markdown without saving. No classic fields are needed when definition is supplied.",
+        "Render a single chart with multiple queries or Markdown without saving. No classic fields are needed when definition is supplied.",
       ),
     name: z
       .string()
@@ -459,7 +453,7 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
   description: [
     "Render a saved Langfuse widget, including named tabs, multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
     "Use it whenever a metrics question is better answered visually, e.g. 'what is our average cost?', 'latency by model this week', or to show a saved dashboard widget (pass widgetId).",
-    "For an unsaved tabbed chart or Markdown, pass definition with version, kind and config in the shape returned by getDashboardWidget; it is rendered without saving or requiring authoring access. Select a tab with tabId.",
+    "For an unsaved multi-query chart or Markdown, pass definition with version, kind and config; it is rendered without saving. When available, read getDashboardWidgetGuide for examples and use saveDashboardWidget to save the same definition.",
     "For an ad-hoc chart pass a widget definition in the same shape as createDashboardWidget (view, metrics with agg, dimensions, filters, chartType, chartConfig); it is rendered, not saved. To save the chart, pass the same arguments to createDashboardWidget.",
     "Pick the time range with timeRange, or a custom window with fromTimestamp and toTimestamp, and call the tool again for another range. The text result summarizes the chart (totals, peaks, latest values per series) and links to Langfuse; no follow-up query is needed to describe it.",
   ].join(" "),
@@ -495,7 +489,6 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
           return renderRichWidget({
             definition: input.definition,
             projectId: context.projectId,
-            tabId: input.tabId,
             window,
             url,
           });
@@ -507,7 +500,6 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
           return renderRichWidget({
             widget,
             definition: widget.definition,
-            tabId: input.tabId,
             projectId: context.projectId,
             window,
             url,

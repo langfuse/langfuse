@@ -21,6 +21,7 @@ import { llmConnectionsFeature } from "./llmConnections";
 import { mediaFeature } from "./media";
 import { batchEvaluationsFeature, evalsFeature } from "./evals";
 import { dashboardWidgetsFeature } from "./dashboardWidgets";
+import { dashboardWidgetAuthoringFeature } from "./dashboardWidgets/authoring";
 import { feedbackFeature } from "./feedback";
 import { experimentsFeature } from "./experiments";
 import { externalMediaStorageFeature } from "@/src/ee/features/external-media-storage/server/mcp";
@@ -80,6 +81,7 @@ const MCP_FEATURES = [
   evalsFeature,
   batchEvaluationsFeature,
   dashboardWidgetsFeature,
+  dashboardWidgetAuthoringFeature,
   feedbackFeature,
   experimentsFeature,
   externalMediaStorageFeature,

@@ -35,3 +35,5 @@ export type DashboardDefinition = z.infer<typeof DashboardDefinitionSchema>;
 export { compileMultiQueryFormula } from "./multiQueryFormula";
 export * from "./multiQuery";
 export * from "./widgetDefinition";
+
+export * from "./curatedDashboards";

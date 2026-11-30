@@ -13,6 +13,7 @@
 
 ## High-Signal Entry Points
 
+- Managed dashboards: `src/scripts/upsertLangfuseDashboards.ts` publishes the shared classic catalog and the independent chart/Markdown definitions in `packages/shared/src/features/dashboards/curatedDashboards.ts`. Preserve the classic dashboard rows; authenticated reads select the new placement layout only with feature access and after its widget rows have been published. Updates to managed rich widgets advance their revision.
 - Worker registration/lifecycle: `src/queues/workerManager.ts`
 - Queue processors: `src/queues/*`
 - Feature processors: `src/features/*`

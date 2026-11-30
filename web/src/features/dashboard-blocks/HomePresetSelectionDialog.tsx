@@ -97,7 +97,7 @@ export function HomePresetSelectionDialog({
       <Dialog.Body>
         <p className="text-muted-foreground mb-3 text-sm">
           {scores
-            ? "Choose up to four score definitions. Each gets a distribution tab and a trend tab."
+            ? "Choose up to four score definitions. Each offers a distribution chart and a trend chart."
             : "The widget will use these models as its starting filters."}
         </p>
         {loading && <p role="status">Loading {noun}…</p>}

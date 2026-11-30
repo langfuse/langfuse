@@ -980,3 +980,10 @@ export { aiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
 export { isAiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
 
 export { SaveWidgetDefinitionInput } from "./services/DashboardService/widget-definition-storage";
+
+export {
+  ConvertWidgetToChartsInput,
+  convertWidgetToCharts,
+} from "./services/DashboardService/chart-conversion";
+
+export { resolveCuratedDashboard } from "./services/DashboardService/curated-dashboard";

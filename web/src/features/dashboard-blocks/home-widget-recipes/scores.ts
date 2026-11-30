@@ -103,7 +103,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
     ];
   }
   const limitations = [
-    "The numeric and boolean table includes the count, mean and counts of values equal to 0 and 1. A dash means a query reached its 1,000-group limit and the count for that score is unknown. Categorical counts and the full-period total have their own tabs.",
+    "The numeric and boolean table includes the count, mean and counts of values equal to 0 and 1. A dash means a query reached its 1,000-group limit and the count for that score is unknown. Categorical counts and the full-period total are separate charts.",
   ];
   const tabs = [
     numeric,
@@ -169,7 +169,7 @@ export function scoreAnalytics(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
   if (supported.length > 4)
     return {
       reason:
-        "Select up to four score definitions. Each needs two chart tabs to preserve its distribution and trend.",
+        "Select up to four score definitions. Each needs two charts to preserve its distribution and trend.",
     };
   const tabs: MultiQueryTab[] = [];
   for (const [index, score] of supported.entries()) {

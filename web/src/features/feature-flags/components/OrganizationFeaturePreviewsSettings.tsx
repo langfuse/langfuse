@@ -21,6 +21,7 @@ import { Card } from "@/src/components/ui/card";
 import {
   featurePreviewFlags,
   featurePreviewLabels,
+  isFeaturePreviewAvailable,
   defaultOnFeaturePreviewFlags,
   type FeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
@@ -32,6 +33,11 @@ import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api } from "@/src/utils/api";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
+
+// Organization administrators manage preferences independently of each user's read path.
+const visiblePreviewFlags = featurePreviewFlags.filter((flag) =>
+  isFeaturePreviewAvailable(flag, { v4BetaEnabled: true }),
+);
 
 type ProposedChange = {
   flag: FeaturePreviewFlag;
@@ -82,6 +88,12 @@ export function OrganizationFeaturePreviewsSettings({
         utils.members.allFromOrg.invalidate(),
         session.update(),
       ]);
+      if (variables.flag === "dashboardWidgets") {
+        await Promise.all([
+          utils.dashboard.invalidate(),
+          utils.dashboardWidgets.invalidate(),
+        ]);
+      }
       showSuccessToast({
         operation: "organization_feature_preview.update",
         title: "Feature preview default updated",
@@ -132,7 +144,7 @@ export function OrganizationFeaturePreviewsSettings({
       ) : null}
 
       <div className="flex flex-col gap-3">
-        {featurePreviewFlags.map((flag) => {
+        {visiblePreviewFlags.map((flag) => {
           const selected = selectedDefaults.has(flag);
           const enabledForAdmin =
             session.data?.user?.featureFlags[flag] === true;

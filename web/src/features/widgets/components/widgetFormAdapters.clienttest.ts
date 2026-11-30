@@ -769,8 +769,9 @@ describe("saved widget editor adaptation", () => {
       filters,
       chartType: "NUMBER",
     });
-    if (adapted.kind !== "multiQuery") throw new Error("Expected tabbed chart");
-    expect(adapted.config.tabs[0].queries[0].filters).toEqual(filters);
+    if (adapted.kind !== "multiQuery" || adapted.version !== 2)
+      throw new Error("Expected tabbed chart");
+    expect(adapted.config.queries[0].filters).toEqual(filters);
   });
 
   it("canonicalizes saved widget labels without dropping unsupported filters", () => {
@@ -825,9 +826,10 @@ describe("saved widget editor adaptation", () => {
       chartType: "NUMBER",
     };
     const legacy = toSavedWidgetEditorDefinition(widget);
-    if (legacy.kind !== "multiQuery") throw new Error("Expected chart");
+    if (legacy.kind !== "multiQuery" || legacy.version !== 2)
+      throw new Error("Expected chart");
     expect(
-      legacy.config.tabs[0].queries[0].filters.find(
+      legacy.config.queries[0].filters.find(
         (filter) => filter.value === "release-1",
       )?.column,
     ).toBe("traceRelease");
@@ -839,8 +841,9 @@ describe("saved widget editor adaptation", () => {
         config: { title: widget.name, description: "", tabs: [tab] },
       },
     });
-    if (adapted.kind !== "multiQuery") throw new Error("Expected chart");
-    const queries = adapted.config.tabs[0].queries;
+    if (adapted.kind !== "multiQuery" || adapted.version !== 2)
+      throw new Error("Expected chart");
+    const queries = adapted.config.queries;
     const context = {
       readPath: "v4" as const,
       filterState: [],

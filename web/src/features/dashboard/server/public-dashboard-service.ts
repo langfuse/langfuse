@@ -77,7 +77,7 @@ const toInternalPlacement = (placement: PublicPlacement): InternalPlacement =>
         y_size: placement.height,
       };
 
-const toApiDashboard = (dashboard: DashboardDomain) =>
+export const toApiDashboard = (dashboard: DashboardDomain) =>
   DashboardSchema.parse({
     id: dashboard.id,
     createdAt: dashboard.createdAt,

@@ -400,6 +400,14 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "approval",
     availability: { scope: "dashboards:CUD" },
   },
+  saveDashboardWidget: {
+    approval: "approval",
+    availability: { scope: "dashboards:CUD" },
+  },
+  getDashboardWidgetGuide: {
+    approval: "auto",
+    availability: { scope: "dashboards:read" },
+  },
   listDashboardWidgets: {
     approval: "auto",
     availability: { scope: "dashboards:read" },

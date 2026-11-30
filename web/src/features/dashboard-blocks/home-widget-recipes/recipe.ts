@@ -1,6 +1,6 @@
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import {
-  type MultiQueryConfig,
+  type LegacyMultiQueryConfig,
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
 import { type ViewVersion } from "@langfuse/shared/query";
@@ -17,7 +17,7 @@ export type HomeWidgetRecipeContext = {
 };
 
 type ReadyRecipe = {
-  config: MultiQueryConfig;
+  config: LegacyMultiQueryConfig;
   initialTabId?: string;
   limitations: string[];
 };

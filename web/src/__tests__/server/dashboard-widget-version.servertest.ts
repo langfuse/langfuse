@@ -7,12 +7,17 @@ import { DashboardWidgetViews, prisma } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
+  LANGFUSE_HOME_DASHBOARD,
   LANGFUSE_HOME_DASHBOARD_DEFINITION,
   LANGFUSE_HOME_DASHBOARD_ID,
 } from "@langfuse/shared";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import type { Session } from "next-auth";
+import {
+  curatedDashboardWidgets,
+  selectCuratedDashboard,
+} from "@langfuse/shared/dashboards";
 import { requiresV2 } from "@langfuse/shared/query";
 import {
   mapLegacyUiTableFilterToView,
@@ -51,9 +56,22 @@ describe("dashboard widget minVersion", () => {
     sharedEnv.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
   });
 
-  function makeCaller(v4BetaEnabled = false) {
+  function makeCaller(v4BetaEnabled = false, internalView?: boolean) {
     const session: Session = createSession({
-      user: { id: userId, name: "Test User", v4BetaEnabled },
+      user: {
+        id: userId,
+        name: "Test User",
+        v4BetaEnabled,
+        ...(internalView !== undefined
+          ? {
+              email: "dashboard-review@langfuse.com",
+              featureFlags: {
+                ...createSession().user.featureFlags,
+                internalFeatures: internalView,
+              },
+            }
+          : {}),
+      },
       organizations: [
         {
           id: orgId,
@@ -442,6 +460,99 @@ describe("dashboard widget minVersion", () => {
       expect(res.homeDashboardId).toBeNull();
       expect(res.dashboard?.id).toBe(LANGFUSE_HOME_DASHBOARD_ID);
       expect(res.dashboard?.owner).toBe("LANGFUSE");
+    });
+
+    it("switches managed content by feature access and clones the viewed layout without changing customer copies", async () => {
+      const external = makeCaller(false, false);
+      const internal = makeCaller(false, true);
+      const oldView = await external.dashboard.getHomeDashboard({ projectId });
+      const newLayout = selectCuratedDashboard(
+        { ...LANGFUSE_HOME_DASHBOARD, owner: "LANGFUSE" },
+        true,
+      ).definition;
+      const neededIds = new Set(
+        newLayout.widgets.flatMap((item) =>
+          item.type === "widget" ? [item.widgetId] : [],
+        ),
+      );
+      const existing = await prisma.dashboardWidget.findMany({
+        where: { id: { in: [...neededIds] } },
+        select: { id: true },
+      });
+      const createdIds = [...neededIds].filter(
+        (id) => !existing.some((item) => item.id === id),
+      );
+      if (createdIds.length)
+        expect(
+          (await internal.dashboard.getHomeDashboard({ projectId })).dashboard
+            ?.definition,
+        ).toEqual(oldView.dashboard?.definition);
+      await prisma.dashboardWidget.createMany({
+        skipDuplicates: true,
+        data: curatedDashboardWidgets
+          .filter((widget) => createdIds.includes(widget.id))
+          .map((widget) => ({
+            id: widget.id,
+            projectId: null,
+            name: "Curated test fixture",
+            description: "",
+            view: "OBSERVATIONS",
+            dimensions: [],
+            metrics: [{ measure: "count", agg: "count" }],
+            filters: [],
+            chartType: "NUMBER",
+            chartConfig: { type: "NUMBER" },
+            definition: widget.definition,
+          })),
+      });
+      const newView = await internal.dashboard.getHomeDashboard({ projectId });
+      expect(oldView.dashboard?.definition).toEqual(
+        LANGFUSE_HOME_DASHBOARD_DEFINITION,
+      );
+      expect(newView.dashboard?.id).toBe(oldView.dashboard?.id);
+      expect(newView.dashboard?.definition.widgets.length).toBeGreaterThan(0);
+      expect(
+        newView.dashboard?.definition.widgets.every(
+          (item) => item.type === "widget",
+        ),
+      ).toBe(true);
+      const oldClone = await external.dashboard.cloneDashboard({
+        projectId,
+        dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+      });
+      const newClone = await internal.dashboard.cloneDashboard({
+        projectId,
+        dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+      });
+      try {
+        expect(oldClone.definition).toEqual(oldView.dashboard?.definition);
+        expect(newClone.definition).toEqual(newView.dashboard?.definition);
+        const oldCloneForStaff = await internal.dashboard.getDashboard({
+          projectId,
+          dashboardId: oldClone.id,
+        });
+        const newCloneForReader = await external.dashboard.getDashboard({
+          projectId,
+          dashboardId: newClone.id,
+        });
+        expect(oldCloneForStaff.definition).toEqual(oldClone.definition);
+        expect(newCloneForReader.definition).toEqual(newClone.definition);
+        expect(
+          (
+            await external.dashboard.getDashboard({
+              projectId,
+              dashboardId: LANGFUSE_HOME_DASHBOARD_ID,
+            })
+          ).definition,
+        ).toEqual(oldView.dashboard?.definition);
+      } finally {
+        await prisma.dashboard.deleteMany({
+          where: { id: { in: [oldClone.id, newClone.id] }, projectId },
+        });
+        await prisma.dashboardWidget.deleteMany({
+          where: { id: { in: createdIds }, projectId: null },
+        });
+      }
     });
 
     it("resolves a set pointer and clears back to the default", async () => {

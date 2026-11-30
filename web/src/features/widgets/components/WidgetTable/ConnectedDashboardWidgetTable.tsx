@@ -1,4 +1,7 @@
-import { widgetDefinitionSchema } from "@langfuse/shared/dashboards";
+import {
+  widgetDefinitionSchema,
+  toEditableWidgetDefinition,
+} from "@langfuse/shared/dashboards";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -201,13 +204,15 @@ function ConnectedDashboardWidgetTableContent({
         if (exportSource.definition) {
           await saveDefinitionAsync({
             projectId,
-            definition: widgetDefinitionSchema.parse({
-              ...exportSource.definition,
-              config: {
-                ...exportSource.definition.config,
-                title: `${exportSource.name.slice(0, 190)} (Copy)`,
-              },
-            }),
+            definition: toEditableWidgetDefinition(
+              widgetDefinitionSchema.parse({
+                ...exportSource.definition,
+                config: {
+                  ...exportSource.definition.config,
+                  title: `${exportSource.name.slice(0, 190)} (Copy)`,
+                },
+              }),
+            ),
           });
         } else {
           await createWidgetAsync({
