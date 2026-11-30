@@ -21,7 +21,7 @@ export function FeatureReleaseStatus({ status }: FeatureReleaseStatusProps) {
   const { text, color } = RELEASE_STATUSES[status];
   return (
     <BadgeShell color={color} size="sm">
-      <span className="uppercase">{text}</span>
+      <span className="cap-height-box uppercase">{text}</span>
     </BadgeShell>
   );
 }

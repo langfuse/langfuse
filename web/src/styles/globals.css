@@ -1136,6 +1136,20 @@
   }
 }
 
+/* For a line of capitals inside a centring parent. The box is the cap height
+   rounded up to whole pixels, with the baseline on its bottom edge, so the
+   parent centres the letters instead of the line box. When the parent's inner
+   height has the box's parity (Badge: odd heights, 9px caps) the baseline
+   lands on a whole pixel at any device scale. Browsers without `text-box`
+   keep the plain line box. */
+@utility cap-height-box {
+  @supports (text-box: trim-both cap alphabetic) {
+    height: round(up, 1cap, 1px);
+    align-content: end;
+    text-box: trim-both cap alphabetic;
+  }
+}
+
 /* Tailwind's `sr-only` verbatim, plus `top: 0; left: 0`. Without them the box
    sits at its static position, and since it is absolute, its containing block
    is the nearest positioned ancestor — usually far outside the scroll container
