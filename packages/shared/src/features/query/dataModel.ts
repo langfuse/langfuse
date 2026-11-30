@@ -1857,8 +1857,8 @@ const internalViewDeclarations = {
 /**
  * Every view a dashboard query can name, the internal
  * `SCORES_LISTABLE_COUNT_VIEW` included, by version and view name, with the
- * literal dimension and measure names of its declaration. `typedQuery.ts`
- * derives the typed-query field names from it.
+ * literal dimension and measure names of its declaration. `TypedQuery`
+ * and its field-name types derive from it.
  */
 export type TypedViewDeclarations = {
   [Ver in ViewVersion]: (typeof declaredViews)[Ver] & {
