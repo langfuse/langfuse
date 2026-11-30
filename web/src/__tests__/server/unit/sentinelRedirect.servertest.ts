@@ -68,7 +68,7 @@ const makeSession = (projectIds: string[]) => ({
 describe("sentinel redirect /project/~/", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("unauthenticated: redirects to sign-in with callbackUrl", async () => {
+  it("unauthenticated: redirects to sign-in with targetPath", async () => {
     getServerAuthSessionMock.mockResolvedValue(null);
 
     const result = await getServerSideProps(
@@ -77,7 +77,7 @@ describe("sentinel redirect /project/~/", () => {
 
     expect(result).toEqual({
       redirect: {
-        destination: `/auth/sign-in?callbackUrl=${encodeURIComponent("/project/~/traces")}`,
+        destination: `/auth/sign-in?targetPath=${encodeURIComponent("/project/~/traces")}`,
         permanent: false,
       },
     });

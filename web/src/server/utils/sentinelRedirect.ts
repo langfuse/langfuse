@@ -79,7 +79,7 @@ const signInRedirect = async ({ getSession, resolvedUrl }: SentinelContext) => {
   const session = await getSession();
   if (!session?.user)
     return redirect(
-      `/auth/sign-in?callbackUrl=${encodeURIComponent(resolvedUrl)}`,
+      `/auth/sign-in?targetPath=${encodeURIComponent(resolvedUrl)}`,
     );
 };
 
