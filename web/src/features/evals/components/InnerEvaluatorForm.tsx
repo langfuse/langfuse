@@ -67,7 +67,6 @@ import {
   EvalVersionCallout,
   getEvalVersionCalloutContent,
 } from "@/src/features/evals/components/EvalVersionCallout";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   Dialog,
   DialogBody,
@@ -84,7 +83,7 @@ import {
   FlaskConical,
   InfoIcon,
   ListTree,
-  ExternalLink,
+  SquareArrowOutUpRight,
 } from "@langfuse/icons";
 import Link from "next/link";
 import {
@@ -155,7 +154,11 @@ const TracesPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {/* Match peek tables: preview state stays local and never touches the URL. */}
             <PeekTableStateProvider>
               <TracesTable
@@ -210,7 +213,11 @@ const ObservationsPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {showSdkUpgradeMessage ? (
               <div className="flex h-[30dvh] flex-col items-center justify-center gap-2 border-t p-4 text-center">
                 <AlertTriangle size="xl" __rawClassName="text-dark-yellow " />
@@ -298,7 +305,11 @@ function CodeEvalSourceLink({
         rel="noopener noreferrer"
       >
         Edit source code
-        <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+        <SquareArrowOutUpRight
+          size="base"
+          color="default"
+          __rawClassName="ml-1"
+        />
       </Link>
     </Button>
   ) : (
@@ -308,7 +319,11 @@ function CodeEvalSourceLink({
       title="Only user-managed templates can be edited"
     >
       Edit source code
-      <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+      <SquareArrowOutUpRight
+        size="base"
+        color="default"
+        __rawClassName="ml-1"
+      />
     </Button>
   );
 

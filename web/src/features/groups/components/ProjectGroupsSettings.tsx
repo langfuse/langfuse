@@ -237,9 +237,7 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
             </GroupRoleDialog>
           );
         }}
-      >
-        {() => null}
-      </DialogController>
+      />
       <TableCard
         tableName="project groups"
         columns={projectGroupColumns((group) => setOpenGroupId(group.id))}

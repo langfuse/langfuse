@@ -1,5 +1,5 @@
 import { type Role } from "@langfuse/shared";
-import { grantsAccess, includesRole } from "@langfuse/shared/rbac";
+import { grantsAccess, subsumesRole } from "@langfuse/shared/rbac";
 
 import { roleName } from "@/src/features/rbac/components/roleDisplay";
 import { byPermissionCount } from "@/src/features/rbac/utils/byPermissionCount";
@@ -60,7 +60,7 @@ export function resolveGroupRole(
     return { role: orgRole, tag: orgRoleTag(orgRole), editing: orgRole };
   const inherited = onProjectLevel(orgRole);
   const projectApplies =
-    projectRole !== null && !includesRole(inherited, projectRole, "project");
+    projectRole !== null && !subsumesRole(inherited, projectRole, "project");
   let tag = "No role here";
   if (projectRole !== null) tag = "Set on this project";
   else if (inherited !== "NONE") tag = "Inherited from organization";

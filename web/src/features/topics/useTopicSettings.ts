@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { type TopicFacet, type TopicRule } from "@langfuse/shared/topics";
 import { useAutomaticProcessing } from "./useAutomaticProcessing";

@@ -102,9 +102,6 @@ export const viewDeclaration = z.object({
       joinConditionSql: z.string(),
       timeDimension: z.string(),
       useFinal: z.boolean().optional(),
-      // Join a server-built subquery instead of the raw table. The query
-      // builder owns its time and tenancy filters; `timeDimension` is unused.
-      source: z.enum(["eventsTraceAttributes"]).optional(),
     }),
   ),
   // Segments are used to apply "constant" filters to the query. For example, if we only want one type of observations.
@@ -130,6 +127,7 @@ export const views = z.enum([
   "scores-numeric",
   "scores-categorical",
   "scores-boolean",
+  "billable-units",
   // "sessions",
   // "users",
 ]);
@@ -141,6 +139,7 @@ export const viewsV2 = z.enum([
   "scores-numeric",
   "scores-categorical",
   "scores-boolean",
+  "billable-units",
 ]);
 
 /**
@@ -163,6 +162,7 @@ export const persistedWidgetViewToQueryView = {
   SCORES_NUMERIC: "scores-numeric",
   SCORES_BOOLEAN: "scores-boolean",
   SCORES_CATEGORICAL: "scores-categorical",
+  BILLABLE_UNITS: "billable-units",
 } as const satisfies Record<string, z.infer<typeof views>>;
 
 export const viewVersions = z.enum(["v1", "v2"]);

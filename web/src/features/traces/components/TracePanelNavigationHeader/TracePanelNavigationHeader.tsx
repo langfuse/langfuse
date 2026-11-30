@@ -15,11 +15,11 @@ import { useSearch } from "@/src/features/traces/contexts/SearchProvider";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useTraceGraphData } from "@/src/features/traces/contexts/TraceGraphDataProvider";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { type GraphUnavailableReason } from "@/src/features/traces/fns/graphAvailability";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { Command, CommandInput } from "@/src/components/ui/command";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import {
   ChevronDown,
@@ -93,11 +93,11 @@ function TracePanelNavigationHeaderLoading({
             />
           </div>
           <div className="col-start-2 row-start-1 flex h-7 min-w-0 items-center px-2">
-            <Skeleton className="h-3 w-16" />
+            <div className="bg-skeleton h-3 w-16 rounded-md" />
           </div>
           <div className={toolsSlotClassName}>
-            <Skeleton className="size-7 rounded-md" />
-            <Skeleton className="ml-2 h-7 w-56 rounded-md" />
+            <div className="bg-skeleton size-7 rounded-md" />
+            <div className="bg-skeleton ml-2 h-7 w-56 rounded-md" />
           </div>
         </div>
       </div>
@@ -138,6 +138,7 @@ function TracePanelNavigationHeaderExpanded({
   const [headerContainerRef, headerContainerSize] =
     useElementSize<HTMLDivElement>();
   const isSearchWrapped = (headerContainerSize?.width ?? Infinity) <= 299;
+  const { isEmbedded } = useTracePresentation();
 
   // When the detail (info) panel is closed, the tree/timeline owns the whole
   // surface — so the left "collapse panel" toggle would only shrink the one
@@ -305,14 +306,20 @@ function TracePanelNavigationHeaderExpanded({
               </DropdownMenu>
             </div>
 
-            <div className="ml-2 hidden @min-[330px]/navheader:block">
-              <ViewModeSwitch
-                activeView={activeView}
-                graphDisabledReason={graphDisabledReason}
-                onSelect={handleSelectView}
-              />
-            </div>
-            <div className="ml-2 @min-[330px]/navheader:hidden">
+            {!isEmbedded && (
+              <div className="ml-2 hidden @min-[330px]/navheader:block">
+                <ViewModeSwitch
+                  activeView={activeView}
+                  graphDisabledReason={graphDisabledReason}
+                  onSelect={handleSelectView}
+                />
+              </div>
+            )}
+            <div
+              className={
+                isEmbedded ? "ml-2" : "ml-2 @min-[330px]/navheader:hidden"
+              }
+            >
               <DropdownMenuController
                 align="end"
                 renderMenu={() => (

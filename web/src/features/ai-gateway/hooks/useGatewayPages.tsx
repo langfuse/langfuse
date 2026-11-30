@@ -12,6 +12,8 @@ import { GatewayIngestionHeaderAction } from "@/src/features/ai-gateway/componen
 import { GatewayOverviewPage } from "@/src/features/ai-gateway/components/GatewayOverviewPage/GatewayOverviewPage";
 import { GatewayBudgetsPage } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/GatewayBudgetsPage";
 import { GatewayBudgetsHeaderActions } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsHeaderActions/GatewayBudgetsHeaderActions";
+import { GatewayGuardrailsHeaderActions } from "@/src/features/ai-gateway/components/GatewayGuardrailsHeaderActions/GatewayGuardrailsHeaderActions";
+import { GatewayGuardrailsPage } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/GatewayGuardrailsPage";
 import { buildGatewayBudgetsTabs } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/fns/buildGatewayBudgetsTabs";
 import { useGatewayBudgetsTab } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayBudgetsTab";
 import { buildGatewayModelsTabs } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/buildGatewayModelsTabs";
@@ -46,6 +48,8 @@ type GatewayPageEntry = {
   actionsLeft?: ReactNode;
   /** Rendered on the right of the page title row. */
   actions?: ReactNode;
+  /** Rendered inline in the mobile header instead of folding into an overflow popover. */
+  mobileActions?: ReactNode;
   help?: { description: string; href?: string };
   show: boolean;
   /** Set when the page needs the gateway set up first. */
@@ -57,10 +61,6 @@ export function useGatewayPages(): GatewayPageEntry[] {
   const { organization } = useQueryProjectOrOrganization();
   const access = useGatewaySettingsAccess(organization?.id);
   const disabledReason = useGatewaySetupRequiredReason(organization?.id);
-  const canReadSettings = useHasOrganizationAccess({
-    organizationId: organization?.id,
-    scope: "organizationSettings:read",
-  });
   const canInviteMembers = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationMembers:CUD",
@@ -96,7 +96,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
 
   if (!organization) return [];
 
-  const visible = gatewayPageVisibility(access, canReadSettings);
+  const visible = gatewayPageVisibility(access);
   /** The not-set-up notice carries its own title, so the page title row is dropped. */
   const showsNotSetUpNotice =
     !access.canManageGateway && access.isIngestionConfigured === false;
@@ -159,6 +159,24 @@ export function useGatewayPages(): GatewayPageEntry[] {
         access.showNotDeployedNotice,
       fullBleed: overviewSetup.isSetupOpen,
       show: visible[GATEWAY_PAGE_SLUGS.overview],
+    },
+    {
+      title: "Gateway keys",
+      slug: GATEWAY_PAGE_SLUGS.apiKeys,
+      cmdKKeywords: ["gateway", "api", "keys", "metadata", "credentials"],
+      content: <GatewayApiKeysPage organizationId={organization.id} />,
+      actions:
+        !access.isSetupStatusPending &&
+        (access.canManageGateway || access.isIngestionConfigured !== false) &&
+        !showsFirstKeyPlaceholder ? (
+          <GatewayApiKeysHeaderActions
+            organizationId={organization.id}
+            canInvite={access.canManageGateway && canInviteMembers}
+          />
+        ) : undefined,
+      hideTitle: showsNotSetUpNotice,
+      show: visible[GATEWAY_PAGE_SLUGS.apiKeys],
+      disabledReason,
     },
     {
       title: "Connections & Models",
@@ -227,21 +245,37 @@ export function useGatewayPages(): GatewayPageEntry[] {
       disabledReason,
     },
     {
-      title: "Gateway keys",
-      slug: GATEWAY_PAGE_SLUGS.apiKeys,
-      cmdKKeywords: ["gateway", "api", "keys", "metadata", "credentials"],
-      content: <GatewayApiKeysPage organizationId={organization.id} />,
+      title: "Guardrails",
+      slug: GATEWAY_PAGE_SLUGS.guardrails,
+      cmdKKeywords: [
+        "gateway",
+        "guardrails",
+        "pii",
+        "secrets",
+        "block",
+        "log",
+        "safety",
+      ],
+      content: access.showNotDeployedNotice ? (
+        <GatewayNotDeployedNotice />
+      ) : (
+        <GatewayGuardrailsPage organizationId={organization.id} />
+      ),
       actions:
-        !access.isSetupStatusPending &&
-        (access.canManageGateway || access.isIngestionConfigured !== false) &&
-        !showsFirstKeyPlaceholder ? (
-          <GatewayApiKeysHeaderActions
-            organizationId={organization.id}
-            canInvite={access.canManageGateway && canInviteMembers}
-          />
+        access.canManageGateway &&
+        !access.showNotDeployedNotice &&
+        !showsNotSetUpNotice ? (
+          <GatewayGuardrailsHeaderActions organizationId={organization.id} />
         ) : undefined,
-      hideTitle: showsNotSetUpNotice,
-      show: visible[GATEWAY_PAGE_SLUGS.apiKeys],
+      mobileActions:
+        access.canManageGateway &&
+        !access.showNotDeployedNotice &&
+        !showsNotSetUpNotice ? (
+          <GatewayGuardrailsHeaderActions organizationId={organization.id} />
+        ) : undefined,
+      scrollable: true,
+      hideTitle: showsNotSetUpNotice || access.showNotDeployedNotice,
+      show: visible[GATEWAY_PAGE_SLUGS.guardrails],
       disabledReason,
     },
   ];

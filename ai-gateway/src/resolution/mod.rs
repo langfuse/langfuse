@@ -1,14 +1,15 @@
 //! Resolve credentials through trusted Web before any provider execution.
-mod bedrock;
+pub(crate) mod bedrock;
 mod contracts;
 pub(crate) mod signing;
 mod vertex;
 
-pub(crate) use contracts::SpendLimit;
+pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
+pub(crate) use contracts::{SpendLimit, string_enum, valid_extra_header};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -614,7 +615,7 @@ impl SpendLimitExceeded {
     }
 }
 
-fn valid_token(value: &str) -> bool {
+pub(crate) fn valid_token(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
@@ -646,6 +647,9 @@ pub enum ResolutionError {
     /// The key has spend limits, but Langfuse has no price for the model.
     #[error("spend limit cannot price the model")]
     SpendLimitUnpricedModel,
+    /// A guardrail blocked or could not evaluate the request.
+    #[error("rejected by a guardrail")]
+    GuardrailBlocked(crate::guardrails::GuardrailRejection),
     /// The gateway's memory budget cannot cover another request.
     #[error("gateway at capacity")]
     Busy,

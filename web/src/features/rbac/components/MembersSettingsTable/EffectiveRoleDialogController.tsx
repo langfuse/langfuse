@@ -4,7 +4,7 @@ import { Building, Check, House } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
 import {
   grantsAccess,
-  includesRole,
+  subsumesRole,
   resolveEffectiveRoles,
   type AccessLevel,
 } from "@langfuse/shared/rbac";
@@ -87,7 +87,7 @@ export function resolveEffectiveRole({
   const groupFloor =
     grants.find((grant) => grant.role !== "AI_GATEWAY")?.role ?? null;
   const role =
-    groupFloor && !includesRole(ownRole, groupFloor, level)
+    groupFloor && !subsumesRole(ownRole, groupFloor, level)
       ? groupFloor
       : ownRole;
   const roles = resolveEffectiveRoles(
@@ -114,7 +114,7 @@ export const belowGroupFloor =
   (effective: EffectiveRole, { allowNone }: { allowNone: boolean }) =>
   (role: Role) => {
     const floor = effective.groupFloor;
-    if (!floor || role === floor || !includesRole(floor, role, effective.level))
+    if (!floor || role === floor || !subsumesRole(floor, role, effective.level))
       return undefined;
     if (allowNone && role === "NONE") return undefined;
     const names = joinNames(
