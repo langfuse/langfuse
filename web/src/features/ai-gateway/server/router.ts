@@ -865,12 +865,12 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  /** Broadest exceeded spend budget that blocks the caller's traffic, or null when none is exceeded. */
-  getExceededBudgetStatus: protectedOrganizationProcedure
+  /** Broadest exceeded spend budget blocking the caller's traffic and, for non-managers, their own user-level budget. */
+  getBudgetStatus: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      return new GatewaySpendLimitService(ctx.prisma).getExceededBudgetStatus({
+      return new GatewaySpendLimitService(ctx.prisma).getBudgetStatus({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
           session: ctx.session,
