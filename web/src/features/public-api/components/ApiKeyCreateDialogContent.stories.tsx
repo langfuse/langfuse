@@ -156,6 +156,9 @@ export const CreatedOrganizationKey = meta.story({
     await expect(body.textContent).toContain(
       "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
     );
+    await expect(body.textContent).toContain(
+      "Also add the LANGFUSE_MCP_TOKEN export to your shell profile",
+    );
     await expect(body.textContent).not.toContain(SECRET_KEY);
 
     await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
