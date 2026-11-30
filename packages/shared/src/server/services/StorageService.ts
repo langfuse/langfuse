@@ -1,4 +1,4 @@
-/* oxlint-disable prefer-const, unicorn/throw-new-error -- baseline before rule enablement */
+/* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import { readFileSync } from "node:fs";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
@@ -518,7 +518,7 @@ export class StorageServiceFactory {
   }
 }
 
-let azureContainersExists: Record<string, boolean> = {};
+const azureContainersExists: Record<string, boolean> = {};
 class AzureBlobStorageService implements StorageService {
   private client: ContainerClient;
   private container: string;
@@ -2258,7 +2258,7 @@ class OCIObjectStorageService implements StorageService {
         );
       }
       const baseUrl = new URL(base);
-      let url = new URL(accessUri, baseUrl).toString();
+      const url = new URL(accessUri, baseUrl).toString();
       return url;
     } catch (err) {
       logger.error(
