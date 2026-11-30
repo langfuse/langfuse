@@ -1,0 +1,193 @@
+{
+  "isoWeek": "2026-W49",
+  "window": { "from": "2026-11-24", "to": "2026-11-30" },
+  "analysedAt": "2026-11-30",
+  "pass": 1,
+  "chart": "charts/2026-W49-1130.svg",
+  "population": "successful merge_group runs only; weekly aggregate = median of the dense (n>=5) daily medians",
+  "denseDays": ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27"],
+  "thinDays": { "2026-11-28": 2, "2026-11-29": 2, "2026-11-30": 0 },
+  "sampledRuns": 32,
+
+  "totalRuns": {
+    "mergeGroup": 283,
+    "success": 264,
+    "failed": 19,
+    "cancelled": 0,
+    "failureRatePct": 6.7,
+    "rawFailures": 19,
+    "distinctIncidents": 13,
+    "cascades": 2,
+    "cascadeRuns": 8,
+    "testShare": "11/19",
+    "productCheckShare": "6/19 (typecheck) + 2/19 (knip)",
+    "infraShare": "0/19",
+    "externalProviderShare": "3/19",
+    "ambiguous": "0/19"
+  },
+
+  "weeklyAggregate": {
+    "perceived": 273,
+    "gated": 227,
+    "execution": 268,
+    "runnerWait": 6,
+    "webBuildStep": 55,
+    "webRunTestsStep": 94,
+    "webJob": 197,
+    "workerBuildStep": 37,
+    "workerRunTestsStep": 102,
+    "workerJob": 179,
+    "e2eTestsJob": 128,
+    "e2eBuildStep": 28,
+    "e2eRunStep": 46,
+    "storybookJob": 119,
+    "storybookRunStep": 88,
+    "e2eServerJob": 146,
+    "aiGatewayE2eJob": 163,
+    "fipsMaxJob": 267,
+    "executionMinusE2e": 268,
+    "unit": "seconds"
+  },
+
+  "bimodalWarning": {
+    "workerBuildStep": "weekly 37 is a mid-week step change artefact, not a level: 50 before #20811, 26 after",
+    "workerRunTestsStep": "weekly 102 is an artefact: 125 before #20811, 86 after",
+    "workerJob": "219 before, 149 after",
+    "aiGatewayE2eJob": "284 before, 150.5 after",
+    "webBuildStep": "genuinely bimodal within the week on Turbo remote-cache hit/miss: 23-25s (4 of 32 runs) vs 46-81s"
+  },
+
+  "pooled": {
+    "n": 32,
+    "gatedP50": 228,
+    "gatedP75": 259,
+    "gatedP90": 319,
+    "perceivedP50": 277,
+    "perceivedP75": 295,
+    "perceivedP90": 345
+  },
+
+  "dailyMedians": {
+    "2026-11-24": { "n": 7, "perceived": 345, "gated": 319, "execution": 339, "runnerWait": 6, "webBuild": 72, "webRunTests": 114, "webJob": 245, "workerBuild": 56, "workerRunTests": 128, "workerJob": 244, "e2eJob": 179, "e2eBuild": 46, "e2eRun": 56, "storybookJob": 126, "storybookRun": 99, "aiGwE2e": 294, "e2eServer": 181, "fipsMax": 338 },
+    "2026-11-25": { "n": 7, "perceived": 283, "gated": 241, "execution": 279, "runnerWait": 5, "webBuild": 58, "webRunTests": 97, "webJob": 202, "workerBuild": 48, "workerRunTests": 117, "workerJob": 208, "e2eJob": 130, "e2eBuild": 29, "e2eRun": 46, "storybookJob": 112, "storybookRun": 88, "aiGwE2e": 167, "e2eServer": 158, "fipsMax": 278 },
+    "2026-11-26": { "n": 7, "perceived": 263, "gated": 213, "execution": 257, "runnerWait": 6, "webBuild": 51, "webRunTests": 91, "webJob": 191, "workerBuild": 26, "workerRunTests": 86, "workerJob": 149, "e2eJob": 122, "e2eBuild": 24, "e2eRun": 45, "storybookJob": 110, "storybookRun": 87, "aiGwE2e": 140.5, "e2eServer": 133, "fipsMax": 256 },
+    "2026-11-27": { "n": 7, "perceived": 260, "gated": 206, "execution": 256, "runnerWait": 5, "webBuild": 50, "webRunTests": 90, "webJob": 189, "workerBuild": 26, "workerRunTests": 86, "workerJob": 150, "e2eJob": 126, "e2eBuild": 26, "e2eRun": 46, "storybookJob": 128, "storybookRun": 86, "aiGwE2e": 159, "e2eServer": 134, "fipsMax": 255 },
+    "2026-11-28": { "n": 2, "perceived": 259, "gated": 206, "execution": 253, "runnerWait": 6, "webBuild": 52, "webRunTests": 88, "webJob": 189, "workerBuild": 25, "workerRunTests": 84, "workerJob": 147, "e2eJob": 144, "e2eBuild": 38, "e2eRun": 54, "storybookJob": 123, "storybookRun": 83, "e2eServer": 138, "fipsMax": 253 },
+    "2026-11-29": { "n": 2, "perceived": 256, "gated": 189, "execution": 251, "runnerWait": 5, "webBuild": 37, "webRunTests": 89, "webJob": 174, "workerBuild": 25, "workerRunTests": 84, "workerJob": 146, "e2eJob": 125, "e2eBuild": 22, "e2eRun": 50, "storybookJob": 130, "storybookRun": 87, "e2eServer": 129, "fipsMax": 250 }
+  },
+
+  "perRunArrays": {
+    "note": "gated seconds per sampled successful merge_group run, so a later pass can repool without re-paging the API",
+    "2026-11-24": [281, 297, 319, 354, 450, 507, 303],
+    "2026-11-25": [239, 241, 259, 248, 233, 253, 231],
+    "2026-11-26": [203, 222, 228, 181, 213, 231, 187],
+    "2026-11-27": [204, 195, 180, 206, 211, 218, 222],
+    "2026-11-28": [209, 203],
+    "2026-11-29": [176, 202]
+  },
+
+  "gateDeterminant": {
+    "method": "which gating job finished last before all-ci-passed started, over 32 sampled successful runs",
+    "tests-web (*)": 18,
+    "tests-worker (mode)": 4,
+    "test-ai-gateway-e2e": 3,
+    "tests-fips (web)": 3,
+    "tests-fips (worker)": 2,
+    "test-docker-build (worker)": 2
+  },
+
+  "executionPole": {
+    "tests-fips (worker)": 32,
+    "note": "tests-fips (worker) is the longest job in ALL 32 sampled runs (fipsMax 267s ~= execution 268s) yet gates nothing. executionMinusE2e now EQUALS execution (268) because e2e-tests no longer touches the execution envelope - fips alone sets it. W48 had execution 281 vs executionMinusE2e 125."
+  },
+
+  "aiGatewayConditional": {
+    "ranIn": 10,
+    "of": 32,
+    "note": "test-ai-gateway-e2e is path-filtered. gated median 265s in the 10 runs where it ran vs 212s in the 22 where it did not = ~53s, essentially unchanged from W48's ~55s even though the job itself halved (284 -> 150.5s)."
+  },
+
+  "failures": {
+    "typecheck and native checks :: typecheck (web#typecheck)": { "count": 6, "when": "2026-11-26 10:20-10:42", "class": "broken-commit cascade (1 incident)", "test": null, "note": "turbo collapses the TS diagnostic inside a ##[group]; the tail shows only cargo Compiling lines then 'ERROR run failed: command exited (1)' / 'Failed: web#typecheck'. Job-level attribution only." },
+    "knip :: run knip in production mode": { "count": 2, "when": "2026-11-26 15:13 and 15:18", "class": "broken-commit cascade (1 incident)", "test": null, "unusedExports": ["TOKEN_RENEWAL_MARGIN_SECONDS", "TOKEN_FILE_RECHECK_MS", "FileTokenSource", "ClientCredentialsTokenSource", "resetClickhouseAuthForTests", "type ClientCredentialsConfig"], "file": "packages/shared/src/server/clickhouse/auth.ts" },
+    "test-worker-llm-connections": { "count": 3, "when": "2026-11-24 15:12, 2026-11-25 08:27, 2026-11-25 10:10", "class": "external provider", "tests": ["topicsLlmProviders.test.ts > Topics LLM provider tests > Bedrock > cluster naming (eu.anthropic.claude-haiku-5-5)", "topicsLlmProviders.test.ts > Topics LLM provider tests > Bedrock (API key) > cluster naming (eu.anthropic.claude-haiku-5-5)"], "retries": 0, "assertion": "returned no usable structured output" },
+    "tests-worker (mode, mode-azure)": { "count": 2, "when": "2026-11-26", "class": "test", "test": "otelReplay.properties.providers.test.ts > OTEL replay adversarial properties > stores the same row and gives evaluation the same observation for the attributes the...", "retries": 0, "note": "seeded fast-check property test - read the counterexample before calling it a flake. Same test passes at 8.54s in the 11-27 sampled successful worker run." },
+    "tests-fips (web)": { "count": 3, "when": "2026-11-25 10:20, 2026-11-26 09:51, 2026-11-27 14:00", "class": "test, FIPS-only", "testsOn1127": ["datasets-metrics.servertest.ts > datasets.allDatasetsMetrics > should return metrics for datasets with runs", "datasets-metrics.servertest.ts > datasets.allDatasetsMetrics > should return metrics for datasets without runs", "datasets-metrics.servertest.ts > datasets.allDatasetsMetrics > should return metrics for multiple datasets", "table-view-preset-retirement.servertest.ts > system preset retirement > treats a project default pointing at a retired system preset as no default", "table-view-preset-retirement.servertest.ts > system preset retirement > falls through a retired user default to a live project default", "table-view-preset-retirement.servertest.ts > system preset retirement > still resolves a default pointing at a live system preset", "table-view-preset-retirement.servertest.ts > system preset retirement > leaves user views out of the retirement check", "unstable-billable-units-api.servertest.ts > GET /api/public/unstable/organizations/billable-units > returns the organization's billable units per bucket and"], "retries": 0, "decisiveEvidence": "in all 3 runs every tests-web matrix leg on the SAME commit passed and tests-fips (worker) passed; only the FIPS web leg failed. 11-25 and 11-26 tails not parsed (budget).", "blocking": false },
+    "tests-web (mode)": { "count": 2, "when": "2026-11-27 09:01 (sha bee4081d) and 2026-11-27 10:05 (sha 31a5959b)", "class": "test, probable flake", "test": "src/__tests__/server/models-trpc.servertest.ts > models tRPC router > lists and reads models whose usage keys contain dots", "retries": 0, "decisiveEvidence": "DIFFERENT SHAs an hour apart, and on both commits mode-azure, mode-redis-cluster, tests-web-client and tests-fips (web) all passed. Single-leg, cross-commit => flake, not a broken commit." },
+    "tests-storybook": { "count": 1, "when": "2026-11-27", "class": "test", "test": "ProjectDropdownMenu.stories.tsx > (Test) Search projects", "retries": 0 }
+  },
+
+  "slowestFiles": {
+    "worker (post-#20811, 11-27 successful run)": [
+      { "file": "src/__tests__/otelReplay.properties.providers.test.ts", "s": 61.28, "tests": 3 },
+      { "file": "src/__tests__/otelReplay.properties.sideEffects.test.ts", "s": 54.01, "tests": 2 },
+      { "file": "src/__tests__/otelReplay.properties.test.ts", "s": 42.08, "tests": 2 },
+      { "file": "src/__tests__/otelReplay.integration.test.ts", "s": 35.54, "tests": 61 },
+      { "file": "src/__tests__/batchExport.test.ts", "s": 14.49, "tests": 72 }
+    ],
+    "worker (pre-#20811, 11-25 successful run)": [
+      { "file": "src/__tests__/otelReplay.properties.test.ts", "s": 115.71, "tests": 6 },
+      { "file": "src/__tests__/otelReplay.integration.test.ts", "s": 36.93, "tests": 59 }
+    ],
+    "web (11-27 successful run)": [
+      { "file": "src/__tests__/server/repositories/event-repository.servertest.ts", "s": 23.04, "tests": 109 },
+      { "file": "src/__tests__/server/queryBuilder.servertest.ts", "s": 15.78, "tests": 128 },
+      { "file": "src/__tests__/server/score-comparison-analytics.servertest.ts", "s": 13.92, "tests": 46 },
+      { "file": "src/__tests__/server/ingestion-api.servertest.ts", "s": 13.73, "tests": 67 },
+      { "file": "src/__tests__/server/traces-api.servertest.ts", "s": 12.28, "tests": 84 }
+    ],
+    "storybook (11-26 successful run)": [
+      { "file": "src/features/sessions/.../SessionConversationalView/SessionConversationalView.stories.tsx", "s": 15.12 },
+      { "file": "src/features/traces/components/TraceTimelineDense/TimelineDense.stories.tsx", "s": 9.14, "tests": 56 },
+      { "file": "src/features/topics/TopicTreemapView.stories.tsx", "s": 8.19, "tests": 9 },
+      { "file": "src/features/in-app-agent/components/InAppAgentWindow.stories.tsx", "s": 7.63, "tests": 39 }
+    ],
+    "slowestSingleTest": { "test": "otelReplay.properties.providers.test.ts > OTEL replay adversarial properties > keeps provider fallback and serialized-value parity", "s": 49.71 }
+  },
+
+  "shardContent": {
+    "web": { "files": 399, "tests": 7845, "durationS": 86.17, "importS": 594.19, "testsS": 402.61 },
+    "worker": { "files": 239, "tests": 3206, "durationS": 83.32, "importS": 231.91, "testsS": 350.72 },
+    "storybook": { "files": 416, "tests": 2286, "durationS": 83.93, "setupS": 37.69, "importS": 57.09, "testsS": 198.30 }
+  },
+
+  "retriedTests": {
+    "sampledSuccessfulRuns": 5,
+    "retriedBlocks": 0,
+    "flakyTags": 0,
+    "note": "zero Retried-tests blocks across web 11-25, web 11-27, worker 11-25, worker 11-27, storybook 11-26 - the 9th consecutive near-worthless success-path flake signal. All real flake evidence came from failed runs."
+  },
+
+  "attribution": {
+    "pr": 20811,
+    "title": "perf(ci): shorten worker and gateway builds and parallelize replay tests",
+    "mergedAt": "2026-11-25T15:25:11Z",
+    "firstRunContainingIt": { "runId": 45644129496, "startedAt": "2026-11-25T15:20:55Z", "note": "the merge_group run that validated and merged it already shows the improvement" },
+    "filesChanged": [
+      ".github/workflows/pipeline.yml (+41/-26)",
+      "worker/Dockerfile (+6)",
+      "worker/src/__tests__/helpers/otelReplayPropertyFixtures.ts (+405, new)",
+      "worker/src/__tests__/otelReplay.properties.providers.test.ts (+1052, new)",
+      "worker/src/__tests__/otelReplay.properties.sideEffects.test.ts (+964, new)",
+      "worker/src/__tests__/otelReplay.properties.test.ts (+12/-2368)"
+    ],
+    "measured": {
+      "workerBuildStep": "50 -> 26 (-48%)",
+      "workerRunTestsStep": "125 -> 86 (-31%)",
+      "workerJob": "219 -> 149 (-32%)",
+      "aiGatewayE2eJob": "284 -> 150.5 (-47%)",
+      "gatedSameDayBoundary": "11-25 12:26 run gated 248 -> 11-25 20:42 run gated 253; gated did NOT move on 11-25 because tests-worker is not the gating pole. The gated level drops from 11-26 (213, 206) once the shorter ai-gateway build also lands in the gating path.",
+      "caveat": "pre/post sample split (n=11 pre / n=21 post) is confounded with the anomalous 11-24. Daily medians are the honest view: gated 319 (11-24, anomalous) / 241 / 213 / 206."
+    }
+  },
+
+  "anomalies": {
+    "2026-11-24": "gated rose through the afternoon 281 -> 507 (worst two runs 450 and 507). runnerWait stayed 5-6s all week, so this is in-job slowness, not queueing. The 16:45/17:15 runs show tests-fips (worker) 475/610s and test-docker-build (worker) 432s. Unexplained; did not recur on any later day.",
+    "2026-11-30": "0 merge_group runs at all (the analysis day, partial)."
+  },
+
+  "suggestedDiff": false,
+  "diffReason": "No diff is verifiable in this sandbox and none of this week's leads is a plain repo-file edit. Confirmed again this run by Glob: node_modules/.bin/vitest and web/node_modules/** both return no files, so no vitest run, no browser, no DB. The three live leads are (1) test-ai-gateway-e2e job-scoped cache - .github/workflows/pipeline.yml, edit-forbidden, and a stated security tradeoff; (2) tests-fips (worker) gating/shortening - pipeline.yml, edit-forbidden; (3) the storybook per-test browser-command round trip in web/.storybook/vitest.setup.ts - editable, but the only honest fix needs a measured before/after on a Playwright browser that does not exist here.",
+  "status": "open",
+  "lastCheckedAt": "2026-11-30"
+}

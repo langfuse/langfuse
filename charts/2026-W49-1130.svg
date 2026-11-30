@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="780" viewBox="0 0 820 780" font-family="ui-sans-serif,-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<rect width="820" height="780" fill="#ffffff"/>
+<text x="70" y="30" font-size="17" font-weight="600" fill="#111827">Langfuse CI/CD merge-queue runtime - 2026-11-24 to 2026-11-30 (W49)</text>
+<text x="70" y="48" font-size="11" fill="#6b7280">Successful merge_group runs only. Daily medians. * = thin day (&lt;5 runs): 11-28 n=2, 11-29 n=2. Other days n=7. 11-30 had 0 successful runs - omitted.</text>
+<text x="70" y="86" font-size="13" font-weight="600" fill="#374151">Pipeline totals - merge_group medians (s)</text>
+<line x1="70" y1="287.0" x2="790" y2="287.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="291.0" font-size="10" fill="#9ca3af" text-anchor="end">90</text>
+<line x1="70" y1="228.0" x2="790" y2="228.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="232.0" font-size="10" fill="#9ca3af" text-anchor="end">180</text>
+<line x1="70" y1="169.0" x2="790" y2="169.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="173.0" font-size="10" fill="#9ca3af" text-anchor="end">270</text>
+<line x1="70" y1="110.0" x2="790" y2="110.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="114.0" font-size="10" fill="#9ca3af" text-anchor="end">360</text>
+<line x1="70" y1="346.0" x2="790" y2="346.0" stroke="#9ca3af" stroke-width="1"/>
+<text x="70.0" y="362.0" font-size="10" fill="#6b7280" text-anchor="middle">11-24</text>
+<text x="214.0" y="362.0" font-size="10" fill="#6b7280" text-anchor="middle">11-25</text>
+<text x="358.0" y="362.0" font-size="10" fill="#6b7280" text-anchor="middle">11-26</text>
+<text x="502.0" y="362.0" font-size="10" fill="#6b7280" text-anchor="middle">11-27</text>
+<text x="646.0" y="362.0" font-size="10" fill="#6b7280" text-anchor="middle">11-28*</text>
+<text x="790.0" y="362.0" font-size="10" fill="#6b7280" text-anchor="middle">11-29*</text>
+<line x1="70.0" y1="119.8" x2="214.0" y2="160.5" stroke="#3987e5" stroke-width="2"/>
+<line x1="214.0" y1="160.5" x2="358.0" y2="173.6" stroke="#3987e5" stroke-width="2"/>
+<line x1="358.0" y1="173.6" x2="502.0" y2="175.6" stroke="#3987e5" stroke-width="2"/>
+<line x1="502.0" y1="175.6" x2="646.0" y2="176.2" stroke="#3987e5" stroke-width="2"/>
+<line x1="646.0" y1="176.2" x2="790.0" y2="178.2" stroke="#3987e5" stroke-width="2"/>
+<circle cx="70.0" cy="119.8" r="3" fill="#3987e5"/>
+<text x="70.0" y="111.8" font-size="9" fill="#3987e5" text-anchor="middle">345</text>
+<circle cx="214.0" cy="160.5" r="3" fill="#3987e5"/>
+<text x="214.0" y="152.5" font-size="9" fill="#3987e5" text-anchor="middle">283</text>
+<circle cx="358.0" cy="173.6" r="3" fill="#3987e5"/>
+<text x="358.0" y="165.6" font-size="9" fill="#3987e5" text-anchor="middle">263</text>
+<circle cx="502.0" cy="175.6" r="3" fill="#3987e5"/>
+<text x="502.0" y="167.6" font-size="9" fill="#3987e5" text-anchor="middle">260</text>
+<circle cx="646.0" cy="176.2" r="3" fill="#3987e5"/>
+<text x="646.0" y="168.2" font-size="9" fill="#3987e5" text-anchor="middle">259</text>
+<circle cx="790.0" cy="178.2" r="3" fill="#3987e5"/>
+<text x="790.0" y="170.2" font-size="9" fill="#3987e5" text-anchor="middle">256</text>
+<rect x="70" y="372.0" width="10" height="3" fill="#3987e5"/>
+<text x="85" y="378.0" font-size="10" fill="#6b7280">perceived (wall)</text>
+<line x1="70.0" y1="136.9" x2="214.0" y2="188.0" stroke="#de5a20" stroke-width="2"/>
+<line x1="214.0" y1="188.0" x2="358.0" y2="206.4" stroke="#de5a20" stroke-width="2"/>
+<line x1="358.0" y1="206.4" x2="502.0" y2="211.0" stroke="#de5a20" stroke-width="2"/>
+<line x1="502.0" y1="211.0" x2="646.0" y2="211.0" stroke="#de5a20" stroke-width="2"/>
+<line x1="646.0" y1="211.0" x2="790.0" y2="222.1" stroke="#de5a20" stroke-width="2"/>
+<circle cx="70.0" cy="136.9" r="3" fill="#de5a20"/>
+<text x="70.0" y="128.9" font-size="9" fill="#de5a20" text-anchor="middle">319</text>
+<circle cx="214.0" cy="188.0" r="3" fill="#de5a20"/>
+<text x="214.0" y="180.0" font-size="9" fill="#de5a20" text-anchor="middle">241</text>
+<circle cx="358.0" cy="206.4" r="3" fill="#de5a20"/>
+<text x="358.0" y="198.4" font-size="9" fill="#de5a20" text-anchor="middle">213</text>
+<circle cx="502.0" cy="211.0" r="3" fill="#de5a20"/>
+<text x="502.0" y="203.0" font-size="9" fill="#de5a20" text-anchor="middle">206</text>
+<circle cx="646.0" cy="211.0" r="3" fill="#de5a20"/>
+<text x="646.0" y="203.0" font-size="9" fill="#de5a20" text-anchor="middle">206</text>
+<circle cx="790.0" cy="222.1" r="3" fill="#de5a20"/>
+<text x="790.0" y="214.1" font-size="9" fill="#de5a20" text-anchor="middle">189</text>
+<rect x="300" y="372.0" width="10" height="3" fill="#de5a20"/>
+<text x="315" y="378.0" font-size="10" fill="#6b7280">gated (all-ci-passed)</text>
+<line x1="70.0" y1="123.8" x2="214.0" y2="163.1" stroke="#8875e0" stroke-width="2"/>
+<line x1="214.0" y1="163.1" x2="358.0" y2="177.5" stroke="#8875e0" stroke-width="2"/>
+<line x1="358.0" y1="177.5" x2="502.0" y2="178.2" stroke="#8875e0" stroke-width="2"/>
+<line x1="502.0" y1="178.2" x2="646.0" y2="180.1" stroke="#8875e0" stroke-width="2"/>
+<line x1="646.0" y1="180.1" x2="790.0" y2="181.5" stroke="#8875e0" stroke-width="2"/>
+<circle cx="70.0" cy="123.8" r="3" fill="#8875e0"/>
+<text x="70.0" y="115.8" font-size="9" fill="#8875e0" text-anchor="middle">339</text>
+<circle cx="214.0" cy="163.1" r="3" fill="#8875e0"/>
+<text x="214.0" y="155.1" font-size="9" fill="#8875e0" text-anchor="middle">279</text>
+<circle cx="358.0" cy="177.5" r="3" fill="#8875e0"/>
+<text x="358.0" y="169.5" font-size="9" fill="#8875e0" text-anchor="middle">257</text>
+<circle cx="502.0" cy="178.2" r="3" fill="#8875e0"/>
+<text x="502.0" y="170.2" font-size="9" fill="#8875e0" text-anchor="middle">256</text>
+<circle cx="646.0" cy="180.1" r="3" fill="#8875e0"/>
+<text x="646.0" y="172.1" font-size="9" fill="#8875e0" text-anchor="middle">253</text>
+<circle cx="790.0" cy="181.5" r="3" fill="#8875e0"/>
+<text x="790.0" y="173.5" font-size="9" fill="#8875e0" text-anchor="middle">251</text>
+<rect x="530" y="372.0" width="10" height="3" fill="#8875e0"/>
+<text x="545" y="378.0" font-size="10" fill="#6b7280">execution (job union)</text>
+<text x="70" y="436" font-size="13" font-weight="600" fill="#374151">Per-job medians (s) - PR #20811 merged 11-25 15:25Z</text>
+<line x1="70" y1="637.0" x2="790" y2="637.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="641.0" font-size="10" fill="#9ca3af" text-anchor="end">45</text>
+<line x1="70" y1="578.0" x2="790" y2="578.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="582.0" font-size="10" fill="#9ca3af" text-anchor="end">90</text>
+<line x1="70" y1="519.0" x2="790" y2="519.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="523.0" font-size="10" fill="#9ca3af" text-anchor="end">135</text>
+<line x1="70" y1="460.0" x2="790" y2="460.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="62" y="464.0" font-size="10" fill="#9ca3af" text-anchor="end">180</text>
+<line x1="70" y1="696.0" x2="790" y2="696.0" stroke="#9ca3af" stroke-width="1"/>
+<text x="70.0" y="712.0" font-size="10" fill="#6b7280" text-anchor="middle">11-24</text>
+<text x="214.0" y="712.0" font-size="10" fill="#6b7280" text-anchor="middle">11-25</text>
+<text x="358.0" y="712.0" font-size="10" fill="#6b7280" text-anchor="middle">11-26</text>
+<text x="502.0" y="712.0" font-size="10" fill="#6b7280" text-anchor="middle">11-27</text>
+<text x="646.0" y="712.0" font-size="10" fill="#6b7280" text-anchor="middle">11-28*</text>
+<text x="790.0" y="712.0" font-size="10" fill="#6b7280" text-anchor="middle">11-29*</text>
+<line x1="70.0" y1="546.5" x2="214.0" y2="568.8" stroke="#3987e5" stroke-width="2"/>
+<line x1="214.0" y1="568.8" x2="358.0" y2="576.7" stroke="#3987e5" stroke-width="2"/>
+<line x1="358.0" y1="576.7" x2="502.0" y2="578.0" stroke="#3987e5" stroke-width="2"/>
+<line x1="502.0" y1="578.0" x2="646.0" y2="580.6" stroke="#3987e5" stroke-width="2"/>
+<line x1="646.0" y1="580.6" x2="790.0" y2="579.3" stroke="#3987e5" stroke-width="2"/>
+<circle cx="70.0" cy="546.5" r="3" fill="#3987e5"/>
+<text x="70.0" y="538.5" font-size="9" fill="#3987e5" text-anchor="middle">114</text>
+<circle cx="214.0" cy="568.8" r="3" fill="#3987e5"/>
+<text x="214.0" y="560.8" font-size="9" fill="#3987e5" text-anchor="middle">97</text>
+<circle cx="358.0" cy="576.7" r="3" fill="#3987e5"/>
+<text x="358.0" y="568.7" font-size="9" fill="#3987e5" text-anchor="middle">91</text>
+<circle cx="502.0" cy="578.0" r="3" fill="#3987e5"/>
+<text x="502.0" y="570.0" font-size="9" fill="#3987e5" text-anchor="middle">90</text>
+<circle cx="646.0" cy="580.6" r="3" fill="#3987e5"/>
+<text x="646.0" y="572.6" font-size="9" fill="#3987e5" text-anchor="middle">88</text>
+<circle cx="790.0" cy="579.3" r="3" fill="#3987e5"/>
+<text x="790.0" y="571.3" font-size="9" fill="#3987e5" text-anchor="middle">89</text>
+<rect x="70" y="722.0" width="10" height="3" fill="#3987e5"/>
+<text x="85" y="728.0" font-size="10" fill="#6b7280">tests-web / run tests</text>
+<line x1="70.0" y1="528.2" x2="214.0" y2="542.6" stroke="#de5a20" stroke-width="2"/>
+<line x1="214.0" y1="542.6" x2="358.0" y2="583.2" stroke="#de5a20" stroke-width="2"/>
+<line x1="358.0" y1="583.2" x2="502.0" y2="583.2" stroke="#de5a20" stroke-width="2"/>
+<line x1="502.0" y1="583.2" x2="646.0" y2="585.9" stroke="#de5a20" stroke-width="2"/>
+<line x1="646.0" y1="585.9" x2="790.0" y2="585.9" stroke="#de5a20" stroke-width="2"/>
+<circle cx="70.0" cy="528.2" r="3" fill="#de5a20"/>
+<text x="70.0" y="520.2" font-size="9" fill="#de5a20" text-anchor="middle">128</text>
+<circle cx="214.0" cy="542.6" r="3" fill="#de5a20"/>
+<text x="214.0" y="534.6" font-size="9" fill="#de5a20" text-anchor="middle">117</text>
+<circle cx="358.0" cy="583.2" r="3" fill="#de5a20"/>
+<text x="358.0" y="575.2" font-size="9" fill="#de5a20" text-anchor="middle">86</text>
+<circle cx="502.0" cy="583.2" r="3" fill="#de5a20"/>
+<text x="502.0" y="575.2" font-size="9" fill="#de5a20" text-anchor="middle">86</text>
+<circle cx="646.0" cy="585.9" r="3" fill="#de5a20"/>
+<text x="646.0" y="577.9" font-size="9" fill="#de5a20" text-anchor="middle">84</text>
+<circle cx="790.0" cy="585.9" r="3" fill="#de5a20"/>
+<text x="790.0" y="577.9" font-size="9" fill="#de5a20" text-anchor="middle">84</text>
+<rect x="300" y="722.0" width="10" height="3" fill="#de5a20"/>
+<text x="315" y="728.0" font-size="10" fill="#6b7280">tests-worker / run tests</text>
+<line x1="70.0" y1="461.3" x2="214.0" y2="525.6" stroke="#8875e0" stroke-width="2"/>
+<line x1="214.0" y1="525.6" x2="358.0" y2="536.0" stroke="#8875e0" stroke-width="2"/>
+<line x1="358.0" y1="536.0" x2="502.0" y2="530.8" stroke="#8875e0" stroke-width="2"/>
+<line x1="502.0" y1="530.8" x2="646.0" y2="507.2" stroke="#8875e0" stroke-width="2"/>
+<line x1="646.0" y1="507.2" x2="790.0" y2="532.1" stroke="#8875e0" stroke-width="2"/>
+<circle cx="70.0" cy="461.3" r="3" fill="#8875e0"/>
+<text x="70.0" y="453.3" font-size="9" fill="#8875e0" text-anchor="middle">179</text>
+<circle cx="214.0" cy="525.6" r="3" fill="#8875e0"/>
+<text x="214.0" y="517.6" font-size="9" fill="#8875e0" text-anchor="middle">130</text>
+<circle cx="358.0" cy="536.0" r="3" fill="#8875e0"/>
+<text x="358.0" y="528.0" font-size="9" fill="#8875e0" text-anchor="middle">122</text>
+<circle cx="502.0" cy="530.8" r="3" fill="#8875e0"/>
+<text x="502.0" y="522.8" font-size="9" fill="#8875e0" text-anchor="middle">126</text>
+<circle cx="646.0" cy="507.2" r="3" fill="#8875e0"/>
+<text x="646.0" y="499.2" font-size="9" fill="#8875e0" text-anchor="middle">144</text>
+<circle cx="790.0" cy="532.1" r="3" fill="#8875e0"/>
+<text x="790.0" y="524.1" font-size="9" fill="#8875e0" text-anchor="middle">125</text>
+<rect x="530" y="722.0" width="10" height="3" fill="#8875e0"/>
+<text x="545" y="728.0" font-size="10" fill="#6b7280">e2e-tests job</text>
+</svg>
