@@ -214,7 +214,7 @@ describe("project dashboard blocks", () => {
     }
   });
 
-  it("converts a Home card to independent charts atomically without moving its neighbors", async () => {
+  it("converts a Home card atomically into rows below its neighbors and shifts later content", async () => {
     const placement = {
       id: "convert-usage",
       type: "preset" as const,
@@ -233,15 +233,36 @@ describe("project dashboard blocks", () => {
       x_size: 6,
       y_size: 8,
     };
+    const crossingNeighbor = {
+      ...neighbor,
+      id: "crossing-neighbor",
+      x: 6,
+      y: 6,
+      y_size: 4,
+    };
+    const following = {
+      ...neighbor,
+      id: "following-row",
+      y: 10,
+      x_size: 12,
+      y_size: 4,
+    };
     const dashboard = await prisma.dashboard.create({
       data: {
         projectId,
         name: "Convert Home card",
         description: "",
-        definition: { widgets: [neighbor, placement] },
+        definition: {
+          widgets: [following, crossingNeighbor, neighbor, placement],
+        },
       },
     });
-    const definitions = ["Cost", "Usage"].map((title) => ({
+    const definitions = [
+      "Cost by model",
+      "Cost by type",
+      "Usage by model",
+      "Usage by type",
+    ].map((title) => ({
       version: 2 as const,
       kind: "multiQuery" as const,
       config: { ...multiQueryConfig, title },
@@ -278,7 +299,7 @@ describe("project dashboard blocks", () => {
     );
     const converted =
       await caller(projectId).dashboardWidgets.convertToCharts(input);
-    expect(converted.widgets).toHaveLength(2);
+    expect(converted.widgets).toHaveLength(4);
     const saved = await prisma.dashboard.findUniqueOrThrow({
       where: { id: dashboard.id },
     });
@@ -294,15 +315,35 @@ describe("project dashboard blocks", () => {
           x_size: 6,
           y_size: 4,
         },
+        crossingNeighbor,
         {
           id: expect.any(String),
           type: "widget",
           widgetId: converted.widgets[1]!.id,
-          x: 6,
-          y: 8,
+          x: 0,
+          y: 10,
           x_size: 6,
           y_size: 4,
         },
+        {
+          id: expect.any(String),
+          type: "widget",
+          widgetId: converted.widgets[2]!.id,
+          x: 6,
+          y: 10,
+          x_size: 6,
+          y_size: 4,
+        },
+        {
+          id: expect.any(String),
+          type: "widget",
+          widgetId: converted.widgets[3]!.id,
+          x: 0,
+          y: 14,
+          x_size: 6,
+          y_size: 4,
+        },
+        { ...following, y: 18 },
       ],
     });
     for (const [index, widget] of converted.widgets.entries()) {
@@ -316,7 +357,7 @@ describe("project dashboard blocks", () => {
       caller(projectId).dashboardWidgets.convertToCharts(input),
     ).rejects.toThrow();
     expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
-      before + 2,
+      before + 4,
     );
   });
 

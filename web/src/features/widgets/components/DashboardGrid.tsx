@@ -333,6 +333,7 @@ export function DashboardGrid({
           rowHeight={rowHeight}
           isDraggable={canEdit}
           isResizable={canEdit}
+          compactType={null}
           onDragStop={handleLayoutChange} // Save immediately when drag stops
           onResizeStop={handleLayoutChange} // Save immediately when resize stops
           draggableHandle=".drag-handle"

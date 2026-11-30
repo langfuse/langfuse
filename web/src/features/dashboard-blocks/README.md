@@ -16,7 +16,7 @@ The same migration also installs a PostgreSQL trigger. Updates to a rich widget'
 
 Prefer turning off authoring on the updated application to rolling back its binaries. A rollback can still read the first-query projection, but cannot edit rich widgets. Retain both additive columns and the trigger during rollback. Dropping the columns destroys saved rich content. Widgets whose definition is null continue to use the classic columns.
 
-Dashboards use their existing `widgets` array of placements. Saving a chart creates or updates a widget record. Adding it to a dashboard creates a placement with that widget ID. Converting a Home card preserves its placement ID and geometry for the first original chart; additional charts go below the existing layout. The chart content is saved on the widget.
+Dashboards use their existing `widgets` array of placements. Saving a chart creates or updates a widget record. Adding it to a dashboard creates a placement with that widget ID. Converting a Home card preserves its placement ID and geometry for the first original chart; additional charts fill new rows directly below the source row, moving following content down. The chart content is saved on the widget.
 
 Dashboard documents contain placements only. Existing classic widgets remain readable without a JSON definition. All newly authored charts and Markdown use the widget definition above.
 
@@ -28,7 +28,7 @@ Malformed saved widgets are returned with `invalid: true`, their identity and me
 
 ## Home card templates
 
-For employees in Internal view, the Add widget interface offers the Home cards as starting templates. Choosing a template selects one starting chart and opens the editor. Editing an existing Home card opens a confirmation listing the separate widgets it will create. Each original chart becomes one widget; auxiliary total templates are not added during conversion. Cancel changes nothing. Convert creates all listed widgets and replaces the source placement in one transaction; stale source placements or revisions reject the entire change.
+For employees in Internal view, the Add widget interface offers the Home cards as starting templates. Choosing a template selects one starting chart and opens the editor. Editing an existing Home card opens a confirmation listing the separate widgets it will create. Each original chart becomes one widget; auxiliary total templates are not added during conversion. Cancel changes nothing. Convert creates all listed widgets and replaces the source placement and inserts any additional chart rows in one transaction; stale source placements or revisions reject the entire change.
 
 Managed dashboards retain their original stored layouts. Eligible users see new layouts containing only charts and Markdown, at the same IDs; other users see the original layouts. Selection falls back to the old layout until the worker publishes every referenced widget. Cloning saves the viewed layout. Managed Home dashboards are copied into the project before editing. The copy becomes the editable destination. Existing preset readers remain available for dashboards that still contain preset placements.
 

@@ -92,19 +92,32 @@ export async function convertWidgetToCharts(
         }),
       );
     }
-    const bottom = layout.widgets.reduce(
-      (max, item) => Math.max(max, item.y + item.y_size),
-      0,
-    );
+    // Insert below the complete row, including staggered cards crossing its edge.
+    const insertionY = [...layout.widgets]
+      .sort((a, b) => a.y - b.y)
+      .reduce(
+        (boundary, item) =>
+          item.y < boundary
+            ? Math.max(boundary, item.y + item.y_size)
+            : boundary,
+        parsed.placement.y + parsed.placement.y_size,
+      );
+    const chartsPerRow = Math.max(1, Math.floor(12 / parsed.placement.x_size));
+    const insertedHeight =
+      Math.ceil((widgets.length - 1) / chartsPerRow) * parsed.placement.y_size;
     const placements = widgets.map((widget, index) => ({
       id: index === 0 ? parsed.placement.id : randomUUID(),
       type: "widget" as const,
       widgetId: widget.id,
-      x: parsed.placement.x,
+      x:
+        index === 0
+          ? parsed.placement.x
+          : ((index - 1) % chartsPerRow) * parsed.placement.x_size,
       y:
         index === 0
           ? parsed.placement.y
-          : bottom + (index - 1) * parsed.placement.y_size,
+          : insertionY +
+            Math.floor((index - 1) / chartsPerRow) * parsed.placement.y_size,
       x_size: parsed.placement.x_size,
       y_size: parsed.placement.y_size,
     }));
@@ -114,10 +127,14 @@ export async function convertWidgetToCharts(
         updatedBy: userId,
         definition: {
           widgets: layout.widgets
-            .map((item) =>
-              item.id === parsed.placement.id ? placements[0]! : item,
-            )
-            .concat(placements.slice(1)),
+            .map((item) => {
+              if (item.id === parsed.placement.id) return placements[0]!;
+              if (item.y >= insertionY)
+                return { ...item, y: item.y + insertedHeight };
+              return item;
+            })
+            .concat(placements.slice(1))
+            .sort((a, b) => a.y - b.y || a.x - b.x),
         },
       },
     });

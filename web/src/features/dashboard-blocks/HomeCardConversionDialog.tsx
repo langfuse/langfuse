@@ -70,8 +70,8 @@ export function HomeCardConversionDialog({
           ))}
         </ul>
         <p className="text-muted-foreground">
-          The first widget keeps this position and size. Additional widgets are
-          added at the bottom of the dashboard.
+          The first widget keeps this position and size. Additional widgets fill
+          new rows directly below this row, moving the following widgets down.
         </p>
         {!valid && (
           <p className="text-destructive" role="alert">
