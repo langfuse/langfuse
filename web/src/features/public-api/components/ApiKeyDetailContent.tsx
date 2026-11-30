@@ -188,7 +188,7 @@ function McpClientPanel({ client }: { client: McpHarnessCommand }) {
   return (
     <div className="flex flex-col gap-3 pt-4">
       <p className="text-muted-foreground text-sm">
-        Connect your coding agent to the Langfuse MCP server. For more
+        Connect {client.product} to the Langfuse MCP server. For more
         information see the{" "}
         <DocsLink href={mcpDocsUrl}>MCP setup docs</DocsLink>.
       </p>
@@ -201,14 +201,14 @@ function McpClientPanel({ client }: { client: McpHarnessCommand }) {
 function McpClientSetup({ client }: { client: McpHarnessCommand }) {
   if (client.install) {
     return (
-      <McpInstallPanel product={client.product} install={client.install} />
+      <McpInstallButton product={client.product} install={client.install} />
     );
   }
   return <StepCodeSection code={client.code} language="sh" />;
 }
 
-/** McpInstallPanel opens a client's install link, built on click so the key-bearing link never sits in the DOM. */
-function McpInstallPanel({
+/** McpInstallButton opens a client's install link, built on click so the key-bearing link never sits in the DOM. */
+function McpInstallButton({
   product,
   install,
 }: {
@@ -221,17 +221,12 @@ function McpInstallPanel({
     window.location.href = install.link(secretKey);
   };
   return (
-    <div className="bg-background flex flex-col items-start gap-2 rounded-md border p-3">
-      <p className="text-muted-foreground text-sm">
-        Add Langfuse to {product} with one click.
-      </p>
-      <div className="ph-no-capture">
-        <Button
-          text={`Add to ${product}`}
-          variant="secondary"
-          onClick={openInstallLink}
-        />
-      </div>
+    <div className="ph-no-capture">
+      <Button
+        text={`Add to ${product}`}
+        variant="secondary"
+        onClick={openInstallLink}
+      />
     </div>
   );
 }
