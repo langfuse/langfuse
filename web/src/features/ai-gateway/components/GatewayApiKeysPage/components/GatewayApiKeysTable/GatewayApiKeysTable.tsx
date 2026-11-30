@@ -8,7 +8,6 @@ import { createBadgeListTableColumn } from "@/src/components/design-system/table
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 import type {
   AsyncTableData,
@@ -58,7 +57,7 @@ type GatewayApiKey = {
   spentUsd?: number;
 };
 
-const lastUsedSkeleton = <Skeleton className="h-4 w-1/2" />;
+const lastUsedSkeleton = <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
 
 /** `isTracked` is false when gateway traffic is not recorded (ingestion mode `NONE` or no active ingestion project). */
 type GatewayApiKeysLastUsedState =
@@ -68,7 +67,9 @@ type GatewayApiKeysLastUsedState =
 
 type GatewayApiKeysSpendState = { status: "loading" | "error" | "success" };
 
-const budgetSkeleton = <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />;
+const budgetSkeleton = (
+  <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />
+);
 
 export function GatewayApiKeysTable({
   data,
@@ -203,7 +204,7 @@ export function GatewayApiKeysTable({
       sensitive: true,
       hideBelowMd: true,
       enableResizing: false,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (patterns) => (
         <GatewayApiKeyModelsCell patterns={patterns ?? null} />
       ),

@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useGatewayAnalyticsFetchQuery } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/hooks/useGatewayAnalyticsFetchQuery";
 import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
@@ -78,7 +77,9 @@ export function GatewayBudgetsPage({
             exceeded={exceededBudget.exceeded}
           />
         ) : null}
-        {isRecording === undefined && <Skeleton className="h-80 rounded-lg" />}
+        {isRecording === undefined && (
+          <div className="bg-skeleton h-80 rounded-lg" />
+        )}
         <GatewayBudgetsTabContent
           key={tab}
           organizationId={organizationId}

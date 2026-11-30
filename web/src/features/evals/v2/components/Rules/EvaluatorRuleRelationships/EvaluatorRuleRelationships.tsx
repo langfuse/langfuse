@@ -14,7 +14,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/src/components/ui/sheet";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ActivationConfirmationController } from "@/src/features/evals/v2/components/Rules/ActivationConfirmationController/ActivationConfirmationController";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
@@ -207,8 +206,8 @@ function EvaluatorRuleRelationshipsSheetContent({
 
           {assignments.isPending ? (
             <div className="space-y-2">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+              <div className="bg-skeleton h-10 w-full rounded-md" />
+              <div className="bg-skeleton h-10 w-full rounded-md" />
             </div>
           ) : (
             <div className="space-y-3">
