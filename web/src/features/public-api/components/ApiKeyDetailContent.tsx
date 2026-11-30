@@ -19,12 +19,13 @@ const bearerCurl = `curl -H "Authorization: Bearer ${GATEWAY_KEY_PLACEHOLDER}"`;
 
 /** ApiKeyDetailContent shows a new secret key and how to use it with the SDK, the API and MCP. */
 export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
-  const { scope, secretKey, baseUrl, className, showMcpSection } = props;
+  const { scope, secretKey, baseUrl, className, showApiAndMcpTabs } = props;
   const [activeTab, setActiveTab] = useState<string>("sdk");
   const projectId = exampleProjectId(props);
   const tabs = [
-    ...usageTabs(baseUrl, scope, projectId, secretKey),
-    ...mcpUsageTabs(projectId, secretKey, showMcpSection),
+    sdkUsageTab(baseUrl, projectId, secretKey),
+    ...apiUsageTabs(baseUrl, scope, projectId, secretKey, showApiAndMcpTabs),
+    ...mcpUsageTabs(projectId, secretKey, showApiAndMcpTabs),
   ];
 
   return (
@@ -93,35 +94,45 @@ function DocsLink(props: { href: string; children: ReactNode }) {
   );
 }
 
-/** usageTabs lists the SDK and API usage tabs of a key. */
-function usageTabs(
+/** sdkUsageTab shows the environment variables that send traces to Langfuse. */
+function sdkUsageTab(
+  baseUrl: string,
+  projectId: string,
+  secretKey: string,
+): UsageTab {
+  return {
+    id: "sdk",
+    label: "SDK",
+    icon: FileCode,
+    description: (
+      <>
+        Add these environment variables to your application to send traces to
+        Langfuse. For more information see the{" "}
+        <DocsLink href="https://langfuse.com/docs/observability/get-started">
+          tracing quickstart
+        </DocsLink>
+        .
+      </>
+    ),
+    code: getLangfuseEnvCode(baseUrl, {
+      projectId,
+      secretKey: GATEWAY_KEY_PLACEHOLDER,
+    }),
+    language: "sh",
+    secret: secretKey,
+  };
+}
+
+/** apiUsageTabs shows the curl call for the Langfuse API, or nothing when the API and MCP tabs are hidden. */
+function apiUsageTabs(
   baseUrl: string,
   scope: ApiKeyDetailContentProps["scope"],
   projectId: string,
   secretKey: string,
+  showApiAndMcpTabs: boolean,
 ): UsageTab[] {
+  if (!showApiAndMcpTabs) return [];
   return [
-    {
-      id: "sdk",
-      label: "SDK",
-      icon: FileCode,
-      description: (
-        <>
-          Add these environment variables to your application to send traces to
-          Langfuse. For more information see the{" "}
-          <DocsLink href="https://langfuse.com/docs/observability/get-started">
-            tracing quickstart
-          </DocsLink>
-          .
-        </>
-      ),
-      code: getLangfuseEnvCode(baseUrl, {
-        projectId,
-        secretKey: GATEWAY_KEY_PLACEHOLDER,
-      }),
-      language: "sh",
-      secret: secretKey,
-    },
     {
       id: "api",
       label: "API",
@@ -166,13 +177,13 @@ function apiCurlCommand(
   ].join("\n");
 }
 
-/** mcpUsageTabs shows the Authorization header that connects the key to the MCP server, or nothing when the MCP section is hidden. */
+/** mcpUsageTabs shows the Authorization header that connects the key to the MCP server, or nothing when the API and MCP tabs are hidden. */
 function mcpUsageTabs(
   projectId: string,
   secretKey: string,
-  showMcpSection: boolean,
+  showApiAndMcpTabs: boolean,
 ): UsageTab[] {
-  if (!showMcpSection) return [];
+  if (!showApiAndMcpTabs) return [];
   return [
     {
       id: "mcp",
@@ -224,7 +235,7 @@ export type ApiKeyDetailContentProps = {
   secretKey: string;
   baseUrl: string;
   className?: string;
-  showMcpSection: boolean;
+  showApiAndMcpTabs: boolean;
 } & ({ scope: "project"; projectId: string } | { scope: "organization" });
 
 /** UsageTab is one usage instruction: an optional title and description, and a snippet. */
