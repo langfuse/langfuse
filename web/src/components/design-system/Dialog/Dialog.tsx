@@ -191,7 +191,7 @@ function DialogRoot({
                     <ChevronLeft size="base" aria-hidden />
                   </button>
                 ) : null}
-                <DialogPrimitive.Title className="min-w-0 flex-1 text-lg leading-none font-bold tracking-tight">
+                <DialogPrimitive.Title className="min-w-0 flex-1 text-xl leading-none font-bold tracking-tight">
                   {title}
                 </DialogPrimitive.Title>
               </div>
