@@ -894,6 +894,11 @@ export async function processTopicUpdateExecution({
   }
   try {
     await save("selecting");
+  } catch (error) {
+    if (error instanceof LangfuseNotFoundError) return;
+    throw error;
+  }
+  try {
     const models = await getTopicsModels(projectId);
     if (!models)
       throw new TopicsProviderUnavailable(
