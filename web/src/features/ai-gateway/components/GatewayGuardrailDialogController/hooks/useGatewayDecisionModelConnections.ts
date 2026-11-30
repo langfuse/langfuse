@@ -1,10 +1,8 @@
-import {
-  listGatewayDecisionModelConnections,
-  type GatewayDecisionModelConnection,
-} from "@/src/features/ai-gateway/fns/listGatewayDecisionModelConnections";
+import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
+import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
-import { GATEWAY_DECISION_MODEL_PROVIDERS } from "@/src/features/ai-gateway/types/gatewayGuardrail";
-import { api } from "@/src/utils/api";
+import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
+import type { GatewayDecisionModelConnection } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 export type GatewayDecisionModelConnectionsState = {
   connections: GatewayDecisionModelConnection[] | undefined;
@@ -16,30 +14,47 @@ export function useGatewayDecisionModelConnections(
   organizationId: string,
   { enabled }: { enabled: boolean },
 ): GatewayDecisionModelConnectionsState {
-  const connections = api.aiGateway.listModelConnections.useQuery(
-    { orgId: organizationId },
-    { enabled },
-  );
+  const connections = useGatewayModelConnections(organizationId, {
+    enabled,
+    apiFormat: "openai.decisions",
+  });
   const hasEligibleConnections = Boolean(
-    connections.data?.some((connection) =>
-      (GATEWAY_DECISION_MODEL_PROVIDERS as readonly string[]).includes(
-        connection.provider,
-      ),
-    ),
+    connections.connections && connections.connections.length > 0,
   );
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: enabled && connections.isSuccess && hasEligibleConnections,
+    apiFormat: "openai.decisions",
   });
 
   const isCatalogLoading =
     connections.isSuccess && hasEligibleConnections && catalog.isPending;
 
   const items =
-    connections.data && !isCatalogLoading
-      ? listGatewayDecisionModelConnections(
-          connections.data,
-          catalog.results ?? [],
-        )
+    connections.connections && !isCatalogLoading
+      ? connections.connections.map((connection) => {
+          const result = catalog.results?.find(
+            ({ connectionId }) => connectionId === connection.id,
+          );
+          const allowedModels = toGatewayAllowedModelsSet(
+            connection.allowedModels,
+          );
+          const models =
+            result?.success &&
+            !result.modelListingDenied &&
+            !(result.catalogUnavailable && allowedModels === null)
+              ? result.models.filter((model) =>
+                  isGatewayModelAllowed(allowedModels, model),
+                )
+              : [];
+
+          return {
+            id: connection.id,
+            name: connection.name,
+            provider: connection.provider,
+            allowedModels: connection.allowedModels,
+            models,
+          };
+        })
       : undefined;
 
   return {

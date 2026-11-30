@@ -27,11 +27,11 @@ import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import type { GatewayDecisionModelConnection } from "@/src/features/ai-gateway/fns/listGatewayDecisionModelConnections";
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import {
   GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
   GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
+  type GatewayDecisionModelConnection,
   type GatewayGuardrailUiAction,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { cn } from "@/src/utils/tailwind";

@@ -17,6 +17,8 @@ import {
 import type { Cluster, Redis } from "ioredis";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
+import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEmbeddingModel";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -25,6 +27,7 @@ import {
   type GatewayProviderName,
   gatewayApiFormats,
   gatewayProviders,
+  providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { GatewayProviderRepository } from "../connection/gatewayProviderRepository";
@@ -103,10 +106,12 @@ export class GatewayModelCatalogService {
   async refreshAllModels(
     organizationId: string,
     forceRefresh = false,
+    options?: { apiFormat?: GatewayApiFormat },
   ): Promise<ModelRefreshResult[]> {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return Promise.all(
       connections.map((connection) =>
@@ -116,16 +121,21 @@ export class GatewayModelCatalogService {
           forceRefresh,
           explicitRetry: false,
           readOnly: false,
+          apiFormat: options?.apiFormat,
         }),
       ),
     );
   }
 
   /** Discovers models without changing connection status and with bounded provider calls, so read-only roles may call it. */
-  async listAllModels(organizationId: string): Promise<ModelRefreshResult[]> {
+  async listAllModels(
+    organizationId: string,
+    options?: { apiFormat?: GatewayApiFormat },
+  ): Promise<ModelRefreshResult[]> {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return Promise.all(
       connections.map((connection) =>
@@ -135,15 +145,20 @@ export class GatewayModelCatalogService {
           forceRefresh: false,
           explicitRetry: false,
           readOnly: true,
+          apiFormat: options?.apiFormat,
         }),
       ),
     );
   }
 
-  async listModelConnections(organizationId: string) {
+  async listModelConnections(
+    organizationId: string,
+    options?: { apiFormat?: GatewayApiFormat },
+  ) {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return connections.map(({ id, name, provider, allowedModels }) => ({
       id,
@@ -221,6 +236,7 @@ export class GatewayModelCatalogService {
   private async listAllConnections(
     organizationId: string,
     status?: GatewayConnectionStatus,
+    apiFormat?: GatewayApiFormat,
   ) {
     const connections = [];
     let cursor: string | undefined;
@@ -234,22 +250,33 @@ export class GatewayModelCatalogService {
       connections.push(...page.data);
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    return connections;
+    if (!apiFormat) return connections;
+    return connections.filter((connection) =>
+      providerSupportsApiFormat(
+        connection.provider as GatewayProviderName,
+        apiFormat,
+      ),
+    );
   }
 
   private async refreshConnectionModels(
-    params: CatalogRefreshParams,
+    params: CatalogRefreshParams & { apiFormat?: GatewayApiFormat },
   ): Promise<ModelRefreshResult> {
     const result = await this.refreshConnectionModelCatalog(params);
     if (!result.success) return result;
-    const reported = result.models.flatMap((model) => {
+    const models = params.apiFormat
+      ? result.models.filter((model) =>
+          modelSupportsApiFormat(model, params.apiFormat!),
+        )
+      : result.models;
+    const reported = models.flatMap((model) => {
       const apiFormats = model.apiFormats ?? inferApiFormats(model);
       return apiFormats ? [[model.id, apiFormats] as const] : [];
     });
     return {
       connectionId: result.connectionId,
       success: true,
-      models: result.models.map(({ id }) => id),
+      models: models.map(({ id }) => id),
       ...(reported.length > 0 && {
         modelApiFormats: Object.fromEntries(reported),
       }),
@@ -545,6 +572,51 @@ function inferApiFormats({
     if (OPENAI_DECISION_MODEL_IDS.has(id)) return ["openai.decisions"];
   }
   return undefined;
+}
+
+function modelSupportsApiFormat(
+  model: GatewayModelCatalogEntry,
+  apiFormat: GatewayApiFormat,
+): boolean {
+  const reported = model.apiFormats ?? inferApiFormats(model);
+  if (reported) return reported.includes(apiFormat);
+  // Decision models must be explicitly reported or inferred.
+  if (apiFormat === "openai.decisions") return false;
+  switch (model.provider) {
+    case "OPENAI":
+    case "XAI":
+      return (
+        apiFormat === "openai.responses" ||
+        apiFormat === "openai.chat-completions"
+      );
+    case "ANTHROPIC":
+      return apiFormat === "anthropic.messages";
+    case "OPENROUTER":
+    case "VERCEL":
+      return (
+        apiFormat === "openai.responses" ||
+        apiFormat === "openai.chat-completions" ||
+        apiFormat === "anthropic.messages"
+      );
+    case "AZURE":
+      return (
+        apiFormat === "openai.responses" ||
+        apiFormat === "openai.chat-completions" ||
+        apiFormat === "openai.embeddings" ||
+        apiFormat === "anthropic.messages"
+      );
+    case "GOOGLE_AI_STUDIO":
+      return (
+        apiFormat ===
+        (isGeminiEmbeddingModel(model.id)
+          ? "openai.embeddings"
+          : "openai.chat-completions")
+      );
+    case "VERTEX":
+      return apiFormat === "openai.chat-completions";
+    case "BEDROCK":
+      return getBedrockModelApiFormats(model.id).includes(apiFormat);
+  }
 }
 
 // Entries written before the listing flag existed are bare model arrays.

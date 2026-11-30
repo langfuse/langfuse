@@ -16,6 +16,7 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -454,9 +455,6 @@ export type GatewayLakeraGuardrailConfig = z.infer<
   typeof GatewayLakeraGuardrailConfigSchema
 >;
 
-/** Gateway providers whose connections can serve OpenAI-compatible `/v1/decisions`. */
-export const GATEWAY_DECISION_MODEL_PROVIDERS = ["OPENAI", "VERCEL"] as const;
-
 export const GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD = 0.7;
 export const GATEWAY_DECISION_MODEL_MAX_QUESTIONS = 20;
 const DECISION_MODEL_MAX_QUESTION_LENGTH = 4_000;
@@ -538,6 +536,14 @@ export type DecisionModelGuardrailTestQuestionResult = {
   probability: number;
   threshold: number;
   matched: boolean;
+};
+
+export type GatewayDecisionModelConnection = {
+  id: string;
+  name: string;
+  provider: GatewayProvider;
+  allowedModels: string[] | null;
+  models: string[];
 };
 
 const GatewayGuardrailSecretPrefixSchema = z
