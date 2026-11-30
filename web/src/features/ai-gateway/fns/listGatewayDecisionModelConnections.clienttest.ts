@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { listGatewayDecisionModelConnections } from "@/src/features/ai-gateway/fns/listGatewayDecisionModelConnections";
 
 describe("listGatewayDecisionModelConnections", () => {
-  it("filters to OpenAI and Vercel connections and keeps only decision-capable allowed models", () => {
+  it("filters to decision-capable connections and keeps only enabled models reporting openai.decisions", () => {
     const connections = listGatewayDecisionModelConnections(
       [
         {
@@ -39,9 +39,11 @@ describe("listGatewayDecisionModelConnections", () => {
             "gpt-4o",
             "gpt-6-luna",
             "text-embedding-3-small",
-            "gpt-5-blocked",
+            "gpt-6-luna-disabled",
           ],
           modelApiFormats: {
+            "gpt-6-luna": ["openai.decisions"],
+            "gpt-6-luna-disabled": ["openai.decisions"],
             "text-embedding-3-small": ["openai.embeddings"],
           },
         },
@@ -78,9 +80,7 @@ describe("listGatewayDecisionModelConnections", () => {
         name: "Production OpenAI",
         provider: "OPENAI",
         allowedModels: ["gpt-4o", "gpt-6-luna", "text-embedding-3-small"],
-        // Known OpenAI decision models sort ahead of general OpenAI models; embeddings and disallowed models are excluded.
-        models: ["gpt-6-luna", "gpt-4o"],
-        isCatalogUnknown: false,
+        models: ["gpt-6-luna"],
       },
       {
         id: "conn-vercel",
@@ -88,7 +88,6 @@ describe("listGatewayDecisionModelConnections", () => {
         provider: "VERCEL",
         allowedModels: null,
         models: ["typesafe-ai/jev", "openai/gpt-6-luna-decisions"],
-        isCatalogUnknown: false,
       },
       {
         id: "conn-openai-denied",
@@ -96,7 +95,6 @@ describe("listGatewayDecisionModelConnections", () => {
         provider: "OPENAI",
         allowedModels: null,
         models: [],
-        isCatalogUnknown: true,
       },
     ]);
   });

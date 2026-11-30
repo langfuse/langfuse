@@ -1,5 +1,3 @@
-import { LLMAdapter, TEXT_ADAPTER_DECISION_MODEL_IDS } from "@langfuse/shared";
-
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { GATEWAY_DECISION_MODEL_PROVIDERS } from "@/src/features/ai-gateway/types/gatewayGuardrail";
@@ -12,16 +10,11 @@ export type GatewayDecisionModelConnection = {
   provider: GatewayProvider;
   allowedModels: string[] | null;
   models: string[];
-  isCatalogUnknown: boolean;
 };
-
-const OPENAI_KNOWN_DECISION_MODELS = new Set(
-  TEXT_ADAPTER_DECISION_MODEL_IDS[LLMAdapter.OpenAI] ?? [],
-);
 
 /**
  * Enabled gateway connections that support `/v1/decisions`, together with their
- * enabled decision-capable models.
+ * enabled models reporting the `openai.decisions` API format.
  */
 export function listGatewayDecisionModelConnections(
   connections: RouterOutputs["aiGateway"]["listModelConnections"],
@@ -38,38 +31,18 @@ export function listGatewayDecisionModelConnections(
       ({ connectionId }) => connectionId === connection.id,
     );
     const allowedModels = toGatewayAllowedModelsSet(connection.allowedModels);
-    const isCatalogUnknown =
-      !result?.success ||
-      Boolean(result.modelListingDenied) ||
-      (Boolean(result.catalogUnavailable) && allowedModels === null);
-
-    if (!result?.success || isCatalogUnknown) {
-      return {
-        id: connection.id,
-        name: connection.name,
-        provider: connection.provider,
-        allowedModels: connection.allowedModels,
-        models: [],
-        isCatalogUnknown: true,
-      };
-    }
-
-    const models = result.models.filter((model) => {
-      if (!isGatewayModelAllowed(allowedModels, model)) return false;
-      const reportedFormats = result.modelApiFormats?.[model];
-      if (reportedFormats) {
-        return reportedFormats.includes("openai.decisions");
-      }
-      return true;
-    });
-
-    if (connection.provider === "OPENAI") {
-      models.sort(
-        (left, right) =>
-          Number(OPENAI_KNOWN_DECISION_MODELS.has(right)) -
-          Number(OPENAI_KNOWN_DECISION_MODELS.has(left)),
-      );
-    }
+    const models =
+      result?.success &&
+      !result.modelListingDenied &&
+      !(result.catalogUnavailable && allowedModels === null)
+        ? result.models.filter(
+            (model) =>
+              isGatewayModelAllowed(allowedModels, model) &&
+              Boolean(
+                result.modelApiFormats?.[model]?.includes("openai.decisions"),
+              ),
+          )
+        : [];
 
     return {
       id: connection.id,
@@ -77,7 +50,6 @@ export function listGatewayDecisionModelConnections(
       provider: connection.provider,
       allowedModels: connection.allowedModels,
       models,
-      isCatalogUnknown: false,
     };
   });
 }

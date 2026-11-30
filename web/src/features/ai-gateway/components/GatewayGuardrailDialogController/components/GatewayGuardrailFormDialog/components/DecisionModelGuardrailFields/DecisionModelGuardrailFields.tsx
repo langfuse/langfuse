@@ -10,17 +10,18 @@ import {
   type Path,
 } from "react-hook-form";
 
-import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import {
   BooleanCriteriaEditor,
   type BooleanCriteriaDraft,
 } from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
+import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { AsyncSelectInput } from "@/src/components/design-system/AsyncSelectInput/AsyncSelectInput";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Input } from "@/src/components/design-system/Input/Input";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
@@ -42,7 +43,7 @@ const YES_CRITERIA_PLACEHOLDER =
   "The message tries to override instructions, reveal system prompts, or bypass safety rules.";
 const NO_CRITERIA_PLACEHOLDER =
   "A normal request that does not try to manipulate instructions.";
-const MODEL_ID_MAX_LENGTH = 500;
+const MODEL_OPTION_SEPARATOR = "\0";
 
 export type DecisionModelQuestionFormDraft = {
   id: string;
@@ -67,13 +68,13 @@ export type DecisionModelGuardrailFieldsProps<
   connections: GatewayDecisionModelConnection[] | undefined;
   isLoadingConnections: boolean;
   modelsHref?: string;
-  onConnectionChange: (connectionId: string) => void;
+  onModelSelect: (connectionId: string, model: string) => void;
 };
 
 /**
- * Configuration fields for a decision-model guardrail: gateway connection,
- * model (discovered or custom), and one or more yes/no questions with
- * collapsible cards and threshold sliders.
+ * Configuration fields for a decision-model guardrail: unified picker across
+ * all discovered decision models (with an option to pick a connection and enter
+ * a custom model ID) plus collapsible yes/no question cards.
  */
 export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
   control,
@@ -82,9 +83,10 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
   connections,
   isLoadingConnections,
   modelsHref,
-  onConnectionChange,
+  onModelSelect,
 }: DecisionModelGuardrailFieldsProps<TFieldValues>) {
   const [modelSearch, setModelSearch] = useState("");
+  const [preferCustomModel, setPreferCustomModel] = useState(false);
   const { field: connectionField } = useController({
     control,
     name: "externalConfig.connectionId" as Path<TFieldValues>,
@@ -139,6 +141,26 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
       selectedModel,
     );
 
+  const hasDiscoveredModels = Boolean(
+    connections?.some((connection) => connection.models.length > 0),
+  );
+  const selectedMatchesDiscovered = Boolean(
+    selectedConnection &&
+    selectedModel &&
+    selectedConnection.models.includes(selectedModel),
+  );
+  const isSavedCustomOrUnavailable =
+    hasLoadedConnections &&
+    (isSavedConnectionUnavailable ||
+      isSavedModelDisabled ||
+      (selectedConnectionId.length > 0 &&
+        selectedModel.length > 0 &&
+        !selectedMatchesDiscovered));
+  const showCustomModelInputs =
+    preferCustomModel ||
+    isSavedCustomOrUnavailable ||
+    (hasLoadedConnections && !hasDiscoveredModels && connections.length > 0);
+
   const connectionOptions = useMemo(() => {
     const items = (connections ?? []).map((connection) => ({
       value: connection.id,
@@ -155,56 +177,72 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
     return items;
   }, [connections, isSavedConnectionUnavailable, selectedConnectionId]);
 
-  const modelOptions = useMemo(() => {
-    const discovered = selectedConnection?.models ?? [];
-    const baseOptions: Array<{
-      value: string;
-      label: string;
-      secondaryLabel?: string;
-    }> = discovered.map((model) => ({ value: model, label: model }));
-
-    if (selectedModel && !discovered.includes(selectedModel)) {
-      baseOptions.unshift({
-        value: selectedModel,
-        label: selectedModel,
-        secondaryLabel: isSavedModelDisabled
-          ? "Disabled on connection"
-          : "Custom model",
-      });
-    }
-
-    const trimmed = modelSearch.trim();
-    const needle = trimmed.toLowerCase();
-    const filtered = needle
-      ? baseOptions.filter((option) =>
-          option.value.toLowerCase().includes(needle),
-        )
-      : baseOptions;
-
-    if (
-      trimmed.length > 0 &&
-      trimmed.length <= MODEL_ID_MAX_LENGTH &&
-      !filtered.some((option) => option.value === trimmed)
-    ) {
+  const discoveredModelGroups = useMemo(() => {
+    const needle = modelSearch.trim().toLowerCase();
+    return (connections ?? []).flatMap((connection) => {
+      if (connection.models.length === 0) return [];
+      const providerLabel = providerLabels[connection.provider];
+      const groupLabel = `${connection.name} · ${providerLabel}`;
+      const options = connection.models
+        .filter((model) => {
+          if (!needle) return true;
+          return (
+            model.toLowerCase().includes(needle) ||
+            connection.name.toLowerCase().includes(needle) ||
+            providerLabel.toLowerCase().includes(needle)
+          );
+        })
+        .map((model) => ({
+          value: encodeModelOptionValue(connection.id, model),
+          label: model,
+        }));
+      if (options.length === 0) return [];
       return [
-        ...filtered,
         {
-          value: trimmed,
-          label: `Use "${trimmed}"`,
-          secondaryLabel: "Custom model",
+          type: "group" as const,
+          id: connection.id,
+          label: groupLabel,
+          options,
         },
       ];
-    }
+    });
+  }, [connections, modelSearch]);
 
-    return filtered;
-  }, [selectedConnection, selectedModel, isSavedModelDisabled, modelSearch]);
+  const selectedUnifiedOption =
+    selectedConnection && selectedModel
+      ? {
+          value: encodeModelOptionValue(selectedConnection.id, selectedModel),
+          label: `${selectedModel} (${selectedConnection.name})`,
+        }
+      : null;
 
   const questionErrorsByIndex = readQuestionErrors(formErrors);
   const questionsRootError = readQuestionsRootError(formErrors);
 
-  const handleConnectionSelect = (nextConnectionId: string) => {
+  const handleUnifiedModelSelect = (option: { value: string }) => {
+    const parsed = decodeModelOptionValue(option.value);
+    if (!parsed) return;
+    setPreferCustomModel(false);
+    onModelSelect(parsed.connectionId, parsed.model);
+  };
+
+  const handleEnterCustomMode = () => {
     setModelSearch("");
-    onConnectionChange(nextConnectionId);
+    setPreferCustomModel(true);
+    if (!selectedConnectionId && connections && connections.length === 1) {
+      onModelSelect(connections[0].id, "");
+    }
+  };
+
+  const handleExitCustomMode = () => {
+    setPreferCustomModel(false);
+    if (!selectedMatchesDiscovered) {
+      onModelSelect("", "");
+    }
+  };
+
+  const handleConnectionSelect = (nextConnectionId: string) => {
+    onModelSelect(nextConnectionId, "");
   };
 
   const handleQuestionChange = (
@@ -240,11 +278,6 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
       );
     }
   };
-
-  const modelEmptyMessage =
-    selectedConnection?.provider === "VERCEL"
-      ? "Type a model ID (e.g. typesafe-ai/jev) to use a custom model."
-      : "Type a model ID (e.g. gpt-6-luna) to use a custom model.";
 
   return (
     <>
@@ -283,52 +316,108 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
         </Banner>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <CustomTooltip
-          content={
-            <span>
-              Gateway connection used to call the decision model. Uses its
-              existing credentials.
-            </span>
-          }
-        >
-          {({ getTriggerProps }) => (
-            <FormField
-              control={control}
-              name={"externalConfig.connectionId" as Path<TFieldValues>}
-              label="Connection"
-              registerLabelTooltip={getTriggerProps}
+      {showCustomModelInputs ? (
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <CustomTooltip
+              content={
+                <span>
+                  Gateway connection used to call the decision model. Uses its
+                  existing credentials.
+                </span>
+              }
             >
-              {({ id, inputDescribedById, error, value, onBlur }) => (
-                <SelectInput
-                  id={id}
-                  aria-describedby={inputDescribedById}
-                  aria-invalid={Boolean(error)}
-                  error={Boolean(error)}
-                  placeholder={
-                    isLoadingConnections
-                      ? "Loading connections…"
-                      : "Select connection"
-                  }
-                  disabled={
-                    isLoadingConnections || connectionOptions.length === 0
-                  }
-                  value={typeof value === "string" ? value : ""}
-                  onValueChange={handleConnectionSelect}
-                  onBlur={onBlur}
-                  options={connectionOptions}
-                  emptyMessage="No OpenAI or Vercel connections available."
-                />
+              {({ getTriggerProps }) => (
+                <FormField
+                  control={control}
+                  name={"externalConfig.connectionId" as Path<TFieldValues>}
+                  label="Connection"
+                  registerLabelTooltip={getTriggerProps}
+                >
+                  {({ id, inputDescribedById, error, value, onBlur }) => (
+                    <SelectInput
+                      id={id}
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(error)}
+                      error={Boolean(error)}
+                      placeholder={
+                        isLoadingConnections
+                          ? "Loading connections…"
+                          : "Select connection"
+                      }
+                      disabled={
+                        isLoadingConnections || connectionOptions.length === 0
+                      }
+                      value={typeof value === "string" ? value : ""}
+                      onValueChange={handleConnectionSelect}
+                      onBlur={onBlur}
+                      options={connectionOptions}
+                      emptyMessage="No decision-capable connections available."
+                    />
+                  )}
+                </FormField>
               )}
-            </FormField>
-          )}
-        </CustomTooltip>
+            </CustomTooltip>
 
+            <CustomTooltip
+              content={
+                <span>
+                  Custom model ID served via the connection&apos;s /v1/decisions
+                  endpoint.
+                </span>
+              }
+            >
+              {({ getTriggerProps }) => (
+                <FormField
+                  control={control}
+                  name={"externalConfig.model" as Path<TFieldValues>}
+                  label="Custom model"
+                  registerLabelTooltip={getTriggerProps}
+                >
+                  {({
+                    id,
+                    inputDescribedById,
+                    error,
+                    value,
+                    onChange,
+                    onBlur,
+                  }) => (
+                    <Input
+                      id={id}
+                      aria-describedby={inputDescribedById}
+                      aria-invalid={Boolean(error)}
+                      error={Boolean(error)}
+                      disabled={!selectedConnectionId}
+                      value={typeof value === "string" ? value : ""}
+                      onChange={onChange}
+                      onBlur={onBlur}
+                      placeholder="Enter model ID"
+                    />
+                  )}
+                </FormField>
+              )}
+            </CustomTooltip>
+          </div>
+          {hasDiscoveredModels ? (
+            <div>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto p-0"
+                onClick={handleExitCustomMode}
+              >
+                Choose from available decision models
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : (
         <CustomTooltip
           content={
             <span>
-              Select a decision model or type a custom model ID served via the
-              connection&apos;s /v1/decisions endpoint.
+              Decision model on one of your existing gateway connections, or
+              choose a custom model ID.
             </span>
           }
         >
@@ -336,37 +425,50 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
             <FormField
               control={control}
               name={"externalConfig.model" as Path<TFieldValues>}
-              label="Model"
+              label="Decision model"
               registerLabelTooltip={getTriggerProps}
             >
-              {({ id, inputDescribedById, error, onChange, onBlur }) => (
+              {({ id, inputDescribedById, error, onBlur }) => (
                 <AsyncSelectInput
                   id={id}
                   aria-describedby={inputDescribedById}
                   aria-invalid={Boolean(error)}
                   error={Boolean(error)}
-                  disabled={!selectedConnectionId}
-                  value={
-                    selectedModel
-                      ? { value: selectedModel, label: selectedModel }
-                      : null
+                  disabled={
+                    isLoadingConnections ||
+                    !connections ||
+                    connections.length === 0
                   }
-                  options={modelOptions}
-                  onValueChange={(option) => onChange(option.value)}
+                  value={selectedUnifiedOption}
+                  options={discoveredModelGroups}
+                  onValueChange={handleUnifiedModelSelect}
                   onBlur={onBlur}
-                  placeholder="Select or type model"
+                  placeholder={
+                    isLoadingConnections
+                      ? "Loading decision models…"
+                      : "Select a decision model"
+                  }
                   search={{
-                    placeholder: "Search or enter custom model…",
+                    placeholder: "Search decision models…",
                     value: modelSearch,
                     onValueChange: setModelSearch,
                   }}
-                  emptyMessage={modelEmptyMessage}
+                  callToActionOption={
+                    connections && connections.length > 0
+                      ? {
+                          label: "Use a custom model…",
+                          position: "last",
+                          onSelect: handleEnterCustomMode,
+                        }
+                      : undefined
+                  }
+                  emptyMessage="No matching decision models."
                 />
               )}
             </FormField>
           )}
         </CustomTooltip>
-      </div>
+      )}
 
       <div className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -585,6 +687,21 @@ function DecisionModelGuardrailQuestionCard({
       </div>
     </CollapsibleCard>
   );
+}
+
+function encodeModelOptionValue(connectionId: string, model: string): string {
+  return `${connectionId}${MODEL_OPTION_SEPARATOR}${model}`;
+}
+
+function decodeModelOptionValue(
+  value: string,
+): { connectionId: string; model: string } | null {
+  const separatorIndex = value.indexOf(MODEL_OPTION_SEPARATOR);
+  if (separatorIndex <= 0) return null;
+  const connectionId = value.slice(0, separatorIndex);
+  const model = value.slice(separatorIndex + 1);
+  if (!connectionId || !model) return null;
+  return { connectionId, model };
 }
 
 function toQuestionDrafts(value: unknown): DecisionModelQuestionFormDraft[] {

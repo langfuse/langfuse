@@ -565,12 +565,15 @@ export function GatewayGuardrailFormDialog({
     });
   };
 
-  const handleDecisionModelConnectionChange = (nextConnectionId: string) => {
+  const handleDecisionModelSelect = (
+    nextConnectionId: string,
+    nextModel: string,
+  ) => {
     form.setValue("externalConfig.connectionId", nextConnectionId, {
       shouldValidate: true,
       shouldDirty: true,
     });
-    form.setValue("externalConfig.model", "", {
+    form.setValue("externalConfig.model", nextModel, {
       shouldValidate: true,
       shouldDirty: true,
     });
@@ -666,9 +669,7 @@ export function GatewayGuardrailFormDialog({
               hasSavedApiKey={hasSavedApiKey}
               decisionModelConnections={decisionModelConnections}
               gatewayModelsHref={gatewayModelsHref}
-              onDecisionModelConnectionChange={
-                handleDecisionModelConnectionChange
-              }
+              onDecisionModelSelect={handleDecisionModelSelect}
               presetErrorMessage={
                 form.formState.errors.presets?.message ??
                 form.formState.errors.secretPrefixes?.message
@@ -932,7 +933,7 @@ type TemplateRuleFieldsProps = {
   hasSavedApiKey: boolean;
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
   gatewayModelsHref?: string;
-  onDecisionModelConnectionChange: (connectionId: string) => void;
+  onDecisionModelSelect: (connectionId: string, model: string) => void;
   presetErrorMessage?: string;
   onPresetsChange: (presets: GatewayGuardrailPreset[]) => void;
   onSecretPrefixesChange: (prefixes: string[]) => void;
@@ -955,7 +956,7 @@ function TemplateRuleFields({
   hasSavedApiKey,
   decisionModelConnections,
   gatewayModelsHref,
-  onDecisionModelConnectionChange,
+  onDecisionModelSelect,
   presetErrorMessage,
   onPresetsChange,
   onSecretPrefixesChange,
@@ -995,7 +996,7 @@ function TemplateRuleFields({
         connections={decisionModelConnections?.connections}
         isLoadingConnections={decisionModelConnections?.isLoading ?? false}
         modelsHref={gatewayModelsHref}
-        onConnectionChange={onDecisionModelConnectionChange}
+        onModelSelect={onDecisionModelSelect}
       />
     );
   }

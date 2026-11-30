@@ -345,7 +345,6 @@ export const CreateDecisionModel = meta.story({
           provider: "OPENAI",
           allowedModels: null,
           models: ["gpt-6-luna"],
-          isCatalogUnknown: false,
         },
         {
           id: "conn-vercel",
@@ -353,7 +352,6 @@ export const CreateDecisionModel = meta.story({
           provider: "VERCEL",
           allowedModels: null,
           models: ["typesafe-ai/jev", "openai/gpt-6-luna-decisions"],
-          isCatalogUnknown: false,
         },
       ],
     },
@@ -443,7 +441,6 @@ export const EditDecisionModel = meta.story({
           provider: "VERCEL",
           allowedModels: null,
           models: ["typesafe-ai/jev", "openai/gpt-6-luna-decisions"],
-          isCatalogUnknown: false,
         },
       ],
     },

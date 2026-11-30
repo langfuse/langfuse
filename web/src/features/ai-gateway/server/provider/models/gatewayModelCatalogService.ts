@@ -2,7 +2,11 @@ import type {
   GatewayConnectionStatus,
   PrismaClient,
 } from "@langfuse/shared/src/db";
-import { LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  LangfuseNotFoundError,
+  LLMAdapter,
+  TEXT_ADAPTER_DECISION_MODEL_IDS,
+} from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
@@ -526,13 +530,19 @@ type CachedCatalog = {
   modelListingDenied?: boolean;
 };
 
-// Only the connection models table uses this; the gateway's model listing is unchanged.
+const OPENAI_DECISION_MODEL_IDS = new Set(
+  TEXT_ADAPTER_DECISION_MODEL_IDS[LLMAdapter.OpenAI] ?? [],
+);
+
+// Only the connection models table and decision-model picker use this;
+// the gateway's model listing is unchanged.
 function inferApiFormats({
   provider,
   id,
 }: GatewayModelCatalogEntry): GatewayApiFormat[] | undefined {
-  if (provider === "OPENAI" && isOpenAiEmbeddingModel(id)) {
-    return ["openai.embeddings"];
+  if (provider === "OPENAI") {
+    if (isOpenAiEmbeddingModel(id)) return ["openai.embeddings"];
+    if (OPENAI_DECISION_MODEL_IDS.has(id)) return ["openai.decisions"];
   }
   return undefined;
 }
