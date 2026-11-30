@@ -207,9 +207,7 @@ function GroupsTable({ orgId, canEdit }: { orgId: string; canEdit: boolean }) {
             }}
           />
         )}
-      >
-        {() => null}
-      </DialogController>
+      />
       <DialogController
         renderDialog={({ closeDialog }) => (
           <ConnectedCreateGroupDialog

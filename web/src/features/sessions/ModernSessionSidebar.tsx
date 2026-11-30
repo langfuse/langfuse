@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import React, { useCallback, useMemo, useRef } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -332,6 +333,7 @@ export function ModernSessionSidebar(
         state: "loaded";
         traces: ModernSessionSidebarTrace[];
         activeTraceId: string | undefined;
+        peekTraceId?: string;
         search: string;
         onSearchChange: (search: string) => void;
         expandedTraceIds: ReadonlySet<string>;
@@ -727,6 +729,7 @@ export function ModernSessionSidebar(
                   >
                     {props.observationLayout === "flat" && (
                       <SessionSidebarTraceCard
+                        isPeeked={trace.id === props.peekTraceId}
                         title={trace.name ?? "Trace"}
                         isActive={trace.id === activeTraceId}
                         number={sidebarTrace.turnNumber}

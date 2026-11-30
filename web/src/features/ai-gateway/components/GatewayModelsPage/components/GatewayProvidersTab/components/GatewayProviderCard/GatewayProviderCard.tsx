@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowRight } from "@langfuse/icons";
+import { ArrowUpRight } from "@langfuse/icons";
 
 import { GatewayProviderMark } from "@/src/features/ai-gateway/components/GatewayProviderMark";
 import type { GatewayModelCount } from "@/src/features/ai-gateway/components/GatewayModelsPage/types/gatewayModelCount";
@@ -21,6 +21,8 @@ export type GatewayProviderCardProps = {
   status?: GatewayConnection["status"];
   /** The masked credential; managers only. */
   credential?: string;
+  /** Label shown beside `credential`; defaults to `"API key"`. */
+  credentialLabel?: string;
   /** Header actions, top-right; managers only. */
   actions?: ReactNode;
 };
@@ -32,6 +34,7 @@ export function GatewayProviderCard({
   modelsHref,
   status,
   credential,
+  credentialLabel = "API key",
   actions,
 }: GatewayProviderCardProps) {
   return (
@@ -58,7 +61,7 @@ export function GatewayProviderCard({
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 px-4 pb-4 text-sm">
         {credential !== undefined ? (
           <>
-            <dt className="text-muted-foreground">API key</dt>
+            <dt className="text-muted-foreground">{credentialLabel}</dt>
             <dd className="ph-no-capture truncate font-mono" title={credential}>
               {credential}
             </dd>
@@ -74,7 +77,7 @@ export function GatewayProviderCard({
         className="hover:bg-accent/50 hover:text-foreground focus-visible:ring-ring mt-auto flex min-h-11 items-center justify-between gap-2 rounded-b-lg border-t px-4 py-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
       >
         View models
-        <ArrowRight size="sm" aria-hidden />
+        <ArrowUpRight size="sm" aria-hidden />
       </Link>
     </article>
   );

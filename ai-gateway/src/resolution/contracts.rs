@@ -1,4 +1,5 @@
 use super::{ResolutionError, bedrock, valid_token, vertex};
+use crate::aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{
@@ -79,7 +80,7 @@ impl Provider {
     /// Embeddings. xAI serves only the `OpenAI` Responses and Chat Completions formats,
     /// Google AI Studio only Chat Completions and Embeddings, and Vertex AI only its
     /// OpenAI-compatible Chat Completions endpoint.
-    fn supports(self, api_format: ApiFormat) -> bool {
+    pub(crate) fn supports(self, api_format: ApiFormat) -> bool {
         match self {
             Self::OpenAi | Self::Anthropic => api_format.provider() == self,
             Self::OpenRouter | Self::Azure => api_format != ApiFormat::OpenAiDecisions,
@@ -101,9 +102,13 @@ impl Provider {
     }
 
     /// The credential scheme follows the API format, so Azure and Bedrock take both.
+    /// Bedrock also accepts AWS `SigV4` credentials on every format it supports.
     /// `OpenRouter` and Vercel take a Bearer key on every format, including Anthropic Messages,
     /// and Vertex AI a Google OAuth access token.
     fn accepts(self, api_format: ApiFormat, credential: ProviderCredential<'_>) -> bool {
+        if matches!(credential, ProviderCredential::AwsSigV4(_)) {
+            return self == Self::Bedrock;
+        }
         if matches!(self, Self::OpenRouter | Self::Vercel | Self::Vertex) {
             return matches!(credential, ProviderCredential::Bearer(_));
         }
@@ -121,7 +126,7 @@ impl Provider {
     // serves each format family under its own path. Bedrock and Vertex AI only
     // ever target their regional endpoints, and xAI, Vercel and Google AI Studio
     // their single hosted API.
-    fn allows_base_url(self, api_format: ApiFormat, base_url: &str) -> bool {
+    pub(crate) fn allows_base_url(self, api_format: ApiFormat, base_url: &str) -> bool {
         match self {
             Self::OpenAi | Self::Anthropic | Self::OpenRouter => valid_custom_base_url(base_url),
             Self::Azure => {
@@ -140,6 +145,22 @@ impl Provider {
             Self::GoogleAiStudio => base_url == GOOGLE_AI_STUDIO_BASE_URL,
             Self::Vertex => vertex::allows_openai_compatible_base_url(base_url),
         }
+    }
+
+    /// Bedrock's and Vertex AI's regional hosts and the official origins are fixed, so only a
+    /// user-entered base URL goes through the outbound policy.
+    pub(crate) fn has_custom_base_url(self, base_url: &str) -> bool {
+        let official = match self {
+            Self::OpenAi => OPENAI_BASE_URL,
+            Self::Anthropic => ANTHROPIC_BASE_URL,
+            Self::OpenRouter => OPENROUTER_BASE_URL,
+            Self::Xai => XAI_BASE_URL,
+            Self::Vercel => VERCEL_BASE_URL,
+            Self::GoogleAiStudio => GOOGLE_AI_STUDIO_BASE_URL,
+            Self::Azure => return true,
+            Self::Bedrock | Self::Vertex => return false,
+        };
+        base_url.trim_end_matches('/') != official
     }
 }
 
@@ -178,14 +199,8 @@ pub enum ProviderCredential<'a> {
     Bearer(&'a str),
     /// `x-api-key: <key>`
     XApiKey(&'a str),
-}
-
-impl<'a> ProviderCredential<'a> {
-    fn secret(self) -> &'a str {
-        match self {
-            Self::Bearer(token) | Self::XApiKey(token) => token,
-        }
-    }
+    /// AWS `SigV4` credentials for Amazon Bedrock.
+    AwsSigV4(AwsSigV4Credentials<'a>),
 }
 
 #[derive(Deserialize)]
@@ -222,6 +237,7 @@ struct XApiKeyAuth {
 enum Auth {
     Bearer(BearerAuth),
     XApiKey(XApiKeyAuth),
+    AwsSigV4(AwsSigV4Auth),
 }
 
 impl Auth {
@@ -229,6 +245,7 @@ impl Auth {
         match self {
             Self::Bearer(auth) => ProviderCredential::Bearer(auth.token.expose_secret()),
             Self::XApiKey(auth) => ProviderCredential::XApiKey(auth.value.expose_secret()),
+            Self::AwsSigV4(auth) => ProviderCredential::AwsSigV4(auth.credentials()),
         }
     }
 }
@@ -274,18 +291,7 @@ impl ProviderConnection {
     /// Bedrock's and Vertex AI's regional hosts and the official origins are fixed, so only a
     /// user-entered base URL goes through the outbound policy.
     pub fn has_custom_base_url(&self) -> bool {
-        let official = match self.provider {
-            Provider::OpenAi => OPENAI_BASE_URL,
-            Provider::Anthropic => ANTHROPIC_BASE_URL,
-            Provider::OpenRouter => OPENROUTER_BASE_URL,
-            Provider::Azure => return true,
-            Provider::Bedrock
-            | Provider::Xai
-            | Provider::Vercel
-            | Provider::GoogleAiStudio
-            | Provider::Vertex => return false,
-        };
-        self.base_url.trim_end_matches('/') != official
+        self.provider.has_custom_base_url(&self.base_url)
     }
     pub fn credential(&self) -> ProviderCredential<'_> {
         self.auth.credential()
@@ -315,7 +321,7 @@ const RESERVED_EXTRA_HEADERS: &[&str] = &[
     "x-api-key",
 ];
 
-fn valid_extra_header(name: &str, value: &str) -> bool {
+pub(crate) fn valid_extra_header(name: &str, value: &str) -> bool {
     axum::http::HeaderName::from_bytes(name.as_bytes()).is_ok_and(|name| {
         !RESERVED_EXTRA_HEADERS.contains(&name.as_str()) && !name.as_str().starts_with("proxy-")
     }) && axum::http::HeaderValue::from_str(value).is_ok()
@@ -455,6 +461,13 @@ struct ResolutionResponse {
     /// model has no prices.
     #[serde(default)]
     pricing: Option<ModelPricing>,
+    /// Checked on requests in every ingestion mode; absent from Web versions without guardrails.
+    #[serde(default)]
+    guardrails: Vec<crate::guardrails::Guardrail>,
+    /// Checked on provider responses in every ingestion mode; absent from Web
+    /// versions predating response guardrails.
+    #[serde(default)]
+    response_guardrails: Vec<crate::guardrails::Guardrail>,
 }
 
 fn default_alert_thresholds() -> Vec<u8> {
@@ -493,7 +506,7 @@ fn non_blank(value: Option<&str>) -> Option<&str> {
 }
 
 // Web enums are JSON strings. Serde's externally tagged enums also accept objects.
-fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
@@ -517,6 +530,19 @@ impl ResolvedRequestContext {
     }
     pub(crate) fn pricing(&self) -> Option<&ModelPricing> {
         self.0.pricing.as_ref()
+    }
+    pub(crate) fn guardrails(&self) -> &[crate::guardrails::Guardrail] {
+        &self.0.guardrails
+    }
+    pub(crate) fn response_guardrails(&self) -> &[crate::guardrails::Guardrail] {
+        &self.0.response_guardrails
+    }
+    pub(crate) fn has_active_guardrails(&self) -> bool {
+        self.0
+            .guardrails
+            .iter()
+            .chain(&self.0.response_guardrails)
+            .any(crate::guardrails::Guardrail::is_active)
     }
     /// The project and grant telemetry is delivered with. Resolution guarantees both
     /// in every mode but [`IngestionMode::None`], which never delivers.
@@ -578,6 +604,19 @@ fn valid_ingestion(response: &ResolutionResponse, now: u64) -> bool {
     }
 }
 
+fn valid_connection_credential(connection: &ProviderConnection) -> bool {
+    match connection.credential() {
+        ProviderCredential::Bearer(token) | ProviderCredential::XApiKey(token) => {
+            valid_token(token)
+        }
+        ProviderCredential::AwsSigV4(sigv4) => {
+            sigv4.is_valid()
+                && bedrock::runtime_region(connection.api_format, &connection.base_url)
+                    == Some(sigv4.region())
+        }
+    }
+}
+
 pub(super) fn decode(
     bytes: &[u8],
     expected_format: ApiFormat,
@@ -593,11 +632,16 @@ pub(super) fn decode(
         || !provider.supports(connection.api_format)
         || !provider.allows_base_url(connection.api_format, &connection.base_url)
         || !provider.accepts(connection.api_format, connection.credential())
-        || !valid_token(connection.credential().secret())
+        || !valid_connection_credential(connection)
         || !connection
             .extra_headers()
             .all(|(name, value)| valid_extra_header(name, value))
         || !valid_ingestion(&response, now)
+        || !response
+            .guardrails
+            .iter()
+            .chain(&response.response_guardrails)
+            .all(crate::guardrails::Guardrail::is_valid_from_resolve)
         || [
             connection.id.as_str(),
             attribution.organization_id.as_str(),

@@ -2,8 +2,11 @@
 import { useState, type ReactNode } from "react";
 import { type MutationStatus } from "@tanstack/react-query";
 import {
+  GATEWAY_BEDROCK_ROLE_PERMISSION_POLICY,
   getInvalidLlmBaseUrlReason,
   getLlmBaseUrlFormatError,
+  STORAGE_ROLE_ARN_INVALID_MESSAGE,
+  STORAGE_ROLE_ARN_REGEX,
 } from "@langfuse/shared";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -17,6 +20,10 @@ import {
 } from "@/src/components/ui/dialog";
 import { Input } from "@/src/components/ui/input";
 import {
+  GatewayBedrockRoleFields,
+  type GatewayBedrockAuthMethod,
+} from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
+import {
   AdvancedSettings,
   type ExtraHeaderRow,
 } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/AdvancedSettings/AdvancedSettings";
@@ -24,8 +31,8 @@ import {
   AzureResourceField,
   type AzureResourceFieldValue,
 } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/AzureResourceField/AzureResourceField";
-import { ConnectionTestStatus } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionTestStatus/ConnectionTestStatus";
-import { type ConnectionTestFailure } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionTestStatus/components/ConnectionTestDetails/ConnectionTestDetails";
+import { ConnectionTestStatus } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
+import { type ConnectionTestFailure } from "@/src/features/ai-gateway/components/ConnectionTestStatus/components/ConnectionTestDetails/ConnectionTestDetails";
 import { ConnectionNameField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionNameField/ConnectionNameField";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/RegionField/RegionField";
@@ -35,6 +42,7 @@ import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrock
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
 import { ModelListingDeniedAlert } from "@/src/features/ai-gateway/components/ModelListingDeniedAlert/ModelListingDeniedAlert";
+import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { showToast } from "@/src/features/notifications/showToast";
 import {
   getAzureResource,
@@ -109,6 +117,18 @@ export function ProviderDialogController({
   );
   const [credential, setCredential] = useState("");
   const [awsRegion, setAwsRegion] = useState("");
+  const [bedrockAuthMethod, setBedrockAuthMethod] =
+    useState<GatewayBedrockAuthMethod>(
+      connection?.bedrockAuthMethod ?? "api_key",
+    );
+  const [bedrockRoleArn, setBedrockRoleArn] = useState(
+    connection?.bedrockAuthMethod === "iam_role"
+      ? connection.displaySecret
+      : "",
+  );
+  const [bedrockExternalIdNonce, setBedrockExternalIdNonce] = useState(() =>
+    crypto.randomUUID(),
+  );
   const [vertexLocation, setVertexLocation] = useState(DEFAULT_VERTEX_LOCATION);
   const [baseURL, setBaseURL] = useState("");
   const [azureResource, setAzureResource] =
@@ -221,6 +241,18 @@ export function ProviderDialogController({
     );
   };
 
+  const loadBedrockRoleState = (
+    selectedConnection: GatewayConnection | null,
+  ) => {
+    setBedrockAuthMethod(selectedConnection?.bedrockAuthMethod ?? "api_key");
+    setBedrockRoleArn(
+      selectedConnection?.bedrockAuthMethod === "iam_role"
+        ? selectedConnection.displaySecret
+        : "",
+    );
+    setBedrockExternalIdNonce(crypto.randomUUID());
+  };
+
   const resetMutations = () => {
     test.reset();
     create.reset();
@@ -232,6 +264,7 @@ export function ProviderDialogController({
     setNameDraft(null);
     setCredential("");
     setAwsRegion("");
+    loadBedrockRoleState(null);
     setVertexLocation(DEFAULT_VERTEX_LOCATION);
     loadEndpoint(null);
     resetMutations();
@@ -258,15 +291,41 @@ export function ProviderDialogController({
     clearSaveError();
   };
 
+  const getBedrockRoleCredential = (
+    selectedConnection: GatewayConnection | null,
+    forSave: boolean,
+  ) => {
+    const selectedProvider = selectedConnection?.provider ?? provider;
+    if (selectedProvider !== "BEDROCK" || bedrockAuthMethod !== "iam_role") {
+      return {
+        credential: credential || undefined,
+        nonce: undefined,
+      };
+    }
+    const roleArn = bedrockRoleArn.trim();
+    const isUnchangedRole =
+      forSave &&
+      selectedConnection?.bedrockAuthMethod === "iam_role" &&
+      roleArn === selectedConnection.displaySecret;
+    return {
+      credential:
+        isUnchangedRole || !roleArn ? undefined : JSON.stringify({ roleArn }),
+      nonce: bedrockExternalIdNonce,
+    };
+  };
+
   const testCredential = async (
     selectedConnection: GatewayConnection | null,
   ) => {
+    const resolved = getBedrockRoleCredential(selectedConnection, false);
+    if (!resolved.credential) return;
     try {
       await test.mutateAsync({
         orgId: organizationId,
         id: selectedConnection?.id,
         provider: selectedConnection?.provider ?? provider,
-        credential,
+        credential: resolved.credential,
+        bedrockExternalIdNonce: resolved.nonce,
         config: getConfig(selectedConnection),
         ...getEndpoint(selectedConnection),
       });
@@ -281,6 +340,7 @@ export function ProviderDialogController({
   ) => {
     /** Saving re-validates on the server, so an earlier test result no longer applies. */
     test.reset();
+    const resolved = getBedrockRoleCredential(selectedConnection, true);
     try {
       let saved;
       if (selectedConnection) {
@@ -288,22 +348,27 @@ export function ProviderDialogController({
           orgId: organizationId,
           id: selectedConnection.id,
           name,
-          ...(credential ? { credential } : {}),
+          ...(resolved.credential ? { credential: resolved.credential } : {}),
+          ...(resolved.credential && resolved.nonce
+            ? { bedrockExternalIdNonce: resolved.nonce }
+            : {}),
           ...getEndpoint(selectedConnection),
         });
         capture("ai_gateway:provider_credential_updated", {
           orgId: organizationId,
           provider: selectedConnection.provider,
           isRenamed: name.trim() !== selectedConnection.name,
-          isCredentialReplaced: Boolean(credential),
+          isCredentialReplaced: Boolean(resolved.credential),
           ...toEndpointUsage(saved),
         });
       } else {
+        if (!resolved.credential) return;
         saved = await create.mutateAsync({
           orgId: organizationId,
           provider,
           name,
-          credential,
+          credential: resolved.credential,
+          bedrockExternalIdNonce: resolved.nonce,
           config: getConfig(null),
           ...getEndpoint(null),
         });
@@ -361,6 +426,28 @@ export function ProviderDialogController({
           ? getStoredRegionField(selectedConnection.config)
           : null;
         const dialogProvider = selectedConnection?.provider ?? provider;
+        const isBedrockIamRole =
+          dialogProvider === "BEDROCK" && bedrockAuthMethod === "iam_role";
+        const trimmedRoleArn = bedrockRoleArn.trim();
+        const roleArnError =
+          isBedrockIamRole &&
+          trimmedRoleArn.length > 0 &&
+          !STORAGE_ROLE_ARN_REGEX.test(trimmedRoleArn)
+            ? STORAGE_ROLE_ARN_INVALID_MESSAGE
+            : null;
+        const hasValidTestCredential = isBedrockIamRole
+          ? trimmedRoleArn.length > 0 && !roleArnError
+          : Boolean(credential);
+        const isSwitchingToApiKeyWithoutValue =
+          Boolean(selectedConnection) &&
+          dialogProvider === "BEDROCK" &&
+          selectedConnection?.bedrockAuthMethod === "iam_role" &&
+          bedrockAuthMethod === "api_key" &&
+          !credential;
+        const isMissingCredentialForSave = isBedrockIamRole
+          ? !trimmedRoleArn || Boolean(roleArnError)
+          : (!selectedConnection && !credential) ||
+            isSwitchingToApiKeyWithoutValue;
         const isMissingEndpoint =
           dialogProvider === "AZURE" && !isValidAzureResource(azureResource);
         const hasBaseURLField = supportsCustomEndpoint(dialogProvider);
@@ -457,12 +544,34 @@ export function ProviderDialogController({
                   onChange={setAzureResource}
                 />
               ) : null}
-              <SecretKeyField
-                provider={selectedConnection?.provider ?? provider}
-                credential={credential}
-                hasSavedKey={Boolean(selectedConnection)}
-                onCredentialChange={setCredential}
-              />
+              {dialogProvider === "BEDROCK" ? (
+                <BedrockConnectionCredentialField
+                  organizationId={organizationId}
+                  selectedConnection={selectedConnection}
+                  authMethod={bedrockAuthMethod}
+                  roleArn={bedrockRoleArn}
+                  roleArnError={roleArnError}
+                  nonce={bedrockExternalIdNonce}
+                  credential={credential}
+                  onAuthMethodChange={(nextMethod) => {
+                    setBedrockAuthMethod(nextMethod);
+                    clearSaveError();
+                    test.reset();
+                  }}
+                  onRoleArnChange={(nextRoleArn) => {
+                    setBedrockRoleArn(nextRoleArn);
+                    clearSaveError();
+                  }}
+                  onCredentialChange={setCredential}
+                />
+              ) : (
+                <SecretKeyField
+                  provider={dialogProvider}
+                  credential={credential}
+                  hasSavedKey={Boolean(selectedConnection)}
+                  onCredentialChange={setCredential}
+                />
+              )}
               {hasBaseURLField ? (
                 <AdvancedSettings
                   provider={dialogProvider}
@@ -503,7 +612,7 @@ export function ProviderDialogController({
               <Button
                 variant="secondary"
                 disabled={
-                  !credential ||
+                  !hasValidTestCredential ||
                   isMissingRegion ||
                   isMissingEndpoint ||
                   Boolean(baseURLFormatError) ||
@@ -518,7 +627,7 @@ export function ProviderDialogController({
                 disabled={
                   !name.trim() ||
                   Boolean(nameError) ||
-                  (!selectedConnection && !credential) ||
+                  isMissingCredentialForSave ||
                   isMissingRegion ||
                   isMissingEndpoint ||
                   Boolean(baseURLFormatError) ||
@@ -541,6 +650,7 @@ export function ProviderDialogController({
           setNameDraft(connection?.name ?? null);
           setCredential("");
           setAwsRegion("");
+          loadBedrockRoleState(connection ?? null);
           setVertexLocation(DEFAULT_VERTEX_LOCATION);
           loadEndpoint(connection ?? null);
           resetMutations();
@@ -555,6 +665,7 @@ export function ProviderDialogController({
             setNameDraft(selectedConnection.name);
             setCredential("");
             setAwsRegion("");
+            loadBedrockRoleState(selectedConnection);
             setVertexLocation(DEFAULT_VERTEX_LOCATION);
             loadEndpoint(selectedConnection);
             resetMutations();
@@ -563,6 +674,74 @@ export function ProviderDialogController({
         });
       }}
     </DialogController>
+  );
+}
+
+const BEDROCK_CONNECTION_ROLE_DESCRIPTION =
+  "Let the Langfuse cross-account role assume your role with this external ID, then allow the role to invoke Bedrock models. The external ID belongs to this connection and stays the same when you change the role.";
+
+function BedrockConnectionCredentialField({
+  organizationId,
+  selectedConnection,
+  authMethod,
+  roleArn,
+  roleArnError,
+  nonce,
+  credential,
+  onAuthMethodChange,
+  onRoleArnChange,
+  onCredentialChange,
+}: {
+  organizationId: string;
+  selectedConnection: GatewayConnection | null;
+  authMethod: GatewayBedrockAuthMethod;
+  roleArn: string;
+  roleArnError: string | null;
+  nonce: string;
+  credential: string;
+  onAuthMethodChange: (method: GatewayBedrockAuthMethod) => void;
+  onRoleArnChange: (roleArn: string) => void;
+  onCredentialChange: (credential: string) => void;
+}) {
+  const roleAuth = useGatewayBedrockRoleAuth({
+    organizationId,
+    target: "connection",
+    resourceId: selectedConnection?.id,
+    nonce,
+    enabled: true,
+    externalIdEnabled: authMethod === "iam_role",
+  });
+  // Keep an existing IAM-role connection editable even if the deployment disables role auth.
+  const usesIamRole = selectedConnection?.bedrockAuthMethod === "iam_role";
+  const isIamRoleDisabled = !roleAuth.isAvailable && !usesIamRole;
+  const iamRoleDisabledReason = isIamRoleDisabled
+    ? roleAuth.unavailableReason
+    : null;
+
+  return (
+    <GatewayBedrockRoleFields
+      authMethod={authMethod}
+      onAuthMethodChange={onAuthMethodChange}
+      isIamRoleDisabled={isIamRoleDisabled}
+      iamRoleDisabledReason={iamRoleDisabledReason}
+      roleArn={roleArn}
+      roleArnError={roleArnError}
+      onRoleArnChange={onRoleArnChange}
+      crossAccountRoleArn={roleAuth.crossAccountRoleArn}
+      externalId={roleAuth.externalId}
+      permissionPolicy={GATEWAY_BEDROCK_ROLE_PERMISSION_POLICY}
+      setupDescription={BEDROCK_CONNECTION_ROLE_DESCRIPTION}
+    >
+      <SecretKeyField
+        provider="BEDROCK"
+        credential={credential}
+        hasSavedKey={
+          Boolean(selectedConnection) &&
+          selectedConnection?.bedrockAuthMethod !== "iam_role"
+        }
+        onCredentialChange={onCredentialChange}
+      />
+    </GatewayBedrockRoleFields>
   );
 }
 

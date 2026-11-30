@@ -218,7 +218,11 @@ describe("organization feature preview defaults", () => {
     await expect(
       caller.organizations.getFeatureFlagOrgDefaults({ orgId: org.id }),
     ).resolves.toMatchObject({
-      defaults: ["sessionViewV2", "sessionViewV2Timeline"],
+      defaults: [
+        "sessionViewV2",
+        "sessionViewV2Timeline",
+        "unifiedTraceSessionView",
+      ],
     });
   });
 

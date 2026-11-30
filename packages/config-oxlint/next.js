@@ -182,10 +182,16 @@ export default {
         ],
         "array-callback-return": "warn",
         "no-void": "warn",
+        eqeqeq: ["warn", "always", { null: "ignore" }],
         "no-else-return": "warn",
         "default-case-last": "warn",
         "no-unneeded-ternary": "warn",
         "no-nested-ternary": "warn",
+        "unicorn/throw-new-error": "warn",
+        "prefer-promise-reject-errors": "warn",
+        radix: "warn",
+        "default-param-last": "warn",
+        "prefer-const": "warn",
         "no-use-before-define": [
           "warn",
           {
@@ -194,6 +200,7 @@ export default {
           },
         ],
         "@repo/no-exotic-operators": "warn",
+        "@repo/no-length-as-boolean": "error",
         "@repo/no-restricted-prisma-writes": [
           "warn",
           {
@@ -223,6 +230,7 @@ export default {
           },
         ],
         "typescript/no-inferrable-types": "warn",
+        "unicorn/prefer-type-error": "warn",
       },
     },
     {
@@ -272,6 +280,7 @@ export default {
           },
         ],
         "typescript/no-deprecated": "warn",
+        "typescript/only-throw-error": "warn",
       },
     },
     {
@@ -316,6 +325,21 @@ export default {
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {
         "@repo/prefer-stories-over-client-tests": "warn",
+      },
+    },
+    {
+      // `location` on the server is provider config, not the browser API.
+      files: ["**/*.{js,jsx,mjs,ts,tsx,mts,cts}"],
+      excludeFiles: [
+        "src/server/**",
+        "src/pages/api/**",
+        "src/**/server/**",
+        "**/__tests__/server/**",
+        "**/*.servertest.{ts,tsx}",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-location-navigation": "warn",
       },
     },
   ],

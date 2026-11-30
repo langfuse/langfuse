@@ -17,12 +17,22 @@ export const VERTEXAI_USE_DEFAULT_CREDENTIALS =
 // Never persisted: a keyless GCS integration stores secretAccessKey = null.
 export const GCS_USE_DEFAULT_CREDENTIALS = "__GCS_DEFAULT_CREDENTIALS__";
 
-export const BedrockConfigSchema = z.object({ region: z.string() });
+export const BedrockConfigSchema = z.object({
+  region: z.string(),
+  // Settings per custom model, keyed by the custom model name. `modelFamily`
+  // marks models whose id does not reveal an Anthropic model, such as
+  // application inference profile ARNs, so the AI SDK uses Anthropic request
+  // features for them.
+  customModelConfig: z
+    .record(z.string(), z.object({ modelFamily: z.literal("anthropic") }))
+    .optional(),
+});
 export type BedrockConfig = z.infer<typeof BedrockConfigSchema>;
 
 export const LLMConnectionConfigValueSchema = z.union([
   z.string(),
   z.boolean(),
+  z.record(z.string(), z.record(z.string(), z.string())),
 ]);
 export const LLMConnectionConfigSchema = z.record(
   z.string(),
@@ -83,6 +93,15 @@ export const BEDROCK_ROLE_ACTIONS = [
   "bedrock:InvokeModelWithResponseStream",
 ] as const;
 
+export const GATEWAY_BEDROCK_MODEL_LIST_ACTIONS = [
+  "bedrock:ListFoundationModels",
+  "bedrock:ListInferenceProfiles",
+] as const;
+
+export const GATEWAY_BEDROCK_GUARDRAIL_ROLE_ACTIONS = [
+  "bedrock:ApplyGuardrail",
+] as const;
+
 // Also the session policy of every assumed-role session, so the role is
 // limited to model invocation even if the customer grants it more.
 export const BEDROCK_ROLE_PERMISSION_POLICY = {
@@ -91,6 +110,43 @@ export const BEDROCK_ROLE_PERMISSION_POLICY = {
     {
       Effect: "Allow",
       Action: [...BEDROCK_ROLE_ACTIONS],
+      Resource: "*",
+    },
+  ],
+};
+
+// Permission policy shown for AI Gateway Bedrock connections: model invocation
+// plus optional model discovery actions.
+export const GATEWAY_BEDROCK_ROLE_PERMISSION_POLICY = {
+  Version: "2012-10-17",
+  Statement: [
+    {
+      Effect: "Allow",
+      Action: [...BEDROCK_ROLE_ACTIONS, ...GATEWAY_BEDROCK_MODEL_LIST_ACTIONS],
+      Resource: "*",
+    },
+  ],
+};
+
+// Session policy used by Web when discovering Bedrock models for a gateway connection.
+export const GATEWAY_BEDROCK_MODEL_LIST_SESSION_POLICY = {
+  Version: "2012-10-17",
+  Statement: [
+    {
+      Effect: "Allow",
+      Action: [...GATEWAY_BEDROCK_MODEL_LIST_ACTIONS],
+      Resource: "*",
+    },
+  ],
+};
+
+// Permission and session policy for AI Gateway Bedrock guardrails.
+export const GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY = {
+  Version: "2012-10-17",
+  Statement: [
+    {
+      Effect: "Allow",
+      Action: [...GATEWAY_BEDROCK_GUARDRAIL_ROLE_ACTIONS],
       Resource: "*",
     },
   ],

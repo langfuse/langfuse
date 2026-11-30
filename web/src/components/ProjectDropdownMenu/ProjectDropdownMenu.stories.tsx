@@ -91,7 +91,9 @@ export const TestSearch = meta.story({
 
     const menu = within(body.getByRole("menu", { name: "Projects" }));
     const search = menu.getByRole("searchbox", { name: "Search projects..." });
-    await expect(search).toHaveFocus();
+    // FloatingFocusManager moves focus on the next animation frame, so the
+    // field is not focused on the same turn the menu opens.
+    await waitFor(() => expect(search).toHaveFocus());
     await userEvent.type(search, "PROD");
 
     await expect(menu.getAllByRole("menuitem")).toHaveLength(2);

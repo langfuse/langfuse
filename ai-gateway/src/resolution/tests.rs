@@ -1048,6 +1048,141 @@ async fn bedrock_connections_only_reach_the_regional_runtime_path_of_their_forma
     }
 }
 
+fn bedrock_sigv4_auth(region: &str) -> Value {
+    json!({
+        "type": "aws-sigv4",
+        "access_key_id": "ASIA-SIGV4-KEY-ID",
+        "secret_access_key": "sigv4-secret-access-key",
+        "session_token": "sigv4-session-token",
+        "region": region,
+        "service": "bedrock"
+    })
+}
+
+#[tokio::test]
+async fn bedrock_connections_and_guardrails_accept_aws_sigv4_auth() {
+    for (api_format, base_url, region) in [
+        (
+            ApiFormat::OpenAiResponses,
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+            "us-east-1",
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+            "eu-central-1",
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://bedrock-runtime.us-gov-west-1.amazonaws.com/anthropic/v1",
+            "us-gov-west-1",
+        ),
+    ] {
+        let mut body = bedrock_success(api_format.as_str(), base_url, &bedrock_sigv4_auth(region));
+        body["guardrails"] = json!([{
+            "id": "gr-bedrock-role",
+            "name": "Bedrock role guardrail",
+            "type": "bedrock",
+            "action": "enforce",
+            "scope": "last_turn",
+            "patterns": [],
+            "guardrail_id": "abc123def",
+            "guardrail_version": "1",
+            "region": region,
+            "auth": bedrock_sigv4_auth(region)
+        }]);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "bedrock:model",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            context.connection().credential(),
+            ProviderCredential::AwsSigV4(_)
+        ));
+        let debug = format!("{context:?}");
+        for secret in [
+            "ASIA-SIGV4-KEY-ID",
+            "sigv4-secret-access-key",
+            "sigv4-session-token",
+        ] {
+            assert!(!debug.contains(secret), "context debug leaked {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn bedrock_sigv4_rejects_mismatched_regions_services_and_ambiguous_guardrails() {
+    let us_east = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1";
+    let mut wrong_service = bedrock_sigv4_auth("us-east-1");
+    wrong_service["service"] = json!("s3");
+    let mut empty_token = bedrock_sigv4_auth("us-east-1");
+    empty_token["session_token"] = json!("");
+    let mut unknown_field = bedrock_sigv4_auth("us-east-1");
+    unknown_field["extra"] = json!(true);
+
+    for invalid in [
+        bedrock_success(
+            "openai.responses",
+            us_east,
+            &bedrock_sigv4_auth("us-west-2"),
+        ),
+        bedrock_success("openai.responses", us_east, &wrong_service),
+        bedrock_success("openai.responses", us_east, &empty_token),
+        bedrock_success("openai.responses", us_east, &unknown_field),
+        {
+            let mut openai = success("project-1", "unused");
+            openai["connection"]["auth"] = bedrock_sigv4_auth("us-east-1");
+            openai
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-bad-region",
+                "name": "Bad region",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "auth": bedrock_sigv4_auth("eu-west-1")
+            }]);
+            body
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-both",
+                "name": "Both",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "api_key": "bearer-key",
+                "auth": bedrock_sigv4_auth("us-east-1")
+            }]);
+            body
+        },
+    ] {
+        assert_invalid_context_for(invalid, ApiFormat::OpenAiResponses).await;
+    }
+}
+
 fn openrouter_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
     let mut body = bedrock_success(api_format, base_url, auth);
     body["connection"]["provider"] = json!("openrouter");

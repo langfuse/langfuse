@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 import { Building, House } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
-import { includesRole } from "@langfuse/shared/rbac";
+import { subsumesRole } from "@langfuse/shared/rbac";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { memberCountLabel } from "@/src/features/groups/groupMember";
@@ -79,7 +79,7 @@ export function GroupRoleDialog({
       onProject &&
       role !== "NONE" &&
       levelOrgRole !== "NONE" &&
-      includesRole(levelOrgRole, role, "project")
+      subsumesRole(levelOrgRole, role, "project")
     )
       return `No effect: ${groupName} already gives ${roleName(levelOrgRole)} in the organization`;
     return undefined;

@@ -119,6 +119,11 @@ export function ManagedProvidersTab({
                       provider={connection.provider}
                       status={connection.status}
                       credential={connection.displaySecret}
+                      credentialLabel={
+                        connection.bedrockAuthMethod === "iam_role"
+                          ? "Role ARN"
+                          : undefined
+                      }
                       modelCount={getModelCount(connection.id)}
                       modelsHref={buildGatewayModelsUrl(
                         organizationId,
