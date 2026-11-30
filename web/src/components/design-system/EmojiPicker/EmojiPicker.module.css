@@ -1,0 +1,20 @@
+/*
+  The vendored picker styles its chrome with the zinc palette. Those colors are
+  disabled here, so the utilities never apply and the browser's default input
+  and text colors show through. These rules cover the nodes the library does
+  not expose a className or render prop for.
+*/
+.surface :global(button[data-emoji]) {
+  --emoji-hover-color: var(--color-accent) !important;
+}
+
+.surface :global(div:has(> [data-testid="emoji-picker-list-header"])) {
+  background-color: var(--color-muted) !important;
+  backdrop-filter: none !important;
+}
+
+.surface :global([data-testid="emoji-picker-list-header"]),
+.surface :global(.text-zinc-400),
+.surface :global(.text-zinc-500) {
+  color: var(--color-muted-foreground) !important;
+}
