@@ -39,7 +39,7 @@ export function GatewayApiKeysPage({
   );
   // Above the table, so the new key's dialog stays open when the placeholder gives way.
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-3">
       {exceededBudget ? (
         <GatewayBudgetExceededBanner
           organizationId={organizationId}
