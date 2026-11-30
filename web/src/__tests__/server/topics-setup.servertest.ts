@@ -379,7 +379,7 @@ describe("setTopicsAutomaticProcessing", () => {
     expect(await redis?.get(processingCacheKey)).toBeNull();
     expect(await redis?.get(evalCacheKey)).toBeNull();
 
-    const reEnabled = await setTopicsAutomaticProcessing(projectId, {
+    const enabledResult = await setTopicsAutomaticProcessing(projectId, {
       enabled: true,
     });
 
@@ -390,7 +390,7 @@ describe("setTopicsAutomaticProcessing", () => {
     expect(
       (await listTopicRules(projectId)).map((rule) => rule.enabled),
     ).toEqual([false, false]);
-    expect(reEnabled.pausedRules).toEqual([]);
+    expect(enabledResult.pausedRules).toEqual([]);
   });
 
   it("writes sampling only to the named rule", async () => {
