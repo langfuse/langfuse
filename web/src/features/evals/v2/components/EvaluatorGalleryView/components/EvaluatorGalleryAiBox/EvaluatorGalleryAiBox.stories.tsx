@@ -40,3 +40,18 @@ export const KeepsPromptWhenNotSent = meta.story({
     );
   },
 });
+
+export const SubmitsOnceWhileSending = meta.story({
+  name: "(Test) Sends once when Cmd+Enter is pressed twice",
+  args: { onSubmit: fn(() => new Promise<boolean>(() => undefined)) },
+  play: async ({ canvas, args }) => {
+    const textarea = canvas.getByRole("textbox", {
+      name: "Describe what you want to check",
+    });
+    await userEvent.type(
+      textarea,
+      "flag medical advice{Meta>}{Enter}{Enter}{/Meta}",
+    );
+    await expect(args.onSubmit).toHaveBeenCalledTimes(1);
+  },
+});

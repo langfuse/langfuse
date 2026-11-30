@@ -1,4 +1,4 @@
-import { type KeyboardEvent } from "react";
+import { type KeyboardEvent, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { BotMessageSquare } from "@langfuse/icons";
 
@@ -21,15 +21,21 @@ export function EvaluatorGalleryAiBox({
   const form = useForm<AiBoxFormValues>({ defaultValues: { prompt: "" } });
   const hasPrompt = form.watch("prompt").trim().length > 0;
   const notSent = Boolean(form.formState.errors.root?.notSent);
+  const inFlight = useRef(false);
 
   const handleSubmit = form.handleSubmit(async ({ prompt }) => {
     const trimmed = prompt.trim();
-    if (!trimmed) return;
-    const sent = await onSubmit(trimmed);
-    if (sent) {
-      form.reset();
-    } else {
-      form.setError("root.notSent", { type: "notSent" });
+    if (!trimmed || inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const sent = await onSubmit(trimmed);
+      if (sent) {
+        form.reset();
+      } else {
+        form.setError("root.notSent", { type: "notSent" });
+      }
+    } finally {
+      inFlight.current = false;
     }
   });
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
