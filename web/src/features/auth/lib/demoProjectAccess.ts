@@ -77,7 +77,8 @@ export function getDemoOrgMembership(memberOrgIds: ReadonlySet<string>) {
         name: "Demo",
         cloudConfig: null,
         metadata: {},
-        aiFeaturesEnabled: false,
+        // Opens the in-app agent. startRun still requires the organization row's own flag.
+        aiFeaturesEnabled: true,
         aiTelemetryEnabled: false,
         accessAuditLogEnabled: false,
         publicSharingDisabled: false,

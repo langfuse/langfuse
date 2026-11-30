@@ -29,6 +29,10 @@ const EnvSchema = z.object({
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: z
     .enum(["US", "EU", "STAGING", "DEV", "HIPAA", "JP"])
     .optional(),
+  // Public demo project. The in-app agent grants view access at runtime when
+  // these match and the user has no membership row. Keep in sync with web/src/env.mjs.
+  NEXT_PUBLIC_DEMO_ORG_ID: z.string().optional(),
+  NEXT_PUBLIC_DEMO_PROJECT_ID: z.string().optional(),
 
   STRIPE_SECRET_KEY: z.string().optional(),
 

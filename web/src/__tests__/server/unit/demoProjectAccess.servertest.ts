@@ -101,6 +101,7 @@ describe("demo project session access", () => {
 
     const [membership] = getDemoOrgMembership(new Set());
     expect(membership?.organization.id).toBe(demoOrgId);
+    expect(membership?.organization.aiFeaturesEnabled).toBe(true);
     expect(
       membership?.organization.projects.map((project) => project.id),
     ).toEqual([demoProjectId]);

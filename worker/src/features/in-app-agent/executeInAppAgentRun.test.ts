@@ -246,6 +246,7 @@ async function seedBackgroundRun(opts?: {
   status?: string;
   aiFeaturesEnabled?: boolean;
   alwaysAllowedTools?: string[];
+  withMembership?: boolean;
 }) {
   const { projectId } = await createOrgProjectAndApiKey();
   const project = await prisma.project.findUniqueOrThrow({
@@ -261,11 +262,13 @@ async function seedBackgroundRun(opts?: {
   const user = await prisma.user.create({
     data: { email: `bg-${randomUUID()}@langfuse.com`, name: "bg-user" },
   });
-  await createOrgMembership(prisma, {
-    orgId: project.orgId,
-    userId: user.id,
-    role: "MEMBER",
-  });
+  if (opts?.withMembership !== false) {
+    await createOrgMembership(prisma, {
+      orgId: project.orgId,
+      userId: user.id,
+      role: "MEMBER",
+    });
+  }
   const conversation = await prisma.inAppAgentConversation.create({
     data: {
       id: createConversationId(),
@@ -1073,6 +1076,31 @@ describe("executeInAppAgentRun", () => {
     expect(unchanged.errorCode).toBe("agent_error");
     expect(unchanged.errorMessage).toBe("already terminal");
     expect(unchanged.finishedAt?.toISOString()).toBe(finishedAt.toISOString());
+  });
+
+  it("runs on the demo project when the user has no membership row", async () => {
+    const demoEnv = env as {
+      NEXT_PUBLIC_DEMO_ORG_ID?: string;
+      NEXT_PUBLIC_DEMO_PROJECT_ID?: string;
+    };
+    const previousOrgId = demoEnv.NEXT_PUBLIC_DEMO_ORG_ID;
+    const previousProjectId = demoEnv.NEXT_PUBLIC_DEMO_PROJECT_ID;
+    const { projectId, orgId, run } = await seedBackgroundRun({
+      withMembership: false,
+    });
+    demoEnv.NEXT_PUBLIC_DEMO_ORG_ID = orgId;
+    demoEnv.NEXT_PUBLIC_DEMO_PROJECT_ID = projectId;
+    scenarioRef.current = completingScenario;
+
+    try {
+      await executeInAppAgentRun({ projectId, runId: run.id });
+
+      const finished = await getRun(projectId, run.id);
+      expect(finished.status).toBe("SUCCEEDED");
+    } finally {
+      demoEnv.NEXT_PUBLIC_DEMO_ORG_ID = previousOrgId;
+      demoEnv.NEXT_PUBLIC_DEMO_PROJECT_ID = previousProjectId;
+    }
   });
 
   it("fails revalidation at claim as FAILED (init_failed) when AI features are disabled", async () => {

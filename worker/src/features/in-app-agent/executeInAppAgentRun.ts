@@ -709,7 +709,23 @@ async function resolveUserProjectAccess(params: {
     where: { userId: params.userId, orgId: params.orgId },
   });
 
-  if (!orgMembership) return null;
+  if (!orgMembership) {
+    // Demo access is attached at runtime and has no membership row. A stored
+    // membership is resolved below, including one whose role cannot read.
+    if (
+      env.NEXT_PUBLIC_DEMO_ORG_ID &&
+      env.NEXT_PUBLIC_DEMO_PROJECT_ID &&
+      params.orgId === env.NEXT_PUBLIC_DEMO_ORG_ID &&
+      params.projectId === env.NEXT_PUBLIC_DEMO_PROJECT_ID
+    ) {
+      return {
+        projectRole: "VIEWER",
+        email: user.email,
+        v4BetaEnabled: user.v4BetaEnabled,
+      };
+    }
+    return null;
+  }
 
   const projectMembership = await prisma.projectMembership.findFirst({
     where: {
