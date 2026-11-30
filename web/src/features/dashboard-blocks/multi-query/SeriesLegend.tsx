@@ -1,8 +1,7 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "react-responsive";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { Input } from "@/src/components/design-system/Input/Input";
-import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
 import { cn } from "@/src/utils/tailwind";
 
 type LegendSeries = { id: string; label: string; color: string };
@@ -18,6 +17,72 @@ export function SeriesLegend({
   onToggle: (id: string) => void;
 }) {
   const overflowButton = useRef<HTMLButtonElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const measurementRow = useRef<HTMLDivElement>(null);
+  const [visibleCount, setVisibleCount] = useState(0);
+  const measuredItems = series.slice(0, 20);
+  const itemSignature = JSON.stringify(
+    measuredItems.map(({ id, label }) => [id, label]),
+  );
+  const seriesCount = series.length;
+
+  // Observe the fixed result area, not the legend's content-driven height.
+  useEffect(() => {
+    const root = container.current;
+    const measurement = measurementRow.current;
+    const resultArea = root?.parentElement;
+    if (!root || !measurement || !resultArea) return;
+    const measure = () => {
+      const items = Array.from(measurement.children) as HTMLElement[];
+      const overflow = items.pop();
+      const gap =
+        Number.parseFloat(getComputedStyle(measurement).columnGap) || 0;
+      const rowHeight = Math.max(
+        overflow?.offsetHeight ?? 0,
+        ...items.map((item) => item.offsetHeight),
+      );
+      const maxRows = Math.min(
+        3,
+        Math.max(
+          1,
+          Math.floor((resultArea.clientHeight * 0.2 + gap) / (rowHeight + gap)),
+        ),
+      );
+      const width = root.clientWidth;
+      const fits = (widths: number[]) => {
+        let rows = 1;
+        let used = 0;
+        for (const itemWidth of widths) {
+          if (used > 0 && used + gap + itemWidth > width) {
+            rows++;
+            used = 0;
+          }
+          used += (used > 0 ? gap : 0) + itemWidth;
+        }
+        return rows <= maxRows;
+      };
+      const widths = items.map((item) => item.getBoundingClientRect().width);
+      let count = widths.length;
+      while (
+        count > 0 &&
+        !fits([
+          ...widths.slice(0, count),
+          ...(count < seriesCount
+            ? [overflow?.getBoundingClientRect().width ?? 0]
+            : []),
+        ])
+      )
+        count--;
+      setVisibleCount(count);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(resultArea);
+    observer.observe(root);
+    for (const child of measurement.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [itemSignature, seriesCount]);
   const expandedLegend = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -102,21 +167,35 @@ export function SeriesLegend({
     >
       {({ getTriggerProps }) => (
         <div
-          {...(hasHover ? getTriggerProps() : {})}
+          {...(hasHover
+            ? getTriggerProps({ ref: container })
+            : { ref: container })}
           role="group"
           aria-label="Chart legend"
-          className="ph-no-capture @container min-w-0 shrink-0"
+          className="ph-no-capture @container relative min-w-0 shrink-0"
         >
-          <OverflowList
-            items={series}
-            getKey={(item) => item.id}
-            alignment="center"
-            spacing="compact"
-            additionalOverflowCount={0}
-            renderItem={(item, { getItemProps }) => (
-              <span {...getItemProps()}>{itemButton(item)}</span>
-            )}
-            renderOverflow={({ overflowItemCount }) => (
+          <div
+            ref={measurementRow}
+            aria-hidden="true"
+            inert
+            className="pointer-events-none invisible absolute inset-x-0 top-0 flex h-0 items-start gap-2 overflow-hidden"
+          >
+            {measuredItems.map((item) => (
+              <span key={item.id} className="shrink-0">
+                {itemButton(item)}
+              </span>
+            ))}
+            <span className="shrink-0 px-1.5 py-1 text-xs">
+              +{series.length}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {measuredItems.slice(0, visibleCount).map((item) => (
+              <span key={item.id} className="min-w-0 shrink-0">
+                {itemButton(item)}
+              </span>
+            ))}
+            {series.length > visibleCount && (
               <button
                 {...(hasHover
                   ? { ref: overflowButton, onClick: () => setOpen(true) }
@@ -124,12 +203,12 @@ export function SeriesLegend({
                 type="button"
                 aria-label="Show all chart series"
                 aria-expanded={open}
-                className="text-muted-foreground hover:bg-muted cursor-pointer rounded px-1.5 py-1 text-xs"
+                className="text-muted-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1.5 py-1 text-xs"
               >
-                +{overflowItemCount}
+                +{series.length - visibleCount}
               </button>
             )}
-          />
+          </div>
         </div>
       )}
     </ControlledHoverCard>

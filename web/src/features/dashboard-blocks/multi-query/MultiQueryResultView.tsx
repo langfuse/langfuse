@@ -265,7 +265,7 @@ export function MultiQueryResultView({
           ))}
         </details>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
         {content ? (
           <VisualizationFrame content={content} />
         ) : (
@@ -356,13 +356,7 @@ function MultiQueryUnitChart({
     prepared,
   );
   return (
-    <div
-      className={
-        config.display.chartType === "NUMBER"
-          ? "flex min-h-0 min-w-0 flex-1 flex-col"
-          : "flex h-64 min-h-64 min-w-0 shrink-0 flex-col gap-1 only:h-[var(--multi-query-plot-height,16rem)] only:min-h-[var(--multi-query-plot-height,16rem)]"
-      }
-    >
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <VisualizationFrame content={content} />
     </div>
   );
