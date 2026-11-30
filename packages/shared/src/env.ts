@@ -438,6 +438,10 @@ const EnvSchema = z.object({
   LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
+  // Fail reads of unencrypted event-bucket objects once none should be left.
+  LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_REJECT_PLAINTEXT: z
+    .enum(["true", "false"])
+    .default("false"),
   LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES:
     langfuseS3EventKeyMaxSegmentBytesSchema,
   LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY: z.coerce
