@@ -625,7 +625,11 @@ export async function getSampledTopicClusteringSummaries(
   timeRange: TopicTimeRange,
   limits: { maxRows: number; maxBytes: number },
   traces?: (window: TopicTimeRange) => Promise<TopicCohortTraces>,
-): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
+): Promise<{
+  summaries: TopicSummary[];
+  timeRange: TopicTimeRange;
+  cohort?: TopicClusteringCohort;
+}> {
   // Vector bytes plus a 2 KB allowance for text; reading enforces the real size.
   const rowBytes = embeddingConfig.embeddingDimensions * 8 + 2048;
   const limit = Math.min(
@@ -690,7 +694,7 @@ export async function getSampledTopicClusteringSummaries(
     if (count >= limit || window.from.getTime() <= timeRange.from.getTime())
       break;
   }
-  if (count === 0) return { summaries: [], timeRange: window };
+  if (count === 0) return { summaries: [], timeRange: window, cohort };
   // k = limit / count * 2^64; without a cut every unit is read.
   const sampleBound =
     count > limit
@@ -722,7 +726,35 @@ export async function getSampledTopicClusteringSummaries(
     if (bytes > limits.maxBytes) break;
     summaries.push(summaryResult(row));
   }
-  return { summaries, timeRange: window };
+  return { summaries, timeRange: window, cohort };
+}
+
+/** Streams every compatible summary in the window, so units a fit did not sample can be classified. */
+export async function* streamTopicClusteringSummaries(
+  projectId: string,
+  facet: TopicFacetRef,
+  embeddingConfig: TopicEmbeddingConfig,
+  timeRange: TopicTimeRange,
+  traces?: TopicCohortTraces,
+): AsyncGenerator<TopicSummary> {
+  const cohort = traces && { traces };
+  for await (const row of queryClickhouseStream<SummaryRow>({
+    query: clusteringSummariesSql(summaryColumns, "*", cohort),
+    params: {
+      ...cohortParams(cohort),
+      projectId,
+      facetId: facet.facetId,
+      facetVersion: facet.version,
+      ...embeddingConfig,
+      ...timeRangeParams(timeRange),
+      internalEnvironmentPrefix: INTERNAL_EVAL_ENVIRONMENT_PREFIX,
+      publicInternalEnvironments: [...PUBLIC_INTERNAL_EVAL_ENVIRONMENTS],
+    },
+    tags: { route: "topics-unsampled-summaries", projectId },
+    preferredClickhouseService: "EventsReadOnly",
+    clickhouseSettings: { max_threads: 2 },
+  }))
+    yield summaryResult(row);
 }
 
 /** Whether any complete summary of the project was embedded in this embedding space. */
