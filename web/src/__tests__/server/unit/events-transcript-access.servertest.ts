@@ -46,24 +46,26 @@ function createCaller({
   email,
   flags,
   defaults,
+  role = "MEMBER",
 }: {
   email: string;
   flags: string[];
   defaults: string[];
+  role?: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
 }) {
   const session = createSession({
     user: { id: "user-id", name: "Test User", email },
     organizations: [
       {
         id: "org-id",
-        role: "MEMBER",
+        role,
         featureFlags: parseFlagsWithOrganizationDefaults(flags, defaults, {
           v4BetaEnabled: true,
         }),
         projects: [
-          { id: "project-id" },
-          { id: "listed-project-id" },
-          { id: "unlisted-project-id" },
+          { id: "project-id", role },
+          { id: "listed-project-id", role },
+          { id: "unlisted-project-id", role },
         ],
       },
     ],
@@ -186,11 +188,27 @@ describe("events transcript access", () => {
   );
 
   it.each([
-    { name: "external user", email: "user@example.com", allowed: false },
-    { name: "staff", email: "member@clickhouse.com", allowed: true },
+    {
+      name: "project member with topics:read",
+      email: "user@example.com",
+      role: "MEMBER" as const,
+      allowed: true,
+    },
+    {
+      name: "project viewer with topics:read",
+      email: "viewer@example.com",
+      role: "VIEWER" as const,
+      allowed: true,
+    },
+    {
+      name: "role without topics:read",
+      email: "member@clickhouse.com",
+      role: "NONE" as const,
+      allowed: false,
+    },
   ])(
-    "topicsTranscriptByTraceId renders Topics text for $name only",
-    async ({ email, allowed }) => {
+    "topicsTranscriptByTraceId checks topics:read for $name",
+    async ({ email, role, allowed }) => {
       const at = new Date("2026-01-01T00:00:00.000Z");
       mocks.loadTopicTranscript.mockResolvedValue({
         transcript: {
@@ -227,10 +245,10 @@ describe("events transcript access", () => {
           },
         ],
       });
-      // The timeline preview grants trace transcripts, not Topics transcripts.
       const result = createCaller({
         email,
-        flags: ["sessionViewV2", "sessionViewV2Timeline"],
+        role,
+        flags: [],
         defaults: [],
       }).events.topicsTranscriptByTraceId({
         projectId: "project-id",
