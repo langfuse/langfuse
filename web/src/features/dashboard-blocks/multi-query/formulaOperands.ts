@@ -11,7 +11,7 @@ export function formulaOperands(tab: MultiQueryTab) {
       const letter = String.fromCharCode(65 + index);
       const multiple = query.metrics.length > 1;
       const label = multiple ? letter + (metricIndex + 1) : letter;
-      const series = query.label.trim() || letter;
+      const series = letter;
       const name = multiple
         ? series + " · " + multiQueryMetricLabel(metric)
         : series;

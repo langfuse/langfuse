@@ -15,8 +15,6 @@ import {
   DataCardActionBar,
   type DataCardActions,
 } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { TabBar } from "@/src/components/design-system/TabBar/TabBar";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   useMultiQueryWidget,
@@ -183,7 +181,7 @@ export function MultiQueryChart({
                   {
                     id: "csv",
                     type: "item",
-                    title: "Download active tab as CSV",
+                    title: "Download as CSV",
                     icon: DownloadIcon,
                     disabled: runtime.result.pending
                       ? { reason: "Chart data is still loading" }
@@ -200,7 +198,7 @@ export function MultiQueryChart({
                           Unit: row.unit ?? "",
                           Evaluations: row.evaluationCount ?? "",
                         })),
-                        `${config.title} - ${active.label}`,
+                        config.title,
                       );
                       capture("dashboard:block_interaction", {
                         blockKind: "multiQuery",
@@ -218,35 +216,7 @@ export function MultiQueryChart({
               {config.description}
             </p>
           ) : null}
-          {config.tabs.length > 1 ? (
-            <Tabs
-              layout="fill"
-              value={active.id}
-              onValueChange={(id) => {
-                if (id === active.id) return;
-                onSelectTab(id);
-                capture("dashboard:block_interaction", {
-                  blockKind: "multiQuery",
-                  action: "multi_query_tab_changed",
-                  isV4: runtime.isV4,
-                });
-              }}
-            >
-              <TabBar
-                label="Widget tabs"
-                tabs={config.tabs.map((tab) => ({
-                  value: tab.id,
-                  label: tab.label,
-                  noCapture: true,
-                }))}
-              />
-              <Tabs.Content layout="fill" value={active.id}>
-                {plot}
-              </Tabs.Content>
-            </Tabs>
-          ) : (
-            plot
-          )}
+          {plot}
         </section>
       )}
     </DialogController>

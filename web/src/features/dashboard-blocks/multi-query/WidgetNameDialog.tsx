@@ -12,7 +12,7 @@ export function WidgetNameDialog({
   returnFocus,
 }: {
   title: string;
-  fieldLabel: "Tab name" | "Widget name";
+  fieldLabel: "Widget name" | "Section name";
   initialName: string;
   submitLabel: string;
   onConfirm: (name: string) => void;

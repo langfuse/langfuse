@@ -5,15 +5,13 @@ import {
   getPendingPresetEdit,
   clearPendingPresetEdit,
 } from "./homePresetNavigation";
-import { type FilterState, HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
+import { type FilterState } from "@langfuse/shared";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Skeleton } from "@/src/components/ui/skeleton";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { type DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { getHomePresetMetadata } from "@/src/features/dashboard/components/home-preset-registry";
-import { api } from "@/src/utils/api";
 import {
   DashboardBlocksContext,
   type BlockEditorRequest,
@@ -61,38 +59,6 @@ export function DashboardBlocksProvider({
     ? (capabilitiesQuery.data ?? { multiQuery: false, markdown: false })
     : { multiQuery: false, markdown: false };
   const capabilitiesPending = canAuthor && capabilitiesQuery.isPending;
-  const widgetNames = api.dashboardWidgets.all.useQuery(
-    { projectId, orderBy: { column: "updatedAt", order: "DESC" } },
-    {
-      enabled: canAuthor && widgets.some((widget) => widget.type === "widget"),
-      staleTime: 60_000,
-    },
-  );
-  const names = new Map(
-    widgetNames.data?.widgets.map((widget) => [widget.id, widget.name]),
-  );
-  const placementOptions = [
-    { value: null, label: "After all chart rows" },
-    ...[...widgets]
-      .sort((a, b) => a.y - b.y || a.x - b.x)
-      .map((widget, index) => {
-        const preset =
-          widget.type === "preset"
-            ? HOME_DASHBOARD_PRESET_IDS.find((id) => id === widget.presetId)
-            : undefined;
-        let name: string | undefined;
-        if (preset)
-          name = getHomePresetMetadata(
-            preset,
-            readPath === "v4" ? "v2" : "v1",
-          ).name;
-        else if (widget.type === "widget") name = names.get(widget.widgetId);
-        return {
-          value: widget.id,
-          label: `Before row containing ${name ?? `chart ${index + 1}`}`,
-        };
-      }),
-  ];
   const track: DashboardBlocksContextValue["track"] = (
     action,
     blockKind,
@@ -156,8 +122,6 @@ export function DashboardBlocksProvider({
             {...(pendingEdit && preset === pendingEdit.preset
               ? pendingEdit.preview
               : { readPath, dateRange, filterState })}
-            placementOptions={placementOptions}
-            onPlacementChanged={() => track("placement", request.kind, isNew)}
             onPreview={() => track("preview", request.kind, isNew)}
             onSaved={() => {
               track(

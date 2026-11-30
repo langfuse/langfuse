@@ -6,10 +6,13 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { api } from "@/src/utils/api";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type BlockEditorRequest } from "./dashboard-block-context";
-import { buildHomeWidgetRecipe } from "./homeWidgetRecipes";
+import { WidgetNameDialog } from "./multi-query/WidgetNameDialog";
+import {
+  buildHomeWidgetRecipe,
+  homeRecipeSourcePreset,
+} from "./homeWidgetRecipes";
 import { HomePresetSelectionDialog } from "./HomePresetSelectionDialog";
 import { DashboardMarkdownEditor } from "./DashboardMarkdownEditor";
-import { DashboardBlockPlacement } from "./DashboardBlockPlacement";
 export function DashboardBlockEditor({
   request,
   projectId,
@@ -18,9 +21,7 @@ export function DashboardBlockEditor({
   readPath,
   dateRange,
   filterState,
-  placementOptions,
   onSaved,
-  onPlacementChanged,
   onPreview,
   onCancel,
 }: {
@@ -31,9 +32,7 @@ export function DashboardBlockEditor({
   readPath: ResolvedReadPath;
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
-  placementOptions: { value: string | null; label: string }[];
   onSaved: () => void;
-  onPlacementChanged: () => void;
   onPreview: () => void;
   onCancel: () => void;
 }) {
@@ -46,14 +45,6 @@ export function DashboardBlockEditor({
         })
       : undefined,
   );
-  const [beforePlacementId, setBeforePlacementId] = useState<string | null>(
-    null,
-  );
-  const updatePlacement = (next: string | null) => {
-    if (next === beforePlacementId) return;
-    setBeforePlacementId(next);
-    onPlacementChanged();
-  };
   const mutation = api.dashboardWidgets.saveDefinition.useMutation({
     onSuccess: async () => {
       await Promise.all([
@@ -75,7 +66,7 @@ export function DashboardBlockEditor({
         dashboardId,
         widgetId: request.widgetId,
         expectedRevision: request.expectedRevision,
-        beforePlacementId: beforePlacementId ?? undefined,
+        beforePlacementId: request.beforePlacementId,
         definition: content,
       },
       { onSuccess: () => finishSave(activeTabId) },
@@ -91,6 +82,26 @@ export function DashboardBlockEditor({
         </Dialog.Body>
       </Dialog>
     );
+  const section =
+    request.kind === "markdown" &&
+    request.definition?.kind === "markdown" &&
+    !request.definition.config.content.trim()
+      ? request.definition.config
+      : undefined;
+  if (request.kind === "markdown" && (request.section || section))
+    return (
+      <WidgetNameDialog
+        title={section ? "Rename section" : "New section"}
+        fieldLabel="Section name"
+        initialName={section?.title ?? ""}
+        submitLabel={section ? "Rename" : "Add section"}
+        onConfirm={(title) =>
+          save({ version: 1, kind: "markdown", config: { title, content: "" } })
+        }
+        onClose={onCancel}
+        returnFocus={() => undefined}
+      />
+    );
   if (request.kind === "markdown")
     return (
       <DashboardMarkdownEditor
@@ -100,11 +111,8 @@ export function DashboardBlockEditor({
             ? request.definition.config
             : { title: "", content: "" }
         }
-        beforePlacementId={beforePlacementId}
-        placementOptions={request.definition ? [] : placementOptions}
         pending={mutation.isPending}
         error={error}
-        onPlacementChange={updatePlacement}
         onSave={(config) => save({ version: 1, kind: "markdown", config })}
         onCancel={onCancel}
         onPreview={onPreview}
@@ -118,7 +126,7 @@ export function DashboardBlockEditor({
         "home-score-analytics",
         "home-model-usage",
         "home-generation-latency",
-      ].includes(request.preset.source.presetId)
+      ].includes(homeRecipeSourcePreset(request.preset.source.presetId))
     )
       return (
         <HomePresetSelectionDialog
@@ -173,36 +181,17 @@ export function DashboardBlockEditor({
       }}
       onCancel={onCancel}
     >
-      {!request.definition &&
-        !request.preset &&
-        placementOptions.length > 1 && (
-          <DashboardBlockPlacement
-            value={beforePlacementId}
-            options={placementOptions}
-            disabled={mutation.isPending}
-            onChange={updatePlacement}
-          />
-        )}
       {request.widgetId && (
         <p className="text-muted-foreground text-sm">
           Changes apply wherever this widget is used.
         </p>
       )}
-      {recipe && (
-        <div className="mb-3 space-y-1 px-1 text-sm">
-          <p>
-            {request.preset?.template
-              ? "Save creates a widget from this template."
-              : "Save creates a widget and replaces this Home card in the same position."}
-          </p>
-          {recipe.limitations.length > 0 && (
-            <ul className="text-muted-foreground list-disc space-y-1 pl-5">
-              {recipe.limitations.map((limitation) => (
-                <li key={limitation}>{limitation}</li>
-              ))}
-            </ul>
-          )}
-        </div>
+      {recipe && recipe.limitations.length > 0 && (
+        <ul className="text-muted-foreground mb-3 list-disc space-y-1 px-1 pl-5 text-sm">
+          {recipe.limitations.map((limitation) => (
+            <li key={limitation}>{limitation}</li>
+          ))}
+        </ul>
       )}
     </MultiQueryEditor>
   );

@@ -25,6 +25,9 @@ export type BlockEditorRequest = (
     }
 ) & {
   onTabSaved?: (tabId: string) => void;
+  /** A section is a text widget without content, shown as a heading row. */
+  section?: boolean;
+  beforePlacementId?: string;
   widgetId?: string;
   expectedRevision?: number;
 };

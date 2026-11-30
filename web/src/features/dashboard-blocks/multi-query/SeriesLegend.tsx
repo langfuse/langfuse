@@ -7,7 +7,7 @@ import { cn } from "@/src/utils/tailwind";
 
 type LegendSeries = { id: string; label: string; color: string };
 
-/** The expanded legend keeps hidden series available to turn back on. */
+/** Each series is a colour checkbox; hidden ones stay in place, unchecked and dimmed. */
 export function SeriesLegend({
   series,
   hidden,
@@ -38,14 +38,15 @@ export function SeriesLegend({
       className={cn(
         "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs focus-visible:ring-2",
         expanded ? "w-full" : "max-w-[calc(100cqi_-_3rem)]",
-        hidden.has(item.id)
-          ? "text-muted-foreground line-through opacity-60"
-          : "text-foreground",
+        hidden.has(item.id) ? "text-muted-foreground" : "text-foreground",
       )}
     >
       <span
-        className="size-2 shrink-0 rounded-sm"
-        style={{ backgroundColor: item.color }}
+        className="size-2.5 shrink-0 rounded-xs border"
+        style={{
+          borderColor: item.color,
+          backgroundColor: hidden.has(item.id) ? "transparent" : item.color,
+        }}
       />
       <span
         className={expanded ? "break-words" : "truncate"}
@@ -107,14 +108,7 @@ export function SeriesLegend({
           className="ph-no-capture @container min-w-0 shrink-0"
         >
           <OverflowList
-            items={
-              hidden.size
-                ? [
-                    ...series.filter((item) => !hidden.has(item.id)),
-                    ...series.filter((item) => hidden.has(item.id)),
-                  ]
-                : series
-            }
+            items={series}
             getKey={(item) => item.id}
             alignment="center"
             spacing="compact"
