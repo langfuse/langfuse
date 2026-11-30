@@ -6,8 +6,6 @@
 
 import {
   useEffect,
-  useLayoutEffect,
-  useRef,
   useState,
   type PropsWithChildren,
   type ReactNode,
@@ -18,7 +16,6 @@ import { InternalViewModeDialog } from "@/src/features/feature-flags/components/
 import { useRouter, type NextRouter } from "next/router";
 import { type UserNavigationItem } from "@/src/components/nav/UserMenuItems";
 import { Toaster } from "@/src/components/ui/Toaster";
-import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Layer } from "@/src/components/design-system/Layer/Layer";
 import { VersionUpdateBanner } from "@/src/features/version-update/VersionUpdateBanner";
 import { useVersionUpdatePrompt } from "@/src/features/version-update/useVersionUpdatePrompt";
@@ -35,17 +32,7 @@ import type { RouteGroup } from "@/src/components/layouts/routes";
 import dynamic from "next/dynamic";
 import { canOpenPersonalFeaturePreviews } from "@/src/features/feature-previews/canOpenPersonalFeaturePreviews";
 import { ControlledFeaturePreviewModal } from "@/src/features/feature-previews/components/ControlledFeaturePreviewModal";
-import { ControlledInAppAgentWindow } from "@/src/features/in-app-agent/components/ControlledInAppAgentWindow";
-import type { InAppAgentWindowConversation } from "@/src/features/in-app-agent/components/InAppAgentWindow";
-import {
-  InAppAgentWindowShell,
-  useInAppAgentWindowShellPanelControl,
-} from "@/src/features/in-app-agent/components/InAppAgentWindowShell";
-import {
-  useInAppAiAgent,
-  useIsInAppAgentLauncherVisible,
-} from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
-import { useWatchedPromiseCallback } from "@/src/hooks/useWatchedPromiseCallback";
+import { InAppAgentWindowHost } from "@/src/features/in-app-agent/components/InAppAgentWindowHost";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import { findCurrentInstance } from "@/src/ee/features/ui-customization/instanceLinks";
@@ -413,119 +400,3 @@ function useProjectCookie(router: NextRouter) {
     }).catch(() => {});
   }, [projectId]);
 }
-
-/**
- * Hosts the floating assistant window and its drag/resize geometry. Rendered
- * from this layout so the open window survives route changes.
- */
-function InAppAgentWindowHost() {
-  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
-
-  return (
-    <div className="contents">
-      {isInAppAgentLauncherVisible ? <InAppAgentWindowHostMounted /> : null}
-    </div>
-  );
-}
-
-function InAppAgentWindowHostMounted() {
-  const { deleteConversation, open, setOpen, isExpanded, setIsExpanded } =
-    useInAppAiAgent();
-  const [deleteConversationWithLoading, isDeletingConversation] =
-    useWatchedPromiseCallback(deleteConversation, [deleteConversation]);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const previousPanelRectRef = useRef<DOMRect | null>(null);
-
-  const floatingPanelHandle = useInAppAgentWindowShellPanelControl();
-
-  useLayoutEffect(() => {
-    const previousRect = previousPanelRectRef.current;
-    const panel = panelRef.current;
-
-    previousPanelRectRef.current = null;
-
-    if (!previousRect || !panel) {
-      return;
-    }
-
-    const nextRect = panel.getBoundingClientRect();
-
-    panel.animate(
-      [
-        {
-          transform: `translate(${previousRect.left - nextRect.left}px, ${previousRect.top - nextRect.top}px) scale(${nextRect.width > 0 ? previousRect.width / nextRect.width : 1}, ${nextRect.height > 0 ? previousRect.height / nextRect.height : 1})`,
-        },
-        { transform: "translate(0, 0) scale(1, 1)" },
-      ],
-      {
-        duration: 180,
-        easing: "cubic-bezier(0.2, 0, 0, 1)",
-      },
-    );
-  }, [isExpanded]);
-
-  const handleExpandedChange = (nextIsExpanded: boolean) => {
-    previousPanelRectRef.current =
-      panelRef.current?.getBoundingClientRect() ?? null;
-    setIsExpanded(nextIsExpanded);
-  };
-
-  useLayoutEffect(() => {
-    if (!open) {
-      floatingPanelHandle.clearGeometry();
-      return;
-    }
-
-    if (isExpanded || floatingPanelHandle.geometry) {
-      return;
-    }
-
-    floatingPanelHandle.initializeGeometry();
-  }, [floatingPanelHandle, isExpanded, open]);
-
-  return (
-    <ConfirmationDialogController<InAppAgentWindowConversation>
-      title="Delete conversation"
-      text="This removes the conversation from your recent conversations. This action cannot be undone."
-      confirmLabel="Delete conversation"
-      variant="destructive"
-      loading={isDeletingConversation}
-      onConfirm={(conversation) =>
-        deleteConversationWithLoading(conversation.id)
-      }
-    >
-      {(deleteConversationDialog) => (
-        <Layer name="agent">
-          <InAppAgentWindowShell
-            floatingPanelHandle={floatingPanelHandle}
-            isExpanded={isExpanded}
-            onClose={() => {
-              setOpen(false);
-            }}
-            onExpandedChange={handleExpandedChange}
-            open={open}
-            panelRef={panelRef}
-          >
-            {({ isHeaderDragHandleEnabled }) => (
-              <ControlledInAppAgentWindow
-                isHeaderDragHandleEnabled={isHeaderDragHandleEnabled}
-                isExpanded={isExpanded}
-                onDeleteConversation={(conversation) => {
-                  deleteConversationDialog.openDialog(conversation);
-                }}
-                onExpandedChange={handleExpandedChange}
-                onClose={() => {
-                  setOpen(false);
-                }}
-              />
-            )}
-          </InAppAgentWindowShell>
-        </Layer>
-      )}
-    </ConfirmationDialogController>
-  );
-}
-
-export const __test = {
-  InAppAgentWindowHost,
-};
