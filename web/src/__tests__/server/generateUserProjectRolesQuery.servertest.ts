@@ -800,16 +800,17 @@ describe("find user project roles through groups", () => {
       getUserProjectRoles({
         projectId: project.id,
         orgId: org.id,
-        filterCondition: excluded.length
-          ? [
-              {
-                column: "userId",
-                operator: "none of",
-                value: excluded,
-                type: "stringOptions",
-              },
-            ]
-          : [],
+        filterCondition:
+          excluded.length > 0
+            ? [
+                {
+                  column: "userId",
+                  operator: "none of",
+                  value: excluded,
+                  type: "stringOptions",
+                },
+              ]
+            : [],
         searchFilter,
         orderBy: Prisma.empty,
       });
