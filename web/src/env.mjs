@@ -314,6 +314,12 @@ export const env = createEnv({
       .enum(["email", "sub"])
       .optional()
       .default("email"),
+    // Reject tokens whose email isn't verified when users are matched by
+    // email. Set to "false" for IdPs that don't send `email_verified`.
+    MCP_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED: z
+      .enum(["true", "false"])
+      .optional()
+      .default("true"),
     // EMAIL
     EMAIL_FROM_ADDRESS: z.string().optional(),
     SMTP_CONNECTION_URL: z.string().optional(),
@@ -1230,6 +1236,8 @@ export const env = createEnv({
     MCP_AUTH_OIDC_AUDIENCE: process.env.MCP_AUTH_OIDC_AUDIENCE,
     MCP_AUTH_OIDC_JWKS_URI: process.env.MCP_AUTH_OIDC_JWKS_URI,
     MCP_AUTH_OIDC_USER_CLAIM: process.env.MCP_AUTH_OIDC_USER_CLAIM,
+    MCP_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED:
+      process.env.MCP_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED,
     // Email
     EMAIL_FROM_ADDRESS: process.env.EMAIL_FROM_ADDRESS,
     SMTP_CONNECTION_URL: process.env.SMTP_CONNECTION_URL,

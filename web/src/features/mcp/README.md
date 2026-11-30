@@ -159,6 +159,7 @@ MCP_AUTH_OIDC_ISSUER=https://idp.example.com
 MCP_AUTH_OIDC_AUDIENCE=langfuse-mcp        # optional; if set, `aud` must match
 MCP_AUTH_OIDC_JWKS_URI=                    # optional; defaults to the jwks_uri from <issuer>/.well-known/openid-configuration
 MCP_AUTH_OIDC_USER_CLAIM=email             # `email` (default) or `sub`
+MCP_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED=true  # with `email`, require `email_verified: true` (default); `false` for IdPs that don't send it
 ```
 
 **Request flow:**
@@ -171,7 +172,8 @@ MCP_AUTH_OIDC_USER_CLAIM=email             # `email` (default) or `sub`
 2. JWT verified against MCP_AUTH_OIDC_ISSUER via its JWKS
    (issuer + optional audience checked)
    ↓
-3. Resolve Langfuse user by MCP_AUTH_OIDC_USER_CLAIM (email or sub)
+3. Resolve Langfuse user by MCP_AUTH_OIDC_USER_CLAIM (email or sub);
+   with email, the token must have email_verified: true
    ↓
 4. Require ProjectMembership for the requested projectId
    ↓

@@ -326,6 +326,7 @@ describe("MCP OIDC auth — user and project resolution", () => {
 
     const token = await signToken(keys.privateKey, {
       email: "First.Last@Example.COM",
+      email_verified: true,
     });
     const ctx = await resolveOidcContextFromRequest(request(token), token);
 
@@ -344,9 +345,58 @@ describe("MCP OIDC auth — user and project resolution", () => {
     const { resolveOidcContextFromRequest } =
       await import("@/src/features/mcp/server/auth/oidc");
 
-    const token = await signToken(keys.privateKey, { email: "u@x.com" });
+    const token = await signToken(keys.privateKey, {
+      email: "u@x.com",
+      email_verified: true,
+    });
     await expect(
       resolveOidcContextFromRequest(request(token), token),
     ).rejects.toThrow(/OIDC authentication failed/);
+  });
+
+  describe("email_verified", () => {
+    const resolve = async (claims: Record<string, unknown>) => {
+      mockPrisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+      mockPrisma.projectMembership.findUnique.mockResolvedValue(
+        membership(null),
+      );
+      const { resolveOidcContextFromRequest } =
+        await import("@/src/features/mcp/server/auth/oidc");
+      const token = await signToken(keys.privateKey, claims);
+      return resolveOidcContextFromRequest(request(token), token);
+    };
+
+    it("rejects an email token without email_verified", async () => {
+      await expect(resolve({ email: "u@x.com" })).rejects.toThrow(
+        /email is not verified/,
+      );
+      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it("rejects an email token with email_verified false", async () => {
+      await expect(
+        resolve({ email: "u@x.com", email_verified: false }),
+      ).rejects.toThrow(/email is not verified/);
+    });
+
+    it('accepts email_verified sent as the string "true"', async () => {
+      const ctx = await resolve({ email: "u@x.com", email_verified: "true" });
+      expect(ctx.userId).toBe("user-1");
+    });
+
+    it("accepts an unverified email when the requirement is turned off", async () => {
+      mockEnv.MCP_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED = "false";
+      const ctx = await resolve({ email: "u@x.com" });
+      expect(ctx.userId).toBe("user-1");
+    });
+
+    it("does not require email_verified when users are matched by sub", async () => {
+      mockEnv.MCP_AUTH_OIDC_USER_CLAIM = "sub";
+      const ctx = await resolve({ sub: "user-1" });
+      expect(ctx.userId).toBe("user-1");
+      expect(mockPrisma.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: "user-1" } }),
+      );
+    });
   });
 });

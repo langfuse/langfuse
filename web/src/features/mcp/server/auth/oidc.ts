@@ -137,6 +137,19 @@ function extractPrincipalIdentifier(payload: JWTPayload): string {
   if (typeof value !== "string" || value.length === 0) {
     throw new UnauthorizedError(`OIDC token missing required claim '${claim}'`);
   }
+  // The `email` claim alone doesn't mean the IdP verified the address, and
+  // some IdPs let users set any email. Matching an unverified email to a
+  // Langfuse user would let its holder act as that user, which web sign-in
+  // prevents by not linking accounts on email alone. Some IdPs send the claim
+  // as the string "true".
+  if (
+    claim === "email" &&
+    env.MCP_AUTH_OIDC_REQUIRE_EMAIL_VERIFIED !== "false" &&
+    payload.email_verified !== true &&
+    (payload as Record<string, unknown>).email_verified !== "true"
+  ) {
+    throw new UnauthorizedError("OIDC token email is not verified");
+  }
   return value;
 }
 
