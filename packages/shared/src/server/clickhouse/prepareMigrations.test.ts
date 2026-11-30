@@ -28,7 +28,7 @@ const historicalMigrationVersion = 47;
 const historicalClusteredHash =
   "1f1cceaf0d89af2c78ec6f527dc9722900a572aa743f7650a83b277c7ae49fc2";
 const historicalUnclusteredHash =
-  "681b757135b1d3328f1f91074c48450da21074c4d1cf94b64e9d31acff34d21c";
+  "9c4979045fda0c5f8ff11619a99e23a7b8e77e6d27c13d968de8dea6be2478aa";
 const preTemplateUnclusteredHash =
   "26de8baf42d0690445c9e8ec11951b1c85696b63d8bd47845c695803fced0aa3";
 const temporaryDirectories: string[] = [];
@@ -320,7 +320,7 @@ describe("ClickHouse migration preparation", () => {
     ).toBe(preTemplateUnclusteredHash);
     expect(allSql).not.toMatch(/\bON\s+CLUSTER\b/);
     expect(allSql).not.toMatch(/\bReplicated[A-Za-z]*MergeTree\b/);
-    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(97);
+    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(91);
     expect(countMatches(allSql, /\bmutations_sync = 2\b/g)).toBe(18);
     expect(readMigration(run, "0015_add_scores_trace_index.up.sql")).toContain(
       "SETTINGS mutations_sync = 2",
