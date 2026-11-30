@@ -689,9 +689,21 @@ export function renderTranscript(
     header("</this_run>");
   }
 
-  const lastPart = [...current]
-    .reverse()
-    .find(({ event }) => event.kind === "part")?.event;
+  const parts = current.flatMap(({ event }) =>
+    event.kind === "part" ? [event] : [],
+  );
+  // Blank assistant text is not a reply, so it does not decide how the run ended.
+  const lastPart =
+    [...parts]
+      .reverse()
+      .find(
+        ({ message, part }) =>
+          !(
+            message.role === "assistant" &&
+            part.type === "text" &&
+            !part.text.trim()
+          ),
+      ) ?? parts.at(-1);
   let lastAction = "none";
   // A tool call without a result in this run waits outside it: an approval, a client-side tool or a form.
   const pendingCall =

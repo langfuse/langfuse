@@ -450,6 +450,22 @@ describe("Topics transcript renderer", () => {
     ).toContain(
       "last action: assistant structured output\nresponse: structured output",
     );
+    // A trailing blank text part does not decide how the run ended.
+    const blankText = { type: "text", text: "  " };
+    expect(ending([...call.parts, blankText] as never)).toContain(
+      "last action: assistant tool call, no result in this run\nresponse: none, waits on a tool call",
+    );
+    expect(
+      ending([
+        {
+          type: "reasoning",
+          content: { kind: "text", text: "The answer is 42." },
+        },
+        blankText,
+      ] as never),
+    ).toContain(
+      "last action: assistant reasoning\nresponse: none, answer only in reasoning",
+    );
   });
 
   it("marks the request after supplied context without repeating trace input", () => {
