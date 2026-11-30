@@ -280,7 +280,7 @@ export function Typography() {
 
         <PageSection
           title="Weight roles"
-          blurb="Two roles: regular and bold. Components never hardcode weight numbers."
+          blurb="Two roles: regular and bold. Bold is 540 up to 14px and 500 above. Components never hardcode weight numbers."
           aside={<InlineCode>{weightTokens.length} roles</InlineCode>}
         >
           <div className="flex flex-col">

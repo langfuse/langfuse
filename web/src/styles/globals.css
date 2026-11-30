@@ -35,10 +35,11 @@
      Both are font-relative, so components never hardcode numbers.
      Each role uses Tailwind's built-in name, so the `font-normal` and
      `font-bold` utilities ARE the roles; `--font-weight-bold` deliberately
-     overrides the built-in 700. font-medium / font-semibold / raw numbers
-     are drift. */
+     overrides the built-in 700. Bold follows the text size: 540 up to 14px,
+     500 above (the size classes set it in the base layer). font-medium /
+     font-semibold / raw numbers are drift. */
   --font-weight-normal: 400;
-  --font-weight-bold: 520;
+  --font-weight-bold: 540;
 }
 
 @theme inline {
@@ -879,10 +880,26 @@
     touch-action: pan-x pan-y;
   }
 
-  /* Preflight's `bolder` resolves to 700, outside the weight roles. */
+  /* The browser's bold is 700, outside the weight roles. */
   b,
-  strong {
+  strong,
+  th {
     font-weight: var(--font-weight-bold);
+  }
+
+  /* Text above 14px takes the lighter bold. Smaller sizes reset it, so a small
+     label inside a large block stays at the default. */
+  .text-lg,
+  .text-xl,
+  .text-2xl,
+  .text-3xl {
+    --font-weight-bold: 500;
+  }
+  .text-2xs,
+  .text-xs,
+  .text-sm,
+  .text-base {
+    --font-weight-bold: 540;
   }
 
   body {

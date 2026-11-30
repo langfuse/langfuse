@@ -228,6 +228,24 @@ it("finds the faces fonts.ts loads", () => {
   ]);
 });
 
+// Declared heavier than a bold weight of 500 or less, that bold gets the Regular face.
+it("declares the bold mono face at or below the lightest bold weight", () => {
+  const fontsSource = readFileSync(
+    join(import.meta.dirname, "fonts.ts"),
+    "utf8",
+  );
+  const theme = readFileSync(join(import.meta.dirname, "globals.css"), "utf8");
+  const faceWeight = Number(
+    /IBMPlexMono-Bold\.woff2",\s*weight: "(\d+)"/.exec(fontsSource)?.[1],
+  );
+  const boldWeights = [...theme.matchAll(/--font-weight-bold: (\d+);/g)].map(
+    (match) => Number(match[1]),
+  );
+  expect(boldWeights.length).toBeGreaterThan(0);
+  expect(faceWeight).toBeGreaterThan(400);
+  expect(faceWeight).toBeLessThanOrEqual(Math.min(...boldWeights));
+});
+
 describe.each(faces)("%s", (fileName, codepoints) => {
   const family = familyOf(fileName);
 
