@@ -97,7 +97,9 @@ async fn decide(
     payload: &Bytes,
 ) -> Result<ExternalOutcome, ExternalCallFailure> {
     if !config.provider.supports(ApiFormat::OpenAiDecisions)
-        || !config.provider.allows_base_url(ApiFormat::OpenAiDecisions, &config.base_url)
+        || !config
+            .provider
+            .allows_base_url(ApiFormat::OpenAiDecisions, &config.base_url)
     {
         return Err(ExternalCallFailure::InvalidUrl);
     }
