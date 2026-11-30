@@ -375,7 +375,7 @@ function GuardrailDialogContent({
     return (
       <Dialog
         title={selectedTemplate ? selectedTemplate.name : "Add a guardrail"}
-        size={selectedTemplate && isExternal ? "md" : "lg"}
+        size="lg"
         closeOnInteractionOutside={selectedTemplate === null}
         noCapture={selectedTemplate !== null}
         back={
@@ -443,7 +443,7 @@ function GuardrailDialogContent({
   };
 
   return (
-    <Dialog title="Edit guardrail" size={isExternal ? "md" : "lg"} noCapture>
+    <Dialog title="Edit guardrail" size="lg" noCapture>
       <ConnectedGuardrailFormContent
         key={guardrail.id}
         organizationId={organizationId}

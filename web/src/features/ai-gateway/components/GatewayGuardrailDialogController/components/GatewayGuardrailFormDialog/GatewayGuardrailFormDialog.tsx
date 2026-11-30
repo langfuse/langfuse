@@ -631,7 +631,7 @@ export function GatewayGuardrailFormDialog({
   };
 
   const handleBedrockAuthMethodChange = () => {
-    form.trigger(["apiKey", "bedrockRoleArn"]).catch(() => undefined);
+    form.clearErrors(["apiKey", "bedrockRoleArn"]);
   };
 
   const handlePresetsChange = (nextPresets: GatewayGuardrailPreset[]) => {

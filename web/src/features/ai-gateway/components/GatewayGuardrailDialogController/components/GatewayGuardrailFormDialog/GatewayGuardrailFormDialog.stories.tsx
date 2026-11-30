@@ -53,19 +53,13 @@ function StoryGuardrailFormDialog({
       )
     : TARGET_OPTIONS;
 
-  const isExternal = Boolean(
-    GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === props.templateKind,
-    )?.external,
-  );
-
   return (
     <DialogController
       initialState={() => true}
       renderDialog={() => (
         <Dialog
           title={title}
-          size={isExternal ? "md" : "lg"}
+          size="lg"
           noCapture
           back={
             onBack
