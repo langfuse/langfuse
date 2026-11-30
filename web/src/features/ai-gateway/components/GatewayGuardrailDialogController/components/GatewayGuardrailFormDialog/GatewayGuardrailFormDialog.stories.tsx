@@ -1,13 +1,13 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import { expect, fn, within } from "storybook/test";
 import { KeyRound, User } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { GATEWAY_GUARDRAIL_LIMIT_ERROR_MESSAGE } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { GATEWAY_GUARDRAIL_TEMPLATES } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+import { GATEWAY_GUARDRAIL_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
 import {
   GatewayGuardrailFormDialog,
@@ -60,34 +60,27 @@ function StoryGuardrailFormDialog({
   );
 
   return (
-    <DialogController
-      initialState={() => true}
-      renderDialog={() => (
-        <Dialog
-          title={title}
-          size={isExternal ? "md" : "lg"}
-          noCapture
-          back={
-            onBack
-              ? { onClick: onBack, label: "Back to guardrail types" }
-              : undefined
-          }
-        >
-          <GatewayGuardrailFormDialog
-            {...props}
-            targetPicker={{
-              options,
-              search,
-              onSearchChange: setSearch,
-              isLoading: false,
-            }}
-            onSubmit={fn()}
-          />
-        </Dialog>
-      )}
+    <Dialog
+      title={title}
+      size={isExternal ? "md" : "lg"}
+      noCapture
+      back={
+        onBack
+          ? { onClick: onBack, label: "Back to guardrail types" }
+          : undefined
+      }
     >
-      {() => null}
-    </DialogController>
+      <GatewayGuardrailFormDialog
+        {...props}
+        targetPicker={{
+          options,
+          search,
+          onSearchChange: setSearch,
+          isLoading: false,
+        }}
+        onSubmit={fn()}
+      />
+    </Dialog>
   );
 }
 
@@ -107,8 +100,12 @@ const customRegexTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
 const bedrockTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
   (t) => t.id === "bedrock",
 )!;
+const lakeraTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
+  (t) => t.id === "lakera",
+)!;
 
 const meta = preview.meta({
+  decorators: [withOpenOverlay],
   component: StoryGuardrailFormDialog,
 });
 
@@ -273,10 +270,13 @@ export const EditBedrock = meta.story({
       presets: [],
       secretPrefixes: [],
       containsWords: [],
-      bedrock: {
-        guardrailId: "abc123def456",
-        guardrailVersion: "1",
-        region: "us-east-1",
+      external: {
+        type: "BEDROCK",
+        config: {
+          guardrailId: "abc123def456",
+          guardrailVersion: "1",
+          region: "us-east-1",
+        },
       },
       action: "ENFORCE",
       scope: "LAST_TURN_AND_OUTPUT",
@@ -284,6 +284,32 @@ export const EditBedrock = meta.story({
     },
     isSubmitting: false,
     errorMessage: null,
+  },
+});
+
+export const CreateLakera = meta.story({
+  args: {
+    title: lakeraTemplate.name,
+    submitLabel: "Test and save",
+    templateKind: "lakera",
+    availablePresets: [],
+    externalTest: {
+      isPending: false,
+      outcome: null,
+      onTest: fn(),
+    },
+    initialValues: {
+      name: lakeraTemplate.name,
+      presets: [],
+      secretPrefixes: [],
+      containsWords: [],
+      action: "BLOCK",
+      scope: "LAST_TURN",
+      targets: [EVERYONE_TARGET_OPTION],
+    },
+    isSubmitting: false,
+    errorMessage: null,
+    onBack: fn(),
   },
 });
 

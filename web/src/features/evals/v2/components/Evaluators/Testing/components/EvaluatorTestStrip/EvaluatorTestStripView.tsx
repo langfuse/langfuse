@@ -94,7 +94,6 @@ export function EvaluatorTestStripView({
             onRun={onRunTest}
             label="Run test"
             showIcon={false}
-            size="md"
           />
         )}
         {hasResult ? (
