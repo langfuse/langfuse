@@ -147,7 +147,7 @@ export function TracesSetupOnboardingCard({
               projectId={projectId}
               baseUrl={baseUrl}
               className="mt-1"
-              showApiAndMcpTabs={false}
+              showSetupTabs={false}
             />
           ) : (
             <div className="flex flex-wrap gap-2">

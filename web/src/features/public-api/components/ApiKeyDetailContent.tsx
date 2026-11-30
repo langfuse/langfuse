@@ -1,17 +1,18 @@
 /* eslint-disable @repo/no-style-props */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 import {
   Braces,
   FileCode,
   MousePointer2,
   Pi,
-  Plug,
   SquareTerminal,
   type IconComponent,
 } from "@langfuse/icons";
 import { SiClaude, SiGithubcopilot, SiOpenai } from "@langfuse/icons/si";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
+import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { MaskedGatewayKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GeneratedKeyContent/components/MaskedGatewayKey";
 import { StepCodeSection } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/StepCodeSection";
@@ -25,20 +26,21 @@ import { cn } from "@/src/utils/tailwind";
 
 const mcpServerName = "langfuse";
 const codexTokenEnvVar = "LANGFUSE_MCP_TOKEN";
-/** bearerCurl starts a curl call authenticated with the secret key. */
-const bearerCurl = `curl -H "Authorization: Bearer ${GATEWAY_KEY_PLACEHOLDER}"`;
+const tracingQuickstartUrl =
+  "https://langfuse.com/docs/observability/get-started";
+const mcpDocsUrl =
+  "https://langfuse.com/docs/api-and-data-platform/features/mcp-server";
+const skillInstallCommand = 'npx skills add langfuse/skills --skill "langfuse"';
+const tracingPrompt =
+  "Use the Langfuse skill to add tracing to this application with Langfuse following best practices.";
 
-/** ApiKeyDetailContent shows a new secret key and how to use it with the SDK, the API and MCP clients. */
+/** ApiKeyDetailContent shows a new secret key and how to use it with the SDK and MCP clients. */
 export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
-  const { scope, secretKey, baseUrl, className, showApiAndMcpTabs } = props;
-  const [activeTab, setActiveTab] = useState<string>("sdk");
-  const [activeMcpClient, setActiveMcpClient] = useState<string>("claude-code");
-  const projectId = exampleProjectId(props);
-  const tabs = [
-    sdkUsageTab(baseUrl, projectId, secretKey),
-    ...apiUsageTabs(baseUrl, scope, projectId, secretKey, showApiAndMcpTabs),
-  ];
-  const clients = mcpClients(baseUrl, secretKey, showApiAndMcpTabs);
+  const { scope, secretKey, baseUrl, className, showSetupTabs } = props;
+  const envCode = getLangfuseEnvCode(baseUrl, {
+    projectId: exampleProjectId(props),
+    secretKey: GATEWAY_KEY_PLACEHOLDER,
+  });
 
   return (
     <div className={cn("flex flex-col gap-4", className)}>
@@ -53,101 +55,157 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
       <hr />
       <div className="flex flex-col gap-2">
         <h3 className="font-bold">Usage instructions</h3>
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
-          <Tabs.List variant="underline" aria-label="Usage instructions">
-            {tabs.map((tab) => (
-              <Tabs.Trigger
-                key={tab.id}
-                value={tab.id}
-                label={tab.label}
-                icon={tab.icon}
-              />
-            ))}
-            {clients.length > 0 && (
-              <Tabs.Trigger value="mcp" label="MCP" icon={Plug} />
-            )}
-          </Tabs.List>
-          {tabs.map((tab) => (
-            <Tabs.Content key={tab.id} value={tab.id}>
-              <UsagePanel tab={tab} className="pt-4" />
-            </Tabs.Content>
-          ))}
-          {clients.length > 0 && (
-            <Tabs.Content value="mcp">
-              <McpPanel
-                clients={clients}
-                activeClient={activeMcpClient}
-                onActiveClientChange={setActiveMcpClient}
-              />
-            </Tabs.Content>
-          )}
-        </Tabs>
+        <GatewaySecretKeyContext value={{ value: secretKey }}>
+          <UsageTabs
+            showSetupTabs={showSetupTabs}
+            envCode={envCode}
+            clients={buildMcpHarnessCommands(`${baseUrl}/api/public/mcp`)}
+          />
+        </GatewaySecretKeyContext>
       </div>
     </div>
   );
 }
 
-/** McpPanel shows the MCP clients as tabs on one well that holds the selected client's setup. */
-function McpPanel(props: {
+/** UsageTabs shows the SDK setup steps and a tab per MCP client, or only the .env snippet. */
+function UsageTabs(props: {
+  showSetupTabs: boolean;
+  envCode: string;
   clients: McpHarnessCommand[];
-  activeClient: string;
-  onActiveClientChange: (client: string) => void;
 }) {
+  if (!props.showSetupTabs) return <EnvTabs envCode={props.envCode} />;
+  return <SetupTabs envCode={props.envCode} clients={props.clients} />;
+}
+
+/** EnvTabs shows the environment variables that send traces to Langfuse. */
+function EnvTabs({ envCode }: { envCode: string }) {
+  return (
+    <Tabs defaultValue="sdk">
+      <Tabs.List variant="underline" aria-label="Usage instructions">
+        <Tabs.Trigger value="sdk" label=".env" icon={FileCode} />
+      </Tabs.List>
+      <Tabs.Content value="sdk">
+        <div className="flex flex-col gap-2 pt-4">
+          <p className="text-muted-foreground text-sm">
+            Add these environment variables to your application to send traces
+            to Langfuse. For more information see the{" "}
+            <DocsLink href={tracingQuickstartUrl}>tracing quickstart</DocsLink>.
+          </p>
+          <StepCodeSection code={envCode} language="sh" />
+        </div>
+      </Tabs.Content>
+    </Tabs>
+  );
+}
+
+/** SetupTabs shows the SDK setup steps and each MCP client's setup in one tab bar. */
+function SetupTabs(props: { envCode: string; clients: McpHarnessCommand[] }) {
+  const [activeTab, setActiveTab] = useState<string>("sdk");
+  return (
+    <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <div className="flex h-9 min-w-0 items-center border-b">
+        <Tabs.List
+          variant="underline"
+          overflow="menu"
+          aria-label="Usage instructions"
+        >
+          <Tabs.Trigger value="sdk" label="SDK" icon={Braces} />
+          {props.clients.map((client) => (
+            <Tabs.Trigger
+              key={client.id}
+              value={client.id}
+              label={client.label}
+              icon={client.icon}
+            />
+          ))}
+        </Tabs.List>
+      </div>
+      <Tabs.Content value="sdk">
+        <SdkSetupSteps envCode={props.envCode} />
+      </Tabs.Content>
+      {props.clients.map((client) => (
+        <Tabs.Content key={client.id} value={client.id}>
+          <McpClientPanel client={client} />
+        </Tabs.Content>
+      ))}
+    </Tabs>
+  );
+}
+
+/** SdkSetupSteps walks through configuring the SDK and adding tracing with a coding agent. */
+function SdkSetupSteps({ envCode }: { envCode: string }) {
+  return (
+    <div className="flex flex-col pt-4">
+      <Stepper
+        number={1}
+        title="Set your environment variables"
+        description="Add these to your application's environment to send traces to Langfuse."
+        variant="outline"
+        size="sm"
+        isCollapsible={false}
+        compactBottomSpacing
+      >
+        <StepCodeSection code={envCode} language="sh" />
+      </Stepper>
+      <Stepper
+        number={2}
+        title="Install the Langfuse skill"
+        description="Run this in your project so your coding agent knows how to use Langfuse."
+        variant="outline"
+        size="sm"
+        isCollapsible={false}
+        compactBottomSpacing
+      >
+        <StepCodeSection code={skillInstallCommand} language="sh" />
+      </Stepper>
+      <Stepper
+        number={3}
+        title="Add tracing with your coding agent"
+        description={[
+          {
+            type: "text",
+            text: "Paste this prompt into your coding agent, or ",
+          },
+          {
+            type: "link",
+            text: "follow the tracing quickstart",
+            href: tracingQuickstartUrl,
+          },
+          { type: "text", text: " to set up tracing manually." },
+        ]}
+        variant="outline"
+        size="sm"
+        isCollapsible={false}
+        compactBottomSpacing
+      >
+        <CodeSection content={tracingPrompt} variant="outline" />
+      </Stepper>
+    </div>
+  );
+}
+
+/** McpClientPanel introduces the Langfuse MCP server above a client's setup. */
+function McpClientPanel({ client }: { client: McpHarnessCommand }) {
   return (
     <div className="flex flex-col gap-3 pt-4">
       <p className="text-muted-foreground text-sm">
         Connect your coding agent to the Langfuse MCP server. For more
         information see the{" "}
-        <DocsLink href="https://langfuse.com/docs/api-and-data-platform/features/mcp-server">
-          MCP setup docs
-        </DocsLink>
-        .
+        <DocsLink href={mcpDocsUrl}>MCP setup docs</DocsLink>.
       </p>
-      <Tabs
-        value={props.activeClient}
-        onValueChange={props.onActiveClientChange}
-      >
-        <div className="flex min-w-0 flex-col overflow-hidden rounded-md border">
-          <div className="flex h-9 shrink-0 items-center border-b">
-            <Tabs.List
-              variant="underline"
-              overflow="menu"
-              mobile="menu"
-              aria-label="MCP client"
-            >
-              {props.clients.map((client) => (
-                <Tabs.Trigger
-                  key={client.id}
-                  value={client.id}
-                  label={client.label}
-                  icon={client.icon}
-                />
-              ))}
-            </Tabs.List>
-          </div>
-          {props.clients.map((client) => (
-            <Tabs.Content key={client.id} value={client.id}>
-              <McpClientSetup client={client} />
-            </Tabs.Content>
-          ))}
-        </div>
-      </Tabs>
+      <McpClientSetup client={client} />
     </div>
   );
 }
 
-/** McpClientSetup shows a client's one-click install, or its terminal command filling the well. */
+/** McpClientSetup shows a client's one-click install, or its terminal command. */
 function McpClientSetup({ client }: { client: McpHarnessCommand }) {
   if (client.install) {
     return (
       <McpInstallPanel product={client.product} install={client.install} />
     );
   }
-  return (
-    <GatewaySecretKeyContext value={{ value: client.secret }}>
-      <StepCodeSection code={client.code} language="sh" variant="plain" />
-    </GatewaySecretKeyContext>
-  );
+  return <StepCodeSection code={client.code} language="sh" />;
 }
 
 /** McpInstallPanel opens a client's install link, built on click so the key-bearing link never sits in the DOM. */
@@ -158,12 +216,13 @@ function McpInstallPanel({
   product: string;
   install: McpInstall;
 }) {
+  const secretKey = use(GatewaySecretKeyContext)?.value ?? "";
   const openInstallLink = () => {
     // eslint-disable-next-line @repo/no-location-navigation -- a cursor:// install link opens the Cursor app, not an in-app page
-    window.location.href = install.link();
+    window.location.href = install.link(secretKey);
   };
   return (
-    <div className="flex flex-col items-start gap-2 p-3">
+    <div className="flex flex-col items-start gap-2">
       <p className="text-muted-foreground text-sm">
         Add Langfuse to {product} with one click.
       </p>
@@ -174,21 +233,6 @@ function McpInstallPanel({
           onClick={openInstallLink}
         />
       </div>
-    </div>
-  );
-}
-
-/** UsagePanel shows a usage tab's description and snippet. */
-function UsagePanel(props: { tab: UsageTab; className?: string }) {
-  const { tab } = props;
-  return (
-    <div className={cn("flex flex-col gap-2", props.className)}>
-      {tab.description && (
-        <p className="text-muted-foreground text-sm">{tab.description}</p>
-      )}
-      <GatewaySecretKeyContext value={{ value: tab.secret }}>
-        <StepCodeSection code={tab.code} language={tab.language} />
-      </GatewaySecretKeyContext>
     </div>
   );
 }
@@ -207,104 +251,8 @@ function DocsLink(props: { href: string; children: ReactNode }) {
   );
 }
 
-/** sdkUsageTab shows the environment variables that send traces to Langfuse. */
-function sdkUsageTab(
-  baseUrl: string,
-  projectId: string,
-  secretKey: string,
-): UsageTab {
-  return {
-    id: "sdk",
-    label: ".env",
-    icon: FileCode,
-    description: (
-      <>
-        Add these environment variables to your application to send traces to
-        Langfuse. For more information see the{" "}
-        <DocsLink href="https://langfuse.com/docs/observability/get-started">
-          tracing quickstart
-        </DocsLink>
-        .
-      </>
-    ),
-    code: getLangfuseEnvCode(baseUrl, {
-      projectId,
-      secretKey: GATEWAY_KEY_PLACEHOLDER,
-    }),
-    language: "sh",
-    secret: secretKey,
-  };
-}
-
-/** apiUsageTabs shows the curl call for the Langfuse API, or nothing when the API and MCP tabs are hidden. */
-function apiUsageTabs(
-  baseUrl: string,
-  scope: ApiKeyDetailContentProps["scope"],
-  projectId: string,
-  secretKey: string,
-  showApiAndMcpTabs: boolean,
-): UsageTab[] {
-  if (!showApiAndMcpTabs) return [];
-  return [
-    {
-      id: "api",
-      label: "API",
-      icon: Braces,
-      description: (
-        <>
-          Call the{" "}
-          <DocsLink href="https://langfuse.com/docs/api-and-data-platform/features/public-api">
-            Langfuse API
-          </DocsLink>{" "}
-          with the secret key as a bearer token.
-        </>
-      ),
-      code: apiCurlCommand(baseUrl, scope, projectId),
-      language: "sh",
-      secret: secretKey,
-    },
-  ];
-}
-
-/** apiCurlCommand lists the key's projects with curl, then, for an organization key, calls one project by id. */
-function apiCurlCommand(
-  baseUrl: string,
-  scope: ApiKeyDetailContentProps["scope"],
-  projectId: string,
-): string {
-  const listProjects = shellCommand(
-    bearerCurl,
-    `${baseUrl}/api/public/projects`,
-  );
-  if (scope === "project") return listProjects;
-  return [
-    "# lists all projects",
-    listProjects,
-    "",
-    "# requires a project id in the header",
-    shellCommand(
-      bearerCurl,
-      `-H "langfuse-project-id: ${projectId}"`,
-      `${baseUrl}/api/public/traces`,
-    ),
-  ].join("\n");
-}
-
-/** mcpClients lists the MCP clients a key can connect, or none when the API and MCP tabs are hidden. */
-function mcpClients(
-  baseUrl: string,
-  secretKey: string,
-  showApiAndMcpTabs: boolean,
-): McpHarnessCommand[] {
-  if (!showApiAndMcpTabs) return [];
-  return buildMcpHarnessCommands(`${baseUrl}/api/public/mcp`, secretKey);
-}
-
 /** buildMcpHarnessCommands lists the MCP setup command for each supported agent harness, authenticating with the secret key as a bearer token. */
-function buildMcpHarnessCommands(
-  mcpUrl: string,
-  secretKey: string,
-): McpHarnessCommand[] {
+function buildMcpHarnessCommands(mcpUrl: string): McpHarnessCommand[] {
   const header = `Authorization: Bearer ${GATEWAY_KEY_PLACEHOLDER}`;
   const cursorServerConfig = (token: string) => ({
     url: mcpUrl,
@@ -322,7 +270,6 @@ function buildMcpHarnessCommands(
         `--header "${header}"`,
         "--transport http",
       ),
-      secret: secretKey,
     },
     {
       id: "codex",
@@ -340,17 +287,15 @@ function buildMcpHarnessCommands(
           `--bearer-token-env-var ${codexTokenEnvVar}`,
         ),
       ].join("\n"),
-      secret: secretKey,
     },
     {
       id: "cursor",
       label: "Cursor",
       product: "Cursor",
       icon: MousePointer2,
-      secret: secretKey,
       install: {
         // Cursor's install link takes the server's mcp.json entry, base64 encoded.
-        link: () =>
+        link: (secretKey) =>
           `cursor://anysphere.cursor-deeplink/mcp/install?name=${mcpServerName}&config=${encodeURIComponent(btoa(JSON.stringify(cursorServerConfig(secretKey))))}`,
       },
     },
@@ -364,7 +309,6 @@ function buildMcpHarnessCommands(
         `--url ${mcpUrl}`,
         `--header "Authorization=Bearer ${GATEWAY_KEY_PLACEHOLDER}"`,
       ),
-      secret: secretKey,
     },
     {
       id: "copilot-cli",
@@ -377,7 +321,6 @@ function buildMcpHarnessCommands(
         `--header "${header}"`,
         "--transport http",
       ),
-      secret: secretKey,
     },
     {
       id: "pi",
@@ -389,7 +332,6 @@ function buildMcpHarnessCommands(
         `--url ${mcpUrl}`,
         `--header "Authorization=Bearer ${GATEWAY_KEY_PLACEHOLDER}"`,
       ),
-      secret: secretKey,
     },
   ];
 }
@@ -410,20 +352,9 @@ export type ApiKeyDetailContentProps = {
   secretKey: string;
   baseUrl: string;
   className?: string;
-  showApiAndMcpTabs: boolean;
+  /** showSetupTabs swaps the .env snippet for SDK setup steps and a tab per MCP client. */
+  showSetupTabs: boolean;
 } & ({ scope: "project"; projectId: string } | { scope: "organization" });
-
-/** UsageTab is one usage instruction: a description and a snippet. */
-type UsageTab = {
-  id: string;
-  label: string;
-  icon: IconComponent;
-  description?: ReactNode;
-  /** Snippet with GATEWAY_KEY_PLACEHOLDER where `secret` goes. */
-  code: string;
-  language: "sh" | "json";
-  secret: string;
-};
 
 /** McpHarnessCommand registers the Langfuse MCP server in one agent harness, by terminal command or one-click install. */
 type McpHarnessCommand = {
@@ -433,15 +364,14 @@ type McpHarnessCommand = {
   icon: IconComponent;
   /** Product name used in the install instruction. */
   product: string;
-  secret: string;
 } & (
   | {
-      /** Terminal command with GATEWAY_KEY_PLACEHOLDER where `secret` goes. */
+      /** Terminal command with GATEWAY_KEY_PLACEHOLDER where the secret key goes. */
       code: string;
       install?: never;
     }
   | { install: McpInstall; code?: never }
 );
 
-/** McpInstall builds a one-click install link, for harnesses without a terminal command. */
-type McpInstall = { link: () => string };
+/** McpInstall builds a one-click install link carrying the secret key, for harnesses without a terminal command. */
+type McpInstall = { link: (secretKey: string) => string };
