@@ -179,29 +179,6 @@ export class GatewayGuardrailRepository {
     });
   }
 
-  async getStoredExternalId(params: { organizationId: string; id: string }) {
-    const guardrail = await this.prisma.gatewayGuardrail.findFirst({
-      where: { organizationId: params.organizationId, id: params.id },
-      select: { externalId: true },
-    });
-    return guardrail?.externalId ?? null;
-  }
-
-  findBedrockCredentialsByIds(params: {
-    organizationId: string;
-    ids: string[];
-  }) {
-    if (params.ids.length === 0) return Promise.resolve([]);
-    return this.prisma.gatewayGuardrail.findMany({
-      where: {
-        organizationId: params.organizationId,
-        type: "BEDROCK",
-        id: { in: params.ids },
-      },
-      select: { id: true, encryptedCredential: true },
-    });
-  }
-
   findByIds(params: { organizationId: string; ids: string[] }) {
     if (params.ids.length === 0) return Promise.resolve([]);
     return this.prisma.gatewayGuardrail.findMany({

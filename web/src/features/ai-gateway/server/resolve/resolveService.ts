@@ -1,5 +1,4 @@
 import type { GatewayIngestionMode } from "@langfuse/shared/src/db";
-import { parseBedrockIamRole } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
@@ -18,12 +17,8 @@ import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/
 import { resolveGatewayJwtKeys } from "@/src/features/ai-gateway/server/auth/gatewayJwtKeys";
 import { GATEWAY_INGESTION_TOKEN_TTL_SECONDS } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
 import { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
-import { decodeCachedExternalCredential } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
-import {
-  assumeGatewayBedrockRoleCredentials,
-  GatewayBedrockConfigSchema,
-  toGatewayResolveSigV4Auth,
-} from "@/src/features/ai-gateway/server/provider/bedrock";
+import { resolveCachedExternalGuardrail } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
+import { resolveGatewayBedrockConnectionAuth } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   type GatewayApiFormat,
   type GatewayCachedGuardrails,
@@ -213,36 +208,11 @@ export class GatewayResolveService {
     externalId: string | null;
     authType: "bearer" | "x-api-key";
   }): Promise<GatewayResolveResponse["connection"]["auth"]> {
-    if (params.provider === "BEDROCK") {
-      const iamRole = parseBedrockIamRole(params.credential);
-      if (iamRole) {
-        try {
-          if (!params.externalId) {
-            throw new Error("Bedrock IAM role connection has no external ID");
-          }
-          const { region } = GatewayBedrockConfigSchema.parse(params.config);
-          const credentials = await assumeGatewayBedrockRoleCredentials({
-            organizationId: params.organizationId,
-            roleArn: iamRole.roleArn,
-            externalId: params.externalId,
-            scope: "invoke",
-          });
-          return toGatewayResolveSigV4Auth({ credentials, region });
-        } catch (error) {
-          logger.warn("Gateway connection credential exchange failed", {
-            connectionId: params.connectionId,
-            provider: params.provider,
-            error: error instanceof Error ? error.message : String(error),
-          });
-          throw new GatewayResolveError(
-            "The connection's credential could not be exchanged for an access token",
-            503,
-          );
-        }
-      }
-    }
-
     try {
+      if (params.provider === "BEDROCK") {
+        const sigv4Auth = await resolveGatewayBedrockConnectionAuth(params);
+        if (sigv4Auth) return sigv4Auth;
+      }
       const secret = await getGatewayUpstreamSecret({
         provider: params.provider,
         credential: params.credential,
@@ -255,7 +225,9 @@ export class GatewayResolveService {
             value: secret,
           } as const);
     } catch (error) {
-      if (params.provider !== "VERTEX") throw error;
+      if (params.provider !== "VERTEX" && params.provider !== "BEDROCK") {
+        throw error;
+      }
       logger.warn("Gateway connection credential exchange failed", {
         connectionId: params.connectionId,
         provider: params.provider,
@@ -368,58 +340,12 @@ async function resolveGuardrail(
   guardrail: GatewayCachedGuardrails[number],
   organizationId: string,
 ): Promise<GatewayResolveGuardrails[number]> {
-  if (guardrail.type === "regex") {
-    const { scope: _, ...wire } = guardrail;
-    return wire;
-  }
-  if (guardrail.type === "fail_closed") {
+  if (guardrail.type === "regex" || guardrail.type === "fail_closed") {
     const { scope: _, ...wire } = guardrail;
     return wire;
   }
   try {
-    if (guardrail.type === "bedrock") {
-      const {
-        scope: _,
-        encrypted_credential,
-        encrypted_external_id,
-        ...fields
-      } = guardrail;
-      const decrypted = decrypt(encrypted_credential);
-      const iamRole = parseBedrockIamRole(decrypted);
-      if (iamRole) {
-        if (!encrypted_external_id) {
-          throw new Error("Bedrock IAM role guardrail has no external ID");
-        }
-        const credentials = await assumeGatewayBedrockRoleCredentials({
-          organizationId,
-          roleArn: iamRole.roleArn,
-          externalId: encrypted_external_id,
-          scope: "guardrail",
-        });
-        return {
-          ...fields,
-          patterns: [] as [],
-          auth: toGatewayResolveSigV4Auth({
-            credentials,
-            region: guardrail.region,
-          }),
-        };
-      }
-      return {
-        ...fields,
-        patterns: [] as [],
-        api_key: decodeCachedExternalCredential("bedrock", decrypted),
-      };
-    }
-    const { scope: _, encrypted_credential, ...fields } = guardrail;
-    return {
-      ...fields,
-      patterns: [] as [],
-      api_key: decodeCachedExternalCredential(
-        guardrail.type,
-        decrypt(encrypted_credential),
-      ),
-    };
+    return await resolveCachedExternalGuardrail(guardrail, organizationId);
   } catch (error) {
     logger.error(
       "External guardrail credential could not be resolved; failing closed",

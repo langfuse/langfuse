@@ -310,27 +310,6 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 
-  bedrockExternalId: protectedOrganizationProcedureWithoutTracing
-    .input(
-      organizationInput.extend({
-        nonce: z.uuid(),
-        /** An edited guardrail keeps the external ID it was saved with. */
-        guardrailId: z.string().optional(),
-      }),
-    )
-    .query(async ({ input, ctx }) => {
-      requireGatewayAdmin({
-        session: ctx.session,
-        orgId: input.orgId,
-      });
-      return new GatewayGuardrailService(ctx.prisma).getBedrockExternalId({
-        organizationId: input.orgId,
-        session: ctx.session,
-        nonce: input.nonce,
-        guardrailId: input.guardrailId,
-      });
-    }),
-
   test: protectedOrganizationProcedureWithoutTracing
     .input(testGuardrailInput)
     .mutation(async ({ input, ctx }) => {

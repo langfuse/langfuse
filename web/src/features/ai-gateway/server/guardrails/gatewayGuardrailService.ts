@@ -4,11 +4,9 @@ import {
   type ValidationError,
 } from "@langfuse/ai-gateway-guardrail-rules";
 import {
-  ForbiddenError,
   InvalidRequestError,
   LangfuseConflictError,
   LangfuseNotFoundError,
-  parseBedrockIamRole,
 } from "@langfuse/shared";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { Prisma, Role, type PrismaClient } from "@langfuse/shared/src/db";
@@ -20,15 +18,9 @@ import {
   logger,
   type GatewayGuardrailTimeBucket,
 } from "@langfuse/shared/src/server";
-import { deriveBedrockExternalId } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
-import {
-  assertBedrockRolePartition,
-  getCrossAccountRoleArn,
-} from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
-import type { GatewayBedrockAuthMethod } from "@/src/features/ai-gateway/server/provider/bedrock";
+import type { GatewayBedrockAuthSummary } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
   GATEWAY_GUARDRAIL_FLAGGED_WINDOW_DAYS,
@@ -49,7 +41,10 @@ import {
   GatewayGuardrailRepository,
   type GatewayGuardrailRecord,
 } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailRepository";
-import { EXTERNAL_GUARDRAIL_PROVIDERS } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
+import {
+  EXTERNAL_GUARDRAIL_PROVIDERS,
+  readExternalGuardrailAuthSummaries,
+} from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
 import type {
   GatewayCachedGuardrailScope,
   GatewayCachedGuardrails,
@@ -180,7 +175,7 @@ export class GatewayGuardrailService {
         case "LAKERA": {
           const fields = EXTERNAL_GUARDRAIL_PROVIDERS[
             guardrail.type
-          ].toCachedFields(guardrail.config);
+          ].toCachedFields(guardrail.config, guardrail.externalId);
           if (!fields || !guardrail.encryptedCredential) {
             logger.error(
               "External gateway guardrail has invalid config or missing credential; failing closed",
@@ -209,9 +204,6 @@ export class GatewayGuardrailService {
               scope,
               ...fields,
               encrypted_credential: guardrail.encryptedCredential,
-              ...(guardrail.type === "BEDROCK" && guardrail.externalId
-                ? { encrypted_external_id: guardrail.externalId }
-                : {}),
             },
           ];
         }
@@ -235,10 +227,7 @@ export class GatewayGuardrailService {
       rows.length > 0
         ? await this.configService.getRecordingProjectId(params.organizationId)
         : null;
-    const bedrockIds = rows
-      .filter((row) => row.type === "BEDROCK")
-      .map(({ id }) => id);
-    const [flaggedCounts, bedrockAuthById] = await Promise.all([
+    const [flaggedCounts, authSummaryById] = await Promise.all([
       recordingProjectId
         ? this.readFlaggedCounts7d(
             recordingProjectId,
@@ -246,7 +235,11 @@ export class GatewayGuardrailService {
             rows.map(({ id }) => id),
           )
         : Promise.resolve(null),
-      this.readBedrockAuthSummaryByIds(params.organizationId, bedrockIds),
+      readExternalGuardrailAuthSummaries(
+        this.prisma,
+        params.organizationId,
+        rows,
+      ),
     ]);
 
     return {
@@ -257,40 +250,9 @@ export class GatewayGuardrailService {
           row,
           flaggedCounts,
           params.viewer,
-          bedrockAuthById.get(row.id),
+          authSummaryById.get(row.id),
         ),
       ),
-    };
-  }
-
-  async getBedrockExternalId(params: {
-    organizationId: string;
-    session: OrgAuthedContext["session"];
-    nonce: string;
-    guardrailId?: string;
-  }) {
-    const allowed = hasEntitlement({
-      sessionUser: params.session.user,
-      entitlement: "bedrock-iam-role-auth",
-      orgId: params.organizationId,
-    });
-    if (!allowed || !getCrossAccountRoleArn()) {
-      throw new ForbiddenError(
-        "IAM role auth for Bedrock is not available here.",
-      );
-    }
-    if (params.guardrailId) {
-      const stored = await this.repository.getStoredExternalId({
-        organizationId: params.organizationId,
-        id: params.guardrailId,
-      });
-      if (stored) return { externalId: decrypt(stored) };
-    }
-    return {
-      externalId: deriveBedrockExternalId({
-        owner: { type: "organization", organizationId: params.organizationId },
-        nonce: params.nonce,
-      }),
     };
   }
 
@@ -373,6 +335,7 @@ export class GatewayGuardrailService {
     bedrockExternalIdNonce?: string;
     session?: OrgAuthedContext["session"];
   }) {
+    const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
     const existing = params.id
       ? await this.findExternalCredential({
           organizationId: params.organizationId,
@@ -387,9 +350,8 @@ export class GatewayGuardrailService {
         : (() => {
             throw new InvalidRequestError("Enter an API key");
           })());
-    const externalId = resolveGuardrailBedrockExternalId({
+    const externalId = provider.prepareExternalId({
       organizationId: params.organizationId,
-      type: params.type,
       credential: apiKey,
       config: params.config,
       session: params.session,
@@ -398,11 +360,10 @@ export class GatewayGuardrailService {
       // Keep an existing IAM-role guardrail testable on edit without re-checking entitlement if unchanged.
       skipEntitlementCheck: !params.apiKey && Boolean(existing?.externalId),
     });
-    await EXTERNAL_GUARDRAIL_PROVIDERS[params.type].validate(
-      params.config,
-      apiKey,
-      { organizationId: params.organizationId, externalId },
-    );
+    await provider.validate(params.config, apiKey, {
+      organizationId: params.organizationId,
+      externalId,
+    });
     return { success: true as const };
   }
 
@@ -481,9 +442,8 @@ export class GatewayGuardrailService {
       const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
       const parsedConfig = provider.requireConfig(params.config);
       externalId =
-        resolveGuardrailBedrockExternalId({
+        provider.prepareExternalId({
           organizationId: params.organizationId,
-          type: params.type,
           credential: params.apiKey,
           config: parsedConfig,
           session: params.session,
@@ -547,9 +507,11 @@ export class GatewayGuardrailService {
     });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    const bedrockAuth =
-      params.type === "BEDROCK"
-        ? summarizeBedrockCredential(params.apiKey)
+    const authSummary =
+      params.type !== "REGEX"
+        ? EXTERNAL_GUARDRAIL_PROVIDERS[params.type].summarizeCredential(
+            params.apiKey,
+          )
         : undefined;
     return toGuardrailDto(
       created,
@@ -558,7 +520,7 @@ export class GatewayGuardrailService {
         canManageGateway: true,
         userId: params.session.user.id,
       },
-      bedrockAuth,
+      authSummary,
     );
   }
 
@@ -595,7 +557,7 @@ export class GatewayGuardrailService {
       params.type === "REGEX" ? params.redactionLabel : undefined,
     );
     let nextExternalId: string | undefined;
-    let bedrockAuthSummary: BedrockGuardrailAuthSummary | undefined;
+    let authSummary: GatewayBedrockAuthSummary | undefined;
     if (params.type !== "REGEX") {
       const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
       const existing = await this.findExternalCredential(params);
@@ -603,9 +565,8 @@ export class GatewayGuardrailService {
         params.apiKey ??
         decryptStoredApiKey(params.type, existing.encryptedCredential);
       const parsedConfig = provider.requireConfig(params.config);
-      nextExternalId = resolveGuardrailBedrockExternalId({
+      nextExternalId = provider.prepareExternalId({
         organizationId: params.organizationId,
-        type: params.type,
         credential: effectiveCredential,
         config: parsedConfig,
         session: params.session,
@@ -613,9 +574,7 @@ export class GatewayGuardrailService {
         storedExternalId: existing.externalId,
         skipEntitlementCheck: !params.apiKey && Boolean(existing.externalId),
       });
-      if (params.type === "BEDROCK") {
-        bedrockAuthSummary = summarizeBedrockCredential(effectiveCredential);
-      }
+      authSummary = provider.summarizeCredential(effectiveCredential);
       if (
         params.apiKey !== undefined ||
         !provider.isSameConfig(existing.config, params.config)
@@ -727,7 +686,7 @@ export class GatewayGuardrailService {
         canManageGateway: true,
         userId: params.session.user.id,
       },
-      bedrockAuthSummary,
+      authSummary,
     );
   }
 
@@ -832,30 +791,6 @@ export class GatewayGuardrailService {
       throw new InvalidRequestError("Guardrail type cannot be changed");
     }
     return existing;
-  }
-
-  private async readBedrockAuthSummaryByIds(
-    organizationId: string,
-    ids: string[],
-  ): Promise<Map<string, BedrockGuardrailAuthSummary>> {
-    const map = new Map<string, BedrockGuardrailAuthSummary>();
-    if (ids.length === 0) return map;
-    const rows = await this.repository.findBedrockCredentialsByIds({
-      organizationId,
-      ids,
-    });
-    for (const row of rows) {
-      if (!row.encryptedCredential) continue;
-      try {
-        map.set(
-          row.id,
-          summarizeBedrockCredential(decrypt(row.encryptedCredential)),
-        );
-      } catch {
-        // Leave auth summary omitted if the stored secret cannot be decrypted.
-      }
-    }
-    return map;
   }
 
   private async resolveBulkTargetIds(
@@ -1190,83 +1125,11 @@ function normalizeRedactionLabel(
   return parsed.data;
 }
 
-type BedrockGuardrailAuthSummary = {
-  bedrockAuthMethod: GatewayBedrockAuthMethod;
-  bedrockRoleArn: string | null;
-};
-
-function summarizeBedrockCredential(
-  credential: string,
-): BedrockGuardrailAuthSummary {
-  const iamRole = parseBedrockIamRole(credential);
-  return iamRole
-    ? { bedrockAuthMethod: "iam_role", bedrockRoleArn: iamRole.roleArn }
-    : { bedrockAuthMethod: "api_key", bedrockRoleArn: null };
-}
-
-function resolveGuardrailBedrockExternalId(params: {
-  organizationId: string;
-  type: GatewayExternalGuardrailType;
-  credential: string;
-  config: unknown;
-  session?: OrgAuthedContext["session"];
-  externalIdNonce?: string;
-  storedExternalId?: string | null;
-  skipEntitlementCheck?: boolean;
-}): string | undefined {
-  if (params.type !== "BEDROCK") return undefined;
-  const iamRole = parseBedrockIamRole(params.credential);
-  if (!iamRole) return undefined;
-
-  if (!params.skipEntitlementCheck) {
-    const entitled = params.session
-      ? hasEntitlement({
-          sessionUser: params.session.user,
-          entitlement: "bedrock-iam-role-auth",
-          orgId: params.organizationId,
-        })
-      : false;
-    if (!entitled) {
-      throw new InvalidRequestError(
-        "IAM role auth for Bedrock is only available on the Enterprise plan.",
-      );
-    }
-  }
-  if (!getCrossAccountRoleArn()) {
-    throw new InvalidRequestError(
-      "IAM role auth for Bedrock is not available on this deployment.",
-    );
-  }
-  const region =
-    params.config &&
-    typeof params.config === "object" &&
-    "region" in params.config &&
-    typeof params.config.region === "string"
-      ? params.config.region
-      : null;
-  if (region) {
-    assertBedrockRolePartition(iamRole.roleArn, region);
-  }
-
-  if (params.storedExternalId) return params.storedExternalId;
-  if (!params.externalIdNonce) {
-    throw new InvalidRequestError(
-      "The external ID for IAM role auth is missing. Reopen the form and try again.",
-    );
-  }
-  return encrypt(
-    deriveBedrockExternalId({
-      owner: { type: "organization", organizationId: params.organizationId },
-      nonce: params.externalIdNonce,
-    }),
-  );
-}
-
 function toGuardrailDto(
   record: GatewayGuardrailRecord,
   flaggedCounts: Map<string, number> | null,
   viewer: { canManageGateway: boolean; userId: string },
-  bedrockAuth?: BedrockGuardrailAuthSummary,
+  authSummary?: GatewayBedrockAuthSummary,
 ) {
   const parsedRegex =
     record.type !== "REGEX"
@@ -1302,7 +1165,7 @@ function toGuardrailDto(
     containsWords,
     customRegex,
     externalConfig,
-    ...(bedrockAuth ?? {}),
+    ...(authSummary ?? {}),
     assignments: record.assignments.map((assignment) => {
       switch (assignment.scope) {
         case "ORGANIZATION":

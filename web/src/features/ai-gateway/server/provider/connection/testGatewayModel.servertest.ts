@@ -3,10 +3,7 @@ import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bed
 
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 
-import {
-  encodeBedrockCredential,
-  encodeBedrockIamRoleCredential,
-} from "@/src/features/ai-gateway/server/provider/bedrock";
+import { encodeBedrockCredential } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { testGatewayModel } from "@/src/features/ai-gateway/server/provider/connection/testGatewayModel";
 
 const assumeGatewayBedrockRole = vi.hoisted(() =>
@@ -271,8 +268,10 @@ describe("testGatewayModel", () => {
       config: { region: "us-east-1" },
       baseURL: null,
       extraHeaders: {},
-      credential: encodeBedrockIamRoleCredential(
-        "arn:aws:iam::123456789012:role/langfuse-bedrock",
+      credential: encodeBedrockCredential(
+        JSON.stringify({
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+        }),
       ),
       organizationId: "org-1",
       externalId: "encrypted-external-id",

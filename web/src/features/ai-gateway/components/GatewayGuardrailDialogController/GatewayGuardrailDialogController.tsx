@@ -28,8 +28,7 @@ import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/sum
 import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
 import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailTargetPicker";
-import { useGatewayBedrockExternalId } from "@/src/features/ai-gateway/hooks/useGatewayBedrockExternalId";
-import { useGatewayBedrockIamRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockIamRoleAuth";
+import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { useInvalidateGatewayGuardrails } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayGuardrails";
 import {
@@ -147,13 +146,7 @@ export function GatewayGuardrailDialogController({
               type: values.external.type,
               config: values.external.config,
               apiKey: values.external.apiKey,
-              ...(values.external.type === "BEDROCK" &&
-              values.external.bedrockExternalIdNonce
-                ? {
-                    bedrockExternalIdNonce:
-                      values.external.bedrockExternalIdNonce,
-                  }
-                : {}),
+              bedrockExternalIdNonce: values.external.bedrockExternalIdNonce,
             } as RouterInputs["aiGateway"]["guardrails"]["test"]);
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-guardrails");
@@ -179,13 +172,7 @@ export function GatewayGuardrailDialogController({
                 scope: values.scope,
                 config: values.external.config,
                 apiKey: values.external.apiKey ?? "",
-                ...(values.external.type === "BEDROCK" &&
-                values.external.bedrockExternalIdNonce
-                  ? {
-                      bedrockExternalIdNonce:
-                        values.external.bedrockExternalIdNonce,
-                    }
-                  : {}),
+                bedrockExternalIdNonce: values.external.bedrockExternalIdNonce,
                 assignments,
               } as RouterInputs["aiGateway"]["guardrails"]["create"]);
             }
@@ -215,13 +202,7 @@ export function GatewayGuardrailDialogController({
                 scope: values.scope,
                 config: values.external.config,
                 apiKey: values.external.apiKey,
-                ...(values.external.type === "BEDROCK" &&
-                values.external.bedrockExternalIdNonce
-                  ? {
-                      bedrockExternalIdNonce:
-                        values.external.bedrockExternalIdNonce,
-                    }
-                  : {}),
+                bedrockExternalIdNonce: values.external.bedrockExternalIdNonce,
                 assignments,
               } as RouterInputs["aiGateway"]["guardrails"]["update"]);
             }
@@ -552,40 +533,24 @@ function ConnectedGuardrailFormContent({
 }) {
   const isCustomRegex = props.templateKind === "custom_regex";
   const isBedrock = props.templateKind === "bedrock";
-  const [bedrockExternalIdNonce] = useState(() => crypto.randomUUID());
   const customRegexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
     enabled: isCustomRegex,
     initialPattern: props.initialValues.customRegex ?? "",
     initialText: props.initialTestText ?? "",
   });
-  const bedrockIamRoleAuth = useGatewayBedrockIamRoleAuth({
-    organizationId,
-    enabled: isBedrock,
-  });
-  const bedrockExternalId = useGatewayBedrockExternalId({
+  const bedrockRoleAuth = useGatewayBedrockRoleAuth({
     organizationId,
     target: "guardrail",
-    nonce: bedrockExternalIdNonce,
     resourceId: guardrailId,
-    enabled: isBedrock && bedrockIamRoleAuth.isAvailable,
+    enabled: isBedrock,
   });
 
   return (
     <GatewayGuardrailFormDialog
       {...props}
       customRegexPreview={isCustomRegex ? customRegexPreview : undefined}
-      bedrockRoleAuth={
-        isBedrock
-          ? {
-              crossAccountRoleArn: bedrockIamRoleAuth.crossAccountRoleArn,
-              isAvailable: bedrockIamRoleAuth.isAvailable,
-              unavailableReason: bedrockIamRoleAuth.unavailableReason,
-              externalId: bedrockExternalId,
-              nonce: bedrockExternalIdNonce,
-            }
-          : undefined
-      }
+      bedrockRoleAuth={isBedrock ? bedrockRoleAuth : undefined}
     />
   );
 }

@@ -6,7 +6,8 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { RoleAuthSetupInstructions } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupInstructions";
 import { RoleAuthSetupSection } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupSection";
 import type { RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
-import type { GatewayBedrockAuthMethod } from "@/src/features/ai-gateway/types/gatewayProvider";
+
+export type GatewayBedrockAuthMethod = "api_key" | "iam_role";
 
 export type GatewayBedrockRoleFieldsProps = {
   authMethod: GatewayBedrockAuthMethod;

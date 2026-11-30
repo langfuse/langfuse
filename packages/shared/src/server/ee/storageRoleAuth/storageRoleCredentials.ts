@@ -1,7 +1,4 @@
-import {
-  getArnPartition,
-  getRegionPartition,
-} from "../../../domain/storage-role-auth";
+import { getArnPartition } from "../../../domain/storage-role-auth";
 import { env } from "../../../env";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import {
@@ -22,17 +19,6 @@ export function assertStorageRolePartition(roleArn: string) {
   ) {
     throw new InvalidRequestError(
       `The role must be in the ${getArnPartition(crossAccountRoleArn)} AWS partition`,
-    );
-  }
-}
-
-export function assertBedrockRolePartition(roleArn: string, region: string) {
-  assertStorageRolePartition(roleArn);
-  const rolePartition = getArnPartition(roleArn);
-  const regionPartition = getRegionPartition(region);
-  if (rolePartition !== regionPartition) {
-    throw new InvalidRequestError(
-      `The role partition (${rolePartition}) does not match the selected AWS region (${region})`,
     );
   }
 }

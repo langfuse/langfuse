@@ -2,14 +2,36 @@ import { Sha256 } from "@aws-crypto/sha256-js";
 import { SignatureV4 } from "@smithy/signature-v4";
 import { createHmac, hkdfSync } from "crypto";
 import { prisma } from "../../../db";
+import { getArnPartition } from "../../../domain/storage-role-auth";
 import { decrypt } from "../../../encryption";
 import { env } from "../../../env";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import {
   BEDROCK_ROLE_PERMISSION_POLICY,
   GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY,
   GATEWAY_BEDROCK_MODEL_LIST_SESSION_POLICY,
 } from "../../../interfaces/customLLMProviderConfigSchemas";
-import { getStorageRoleCredentialsProvider } from "../storageRoleAuth/storageRoleCredentials";
+import {
+  assertStorageRolePartition,
+  getStorageRoleCredentialsProvider,
+} from "../storageRoleAuth/storageRoleCredentials";
+
+function getRegionPartition(region: string) {
+  if (region.startsWith("us-gov-")) return "aws-us-gov";
+  if (region.startsWith("cn-")) return "aws-cn";
+  return "aws";
+}
+
+export function assertBedrockRolePartition(roleArn: string, region: string) {
+  assertStorageRolePartition(roleArn);
+  const rolePartition = getArnPartition(roleArn);
+  const regionPartition = getRegionPartition(region);
+  if (rolePartition !== regionPartition) {
+    throw new InvalidRequestError(
+      `The role partition (${rolePartition}) does not match the selected AWS region (${region})`,
+    );
+  }
+}
 
 // Gateway requests can run up to 10 minutes before an output guardrail runs,
 // so sessions handed out at /resolve must keep at least 15 minutes remaining.

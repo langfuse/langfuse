@@ -64,6 +64,10 @@ import {
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
+import {
+  getGatewayBedrockExternalId,
+  getGatewayBedrockIamRoleAuth,
+} from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
@@ -401,7 +405,7 @@ export const aiGatewayRouter = createTRPCRouter({
     .input(organizationInput)
     .query(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayProviderService(ctx.prisma).getBedrockIamRoleAuth({
+      return getGatewayBedrockIamRoleAuth({
         organizationId: input.orgId,
         session: ctx.session,
       });
@@ -411,17 +415,20 @@ export const aiGatewayRouter = createTRPCRouter({
     .input(
       organizationInput.extend({
         nonce: z.uuid(),
-        /** An edited connection keeps the external ID it was saved with. */
+        /** An edited connection or guardrail keeps the external ID it was saved with. */
         connectionId: z.string().optional(),
+        guardrailId: z.string().optional(),
       }),
     )
     .query(async ({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayProviderService(ctx.prisma).getBedrockExternalId({
+      return getGatewayBedrockExternalId({
+        prisma: ctx.prisma,
         organizationId: input.orgId,
         session: ctx.session,
         nonce: input.nonce,
         connectionId: input.connectionId,
+        guardrailId: input.guardrailId,
       });
     }),
 

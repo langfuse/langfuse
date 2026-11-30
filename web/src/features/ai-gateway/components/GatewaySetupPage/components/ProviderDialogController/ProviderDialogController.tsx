@@ -19,7 +19,10 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Input } from "@/src/components/ui/input";
-import { GatewayBedrockRoleFields } from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
+import {
+  GatewayBedrockRoleFields,
+  type GatewayBedrockAuthMethod,
+} from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
 import {
   AdvancedSettings,
   type ExtraHeaderRow,
@@ -39,8 +42,7 @@ import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrock
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
 import { ModelListingDeniedAlert } from "@/src/features/ai-gateway/components/ModelListingDeniedAlert/ModelListingDeniedAlert";
-import { useGatewayBedrockExternalId } from "@/src/features/ai-gateway/hooks/useGatewayBedrockExternalId";
-import { useGatewayBedrockIamRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockIamRoleAuth";
+import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { showToast } from "@/src/features/notifications/showToast";
 import {
   getAzureResource,
@@ -55,7 +57,6 @@ import { isGatewayHipaaNoticeVisible } from "@/src/features/ai-gateway/fns/isGat
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { suggestGatewayConnectionName } from "@/src/features/ai-gateway/fns/suggestGatewayConnectionName";
 import type {
-  GatewayBedrockAuthMethod,
   GatewayConnection,
   GatewayProvider,
 } from "@/src/features/ai-gateway/types/gatewayProvider";
@@ -240,6 +241,18 @@ export function ProviderDialogController({
     );
   };
 
+  const loadBedrockRoleState = (
+    selectedConnection: GatewayConnection | null,
+  ) => {
+    setBedrockAuthMethod(selectedConnection?.bedrockAuthMethod ?? "api_key");
+    setBedrockRoleArn(
+      selectedConnection?.bedrockAuthMethod === "iam_role"
+        ? selectedConnection.displaySecret
+        : "",
+    );
+    setBedrockExternalIdNonce(crypto.randomUUID());
+  };
+
   const resetMutations = () => {
     test.reset();
     create.reset();
@@ -251,9 +264,7 @@ export function ProviderDialogController({
     setNameDraft(null);
     setCredential("");
     setAwsRegion("");
-    setBedrockAuthMethod("api_key");
-    setBedrockRoleArn("");
-    setBedrockExternalIdNonce(crypto.randomUUID());
+    loadBedrockRoleState(null);
     setVertexLocation(DEFAULT_VERTEX_LOCATION);
     loadEndpoint(null);
     resetMutations();
@@ -639,13 +650,7 @@ export function ProviderDialogController({
           setNameDraft(connection?.name ?? null);
           setCredential("");
           setAwsRegion("");
-          setBedrockAuthMethod(connection?.bedrockAuthMethod ?? "api_key");
-          setBedrockRoleArn(
-            connection?.bedrockAuthMethod === "iam_role"
-              ? connection.displaySecret
-              : "",
-          );
-          setBedrockExternalIdNonce(crypto.randomUUID());
+          loadBedrockRoleState(connection ?? null);
           setVertexLocation(DEFAULT_VERTEX_LOCATION);
           loadEndpoint(connection ?? null);
           resetMutations();
@@ -660,15 +665,7 @@ export function ProviderDialogController({
             setNameDraft(selectedConnection.name);
             setCredential("");
             setAwsRegion("");
-            setBedrockAuthMethod(
-              selectedConnection.bedrockAuthMethod ?? "api_key",
-            );
-            setBedrockRoleArn(
-              selectedConnection.bedrockAuthMethod === "iam_role"
-                ? selectedConnection.displaySecret
-                : "",
-            );
-            setBedrockExternalIdNonce(crypto.randomUUID());
+            loadBedrockRoleState(selectedConnection);
             setVertexLocation(DEFAULT_VERTEX_LOCATION);
             loadEndpoint(selectedConnection);
             resetMutations();
@@ -706,22 +703,19 @@ function BedrockConnectionCredentialField({
   onRoleArnChange: (roleArn: string) => void;
   onCredentialChange: (credential: string) => void;
 }) {
-  const iamRoleAuth = useGatewayBedrockIamRoleAuth({
-    organizationId,
-    enabled: true,
-  });
-  const externalId = useGatewayBedrockExternalId({
+  const roleAuth = useGatewayBedrockRoleAuth({
     organizationId,
     target: "connection",
-    nonce,
     resourceId: selectedConnection?.id,
-    enabled: authMethod === "iam_role" && iamRoleAuth.isAvailable,
+    nonce,
+    enabled: true,
+    externalIdEnabled: authMethod === "iam_role",
   });
   // Keep an existing IAM-role connection editable even if the org loses the entitlement.
   const usesIamRole = selectedConnection?.bedrockAuthMethod === "iam_role";
-  const isIamRoleDisabled = !iamRoleAuth.isAvailable && !usesIamRole;
+  const isIamRoleDisabled = !roleAuth.isAvailable && !usesIamRole;
   const iamRoleDisabledReason = isIamRoleDisabled
-    ? iamRoleAuth.unavailableReason
+    ? roleAuth.unavailableReason
     : null;
 
   return (
@@ -733,8 +727,8 @@ function BedrockConnectionCredentialField({
       roleArn={roleArn}
       roleArnError={roleArnError}
       onRoleArnChange={onRoleArnChange}
-      crossAccountRoleArn={iamRoleAuth.crossAccountRoleArn}
-      externalId={externalId}
+      crossAccountRoleArn={roleAuth.crossAccountRoleArn}
+      externalId={roleAuth.externalId}
       permissionPolicy={GATEWAY_BEDROCK_ROLE_PERMISSION_POLICY}
       setupDescription={BEDROCK_CONNECTION_ROLE_DESCRIPTION}
     >

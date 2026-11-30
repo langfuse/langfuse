@@ -6,7 +6,12 @@ import {
   STORAGE_ROLE_ARN_INVALID_MESSAGE,
   STORAGE_ROLE_ARN_REGEX,
 } from "@langfuse/shared";
-import { Controller, useForm, type Control } from "react-hook-form";
+import {
+  Controller,
+  useController,
+  useForm,
+  type Control,
+} from "react-hook-form";
 import { z } from "zod";
 
 import {
@@ -32,8 +37,11 @@ import {
   ConnectionTestStatus,
   type ConnectionTestFailure,
 } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
-import { GatewayBedrockRoleFields } from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
-import type { GatewayBedrockAuthMethod } from "@/src/features/ai-gateway/types/gatewayProvider";
+import {
+  GatewayBedrockRoleFields,
+  type GatewayBedrockAuthMethod,
+} from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
+import type { GatewayBedrockRoleAuthState } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
 import {
   GatewayGuardrailTargetsInput,
@@ -344,14 +352,6 @@ export type GatewayGuardrailFormValues = {
   targets: AsyncAutocompleteOption[];
 };
 
-type BedrockGuardrailRoleAuthControl = {
-  crossAccountRoleArn: string | null;
-  isAvailable: boolean;
-  unavailableReason: string | null;
-  externalId: RevealableExternalId;
-  nonce: string;
-};
-
 export type ExternalGuardrailTestOutcome = {
   status: "pending" | "success" | "error";
   failure?: ConnectionTestFailure;
@@ -388,7 +388,7 @@ export type GatewayGuardrailFormDialogProps = {
   /** True when editing an existing external guardrail so a blank key keeps the saved secret. */
   hasSavedApiKey?: boolean;
   externalTest?: ExternalGuardrailTestControl;
-  bedrockRoleAuth?: BedrockGuardrailRoleAuthControl;
+  bedrockRoleAuth?: GatewayBedrockRoleAuthState;
   customRegexPreview?: CustomRegexPreviewControl;
   targetPicker: GatewayGuardrailTargetPicker;
   isSubmitting: boolean;
@@ -626,25 +626,8 @@ export function GatewayGuardrailFormDialog({
     externalTest?.onTest(toFormValues(form.getValues(), false));
   };
 
-  const handleBedrockAuthMethodChange = (
-    nextMethod: GatewayBedrockAuthMethod,
-  ) => {
-    form.setValue("bedrockAuthMethod", nextMethod, {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
+  const handleBedrockAuthMethodChange = () => {
     form.trigger(["apiKey", "bedrockRoleArn"]).catch(() => undefined);
-  };
-
-  const handleBedrockRoleArnChange = (nextRoleArn: string) => {
-    form.setValue("bedrockRoleArn", nextRoleArn, {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
-  };
-
-  const handleBedrockRoleArnBlur = () => {
-    form.trigger("bedrockRoleArn").catch(() => undefined);
   };
 
   const handlePresetsChange = (nextPresets: GatewayGuardrailPreset[]) => {
@@ -740,16 +723,9 @@ export function GatewayGuardrailFormDialog({
               customRegexErrorMessage={customRegexServerError}
               customRegexErrorCode={customRegexServerErrorCode}
               hasSavedApiKey={hasSavedApiKey}
-              bedrockAuthMethod={bedrockAuthMethod}
               initialBedrockAuthMethod={initialBedrockAuthMethod}
-              bedrockRoleArn={bedrockRoleArn}
-              bedrockRoleArnError={
-                form.formState.errors.bedrockRoleArn?.message ?? null
-              }
               bedrockRoleAuth={bedrockRoleAuth}
               onBedrockAuthMethodChange={handleBedrockAuthMethodChange}
-              onBedrockRoleArnChange={handleBedrockRoleArnChange}
-              onBedrockRoleArnBlur={handleBedrockRoleArnBlur}
               presetErrorMessage={
                 form.formState.errors.presets?.message ??
                 form.formState.errors.secretPrefixes?.message
@@ -994,14 +970,9 @@ type TemplateRuleFieldsProps = {
   customRegexErrorMessage?: string;
   customRegexErrorCode?: string;
   hasSavedApiKey: boolean;
-  bedrockAuthMethod: GatewayBedrockAuthMethod;
   initialBedrockAuthMethod: GatewayBedrockAuthMethod;
-  bedrockRoleArn: string;
-  bedrockRoleArnError: string | null;
-  bedrockRoleAuth?: BedrockGuardrailRoleAuthControl;
-  onBedrockAuthMethodChange: (method: GatewayBedrockAuthMethod) => void;
-  onBedrockRoleArnChange: (roleArn: string) => void;
-  onBedrockRoleArnBlur: () => void;
+  bedrockRoleAuth?: GatewayBedrockRoleAuthState;
+  onBedrockAuthMethodChange: () => void;
   presetErrorMessage?: string;
   onPresetsChange: (presets: GatewayGuardrailPreset[]) => void;
   onSecretPrefixesChange: (prefixes: string[]) => void;
@@ -1020,14 +991,9 @@ function TemplateRuleFields({
   customRegexErrorMessage,
   customRegexErrorCode,
   hasSavedApiKey,
-  bedrockAuthMethod,
   initialBedrockAuthMethod,
-  bedrockRoleArn,
-  bedrockRoleArnError,
   bedrockRoleAuth,
   onBedrockAuthMethodChange,
-  onBedrockRoleArnChange,
-  onBedrockRoleArnBlur,
   presetErrorMessage,
   onPresetsChange,
   onSecretPrefixesChange,
@@ -1041,16 +1007,11 @@ function TemplateRuleFields({
         hasSavedApiKey={
           hasSavedApiKey && initialBedrockAuthMethod === "api_key"
         }
-        authMethod={bedrockAuthMethod}
         usesSavedIamRole={
           hasSavedApiKey && initialBedrockAuthMethod === "iam_role"
         }
-        roleArn={bedrockRoleArn}
-        roleArnError={bedrockRoleArnError}
         roleAuth={bedrockRoleAuth}
         onAuthMethodChange={onBedrockAuthMethodChange}
-        onRoleArnChange={onBedrockRoleArnChange}
-        onRoleArnBlur={onBedrockRoleArnBlur}
       />
     );
   }
@@ -1130,28 +1091,26 @@ const BEDROCK_GUARDRAIL_ROLE_DESCRIPTION =
 type BedrockGuardrailFieldsProps = {
   control: Control<GuardrailFormSchemaValues>;
   hasSavedApiKey: boolean;
-  authMethod: GatewayBedrockAuthMethod;
   usesSavedIamRole: boolean;
-  roleArn: string;
-  roleArnError: string | null;
-  roleAuth?: BedrockGuardrailRoleAuthControl;
-  onAuthMethodChange: (method: GatewayBedrockAuthMethod) => void;
-  onRoleArnChange: (roleArn: string) => void;
-  onRoleArnBlur: () => void;
+  roleAuth?: GatewayBedrockRoleAuthState;
+  onAuthMethodChange: () => void;
 };
 
 function BedrockGuardrailFields({
   control,
   hasSavedApiKey,
-  authMethod,
   usesSavedIamRole,
-  roleArn,
-  roleArnError,
   roleAuth,
   onAuthMethodChange,
-  onRoleArnChange,
-  onRoleArnBlur,
 }: BedrockGuardrailFieldsProps) {
+  const { field: authMethodField } = useController({
+    control,
+    name: "bedrockAuthMethod",
+  });
+  const { field: roleArnField, fieldState: roleArnState } = useController({
+    control,
+    name: "bedrockRoleArn",
+  });
   const isIamRoleDisabled =
     !(roleAuth?.isAvailable ?? false) && !usesSavedIamRole;
   const iamRoleDisabledReason = isIamRoleDisabled
@@ -1240,14 +1199,17 @@ function BedrockGuardrailFields({
       </div>
 
       <GatewayBedrockRoleFields
-        authMethod={authMethod}
-        onAuthMethodChange={onAuthMethodChange}
+        authMethod={authMethodField.value}
+        onAuthMethodChange={(nextMethod) => {
+          authMethodField.onChange(nextMethod);
+          onAuthMethodChange();
+        }}
         isIamRoleDisabled={isIamRoleDisabled}
         iamRoleDisabledReason={iamRoleDisabledReason}
-        roleArn={roleArn}
-        roleArnError={roleArnError}
-        onRoleArnChange={onRoleArnChange}
-        onRoleArnBlur={onRoleArnBlur}
+        roleArn={roleArnField.value}
+        roleArnError={roleArnState.error?.message ?? null}
+        onRoleArnChange={roleArnField.onChange}
+        onRoleArnBlur={roleArnField.onBlur}
         crossAccountRoleArn={roleAuth?.crossAccountRoleArn ?? null}
         externalId={externalId}
         permissionPolicy={GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY}
