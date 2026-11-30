@@ -46,7 +46,9 @@ import {
 
 import {
   ApiError,
+  InvalidRequestError,
   type JSONValue,
+  parseJsonPrioritised,
   LangfuseConflictError,
   LangfuseNotFoundError,
   Prisma,
@@ -610,11 +612,57 @@ export const getDatasetItemForApi = async ({
   };
 };
 
+function hasNulInJsonKeys(value: unknown): boolean {
+  // Dataset item normalization parses top-level JSON strings. Only strings
+  // with an escaped NUL can decode to an object with a NUL in a key.
+  const parsed =
+    typeof value === "string" && value.includes("\\u0000")
+      ? parseJsonPrioritised(value)
+      : value;
+
+  if (typeof parsed !== "object" || parsed === null) return false;
+
+  const pending = [parsed];
+  for (let current = pending.pop(); current; current = pending.pop()) {
+    for (const [key, nestedValue] of Object.entries(current)) {
+      if (key.includes("\u0000")) return true;
+      if (typeof nestedValue === "object" && nestedValue !== null) {
+        pending.push(nestedValue);
+      }
+    }
+  }
+
+  return false;
+}
+
 export const createDatasetItemForApi = async ({
   input,
   projectId,
   auditScope,
 }: CreateDatasetItemInput) => {
+  for (const [field, value] of Object.entries({
+    id: input.id,
+    datasetName: "datasetName" in input ? input.datasetName : undefined,
+    sourceTraceId: input.sourceTraceId,
+    sourceObservationId: input.sourceObservationId,
+  })) {
+    if (value?.includes("\u0000")) {
+      throw new InvalidRequestError(field + " cannot contain NUL characters");
+    }
+  }
+
+  for (const [field, value] of Object.entries({
+    input: input.input,
+    expectedOutput: input.expectedOutput,
+    metadata: input.metadata,
+  })) {
+    if (hasNulInJsonKeys(value)) {
+      throw new InvalidRequestError(
+        "JSON object keys in " + field + " cannot contain NUL characters",
+      );
+    }
+  }
+
   const datasetIdentifierForLog =
     "datasetId" in input ? input.datasetId : input.datasetName;
 
