@@ -1,3 +1,4 @@
+/* oxlint-disable eqeqeq -- legacy Stripe invoice line parsing uses loose typeof checks */
 import type Stripe from "stripe";
 import { TRPCError } from "@trpc/server";
 import { type OrgAuthedContext } from "@/src/server/api/trpc";
@@ -64,6 +65,7 @@ export type BillingSubscriptionInfo = {
   hasValidPaymentMethod: boolean;
 };
 
+/** @internal */
 export class BillingService {
   constructor(
     private stripe: Stripe,
@@ -1742,7 +1744,7 @@ export class BillingService {
                 modifiedInvoiceRows.length > 1
                   ? modifiedInvoiceRows[modifiedInvoiceRows.length - 1]!.id
                   : undefined, // last real invoice id
-              prev: invoices.length ? invoices[0]!.id : undefined, // first real invoice id
+              prev: invoices.length > 0 ? invoices[0]!.id : undefined, // first real invoice id
             },
           };
         }
@@ -1752,10 +1754,10 @@ export class BillingService {
           hasMore: list.has_more,
           cursors: {
             next:
-              list.has_more && invoices.length
+              list.has_more && invoices.length > 0
                 ? invoices[invoices.length - 1]!.id
                 : undefined,
-            prev: invoices.length ? invoices[0]!.id : undefined,
+            prev: invoices.length > 0 ? invoices[0]!.id : undefined,
           },
         };
       },

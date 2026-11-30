@@ -4,31 +4,38 @@ import type * as TopicsServer from "@langfuse/shared/topics/server";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
-import { getFeaturePreviewOptOutFlag } from "@/src/features/feature-flags/utils";
-import { parseFlagsWithOrganizationDefaults } from "@/src/features/feature-flags/server/parseFlags";
+import {
+  getFeaturePreviewOptOutFlag,
+  parseFlagsWithOrganizationDefaults,
+} from "@/src/features/feature-flags/utils";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
-const mocks = vi.hoisted(() => ({
-  getObservationsForTraceFromEventsTable: vi.fn(async () => ({
-    observations: [],
-    totalCount: 0,
-  })),
-  loadTopicTranscript: vi.fn(),
-}));
+const mocks = vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+  process.env.LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS = "listed-project-id";
+  return {
+    getObservationsForTraceFromEventsTable: vi.fn(async () => ({
+      observations: [],
+      totalCount: 0,
+    })),
+    getTraceByIdFromEventsTable: vi.fn(async () => ({
+      id: "trace-id",
+      projectId: "project-id",
+      timestamp: new Date("2026-01-01"),
+      public: false,
+      sessionId: null,
+      input: null,
+      output: null,
+    })),
+    loadTopicTranscript: vi.fn(),
+  };
+});
 
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedServer>()),
   getObservationsForTraceFromEventsTable:
     mocks.getObservationsForTraceFromEventsTable,
-  getTraceByIdFromEventsTable: vi.fn(async () => ({
-    id: "trace-id",
-    projectId: "project-id",
-    timestamp: new Date("2026-01-01"),
-    public: false,
-    sessionId: null,
-    input: null,
-    output: null,
-  })),
+  getTraceByIdFromEventsTable: mocks.getTraceByIdFromEventsTable,
 }));
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -40,21 +47,27 @@ function createCaller({
   email,
   flags,
   defaults,
+  role = "MEMBER",
 }: {
   email: string;
   flags: string[];
   defaults: string[];
+  role?: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
 }) {
   const session = createSession({
     user: { id: "user-id", name: "Test User", email },
     organizations: [
       {
         id: "org-id",
-        role: "MEMBER",
+        role,
         featureFlags: parseFlagsWithOrganizationDefaults(flags, defaults, {
           v4BetaEnabled: true,
         }),
-        projects: [{ id: "project-id" }],
+        projects: [
+          { id: "project-id", role },
+          { id: "listed-project-id", role },
+          { id: "unlisted-project-id", role },
+        ],
       },
     ],
   });
@@ -69,6 +82,7 @@ describe("events transcript access", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
   beforeEach(() => {
     mocks.getObservationsForTraceFromEventsTable.mockClear();
+    mocks.getTraceByIdFromEventsTable.mockClear();
     mocks.loadTopicTranscript.mockReset();
     Object.assign(env, {
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false",
@@ -139,11 +153,64 @@ describe("events transcript access", () => {
   });
 
   it.each([
-    { name: "external user", email: "user@example.com", allowed: false },
-    { name: "staff", email: "member@clickhouse.com", allowed: true },
+    {
+      name: "a project on the trace evals list",
+      projectId: "listed-project-id",
+      allowed: true,
+    },
+    {
+      name: "a project not on the trace evals list",
+      projectId: "unlisted-project-id",
+      allowed: false,
+    },
   ])(
-    "topicsTranscriptByTraceId renders Topics text for $name only",
-    async ({ email, allowed }) => {
+    "transcriptByTraceId lets the traceTranscriptEvals preview read $name",
+    async ({ projectId, allowed }) => {
+      const result = createCaller({
+        email: "user@example.com",
+        flags: [
+          "traceTranscriptEvals",
+          getFeaturePreviewOptOutFlag("sessionViewV2Timeline"),
+        ],
+        defaults: [],
+      }).events.transcriptByTraceId({
+        context: "session",
+        projectId,
+        traceId: "trace-id",
+      });
+      if (!allowed) {
+        await expect(result).rejects.toMatchObject({ code: "FORBIDDEN" });
+        return;
+      }
+      await expect(result).resolves.toEqual({
+        transcript: null,
+        cutoff: false,
+      });
+    },
+  );
+
+  it.each([
+    {
+      name: "project member with topics:read",
+      email: "user@example.com",
+      role: "MEMBER" as const,
+      allowed: true,
+    },
+    {
+      name: "project viewer with topics:read",
+      email: "viewer@example.com",
+      role: "VIEWER" as const,
+      allowed: true,
+    },
+    {
+      name: "role without topics:read",
+      email: "member@clickhouse.com",
+      role: "NONE" as const,
+      allowed: false,
+    },
+  ])(
+    "topicsTranscriptByTraceId checks topics:read for $name",
+    async ({ email, role, allowed }) => {
       const at = new Date("2026-01-01T00:00:00.000Z");
       mocks.loadTopicTranscript.mockResolvedValue({
         transcript: {
@@ -180,10 +247,10 @@ describe("events transcript access", () => {
           },
         ],
       });
-      // The timeline preview grants trace transcripts, not Topics transcripts.
       const result = createCaller({
         email,
-        flags: ["sessionViewV2", "sessionViewV2Timeline"],
+        role,
+        flags: [],
         defaults: [],
       }).events.topicsTranscriptByTraceId({
         projectId: "project-id",
@@ -203,4 +270,29 @@ describe("events transcript access", () => {
       expect(text).toContain("[error TOOL bash] exit code 1");
     },
   );
+
+  it("topicsTranscriptByTraceId returns empty transcript when trace has no v4 event rows", async () => {
+    mocks.getTraceByIdFromEventsTable.mockResolvedValueOnce(null as never);
+    mocks.loadTopicTranscript.mockResolvedValue({
+      transcript: null,
+      executionIssues: [],
+    });
+
+    const result = await createCaller({
+      email: "user@example.com",
+      role: "MEMBER",
+      flags: [],
+      defaults: [],
+    }).events.topicsTranscriptByTraceId({
+      projectId: "project-id",
+      traceId: "legacy-only-trace-id",
+    });
+
+    expect(result).toEqual({
+      text: null,
+      hasContent: false,
+      tooLarge: false,
+    });
+    expect(mocks.getTraceByIdFromEventsTable).not.toHaveBeenCalled();
+  });
 });

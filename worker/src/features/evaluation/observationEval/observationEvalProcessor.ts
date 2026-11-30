@@ -11,10 +11,11 @@ import {
   buildEvalExecutionData,
   type ExtractedVariable,
 } from "@langfuse/shared/src/server";
-import { extractTranscriptEvalVariables } from "../../eventsDispatch/traceTranscriptEval";
 import { isEvalTargetEnvironmentAllowed } from "../isEvalTargetEnvironmentAllowed";
 import {
+  extractTranscriptEvalVariables,
   getCodeEvalVariableMapping,
+  getTraceCodeEvalVariableMapping,
   observationForEvalSchema,
   observationVariableMappingList,
   type EvalTemplateWithType,
@@ -53,6 +54,7 @@ import { type ObservationForEval } from "./types";
 /**
  * Dependencies for processing observation evals.
  * Allows S3 operations to be injected for testability.
+ * @internal
  */
 export interface ObservationEvalProcessorDeps {
   downloadObservationFromS3: (path: string) => Promise<string>;
@@ -252,6 +254,7 @@ export async function processEval(
       executionResult = await executeCodeBasedEvaluation({
         ...executionParams,
         template,
+        targetType: isTraceTranscriptJob(event) ? "trace" : "observation",
         ...(resolved.type === "v2"
           ? { evaluatorId: resolved.evaluatorId }
           : {}),
@@ -701,13 +704,15 @@ function buildV2Execution(params: {
     return { type: "cancelled" as const, reason: "version-missing" };
   }
   const organizationId = evaluator.project.orgId;
-  // TODO: a transcript code eval is not supported yet. Its empty mapping should be threads.
+  // Code versions store the observation variables, which a trace job cannot read.
   const variableMapping =
-    assignment?.variableMapping ??
-    version.variableMapping ??
-    (evaluator.type === EvalTemplateType.CODE && !isTraceTranscriptJob(event)
-      ? getCodeEvalVariableMapping()
-      : []);
+    evaluator.type === EvalTemplateType.CODE && isTraceTranscriptJob(event)
+      ? getTraceCodeEvalVariableMapping()
+      : (assignment?.variableMapping ??
+        version.variableMapping ??
+        (evaluator.type === EvalTemplateType.CODE
+          ? getCodeEvalVariableMapping()
+          : []));
   const config = {
     id: rule?.id ?? evaluator.id,
     createdAt: rule?.createdAt ?? evaluator.createdAt,

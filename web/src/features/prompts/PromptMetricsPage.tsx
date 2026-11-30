@@ -18,7 +18,6 @@ import { numberFormatter, usdFormatter } from "@/src/utils/numbers";
 import { formatIntervalSeconds } from "@/src/utils/dates";
 import { default as useColumnVisibility } from "@/src/features/column-visibility/hooks/useColumnVisibility";
 import { default as useColumnOrder } from "@/src/features/column-visibility/hooks/useColumnOrder";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { type ScoreAggregate } from "@langfuse/shared";
 import Page from "@/src/components/layouts/Page";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
@@ -283,7 +282,7 @@ export default function PromptMetricsPage({
       columns: traceScoreColumns,
       cell: () => {
         return isTraceColumnLoading ? (
-          <Skeleton className="h-3 w-1/2"></Skeleton>
+          <div className="bg-skeleton h-3 w-1/2 rounded-md"></div>
         ) : null;
       },
     },
@@ -295,7 +294,7 @@ export default function PromptMetricsPage({
       columns: generationScoreColumns,
       cell: () => {
         return isGenerationColumnLoading ? (
-          <Skeleton className="h-3 w-1/2"></Skeleton>
+          <div className="bg-skeleton h-3 w-1/2 rounded-md"></div>
         ) : null;
       },
     },

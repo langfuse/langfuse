@@ -13,6 +13,8 @@ import {
   getContextualFeatureFlags,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
+import { canUseTraceTranscriptEvals } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
   protectedProjectProcedure,
@@ -51,10 +53,10 @@ import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
   TopicTraceTooLarge,
-} from "@langfuse/shared/topics/server";
-import {
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
+} from "@langfuse/shared/topics/server";
+import {
   instrumentAsync,
   getCurrentSpan,
   getScoresAndCorrectionsForTraces,
@@ -507,8 +509,9 @@ export const eventsRouter = createTRPCRouter({
   ),
   /**
    * Assemble the message transcript of a trace from its generations and tools,
-   * see `loadTraceTranscript`. Available to internal users and Session Timeline
-   * preview users, only where the events tables are written.
+   * see `loadTraceTranscript`. Available to internal users, Session Timeline
+   * preview users and users with trace transcript evals, only where the events
+   * tables are written.
    */
   transcriptByTraceId: auditedQuery(
     protectedGetEventsTraceProcedure.input(
@@ -544,12 +547,25 @@ export const eventsRouter = createTRPCRouter({
           email: ctx.session?.user?.email,
           isExperimentalFeaturesEnabled:
             env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        })
+        }) &&
+        !(
+          ctx.session?.user &&
+          ctx.session.environment &&
+          canUseTraceTranscriptEvals(
+            {
+              ...ctx.session,
+              user: ctx.session.user,
+              environment: ctx.session.environment,
+              expires: ctx.session.expires ?? "",
+            },
+            input.projectId,
+          )
+        )
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message:
-            "Transcripts require internal access or the Session Timeline preview.",
+            "Transcripts require internal access, the Session Timeline preview, or trace evaluations.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
@@ -592,11 +608,11 @@ export const eventsRouter = createTRPCRouter({
   ),
   /**
    * Render a trace as the text the Topics summarizer receives, rebuilt from the
-   * events tables and bounded by the trace timestamp. Internal
-   * users only, and only where the events tables are written.
+   * events tables and bounded by the trace timestamp. Requires topics:read and
+   * events-backed writes.
    */
   topicsTranscriptByTraceId: auditedQuery(
-    protectedGetEventsTraceProcedure.input(
+    protectedProjectProcedure.input(
       zodSchema.object({
         projectId: zodSchema.string(),
         traceId: zodSchema.string(),
@@ -605,16 +621,10 @@ export const eventsRouter = createTRPCRouter({
     ),
     { resourceType: "trace", action: "read", idKey: "traceId" },
     async ({ input, ctx, audit }) => {
-      if (
-        !hasInternalAccess({
-          email: ctx.session?.user?.email,
-          isExperimentalFeaturesEnabled:
-            env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
-        })
-      ) {
+      if (!canViewTopics(ctx.session, input.projectId)) {
         throw new TRPCError({
           code: "FORBIDDEN",
-          message: "Topics transcripts require internal access.",
+          message: "Topics transcripts require topics:read access.",
         });
       }
       if (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "legacy") {
@@ -636,7 +646,7 @@ export const eventsRouter = createTRPCRouter({
             loaded = await loadTopicTranscript({
               projectId: input.projectId,
               traceId: input.traceId,
-              timestamp: ctx.trace?.timestamp ?? input.timestamp,
+              timestamp: input.timestamp,
             });
           } catch (error) {
             if (error instanceof TopicTraceTooLarge)
@@ -649,7 +659,7 @@ export const eventsRouter = createTRPCRouter({
             text: renderStoredTopicText(
               loaded.transcript,
               loaded.executionIssues,
-            ),
+            ).text,
             // Topics skips traces without projected content as insufficient input.
             hasContent: prepareAssembledTopicTranscript(loaded.transcript)
               .hasContent,

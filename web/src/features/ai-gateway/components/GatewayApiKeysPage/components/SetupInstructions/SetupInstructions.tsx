@@ -1,5 +1,4 @@
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { SetupInstructionsTabs } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/SetupInstructionsTabs/SetupInstructionsTabs";
 import {
   type GatewaySecretKey,
@@ -23,7 +22,7 @@ export function SetupInstructions({
     useAgentSetupInstructions(organizationId);
 
   if (isPending) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
   if (isError || !instructions) {
     return (

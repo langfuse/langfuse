@@ -28,8 +28,9 @@ export type EventsDispatchEventRow = {
 
 const TRACE_QUERY_BUFFER_MS = 2 * 60_000;
 // Chunk sizes keep a 10,000-trace job with UUID-sized IDs under ClickHouse's
-// default 1,000 HTTP fields and 128 KiB per field. Unrolling one predicate per
-// window would also exceed default max_query_size.
+// default 1,000 HTTP fields (http_max_fields) and 128 KiB per field. Unrolling
+// one predicate per window would also exceed the 128 KiB SQL body part.
+const MAX_QUERY_PARAMS = 1_000;
 const TIME_GROUP_PARAM_CHUNK_SIZE = 50;
 const TRACE_ID_PARAM_CHUNK_SIZE = 2_000;
 const TRACE_PAIR_PARAM_CHUNK_SIZE = 1_000;
@@ -49,6 +50,44 @@ type EventsDispatchEventStreamProps = {
     minStart: number;
     maxStart: number;
   }>;
+};
+
+// Per-project prunable windows, so one wide trace can't widen its neighbours' scans.
+// Falls back to one batch window when the windows would exceed the parameter budget.
+const buildReadWindow = (
+  traces: EventsDispatchEventStreamProps["traces"],
+  otherParamCount: number,
+): { predicate: string; params: Record<string, unknown> } => {
+  const windows = new Map<string, { min: number; max: number }>();
+  for (const { projectId, minStart, maxStart } of traces) {
+    const window = windows.get(projectId);
+    windows.set(projectId, {
+      min: Math.min(window?.min ?? minStart, minStart),
+      max: Math.max(window?.max ?? maxStart, maxStart),
+    });
+  }
+  if (otherParamCount + 3 * windows.size >= MAX_QUERY_PARAMS)
+    return {
+      predicate:
+        "e.start_time >= fromUnixTimestamp64Milli({batchMinStart: Int64}) AND e.start_time <= fromUnixTimestamp64Milli({batchMaxStart: Int64})",
+      params: {
+        batchMinStart:
+          Math.min(...traces.map(({ minStart }) => minStart)) -
+          TRACE_QUERY_BUFFER_MS,
+        batchMaxStart:
+          Math.max(...traces.map(({ maxStart }) => maxStart)) +
+          TRACE_QUERY_BUFFER_MS,
+      },
+    };
+  // Plain per-project comparisons, unlike arrayExists, are usable for key analysis.
+  const params: Record<string, unknown> = {};
+  const branches = [...windows].map(([projectId, { min, max }], index) => {
+    params[`w${index}p`] = projectId;
+    params[`w${index}l`] = min - TRACE_QUERY_BUFFER_MS;
+    params[`w${index}u`] = max + TRACE_QUERY_BUFFER_MS;
+    return `(e.project_id = {w${index}p: String} AND e.start_time >= fromUnixTimestamp64Milli({w${index}l: Int64}) AND e.start_time <= fromUnixTimestamp64Milli({w${index}u: Int64}))`;
+  });
+  return { predicate: `(${branches.join(" OR ")})`, params };
 };
 
 const buildEventsDispatchEventQuery = (
@@ -139,6 +178,13 @@ const buildEventsDispatchEventQuery = (
     );
     return `(e.project_id, e.trace_id) IN {${name}: Array(Tuple(String, String))}`;
   });
+  const readWindow = buildReadWindow(
+    props.traces,
+    [timeGroupParams, projectParams, traceIdParams, pairParams].reduce(
+      (count, params) => count + Object.keys(params).length,
+      0,
+    ),
+  );
   const builder = new EventsQueryBuilder({ projectId: NoProjectId })
     .selectRaw(
       "e.project_id",
@@ -171,18 +217,8 @@ const buildEventsDispatchEventQuery = (
     // Equality filters add this primary-key hash condition automatically; IN
     // needs it explicitly. The exact IDs above also exclude hash collisions.
     .whereRaw(`(${hashPredicates.join(" OR ")})`)
-    // Keep one shared outer window for partition/granule pruning.
-    .whereRaw(
-      "e.start_time >= fromUnixTimestamp64Milli({batchMinStart: Int64}) AND e.start_time <= fromUnixTimestamp64Milli({batchMaxStart: Int64})",
-      {
-        batchMinStart:
-          Math.min(...props.traces.map(({ minStart }) => minStart)) -
-          TRACE_QUERY_BUFFER_MS,
-        batchMaxStart:
-          Math.max(...props.traces.map(({ maxStart }) => maxStart)) +
-          TRACE_QUERY_BUFFER_MS,
-      },
-    )
+    // Outer window for partition/granule pruning.
+    .whereRaw(readWindow.predicate, readWindow.params)
     // Batch companions must not widen another trace's required coverage.
     // Identical project/time windows share one ID list; repeated pair intervals
     // remain separate OR branches and therefore return each matching row once.
@@ -248,6 +284,91 @@ export async function* getEventsDispatchEventStream(
         : { max_block_size: String(options.maxBlockSize) }),
       max_execution_time: options.maxExecutionTimeS ?? 30,
       timeout_overflow_mode: "throw",
+    },
+  });
+}
+
+/**
+ * Full payloads of a few traces of one project that may lie days apart, for
+ * the Topics cost estimate, with the same columns as trace dispatch reads.
+ * Each trace keeps its own plain time window: unlike the grouped array
+ * predicate above, ClickHouse uses these for primary-key pruning, so a batch
+ * spread over a week reads only the granules around each trace.
+ */
+export async function* getTopicCostEstimateEventStream(props: {
+  projectId: string;
+  traces: ReadonlyArray<{
+    traceId: string;
+    minStart: number;
+    maxStart: number;
+  }>;
+}): AsyncGenerator<EventsDispatchEventRow> {
+  if (props.traces.length === 0) return;
+  const windowParams: Record<string, unknown> = {};
+  const windowPredicates = props.traces.map((trace, index) => {
+    windowParams[`w${index}t`] = trace.traceId;
+    windowParams[`w${index}l`] = trace.minStart - TRACE_QUERY_BUFFER_MS;
+    windowParams[`w${index}u`] = trace.maxStart + TRACE_QUERY_BUFFER_MS;
+    return `(e.trace_id = {w${index}t: String} AND e.start_time BETWEEN fromUnixTimestamp64Milli({w${index}l: Int64}) AND fromUnixTimestamp64Milli({w${index}u: Int64}))`;
+  });
+  const { query, params } = new EventsQueryBuilder({
+    projectId: props.projectId,
+  })
+    .selectRaw(
+      "e.project_id",
+      "e.trace_id",
+      "e.session_id",
+      "e.environment",
+      "e.trace_name",
+      "e.span_id",
+      "e.parent_span_id",
+      "e.start_time",
+      "e.event_ts",
+      "e.type",
+      "e.name",
+      "e.level",
+      "e.status_message",
+    )
+    .selectIO(false)
+    .selectMetadataExpanded()
+    .selectFieldSet("tools")
+    .forceFullTable()
+    .whereRaw("e.trace_id IN ({traceIds: Array(String)})", {
+      traceIds: props.traces.map(({ traceId }) => traceId),
+    })
+    .whereRaw(
+      "xxHash32(e.trace_id) IN (SELECT arrayJoin(arrayMap(id -> xxHash32(id), {traceIds: Array(String)})))",
+    )
+    .whereRaw(
+      "e.start_time >= fromUnixTimestamp64Milli({batchMinStart: Int64}) AND e.start_time <= fromUnixTimestamp64Milli({batchMaxStart: Int64})",
+      {
+        batchMinStart:
+          Math.min(...props.traces.map(({ minStart }) => minStart)) -
+          TRACE_QUERY_BUFFER_MS,
+        batchMaxStart:
+          Math.max(...props.traces.map(({ maxStart }) => maxStart)) +
+          TRACE_QUERY_BUFFER_MS,
+      },
+    )
+    .whereRaw(`(${windowPredicates.join(" OR ")})`, windowParams)
+    .orderByColumns([{ column: "e.trace_id", direction: "ASC" }])
+    .buildWithParams();
+  yield* queryClickhouseStream<EventsDispatchEventRow>({
+    query,
+    params,
+    useMultipartParamsAuto: true,
+    tags: {
+      route: "topics-cost-estimate-events",
+      projectId: props.projectId,
+    },
+    preferredClickhouseService: "EventsReadOnly",
+    clickhouseConfigs: { compression: { response: true } },
+    clickhouseSettings: {
+      max_threads: 2,
+      max_execution_time: 30,
+      timeout_overflow_mode: "throw",
+      max_result_bytes: String(64 * 1024 * 1024),
+      result_overflow_mode: "throw",
     },
   });
 }

@@ -1,6 +1,6 @@
-/* eslint-disable @repo/no-style-props */
 import { RotateCw, Sparkles, X } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { cn } from "@/src/utils/tailwind";
 
 export type VersionUpdateBannerViewProps = {
@@ -8,7 +8,6 @@ export type VersionUpdateBannerViewProps = {
   onReload: () => void;
   /** Hide the notification for this session. */
   onDismiss: () => void;
-  className?: string;
 };
 
 /**
@@ -29,7 +28,6 @@ export type VersionUpdateBannerViewProps = {
 export function VersionUpdateBannerView({
   onReload,
   onDismiss,
-  className,
 }: VersionUpdateBannerViewProps) {
   return (
     <div
@@ -51,27 +49,26 @@ export function VersionUpdateBannerView({
         // can paint one frame at its final position/opacity and then snap back
         // to animate (a flash that reads as a "jump"; Firefox is most prone).
         "animate-in fade-in-0 slide-in-from-top-4 zoom-in-95 fill-mode-both duration-500 ease-out",
-        className,
       )}
     >
       <Sparkles size="base" __rawClassName="text-primary" />
       <span className="text-foreground text-sm whitespace-nowrap">
         Langfuse just got an update
       </span>
-      <Button size="sm" className="rounded-full" onClick={onReload}>
-        <RotateCw size="base" __rawClassName="mr-1.5" />
-        Reload
-      </Button>
       <Button
-        size="icon-sm"
+        icon={RotateCw}
+        onClick={onReload}
+        size="sm"
+        text="Reload"
         variant="ghost"
-        className="text-muted-foreground rounded-full"
+      />
+      <IconButton
+        icon={X}
+        label="Dismiss"
         onClick={onDismiss}
-        aria-label="Dismiss"
-        title="Dismiss"
-      >
-        <X size="base" color="default" />
-      </Button>
+        size="sm"
+        variant="ghost"
+      />
     </div>
   );
 }

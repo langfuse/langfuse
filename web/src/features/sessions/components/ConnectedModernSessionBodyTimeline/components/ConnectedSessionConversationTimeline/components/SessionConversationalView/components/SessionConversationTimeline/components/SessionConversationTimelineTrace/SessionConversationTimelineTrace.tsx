@@ -5,12 +5,11 @@ import {
   MessageSquare,
   MessageSquareOff,
   Pencil,
-  ExternalLinkIcon,
+  SquareArrowOutUpRight,
 } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { ActionButtonCountBadge } from "@/src/components/ui/ActionButtonCountBadge";
 import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPageTypes";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 import { SessionTranscriptContent } from "@/src/features/sessions/components/ConnectedModernSessionBodyTimeline/components/ConnectedSessionConversationTimeline/components/SessionConversationalView/components/SessionConversationTimeline/components/SessionConversationTimelineTrace/components/SessionTranscriptContent/SessionTranscriptContent";
@@ -168,7 +167,7 @@ export function SessionConversationTimelineTrace({
                   },
                   {
                     label: "Open trace",
-                    icon: ExternalLinkIcon,
+                    icon: SquareArrowOutUpRight,
                     onClick: onOpenTrace,
                   },
                 ].map(
@@ -275,9 +274,9 @@ export function SessionConversationTimelineTrace({
               className="flex flex-col gap-5 py-2"
             >
               <div className="flex items-center gap-2 py-1">
-                <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
-                <Skeleton className="h-3 w-28" />
-                <Skeleton className="h-3 w-3 shrink-0" />
+                <div className="bg-skeleton h-3.5 w-3.5 shrink-0 rounded-full" />
+                <div className="bg-skeleton h-3 w-28 rounded-md" />
+                <div className="bg-skeleton h-3 w-3 shrink-0 rounded-md" />
               </div>
               {(["user", "assistant"] as const).map((role) => (
                 <div
@@ -287,18 +286,18 @@ export function SessionConversationTimelineTrace({
                     role === "user" ? "justify-end" : "justify-start",
                   )}
                 >
-                  <Skeleton
+                  <div
                     className={cn(
-                      "max-w-[min(85%,48rem)] rounded-2xl",
+                      "bg-skeleton max-w-[min(85%,48rem)] rounded-2xl",
                       role === "user" ? "h-20 w-3/5" : "h-24 w-4/5",
                     )}
                   />
                 </div>
               ))}
               <div className="flex items-center gap-2 py-1">
-                <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-full" />
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="h-3 w-3 shrink-0" />
+                <div className="bg-skeleton h-3.5 w-3.5 shrink-0 rounded-full" />
+                <div className="bg-skeleton h-3 w-24 rounded-md" />
+                <div className="bg-skeleton h-3 w-3 shrink-0 rounded-md" />
               </div>
             </div>
           )}
