@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { InAppAgentWindowHost } from "./InAppAgentWindowHost";
+import { __test } from "@/src/components/layouts/app-layout/variants/AuthenticatedLayout";
+
+const { InAppAgentWindowHost } = __test;
 
 const mocks = vi.hoisted(() => ({
   open: false,
