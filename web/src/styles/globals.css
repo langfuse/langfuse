@@ -31,17 +31,14 @@
     var(--font-plex-mono, "IBM Plex Mono"), ui-monospace, SFMono-Regular, Menlo,
     Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
-  /* Weight ROLES — three weights exist in this app: regular, medium and bold.
-     All are font-relative, so components never hardcode numbers.
-     Each role uses Tailwind's built-in name, so the `font-normal`,
-     `font-medium` and `font-bold` utilities ARE the roles; `--font-weight-bold`
-     deliberately overrides the built-in 700. Medium is for names that
-     identify an entity, e.g. the org and project switchers. font-semibold /
-     raw numbers are drift. The numbers are tuned to IBM Plex Sans
-     (public/fonts/README.md). */
+  /* Weight ROLES — two weights exist in this app: regular and bold.
+     Both are font-relative, so components never hardcode numbers.
+     Each role uses Tailwind's built-in name, so the `font-normal` and
+     `font-bold` utilities ARE the roles; `--font-weight-bold` deliberately
+     overrides the built-in 700. font-medium / font-semibold / raw numbers
+     are drift. */
   --font-weight-normal: 400;
-  --font-weight-medium: 480;
-  --font-weight-bold: 540;
+  --font-weight-bold: 500;
 }
 
 @theme inline {

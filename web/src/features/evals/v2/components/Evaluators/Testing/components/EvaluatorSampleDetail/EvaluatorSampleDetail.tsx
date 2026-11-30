@@ -104,7 +104,7 @@ export function EvaluatorSampleDetail({
         <span aria-hidden className="text-muted-foreground text-xs">
           ·
         </span>
-        <span className="shrink-0 text-sm font-medium tabular-nums">
+        <span className="shrink-0 text-sm font-bold tabular-nums">
           {sampleIndex + 1} of {observations.length}
         </span>
       </div>

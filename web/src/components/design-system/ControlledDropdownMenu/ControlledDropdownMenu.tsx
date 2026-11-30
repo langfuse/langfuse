@@ -698,7 +698,7 @@ function DropdownMenuNode({
           <span
             className={cn(
               "overflow-hidden text-ellipsis whitespace-nowrap",
-              item.type === "entity" && "font-medium",
+              item.type === "entity" && "font-bold",
             )}
             title={item.disabled?.reason ?? item.title}
           >

@@ -108,7 +108,7 @@ function EditedBudgetsDescription({
   const isBulk = budgets.count > 1;
   const applies = isBulk ? "Each budget applies" : "Applies";
   const name = (
-    <span className="text-foreground font-medium">
+    <span className="text-foreground font-bold">
       {isBulk ? `${budgets.count} ${subject}s` : budgets.name}
     </span>
   );

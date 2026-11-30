@@ -16,10 +16,9 @@ const ruleTester = new RuleTester({
 
 ruleTester.run("no-raw-font-weight", rule, {
   valid: [
-    // The three allowed weights.
+    // The two allowed weights.
     `<div className="font-bold" />`,
-    `<div className="font-medium" />`,
-    `<div className="text-sm font-medium text-muted-foreground" />`,
+    `<div className="text-sm font-bold text-muted-foreground" />`,
     `<div className="text-sm font-normal" />`,
     `<div className="hover:font-bold dark:font-normal" />`,
     // Font-family utilities are not weights.
@@ -33,6 +32,10 @@ ruleTester.run("no-raw-font-weight", rule, {
     `<div className="peer/font-medium-picker" />`,
   ],
   invalid: [
+    {
+      code: `<div className="font-medium" />`,
+      errors: [{ messageId: "unexpected", data: { utility: "font-medium" } }],
+    },
     {
       code: `<div className="font-semibold" />`,
       errors: [{ messageId: "unexpected", data: { utility: "font-semibold" } }],

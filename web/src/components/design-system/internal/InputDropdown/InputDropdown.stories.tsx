@@ -147,7 +147,7 @@ export const VariantMatrix = meta.story({
             <tr key={name}>
               <th
                 scope="row"
-                className="text-muted-foreground text-xs font-medium"
+                className="text-muted-foreground text-xs font-bold"
               >
                 {name}
               </th>

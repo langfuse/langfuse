@@ -40,7 +40,7 @@ function AvatarGroup({ avatars, max, label }: AvatarGroupProps) {
           aria-label={label}
           tabIndex={0}
         >
-          <p className="font-medium">{label}</p>
+          <p className="font-bold">{label}</p>
           <ul className="flex flex-col gap-1.5">
             {avatars.map((avatar) => (
               <li key={avatar.id} className="flex items-center gap-2">

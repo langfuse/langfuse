@@ -228,6 +228,21 @@ it("finds the faces fonts.ts loads", () => {
   ]);
 });
 
+// Declared heavier than the bold role, bold mono text gets the Regular face.
+it("declares the bold mono face at the bold role's weight", () => {
+  const fontsSource = readFileSync(
+    join(import.meta.dirname, "fonts.ts"),
+    "utf8",
+  );
+  const theme = readFileSync(join(import.meta.dirname, "globals.css"), "utf8");
+  const faceWeight = /IBMPlexMono-Bold\.woff2",\s*weight: "(\d+)"/.exec(
+    fontsSource,
+  )?.[1];
+  const boldRole = /--font-weight-bold: (\d+);/.exec(theme)?.[1];
+  expect(boldRole).toBeDefined();
+  expect(faceWeight).toBe(boldRole);
+});
+
 describe.each(faces)("%s", (fileName, codepoints) => {
   const family = familyOf(fileName);
 

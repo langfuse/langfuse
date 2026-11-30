@@ -160,7 +160,7 @@ export function Banner({
             title && children ? "min-w-0 basis-full" : "min-w-0 flex-auto"
           }
         >
-          {title ? <h5 className="font-medium">{title}</h5> : null}
+          {title ? <h5 className="font-bold">{title}</h5> : null}
           {children}
         </div>
         {actions && actions.length > 0 ? (
