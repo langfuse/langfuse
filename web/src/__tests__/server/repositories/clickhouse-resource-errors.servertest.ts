@@ -1,3 +1,4 @@
+/* oxlint-disable prefer-const -- baseline before rule enablement */
 import {
   queryClickhouse,
   queryClickhouseStream,
