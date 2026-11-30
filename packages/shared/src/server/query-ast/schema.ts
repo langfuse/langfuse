@@ -391,6 +391,7 @@ const TABLE_REGISTRY = {
       trigger_type: "String",
       execution_id: "String",
       summary: "String",
+      labels: "Array(String)",
       transcript_id: "String",
       transcript_version: "String",
       transcript_bytes: "UInt32",
