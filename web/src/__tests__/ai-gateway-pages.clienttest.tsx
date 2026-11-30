@@ -94,10 +94,13 @@ describe("useGatewayPages", () => {
   it("shows only Models with read access", () => {
     grantScopes("gateway:read");
 
-    expect(visiblePages()).toEqual([["models", false]]);
+    expect(visiblePages()).toEqual([
+      ["models", false],
+      ["guardrails", false],
+    ]);
   });
 
-  it("hides Models for read-only access to the demo organization", () => {
+  it("hides gateway pages and skips setup status for read-only access to the demo organization", () => {
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization: { ...organization, id: "demo-org" },
       project: null,
@@ -108,6 +111,10 @@ describe("useGatewayPages", () => {
 
     try {
       expect(visiblePages()).toEqual([]);
+      expect(getSetupStatusQuery).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ enabled: false }),
+      );
     } finally {
       Object.assign(env, { NEXT_PUBLIC_DEMO_ORG_ID: originalDemoOrgId });
     }
@@ -128,6 +135,7 @@ describe("useGatewayPages", () => {
       ["api-keys", false],
       ["models", false],
       ["budgets", false],
+      ["guardrails", false],
     ]);
   });
 
@@ -156,6 +164,7 @@ describe("useGatewayPages", () => {
       ["api-keys", true],
       ["models", true],
       ["budgets", true],
+      ["guardrails", true],
     ]);
   });
 
@@ -193,7 +202,10 @@ describe("useGatewayPages", () => {
       isPending: false,
     });
 
-    expect(visiblePages()).toEqual([["models", false]]);
+    expect(visiblePages()).toEqual([
+      ["models", false],
+      ["guardrails", false],
+    ]);
   });
 
   it("shows AI_GATEWAY members their keys, budgets, models and own analytics, even before ingestion is set up", () => {
@@ -208,6 +220,7 @@ describe("useGatewayPages", () => {
       ["api-keys", false],
       ["models", false],
       ["budgets", false],
+      ["guardrails", false],
     ]);
   });
 
@@ -255,13 +268,15 @@ describe("useGatewayPages", () => {
     expect(overview?.actions).toBeUndefined();
   });
 
-  it("keeps gateway analytics from MEMBER members, who read organization settings", () => {
+  it("shows MEMBER members their own usage analytics on Overview", () => {
     grantScopesOf(Role.MEMBER);
 
     expect(visiblePages().map(([slug]) => slug)).toEqual([
+      "index",
       "api-keys",
       "models",
       "budgets",
+      "guardrails",
     ]);
   });
 });

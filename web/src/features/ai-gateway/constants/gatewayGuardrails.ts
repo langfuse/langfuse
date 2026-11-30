@@ -35,6 +35,15 @@ export const GATEWAY_GUARDRAIL_MAX_ORG_BYTES =
 export const GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE = `This guardrail exceeds the ${GATEWAY_GUARDRAIL_MAX_RULE_KIB} KiB compiled size limit. Simplify the pattern, use an external guardrail provider, or contact support if you need more capacity.`;
 export const GATEWAY_GUARDRAIL_ORG_SIZE_LIMIT_ERROR_MESSAGE = `Your organization's guardrails exceed the ${GATEWAY_GUARDRAIL_MAX_ORG_KIB} KiB combined size limit. Simplify or remove an existing guardrail, use an external guardrail provider, or contact support if you need more capacity.`;
 
+const GATEWAY_DECISION_MODEL_MAX_RULE_KIB = 32;
+const GATEWAY_DECISION_MODEL_MAX_ORG_KIB = 64;
+export const GATEWAY_DECISION_MODEL_MAX_RULE_BYTES =
+  GATEWAY_DECISION_MODEL_MAX_RULE_KIB * BYTES_PER_KIB;
+export const GATEWAY_DECISION_MODEL_MAX_ORG_BYTES =
+  GATEWAY_DECISION_MODEL_MAX_ORG_KIB * BYTES_PER_KIB;
+export const GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE = `This guardrail's questions exceed the ${GATEWAY_DECISION_MODEL_MAX_RULE_KIB} KiB size limit. Shorten the questions or criteria.`;
+export const GATEWAY_DECISION_MODEL_ORG_SIZE_LIMIT_ERROR_MESSAGE = `Your organization's decision-model guardrails exceed the ${GATEWAY_DECISION_MODEL_MAX_ORG_KIB} KiB combined size limit. Shorten or remove an existing guardrail.`;
+
 export const GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE =
   "Look-ahead and look-behind are not supported in built-in regex guardrails. Rewrite the pattern without look-around, or use an external guardrail provider.";
 export const GATEWAY_GUARDRAIL_UNSUPPORTED_BACKREFERENCE_ERROR_MESSAGE =
@@ -59,15 +68,20 @@ export const GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS: Record<
   GatewayGuardrailAction,
   string
 > = {
-  BLOCK: "Reject the request before it reaches the provider.",
-  REDACT:
-    "Replace matched text with the replacement label before forwarding the request.",
+  BLOCK: "Reject the request or response when matched.",
+  REDACT: "Replace matched text with the replacement label.",
   ENFORCE:
-    "Follow the provider's verdict: block when it blocks, or anonymize matched text before forwarding.",
-  LOG: "Forward the request unchanged and record the match on the generation.",
+    "Follow the provider's verdict: block when it blocks, or anonymize matched text.",
+  LOG: "Pass through unchanged and record the match on the generation.",
 };
 
-export const GATEWAY_GUARDRAIL_SCOPES = ["LAST_TURN", "ENTIRE_INPUT"] as const;
+export const GATEWAY_GUARDRAIL_SCOPES = [
+  "LAST_TURN",
+  "ENTIRE_INPUT",
+  "OUTPUT",
+  "LAST_TURN_AND_OUTPUT",
+  "ENTIRE_INPUT_AND_OUTPUT",
+] as const satisfies readonly GatewayGuardrailScope[];
 
 export const GATEWAY_GUARDRAIL_SCOPE_LABELS: Record<
   GatewayGuardrailScope,
@@ -75,6 +89,9 @@ export const GATEWAY_GUARDRAIL_SCOPE_LABELS: Record<
 > = {
   LAST_TURN: "Last turn",
   ENTIRE_INPUT: "Entire input",
+  OUTPUT: "Output",
+  LAST_TURN_AND_OUTPUT: "Last turn & output",
+  ENTIRE_INPUT_AND_OUTPUT: "Entire input & output",
 };
 
 export const GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS: Record<
@@ -85,4 +102,9 @@ export const GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS: Record<
     "Evaluate only the latest user turn and tool outputs since the last model reply.",
   ENTIRE_INPUT:
     "Evaluate all messages and system prompts in the request, including conversation history. Recommended for redaction so earlier turns aren't resent unredacted.",
+  OUTPUT: "Evaluate provider responses before returning them to the client.",
+  LAST_TURN_AND_OUTPUT:
+    "Evaluate the latest user turn and tool outputs, plus provider responses.",
+  ENTIRE_INPUT_AND_OUTPUT:
+    "Evaluate all messages and system prompts in the request, plus provider responses.",
 };

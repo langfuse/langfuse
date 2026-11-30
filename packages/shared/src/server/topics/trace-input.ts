@@ -15,7 +15,7 @@ const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
 export class TopicTraceTooLarge extends Error {
   readonly name = "TopicTraceTooLarge";
   constructor() {
-    super("Trace exceeds the Topics PoC limit (2,000 observations or 10 MiB)");
+    super("Trace exceeds the Topics limit (2,000 observations or 10 MiB)");
   }
 }
 
@@ -76,9 +76,7 @@ export async function loadTopicTranscript(params: {
     clickhouseSettings: { max_threads: 2, max_execution_time: 30 },
   });
   if (!bounds || Number(bounds.count) === 0)
-    throw new Error(
-      "Trace not found in this project's v4 events; legacy-only traces are not supported by this PoC",
-    );
+    return { transcript: null, executionIssues: [] };
   const builder = new EventsQueryBuilder({ projectId })
     .selectRaw(
       "e.project_id",
@@ -164,10 +162,8 @@ export async function loadTopicTranscript(params: {
     if (isResultOverflow(error)) throw new TopicTraceTooLarge();
     throw error;
   }
-  if (!observations.length)
-    throw new Error(
-      "Trace not found in this project's v4 events; legacy-only traces are not supported by this PoC",
-    );
+  if (observations.length === 0)
+    return { transcript: null, executionIssues: [] };
   if (new Set(observations.map(({ id }) => id)).size !== observations.length)
     throw new Error("Trace snapshot contains duplicate observation IDs");
   // Order by start time; ties use stable IDs.

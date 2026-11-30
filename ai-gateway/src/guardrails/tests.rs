@@ -1,4 +1,6 @@
 use super::*;
+use bedrock::{BedrockGuardrail, BedrockGuardrailAuth};
+use lakera::LakeraGuardrail;
 
 const TEST_MAX_SCAN_BYTES: usize = crate::config::DEFAULT_GUARDRAIL_MAX_SCAN_BYTES;
 
@@ -17,7 +19,7 @@ fn check_request(
         None,
     )
     .unwrap()
-    .finalize(guardrails, None)
+    .finalize(guardrails, GuardrailLocation::Request, None)
     .unwrap()
 }
 
@@ -68,25 +70,68 @@ fn bedrock_enforce_guardrail(id: &str) -> Guardrail {
         action: GuardrailAction::Enforce,
         scope: GuardrailScope::LastTurn,
         redaction_label: None,
-        kind: GuardrailKind::Bedrock(BedrockGuardrail {
+        kind: GuardrailKind::External(ExternalGuardrail::Bedrock(BedrockGuardrail {
             guardrail_id: "abc123def".into(),
             guardrail_version: "1".into(),
             region: "us-east-1".into(),
-            api_key: SecretString::from("token"),
-        }),
+            auth: BedrockGuardrailAuth::ApiKey(SecretString::from("token")),
+        })),
     }
 }
 
-fn scanned(body: &str, members: &[&'static str]) -> ScannedMembers {
+fn scanned(body: &str, members: &'static [&'static str]) -> ScannedMembers {
     let parsed: std::collections::BTreeMap<&str, &serde_json::value::RawValue> =
         serde_json::from_str(body).unwrap();
-    let mut scanned = ScannedMembers::default();
+    let mut scanned = ScannedMembers::new(members);
     for name in members {
-        let value = parsed[name].get();
+        let Some(value) = parsed.get(name).map(|value| value.get()) else {
+            continue;
+        };
         let start = value.as_ptr().addr() - body.as_ptr().addr();
         scanned.push(name, start..start + value.len());
     }
     scanned
+}
+
+#[test]
+fn every_format_reads_only_the_request_members_it_declares() {
+    let find = |_: &str| Some(r#"[{"role":"user","content":"hi"}]"#);
+    for api_format in [
+        ApiFormat::OpenAiChatCompletions,
+        ApiFormat::OpenAiResponses,
+        ApiFormat::AnthropicMessages,
+        ApiFormat::OpenAiEmbeddings,
+        ApiFormat::OpenAiDecisions,
+    ] {
+        let spec = crate::capture::request_spec(api_format);
+        assert!(
+            (spec.last_turn)(&Members::new(spec.members, &find)).is_ok(),
+            "{api_format:?} reads a member it does not declare"
+        );
+        assert!(Members::new(spec.members, &find).get("undeclared").is_err());
+    }
+}
+
+#[test]
+fn a_conversation_item_that_is_not_an_object_fails_closed() {
+    let rules = [guardrail("ssn", GuardrailAction::Block, &[SSN])];
+    for (api_format, body, member) in [
+        (
+            ApiFormat::OpenAiChatCompletions,
+            r#"{"messages":[["user","ssn 123-45-6789"]]}"#,
+            "messages",
+        ),
+        (
+            ApiFormat::OpenAiResponses,
+            r#"{"input":[["message","user","ssn 123-45-6789"]]}"#,
+            "input",
+        ),
+    ] {
+        let members = crate::capture::request_spec(api_format).members;
+        assert!(members.contains(&member));
+        let outcome = check_request(&rules, api_format, body.as_bytes(), &scanned(body, members));
+        assert!(outcome.rejection().is_some(), "{api_format:?}");
+    }
 }
 
 #[test]
@@ -324,7 +369,9 @@ fn bedrock_enforce_applies_anonymized_outputs_and_blocks_on_block_or_failure() {
             "mail [EMAIL]".into(),
         ]),
     );
-    let outcome = eval.finalize(&guardrails, None).unwrap();
+    let outcome = eval
+        .finalize(&guardrails, GuardrailLocation::Request, None)
+        .unwrap();
     assert!(outcome.blocking().is_none());
     let (findings, edits, _) = outcome.into_parts();
     assert_eq!(findings.len(), 2);
@@ -364,7 +411,9 @@ fn bedrock_enforce_applies_anonymized_outputs_and_blocks_on_block_or_failure() {
         )
         .unwrap();
         eval.apply_external(0, &guardrails[0], &external);
-        let outcome = eval.finalize(&guardrails, None).unwrap();
+        let outcome = eval
+            .finalize(&guardrails, GuardrailLocation::Request, None)
+            .unwrap();
         let blocking = outcome.blocking().expect("expected blocking finding");
         assert_eq!(blocking.id, "br");
         assert_eq!(blocking.action, GuardrailAction::Block);
@@ -373,6 +422,86 @@ fn bedrock_enforce_applies_anonymized_outputs_and_blocks_on_block_or_failure() {
             Some(expected_code)
         );
     }
+}
+
+#[test]
+fn external_blocks_keep_the_chat_role_of_their_text() {
+    fn blocks(
+        guardrail: Guardrail,
+        api_format: ApiFormat,
+        body: &str,
+        members: &'static [&'static str],
+    ) -> Vec<(String, Speaker)> {
+        let members = scanned(body, members);
+        let eval = apply_local_guardrails(
+            &[guardrail],
+            body.as_bytes(),
+            &members,
+            &last_turn(api_format, body.as_bytes(), &members),
+            TEST_MAX_SCAN_BYTES,
+            None,
+        )
+        .unwrap();
+        eval.blocks
+            .speakers()
+            .into_iter()
+            .map(|(text, speaker)| (text.to_owned(), speaker))
+            .collect()
+    }
+
+    let lakera = |scope| Guardrail {
+        id: "lk".into(),
+        name: "lk".into(),
+        action: GuardrailAction::Log,
+        scope,
+        redaction_label: None,
+        kind: GuardrailKind::External(ExternalGuardrail::Lakera(LakeraGuardrail {
+            region: "eu".into(),
+            project_id: None,
+            api_key: SecretString::from("lakera-key"),
+        })),
+    };
+
+    // On the first turn Anthropic's top-level system prompt is part of the last turn.
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::LastTurn),
+            ApiFormat::AnthropicMessages,
+            r#"{"system":"Be brief.","messages":[{"role":"user","content":"hi"}]}"#,
+            &["messages", "system"],
+        ),
+        [
+            ("hi".to_owned(), Speaker::User),
+            ("Be brief.".to_owned(), Speaker::System),
+        ]
+    );
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::EntireInput),
+            ApiFormat::OpenAiChatCompletions,
+            r#"{"messages":[{"role":"developer","content":"d"},{"role":"user","content":"u"},{"role":"assistant","content":"a"},{"role":"tool","tool_call_id":"c","content":"t"}]}"#,
+            &["messages"],
+        ),
+        [
+            ("d".to_owned(), Speaker::System),
+            ("u".to_owned(), Speaker::User),
+            ("a".to_owned(), Speaker::Assistant),
+            ("t".to_owned(), Speaker::Tool),
+        ]
+    );
+    // Anthropic tool results are blocks of a user message, screened as tool output.
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::LastTurn),
+            ApiFormat::AnthropicMessages,
+            r#"{"messages":[{"role":"user","content":"find it"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"search","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"result"}]},{"type":"text","text":"and summarize"}]}]}"#,
+            &["messages", "system"],
+        ),
+        [
+            ("result".to_owned(), Speaker::Tool),
+            ("and summarize".to_owned(), Speaker::User),
+        ]
+    );
 }
 
 #[test]
@@ -399,7 +528,9 @@ fn bedrock_enforce_maps_blocks_one_to_one_and_chains_sequentially() {
         &guardrails[0],
         &ExternalOutcome::Anonymized(vec!["call {PHONE}".into(), "ok".into(), "thanks".into()]),
     );
-    let outcome = eval.finalize(&guardrails, None).unwrap();
+    let outcome = eval
+        .finalize(&guardrails, GuardrailLocation::Request, None)
+        .unwrap();
     assert!(outcome.blocking().is_none());
     let (_, edits, _) = outcome.into_parts();
     assert_eq!(edits.len(), 1);
@@ -438,7 +569,9 @@ fn bedrock_enforce_maps_blocks_one_to_one_and_chains_sequentially() {
         &pair[1],
         &ExternalOutcome::Anonymized(vec!["mail {EMAIL} or call {PHONE}".into()]),
     );
-    let outcome = eval.finalize(&pair, None).unwrap();
+    let outcome = eval
+        .finalize(&pair, GuardrailLocation::Request, None)
+        .unwrap();
     assert!(outcome.blocking().is_none());
     let (_, edits, _) = outcome.into_parts();
     let rewritten: serde_json::Value = serde_json::from_str(&apply_edits(single, &edits)).unwrap();
@@ -479,7 +612,11 @@ fn entire_input_scope_scans_earlier_turns_and_max_scan_bytes_fails_closed() {
         None,
     )
     .unwrap()
-    .finalize(&[redact_guardrail("redact-all", "[EMAIL]", &[EMAIL])], None)
+    .finalize(
+        &[redact_guardrail("redact-all", "[EMAIL]", &[EMAIL])],
+        GuardrailLocation::Request,
+        None,
+    )
     .unwrap();
     assert_eq!(
         cap_outcome.blocking().map(|finding| finding.id.as_str()),
@@ -658,4 +795,339 @@ fn private_key_pattern_redacts_multiline_and_json_escaped_pem_blocks_linearly() 
     let repeated = "-----BEGIN PRIVATE KEY-----\n".repeat(200);
     let spans = collect_pattern_spans(pattern, &repeated, "[KEY]");
     assert_eq!(spans.len(), 200);
+}
+
+fn check_response_local(
+    guardrails: &[Guardrail],
+    api_format: ApiFormat,
+    format: ResponseFormat,
+    body: &str,
+) -> Outcome {
+    let parsed = ParsedResponse::parse(
+        api_format,
+        format,
+        vec![Bytes::copy_from_slice(body.as_bytes())],
+        None,
+    )
+    .ok();
+    apply_local_response_guardrails(
+        guardrails,
+        parsed.as_ref(),
+        crate::config::DEFAULT_GUARDRAIL_MAX_SCAN_BYTES,
+        None,
+    )
+    .unwrap()
+    .finalize_response(guardrails, parsed, None)
+    .unwrap()
+}
+
+fn rewritten_response_str(outcome: Outcome) -> String {
+    String::from_utf8(outcome.into_response_parts().1.unwrap().to_vec()).unwrap()
+}
+
+#[test]
+fn redacts_json_responses_across_formats() {
+    let guardrails = [
+        redact_guardrail("email", "[EMAIL]", &[EMAIL]),
+        redact_guardrail("ssn", "[SSN]", &[SSN]),
+    ];
+
+    // Chat Completions: content, tool_calls (function + custom), legacy function_call.
+    let chat = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"Mail alice@example.com","tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{\"ssn\":\"123-45-6789\"}"}},{"id":"c2","type":"custom","custom":{"name":"sql","input":"123-45-6789"}}],"function_call":{"name":"legacy","arguments":"{\"email\":\"bob@example.com\"}"}}}]}"#;
+    let chat_out: serde_json::Value =
+        serde_json::from_str(&rewritten_response_str(check_response_local(
+            &guardrails,
+            ApiFormat::OpenAiChatCompletions,
+            ResponseFormat::Json,
+            chat,
+        )))
+        .unwrap();
+    assert_eq!(chat_out["choices"][0]["message"]["content"], "Mail [EMAIL]");
+    assert_eq!(
+        chat_out["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"],
+        r#"{"ssn":"[SSN]"}"#
+    );
+    assert_eq!(
+        chat_out["choices"][0]["message"]["tool_calls"][1]["custom"]["input"],
+        "[SSN]"
+    );
+    assert_eq!(
+        chat_out["choices"][0]["message"]["function_call"]["arguments"],
+        r#"{"email":"[EMAIL]"}"#
+    );
+
+    // Anthropic Messages: thinking, text, tool_use.input.
+    let anthropic = r#"{"content":[{"type":"thinking","thinking":"123-45-6789"},{"type":"text","text":"Mail bob@example.com"},{"type":"tool_use","id":"t1","name":"f","input":{"email":"carol@example.com"}}]}"#;
+    let ant_out: serde_json::Value =
+        serde_json::from_str(&rewritten_response_str(check_response_local(
+            &guardrails,
+            ApiFormat::AnthropicMessages,
+            ResponseFormat::Json,
+            anthropic,
+        )))
+        .unwrap();
+    assert_eq!(ant_out["content"][0]["thinking"], "[SSN]");
+    assert_eq!(ant_out["content"][1]["text"], "Mail [EMAIL]");
+    assert_eq!(ant_out["content"][2]["input"]["email"], "[EMAIL]");
+
+    // OpenAI Responses: output_text dedupe + function_call + mcp_call + custom_tool_call.
+    let responses = r#"{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"SSN 123-45-6789"}]},{"type":"function_call","arguments":"{\"email\":\"bob@example.com\"}"},{"type":"custom_tool_call","input":"123-45-6789"}],"output_text":"SSN 123-45-6789"}"#;
+    let parsed_resp = ParsedResponse::parse(
+        ApiFormat::OpenAiResponses,
+        ResponseFormat::Json,
+        vec![Bytes::from_static(responses.as_bytes())],
+        None,
+    )
+    .unwrap();
+    assert_eq!(parsed_resp.blocks().len(), 3);
+    let resp_out: serde_json::Value =
+        serde_json::from_str(&rewritten_response_str(check_response_local(
+            &guardrails,
+            ApiFormat::OpenAiResponses,
+            ResponseFormat::Json,
+            responses,
+        )))
+        .unwrap();
+    assert_eq!(resp_out["output"][0]["content"][0]["text"], "SSN [SSN]");
+    assert_eq!(resp_out["output_text"], "SSN [SSN]");
+    assert_eq!(resp_out["output"][1]["arguments"], r#"{"email":"[EMAIL]"}"#);
+    assert_eq!(resp_out["output"][2]["input"], "[SSN]");
+}
+
+#[test]
+fn redacts_sse_responses_across_formats_and_span_boundaries() {
+    let guardrails = [redact_guardrail("ssn", "[SSN]", &[SSN])];
+
+    // Chat Completions: array delta + tool_calls (function + custom) split across chunks.
+    let chat_sse = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"SSN 123-\"}],\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"ssn\\\":\\\"123-\"}},{\"index\":1,\"custom\":{\"input\":\"123-\"}}]}}]}\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":[{\"type\":\"text\",\"text\":\"45-6789\"}],\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"45-6789\\\"}\"}},{\"index\":1,\"custom\":{\"input\":\"45-6789\"}}]}}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let chat_out = rewritten_response_str(check_response_local(
+        &guardrails,
+        ApiFormat::OpenAiChatCompletions,
+        ResponseFormat::Sse,
+        chat_sse,
+    ));
+    assert!(!chat_out.contains("123-") && !chat_out.contains("45-6789"));
+    assert!(chat_out.contains("SSN [SSN]"));
+    assert_eq!(chat_out.matches("[SSN]").count(), 3);
+
+    // Anthropic Messages: split text_delta + split input_json_delta.
+    let anthropic_sse = concat!(
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"123-\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"45-6789\"}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"f\",\"input\":{}}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"ssn\\\":\\\"123-\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"45-6789\\\"}\"}}\n\n"
+    );
+    let ant_out = rewritten_response_str(check_response_local(
+        &guardrails,
+        ApiFormat::AnthropicMessages,
+        ResponseFormat::Sse,
+        anthropic_sse,
+    ));
+    assert!(!ant_out.contains("123-") && !ant_out.contains("45-6789"));
+    assert_eq!(ant_out.matches("[SSN]").count(), 2);
+
+    // OpenAI Responses: output_text + function_call_arguments deltas deduplicated across summaries.
+    let responses_sse = concat!(
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"SSN 123-\"}\n\n",
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"delta\":\"45-6789\"}\n\n",
+        "event: response.output_text.done\ndata: {\"type\":\"response.output_text.done\",\"output_index\":0,\"content_index\":0,\"text\":\"SSN 123-45-6789\"}\n\n",
+        "event: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,\"delta\":\"{\\\"ssn\\\":\\\"123-\"}\n\n",
+        "event: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"output_index\":1,\"delta\":\"45-6789\\\"}\"}\n\n",
+        "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"arguments\":\"{\\\"ssn\\\":\\\"123-45-6789\\\"}\"}}\n\n",
+        "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"r1\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"SSN 123-45-6789\"}]},{\"type\":\"function_call\",\"arguments\":\"{\\\"ssn\\\":\\\"123-45-6789\\\"}\"}]}}\n\n"
+    );
+    let resp_out = rewritten_response_str(check_response_local(
+        &guardrails,
+        ApiFormat::OpenAiResponses,
+        ResponseFormat::Sse,
+        responses_sse,
+    ));
+    assert!(!resp_out.contains("123-") && !resp_out.contains("45-6789"));
+    assert_eq!(resp_out.matches("SSN [SSN]").count(), 3);
+    assert_eq!(resp_out.matches(r#"{\"ssn\":\"[SSN]\"}"#).count(), 3);
+}
+
+#[test]
+fn sse_responses_read_the_same_however_the_stream_is_chunked() {
+    let chat = concat!(
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"SSN 123-\"}}]}\n\n",
+        ": ping\n\n",
+        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"45-6789 \\u00e9🔑\"}}]}\n\n",
+        "data: [DONE]\n\n"
+    );
+    let anthropic = concat!(
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"SSN 123-\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\n",
+        "data: \"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"45-6789 é\"}}\n\n"
+    );
+    let cases = [
+        (ApiFormat::OpenAiChatCompletions, chat.to_owned()),
+        (ApiFormat::OpenAiChatCompletions, chat.replace('\n', "\r\n")),
+        (ApiFormat::OpenAiChatCompletions, chat.replace('\n', "\r")),
+        (
+            ApiFormat::AnthropicMessages,
+            anthropic.replace('\n', "\r\n"),
+        ),
+    ];
+    for (api_format, sse) in cases {
+        let read = |chunks: Vec<Bytes>| {
+            let parsed =
+                ParsedResponse::parse(api_format, ResponseFormat::Sse, chunks, None).unwrap();
+            let blocks = format!("{:?}", parsed.blocks());
+            let edits: Vec<_> = (0..parsed.blocks().len())
+                .map(|i| (i, "[SSN]".to_owned()))
+                .collect();
+            let RedactionApply::Rewritten(rewritten) =
+                parsed.apply_redactions(&edits, None).unwrap()
+            else {
+                panic!("every block is rewritten");
+            };
+            (blocks, rewritten)
+        };
+        let whole = read(vec![Bytes::copy_from_slice(sse.as_bytes())]);
+        assert!(whole.0.contains("SSN 123-45-6789"));
+        for first in 0..=sse.len() {
+            for second in [first, first + 1, first + 7].map(|at| at.min(sse.len())) {
+                let chunks = [0..first, first..second, second..sse.len()]
+                    .map(|range| Bytes::copy_from_slice(&sse.as_bytes()[range]))
+                    .to_vec();
+                assert_eq!(
+                    read(chunks),
+                    whole,
+                    "{api_format:?} split at {first} and {second}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn response_fail_closed_cases_signed_thinking_and_memory_budget() {
+    let block_rules = [guardrail("block", GuardrailAction::Block, &[SSN])];
+
+    // Truncated SSE, duplicate JSON keys, and Decisions SSE all fail closed with 502.
+    for (format, wire, payload) in [
+        (
+            ApiFormat::OpenAiChatCompletions,
+            ResponseFormat::Sse,
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}",
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            ResponseFormat::Json,
+            r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"123-45-6789","content":"safe"}}]}"#,
+        ),
+        (
+            ApiFormat::OpenAiDecisions,
+            ResponseFormat::Sse,
+            "data: {\"answers\":[\"123-45-6789\"]}\n\ndata: [DONE]\n\n",
+        ),
+    ] {
+        let outcome = check_response_local(&block_rules, format, wire, payload);
+        let rejection = outcome.rejection().unwrap();
+        assert_eq!(rejection.http_status(), axum::http::StatusCode::BAD_GATEWAY);
+        assert_eq!(rejection.error_code(), "guardrail_evaluation_failed");
+        assert!(rejection.disable_retry());
+        assert_eq!(
+            outcome.into_findings()[0].location,
+            GuardrailLocation::Response
+        );
+    }
+
+    let too_large = fail_closed_response_outcome(&block_rules, BlockReason::InputTooLarge)
+        .rejection()
+        .unwrap();
+    assert_eq!(too_large.http_status(), axum::http::StatusCode::BAD_GATEWAY);
+    assert_eq!(too_large.error_code(), "guardrail_response_too_large");
+    assert!(too_large.disable_retry());
+
+    // Signed Anthropic thinking fails closed with non-retryable 400 on REDACT (JSON + SSE),
+    // allows LOG unchanged.
+    let signed_json =
+        r#"{"content":[{"type":"thinking","thinking":"123-45-6789","signature":"sig_1"}]}"#;
+    let signed_sse = concat!(
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"123-45-6789\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig_1\"}}\n\n"
+    );
+    let redact_rules = [redact_guardrail("ssn", "[SSN]", &[SSN])];
+    let log_rules = [guardrail("log", GuardrailAction::Log, &[SSN])];
+    for (wire, payload) in [
+        (ResponseFormat::Json, signed_json),
+        (ResponseFormat::Sse, signed_sse),
+    ] {
+        let rejection =
+            check_response_local(&redact_rules, ApiFormat::AnthropicMessages, wire, payload)
+                .rejection()
+                .unwrap();
+        assert_eq!(rejection.http_status(), axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(rejection.error_code(), "guardrail_blocked");
+        assert!(
+            check_response_local(&log_rules, ApiFormat::AnthropicMessages, wire, payload)
+                .blocking()
+                .is_none()
+        );
+    }
+
+    // Wide JSON (`[{"":0},...]`) is bounded by dynamic memory_budget charging of its keys.
+    let mut entries = String::from(r#"{"choices":["#);
+    for idx in 0..2000 {
+        if idx > 0 {
+            entries.push(',');
+        }
+        entries.push_str(r#"{"":0}"#);
+    }
+    entries.push_str("]}");
+    let tight_budget = Arc::new(Semaphore::new(24 * 1024));
+    assert!(matches!(
+        ParsedResponse::parse(
+            ApiFormat::OpenAiChatCompletions,
+            ResponseFormat::Json,
+            vec![Bytes::from(entries)],
+            Some(&tight_budget),
+        ),
+        Err(ResponseParseError::Busy)
+    ));
+}
+
+#[test]
+fn tool_argument_json_corruption_fails_closed_and_compaction_skips_response_guardrails() {
+    let greedy_redact = [
+        guardrail(
+            "unrelated-block",
+            GuardrailAction::Block,
+            &["never_matches"],
+        ),
+        redact_guardrail("greedy-email", "[EMAIL]", &[r"\S+@\S+"]),
+    ];
+    for (format, wire, payload) in [
+        (
+            ApiFormat::OpenAiChatCompletions,
+            ResponseFormat::Json,
+            r#"{"choices":[{"index":0,"message":{"role":"assistant","tool_calls":[{"id":"c1","type":"function","function":{"name":"f","arguments":"{\"email\":\"alice@example.com\"}"}}]}}]}"#,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            ResponseFormat::Sse,
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"email\\\":\\\"alice@example.com\\\"}\"}}\n\n",
+        ),
+        (
+            ApiFormat::OpenAiResponses,
+            ResponseFormat::Json,
+            r#"{"output":[{"type":"function_call","arguments":"{\"email\":\"alice@example.com\"}"}]}"#,
+        ),
+    ] {
+        let outcome = check_response_local(&greedy_redact, format, wire, payload);
+        let rejection = outcome.rejection().unwrap();
+        assert_eq!(rejection.http_status(), axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(rejection.error_code(), "guardrail_blocked");
+        assert!(rejection.message().contains("greedy-email"));
+    }
+
+    assert!(!crate::providers::Route::OpenAiResponsesCompact.evaluates_response_guardrails());
 }

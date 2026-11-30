@@ -1,4 +1,11 @@
-import { Globe, KeyRound, Pencil, Trash2, User } from "@langfuse/icons";
+import {
+  ArrowUpRight,
+  Globe,
+  KeyRound,
+  Pencil,
+  Trash2,
+  User,
+} from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -9,7 +16,6 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import type { TableProps } from "@/src/components/design-system/table/Table";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_ACTION_LABELS,
@@ -17,12 +23,14 @@ import {
   GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_SCOPE_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import {
   buildGatewayTracesHref,
   type GatewayTracesTarget,
 } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
-import { GATEWAY_GUARDRAIL_PRESETS } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  GATEWAY_GUARDRAIL_TEMPLATES,
+  resolveGuardrailTemplate,
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { numberFormatter } from "@/src/utils/numbers";
 import { assertUnreachable } from "@/src/utils/types";
@@ -48,8 +56,8 @@ type GuardrailAssignment = GatewayGuardrailRow["assignments"][number];
 
 const guardrailCellSkeleton = (
   <div className="flex items-center gap-2.5">
-    <Skeleton className="size-6 shrink-0 rounded-md" />
-    <Skeleton className="h-3.5 w-32" />
+    <div className="bg-skeleton size-6 shrink-0 rounded-md" />
+    <div className="bg-skeleton h-3.5 w-32 rounded-md" />
   </div>
 );
 
@@ -84,7 +92,7 @@ const runsOnColumn = createTextTableColumn<GatewayGuardrailRow>({
   header: "Runs on",
   tooltip: (context) =>
     GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS[context.row.original.scope],
-  size: 135,
+  size: 150,
   hideBelowMd: true,
   enableResizing: false,
 });
@@ -236,6 +244,7 @@ function createFlaggedColumn({
             target: tracesTarget,
           }),
           value: formatted,
+          trailingIcon: ArrowUpRight,
           title: "View flagged traces (last 7 days)",
         },
       };
@@ -244,29 +253,12 @@ function createFlaggedColumn({
 }
 
 function getGuardrailBadge(row: GatewayGuardrailRow) {
-  if (row.type === "BEDROCK") {
-    return <providerIcons.BEDROCK size="sm" aria-hidden />;
+  const { templateKind } = resolveGuardrailTemplate(row);
+  const template = GATEWAY_GUARDRAIL_TEMPLATES.find(
+    (candidate) => candidate.id === templateKind,
+  );
+  if (template?.external) {
+    return <template.external.badgeIcon size="sm" aria-hidden />;
   }
-  if (
-    row.presets.length === 0 &&
-    row.secretPrefixes.length === 0 &&
-    row.containsWords.length === 0 &&
-    row.customRegex
-  ) {
-    return ".*";
-  }
-  if (
-    row.presets.length === 0 &&
-    row.secretPrefixes.length === 0 &&
-    row.containsWords.length > 0
-  ) {
-    return "Aa";
-  }
-  const isSecrets =
-    row.secretPrefixes.length > 0 ||
-    (row.presets.length > 0 &&
-      row.presets.every(
-        (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "secrets",
-      ));
-  return isSecrets ? "***" : "PII";
+  return template?.badge;
 }

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { FilterState } from "@langfuse/shared";
 import { type ObservedOptions } from "@/src/features/search-bar/lib/observed-options";
 import { cn } from "@/src/utils/tailwind";
@@ -9,6 +10,7 @@ import {
 
 export function TopicsTraceToolbar({
   projectId,
+  facetName,
   topics,
   filters,
   onFiltersChange,
@@ -17,10 +19,15 @@ export function TopicsTraceToolbar({
   traceFields,
   divider = true,
 }: TopicsTraceToolbarProps) {
-  const registry = createTopicTraceRegistry(topics, filters, {
-    traceFields: Boolean(traceFields),
-  });
-  const topicField = registry.fields.find((field) => field.id === "topic");
+  const hasTraceFields = Boolean(traceFields);
+  const registry = useMemo(
+    () =>
+      createTopicTraceRegistry(facetName, {
+        traceFields: hasTraceFields,
+        topics,
+      }),
+    [facetName, hasTraceFields, topics],
+  );
 
   return (
     <div className={cn("shrink-0", divider ? "border-b p-2" : "px-4 pt-3")}>
@@ -32,11 +39,8 @@ export function TopicsTraceToolbar({
         setFilterState={onFiltersChange}
         observed={{
           ...traceFields?.observed,
-          topic: topics.map((topic) => ({
-            value:
-              topicField?.displayValueByFilterValue?.get(topic.id) ??
-              topic.name,
-          })),
+          topics: [{ value: facetName }],
+          [`topics.${facetName}`]: topics.map((topic) => ({ value: topic.id })),
           assignment: TOPIC_ASSIGNMENT_OPTIONS.map((option) => ({
             value: option.displayValue,
           })),
@@ -64,6 +68,7 @@ type TopicTraceFieldSuggestions = {
 
 type TopicsTraceToolbarProps = {
   projectId?: string;
+  facetName: string;
   topics: { id: string; name: string }[];
   filters: FilterState;
   onFiltersChange: (filters: FilterState) => void;

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { type MutationStatus } from "@tanstack/react-query";
 
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { GatewayBulkGuardrailTargetsDialog } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayBulkGuardrailTargetsDialog/GatewayBulkGuardrailTargetsDialog";
@@ -11,17 +12,25 @@ import {
   type GatewayGuardrailFormDialogProps,
   type GatewayGuardrailFormValues,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/GatewayGuardrailFormDialog";
-import { GatewayGuardrailTemplateGallery } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTemplateGallery/GatewayGuardrailTemplateGallery";
+import {
+  GatewayGuardrailTemplateGallery,
+  type GatewayGuardrailTemplateGalleryTab,
+} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTemplateGallery/GatewayGuardrailTemplateGallery";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
+  resolveGuardrailTemplate,
   type GatewayGuardrailTemplate,
-  type GatewayGuardrailTemplateKind,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/assignmentsToTargetOptions";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/targetOptionsToAssignments";
+import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/summarizeGuardrailAssignments";
+import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
+import { useGatewayDecisionModelConnections } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
 import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailTargetPicker";
+import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
+import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { useInvalidateGatewayGuardrails } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayGuardrails";
 import {
@@ -29,13 +38,14 @@ import {
   type GatewayGuardrailsLimitFeedbackReason,
 } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
 import {
-  GATEWAY_GUARDRAIL_PRESETS,
-  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
+  isExternalGuardrailType,
   resolveSupportedGuardrailAction,
-  type GatewayGuardrailPreset,
+  resolveSupportedGuardrailScope,
+  type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   api,
   reportNonTrpcError,
@@ -49,8 +59,10 @@ type TestGuardrailResult = RouterOutputs["aiGateway"]["guardrails"]["test"];
 type BulkTargetsInput =
   RouterInputs["aiGateway"]["guardrails"]["setAssignments"]["target"];
 
+export type { GatewayGuardrailTemplateKind };
+
 export type GuardrailDialogState =
-  | { mode: "create" }
+  | { mode: "create"; templateKind?: GatewayGuardrailTemplateKind }
   | { mode: "edit"; guardrail: GatewayGuardrailRow }
   | {
       mode: "bulkTargets";
@@ -74,6 +86,7 @@ export function GatewayGuardrailDialogController({
 }: GatewayGuardrailDialogControllerProps) {
   const invalidateGuardrails = useInvalidateGatewayGuardrails(organizationId);
   const openLimitFeedback = useOpenGuardrailsLimitFeedback();
+  const capture = usePostHogClientCapture();
   const testMutation = api.aiGateway.guardrails.test.useMutation({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-guardrails"),
@@ -99,10 +112,10 @@ export function GatewayGuardrailDialogController({
     bulkTargetsMutation.isPending;
 
   const resetMutations = () => {
-    testMutation.reset();
-    createMutation.reset();
-    updateMutation.reset();
-    bulkTargetsMutation.reset();
+    if (testMutation.status !== "idle") testMutation.reset();
+    if (createMutation.status !== "idle") createMutation.reset();
+    if (updateMutation.status !== "idle") updateMutation.reset();
+    if (bulkTargetsMutation.status !== "idle") bulkTargetsMutation.reset();
   };
 
   const testOutcome = getTestOutcome(testMutation);
@@ -126,85 +139,110 @@ export function GatewayGuardrailDialogController({
           openLimitFeedback(reason);
         };
 
-        const handleTestForm = async (values: GatewayGuardrailFormValues) => {
-          if (!values.bedrock) return;
+        const handleTestForm = async (
+          values: GatewayGuardrailFormValues,
+          options?: { sampleInput?: string },
+        ) => {
+          if (!values.external) return;
           try {
+            const { type, config, apiKey, bedrockExternalIdNonce } =
+              values.external;
             await testMutation.mutateAsync({
               orgId: organizationId,
               id: state.mode === "edit" ? state.guardrail.id : undefined,
-              type: "BEDROCK",
-              bedrock: values.bedrock,
-            });
+              type,
+              config,
+              ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
+                .usesGatewayConnection
+                ? { sampleInput: options?.sampleInput }
+                : { apiKey, bedrockExternalIdNonce }),
+            } as RouterInputs["aiGateway"]["guardrails"]["test"]);
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-guardrails");
           }
         };
 
-        const handleSubmitForm = async (values: GatewayGuardrailFormValues) => {
+        const handleSubmitForm = async (
+          values: GatewayGuardrailFormValues,
+          template: GatewayGuardrailTemplateKind,
+        ) => {
           testMutation.reset();
           const assignments = targetOptionsToAssignments(values.targets);
+          const createGuardrail = () => {
+            if (values.external) {
+              const { type, config, apiKey, bedrockExternalIdNonce } =
+                values.external;
+              return createMutation.mutateAsync({
+                orgId: organizationId,
+                type,
+                name: values.name,
+                action: resolveSupportedGuardrailAction(type, values.action),
+                scope: values.scope,
+                config,
+                ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
+                  .usesGatewayConnection
+                  ? {}
+                  : { apiKey: apiKey ?? "", bedrockExternalIdNonce }),
+                assignments,
+              } as RouterInputs["aiGateway"]["guardrails"]["create"]);
+            }
+            return createMutation.mutateAsync({
+              orgId: organizationId,
+              type: "REGEX",
+              name: values.name,
+              ...toRegexActionInput(values),
+              presets: values.presets,
+              secretPrefixes: values.secretPrefixes,
+              containsWords: values.containsWords,
+              customRegex: values.customRegex || undefined,
+              assignments,
+            });
+          };
+          const updateGuardrail = (id: string) => {
+            if (values.external) {
+              const { type, config, apiKey, bedrockExternalIdNonce } =
+                values.external;
+              return updateMutation.mutateAsync({
+                orgId: organizationId,
+                id,
+                type,
+                name: values.name,
+                action: resolveSupportedGuardrailAction(type, values.action),
+                scope: values.scope,
+                config,
+                ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
+                  .usesGatewayConnection
+                  ? {}
+                  : { apiKey, bedrockExternalIdNonce }),
+                assignments,
+              } as RouterInputs["aiGateway"]["guardrails"]["update"]);
+            }
+            return updateMutation.mutateAsync({
+              orgId: organizationId,
+              id,
+              type: "REGEX",
+              name: values.name,
+              ...toRegexActionInput(values),
+              presets: values.presets,
+              secretPrefixes: values.secretPrefixes,
+              containsWords: values.containsWords,
+              customRegex: values.customRegex || undefined,
+              assignments,
+            });
+          };
           try {
             if (state.mode === "create") {
-              if (values.bedrock) {
-                await createMutation.mutateAsync({
-                  orgId: organizationId,
-                  type: "BEDROCK",
-                  name: values.name,
-                  action: resolveSupportedGuardrailAction(
-                    "BEDROCK",
-                    values.action,
-                  ),
-                  scope: values.scope,
-                  bedrock: {
-                    guardrailId: values.bedrock.guardrailId,
-                    guardrailVersion: values.bedrock.guardrailVersion,
-                    region: values.bedrock.region,
-                    apiKey: values.bedrock.apiKey ?? "",
-                  },
-                  assignments,
-                });
-              } else {
-                await createMutation.mutateAsync({
-                  orgId: organizationId,
-                  type: "REGEX",
-                  name: values.name,
-                  ...toRegexActionInput(values),
-                  presets: values.presets,
-                  secretPrefixes: values.secretPrefixes,
-                  containsWords: values.containsWords,
-                  customRegex: values.customRegex || undefined,
-                  assignments,
-                });
-              }
+              const created = await createGuardrail();
+              capture("ai_gateway:guardrail_created", {
+                orgId: organizationId,
+                ...toGuardrailConfigAnalytics({ template, guardrail: created }),
+              });
             } else if (state.mode === "edit") {
-              if (values.bedrock) {
-                await updateMutation.mutateAsync({
-                  orgId: organizationId,
-                  id: state.guardrail.id,
-                  type: "BEDROCK",
-                  name: values.name,
-                  action: resolveSupportedGuardrailAction(
-                    "BEDROCK",
-                    values.action,
-                  ),
-                  scope: values.scope,
-                  bedrock: values.bedrock,
-                  assignments,
-                });
-              } else {
-                await updateMutation.mutateAsync({
-                  orgId: organizationId,
-                  id: state.guardrail.id,
-                  type: "REGEX",
-                  name: values.name,
-                  ...toRegexActionInput(values),
-                  presets: values.presets,
-                  secretPrefixes: values.secretPrefixes,
-                  containsWords: values.containsWords,
-                  customRegex: values.customRegex || undefined,
-                  assignments,
-                });
-              }
+              const updated = await updateGuardrail(state.guardrail.id);
+              capture("ai_gateway:guardrail_updated", {
+                orgId: organizationId,
+                ...toGuardrailConfigAnalytics({ template, guardrail: updated }),
+              });
             }
             closeDialog();
             resetMutations();
@@ -219,12 +257,21 @@ export function GatewayGuardrailDialogController({
           targets: AsyncAutocompleteOption[],
         ) => {
           if (state.mode !== "bulkTargets") return;
+          const assignments = targetOptionsToAssignments(targets);
           try {
-            await bulkTargetsMutation.mutateAsync({
+            const result = await bulkTargetsMutation.mutateAsync({
               orgId: organizationId,
               target: state.target,
-              assignments: targetOptionsToAssignments(targets),
+              assignments,
             });
+            if (result.updatedCount > 0) {
+              capture("ai_gateway:guardrail_targets_updated", {
+                orgId: organizationId,
+                guardrailCount: result.updatedCount,
+                isSelectAll: state.target.type === "matching",
+                ...summarizeGuardrailAssignments(assignments),
+              });
+            }
             state.onAfterSave();
             closeDialog();
             resetMutations();
@@ -273,7 +320,10 @@ type GuardrailDialogContentProps = {
   externalTest: ExternalGuardrailTestControl;
   onClearError: () => void;
   onContactSupport: (reason?: GatewayGuardrailsLimitFeedbackReason) => void;
-  onSubmitForm: (values: GatewayGuardrailFormValues) => void;
+  onSubmitForm: (
+    values: GatewayGuardrailFormValues,
+    template: GatewayGuardrailTemplateKind,
+  ) => void;
   onSubmitBulkTargets: (targets: AsyncAutocompleteOption[]) => void;
 };
 
@@ -288,8 +338,18 @@ function GuardrailDialogContent({
   onSubmitForm,
   onSubmitBulkTargets,
 }: GuardrailDialogContentProps) {
+  const initialTemplate =
+    state.mode === "create" && state.templateKind
+      ? (GATEWAY_GUARDRAIL_TEMPLATES.find(
+          (template) => template.id === state.templateKind,
+        ) ?? null)
+      : null;
   const [selectedTemplate, setSelectedTemplate] =
-    useState<GatewayGuardrailTemplate | null>(null);
+    useState<GatewayGuardrailTemplate | null>(initialTemplate);
+  const [galleryTab, setGalleryTab] =
+    useState<GatewayGuardrailTemplateGalleryTab>(
+      initialTemplate?.external ? "integrations" : "built-in",
+    );
 
   const needsTargets = state.mode !== "create" || selectedTemplate !== null;
   const targetPicker = useGatewayGuardrailTargetPicker(
@@ -313,48 +373,69 @@ function GuardrailDialogContent({
     );
   }
 
-  if (state.mode === "create" && selectedTemplate === null) {
-    return (
-      <GatewayGuardrailTemplateGallery onSelectTemplate={setSelectedTemplate} />
-    );
-  }
-
-  if (state.mode === "create" && selectedTemplate !== null) {
+  if (state.mode === "create") {
     const handleBack = () => {
       onClearError();
       setSelectedTemplate(null);
     };
-    const isExternal = Boolean(selectedTemplate.external);
+    const handleSubmitCreate = (values: GatewayGuardrailFormValues) => {
+      if (!selectedTemplate) return;
+      onSubmitForm(values, selectedTemplate.id);
+    };
+    const isExternal = Boolean(selectedTemplate?.external);
+    const dialogSize = getGuardrailDialogSize(selectedTemplate?.id ?? null);
     return (
-      <ConnectedGuardrailFormDialog
-        key={selectedTemplate.id}
-        organizationId={organizationId}
-        title={selectedTemplate.name}
-        submitLabel={isExternal ? "Test and save" : "Add guardrail"}
-        templateKind={selectedTemplate.id}
-        availablePresets={selectedTemplate.presets}
-        externalTest={isExternal ? externalTest : undefined}
-        initialValues={{
-          name: selectedTemplate.name,
-          presets: [...selectedTemplate.defaultPresets],
-          secretPrefixes: [],
-          containsWords: [],
-          customRegex: null,
-          action:
-            GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[selectedTemplate.guardrailType]
-              .defaultAction,
-          scope: "LAST_TURN",
-          redactionLabel: GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
-          targets: [EVERYONE_TARGET_OPTION],
-        }}
-        initialTestText={selectedTemplate.sampleTestText}
-        targetPicker={targetPicker}
-        isSubmitting={isSubmitting}
-        errorMessage={errorMessage}
-        onBack={handleBack}
-        onContactSupport={onContactSupport}
-        onSubmit={onSubmitForm}
-      />
+      <Dialog
+        title={selectedTemplate ? selectedTemplate.name : "Add a guardrail"}
+        size={dialogSize}
+        closeOnInteractionOutside={selectedTemplate === null}
+        noCapture={selectedTemplate !== null}
+        back={
+          selectedTemplate
+            ? { onClick: handleBack, label: "Back to guardrail types" }
+            : undefined
+        }
+      >
+        {selectedTemplate === null ? (
+          <GatewayGuardrailTemplateGallery
+            activeTab={galleryTab}
+            onActiveTabChange={setGalleryTab}
+            onSelectTemplate={setSelectedTemplate}
+          />
+        ) : (
+          <ConnectedGuardrailFormContent
+            key={selectedTemplate.id}
+            organizationId={organizationId}
+            submitLabel={isExternal ? "Test and save" : "Add guardrail"}
+            templateKind={selectedTemplate.id}
+            availablePresets={selectedTemplate.presets}
+            externalTest={isExternal ? externalTest : undefined}
+            initialValues={{
+              name: selectedTemplate.name,
+              presets: [...selectedTemplate.defaultPresets],
+              secretPrefixes: [],
+              containsWords: [],
+              customRegex: null,
+              action: resolveSupportedGuardrailAction(
+                selectedTemplate.guardrailType,
+                selectedTemplate.defaultAction ??
+                  GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[
+                    selectedTemplate.guardrailType
+                  ].defaultAction,
+              ),
+              scope: "LAST_TURN",
+              redactionLabel: GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
+              targets: [EVERYONE_TARGET_OPTION],
+            }}
+            initialTestText={selectedTemplate.sampleTestText}
+            targetPicker={targetPicker}
+            isSubmitting={isSubmitting}
+            errorMessage={errorMessage}
+            onContactSupport={onContactSupport}
+            onSubmit={handleSubmitCreate}
+          />
+        )}
+      </Dialog>
     );
   }
 
@@ -362,42 +443,60 @@ function GuardrailDialogContent({
     GuardrailDialogState,
     { mode: "edit" }
   >;
-  const { templateKind, availablePresets } = resolveEditableTemplate(guardrail);
-  const isExternal = guardrail.type === "BEDROCK";
+  const { templateKind, availablePresets } =
+    resolveGuardrailTemplate(guardrail);
+  const isExternal = guardrail.type !== "REGEX";
   const initialAction = resolveSupportedGuardrailAction(
     guardrail.type,
     guardrail.action,
   );
+  const handleSubmitEdit = (values: GatewayGuardrailFormValues) => {
+    onSubmitForm(values, templateKind);
+  };
 
   return (
-    <ConnectedGuardrailFormDialog
-      key={guardrail.id}
-      organizationId={organizationId}
+    <Dialog
       title="Edit guardrail"
-      submitLabel={isExternal ? "Test and save" : "Save changes"}
-      templateKind={templateKind}
-      availablePresets={availablePresets}
-      hasSavedApiKey={isExternal}
-      externalTest={isExternal ? externalTest : undefined}
-      initialValues={{
-        name: guardrail.name,
-        presets: guardrail.presets,
-        secretPrefixes: guardrail.secretPrefixes,
-        containsWords: guardrail.containsWords,
-        customRegex: guardrail.customRegex,
-        bedrock: guardrail.bedrock ?? undefined,
-        action: initialAction,
-        scope: guardrail.scope,
-        redactionLabel:
-          guardrail.redactionLabel ?? GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
-        targets: assignmentsToTargetOptions(guardrail.assignments),
-      }}
-      targetPicker={targetPicker}
-      isSubmitting={isSubmitting}
-      errorMessage={errorMessage}
-      onContactSupport={onContactSupport}
-      onSubmit={onSubmitForm}
-    />
+      size={getGuardrailDialogSize(templateKind)}
+      noCapture
+    >
+      <ConnectedGuardrailFormContent
+        key={guardrail.id}
+        organizationId={organizationId}
+        guardrailId={guardrail.id}
+        submitLabel={isExternal ? "Test and save" : "Save changes"}
+        templateKind={templateKind}
+        availablePresets={availablePresets}
+        isEditMode
+        hasSavedApiKey={isExternal}
+        externalTest={isExternal ? externalTest : undefined}
+        initialValues={{
+          name: guardrail.name,
+          presets: guardrail.presets,
+          secretPrefixes: guardrail.secretPrefixes,
+          containsWords: guardrail.containsWords,
+          customRegex: guardrail.customRegex,
+          external:
+            isExternalGuardrailType(guardrail.type) && guardrail.externalConfig
+              ? {
+                  type: guardrail.type,
+                  config: guardrail.externalConfig,
+                }
+              : undefined,
+          action: initialAction,
+          scope: guardrail.scope,
+          redactionLabel:
+            guardrail.redactionLabel ??
+            GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
+          targets: assignmentsToTargetOptions(guardrail.assignments),
+        }}
+        targetPicker={targetPicker}
+        isSubmitting={isSubmitting}
+        errorMessage={errorMessage}
+        onContactSupport={onContactSupport}
+        onSubmit={handleSubmitEdit}
+      />
+    </Dialog>
   );
 }
 
@@ -416,9 +515,13 @@ function toRegexActionInput(
     };
   }
   if (action === "BLOCK") {
+    const scope = resolveSupportedGuardrailScope(
+      "BLOCK",
+      values.scope ?? "LAST_TURN",
+    );
     return {
       action,
-      scope: "LAST_TURN" as const,
+      scope: scope as "LAST_TURN" | "OUTPUT" | "LAST_TURN_AND_OUTPUT",
     };
   }
   return {
@@ -427,24 +530,51 @@ function toRegexActionInput(
   };
 }
 
-function ConnectedGuardrailFormDialog({
+function ConnectedGuardrailFormContent({
   organizationId,
+  guardrailId,
   ...props
-}: Omit<GatewayGuardrailFormDialogProps, "customRegexPreview"> & {
+}: Omit<
+  GatewayGuardrailFormDialogProps,
+  | "customRegexPreview"
+  | "bedrockRoleAuth"
+  | "decisionModelConnections"
+  | "gatewayModelsHref"
+> & {
   organizationId: string;
+  guardrailId?: string;
 }) {
   const isCustomRegex = props.templateKind === "custom_regex";
+  const isBedrock = props.templateKind === "bedrock";
+  const isDecisionModel = props.templateKind === "decision_model";
   const customRegexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
     enabled: isCustomRegex,
     initialPattern: props.initialValues.customRegex ?? "",
     initialText: props.initialTestText ?? "",
   });
+  const bedrockRoleAuth = useGatewayBedrockRoleAuth({
+    organizationId,
+    target: "guardrail",
+    resourceId: guardrailId,
+    enabled: isBedrock,
+  });
+  const decisionModelConnections = useGatewayDecisionModelConnections(
+    organizationId,
+    { enabled: isDecisionModel },
+  );
 
   return (
     <GatewayGuardrailFormDialog
       {...props}
       customRegexPreview={isCustomRegex ? customRegexPreview : undefined}
+      bedrockRoleAuth={isBedrock ? bedrockRoleAuth : undefined}
+      decisionModelConnections={
+        isDecisionModel ? decisionModelConnections : undefined
+      }
+      gatewayModelsHref={
+        isDecisionModel ? buildGatewayModelsUrl(organizationId) : undefined
+      }
     />
   );
 }
@@ -477,7 +607,19 @@ function getTestOutcome({
       failure: { title: "Provider response", ...data.providerResponse },
     };
   }
-  return { status: "success" };
+  return {
+    status: "success",
+    decisionModelResults:
+      data && "decisionModelResults" in data
+        ? data.decisionModelResults
+        : undefined,
+  };
+}
+
+function getGuardrailDialogSize(
+  templateKind: GatewayGuardrailTemplateKind | null,
+) {
+  return templateKind === "decision_model" ? ("xl" as const) : ("lg" as const);
 }
 
 function getMutationErrorMessage(
@@ -489,58 +631,4 @@ function getMutationErrorMessage(
 ) {
   const active = mutations[mode];
   return active.isError ? (active.error?.message ?? "Try again.") : null;
-}
-
-function resolveEditableTemplate(guardrail: GatewayGuardrailRow): {
-  templateKind: GatewayGuardrailTemplateKind;
-  availablePresets: readonly GatewayGuardrailPreset[];
-} {
-  if (guardrail.type === "BEDROCK") {
-    return { templateKind: "bedrock", availablePresets: [] };
-  }
-  if (
-    guardrail.presets.length === 0 &&
-    guardrail.secretPrefixes.length === 0 &&
-    guardrail.containsWords.length === 0 &&
-    guardrail.customRegex
-  ) {
-    return { templateKind: "custom_regex", availablePresets: [] };
-  }
-  if (
-    guardrail.presets.length === 0 &&
-    guardrail.secretPrefixes.length === 0 &&
-    guardrail.containsWords.length > 0
-  ) {
-    return { templateKind: "contains", availablePresets: [] };
-  }
-  const hasSecrets =
-    guardrail.secretPrefixes.length > 0 ||
-    (guardrail.presets.length > 0 &&
-      guardrail.presets.every(
-        (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "secrets",
-      ));
-  if (hasSecrets) {
-    const secretsTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === "secrets",
-    );
-    return {
-      templateKind: "secrets",
-      availablePresets:
-        secretsTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS,
-    };
-  }
-  const piiTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-    (template) => template.id === "pii",
-  );
-  const allPii =
-    guardrail.presets.length > 0 &&
-    guardrail.presets.every(
-      (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "pii",
-    );
-  return {
-    templateKind: "pii",
-    availablePresets: allPii
-      ? (piiTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS)
-      : GATEWAY_GUARDRAIL_PRESET_KEYS,
-  };
 }

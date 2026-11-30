@@ -1,4 +1,4 @@
-import { ListTree, Pencil, RotateCcw } from "@langfuse/icons";
+import { Ban, ListTree, Pencil, RotateCcw } from "@langfuse/icons";
 
 import {
   TableCard,
@@ -13,11 +13,15 @@ import type { TableProps } from "@/src/components/design-system/table/Table";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { RouterOutputs } from "@/src/utils/api";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   GATEWAY_BUDGET_STATUSES,
   type GatewayBudgetStatus,
 } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import {
+  GATEWAY_ADMIN_SET_BUDGET_CHANGE_REASON,
+  GATEWAY_ADMIN_SET_BUDGET_RESET_REASON,
+  GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON,
+} from "@/src/features/ai-gateway/constants/gatewayAdminSetBudgetReasons";
 import {
   GATEWAY_SPEND_TABS,
   type GatewaySpendTab,
@@ -68,7 +72,9 @@ const statusOptions: { value: GatewayBudgetStatus; label: string }[] = [
 /** Fits "Default budget" next to its radio dot in the open menu, which is as wide as the trigger. */
 const STATUS_FILTER_MIN_WIDTH_PX = 160;
 
-const budgetSkeleton = <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />;
+const budgetSkeleton = (
+  <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />
+);
 
 const intervalLabels = new Map(
   gatewaySpendBudgetIntervalOptions.map(({ value, label }) => [value, label]),
@@ -158,7 +164,7 @@ const columnsByTab: Record<
 
 const notEditableReasons = {
   users: "Only gateway admins can change user budgets.",
-  apiKeys: "A gateway admin set this budget, so only an admin can change it.",
+  apiKeys: GATEWAY_ADMIN_SET_BUDGET_CHANGE_REASON,
 } as const satisfies Record<GatewaySpendTab, string>;
 
 const noBudgetResetReasons = {
@@ -202,6 +208,10 @@ export function GatewayBudgetsTable({
       type: "item" as const,
       title: "Edit budget",
       icon: Pencil,
+      description:
+        tab === "apiKeys" && !row.isEditable
+          ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
+          : undefined,
       disabled: row.isEditable
         ? undefined
         : { reason: notEditableReasons[tab] },
@@ -211,10 +221,11 @@ export function GatewayBudgetsTable({
       id: "resetBudget",
       type: "item" as const,
       title: "Reset budget",
-      icon: RotateCcw,
-      disabled: row.spendLimit
-        ? undefined
-        : { reason: noBudgetResetReasons[tab] },
+      icon: isResetLockedByAdmin(row) ? Ban : RotateCcw,
+      description: isResetLockedByAdmin(row)
+        ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
+        : undefined,
+      disabled: getResetBudgetDisabled(row, tab),
       onClick: () => onResetBudget(row),
     },
     ...(ingestionProjectId
@@ -261,6 +272,18 @@ export function GatewayBudgetsTable({
       noResultsMessage={isFiltered ? copy.noMatches : copy.noBudgets}
     />
   );
+}
+
+function getResetBudgetDisabled(row: GatewayBudgetRow, tab: GatewaySpendTab) {
+  if (!row.spendLimit) return { reason: noBudgetResetReasons[tab] };
+  if (!row.canResetBudget) {
+    return { reason: GATEWAY_ADMIN_SET_BUDGET_RESET_REASON };
+  }
+  return undefined;
+}
+
+function isResetLockedByAdmin(row: GatewayBudgetRow) {
+  return row.spendLimit !== null && !row.canResetBudget;
 }
 
 function toGatewayBudgetStatus(value: string): GatewayBudgetStatus {

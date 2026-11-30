@@ -65,6 +65,7 @@ import {
 import { FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS } from "../utils/searchText";
 import { escapeSqlLikePattern } from "../utils/sqlLike";
 import { QueryCompileError } from "./errors";
+import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { describeRelation } from "./relations";
 import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
 import { ClickHouseOperationNodeTransformer } from "./transformer";
@@ -368,6 +369,18 @@ function aggregate<T>(
 export function typedValue<T>(value: unknown, type: string): ChExpression<T> {
   return new ExpressionWrapper(ValueNode.create(new TypedParam(value, type)));
 }
+
+/**
+ * A `Date` bound as `{p:DateTime64(3, 'UTC')}` with its UTC wall-clock
+ * string, as the string builder binds time bounds; ClickHouse compares it
+ * exactly against the `DateTime64(6)` / `DateTime64(3)` columns, and against
+ * the ledger's `DateTime('UTC')` `ingested_at` with its milliseconds kept.
+ */
+export const utcDateTime = (date: Date): ChExpression<Date> =>
+  typedValue<Date>(
+    convertDateToClickhouseDateTime(date),
+    "DateTime64(3, 'UTC')",
+  );
 
 /**
  * A constant inlined into the SQL text rather than bound, so code-defined
@@ -736,9 +749,49 @@ export function avgIf(
   return aggregate("avgIf", [value, condition]);
 }
 
+/** ClickHouse `minIf(value, condition)`: the smallest value among the matching rows. */
+export function minIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("minIf", [value, condition]);
+}
+
+/** ClickHouse `maxIf(value, condition)`: the largest value among the matching rows. */
+export function maxIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("maxIf", [value, condition]);
+}
+
+/**
+ * ClickHouse `sumIf(value, condition)`: the sum over the matching rows, NULL
+ * for a `Nullable` `value` when no row matches.
+ */
+export function sumIf<T extends number | null>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("sumIf", [value, condition]);
+}
+
+/** ClickHouse `sumMapIf(map, condition)`: per-key sums over the matching rows. */
+export function sumMapIf<V>(
+  map: Expression<Record<string, V>>,
+  condition: Expression<SqlBool>,
+): ChExpression<Record<string, V>> {
+  return aggregate("sumMapIf", [map, condition]);
+}
+
 /** ClickHouse `groupArray(value)`. */
 export function groupArray<T>(value: Expression<T>): ChExpression<T[]> {
   return aggregate("groupArray", [value]);
+}
+
+/** ClickHouse `flatten(arrays)`: the elements of every inner array, in order. */
+export function flatten<T>(arrays: Expression<T[][]>): ChExpression<T[]> {
+  return functionCall("flatten", [arrays]);
 }
 
 /** ClickHouse `groupUniqArray(value)`. */
@@ -1533,7 +1586,7 @@ class FinalPlugin implements KyselyPlugin {
       // cloneWithFroms appends; replacing the list avoids
       // `FROM scores AS s, scores AS s FINAL`.
       ...(node.from ? { from: FromNode.create(froms) } : {}),
-      ...(joins.length ? { joins } : {}),
+      ...(joins.length > 0 ? { joins } : {}),
     } as RootOperationNode;
   }
 

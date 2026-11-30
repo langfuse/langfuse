@@ -23,7 +23,7 @@ use crate::{
         resolution_origin,
     },
     observability::{ErrorOrigin, Wait},
-    providers::{ProviderError, RequestBody, Route, StreamOptions},
+    providers::{ForwardError, ProviderError, RequestBody, Route, StreamOptions},
     resolution::{ApiFormat, ResolutionError, SpendLimitExceeded},
     server::GatewayLifecycleState,
 };
@@ -242,9 +242,12 @@ async fn relay(
     // The reservation travels with the body, so a caller that disconnects mid-parse
     // cannot free budget while the parse still holds the body.
     let (parsed, reservation) = inference
-        .run_cpu(crate::cpu::CpuJob::ParseRequest, request_bytes, move || {
-            (parse_request_body(bytes, route.api_format()), reservation)
-        })
+        .run_cpu(
+            crate::cpu::CpuJob::ParseRequest,
+            crate::cpu::CpuClass::Standard,
+            request_bytes,
+            move || (parse_request_body(bytes, route.api_format()), reservation),
+        )
         .instrument(tracing::info_span!(
             "request.parse",
             otel.kind = "internal",
@@ -291,7 +294,13 @@ async fn relay(
             correlation,
         )
         .await
-        .map_err(InferenceHttpError::Provider)
+        .map_err(|error| match error {
+            ForwardError::Provider(provider) => InferenceHttpError::Provider(provider),
+            ForwardError::GuardrailBlocked(rejection) => {
+                InferenceHttpError::Resolution(ResolutionError::GuardrailBlocked(rejection))
+            }
+            ForwardError::Busy => InferenceHttpError::Resolution(ResolutionError::Busy),
+        })
 }
 
 /// The caller body, parsed once on arrival.
@@ -409,7 +418,7 @@ fn parse_request_body(
     api_format: ApiFormat,
 ) -> Result<ParsedRequest, InferenceHttpError> {
     let seed = MembersSeed {
-        scanned: crate::capture::guardrail_members(api_format),
+        scanned: crate::capture::request_spec(api_format).members,
     };
     let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
     let members = serde::de::DeserializeSeed::deserialize(seed, &mut deserializer)
@@ -437,7 +446,7 @@ fn parse_request_body(
         }
         Seen::Duplicated => StreamOptions::Duplicated,
     };
-    let mut scanned = ScannedMembers::default();
+    let mut scanned = ScannedMembers::new(seed.scanned);
     for (name, seen) in seed.scanned.iter().zip(members.scanned) {
         match seen {
             Seen::Absent => {}
@@ -912,6 +921,16 @@ impl InferenceHttpError {
             response
                 .headers_mut()
                 .insert(header::RETRY_AFTER, retry_after_secs.into());
+        }
+        if matches!(
+            &self,
+            Self::Resolution(ResolutionError::GuardrailBlocked(rejection))
+                if rejection.disable_retry()
+        ) {
+            response.headers_mut().insert(
+                header::HeaderName::from_static("x-should-retry"),
+                header::HeaderValue::from_static("false"),
+            );
         }
         response
     }

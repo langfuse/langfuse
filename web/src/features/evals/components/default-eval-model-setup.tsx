@@ -7,7 +7,6 @@ import { Button } from "@/src/components/ui/button";
 import { api } from "@/src/utils/api";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import type { ToastOperation } from "@/src/features/notifications/toastAnalytics";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useEvaluationModel } from "@/src/features/evals/hooks/useEvaluationModel";
 import { DeleteEvaluationModelButton } from "@/src/components/deleteButton";
 import { ManageDefaultEvalModel } from "@/src/features/evals/components/ManageDefaultEvalModel";
@@ -154,7 +153,7 @@ export function DefaultEvalModelSetup({
   });
 
   if (setup.isDefaultModelLoading) {
-    return <Skeleton className="h-[500px] w-full" />;
+    return <div className="bg-skeleton h-[500px] w-full rounded-md" />;
   }
 
   return (
@@ -271,7 +270,7 @@ export function InlineDefaultEvalModelSetup({
   });
 
   if (setup.isDefaultModelLoading) {
-    return <Skeleton className="h-[360px] w-full" />;
+    return <div className="bg-skeleton h-[360px] w-full rounded-md" />;
   }
 
   return (

@@ -133,6 +133,8 @@ export default {
         "unicorn/throw-new-error": "warn",
         "prefer-promise-reject-errors": "warn",
         radix: "warn",
+        "default-param-last": "warn",
+        "prefer-const": "warn",
         "no-use-before-define": [
           "warn",
           {
@@ -141,6 +143,7 @@ export default {
           },
         ],
         "@repo/no-exotic-operators": "warn",
+        "@repo/no-length-as-boolean": "error",
         "@repo/no-restricted-prisma-writes": [
           "warn",
           {

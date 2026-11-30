@@ -5,6 +5,7 @@ import {
   getTracingReadinessSettings,
 } from "@langfuse/shared/src/server";
 import {
+  sortTopicFacets,
   TOPICS_COST_ESTIMATE_MAX_FACETS,
   topicIdSchema,
   topicFacetRefSchema,
@@ -323,7 +324,7 @@ async function publishedTopicMap(input: {
       cohortRange.data,
     )
   ).sort((a, b) => (a.traceId ?? "").localeCompare(b.traceId ?? ""));
-  if (!discoveryAssignments.length)
+  if (discoveryAssignments.length === 0)
     return {
       ...unavailable,
       reason: "The discovery cohort is unavailable for this map.",
@@ -499,8 +500,8 @@ export const topicsRouter = createTRPCRouter({
   previewTraces: topicsProcedure
     .input(topicTraceSelectionSchema)
     .query(({ input, ctx }) => previewTopicTraces(input, ctx.prisma)),
-  facets: topicsProcedure.query(({ input }) =>
-    listTopicFacets(input.projectId),
+  facets: topicsProcedure.query(async ({ input }) =>
+    sortTopicFacets(await listTopicFacets(input.projectId)),
   ),
   saveFacet: topicsWriteProcedure
     .input(

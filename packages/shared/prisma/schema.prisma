@@ -404,6 +404,9 @@ model GatewayAiConnection {
   baseURL             String?                 @map("base_url")
   extraHeaders        String?                 @map("extra_headers")
   extraHeaderKeys     String[]                @default([]) @map("extra_header_keys")
+  // Encrypted. Bedrock IAM role auth: sent when assuming the customer's role.
+  // Derived by Langfuse, never accepted as input, and kept when the role changes.
+  externalId          String?                 @map("external_id")
   createdAt           DateTime                @default(now()) @map("created_at")
   updatedAt           DateTime                @default(now()) @updatedAt @map("updated_at")
 
@@ -501,6 +504,12 @@ enum GatewayGuardrailType {
   REGEX
   // External AWS Bedrock Guardrail evaluated via ApplyGuardrail.
   BEDROCK
+  // External OpenAI Moderation API (`/v1/moderations`).
+  OPENAI_MODERATION
+  // External Lakera Guard project evaluated via its v2 guard API.
+  LAKERA
+  // External decision model evaluated via a gateway connection's `/v1/decisions` endpoint.
+  DECISION_MODEL
 }
 
 enum GatewayGuardrailAction {
@@ -513,6 +522,9 @@ enum GatewayGuardrailAction {
 enum GatewayGuardrailScope {
   LAST_TURN
   ENTIRE_INPUT
+  OUTPUT
+  LAST_TURN_AND_OUTPUT
+  ENTIRE_INPUT_AND_OUTPUT
 }
 
 enum GatewayGuardrailAssignmentScope {
@@ -521,8 +533,8 @@ enum GatewayGuardrailAssignmentScope {
   USER
 }
 
-// A rule set the AI gateway checks each request against. Assignments decide
-// which keys it applies to.
+// A rule set the AI gateway checks each request and/or response against.
+// Assignments decide which keys it applies to.
 model GatewayGuardrail {
   id                  String                       @id @default(cuid())
   organizationId      String                       @map("organization_id")
@@ -532,10 +544,16 @@ model GatewayGuardrail {
   action              GatewayGuardrailAction
   scope               GatewayGuardrailScope        @default(LAST_TURN)
   // For REGEX: { "presets": [...], "secretPrefixes": [...], "containsWords": [...], "customRegex": "..." };
-  // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." }.
+  // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
+  // For OPENAI_MODERATION: { "region": "us" | "eu" };
+  // For LAKERA: { "region": "...", "projectId": "..." } (projectId optional).
+  // For DECISION_MODEL: { "connectionId": "...", "model": "...", "questions": [{ "id": "...", "question": "...", "criteria": { "true": "...", "false": "..." }, "threshold": 0.7 }] }.
   config              Json                         @default("{}") @db.JsonB
   // Encrypted credential for external guardrail providers (e.g. Bedrock API key); null for REGEX.
   encryptedCredential String?                      @map("encrypted_credentials")
+  // Encrypted. Bedrock IAM role auth: sent when assuming the customer's role.
+  // Derived by Langfuse, never accepted as input, and kept when the role changes.
+  externalId          String?                      @map("external_id")
   // Replacement text used when action is REDACT (e.g. "[REDACTED]", "[PHONE]"); null otherwise.
   redactionLabel      String?                      @map("redaction_label")
   createdBy           String?                      @map("created_by")
@@ -2100,6 +2118,7 @@ enum DashboardWidgetViews {
   SCORES_NUMERIC
   SCORES_CATEGORICAL
   SCORES_BOOLEAN
+  BILLABLE_UNITS
 }
 
 enum DashboardWidgetChartType {
@@ -2369,6 +2388,7 @@ enum MonitorView {
   SCORES_NUMERIC
   SCORES_CATEGORICAL
   SCORES_BOOLEAN
+  BILLABLE_UNITS
 }
 
 enum MonitorSeverity {

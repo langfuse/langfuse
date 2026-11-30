@@ -1,6 +1,6 @@
 {
   "name": "web",
-  "version": "4.88.0",
+  "version": "4.89.0",
   "private": true,
   "license": "MIT",
   "engines": {
@@ -139,7 +139,7 @@
     "fflate": "0.8.3",
     "highlight.js": "^11.12.0",
     "https-proxy-agent": "^7.0.6",
-    "ioredis": "^5.10.1",
+    "ioredis": "catalog:",
     "jose": "6.2.3",
     "json-schema-faker": "0.6.1",
     "lodash": "^4.18.1",
@@ -223,7 +223,7 @@
     "dotenv-expand": "^10.0.0",
     "esbuild": "0.28.1",
     "eslint-import-resolver-typescript": "^3.5.2",
-    "eslint-plugin-boundaries": "7.2.0",
+    "eslint-plugin-boundaries": "7.4.4",
     "eslint-plugin-check-file": "3.3.2",
     "eslint-plugin-react-you-might-not-need-an-effect": "^1.0.1",
     "eslint-plugin-storybook": "10.6.2",

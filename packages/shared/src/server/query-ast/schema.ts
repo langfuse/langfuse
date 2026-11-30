@@ -8,8 +8,6 @@
  *    pass consults (`typecheck.ts`).
  *  - `TABLE_BIND_TYPES` — the ClickHouse bind types the compiler uses when a
  *    value is compared to a known column (`compiler.ts`).
- *  - `TENANTED_TABLES` — the relations the tenancy pass must scope
- *    (`tenancy.ts`).
  *  - `DEDUP_SPECS` — the per-table read idiom the lowering pass applies
  *    (`dedup.ts`). Each table names an existing production mechanism; the
  *    pass does not invent a new one.
@@ -36,6 +34,7 @@ export type ChColumnType =
   | "Nullable(String)"
   | "Float64"
   | "Decimal(18,12)"
+  | "DateTime('UTC')"
   | "DateTime64(3)"
   | "DateTime64(3, 'UTC')"
   | "DateTime64(6)"
@@ -81,6 +80,7 @@ type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
           : T extends "Nullable(UInt16)"
             ? number | null
             : T extends
+                  | "DateTime('UTC')"
                   | "DateTime64(3)"
                   | "DateTime64(3, 'UTC')"
                   | "DateTime64(6)"
@@ -116,6 +116,7 @@ const RUNTIME_TYPE: Record<ChColumnType, ColumnDataType> = {
   // ClickHouse stores Bool as UInt8, so numeric aggregates accept it.
   Bool: "number",
   "Nullable(UInt16)": "number",
+  "DateTime('UTC')": "date",
   "DateTime64(3)": "date",
   "DateTime64(3, 'UTC')": "date",
   "DateTime64(6)": "date",
@@ -151,13 +152,6 @@ export type DedupSpec =
 function defineTable<const Cols extends Record<string, ChColumnType>>(spec: {
   columns: Cols;
   /**
-   * Whether the tenancy pass must inject a `project_id` scope. Defaults to
-   * `true`: every relation modeled here is project-gated, and defaulting on is
-   * fail-closed — a table added without this flag is still scoped. Set `false`
-   * only for a genuinely global relation.
-   */
-  tenant?: boolean;
-  /**
    * Existing read-time collapse for this table. Omit until the family is
    * migrated; `none` is an explicit "do not collapse" (immutable rows).
    */
@@ -165,7 +159,6 @@ function defineTable<const Cols extends Record<string, ChColumnType>>(spec: {
 }) {
   return {
     columns: spec.columns,
-    tenant: spec.tenant ?? true,
     dedup: spec.dedup,
   };
 }
@@ -434,6 +427,20 @@ const TABLE_REGISTRY = {
       created_at: "DateTime64(3, 'UTC')",
     },
   }),
+  // Append-only billing ledger, one row per ingestion of a billable unit
+  // (`0057_create_billable_events`). No dedup: readers that count units
+  // deduplicate themselves (`uniq` over event type and id). Only the columns
+  // the dashboard view reads; `event_type` and `environment` are
+  // `LowCardinality(String)`, an encoding the registry does not model.
+  billable_events: defineTable({
+    columns: {
+      ingested_at: "DateTime('UTC')",
+      project_id: "String",
+      event_type: "String",
+      event_id: "String",
+      environment: "String",
+    },
+  }),
 } as const;
 
 type RowOf<Cols extends Record<string, ChColumnType>> = {
@@ -566,6 +573,7 @@ export const UNMODELED_COLUMNS: Record<
     "origin",
     "coordinates",
   ],
+  billable_events: ["event_time", "event_bytes"],
 };
 
 /**
@@ -585,13 +593,6 @@ export const COLUMN_DATA_TYPES: Record<string, ColumnDataType> = lookupTable(
 /** Every registry relation name, the logical events relations included. */
 export const REGISTRY_TABLES: ReadonlySet<string> = new Set(
   Object.keys(TABLE_REGISTRY),
-);
-
-/** Derived set of relations the tenancy pass must scope. */
-export const TENANTED_TABLES = new Set<string>(
-  Object.entries(TABLE_REGISTRY)
-    .filter(([, spec]) => spec.tenant)
-    .map(([name]) => name),
 );
 
 /** Derived per-table read idioms, keyed by table name. */
@@ -618,6 +619,7 @@ const BIND_TYPE: Record<ChColumnType, string> = {
   // A bound value is never NULL; NULL checks compile to `IS NULL`.
   "Nullable(String)": "String",
   "Nullable(UInt16)": "UInt16",
+  "DateTime('UTC')": "DateTime('UTC')",
   "DateTime64(3)": "DateTime64(3)",
   // Binds with the zone, so the UTC string of a `Date` parses as UTC on any
   // server timezone.
