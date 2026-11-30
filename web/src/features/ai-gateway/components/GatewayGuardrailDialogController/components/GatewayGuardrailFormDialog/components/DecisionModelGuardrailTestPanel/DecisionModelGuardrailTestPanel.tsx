@@ -43,29 +43,18 @@ export function DecisionModelGuardrailTestPanel({
   const inputId = useId();
   const results =
     outcome?.status === "success" ? (outcome.decisionModelResults ?? []) : null;
-  const anyMatched = Boolean(results?.some((result) => result.matched));
   const matchBadgeColor = action === "BLOCK" ? "error" : "warning";
   const matchLabel = action === "BLOCK" ? "Block" : "Log";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <label
-          htmlFor={inputId}
-          className="text-foreground inline-flex items-center gap-1.5 text-sm leading-none font-bold"
-        >
-          <FlaskConical size="base" color="muted" aria-hidden />
-          <span>Test</span>
-        </label>
-        {results && results.length > 0 ? (
-          <Badge
-            color={anyMatched ? matchBadgeColor : "success"}
-            text={
-              anyMatched ? `Matches (${matchLabel.toLowerCase()})` : "No match"
-            }
-          />
-        ) : null}
-      </div>
+      <label
+        htmlFor={inputId}
+        className="text-foreground inline-flex items-center gap-1.5 text-sm leading-none font-bold"
+      >
+        <FlaskConical size="base" color="muted" aria-hidden />
+        <span>Test</span>
+      </label>
 
       <p className="text-muted-foreground text-xs leading-relaxed">
         Paste sample text to score against your questions using the thresholds
