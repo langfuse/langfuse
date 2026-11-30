@@ -1,10 +1,10 @@
+/* eslint-disable @repo/export-rules */
 import { env } from "@/src/env.mjs";
 import {
   GATEWAY_PAGE_SLUGS,
   type GatewayPageSlug,
 } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
 import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
-import { isGatewayBudgetsPageAvailable } from "@/src/features/ai-gateway/fns/isGatewayBudgetsPageAvailable";
 
 /** Which AI Gateway pages a member sees in an organization. */
 export function gatewayPageAccess({
@@ -37,6 +37,7 @@ export function gatewayPageAccess({
         canReadGateway,
         canManageGateway,
       }),
+    showGuardrails: isAiGatewayEnabled && (canReadGateway || canManageGateway),
   };
 }
 
@@ -54,8 +55,8 @@ export function gatewayPageVisibility(
   return {
     [GATEWAY_PAGE_SLUGS.overview]: showSetup || showOwnUsageAnalytics,
     [GATEWAY_PAGE_SLUGS.models]: access.showModels || showSetup,
-    [GATEWAY_PAGE_SLUGS.budgets]:
-      access.showApiKeys && isGatewayBudgetsPageAvailable(),
+    [GATEWAY_PAGE_SLUGS.budgets]: access.showApiKeys,
+    [GATEWAY_PAGE_SLUGS.guardrails]: access.showGuardrails,
     [GATEWAY_PAGE_SLUGS.apiKeys]: access.showApiKeys,
   };
 }

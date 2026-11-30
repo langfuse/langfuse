@@ -3,7 +3,7 @@ import { prisma, Role } from "@langfuse/shared/src/db";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
-import { getOrganizationPlanServerSide } from "@/src/features/entitlements/server/getPlan";
+import { getSfdcResolvedPlan } from "./getSfdcResolvedPlan";
 import { deriveLeadSourceFromMemberships } from "./leadSource";
 import { getSfdcService, toSfdcPlan, type SfdcService } from "./sfdcService";
 
@@ -51,7 +51,7 @@ export async function syncOrgPlanChangeToSfdc(args: {
 }): Promise<void> {
   const { orgBeforeUpdate, updatedCloudConfig, billingCycleAnchor } = args;
 
-  const planBefore = getOrganizationPlanServerSide(
+  const planBefore = getSfdcResolvedPlan(
     orgBeforeUpdate.cloudConfig ?? undefined,
   );
   const parsedUpdated = CloudConfigSchema.safeParse(updatedCloudConfig);
@@ -64,7 +64,7 @@ export async function syncOrgPlanChangeToSfdc(args: {
     );
     return;
   }
-  const planAfter = getOrganizationPlanServerSide(parsedUpdated.data);
+  const planAfter = getSfdcResolvedPlan(parsedUpdated.data);
   if (planBefore === planAfter) return;
 
   const sfdcPlan = toSfdcPlan(planAfter);

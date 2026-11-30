@@ -9,12 +9,16 @@ import {
 } from "@/src/features/public-api/types/models";
 
 import {
+  ForbiddenError,
   InvalidRequestError,
   LangfuseNotFoundError,
   ModelScope,
 } from "@langfuse/shared";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
-import { clearModelCacheForProject } from "@langfuse/shared/src/server";
+import {
+  clearModelCacheForProject,
+  visibleModelsWhere,
+} from "@langfuse/shared/src/server";
 import type { z } from "zod";
 
 const modelPricingInclude = {
@@ -64,9 +68,32 @@ type UpsertModelInput = z.infer<typeof GetModelV1Query> & {
 
 type DeleteModelInput = z.infer<typeof DeleteModelV1Query> & ModelAuditScope;
 
-const visibleModelsWhere = (projectId: string) => ({
-  OR: [{ projectId }, { scope: ModelScope.LANGFUSE }],
-});
+const ORGANIZATION_MODEL_READ_ONLY_MESSAGE =
+  "This model is defined by the organization and cannot be changed through a project. Change it with the organization models API, or create a project model with the same modelName to override it.";
+
+const assertNotOwnOrganizationModel = async ({
+  tx,
+  projectId,
+  modelId,
+}: {
+  tx: Prisma.TransactionClient;
+  projectId: string;
+  modelId: string;
+}) => {
+  const organizationModel = await tx.model.findFirst({
+    where: {
+      AND: [
+        { id: modelId, scope: ModelScope.ORGANIZATION },
+        visibleModelsWhere(projectId),
+      ],
+    },
+    select: { id: true },
+  });
+
+  if (organizationModel) {
+    throw new ForbiddenError(ORGANIZATION_MODEL_READ_ONLY_MESSAGE);
+  }
+};
 
 const createModelPricing = async ({
   tx,
@@ -285,6 +312,7 @@ export const upsertModelForApi = async ({
     });
 
     if (existingModel && existingModel.projectId !== projectId) {
+      await assertNotOwnOrganizationModel({ tx, projectId, modelId });
       throw new LangfuseNotFoundError("No model with this id found.");
     }
 
@@ -372,6 +400,7 @@ export const deleteModelForApi = async ({
   });
 
   if (!model) {
+    await assertNotOwnOrganizationModel({ tx: prisma, projectId, modelId });
     throw new LangfuseNotFoundError(
       "No model with this id found. Note: You cannot delete built-in models, override them with a model with the same name.",
     );

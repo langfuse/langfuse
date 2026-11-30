@@ -231,7 +231,7 @@ const TurnCard = React.memo(
     onToggleCollapse: (traceId: string) => void;
     onSelect: (index: number, observationId?: string) => void;
     hasFilters: boolean;
-    onFilterObservationByName: (
+    onFilterObservationByName?: (
       name: string,
       operator: "any of" | "none of",
     ) => void;
@@ -332,6 +332,7 @@ export function ModernSessionSidebar(
         state: "loaded";
         traces: ModernSessionSidebarTrace[];
         activeTraceId: string | undefined;
+        peekTraceId?: string;
         search: string;
         onSearchChange: (search: string) => void;
         expandedTraceIds: ReadonlySet<string>;
@@ -344,7 +345,7 @@ export function ModernSessionSidebar(
         onLoadMoreObservations: () => void;
         onViewportUnderfilled?: () => void;
         filterControls?: ModernSessionSidebarFilterControls;
-        onFilterObservationByName: (
+        onFilterObservationByName?: (
           name: string,
           operator: "any of" | "none of",
         ) => void;
@@ -727,6 +728,7 @@ export function ModernSessionSidebar(
                   >
                     {props.observationLayout === "flat" && (
                       <SessionSidebarTraceCard
+                        isPeeked={trace.id === props.peekTraceId}
                         title={trace.name ?? "Trace"}
                         isActive={trace.id === activeTraceId}
                         number={sidebarTrace.turnNumber}
