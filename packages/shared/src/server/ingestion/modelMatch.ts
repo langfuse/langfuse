@@ -23,6 +23,11 @@ export type ModelWithPrices = {
   pricingTiers: PricingTierWithPrices[];
 };
 
+export type OrganizationModelPriceMatch = {
+  modelId: string;
+  prices: Record<string, number>;
+};
+
 /**
  * Cache entries live in a namespace made of a global epoch (rotated when
  * default prices change) and a per-project epoch (rotated when the project's
@@ -301,6 +306,84 @@ export async function findModelForOrganization(p: {
   );
   if (!model) return { model: null, pricingTiers: [] };
   return { model, pricingTiers: await findPricingTiersForModel(model.id) };
+}
+
+/**
+ * Matches a batch of model names against an organization's own and Langfuse's
+ * definitions in one query. Unmatched models and definitions with no prices on
+ * any tier are omitted so callers treat absence as unpriced.
+ */
+export async function findOrganizationModelPrices(p: {
+  organizationId: string;
+  models: readonly string[];
+}): Promise<Record<string, OrganizationModelPriceMatch>> {
+  const uniqueModels = [
+    ...new Set(p.models.filter((model) => model.length > 0)),
+  ];
+  if (uniqueModels.length === 0) return {};
+
+  const rows = await prisma.$queryRaw<
+    Array<{
+      requestedModel: string;
+      modelId: string | null;
+      prices: Record<string, unknown> | null;
+      hasAnyPrice: boolean | null;
+    }>
+  >(Prisma.sql`
+    SELECT
+      requested.model_name AS "requestedModel",
+      matched.id AS "modelId",
+      matched.default_tier_prices AS "prices",
+      matched.has_any_price AS "hasAnyPrice"
+    FROM unnest(${uniqueModels}::text[]) AS requested(model_name)
+    LEFT JOIN LATERAL (
+      SELECT
+        m.id,
+        COALESCE(
+          (
+            SELECT JSONB_OBJECT_AGG(p.usage_type, p.price)
+            FROM prices p
+            WHERE p.pricing_tier_id = (
+              SELECT pt.id
+              FROM pricing_tiers pt
+              WHERE pt.model_id = m.id
+              ORDER BY pt.is_default DESC, pt.priority ASC
+              LIMIT 1
+            )
+          ),
+          '{}'::jsonb
+        ) AS default_tier_prices,
+        EXISTS (
+          SELECT 1
+          FROM pricing_tiers pt
+          INNER JOIN prices p ON p.pricing_tier_id = pt.id
+          WHERE pt.model_id = m.id
+        ) AS has_any_price
+      FROM models m
+      WHERE ${organizationModelsSql(p.organizationId, "m")}
+        AND requested.model_name ~ m.match_pattern
+      ORDER BY
+        ${modelScopeRankSql("m")},
+        m.start_date DESC NULLS LAST,
+        m.updated_at DESC,
+        m.id
+      LIMIT 1
+    ) AS matched ON true
+  `);
+
+  const result: Record<string, OrganizationModelPriceMatch> = {};
+  for (const row of rows) {
+    if (!row.modelId || !row.hasAnyPrice) continue;
+    const prices: Record<string, number> = {};
+    for (const [usageType, value] of Object.entries(row.prices ?? {})) {
+      const numeric = Number(value);
+      if (Number.isFinite(numeric)) {
+        prices[usageType] = numeric;
+      }
+    }
+    result[row.requestedModel] = { modelId: row.modelId, prices };
+  }
+  return result;
 }
 
 async function matchVisibleModel(

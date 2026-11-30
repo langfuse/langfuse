@@ -7,19 +7,26 @@ import { ConnectionModelsSkeleton } from "@/src/features/ai-gateway/components/G
 import { ConnectionModelsEditor } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ConnectionModelsEditor";
 import { RefreshModelsButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/RefreshModelsButton/RefreshModelsButton";
 import { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
+import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 
 export type ManagedConnectionModelsProps = {
   organizationId: string;
   connectionId: string;
   /** Rendered next to the search field, e.g. the provider filter. */
   filter: ReactNode;
+  priceFilter: GatewayModelPriceFilter;
+  onPriceFilterChange: (filter: GatewayModelPriceFilter) => void;
+  onSetModelPrice?: (modelId: string) => void;
 };
 
-/** Model access for one provider credential, editable by gateway managers. */
+/** Model access for one provider connection, editable by gateway managers. */
 export function ManagedConnectionModels({
   organizationId,
   connectionId,
   filter,
+  priceFilter,
+  onPriceFilterChange,
+  onSetModelPrice,
 }: ManagedConnectionModelsProps) {
   const connectionModels = useGatewayConnectionModels({
     organizationId,
@@ -31,6 +38,9 @@ export function ManagedConnectionModels({
         organizationId={organizationId}
         connectionModels={connectionModels}
         filter={filter}
+        priceFilter={priceFilter}
+        onPriceFilterChange={onPriceFilterChange}
+        onSetModelPrice={onSetModelPrice}
       />
     </div>
   );
@@ -41,12 +51,18 @@ type ConnectionModelsContentProps = {
   connectionModels: ReturnType<typeof useGatewayConnectionModels>;
   /** Shown on the left, with the refresh button on the right, above the content until the table renders them in its toolbar. */
   filter: ReactNode;
+  priceFilter: GatewayModelPriceFilter;
+  onPriceFilterChange: (filter: GatewayModelPriceFilter) => void;
+  onSetModelPrice?: (modelId: string) => void;
 };
 
 function ConnectionModelsContent({
   organizationId,
   connectionModels,
   filter,
+  priceFilter,
+  onPriceFilterChange,
+  onSetModelPrice,
 }: ConnectionModelsContentProps) {
   const { connectionQuery, modelsQuery, retryQueries } = connectionModels;
   const connection = connectionQuery.data;
@@ -104,6 +120,9 @@ function ConnectionModelsContent({
         modelApiFormats={modelsQuery.data.modelApiFormats}
         connectionModels={connectionModels}
         filters={filter}
+        priceFilter={priceFilter}
+        onPriceFilterChange={onPriceFilterChange}
+        onSetModelPrice={onSetModelPrice}
       />
     </>
   );

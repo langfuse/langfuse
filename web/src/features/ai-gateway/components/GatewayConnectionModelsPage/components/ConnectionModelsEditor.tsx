@@ -7,6 +7,8 @@ import { RefreshModelsButton } from "@/src/features/ai-gateway/components/Gatewa
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
 import { useGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayModelAccess";
+import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
+import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 
@@ -18,6 +20,9 @@ type ConnectionModelsEditorProps = {
   modelApiFormats?: Readonly<Record<string, GatewayApiFormat[]>>;
   connectionModels: ReturnType<typeof useGatewayConnectionModels>;
   filters: ReactNode;
+  priceFilter: GatewayModelPriceFilter;
+  onPriceFilterChange: (filter: GatewayModelPriceFilter) => void;
+  onSetModelPrice?: (modelId: string) => void;
 };
 
 /**
@@ -31,6 +36,9 @@ export function ConnectionModelsEditor({
   modelApiFormats,
   connectionModels,
   filters,
+  priceFilter,
+  onPriceFilterChange,
+  onSetModelPrice,
 }: ConnectionModelsEditorProps) {
   const { isSaving, removeCustomModel, setModelsEnabled } = connectionModels;
   const modelAccess = useGatewayModelAccess({
@@ -38,12 +46,19 @@ export function ConnectionModelsEditor({
     connectionId: connection.id,
     allowedModels: connection.allowedModels,
   });
+  const modelPrices = useGatewayModelPrices({
+    organizationId,
+    models,
+    enabled: true,
+  });
+  const tableModelPrices = getTableModelPrices(modelPrices);
   const toolbarActions = useMemo(
     () => (
       <>
         <AddCustomModelDialogController
           organizationId={organizationId}
           connectionId={connection.id}
+          onRequestSetPrice={onSetModelPrice}
         >
           {({ openDialog }) => (
             <Button
@@ -59,7 +74,13 @@ export function ConnectionModelsEditor({
         <RefreshModelsButton connectionModels={connectionModels} />
       </>
     ),
-    [organizationId, connection.id, isSaving, connectionModels],
+    [
+      organizationId,
+      connection.id,
+      isSaving,
+      connectionModels,
+      onSetModelPrice,
+    ],
   );
 
   return (
@@ -68,6 +89,10 @@ export function ConnectionModelsEditor({
       provider={connection.provider}
       models={models}
       modelApiFormats={modelApiFormats}
+      modelPrices={tableModelPrices}
+      priceFilter={priceFilter}
+      onPriceFilterChange={onPriceFilterChange}
+      onSetModelPrice={onSetModelPrice}
       customModels={connection.customModels}
       modelAccessStore={modelAccess.store}
       isSaving={isSaving}
@@ -78,4 +103,14 @@ export function ConnectionModelsEditor({
       onSetModelsEnabled={setModelsEnabled}
     />
   );
+}
+
+function getTableModelPrices(
+  modelPrices: ReturnType<typeof useGatewayModelPrices>,
+) {
+  if (!modelPrices.canReadOrganizationModels) return undefined;
+  if (modelPrices.isPending || modelPrices.prices === undefined) {
+    return "loading" as const;
+  }
+  return modelPrices.prices;
 }

@@ -1,4 +1,5 @@
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { env } from "@/src/env.mjs";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
@@ -716,6 +717,82 @@ describe("organization model definitions", () => {
 
       const cacheB = createModelCache(orgB.projectId);
       expect(await cacheB.getModel(ids.orgAOnly)).toBeNull();
+    });
+  });
+
+  describe("AI Gateway model price lookup", () => {
+    const originalAllowlist = [
+      ...env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST,
+    ];
+
+    beforeAll(() => {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(
+        orgA.orgId,
+        orgB.orgId,
+      );
+    });
+
+    afterAll(() => {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.splice(
+        0,
+        env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.length,
+        ...originalAllowlist,
+      );
+    });
+
+    it("matches organization and Langfuse prices in one batch while ignoring project and other-org models", async () => {
+      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const callerB = createCaller(orgB.orgId, orgB.projectId, "OWNER");
+      const unknownModel = `unpriced-${suffix}`;
+
+      const pricesA = await callerA.aiGateway.getModelPrices({
+        orgId: orgA.orgId,
+        models: [sharedName, orgOnlyName, orgBName, unknownModel],
+      });
+      // Org A's organization definition beats Langfuse and ignores project A1's override.
+      expect(pricesA[sharedName]).toEqual({
+        modelId: ids.orgAShared,
+        prices: { input: 0.002 },
+      });
+      expect(pricesA[orgOnlyName]).toEqual({
+        modelId: ids.orgAOnly,
+        prices: { input: 0.004 },
+      });
+      expect(pricesA[orgBName]).toBeUndefined();
+      expect(pricesA[unknownModel]).toBeUndefined();
+
+      const pricesB = await callerB.aiGateway.getModelPrices({
+        orgId: orgB.orgId,
+        models: [sharedName, orgOnlyName, orgBName],
+      });
+      // Org B falls back to Langfuse for the shared name and cannot see Org A's model.
+      expect(pricesB[sharedName]).toEqual({
+        modelId: ids.langfuseShared,
+        prices: { input: 0.003 },
+      });
+      expect(pricesB[orgOnlyName]).toBeUndefined();
+      expect(pricesB[orgBName]).toEqual({
+        modelId: ids.orgBOnly,
+        prices: { input: 0.005 },
+      });
+    });
+
+    it("denies members and viewers from reading gateway model prices", async () => {
+      const member = createCaller(orgA.orgId, orgA.projectId, "MEMBER");
+      const viewer = createCaller(orgA.orgId, orgA.projectId, "VIEWER");
+
+      await expect(
+        member.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        viewer.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
   });
 });

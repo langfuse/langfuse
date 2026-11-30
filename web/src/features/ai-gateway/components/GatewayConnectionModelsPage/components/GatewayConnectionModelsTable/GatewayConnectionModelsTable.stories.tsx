@@ -82,6 +82,53 @@ export const WithSeveralApiFormats = meta.story({
   args: vercelModels,
 });
 
+const pricedModelsSample = {
+  ...actions,
+  ...createModelAccess(null),
+  models: [
+    "chat-latest",
+    "codex-auto-review",
+    "gpt-4.1",
+    "gpt-4.1-mini",
+    "gpt-4o",
+    "gpt-5",
+  ],
+  modelPrices: {
+    "gpt-4.1": { modelId: "m1", prices: { input: 0.000002, output: 0.000008 } },
+    "gpt-4.1-mini": {
+      modelId: "m2",
+      prices: { input: 0.0000004, output: 0.0000016 },
+    },
+    "gpt-4o": { modelId: "m3", prices: { input: 0.0000025, output: 0.00001 } },
+    "gpt-5": { modelId: "m4", prices: { input: 0.00000125, output: 0.00001 } },
+  },
+  onPriceFilterChange: fn(),
+  onSetModelPrice: fn(),
+};
+
+export const WithMissingPrices = meta.story({
+  args: {
+    ...pricedModelsSample,
+    priceFilter: "all" as const,
+  },
+});
+
+export const FilteredToMissingPrices = meta.story({
+  args: {
+    ...pricedModelsSample,
+    priceFilter: "unpriced" as const,
+  },
+});
+
+export const LoadingPrices = meta.story({
+  args: {
+    ...actions,
+    ...createModelAccess(null),
+    models: ["gpt-4.1", "gpt-4o"],
+    modelPrices: "loading" as const,
+  },
+});
+
 export const TogglesWhileSaving = meta.story({
   name: "(Test) Toggles while saving",
   args: {

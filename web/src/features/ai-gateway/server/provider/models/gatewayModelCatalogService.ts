@@ -10,6 +10,7 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  findOrganizationModelPrices,
   logger,
   redis as defaultRedis,
   safeMultiDel,
@@ -216,6 +217,13 @@ export class GatewayModelCatalogService {
       explicitRetry: false,
       readOnly: false,
     });
+  }
+
+  getModelPrices(params: {
+    organizationId: string;
+    models: readonly string[];
+  }) {
+    return findOrganizationModelPrices(params);
   }
 
   async clearModelCache(organizationId: string, connectionId: string) {

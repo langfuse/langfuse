@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { Trash2 } from "@langfuse/icons";
+import { Plus, Trash2, TriangleAlert } from "@langfuse/icons";
 import type { OrderByState } from "@langfuse/shared";
 import type { OnChangeFn, PaginationState } from "@tanstack/react-table";
 import { useStore } from "zustand";
@@ -11,17 +11,24 @@ import { DataTable } from "@/src/components/table/data-table";
 import type { CustomHeights } from "@/src/components/table/data-table-row-height-switch";
 import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
+import { Skeleton } from "@/src/components/ui/skeleton";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import type { GatewayCustomModel } from "@/src/features/ai-gateway/fns/parseGatewayCustomModels";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
+import { formatGatewayModelPrice } from "@/src/features/ai-gateway/fns/formatGatewayModelPrice";
 import {
   type ApiFormat,
   getGatewayModelApiFormats,
 } from "@/src/features/ai-gateway/fns/getGatewayModelApiFormats";
+import type {
+  GatewayModelPriceFilter,
+  GatewayModelPrices,
+} from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { ApiFormatFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ApiFormatFilter/ApiFormatFilter";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
+import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/PriceFilter/PriceFilter";
 import { isGatewayModelEnabled } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/fns/isGatewayModelEnabled";
 import type { GatewayModelAccessStore } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/types/gatewayModelAccessStore";
 import {
@@ -82,6 +89,53 @@ function GatewayConnectionModelNameCell({
   );
 }
 
+function GatewayConnectionModelPriceCell({
+  modelId,
+  modelPrices,
+  onSetPrice,
+}: {
+  modelId: string;
+  modelPrices: GatewayModelPrices | "loading";
+  onSetPrice?: (model: string) => void;
+}) {
+  if (modelPrices === "loading") {
+    return <Skeleton className="h-5 w-24 rounded-sm" />;
+  }
+
+  const matched = modelPrices[modelId];
+  if (matched !== undefined) {
+    return (
+      <span className="font-mono text-xs tabular-nums">
+        {formatGatewayModelPrice(matched.prices)}
+      </span>
+    );
+  }
+
+  function handleSetPrice() {
+    onSetPrice?.(modelId);
+  }
+
+  if (onSetPrice) {
+    return (
+      <button
+        type="button"
+        onClick={handleSetPrice}
+        className="border-dark-yellow/40 bg-light-yellow/60 text-dark-yellow hover:bg-light-yellow focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-md border border-dashed px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+      >
+        <Plus size="sm" color="inherit" aria-hidden />
+        Add price
+      </button>
+    );
+  }
+
+  return (
+    <span className="text-dark-yellow inline-flex items-center gap-1.5 text-xs">
+      <TriangleAlert size="sm" color="inherit" aria-hidden />
+      No price
+    </span>
+  );
+}
+
 function GatewayConnectionModelEnabledCell({
   modelId,
   modelAccessStore,
@@ -104,16 +158,20 @@ function createGatewayConnectionModelsColumns({
   connectionName,
   isSaving,
   modelAccessStore,
+  modelPrices,
   selectActionColumn,
   toggleModel,
   removeCustomModel,
+  onSetPrice,
 }: {
   connectionName: string;
   isSaving: boolean;
   modelAccessStore: GatewayModelAccessStore;
+  modelPrices?: GatewayModelPrices | "loading";
   selectActionColumn: LangfuseColumnDef<GatewayConnectionModelRow>;
   toggleModel: (model: string, enabled: boolean) => void;
   removeCustomModel: (model: string) => void;
+  onSetPrice?: (model: string) => void;
 }): LangfuseColumnDef<GatewayConnectionModelRow>[] {
   return [
     {
@@ -148,6 +206,32 @@ function createGatewayConnectionModelsColumns({
       }),
       isFlexWidth: true,
     },
+    ...(modelPrices !== undefined
+      ? [
+          {
+            accessorKey: "id",
+            id: "price",
+            header: () => (
+              <span className="inline-flex items-baseline gap-1.5">
+                <span>Price</span>
+                <span className="text-muted-foreground text-xs font-normal">
+                  per 1M in / out
+                </span>
+              </span>
+            ),
+            size: 200,
+            minSize: 160,
+            enableSorting: false,
+            cell: ({ row }) => (
+              <GatewayConnectionModelPriceCell
+                modelId={row.original.id}
+                modelPrices={modelPrices}
+                onSetPrice={onSetPrice}
+              />
+            ),
+          } satisfies LangfuseColumnDef<GatewayConnectionModelRow>,
+        ]
+      : []),
     {
       accessorKey: "id",
       id: "status",
@@ -174,6 +258,11 @@ export type GatewayConnectionModelsTableProps = {
   models: string[];
   /** The formats of the models the provider's catalog reports them for. */
   modelApiFormats?: Readonly<Record<string, GatewayApiFormat[]>>;
+  /** Organization-level prices per model ID, `"loading"` while resolving, or omitted when unavailable. */
+  modelPrices?: GatewayModelPrices | "loading";
+  priceFilter?: GatewayModelPriceFilter;
+  onPriceFilterChange?: (filter: GatewayModelPriceFilter) => void;
+  onSetModelPrice?: (modelId: string) => void;
   customModels: GatewayCustomModel[];
   modelAccessStore: GatewayModelAccessStore;
   isSaving: boolean;
@@ -196,6 +285,10 @@ export const GatewayConnectionModelsTable = memo(
     provider,
     models,
     modelApiFormats,
+    modelPrices,
+    priceFilter = "all",
+    onPriceFilterChange,
+    onSetModelPrice,
     customModels,
     modelAccessStore,
     isSaving,
@@ -232,17 +325,21 @@ export const GatewayConnectionModelsTable = memo(
           connectionName,
           isSaving,
           modelAccessStore,
+          modelPrices,
           selectActionColumn,
           toggleModel: onToggleModel,
           removeCustomModel: onRemoveCustomModel,
+          onSetPrice: onSetModelPrice,
         }),
       [
         connectionName,
         isSaving,
         modelAccessStore,
+        modelPrices,
         selectActionColumn,
         onToggleModel,
         onRemoveCustomModel,
+        onSetModelPrice,
       ],
     );
     // Only subscribe to toggles while sorting by status, where they move rows.
@@ -263,7 +360,22 @@ export const GatewayConnectionModelsTable = memo(
       })),
       selectedApiFormats,
     );
-    const filteredModels = apiFormatFilter.models.filter((model) =>
+    const resolvedPrices =
+      modelPrices !== undefined && modelPrices !== "loading"
+        ? modelPrices
+        : undefined;
+    const unpricedCount = resolvedPrices
+      ? apiFormatFilter.models.filter(
+          (model) => resolvedPrices[model.id] === undefined,
+        ).length
+      : 0;
+    const priceFilteredModels =
+      priceFilter === "unpriced" && resolvedPrices
+        ? apiFormatFilter.models.filter(
+            (model) => resolvedPrices[model.id] === undefined,
+          )
+        : apiFormatFilter.models;
+    const filteredModels = priceFilteredModels.filter((model) =>
       model.id.toLowerCase().includes(normalizedSearch),
     );
     const sortedModels = filteredModels.toSorted((left, right) => {
@@ -292,6 +404,11 @@ export const GatewayConnectionModelsTable = memo(
     };
     const handleApiFormatsChange = (value: ApiFormat[]) => {
       setSelectedApiFormats(value);
+      setPagination((current) => ({ ...current, pageIndex: 0 }));
+      selectionStore.getState().actions.clearSelection();
+    };
+    const handlePriceFilterChange = (value: GatewayModelPriceFilter) => {
+      onPriceFilterChange?.(value);
       setPagination((current) => ({ ...current, pageIndex: 0 }));
       selectionStore.getState().actions.clearSelection();
     };
@@ -327,6 +444,13 @@ export const GatewayConnectionModelsTable = memo(
                     formats={apiFormatFilter.available}
                     value={apiFormatFilter.active}
                     onChange={handleApiFormatsChange}
+                  />
+                ) : null}
+                {resolvedPrices !== undefined && onPriceFilterChange ? (
+                  <PriceFilter
+                    value={priceFilter}
+                    unpricedCount={unpricedCount}
+                    onChange={handlePriceFilterChange}
                   />
                 ) : null}
               </>

@@ -624,6 +624,25 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  getModelPrices: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        models: z.array(z.string().min(1).max(500)).max(5_000),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "organizationModels:read",
+      });
+      return new GatewayModelCatalogService(ctx.prisma).getModelPrices({
+        organizationId: input.orgId,
+        models: input.models,
+      });
+    }),
+
   syncModels: protectedOrganizationProcedure
     .input(organizationInput)
     .mutation(async ({ input, ctx }) => {

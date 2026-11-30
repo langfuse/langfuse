@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useState, type ReactNode } from "react";
+import { useRouter } from "next/router";
 import { type MutationStatus } from "@tanstack/react-query";
 import {
   GATEWAY_BEDROCK_ROLE_PERMISSION_POLICY,
@@ -10,6 +11,7 @@ import {
 } from "@langfuse/shared";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { DialogController as DesignSystemDialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Button } from "@/src/components/ui/button";
 import {
   DialogBody,
@@ -33,6 +35,7 @@ import {
 } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/AzureResourceField/AzureResourceField";
 import { ConnectionTestStatus } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
 import { type ConnectionTestFailure } from "@/src/features/ai-gateway/components/ConnectionTestStatus/components/ConnectionTestDetails/ConnectionTestDetails";
+import { ConnectionConnectedSummaryDialog } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionConnectedSummaryDialog/ConnectionConnectedSummaryDialog";
 import { ConnectionNameField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionNameField/ConnectionNameField";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/RegionField/RegionField";
@@ -51,10 +54,13 @@ import {
   isAzureResourceName,
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
+import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
 import { isGatewayConnectionNameError } from "@/src/features/ai-gateway/fns/isGatewayConnectionNameError";
 import { isGatewayHipaaNoticeVisible } from "@/src/features/ai-gateway/fns/isGatewayHipaaNoticeVisible";
+import { useCanEditModels } from "@/src/features/models/modelOwner";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { suggestGatewayConnectionName } from "@/src/features/ai-gateway/fns/suggestGatewayConnectionName";
 import type {
   GatewayConnection,
@@ -64,6 +70,7 @@ import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
+  sendAsPostOption,
   type RouterOutputs,
 } from "@/src/utils/api";
 import type { GatewayCredentialSurface } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
@@ -134,9 +141,21 @@ export function ProviderDialogController({
   const [azureResource, setAzureResource] =
     useState<AzureResourceFieldValue>(EMPTY_AZURE_RESOURCE);
   const [extraHeaders, setExtraHeaders] = useState<ExtraHeaderRow[]>([]);
+  const [isCheckingPrices, setIsCheckingPrices] = useState(false);
+  const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const existingNames = useExistingConnectionNames(organizationId);
+  const canReadOrganizationModels = useHasOrganizationAccess({
+    organizationId,
+    scope: "organizationModels:read",
+  });
+  const canEditOrganizationModels = useCanEditModels({
+    scope: "organization",
+    organizationId,
+  });
+  const canCheckMissingPrices =
+    canReadOrganizationModels && canEditOrganizationModels;
   const { region, isLangfuseCloud } = useLangfuseCloudRegion();
   const name =
     nameDraft ?? suggestGatewayConnectionName(provider, existingNames);
@@ -152,7 +171,7 @@ export function ProviderDialogController({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-providers"),
   });
-  const isSaving = create.isPending || update.isPending;
+  const isSaving = create.isPending || update.isPending || isCheckingPrices;
   /** Stays true until reset, while the dialog awaits the list refetch before closing. */
   const isSaved = create.isSuccess || update.isSuccess;
   const isPending = test.isPending || isSaving;
@@ -334,15 +353,53 @@ export function ProviderDialogController({
     }
   };
 
+  const loadUnpricedConnectionSummary = async (saved: {
+    id: string;
+    name: string;
+  }): Promise<ConnectedConnectionSummary | null> => {
+    setIsCheckingPrices(true);
+    try {
+      const modelsResult = await utils.aiGateway.getConnectionModels.fetch({
+        orgId: organizationId,
+        id: saved.id,
+      });
+      if (!modelsResult.success || modelsResult.models.length === 0) {
+        return null;
+      }
+      const uniqueModels = [...new Set(modelsResult.models)].toSorted();
+      const prices = await utils.aiGateway.getModelPrices.fetch(
+        { orgId: organizationId, models: uniqueModels },
+        sendAsPostOption,
+      );
+      const unpricedModels = modelsResult.models.filter(
+        (model) => prices[model] === undefined,
+      );
+      if (unpricedModels.length === 0) return null;
+      return {
+        connectionId: saved.id,
+        connectionName: saved.name,
+        enabledModelCount: modelsResult.models.length,
+        unpricedModels,
+      };
+    } catch {
+      // Price checks must not surface as a save failure once the connection is created.
+      return null;
+    } finally {
+      setIsCheckingPrices(false);
+    }
+  };
+
   const submit = async (
     selectedConnection: GatewayConnection | null,
     closeDialog: () => void,
+    openSummaryDialog: (summary: ConnectedConnectionSummary) => void,
   ) => {
     /** Saving re-validates on the server, so an earlier test result no longer applies. */
     test.reset();
     const resolved = getBedrockRoleCredential(selectedConnection, true);
     try {
       let saved;
+      let summary: ConnectedConnectionSummary | null = null;
       if (selectedConnection) {
         saved = await update.mutateAsync({
           orgId: organizationId,
@@ -380,6 +437,9 @@ export function ProviderDialogController({
           ...toEndpointUsage(saved),
         });
         onAfterCreate?.({ provider });
+        if (!saved.modelListingDenied && canCheckMissingPrices) {
+          summary = await loadUnpricedConnectionSummary(saved);
+        }
       }
       if (saved.modelListingDenied) {
         showToast({
@@ -406,274 +466,312 @@ export function ProviderDialogController({
       ]);
       closeDialog();
       reset();
+      if (summary) openSummaryDialog(summary);
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-providers");
     }
   };
 
   return (
-    <DialogController<GatewayConnection | null>
-      size="md"
-      closeOnInteractionOutside={false}
-      onDismiss={reset}
-      onBeforeClose={() => !isPending}
-      renderContent={({ state: selectedConnection, closeDialog }) => {
-        const nameError = getNameError(selectedConnection);
-        const config = getConfig(selectedConnection);
-        const isMissingRegion =
-          config !== undefined && "region" in config && config.region === "";
-        const storedRegion = selectedConnection?.config
-          ? getStoredRegionField(selectedConnection.config)
-          : null;
-        const dialogProvider = selectedConnection?.provider ?? provider;
-        const isBedrockIamRole =
-          dialogProvider === "BEDROCK" && bedrockAuthMethod === "iam_role";
-        const trimmedRoleArn = bedrockRoleArn.trim();
-        const roleArnError =
-          isBedrockIamRole &&
-          trimmedRoleArn.length > 0 &&
-          !STORAGE_ROLE_ARN_REGEX.test(trimmedRoleArn)
-            ? STORAGE_ROLE_ARN_INVALID_MESSAGE
-            : null;
-        const hasValidTestCredential = isBedrockIamRole
-          ? trimmedRoleArn.length > 0 && !roleArnError
-          : Boolean(credential);
-        const isSwitchingToApiKeyWithoutValue =
-          Boolean(selectedConnection) &&
-          dialogProvider === "BEDROCK" &&
-          selectedConnection?.bedrockAuthMethod === "iam_role" &&
-          bedrockAuthMethod === "api_key" &&
-          !credential;
-        const isMissingCredentialForSave = isBedrockIamRole
-          ? !trimmedRoleArn || Boolean(roleArnError)
-          : (!selectedConnection && !credential) ||
-            isSwitchingToApiKeyWithoutValue;
-        const isMissingEndpoint =
-          dialogProvider === "AZURE" && !isValidAzureResource(azureResource);
-        const hasBaseURLField = supportsCustomEndpoint(dialogProvider);
-        const baseURLFormatError = hasBaseURLField
-          ? getBaseURLFormatError(selectedConnection)
-          : null;
-        // Server rejections can be transient, like a failed DNS lookup, so
-        // only format errors block a retry.
-        const baseURLError = hasBaseURLField
-          ? (baseURLFormatError ?? serverBaseURLError)
-          : null;
-        const isSaveError =
-          Boolean(saveError) &&
-          !serverNameError &&
-          !(hasBaseURLField && serverBaseURLError);
-        return (
-          <>
-            <DialogHeader>
-              <DialogTitle>
-                {selectedConnection ? "Edit connection" : "Add connection"}
-              </DialogTitle>
-            </DialogHeader>
-            <DialogBody className="gap-6">
-              {isGatewayHipaaNoticeVisible(region) ? (
-                <Banner variant="info" title="HIPAA region">
-                  Requests are forwarded to the provider you configure, using
-                  your provider connection and on your instruction. Make sure
-                  you have a BAA with that provider before sending PHI.
-                </Banner>
-              ) : null}
-              {selectedConnection ? (
-                <div>
-                  <FieldHeader
-                    htmlFor="gateway-provider"
-                    label="Provider"
-                    description="Fixed once the connection is saved."
-                  />
-                  <Input
-                    id="gateway-provider"
-                    value={providerLabels[selectedConnection.provider]}
-                    disabled
-                  />
-                </div>
-              ) : (
-                <ProviderSelect
-                  providers={getAvailableGatewayProviders()}
-                  value={provider}
-                  onChange={updateProvider}
-                />
-              )}
-              <ConnectionNameField
-                name={name}
-                nameError={nameError}
-                onNameChange={updateName}
-              />
-              {storedRegion ? (
-                <div>
-                  <FieldHeader
-                    htmlFor={storedRegion.id}
-                    label={storedRegion.label}
-                    description="Fixed once the connection is saved."
-                  />
-                  <Input
-                    id={storedRegion.id}
-                    value={storedRegion.value}
-                    disabled
-                  />
-                </div>
-              ) : null}
-              {!selectedConnection && provider === "BEDROCK" ? (
-                <RegionField
-                  id={BEDROCK_REGION_FIELD.id}
-                  label={BEDROCK_REGION_FIELD.label}
-                  description="Requests go to Bedrock in this region. It can't be changed after saving."
-                  groups={bedrockRegionGroups}
-                  value={awsRegion}
-                  onChange={setAwsRegion}
-                />
-              ) : null}
-              {!selectedConnection && provider === "VERTEX" ? (
-                <RegionField
-                  id={VERTEX_LOCATION_FIELD.id}
-                  label={VERTEX_LOCATION_FIELD.label}
-                  description="Requests go to Vertex AI in this location. It can't be changed after saving."
-                  groups={vertexLocationGroups}
-                  value={vertexLocation}
-                  onChange={setVertexLocation}
-                />
-              ) : null}
-              {dialogProvider === "AZURE" ? (
-                <AzureResourceField
-                  value={azureResource}
-                  isEditing={Boolean(selectedConnection)}
-                  onChange={setAzureResource}
-                />
-              ) : null}
-              {dialogProvider === "BEDROCK" ? (
-                <BedrockConnectionCredentialField
-                  organizationId={organizationId}
-                  selectedConnection={selectedConnection}
-                  authMethod={bedrockAuthMethod}
-                  roleArn={bedrockRoleArn}
-                  roleArnError={roleArnError}
-                  nonce={bedrockExternalIdNonce}
-                  credential={credential}
-                  onAuthMethodChange={(nextMethod) => {
-                    setBedrockAuthMethod(nextMethod);
-                    clearSaveError();
-                    test.reset();
-                  }}
-                  onRoleArnChange={(nextRoleArn) => {
-                    setBedrockRoleArn(nextRoleArn);
-                    clearSaveError();
-                  }}
-                  onCredentialChange={setCredential}
-                />
-              ) : (
-                <SecretKeyField
-                  provider={dialogProvider}
-                  credential={credential}
-                  hasSavedKey={Boolean(selectedConnection)}
-                  onCredentialChange={setCredential}
-                />
-              )}
-              {hasBaseURLField ? (
-                <AdvancedSettings
-                  provider={dialogProvider}
-                  baseURL={baseURL}
-                  baseURLError={baseURLError}
-                  headers={extraHeaders}
-                  storedHeaderKeys={selectedConnection?.extraHeaderKeys ?? []}
-                  isEditing={Boolean(selectedConnection)}
-                  onBaseURLChange={updateBaseURL}
-                  onHeadersChange={setExtraHeaders}
-                />
-              ) : null}
-              {selectedConnection && name.trim() !== selectedConnection.name ? (
-                <Banner variant="warning" title="Renaming changes model slugs">
-                  Requests using model slugs with the old connection name will
-                  stop resolving.
-                </Banner>
-              ) : null}
-              {isSaveError ? (
-                <Banner variant="error" title="Connection could not be saved">
-                  {/* Base URL validation and provider errors can echo the configured host. */}
-                  <span className="ph-no-capture">{saveError?.message}</span>
-                </Banner>
-              ) : null}
-              {test.data?.success &&
-              test.data.modelListingDenied &&
-              !isSaveError ? (
-                <ModelListingDeniedAlert provider={dialogProvider} />
-              ) : null}
-            </DialogBody>
-            <DialogFooter>
-              {testOutcome ? (
-                <ConnectionTestStatus
-                  status={testOutcome.status}
-                  failure={testOutcome.failure}
-                />
-              ) : null}
-              <Button
-                variant="secondary"
-                disabled={
-                  !hasValidTestCredential ||
-                  isMissingRegion ||
-                  isMissingEndpoint ||
-                  Boolean(baseURLFormatError) ||
-                  isPending
-                }
-                loading={test.isPending}
-                onClick={() => testCredential(selectedConnection)}
-              >
-                {test.isSuccess || test.isError ? "Test again" : "Test"}
-              </Button>
-              <Button
-                disabled={
-                  !name.trim() ||
-                  Boolean(nameError) ||
-                  isMissingCredentialForSave ||
-                  isMissingRegion ||
-                  isMissingEndpoint ||
-                  Boolean(baseURLFormatError) ||
-                  isPending ||
-                  isSaved
-                }
-                loading={isSaving}
-                onClick={() => submit(selectedConnection, closeDialog)}
-              >
-                Test and save
-              </Button>
-            </DialogFooter>
-          </>
-        );
-      }}
+    <DesignSystemDialogController<ConnectedConnectionSummary>
+      renderDialog={({ state: summary, closeDialog: closeSummary }) => (
+        <ConnectionConnectedSummaryDialog
+          connectionName={summary.connectionName}
+          enabledModelCount={summary.enabledModelCount}
+          unpricedModels={summary.unpricedModels}
+          onSetPrices={() => {
+            closeSummary();
+            router.push(
+              buildGatewayModelsUrl(organizationId, summary.connectionId, {
+                priceFilter: "unpriced",
+              }),
+            );
+          }}
+        />
+      )}
     >
-      {({ openDialog }) => {
-        const openAddDialogFor = (selectedProvider: GatewayProvider) => {
-          setProvider(selectedProvider);
-          setNameDraft(connection?.name ?? null);
-          setCredential("");
-          setAwsRegion("");
-          loadBedrockRoleState(connection ?? null);
-          setVertexLocation(DEFAULT_VERTEX_LOCATION);
-          loadEndpoint(connection ?? null);
-          resetMutations();
-          openDialog(connection ?? null);
-        };
-        return children({
-          openAddDialog: () =>
-            openAddDialogFor(connection?.provider ?? "OPENAI"),
-          openAddDialogFor,
-          openEditDialog: (selectedConnection) => {
-            setProvider(selectedConnection.provider);
-            setNameDraft(selectedConnection.name);
-            setCredential("");
-            setAwsRegion("");
-            loadBedrockRoleState(selectedConnection);
-            setVertexLocation(DEFAULT_VERTEX_LOCATION);
-            loadEndpoint(selectedConnection);
-            resetMutations();
-            openDialog(selectedConnection);
-          },
-        });
-      }}
-    </DialogController>
+      {({ openDialog: openSummaryDialog }) => (
+        <DialogController<GatewayConnection | null>
+          size="md"
+          closeOnInteractionOutside={false}
+          onDismiss={reset}
+          onBeforeClose={() => !isPending}
+          renderContent={({ state: selectedConnection, closeDialog }) => {
+            const nameError = getNameError(selectedConnection);
+            const config = getConfig(selectedConnection);
+            const isMissingRegion =
+              config !== undefined &&
+              "region" in config &&
+              config.region === "";
+            const storedRegion = selectedConnection?.config
+              ? getStoredRegionField(selectedConnection.config)
+              : null;
+            const dialogProvider = selectedConnection?.provider ?? provider;
+            const isBedrockIamRole =
+              dialogProvider === "BEDROCK" && bedrockAuthMethod === "iam_role";
+            const trimmedRoleArn = bedrockRoleArn.trim();
+            const roleArnError =
+              isBedrockIamRole &&
+              trimmedRoleArn.length > 0 &&
+              !STORAGE_ROLE_ARN_REGEX.test(trimmedRoleArn)
+                ? STORAGE_ROLE_ARN_INVALID_MESSAGE
+                : null;
+            const hasValidTestCredential = isBedrockIamRole
+              ? trimmedRoleArn.length > 0 && !roleArnError
+              : Boolean(credential);
+            const isSwitchingToApiKeyWithoutValue =
+              Boolean(selectedConnection) &&
+              dialogProvider === "BEDROCK" &&
+              selectedConnection?.bedrockAuthMethod === "iam_role" &&
+              bedrockAuthMethod === "api_key" &&
+              !credential;
+            const isMissingCredentialForSave = isBedrockIamRole
+              ? !trimmedRoleArn || Boolean(roleArnError)
+              : (!selectedConnection && !credential) ||
+                isSwitchingToApiKeyWithoutValue;
+            const isMissingEndpoint =
+              dialogProvider === "AZURE" &&
+              !isValidAzureResource(azureResource);
+            const hasBaseURLField = supportsCustomEndpoint(dialogProvider);
+            const baseURLFormatError = hasBaseURLField
+              ? getBaseURLFormatError(selectedConnection)
+              : null;
+            // Server rejections can be transient, like a failed DNS lookup, so
+            // only format errors block a retry.
+            const baseURLError = hasBaseURLField
+              ? (baseURLFormatError ?? serverBaseURLError)
+              : null;
+            const isSaveError =
+              Boolean(saveError) &&
+              !serverNameError &&
+              !(hasBaseURLField && serverBaseURLError);
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {selectedConnection ? "Edit connection" : "Add connection"}
+                  </DialogTitle>
+                </DialogHeader>
+                <DialogBody className="gap-6">
+                  {isGatewayHipaaNoticeVisible(region) ? (
+                    <Banner variant="info" title="HIPAA region">
+                      Requests are forwarded to the provider you configure,
+                      using your provider connection and on your instruction.
+                      Make sure you have a BAA with that provider before sending
+                      PHI.
+                    </Banner>
+                  ) : null}
+                  {selectedConnection ? (
+                    <div>
+                      <FieldHeader
+                        htmlFor="gateway-provider"
+                        label="Provider"
+                        description="Fixed once the connection is saved."
+                      />
+                      <Input
+                        id="gateway-provider"
+                        value={providerLabels[selectedConnection.provider]}
+                        disabled
+                      />
+                    </div>
+                  ) : (
+                    <ProviderSelect
+                      providers={getAvailableGatewayProviders()}
+                      value={provider}
+                      onChange={updateProvider}
+                    />
+                  )}
+                  <ConnectionNameField
+                    name={name}
+                    nameError={nameError}
+                    onNameChange={updateName}
+                  />
+                  {storedRegion ? (
+                    <div>
+                      <FieldHeader
+                        htmlFor={storedRegion.id}
+                        label={storedRegion.label}
+                        description="Fixed once the connection is saved."
+                      />
+                      <Input
+                        id={storedRegion.id}
+                        value={storedRegion.value}
+                        disabled
+                      />
+                    </div>
+                  ) : null}
+                  {!selectedConnection && provider === "BEDROCK" ? (
+                    <RegionField
+                      id={BEDROCK_REGION_FIELD.id}
+                      label={BEDROCK_REGION_FIELD.label}
+                      description="Requests go to Bedrock in this region. It can't be changed after saving."
+                      groups={bedrockRegionGroups}
+                      value={awsRegion}
+                      onChange={setAwsRegion}
+                    />
+                  ) : null}
+                  {!selectedConnection && provider === "VERTEX" ? (
+                    <RegionField
+                      id={VERTEX_LOCATION_FIELD.id}
+                      label={VERTEX_LOCATION_FIELD.label}
+                      description="Requests go to Vertex AI in this location. It can't be changed after saving."
+                      groups={vertexLocationGroups}
+                      value={vertexLocation}
+                      onChange={setVertexLocation}
+                    />
+                  ) : null}
+                  {dialogProvider === "AZURE" ? (
+                    <AzureResourceField
+                      value={azureResource}
+                      isEditing={Boolean(selectedConnection)}
+                      onChange={setAzureResource}
+                    />
+                  ) : null}
+                  {dialogProvider === "BEDROCK" ? (
+                    <BedrockConnectionCredentialField
+                      organizationId={organizationId}
+                      selectedConnection={selectedConnection}
+                      authMethod={bedrockAuthMethod}
+                      roleArn={bedrockRoleArn}
+                      roleArnError={roleArnError}
+                      nonce={bedrockExternalIdNonce}
+                      credential={credential}
+                      onAuthMethodChange={(nextMethod) => {
+                        setBedrockAuthMethod(nextMethod);
+                        clearSaveError();
+                        test.reset();
+                      }}
+                      onRoleArnChange={(nextRoleArn) => {
+                        setBedrockRoleArn(nextRoleArn);
+                        clearSaveError();
+                      }}
+                      onCredentialChange={setCredential}
+                    />
+                  ) : (
+                    <SecretKeyField
+                      provider={dialogProvider}
+                      credential={credential}
+                      hasSavedKey={Boolean(selectedConnection)}
+                      onCredentialChange={setCredential}
+                    />
+                  )}
+                  {hasBaseURLField ? (
+                    <AdvancedSettings
+                      provider={dialogProvider}
+                      baseURL={baseURL}
+                      baseURLError={baseURLError}
+                      headers={extraHeaders}
+                      storedHeaderKeys={
+                        selectedConnection?.extraHeaderKeys ?? []
+                      }
+                      isEditing={Boolean(selectedConnection)}
+                      onBaseURLChange={updateBaseURL}
+                      onHeadersChange={setExtraHeaders}
+                    />
+                  ) : null}
+                  {selectedConnection &&
+                  name.trim() !== selectedConnection.name ? (
+                    <Banner
+                      variant="warning"
+                      title="Renaming changes model slugs"
+                    >
+                      Requests using model slugs with the old connection name
+                      will stop resolving.
+                    </Banner>
+                  ) : null}
+                  {isSaveError ? (
+                    <Banner
+                      variant="error"
+                      title="Connection could not be saved"
+                    >
+                      {/* Base URL validation and provider errors can echo the configured host. */}
+                      <span className="ph-no-capture">
+                        {saveError?.message}
+                      </span>
+                    </Banner>
+                  ) : null}
+                  {test.data?.success &&
+                  test.data.modelListingDenied &&
+                  !isSaveError ? (
+                    <ModelListingDeniedAlert provider={dialogProvider} />
+                  ) : null}
+                </DialogBody>
+                <DialogFooter>
+                  {testOutcome ? (
+                    <ConnectionTestStatus
+                      status={testOutcome.status}
+                      failure={testOutcome.failure}
+                    />
+                  ) : null}
+                  <Button
+                    variant="secondary"
+                    disabled={
+                      !hasValidTestCredential ||
+                      isMissingRegion ||
+                      isMissingEndpoint ||
+                      Boolean(baseURLFormatError) ||
+                      isPending
+                    }
+                    loading={test.isPending}
+                    onClick={() => testCredential(selectedConnection)}
+                  >
+                    {test.isSuccess || test.isError ? "Test again" : "Test"}
+                  </Button>
+                  <Button
+                    disabled={
+                      !name.trim() ||
+                      Boolean(nameError) ||
+                      isMissingCredentialForSave ||
+                      isMissingRegion ||
+                      isMissingEndpoint ||
+                      Boolean(baseURLFormatError) ||
+                      isPending ||
+                      isSaved
+                    }
+                    loading={isSaving}
+                    onClick={() =>
+                      submit(selectedConnection, closeDialog, openSummaryDialog)
+                    }
+                  >
+                    Test and save
+                  </Button>
+                </DialogFooter>
+              </>
+            );
+          }}
+        >
+          {({ openDialog }) => {
+            const openAddDialogFor = (selectedProvider: GatewayProvider) => {
+              setProvider(selectedProvider);
+              setNameDraft(connection?.name ?? null);
+              setCredential("");
+              setAwsRegion("");
+              loadBedrockRoleState(connection ?? null);
+              setVertexLocation(DEFAULT_VERTEX_LOCATION);
+              loadEndpoint(connection ?? null);
+              resetMutations();
+              openDialog(connection ?? null);
+            };
+            return children({
+              openAddDialog: () =>
+                openAddDialogFor(connection?.provider ?? "OPENAI"),
+              openAddDialogFor,
+              openEditDialog: (selectedConnection) => {
+                setProvider(selectedConnection.provider);
+                setNameDraft(selectedConnection.name);
+                setCredential("");
+                setAwsRegion("");
+                loadBedrockRoleState(selectedConnection);
+                setVertexLocation(DEFAULT_VERTEX_LOCATION);
+                loadEndpoint(selectedConnection);
+                resetMutations();
+                openDialog(selectedConnection);
+              },
+            });
+          }}
+        </DialogController>
+      )}
+    </DesignSystemDialogController>
   );
 }
 
@@ -807,4 +905,11 @@ type TestConnectionResult = RouterOutputs["aiGateway"]["testConnection"];
 type TestOutcome = {
   status: Exclude<MutationStatus, "idle">;
   failure?: ConnectionTestFailure;
+};
+
+type ConnectedConnectionSummary = {
+  connectionId: string;
+  connectionName: string;
+  enabledModelCount: number;
+  unpricedModels: string[];
 };

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowUpRight } from "@langfuse/icons";
+import { ArrowUpRight, TriangleAlert } from "@langfuse/icons";
 
 import { GatewayProviderMark } from "@/src/features/ai-gateway/components/GatewayProviderMark";
 import type { GatewayModelCount } from "@/src/features/ai-gateway/components/GatewayModelsPage/types/gatewayModelCount";
@@ -16,6 +16,8 @@ export type GatewayProviderCardProps = {
   name: string;
   provider: GatewayProvider;
   modelCount: GatewayModelCount | "loading" | undefined;
+  /** Enabled models without a matching organization or Langfuse price. */
+  unpricedModelCount?: number;
   modelsHref: string;
   /** Managers only; a rejected credential replaces the model count. */
   status?: GatewayConnection["status"];
@@ -31,12 +33,18 @@ export function GatewayProviderCard({
   name,
   provider,
   modelCount,
+  unpricedModelCount,
   modelsHref,
   status,
   credential,
   credentialLabel = "API key",
   actions,
 }: GatewayProviderCardProps) {
+  const showUnpricedWarning =
+    status !== "ERROR" &&
+    unpricedModelCount !== undefined &&
+    unpricedModelCount > 0;
+
   return (
     <article
       aria-label={name}
@@ -76,8 +84,16 @@ export function GatewayProviderCard({
         href={modelsHref}
         className="hover:bg-accent/50 hover:text-foreground focus-visible:ring-ring mt-auto flex min-h-11 items-center justify-between gap-2 rounded-b-lg border-t px-4 py-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
       >
-        View models
-        <ArrowUpRight size="sm" aria-hidden />
+        <span>View models</span>
+        <span className="flex items-center gap-2">
+          {showUnpricedWarning ? (
+            <span className="text-dark-yellow inline-flex items-center gap-1 text-xs">
+              <TriangleAlert size="sm" color="inherit" aria-hidden />
+              {unpricedModelCount} without price
+            </span>
+          ) : null}
+          <ArrowUpRight size="sm" aria-hidden />
+        </span>
       </Link>
     </article>
   );

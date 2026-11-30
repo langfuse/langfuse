@@ -1,13 +1,17 @@
+import { useMemo } from "react";
+
 import { Button as TextButton } from "@/src/components/design-system/Button/Button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Button } from "@/src/components/ui/button";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { getGatewayModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/getGatewayModelCounts";
+import { getGatewayUnpricedModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/getGatewayUnpricedModelCounts";
 import { GatewayNoProvidersEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersEmptyState";
 import { ProviderDialogController } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/ProviderDialogController";
 import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetupPage/constants/gatewaySetup";
 import { useGatewayConnections } from "@/src/features/ai-gateway/hooks/useGatewayConnections";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
+import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -36,6 +40,18 @@ export function ManagedProvidersTab({
   } = useGatewayConnections(organizationId);
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: connections !== undefined,
+  });
+  const discoveredModels = useMemo(
+    () =>
+      (catalog.results ?? []).flatMap((result) =>
+        result.success ? result.models : [],
+      ),
+    [catalog.results],
+  );
+  const modelPrices = useGatewayModelPrices({
+    organizationId,
+    models: discoveredModels,
+    enabled: connections !== undefined && !catalog.isPending,
   });
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
@@ -75,6 +91,13 @@ export function ManagedProvidersTab({
   if (!connections) return <ProvidersTabSkeleton />;
 
   const modelCounts = getGatewayModelCounts(catalog.results ?? [], connections);
+  const unpricedCounts = modelPrices.prices
+    ? getGatewayUnpricedModelCounts(
+        catalog.results ?? [],
+        connections,
+        modelPrices.prices,
+      )
+    : undefined;
   const getModelCount = (connectionId: string) =>
     catalog.isPending ? "loading" : modelCounts[connectionId];
 
@@ -125,6 +148,7 @@ export function ManagedProvidersTab({
                           : undefined
                       }
                       modelCount={getModelCount(connection.id)}
+                      unpricedModelCount={unpricedCounts?.[connection.id]}
                       modelsHref={buildGatewayModelsUrl(
                         organizationId,
                         connection.id,
