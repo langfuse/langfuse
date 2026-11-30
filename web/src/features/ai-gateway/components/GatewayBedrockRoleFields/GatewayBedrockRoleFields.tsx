@@ -81,41 +81,76 @@ export function GatewayBedrockRoleFields({
       {authMethod === "api_key" ? (
         children
       ) : (
-        <div className="flex flex-col gap-4">
-          <div className="ph-no-capture">
-            <FormField
-              label="Role ARN"
-              description="Langfuse assumes this role in your AWS account instead of storing credentials."
-              error={roleArnError ?? undefined}
-            >
-              {({ id, inputDescribedById }) => (
-                <Input
-                  id={id}
-                  value={roleArn}
-                  onChange={handleRoleArnChange}
-                  onBlur={onRoleArnBlur}
-                  placeholder="arn:aws:iam::123456789012:role/langfuse-bedrock"
-                  autoComplete="off"
-                  data-1p-ignore
-                  aria-describedby={inputDescribedById}
-                  aria-invalid={Boolean(roleArnError)}
-                  error={Boolean(roleArnError)}
-                />
-              )}
-            </FormField>
-          </div>
+        <BedrockIamRoleSection
+          roleArn={roleArn}
+          roleArnError={roleArnError}
+          onRoleArnChange={handleRoleArnChange}
+          onRoleArnBlur={onRoleArnBlur}
+          crossAccountRoleArn={crossAccountRoleArn}
+          externalId={externalId}
+          permissionPolicy={permissionPolicy}
+          setupDescription={setupDescription}
+        />
+      )}
+    </div>
+  );
+}
 
-          {crossAccountRoleArn ? (
-            <RoleAuthSetupSection>
-              <RoleAuthSetupInstructions
-                crossAccountRoleArn={crossAccountRoleArn}
-                externalId={externalId}
-                permissionPolicy={permissionPolicy}
-                description={setupDescription}
-              />
-            </RoleAuthSetupSection>
-          ) : null}
-        </div>
+type BedrockIamRoleSectionProps = {
+  roleArn: string;
+  roleArnError?: string | null;
+  onRoleArnChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRoleArnBlur?: () => void;
+  crossAccountRoleArn: string | null;
+  externalId: RevealableExternalId;
+  permissionPolicy: object;
+  setupDescription: string;
+};
+
+function BedrockIamRoleSection({
+  roleArn,
+  roleArnError,
+  onRoleArnChange,
+  onRoleArnBlur,
+  crossAccountRoleArn,
+  externalId,
+  permissionPolicy,
+  setupDescription,
+}: BedrockIamRoleSectionProps) {
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="ph-no-capture">
+        <FormField
+          label="Role ARN"
+          description="Langfuse assumes this role in your AWS account instead of storing credentials."
+          error={roleArnError ?? undefined}
+        >
+          {({ id, inputDescribedById }) => (
+            <Input
+              id={id}
+              value={roleArn}
+              onChange={onRoleArnChange}
+              onBlur={onRoleArnBlur}
+              placeholder="arn:aws:iam::123456789012:role/langfuse-bedrock"
+              autoComplete="off"
+              data-1p-ignore
+              aria-describedby={inputDescribedById}
+              aria-invalid={Boolean(roleArnError)}
+              error={Boolean(roleArnError)}
+            />
+          )}
+        </FormField>
+      </div>
+
+      {crossAccountRoleArn && (
+        <RoleAuthSetupSection>
+          <RoleAuthSetupInstructions
+            crossAccountRoleArn={crossAccountRoleArn}
+            externalId={externalId}
+            permissionPolicy={permissionPolicy}
+            description={setupDescription}
+          />
+        </RoleAuthSetupSection>
       )}
     </div>
   );

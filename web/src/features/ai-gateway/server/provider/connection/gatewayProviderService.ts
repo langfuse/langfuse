@@ -904,9 +904,10 @@ async function validateGatewayCredential(
     if (!result.success) {
       throw new ProviderCredentialRejectedError({
         status: null,
-        body: iamRole
-          ? "AWS rejected the IAM role while listing Bedrock models. Check the region and the role's trust policy."
-          : BEDROCK_FAILURE_DESCRIPTIONS[result.error],
+        body:
+          iamRole && result.error === "unauthorized"
+            ? "AWS rejected the IAM role while listing Bedrock models. Check the region and the role's trust policy."
+            : BEDROCK_FAILURE_DESCRIPTIONS[result.error],
       });
     }
     return { modelListingDenied: result.modelListingDenied ?? false };

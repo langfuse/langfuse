@@ -725,7 +725,7 @@ export function GatewayGuardrailFormDialog({
               hasSavedApiKey={hasSavedApiKey}
               initialBedrockAuthMethod={initialBedrockAuthMethod}
               bedrockRoleAuth={bedrockRoleAuth}
-              onBedrockAuthMethodChange={handleBedrockAuthMethodChange}
+              onAfterBedrockAuthMethodChange={handleBedrockAuthMethodChange}
               presetErrorMessage={
                 form.formState.errors.presets?.message ??
                 form.formState.errors.secretPrefixes?.message
@@ -972,7 +972,7 @@ type TemplateRuleFieldsProps = {
   hasSavedApiKey: boolean;
   initialBedrockAuthMethod: GatewayBedrockAuthMethod;
   bedrockRoleAuth?: GatewayBedrockRoleAuthState;
-  onBedrockAuthMethodChange: () => void;
+  onAfterBedrockAuthMethodChange: () => void;
   presetErrorMessage?: string;
   onPresetsChange: (presets: GatewayGuardrailPreset[]) => void;
   onSecretPrefixesChange: (prefixes: string[]) => void;
@@ -993,7 +993,7 @@ function TemplateRuleFields({
   hasSavedApiKey,
   initialBedrockAuthMethod,
   bedrockRoleAuth,
-  onBedrockAuthMethodChange,
+  onAfterBedrockAuthMethodChange,
   presetErrorMessage,
   onPresetsChange,
   onSecretPrefixesChange,
@@ -1011,7 +1011,7 @@ function TemplateRuleFields({
           hasSavedApiKey && initialBedrockAuthMethod === "iam_role"
         }
         roleAuth={bedrockRoleAuth}
-        onAuthMethodChange={onBedrockAuthMethodChange}
+        onAfterAuthMethodChange={onAfterBedrockAuthMethodChange}
       />
     );
   }
@@ -1093,7 +1093,7 @@ type BedrockGuardrailFieldsProps = {
   hasSavedApiKey: boolean;
   usesSavedIamRole: boolean;
   roleAuth?: GatewayBedrockRoleAuthState;
-  onAuthMethodChange: () => void;
+  onAfterAuthMethodChange: () => void;
 };
 
 function BedrockGuardrailFields({
@@ -1101,7 +1101,7 @@ function BedrockGuardrailFields({
   hasSavedApiKey,
   usesSavedIamRole,
   roleAuth,
-  onAuthMethodChange,
+  onAfterAuthMethodChange,
 }: BedrockGuardrailFieldsProps) {
   const { field: authMethodField } = useController({
     control,
@@ -1202,7 +1202,7 @@ function BedrockGuardrailFields({
         authMethod={authMethodField.value}
         onAuthMethodChange={(nextMethod) => {
           authMethodField.onChange(nextMethod);
-          onAuthMethodChange();
+          onAfterAuthMethodChange();
         }}
         isIamRoleDisabled={isIamRoleDisabled}
         iamRoleDisabledReason={iamRoleDisabledReason}

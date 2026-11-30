@@ -6,6 +6,7 @@ import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEm
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import {
   GatewayBedrockConfigSchema,
+  isBedrockRoleDenialError,
   signGatewayBedrockRoleRequest,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
@@ -110,10 +111,12 @@ async function sendTestRequest(
         externalId: params.externalId,
         scope: "invoke",
       });
-    } catch {
+    } catch (error) {
       return {
         success: false,
-        error: "AWS denied assuming the IAM role.",
+        error: isBedrockRoleDenialError(error)
+          ? "AWS denied assuming the IAM role."
+          : "IAM role authentication is temporarily unavailable.",
       };
     }
   } else {
