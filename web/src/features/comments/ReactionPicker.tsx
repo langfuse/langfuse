@@ -33,9 +33,10 @@ export function ReactionPicker({
       </PopoverTrigger>
       <PopoverContent
         align="start"
-        // The shared popover scrolls and caps its height. A scrollbar there
-        // narrows this fixed grid and clips the last column. The picker scrolls itself.
-        className="max-h-none w-fit min-w-0 overflow-y-visible border-none bg-transparent p-0 shadow-none"
+        // Inline max-height wins over the shared popover cap. A scrollbar on that
+        // cap narrows the fixed grid and clips the last column. The picker scrolls itself.
+        className="w-fit min-w-0 overflow-y-visible border-none bg-transparent p-0 shadow-none"
+        style={{ maxHeight: "none" }}
       >
         <EmojiPicker
           onSelect={(emoji) => {
