@@ -185,5 +185,8 @@ async function selectMcpClient(
     return;
   }
   await userEvent.click(screen.getByRole("button", { name: "More tabs" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name }));
+  // The open dialog marks the shared popover layer aria-hidden.
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name, hidden: true }),
+  );
 }
