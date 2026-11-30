@@ -14,6 +14,7 @@ import { encrypt } from "@langfuse/shared/encryption";
 
 import { env } from "@/src/env.mjs";
 import { $root } from "@/src/pages/api/public/otel/otlp-proto/generated/root";
+import { EXTERNAL_GUARDRAIL_PROVIDERS } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
 import type {
   GatewayApiFormat,
   GatewayProviderName,
@@ -140,9 +141,15 @@ type GatewayKeyGuardrail =
       containsWords?: string[];
     }
   | {
-      /** An external provider whose stored credential is the plain API key. */
       type: "OPENAI_MODERATION" | "LAKERA";
       action: "BLOCK" | "LOG";
+      scope?: GatewayKeyGuardrailScope;
+      config: Record<string, string>;
+      apiKey: string;
+    }
+  | {
+      type: "BEDROCK";
+      action: "ENFORCE" | "LOG";
       scope?: GatewayKeyGuardrailScope;
       config: Record<string, string>;
       apiKey: string;
@@ -371,7 +378,11 @@ export async function withGatewayApiKey(
             ? {
                 type: guardrail.type,
                 config: guardrail.config,
-                encryptedCredential: encrypt(guardrail.apiKey),
+                encryptedCredential: encrypt(
+                  EXTERNAL_GUARDRAIL_PROVIDERS[guardrail.type].encodeCredential(
+                    guardrail.apiKey,
+                  ),
+                ),
               }
             : {
                 redactionLabel: guardrail.redactionLabel,
@@ -503,6 +514,49 @@ export async function expectExternalGuardrailBlocks(input: {
           type: "invalid_request_error",
           code: "guardrail_blocked",
         },
+      });
+    },
+    { guardrails: [input.guardrail] },
+  );
+}
+
+/**
+ * Sends a Chat Completions request containing `sensitiveText` through a key
+ * with one external ENFORCE guardrail that masks input, verifying the request
+ * succeeds and Langfuse ingests only the redacted prompt and redact metadata.
+ */
+export async function expectExternalGuardrailRedacts(input: {
+  providerModel: string;
+  guardrail: Extract<GatewayKeyGuardrail, { type: "BEDROCK" }>;
+  prompt: string;
+  sensitiveText: string;
+  expectedReplacement: string;
+}) {
+  const request = chatCompletionRequest(input.providerModel);
+  await withGatewayApiKey(
+    request.apiFormat,
+    async ({ secretKey, guardrailIds: [guardrailId] }) => {
+      const { traceId, observationId } = await completeAndExpectIngested({
+        ...request,
+        body: {
+          ...request.body,
+          messages: [{ role: "user", content: input.prompt }],
+        },
+        secretKey,
+      });
+      const observation = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId: suite.projectId,
+        traceId,
+        fetchWithInputOutput: true,
+      });
+      expect(observation?.level).toBe("WARNING");
+      const inputJson = JSON.stringify(observation?.input);
+      expect(inputJson).toContain(input.expectedReplacement);
+      expect(inputJson).not.toContain(input.sensitiveText);
+      expect(observation?.metadata).toMatchObject({
+        [AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY]: "redact",
+        [`${AI_GATEWAY_GUARDRAIL_METADATA_PREFIX}${guardrailId}`]: "redact",
       });
     },
     { guardrails: [input.guardrail] },
