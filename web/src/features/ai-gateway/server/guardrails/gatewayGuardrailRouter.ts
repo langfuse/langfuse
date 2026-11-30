@@ -321,7 +321,6 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         const { orgId, ...params } = input;
         return await new GatewayGuardrailService(ctx.prisma).test({
           organizationId: orgId,
-          session: ctx.session,
           ...params,
         });
       } catch (error) {

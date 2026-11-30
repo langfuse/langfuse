@@ -711,7 +711,7 @@ function BedrockConnectionCredentialField({
     enabled: true,
     externalIdEnabled: authMethod === "iam_role",
   });
-  // Keep an existing IAM-role connection editable even if the org loses the entitlement.
+  // Keep an existing IAM-role connection editable even if the deployment disables role auth.
   const usesIamRole = selectedConnection?.bedrockAuthMethod === "iam_role";
   const isIamRoleDisabled = !roleAuth.isAvailable && !usesIamRole;
   const iamRoleDisabledReason = isIamRoleDisabled

@@ -129,7 +129,6 @@ export class GatewayProviderService {
     baseURL?: string | null;
     extraHeaders?: Record<string, string>;
     bedrockExternalIdNonce?: string;
-    session?: OrgAuthedContext["session"];
   }) {
     if (params.connectionId) {
       const existing = await this.repository.getSafeConnection({
@@ -159,7 +158,6 @@ export class GatewayProviderService {
         provider: existing.provider,
         credential: params.credential,
         config: existing.config,
-        session: params.session,
         externalIdNonce: params.bedrockExternalIdNonce,
         storedExternalId,
       });
@@ -185,7 +183,6 @@ export class GatewayProviderService {
       provider: params.provider,
       credential: params.credential,
       config,
-      session: params.session,
       externalIdNonce: params.bedrockExternalIdNonce,
     });
     return this.validateCredential({
@@ -223,7 +220,6 @@ export class GatewayProviderService {
       provider: params.provider,
       credential: params.credential,
       config,
-      session: params.session,
       externalIdNonce: params.bedrockExternalIdNonce,
     });
     await this.assertNameAvailable({
@@ -331,7 +327,6 @@ export class GatewayProviderService {
           provider: existing.provider,
           credential: params.credential,
           config: existing.config,
-          session: params.session,
           externalIdNonce: params.bedrockExternalIdNonce,
           storedExternalId,
         })
@@ -828,7 +823,6 @@ function resolveConnectionBedrockExternalId(params: {
   provider: GatewayProvider;
   credential: string;
   config: GatewayProviderConfig | null;
-  session?: OrgAuthedContext["session"];
   externalIdNonce?: string;
   storedExternalId?: string | null;
 }): string | undefined {
@@ -837,7 +831,6 @@ function resolveConnectionBedrockExternalId(params: {
     organizationId: params.organizationId,
     credential: params.credential,
     region: GatewayBedrockConfigSchema.parse(params.config).region,
-    session: params.session,
     externalIdNonce: params.externalIdNonce,
     storedExternalId: params.storedExternalId,
   });

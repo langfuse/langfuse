@@ -405,10 +405,7 @@ export const aiGatewayRouter = createTRPCRouter({
     .input(organizationInput)
     .query(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return getGatewayBedrockIamRoleAuth({
-        organizationId: input.orgId,
-        session: ctx.session,
-      });
+      return getGatewayBedrockIamRoleAuth();
     }),
 
   bedrockExternalId: protectedOrganizationProcedureWithoutTracing
@@ -425,7 +422,6 @@ export const aiGatewayRouter = createTRPCRouter({
       return getGatewayBedrockExternalId({
         prisma: ctx.prisma,
         organizationId: input.orgId,
-        session: ctx.session,
         nonce: input.nonce,
         connectionId: input.connectionId,
         guardrailId: input.guardrailId,
@@ -458,7 +454,6 @@ export const aiGatewayRouter = createTRPCRouter({
           baseURL: input.baseURL,
           extraHeaders: input.extraHeaders,
           bedrockExternalIdNonce: input.bedrockExternalIdNonce,
-          session: ctx.session,
         });
         return { success: true as const, modelListingDenied };
       } catch (error) {

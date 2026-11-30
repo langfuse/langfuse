@@ -2,21 +2,10 @@ import { useState } from "react";
 
 import type { RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import { useExternalIdReveal } from "@/src/ee/features/storage-role-auth/useExternalIdReveal";
-import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { api } from "@/src/utils/api";
 
-function getUnavailableReason(params: {
-  hasEntitlement: boolean;
-  deploymentHasRole: boolean | undefined;
-}): string | null {
-  if (!params.hasEntitlement) {
-    return "IAM role auth is available on the Enterprise plan. Upgrade to use it.";
-  }
-  if (params.deploymentHasRole === false) {
-    return "IAM role auth needs a cross-account role on this deployment. Set LANGFUSE_CROSS_ACCOUNT_ROLE_ARN to enable it.";
-  }
-  return null;
-}
+const MISSING_CROSS_ACCOUNT_ROLE_REASON =
+  "IAM role auth needs a cross-account role on this deployment. Set LANGFUSE_CROSS_ACCOUNT_ROLE_ARN to enable it.";
 
 export type GatewayBedrockRoleAuthState = {
   crossAccountRoleArn: string | null;
@@ -41,10 +30,9 @@ export function useGatewayBedrockRoleAuth(params: {
 }): GatewayBedrockRoleAuthState {
   const [defaultNonce] = useState(() => crypto.randomUUID());
   const nonce = params.nonce ?? defaultNonce;
-  const hasEntitlement = useHasEntitlement("bedrock-iam-role-auth");
   const authQuery = api.aiGateway.bedrockIamRoleAuth.useQuery(
     { orgId: params.organizationId },
-    { enabled: params.enabled && hasEntitlement },
+    { enabled: params.enabled },
   );
   const crossAccountRoleArn = authQuery.data?.crossAccountRoleArn ?? null;
   const isAvailable = crossAccountRoleArn !== null;
@@ -70,10 +58,8 @@ export function useGatewayBedrockRoleAuth(params: {
   return {
     crossAccountRoleArn,
     isAvailable,
-    unavailableReason: getUnavailableReason({
-      hasEntitlement,
-      deploymentHasRole: authQuery.data ? isAvailable : undefined,
-    }),
+    unavailableReason:
+      authQuery.data && !isAvailable ? MISSING_CROSS_ACCOUNT_ROLE_REASON : null,
     externalId: reveal.toRevealable(externalIdQuery),
     nonce,
   };

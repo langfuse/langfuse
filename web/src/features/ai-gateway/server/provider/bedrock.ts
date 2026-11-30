@@ -19,9 +19,7 @@ import { isAccessDeniedError } from "@langfuse/shared/src/server/ee/customerRole
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { z } from "zod/v4";
 
-import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
-import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 // Kept in sync with the gateway's base URL check: the region becomes a DNS
 // label of a fixed AWS host, so it must not be able to change the host.
@@ -90,32 +88,23 @@ export function bedrockControlPlaneOrigin(config: GatewayBedrockConfig) {
   return `https://bedrock.${config.region}.amazonaws.com`;
 }
 
-export function getGatewayBedrockIamRoleAuth(params: {
-  organizationId: string;
-  session: OrgAuthedContext["session"];
-}) {
-  const allowed = hasEntitlement({
-    sessionUser: params.session.user,
-    entitlement: "bedrock-iam-role-auth",
-    orgId: params.organizationId,
-  });
+export function getGatewayBedrockIamRoleAuth() {
   return {
-    crossAccountRoleArn: allowed ? getCrossAccountRoleArn() : null,
+    crossAccountRoleArn: getCrossAccountRoleArn(),
   };
 }
 
 export async function getGatewayBedrockExternalId(params: {
   prisma: PrismaClient;
   organizationId: string;
-  session: OrgAuthedContext["session"];
   nonce: string;
   connectionId?: string;
   guardrailId?: string;
 }) {
-  const { crossAccountRoleArn } = getGatewayBedrockIamRoleAuth(params);
+  const { crossAccountRoleArn } = getGatewayBedrockIamRoleAuth();
   if (!crossAccountRoleArn) {
     throw new ForbiddenError(
-      "IAM role auth for Bedrock is not available here.",
+      "IAM role auth for Bedrock is not available on this deployment.",
     );
   }
   let stored: string | null | undefined;
@@ -154,28 +143,12 @@ export function resolveGatewayBedrockExternalId(params: {
   organizationId: string;
   credential: string;
   region: string | null;
-  session?: OrgAuthedContext["session"];
   externalIdNonce?: string;
   storedExternalId?: string | null;
-  skipEntitlementCheck?: boolean;
 }): string | undefined {
   const iamRole = parseBedrockIamRole(params.credential);
   if (!iamRole) return undefined;
 
-  if (!params.skipEntitlementCheck) {
-    const entitled = params.session
-      ? hasEntitlement({
-          sessionUser: params.session.user,
-          entitlement: "bedrock-iam-role-auth",
-          orgId: params.organizationId,
-        })
-      : false;
-    if (!entitled) {
-      throw new InvalidRequestError(
-        "IAM role auth for Bedrock is only available on the Enterprise plan.",
-      );
-    }
-  }
   if (!getCrossAccountRoleArn()) {
     throw new InvalidRequestError(
       "IAM role auth for Bedrock is not available on this deployment.",

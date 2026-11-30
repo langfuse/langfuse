@@ -333,7 +333,6 @@ export class GatewayGuardrailService {
     config: unknown;
     apiKey?: string;
     bedrockExternalIdNonce?: string;
-    session?: OrgAuthedContext["session"];
   }) {
     const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
     const existing = params.id
@@ -354,11 +353,8 @@ export class GatewayGuardrailService {
       organizationId: params.organizationId,
       credential: apiKey,
       config: params.config,
-      session: params.session,
       externalIdNonce: params.bedrockExternalIdNonce,
       storedExternalId: existing?.externalId,
-      // Keep an existing IAM-role guardrail testable on edit without re-checking entitlement if unchanged.
-      skipEntitlementCheck: !params.apiKey && Boolean(existing?.externalId),
     });
     await provider.validate(params.config, apiKey, {
       organizationId: params.organizationId,
@@ -446,7 +442,6 @@ export class GatewayGuardrailService {
           organizationId: params.organizationId,
           credential: params.apiKey,
           config: parsedConfig,
-          session: params.session,
           externalIdNonce: params.bedrockExternalIdNonce,
         }) ?? null;
       await provider.validate(parsedConfig, params.apiKey, {
@@ -573,10 +568,8 @@ export class GatewayGuardrailService {
           organizationId: params.organizationId,
           credential: effectiveCredential,
           config: parsedConfig,
-          session: params.session,
           externalIdNonce: params.bedrockExternalIdNonce,
           storedExternalId: existing.externalId,
-          skipEntitlementCheck: !params.apiKey && Boolean(existing.externalId),
         });
         authSummary = provider.summarizeCredential(effectiveCredential);
         await provider.validate(parsedConfig, effectiveCredential, {

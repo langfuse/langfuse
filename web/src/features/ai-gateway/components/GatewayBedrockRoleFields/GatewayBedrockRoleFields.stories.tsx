@@ -35,13 +35,13 @@ export const IamRoleSelected = meta.story({
   },
 });
 
-export const IamRoleDisabledOnPlan = meta.story({
+export const IamRoleUnavailableOnDeployment = meta.story({
   args: {
     authMethod: "api_key",
     onAuthMethodChange: fn(),
     isIamRoleDisabled: true,
     iamRoleDisabledReason:
-      "IAM role auth is available on the Enterprise plan. Upgrade to use it.",
+      "IAM role auth needs a cross-account role on this deployment. Set LANGFUSE_CROSS_ACCOUNT_ROLE_ARN to enable it.",
     roleArn: "",
     roleArnError: null,
     onRoleArnChange: fn(),

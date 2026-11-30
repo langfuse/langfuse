@@ -21,7 +21,6 @@ import {
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   type GatewayExternalGuardrailType,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
-import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 type CachedExternalGuardrail = Exclude<
   GatewayCachedGuardrails[number],
@@ -45,10 +44,8 @@ export type ExternalGuardrailCredentialPrepParams = {
   organizationId: string;
   config: unknown;
   credential: string;
-  session?: OrgAuthedContext["session"];
   externalIdNonce?: string;
   storedExternalId?: string | null;
-  skipEntitlementCheck?: boolean;
 };
 
 /**
