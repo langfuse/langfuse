@@ -6,11 +6,9 @@ import { truncateWithSuffix } from "@langfuse/shared";
 import type { CartesianPlot } from "@/src/components/design-system/internal/charts/CartesianLayout";
 import { CartesianLayout } from "./CartesianLayout";
 import { ChartContainer } from "./ChartContainer";
+import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
 import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth";
-import {
-  shouldHideXAxisLabels,
-  X_AXIS_LABEL_CHARACTER_WIDTH,
-} from "./fns/shouldHideXAxisLabels";
+import { shouldHideXAxisLabels } from "./fns/shouldHideXAxisLabels";
 
 function ChartGrid({
   yTicks,

@@ -1,6 +1,5 @@
+import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
 import { estimateChartLabelWidth } from "./estimateChartLabelWidth";
-
-export const X_AXIS_LABEL_CHARACTER_WIDTH = 7;
 
 export function shouldHideXAxisLabels(
   ticks: { label: string; maxWidth?: number }[],
