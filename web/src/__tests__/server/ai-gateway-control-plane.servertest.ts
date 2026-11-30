@@ -3581,8 +3581,9 @@ describe("AI gateway control plane", () => {
         await prisma.apiKey.findUniqueOrThrow({ where: { id: firstKey.id } })
       ).userId!;
 
-      const statusFor = (caller: typeof owner.caller) =>
-        caller.aiGateway.getExceededBudgetStatus({ orgId: owner.org.id });
+      const statusFor = async (caller: typeof owner.caller) =>
+        (await caller.aiGateway.getBudgetStatus({ orgId: owner.org.id }))
+          .exceeded;
 
       expect(await statusFor(owner.caller)).toBeNull();
       expect(await statusFor(admin)).toBeNull();
@@ -3697,6 +3698,165 @@ describe("AI gateway control plane", () => {
     },
   );
 
+  it("returns only the caller's own user budget (explicit or default) with own-key spend", async () => {
+    const owner = await prepare();
+    await owner.caller.aiGateway.updateConfig({
+      orgId: owner.org.id,
+      defaultIngestionProjectId: owner.project.id,
+      ingestionMode: "USAGE",
+    });
+    const member = await createCallerForOrganizationRole(owner, Role.MEMBER);
+    const otherMember = await createCallerForOrganizationRole(
+      owner,
+      Role.MEMBER,
+    );
+    const memberKey = await member.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Member key",
+      metadata: {},
+      spendLimit: { interval: "DAILY", limitUsd: 50 },
+    });
+    const otherMemberKey = await otherMember.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Other member key",
+      metadata: {},
+    });
+    const [memberUserId, otherMemberUserId] = await Promise.all(
+      [memberKey.id, otherMemberKey.id].map(
+        async (id) =>
+          (await prisma.apiKey.findUniqueOrThrow({ where: { id } })).userId!,
+      ),
+    );
+
+    // Organization and API-key budgets alone do not surface as a user budget.
+    await owner.caller.aiGateway.setOrganizationSpendLimit({
+      orgId: owner.org.id,
+      spendLimit: { interval: "MONTHLY", limitUsd: 500 },
+    });
+    expect(
+      (await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }))
+        .userBudget,
+    ).toBeNull();
+
+    // Default user budget applies to both members, counting only each caller's own spend.
+    await owner.caller.aiGateway.setDefaultSpendLimit({
+      orgId: owner.org.id,
+      scope: "USER",
+      spendLimit: { interval: "MONTHLY", limitUsd: 150 },
+    });
+    await SharedServer.createEventsCh([
+      SharedServer.createEvent({
+        project_id: owner.project.id,
+        type: "GENERATION",
+        start_time: (Date.now() + 1000) * 1000,
+        service_name: AI_GATEWAY_SERVICE_NAME,
+        ingestion_api_key: memberKey.id,
+        cost_details: { total: 42.5 },
+        metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+        metadata_values: [memberUserId],
+      }),
+      SharedServer.createEvent({
+        project_id: owner.project.id,
+        type: "GENERATION",
+        start_time: (Date.now() + 1000) * 1000,
+        service_name: AI_GATEWAY_SERVICE_NAME,
+        ingestion_api_key: otherMemberKey.id,
+        cost_details: { total: 80 },
+        metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+        metadata_values: [otherMemberUserId],
+      }),
+    ]);
+
+    expect(
+      await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "MONTHLY",
+        limitUsd: 150,
+        spentUsd: 42.5,
+      },
+    });
+    expect(
+      await otherMember.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "MONTHLY",
+        limitUsd: 150,
+        spentUsd: 80,
+      },
+    });
+    // Gateway managers do not receive a non-manager user budget summary.
+    expect(
+      (await owner.caller.aiGateway.getBudgetStatus({ orgId: owner.org.id }))
+        .userBudget,
+    ).toBeNull();
+
+    // An explicit user budget overrides the default only for that user.
+    await owner.caller.aiGateway.setSpendLimits({
+      orgId: owner.org.id,
+      scope: "USER",
+      subjects: { type: "ids", subjectIds: [memberUserId] },
+      spendLimit: { interval: "WEEKLY", limitUsd: 75 },
+    });
+    await prisma.gatewaySpendLimit.updateMany({
+      where: {
+        organizationId: owner.org.id,
+        scope: "USER",
+        userId: memberUserId,
+      },
+      data: { countingStartedAt: new Date(Date.now() - 10_000) },
+    });
+
+    expect(
+      await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "WEEKLY",
+        limitUsd: 75,
+        spentUsd: 42.5,
+      },
+    });
+    expect(
+      await otherMember.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "MONTHLY",
+        limitUsd: 150,
+        spentUsd: 80,
+      },
+    });
+
+    // Disabling recording hides the budget because spend is not tracked or enforced.
+    const previousCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const previousDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
+    try {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "NONE",
+      });
+      expect(
+        await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+      ).toEqual({
+        exceeded: null,
+        userBudget: null,
+      });
+    } finally {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: previousCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: previousDeployed,
+      });
+    }
+  });
+
   it("rejects budget reads and changes from another organization and from callers without the gateway scope they need", async () => {
     const owner = await prepare();
     const other = await prepare();
@@ -3750,7 +3910,7 @@ describe("AI gateway control plane", () => {
     const matchingAll = { type: "matching" as const, status: "all" as const };
     const keyBudgetRequests = (caller: Caller, orgId: string) => [
       caller.aiGateway.getApiKeysSpend({ orgId, apiKeyIds: [ownerKey.id] }),
-      caller.aiGateway.getExceededBudgetStatus({ orgId }),
+      caller.aiGateway.getBudgetStatus({ orgId }),
       caller.aiGateway.listBudgets({ orgId, scope: "API_KEY" }),
       caller.aiGateway.listMatchingBudgetSubjects({ orgId, scope: "API_KEY" }),
       caller.aiGateway.createSpendLimits({

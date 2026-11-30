@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { Slot } from "@radix-ui/react-slot";
 import { Check, LoaderCircle, Search as SearchIcon } from "@langfuse/icons";
 import {

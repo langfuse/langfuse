@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import type { Observation } from "../../../domain/observations";
 import type {

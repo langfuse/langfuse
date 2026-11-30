@@ -26,7 +26,7 @@ export function useSetGatewayOrganizationBudget(organizationId: string) {
         utils.aiGateway.getOrganizationSpendLimit.invalidate({
           orgId: organizationId,
         }),
-        utils.aiGateway.getExceededBudgetStatus.invalidate({
+        utils.aiGateway.getBudgetStatus.invalidate({
           orgId: organizationId,
         }),
       ]);

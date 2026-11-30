@@ -27,7 +27,6 @@ import {
   EvaluationPromptPreview,
   getVariableColor,
 } from "@/src/features/evals/components/EvaluationPromptPreview";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   isEventTarget,
   isExperimentTarget,
@@ -209,8 +208,8 @@ export const VariableMappingCard = ({
               />
             ) : (
               <div className="flex flex-row gap-1">
-                <Skeleton className="h-8 w-[54px]" />
-                <Skeleton className="h-8 w-[54px]" />
+                <div className="bg-skeleton h-8 w-[54px] rounded-md" />
+                <div className="bg-skeleton h-8 w-[54px] rounded-md" />
               </div>
             ))}
         </>
@@ -297,7 +296,7 @@ export const VariableMappingCard = ({
                     <div className="flex flex-row items-center justify-between py-0 text-sm font-bold capitalize">
                       <div className="flex flex-row items-center gap-2">
                         Evaluation Prompt Preview
-                        <Skeleton className="h-[25px] w-[63px]" />
+                        <div className="bg-skeleton h-[25px] w-[63px] rounded-md" />
                       </div>
                       <div className="flex justify-end">
                         {mappingControlButtons}

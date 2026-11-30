@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { GatewayAnalyticsDashboard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsDashboard/GatewayAnalyticsDashboard";
 import { GatewayAnalyticsNoKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsNoKeysEmptyState/GatewayAnalyticsNoKeysEmptyState";
 import { GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/constants/gatewayAnalyticsWidgetSizeClasses";
@@ -164,10 +163,10 @@ function AnalyticsSkeleton() {
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-6">
         {GATEWAY_ANALYTICS_WIDGETS.map((widget) => (
-          <Skeleton
+          <div
             key={widget.id}
             className={cn(
-              "rounded-lg",
+              "bg-skeleton rounded-lg",
               GATEWAY_ANALYTICS_WIDGET_SIZE_CLASSES[widget.size],
             )}
           />

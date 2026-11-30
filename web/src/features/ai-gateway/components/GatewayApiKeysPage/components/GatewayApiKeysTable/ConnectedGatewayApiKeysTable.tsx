@@ -99,7 +99,7 @@ export function ConnectedGatewayApiKeysTable({
           utils.aiGateway.getAnalyticsLabels.invalidate({
             orgId: organizationId,
           }),
-          utils.aiGateway.getExceededBudgetStatus.invalidate({
+          utils.aiGateway.getBudgetStatus.invalidate({
             orgId: organizationId,
           }),
         ]);

@@ -192,6 +192,7 @@ export function TimelineRowMetrics({
         // Bars that share a lane paint in tree order, so a later bar would
         // cover an earlier bar's label.
         insideOnly && "z-10",
+        metrics.costText && !showCost && "ph-no-capture",
       )}
       style={{ ...style, fontSize: `${density.labelFontPx}px` }}
       title={dropped.length > 0 ? dropped.join("  ") : undefined}
@@ -211,9 +212,10 @@ export function TimelineRowMetrics({
       ) : null}
       {showCost ? (
         <span
-          className={
-            placement === "inside" ? toneClass : "text-muted-foreground"
-          }
+          className={cn(
+            "ph-no-capture",
+            placement === "inside" ? toneClass : "text-muted-foreground",
+          )}
         >
           {metrics.costText}
         </span>

@@ -21,7 +21,6 @@ import type {
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
 
 export function RuleEvaluatorsStep({
@@ -123,7 +122,7 @@ export function RuleEvaluatorsStep({
             </p>
           </div>
         ) : costEstimate.status === "estimating" ? (
-          <Skeleton className="ml-auto h-5 w-28" />
+          <div className="bg-skeleton ml-auto h-5 w-28 rounded-md" />
         ) : (
           <div>
             <p className="font-mono font-bold">Unavailable</p>
