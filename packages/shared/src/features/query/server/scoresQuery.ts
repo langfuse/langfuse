@@ -31,8 +31,16 @@ import {
   TRACE_ATTRIBUTE_COLUMNS,
 } from "./eventsTraceAttributes";
 import { useFinal } from "../../../server/query-ast/extensions";
-import { defineAstView } from "./astViewQuery";
 import {
+  defineAstView,
+  type QueryFilter,
+  type ViewQueryInput,
+} from "./astViewQuery";
+import type { QueryLevel } from "./registryEntry";
+import {
+  type AppliedDimensionType,
+  type AppliedMetricType,
+  type FilterColumn,
   type TimeWindow,
   atLevel,
   canUseSingleLevelQuery,
@@ -45,7 +53,7 @@ import {
  * dimension it names (none for `timestamp` and `metadata`), and that
  * dimension's relation (none for a `scores` column).
  */
-type ScoreFilter = {
+type ScoresFilter = {
   lowering: FieldLowering<ScoresBuilder>;
   condition: PredicateCondition;
   dimension: string | undefined;
@@ -56,79 +64,159 @@ const SCORE_TRACES = SCORE_V2_RELATIONS.traces;
 
 const SCORE_OBSERVATIONS = SCORE_V2_RELATIONS.observations;
 
-/** `query` with each of `conditions` ANDed to its WHERE, in order. */
-function whereAll<DB, TB extends keyof DB, O>(
-  query: SelectQueryBuilder<DB, TB, O>,
-  conditions: ReadonlyArray<Expression<SqlBool>>,
-): SelectQueryBuilder<DB, TB, O> {
-  let filtered = query;
-  for (const condition of conditions) filtered = filtered.where(condition);
-  return filtered;
-}
-
 /**
  * What the parts of the v2 score query's FROM and WHERE read: the query's
  * time window, its dashboard filters and the view's segments.
  */
 type ScoresSourceScope = {
   window: TimeWindow;
-  filters: ScoreFilter[];
+  filters: ScoresFilter[];
   segments: ViewDeclarationType["segments"];
 };
 
-const isTraceFilter = (filter: ScoreFilter) => filter.relation === SCORE_TRACES;
+/**
+ * The v2 score views on the query AST: their entries from
+ * `scoresRegistry.ts`, their filters lowered by `lowerFieldCondition`.
+ *
+ * Rows: the scores in the query window and its segments, one inner row per
+ * score. Rows flagged deleted are read, as the SQL-text builder does.
+ *
+ * Relations: those of the output and of the filters, of two:
+ * - `events_observations` joins `events as e` on the score's observation,
+ *   with `e.start_time` in the query window;
+ * - `events_traces` joins the trace attributes (`eventsTraceAttributes`)
+ *   of the traces that have a score passing the query's score filters.
+ *   When the query only filters on it, it becomes a semi-join instead:
+ *   `scores.trace_id in (<ids of matching traces>)`, last in WHERE.
+ *
+ * Plan: the relations the source joins, in order of first use (entity
+ * bucket, dimensions, measures, filters).
+ *
+ * Level: single-level only without a join, whatever
+ * `enableSingleLevelOptimization` says: a join can match several rows per
+ * score, so the inner select groups by score to count each score once.
+ *
+ * Source: `from scores [final]`. The entries read every relation through one
+ * builder detached from the query (`scoresExpressionBuilder`), since the
+ * query adds its joins conditionally; the select's own builder is unused.
+ */
+export const scoresAstView = defineAstView<
+  ClickHouseDatabase,
+  "scores",
+  ScoresFilter,
+  { joined: string[] }
+>({
+  serves: [
+    scoresNumericViewV2,
+    scoresCategoricalViewV2,
+    scoresBooleanViewV2,
+    scoresListableCountViewV2,
+  ],
+  lowerFilter: lowerScoresFilter,
+  relations: ({ dimensions, metrics, bucket, filters }) =>
+    new Set([
+      ...collectRelationTables(dimensions, metrics, bucket),
+      ...filters.flatMap((f) => (f.relation ? [f.relation] : [])),
+    ]),
+  plan: planScoresJoins,
+  source: ({ window, filters, plan, ctx, view, dimensions, bucket }) =>
+    astScoresSource({
+      window,
+      filters,
+      joined: plan.joined,
+      skipScoresFinal: ctx.skipScoresFinal,
+      segments: view.segments,
+      traceDimensions: [
+        ...dimensions.map((d) => d.name),
+        ...(bucket.type === "entity" ? [bucket.field] : []),
+      ],
+    }),
+  dimension: astScoresDimension,
+  measure: astScoresMeasure,
+  bucket: () => {
+    const eb = scoresExpressionBuilder();
+    return {
+      time: eb.ref("scores.timestamp"),
+      entity: (field) => scoreDimension(field).expression(eb),
+    };
+  },
+  perRow: { keys: ["scores.project_id", "scores.id"], alias: "per_score" },
+});
 
-/** Each of `filters` as its WHERE conjuncts, in order. */
-function lowerScoreFilters(filters: ScoreFilter[]) {
-  const eb = scoresExpressionBuilder();
-  return filters.flatMap((f) =>
-    lowerFieldCondition(eb, f.lowering, f.condition),
-  );
-}
-
-/** `scores.timestamp between <from> and <to> and <segment>` */
-function scoreWindowAndSegment({ window, segments }: ScoresSourceScope) {
-  const eb = scoresExpressionBuilder();
-  return [
-    eb("scores.timestamp", ">=", window.from),
-    eb("scores.timestamp", "<=", window.to),
-    ...segments.flatMap((segment) =>
-      lowerFieldCondition(eb, SEGMENT_FILTER, conditionFromFilter(segment)),
-    ),
-  ];
+/**
+ * A dashboard filter on `column`, with the dimension it names and that
+ * dimension's relation.
+ */
+function lowerScoresFilter(
+  column: FilterColumn,
+  filter: QueryFilter,
+  view: ViewDeclarationType,
+): ScoresFilter {
+  const dimension = column.kind === "dimension" ? column.name : undefined;
+  return {
+    lowering: scoreFilterLowering(column),
+    condition: conditionFromFilter(filter),
+    dimension,
+    relation: dimension ? view.dimensions[dimension].relationTable : undefined,
+  };
 }
 
 /**
- * `select scores.trace_id from scores where <score filters> and <window> and
- * <segment>`, without FINAL: it only narrows trace ids.
+ * The relations the source joins, and the level: the trace relation is
+ * semi-joined instead when only filters read it; single-level only without
+ * a join.
  */
-function scoredTraceIds(scope: ScoresSourceScope) {
-  return whereAll(
-    getClickhouseKysely().selectFrom("scores").select("scores.trace_id"),
-    [
-      ...lowerScoreFilters(
-        scope.filters.filter((f) => f.relation === undefined),
-      ),
-      ...scoreWindowAndSegment(scope),
-    ],
+function planScoresJoins({
+  dimensions,
+  metrics,
+  bucket,
+  relations,
+}: ViewQueryInput<ScoresFilter> & { relations: ReadonlySet<string> }): {
+  level: QueryLevel;
+  plan: { joined: string[] };
+} {
+  const semiJoinsTraces =
+    relations.has(SCORE_TRACES) &&
+    !collectRelationTables(dimensions, metrics, bucket).has(SCORE_TRACES);
+  const joined = [...relations].filter(
+    (relation) => !(semiJoinsTraces && relation === SCORE_TRACES),
   );
+  return {
+    level:
+      joined.length === 0 && canUseSingleLevelQuery(dimensions, metrics)
+        ? "single"
+        : "two",
+    plan: { joined },
+  };
 }
 
-/** The trace attributes subquery with the columns `dimensions` read. */
-function traceAttributesFor(window: TimeWindow, dimensions: string[]) {
-  return eventsTraceAttributes(
-    window,
-    TRACE_ATTRIBUTE_COLUMNS.filter((column) =>
-      dimensions.some((d) => scoreDimension(d).traceColumn === column),
-    ),
+/**
+ * The FROM, JOINs and WHERE of the v2 score query: {@link scoresJoins}
+ * `where` {@link scoresWhere} `[final]`. `traceDimensions` are the output
+ * dimensions, whose trace attributes the trace join selects.
+ */
+function astScoresSource({
+  window,
+  filters,
+  joined,
+  skipScoresFinal,
+  segments,
+  traceDimensions,
+}: {
+  window: TimeWindow;
+  filters: ScoresFilter[];
+  joined: string[];
+  skipScoresFinal: boolean;
+  segments: ViewDeclarationType["segments"];
+  traceDimensions: string[];
+}) {
+  const scope: ScoresSourceScope = { window, filters, segments };
+  const filtered = whereAll(
+    scoresJoins(scope, joined, traceDimensions),
+    scoresWhere(scope, joined),
   );
+  return skipScoresFinal ? filtered : filtered.$call(useFinal(["scores"]));
 }
-
-/** The dimensions the trace filters in `filters` name. */
-const traceFilterDimensions = (filters: ScoreFilter[]) =>
-  filters.flatMap((f) =>
-    isTraceFilter(f) && f.dimension ? [f.dimension] : [],
-  );
 
 /**
  * `from scores [inner join <relation> on …]…`, one join per relation in
@@ -178,6 +266,32 @@ function scoresJoins(
 }
 
 /**
+ * The WHERE conjuncts of the v2 score query: `<filters> and <window> and
+ * <segment> [and e.start_time between <from> and <to>] [and <trace
+ * semi-join>]`. Trace filters move into the {@link traceSemiJoin} when
+ * `joined` lacks the trace relation, and the observation window applies when
+ * it has the observation relation.
+ */
+function scoresWhere(scope: ScoresSourceScope, joined: string[]) {
+  const eb = scoresExpressionBuilder();
+  const semiJoinsTraces =
+    !joined.includes(SCORE_TRACES) && scope.filters.some(isTraceFilter);
+  return [
+    ...lowerScoreFilters(
+      scope.filters.filter((f) => !(semiJoinsTraces && isTraceFilter(f))),
+    ),
+    ...scoreWindowAndSegment(scope),
+    ...(joined.includes(SCORE_OBSERVATIONS)
+      ? [
+          eb("e.start_time", ">=", scope.window.from),
+          eb("e.start_time", "<=", scope.window.to),
+        ]
+      : []),
+    ...(semiJoinsTraces ? [traceSemiJoin(scope)] : []),
+  ];
+}
+
+/**
  * `scores.trace_id in (select events_traces.id from (<trace attributes>) as
  * events_traces where <trace filters> and events_traces.id in (<scored trace
  * ids>))`
@@ -205,155 +319,92 @@ function traceSemiJoin(scope: ScoresSourceScope) {
 }
 
 /**
- * The WHERE conjuncts of the v2 score query: `<filters> and <window> and
- * <segment> [and e.start_time between <from> and <to>] [and <trace
- * semi-join>]`. Trace filters move into the {@link traceSemiJoin} when
- * `joined` lacks the trace relation, and the observation window applies when
- * it has the observation relation.
+ * `select scores.trace_id from scores where <score filters> and <window> and
+ * <segment>`, without FINAL: it only narrows trace ids.
  */
-function scoresWhere(scope: ScoresSourceScope, joined: string[]) {
-  const eb = scoresExpressionBuilder();
-  const semiJoinsTraces =
-    !joined.includes(SCORE_TRACES) && scope.filters.some(isTraceFilter);
-  return [
-    ...lowerScoreFilters(
-      scope.filters.filter((f) => !(semiJoinsTraces && isTraceFilter(f))),
+function scoredTraceIds(scope: ScoresSourceScope) {
+  return whereAll(
+    getClickhouseKysely().selectFrom("scores").select("scores.trace_id"),
+    [
+      ...lowerScoreFilters(
+        scope.filters.filter((f) => f.relation === undefined),
+      ),
+      ...scoreWindowAndSegment(scope),
+    ],
+  );
+}
+
+/** The trace attributes subquery with the columns `dimensions` read. */
+function traceAttributesFor(window: TimeWindow, dimensions: string[]) {
+  return eventsTraceAttributes(
+    window,
+    TRACE_ATTRIBUTE_COLUMNS.filter((column) =>
+      dimensions.some((d) => scoreDimension(d).traceColumn === column),
     ),
-    ...scoreWindowAndSegment(scope),
-    ...(joined.includes(SCORE_OBSERVATIONS)
-      ? [
-          eb("e.start_time", ">=", scope.window.from),
-          eb("e.start_time", "<=", scope.window.to),
-        ]
-      : []),
-    ...(semiJoinsTraces ? [traceSemiJoin(scope)] : []),
+  );
+}
+
+/** The dimensions the trace filters in `filters` name. */
+function traceFilterDimensions(filters: ScoresFilter[]) {
+  return filters.flatMap((f) =>
+    isTraceFilter(f) && f.dimension ? [f.dimension] : [],
+  );
+}
+
+function isTraceFilter(filter: ScoresFilter) {
+  return filter.relation === SCORE_TRACES;
+}
+
+/** Each of `filters` as its WHERE conjuncts, in order. */
+function lowerScoreFilters(filters: ScoresFilter[]) {
+  const eb = scoresExpressionBuilder();
+  return filters.flatMap((f) =>
+    lowerFieldCondition(eb, f.lowering, f.condition),
+  );
+}
+
+/** `scores.timestamp between <from> and <to> and <segment>` */
+function scoreWindowAndSegment({ window, segments }: ScoresSourceScope) {
+  const eb = scoresExpressionBuilder();
+  return [
+    eb("scores.timestamp", ">=", window.from),
+    eb("scores.timestamp", "<=", window.to),
+    ...segments.flatMap((segment) =>
+      lowerFieldCondition(eb, SEGMENT_FILTER, conditionFromFilter(segment)),
+    ),
   ];
 }
 
-/**
- * The v2 score views on the query AST: the shapes of the v2 observations
- * view over `from scores [final]`, with the entries of `scoresRegistry.ts`
- * and filters lowered by `lowerFieldCondition`. Rows flagged deleted are
- * read, as the SQL-text builder does.
- *
- * The view's two relations:
- * - `events_observations` joins `events as e` on the score's observation,
- *   with `e.start_time` in the query window;
- * - `events_traces` joins the trace attributes (`eventsTraceAttributes`)
- *   of the traces that have a score passing the query's score filters.
- *   When the query only filters on it, it becomes a semi-join instead:
- *   `scores.trace_id in (<ids of matching traces>)`, last in WHERE.
- *
- * Relations: those of the output and of the filters. Plan: the relations
- * the source joins, in order of first use (entity bucket, dimensions,
- * measures, filters).
- *
- * Level: single-level only without a join, whatever
- * `enableSingleLevelOptimization` says: a join can match several rows per
- * score, so the inner select groups by score to count each score once.
- *
- * The entries read every relation through one builder detached from the
- * query (`scoresExpressionBuilder`), since the query adds its joins
- * conditionally; the select's own builder is unused.
- */
-export const scoresAstView = defineAstView<
-  ClickHouseDatabase,
-  "scores",
-  ScoreFilter,
-  { joined: string[] }
->({
-  serves: [
-    scoresNumericViewV2,
-    scoresCategoricalViewV2,
-    scoresBooleanViewV2,
-    scoresListableCountViewV2,
-  ],
-  lowerFilter: (column, filter, view) => {
-    const dimension = column.kind === "dimension" ? column.name : undefined;
-    return {
-      lowering: scoreFilterLowering(column),
-      condition: conditionFromFilter(filter),
-      dimension,
-      relation: dimension
-        ? view.dimensions[dimension].relationTable
-        : undefined,
-    };
-  },
-  relations: ({ dimensions, metrics, bucket, filters }) =>
-    new Set([
-      ...collectRelationTables(dimensions, metrics, bucket),
-      ...filters.flatMap((f) => (f.relation ? [f.relation] : [])),
-    ]),
-  plan: ({ dimensions, metrics, bucket, relations }) => {
-    const semiJoinsTraces =
-      relations.has(SCORE_TRACES) &&
-      !collectRelationTables(dimensions, metrics, bucket).has(SCORE_TRACES);
-    const joined = [...relations].filter(
-      (relation) => !(semiJoinsTraces && relation === SCORE_TRACES),
-    );
-    return {
-      level:
-        joined.length === 0 && canUseSingleLevelQuery(dimensions, metrics)
-          ? "single"
-          : "two",
-      plan: { joined },
-    };
-  },
-  source: ({ window, view, filters, plan, ctx, dimensions, bucket }) =>
-    astScoresSource(window, view, {
-      filters,
-      joined: plan.joined,
-      skipScoresFinal: ctx.skipScoresFinal,
-      traceDimensions: [
-        ...dimensions.map((d) => d.name),
-        ...(bucket.type === "entity" ? [bucket.field] : []),
-      ],
-    }),
-  dimension: (_eb, dimension, level) =>
-    atLevel(
-      scoreDimension(dimension.name).expression(scoresExpressionBuilder()),
-      level,
-    ).as(dimensionAlias(dimension)),
-  measure: (_eb, metric, level) =>
-    scoreMeasure(scoresExpressionBuilder(), metric.measureName, level),
-  bucket: () => {
-    const eb = scoresExpressionBuilder();
-    return {
-      time: eb.ref("scores.timestamp"),
-      entity: (field) => scoreDimension(field).expression(eb),
-    };
-  },
-  perRow: { keys: ["scores.project_id", "scores.id"], alias: "per_score" },
-});
+/** `query` with each of `conditions` ANDed to its WHERE, in order. */
+function whereAll<DB, TB extends keyof DB, O>(
+  query: SelectQueryBuilder<DB, TB, O>,
+  conditions: ReadonlyArray<Expression<SqlBool>>,
+): SelectQueryBuilder<DB, TB, O> {
+  let filtered = query;
+  for (const condition of conditions) filtered = filtered.where(condition);
+  return filtered;
+}
 
 /**
- * The FROM, JOINs and WHERE of the v2 score query: {@link scoresJoins}
- * `where` {@link scoresWhere} `[final]`. `traceDimensions` are the output
- * dimensions, whose trace attributes the trace join selects.
+ * A dimension of the single-level select or the inner select of a
+ * two-level one, read through the detached builder.
  */
-function astScoresSource(
-  window: TimeWindow,
-  view: ViewDeclarationType,
-  {
-    filters,
-    joined,
-    skipScoresFinal,
-    traceDimensions,
-  }: {
-    filters: ScoreFilter[];
-    joined: string[];
-    skipScoresFinal: boolean;
-    traceDimensions: string[];
-  },
+function astScoresDimension(
+  _eb: ScoresBuilder,
+  dimension: AppliedDimensionType,
+  level: QueryLevel,
 ) {
-  const scope: ScoresSourceScope = {
-    window,
-    filters,
-    segments: view.segments,
-  };
-  const filtered = whereAll(
-    scoresJoins(scope, joined, traceDimensions),
-    scoresWhere(scope, joined),
-  );
-  return skipScoresFinal ? filtered : filtered.$call(useFinal(["scores"]));
+  return atLevel(
+    scoreDimension(dimension.name).expression(scoresExpressionBuilder()),
+    level,
+  ).as(dimensionAlias(dimension));
+}
+
+/** A measure's value at `level`, read through the detached builder. */
+function astScoresMeasure(
+  _eb: ScoresBuilder,
+  metric: AppliedMetricType,
+  level: QueryLevel,
+) {
+  return scoreMeasure(scoresExpressionBuilder(), metric.measureName, level);
 }

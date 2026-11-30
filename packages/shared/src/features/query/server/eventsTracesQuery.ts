@@ -13,7 +13,6 @@ import {
 } from "kysely";
 import { eventsTracesView } from "../dataModel";
 import { conditionFromFilter } from "../../../query-ast/filterStateCodec";
-import type { PredicateCondition } from "../../../query-ast/predicate";
 import { getClickhouseKysely } from "../../../server/query-ast/dialect";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
@@ -36,7 +35,12 @@ import {
   type TracesBuilder,
   type TracesDb,
 } from "./eventsTracesRegistry";
-import { defineAstView, levelIfAllowed } from "./astViewQuery";
+import {
+  defineAstView,
+  levelIfAllowed,
+  type QueryFilter,
+} from "./astViewQuery";
+import type { QueryLevel } from "./registryEntry";
 import {
   type AppliedDimensionType,
   type AppliedMetricType,
@@ -56,22 +60,27 @@ import {
 type TracesFilter = { pruning: boolean; conjuncts: Expression<SqlBool>[] };
 
 /**
- * The v2 traces view on the query AST: a dashboard widget or metrics API
- * query over traces, where each trace is aggregated from its events (one
- * row per trace in the inner select, then the widget's aggregation).
+ * The v2 traces view on the query AST: its entries from
+ * `eventsTracesRegistry.ts`, its filters lowered by the events predicate
+ * lowering. Each trace is aggregated from its events.
+ *
+ * Rows: the traces with an event in the query window, one inner row per
+ * trace; on a window of at most `rootEventConditionMaxWindowHours` (0: every
+ * window), only the traces whose root event starts in it
+ * ({@link rootEventCondition}).
+ *
+ * Relations: those of the output; `scores` joins for the score measure.
+ *
+ * Plan: none.
  *
  * Level: single-level only with `enableSingleLevelOptimization`, no measure
  * and at most the `id` dimension (`canUseSingleLevelQuery`: every measure
  * aggregates per trace, every other dimension declares a per-trace
  * aggregation).
  *
- * Rows: the traces with an event in the query window; on a window of at most
- * `rootEventConditionMaxWindowHours` (0: every window), only the traces whose
- * root event starts in it ({@link rootEventCondition}).
- *
- * `skipScoresFinal`: the project never updates its scores
- * (`shouldSkipScoresDedup`), so the `scoresCount` join reads `scores` without
- * `FINAL` and drops deleted scores in its ON clause instead.
+ * Source: with `skipScoresFinal` (the project never updates its scores,
+ * `shouldSkipScoresDedup`), the `scores` join reads `scores` without `FINAL`
+ * and drops deleted scores in its ON clause instead.
  */
 export const eventsTracesAstView = defineAstView<
   TracesDb,
@@ -80,15 +89,10 @@ export const eventsTracesAstView = defineAstView<
   undefined
 >({
   serves: [eventsTracesView],
-  // No filter joins a relation: every filter lowering compares `e` columns.
-  lowerFilter: (column, filter) =>
-    lowerTracesFilter(column, conditionFromFilter(filter)),
+  lowerFilter: lowerTracesFilter,
   plan: (input) => ({ level: levelIfAllowed(input), plan: undefined }),
-  source: ({ query, window, filters, relations, ctx }) => {
-    const windowHours =
-      (new Date(query.toTimestamp).getTime() -
-        new Date(query.fromTimestamp).getTime()) /
-      HOUR_MS;
+  source: ({ window, filters, relations, ctx }) => {
+    const windowHours = window.durationMs / HOUR_MS;
     return astTracesSource({
       window,
       filters,
@@ -101,16 +105,8 @@ export const eventsTracesAstView = defineAstView<
         windowHours <= ctx.rootEventConditionMaxWindowHours,
     });
   },
-  dimension: (eb, dimension, level) =>
-    level === "single"
-      ? eventsTracesDimension(dimension.name)
-          .expression(eb)
-          .as(dimensionAlias(dimension))
-      : perTraceDimension(eb, dimension),
-  measure: (eb, metric, level) =>
-    level === "single"
-      ? singleLevelMeasure(metric)
-      : perTraceMeasure(eb, metric),
+  dimension: astTracesDimension,
+  measure: astTracesMeasure,
   bucket: (eb) => ({
     time: eb.ref("e.start_time"),
     entity: (field) => eventsTracesDimension(field).expression(eb),
@@ -120,18 +116,21 @@ export const eventsTracesAstView = defineAstView<
 });
 
 /**
- * A dashboard filter on `column` as WHERE conjuncts over `e`. The trace name
- * is an expression no skip index covers, so a `name` filter first applies
- * the same condition to its `prunedBy` columns, ORed, for their indexes to
- * skip granules; its own condition then decides which events match.
+ * A dashboard filter on `column` as WHERE conjuncts over `e`. No filter
+ * joins a relation: every filter lowering compares `e` columns. The trace
+ * name is an expression no skip index covers, so a `name` filter first
+ * applies the same condition to its `prunedBy` columns, ORed, for their
+ * indexes to skip granules; its own condition then decides which events
+ * match.
  */
 function lowerTracesFilter(
   column: FilterColumn,
-  condition: PredicateCondition,
+  filter: QueryFilter,
 ): TracesFilter {
+  const condition = conditionFromFilter(filter);
   const eb = expressionBuilder<TracesDb, "e">();
-  const { filter, prunedBy } = eventsTracesFilterLowering(column);
-  const own = lowerEventsFieldCondition(eb, filter, condition);
+  const { filter: lowering, prunedBy } = eventsTracesFilterLowering(column);
+  const own = lowerEventsFieldCondition(eb, lowering, condition);
   if (!prunedBy) return { pruning: false, conjuncts: own };
   const pruned = eb.or(
     prunedBy.map((column) =>
@@ -189,21 +188,6 @@ function astTracesSource({
 }
 
 /**
- * The traces whose root event starts in the window. A new tree per call,
- * since the condition reads it twice. It reads no truncated column, so it
- * stays on `events_core` when a metadata filter routes the outer read to
- * `events_full`.
- */
-function rootEventTraceIds(window: TimeWindow) {
-  return getClickhouseKysely()
-    .selectFrom("events as e")
-    .select("e.trace_id")
-    .where((eb) => eventsIsRootObservation(eb))
-    .where("e.start_time", ">=", window.from)
-    .where("e.start_time", "<=", window.to);
-}
-
-/**
  * Keeps the traces whose root event starts in the window, since a trace's
  * time is its root event's start (the timestamp of the v1 `traceView`):
  * drops a trace that has events in the window but whose root event starts
@@ -222,6 +206,62 @@ function rootEventCondition(
 }
 
 /**
+ * The traces whose root event starts in the window. A new tree per call,
+ * since the condition reads it twice. It reads no truncated column, so it
+ * stays on `events_core` when a metadata filter routes the outer read to
+ * `events_full`.
+ */
+function rootEventTraceIds(window: TimeWindow) {
+  return getClickhouseKysely()
+    .selectFrom("events as e")
+    .select("e.trace_id")
+    .where((eb) => eventsIsRootObservation(eb))
+    .where("e.start_time", ">=", window.from)
+    .where("e.start_time", "<=", window.to);
+}
+
+/**
+ * A dimension of the single-level select or the inner select of a
+ * two-level one. In the inner select, whose rows are one per trace, it is
+ * its per-trace value, or `any(<row value>)` for the group key `id`.
+ */
+function astTracesDimension(
+  eb: TracesBuilder,
+  dimension: AppliedDimensionType,
+  level: QueryLevel,
+) {
+  const entry = eventsTracesDimension(dimension.name);
+  const alias = dimensionAlias(dimension);
+  if (level === "single") return entry.expression(eb).as(alias);
+  if (entry.perTrace) return entry.perTrace(eb).as(alias);
+  return atLevel(entry.expression(eb), "two").as(alias);
+}
+
+/**
+ * A measure in the inner select of a two-level query, already one value per
+ * trace. The `scores` measure reads a builder typed with the `scores`
+ * join, which the query adds for it. Throws at level `single`: a
+ * single-level query has no measure, since every measure is a per-trace
+ * aggregate (`canUseSingleLevelQuery`).
+ */
+function astTracesMeasure(
+  eb: TracesBuilder,
+  metric: AppliedMetricType,
+  level: QueryLevel,
+): AliasableExpression<unknown> {
+  if (level === "single") {
+    throw new QueryCompileError(
+      `Measure "${metric.measureName}" aggregates per trace, so it needs a two-level query.`,
+    );
+  }
+  const entry = eventsTracesMeasure(metric.measureName, metric.aggregation);
+  if ("relationTable" in entry) {
+    return entry.expression(expressionBuilder<TracesDb, "e" | "scores">());
+  }
+  return entry.expression(eb);
+}
+
+/**
  * A trace's time bucket in a two-level query: the bucket its root event
  * starts in, so a trace whose events cross a bucket boundary lands where it
  * started. A trace without a root event in the window takes its earliest
@@ -234,43 +274,5 @@ function rootEventTimeBucket(eb: TracesBuilder, bucketOf: TimeBucketOf) {
       eventsIsRootObservation(eb),
     ),
     eb.fn.min(bucketOf(eb.ref("e.start_time"))),
-  );
-}
-
-/**
- * A dimension in the inner select of a two-level query: its per-trace
- * value, or `any(<row value>)` for the group key `id`.
- */
-function perTraceDimension(eb: TracesBuilder, dimension: AppliedDimensionType) {
-  const entry = eventsTracesDimension(dimension.name);
-  const value = entry.perTrace
-    ? entry.perTrace(eb)
-    : atLevel(entry.expression(eb), "two");
-  return value.as(dimensionAlias(dimension));
-}
-
-/**
- * A measure in the inner select of a two-level query, already one value per
- * trace. The `scores` measure reads a builder typed with the `scores`
- * join, which the query adds for it.
- */
-function perTraceMeasure(
-  eb: TracesBuilder,
-  metric: AppliedMetricType,
-): AliasableExpression<unknown> {
-  const entry = eventsTracesMeasure(metric.measureName, metric.aggregation);
-  if ("relationTable" in entry) {
-    return entry.expression(expressionBuilder<TracesDb, "e" | "scores">());
-  }
-  return entry.expression(eb);
-}
-
-/**
- * Throws: a single-level query has no measure, since every measure is a
- * per-trace aggregate (`canUseSingleLevelQuery`).
- */
-function singleLevelMeasure(metric: AppliedMetricType): never {
-  throw new QueryCompileError(
-    `Measure "${metric.measureName}" aggregates per trace, so it needs a two-level query.`,
   );
 }

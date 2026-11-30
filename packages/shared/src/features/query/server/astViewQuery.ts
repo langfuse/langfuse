@@ -61,16 +61,15 @@ export type BuildContext = {
 };
 
 /** One element of a dashboard query's `filters`. */
-type QueryFilter = QueryType["filters"][number];
+export type QueryFilter = QueryType["filters"][number];
 
 /**
- * What the hooks after filter lowering read: the query, the declaration it
- * was dispatched for, the call's context, its mapped dimensions (required
- * ones included), metrics and bucket, and its filters as the view lowered
- * them (`F`).
+ * What the hooks after filter lowering read: the declaration the query was
+ * dispatched for, the call's context, the query's mapped dimensions
+ * (required ones included), metrics and bucket, and its filters as the view
+ * lowered them (`F`).
  */
 export type ViewQueryInput<F> = {
-  query: QueryType;
   view: ViewDeclarationType;
   ctx: BuildContext;
   dimensions: AppliedDimensionType[];
@@ -254,7 +253,6 @@ function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
     spec.lowerFilter(resolveFilterColumn(view, filter.column), filter, view),
   );
   const input: ViewQueryInput<F> = {
-    query,
     view,
     ctx,
     dimensions,
@@ -273,9 +271,12 @@ function buildAstViewQuery<DB, Base extends keyof DB & string, F, P>(
     metrics,
     bucket,
   );
+  const from = new Date(query.fromTimestamp);
+  const to = new Date(query.toTimestamp);
   const window: TimeWindow = {
-    from: utcDateTime(new Date(query.fromTimestamp)),
-    to: utcDateTime(new Date(query.toTimestamp)),
+    from: utcDateTime(from),
+    to: utcDateTime(to),
+    durationMs: to.getTime() - from.getTime(),
   };
   const source = spec.source({ ...input, relations, plan, window });
   const outerClauses = astOuterClauses(

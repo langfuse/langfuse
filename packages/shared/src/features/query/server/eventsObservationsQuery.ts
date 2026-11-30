@@ -27,11 +27,16 @@ import {
   type ObservationsBuilder,
   type ObservationsDb,
 } from "./eventsObservationsRegistry";
-import { defineAstView, levelIfAllowed } from "./astViewQuery";
+import {
+  defineAstView,
+  levelIfAllowed,
+  type QueryFilter,
+} from "./astViewQuery";
 import { type QueryLevel } from "./registryEntry";
 import {
   type AppliedDimensionType,
   type AppliedMetricType,
+  type FilterColumn,
   type TimeWindow,
   atLevel,
   pairExpandDimension,
@@ -39,7 +44,7 @@ import {
 } from "./viewQuerySteps";
 
 /** A dashboard filter as the events predicate lowering takes it. */
-type DashboardFilter = {
+type ObservationsFilter = {
   lowering: EventsFieldLowering;
   condition: PredicateCondition;
 };
@@ -47,43 +52,47 @@ type DashboardFilter = {
 /**
  * The v2 observations view on the query AST: its entries from
  * `eventsObservationsRegistry.ts`, its filters lowered by the events
- * predicate lowering, one inner row per observation. Reads
- * `events_truncated`, so it selects the `events_core` values as the SQL-text
- * builder (`buildSqlText`) does; a filter that needs untruncated values routes it to
- * `events_full`, where the routing pass cuts the selected truncated columns.
- * Rows flagged deleted are read, as the SQL-text builder does.
+ * predicate lowering.
+ *
+ * Rows: the observations in the query window, one inner row per
+ * observation. Rows flagged deleted are read, as the SQL-text builder does.
+ *
+ * Relations: those of the output; `scores` joins for the score measure.
  *
  * Plan: the query's one pairExpand dimension, which the source ARRAY JOINs;
  * two throw `InvalidRequestError`.
+ *
+ * Level: single-level with `enableSingleLevelOptimization` when
+ * `canUseSingleLevelQuery` allows it.
+ *
+ * Source: reads `events_truncated`, so it selects the `events_core` values
+ * as the SQL-text builder (`buildSqlText`) does; a filter that needs
+ * untruncated values routes it to `events_full`, where the routing pass cuts
+ * the selected truncated columns.
  */
 export const eventsObservationsAstView = defineAstView<
   ObservationsDb,
   "e",
-  DashboardFilter,
+  ObservationsFilter,
   AppliedDimensionType | undefined
 >({
   serves: [eventsObservationsView],
   numericMetadata: true,
-  // No filter joins a relation: `eventsObservationsFilterLowering` compares
-  // `e` columns only.
-  lowerFilter: (column, filter) => ({
-    lowering: eventsObservationsFilterLowering(column),
-    condition: conditionFromFilter(filter),
-  }),
+  lowerFilter: lowerObservationsFilter,
   plan: (input) => ({
     plan: pairExpandDimension(input.dimensions),
     level: levelIfAllowed(input),
   }),
-  source: ({ filters, relations, ctx, plan, window }) =>
-    astEventsSource(
+  source: ({ window, filters, relations, ctx, plan }) =>
+    astObservationsSource({
       window,
       filters,
-      relations.has("scores"),
-      ctx.skipScoresFinal,
-      plan,
-    ),
-  dimension: astDimensionSelection,
-  measure: astMeasureValue,
+      joinsScores: relations.has("scores"),
+      skipScoresFinal: ctx.skipScoresFinal,
+      pairDimension: plan,
+    }),
+  dimension: astObservationsDimension,
+  measure: astObservationsMeasure,
   bucket: (eb) => ({
     time: eb.ref("e.start_time"),
     entity: (field) => eventsObservationsDimension(field).expression(eb),
@@ -100,18 +109,39 @@ export const eventsObservationsAstView = defineAstView<
 });
 
 /**
+ * A dashboard filter on `column`, lowered by the events predicate lowering.
+ * No filter joins a relation: `eventsObservationsFilterLowering` compares
+ * `e` columns only.
+ */
+function lowerObservationsFilter(
+  column: FilterColumn,
+  filter: QueryFilter,
+): ObservationsFilter {
+  return {
+    lowering: eventsObservationsFilterLowering(column),
+    condition: conditionFromFilter(filter),
+  };
+}
+
+/**
  * The FROM, JOINs, ARRAY JOIN and WHERE of the v2 observations query:
  * `from events_truncated as e [inner join scores [final] on …] [array join …] where
  * <filters> and e.start_time between <from> and <to> [and scores.timestamp
  * between <from> and <to>]`.
  */
-function astEventsSource(
-  { from, to }: TimeWindow,
-  filters: DashboardFilter[],
-  joinsScores: boolean,
-  skipScoresFinal: boolean,
-  pairDimension: AppliedDimensionType | undefined,
-) {
+function astObservationsSource({
+  window: { from, to },
+  filters,
+  joinsScores,
+  skipScoresFinal,
+  pairDimension,
+}: {
+  window: TimeWindow;
+  filters: ObservationsFilter[];
+  joinsScores: boolean;
+  skipScoresFinal: boolean;
+  pairDimension: AppliedDimensionType | undefined;
+}) {
   const db = getClickhouseKysely();
   // from events_truncated as e where <filters> and e.start_time between <from> and <to>
   let events = db.selectFrom("events_truncated as e");
@@ -132,7 +162,7 @@ function astEventsSource(
   // … inner join scores [final] on <join> … and scores.timestamp between <from> and <to>
   // The builder stays typed over `e` alone; the one measure that reads
   // `scores` builds it from a builder typed with the join
-  // (`astMeasureValue`).
+  // (`astObservationsMeasure`).
   const joined = events.$if(joinsScores, (qb) => {
     const withScores = qb
       .innerJoin("scores", (join) =>
@@ -170,7 +200,7 @@ function astEventsSource(
  * Other dimensions are `any(…)` in the inner select, whose rows are one per
  * observation.
  */
-function astDimensionSelection(
+function astObservationsDimension(
   eb: ObservationsBuilder,
   dimension: AppliedDimensionType,
   level: QueryLevel,
@@ -193,7 +223,7 @@ function astDimensionSelection(
  * JOIN alias is `any(…)` in the inner select, which groups by observation
  * and not by that alias; the outer select aggregates it.
  */
-function astMeasureValue(
+function astObservationsMeasure(
   eb: ObservationsBuilder,
   metric: AppliedMetricType,
   level: QueryLevel,
