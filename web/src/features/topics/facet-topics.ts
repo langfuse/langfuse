@@ -64,66 +64,27 @@ export function orderedFacetTopics<T extends { id: string }>(facet: {
   ];
 }
 
-export type TopicTracingTarget =
-  | { facet: Facet; topicId: string }
-  | { facet: Facet; filters: FilterState };
+export type TopicTracingTarget = { facet: Facet; filters: FilterState };
 
 /**
- * Tracing link for a topic: v4 filters by the topic over the map's window. Other
- * selections list these traces by ID; null when the IDs exceed the URL budget.
+ * Tracing link for the listed traces: their topic filters over the map's window.
+ * Null when there is no filter for them, on the legacy read path, or when the URL would be too long.
  */
 export function topicTracesHref(
   projectId: string,
-  rows: FacetRow[],
   isV4: boolean,
-  topic?: TopicTracingTarget,
+  target?: TopicTracingTarget,
 ) {
-  return topic && isV4
-    ? topicFilterHref(projectId, topic)
-    : traceIdsHref(projectId, rows, isV4);
-}
-
-function topicFilterHref(projectId: string, topic: TopicTracingTarget) {
+  if (!target || !isV4) return null;
   // The tracing topic filter rejects windows longer than the Topics maximum.
-  const { to } = topic.facet.window;
+  const { to } = target.facet.window;
   const from = Math.max(
-    topic.facet.window.from.getTime(),
+    target.facet.window.from.getTime(),
     to.getTime() - TOPICS_MAX_TIME_RANGE_MS + 1,
   );
-  const filters: FilterState =
-    "filters" in topic
-      ? topic.filters
-      : [
-          {
-            column: "topics",
-            type: "categoryOptions",
-            key: topic.facet.name,
-            operator: "any of",
-            value: [topic.topicId],
-          },
-        ];
-  return tracingHref(projectId, encodeFiltersGeneric(filters), {
-    from: new Date(from),
-    to,
-  });
-}
-
-function traceIdsHref(projectId: string, rows: FacetRow[], isV4: boolean) {
-  if (rows.length === 0) return null;
-  const filter = encodeFiltersGeneric([
-    {
-      column: isV4 ? "traceId" : "id",
-      type: "stringOptions",
-      operator: "any of",
-      value: rows.map((row) => row.traceId),
-    },
-  ]);
+  const filter = encodeFiltersGeneric(target.filters);
   if (filter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
-  const times = rows.map((row) => new Date(row.unitStartTime).getTime());
-  return tracingHref(projectId, filter, {
-    from: new Date(Math.min(...times) - 60_000),
-    to: new Date(Math.max(...times) + 60_000),
-  });
+  return tracingHref(projectId, filter, { from: new Date(from), to });
 }
 
 function tracingHref(

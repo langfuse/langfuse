@@ -271,7 +271,18 @@ describe("Open in Tracing", () => {
       window: { from: new Date(to.getTime() - TOPICS_MAX_TIME_RANGE_MS), to },
     } as Facet;
     const url = new URL(
-      topicTracesHref("p1", [], true, { facet, topicId: "topic-billing" })!,
+      topicTracesHref("p1", true, {
+        facet,
+        filters: [
+          {
+            column: "topics",
+            type: "categoryOptions",
+            key: "Intent",
+            operator: "any of",
+            value: ["topic-billing"],
+          },
+        ],
+      })!,
       "http://localhost",
     );
     expect(decodeFiltersGeneric(url.searchParams.get("filter")!)).toEqual([
@@ -292,7 +303,7 @@ describe("Open in Tracing", () => {
     expect(until + 1 - from).toBe(TOPICS_MAX_TIME_RANGE_MS);
 
     const crossFacetUrl = new URL(
-      topicTracesHref("p1", [], true, {
+      topicTracesHref("p1", true, {
         facet,
         filters: [
           {

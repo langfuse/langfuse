@@ -34,6 +34,10 @@ export function TopicsTraceToolbar({
     [facetName, hasTraceFields, topics, allFacets],
   );
   const observedTopics = useMemo<ObservedOptions>(() => {
+    const isActiveFacet = (facet: { facetId?: string; name: string }) => {
+      if (activeFacetId) return facet.facetId === activeFacetId;
+      return facet.name === facetName;
+    };
     const facetsForOptions: readonly {
       name: string;
       topics: readonly { id: string; name: string }[];
@@ -42,11 +46,7 @@ export function TopicsTraceToolbar({
         ? [
             // Sibling facets first so cross-facet suggestions surface immediately in the picker.
             ...allFacets
-              .filter((facet) =>
-                activeFacetId
-                  ? facet.facetId !== activeFacetId
-                  : facet.name !== facetName,
-              )
+              .filter((facet) => !isActiveFacet(facet))
               .map((facet) => ({
                 name: facet.name,
                 topics: orderedFacetTopics({
@@ -63,7 +63,7 @@ export function TopicsTraceToolbar({
         value: facet.name,
         type:
           facetsForOptions.length > 1
-            ? `${facet.topics.length} ${facet.topics.length === 1 ? "topic" : "topics"}`
+            ? topicCountLabel(facet.topics.length)
             : undefined,
       })),
     };
@@ -127,3 +127,7 @@ type TopicsTraceToolbarProps = {
   /** Off when something below already draws the line, e.g. a table header. */
   divider?: boolean;
 };
+
+function topicCountLabel(count: number) {
+  return `${count} ${count === 1 ? "topic" : "topics"}`;
+}

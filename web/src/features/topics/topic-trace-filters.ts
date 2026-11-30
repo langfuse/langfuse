@@ -132,16 +132,7 @@ export function createTopicTraceRegistry(
         )
           ? ["Topics and assignment states take exact selections."]
           : []),
-        ...(!hasOtherFacets &&
-        facetName &&
-        topicFilters.some(
-          (filter) =>
-            filter.column === "topics" &&
-            filter.type === "categoryOptions" &&
-            !isFacetNameMatch(filter.key, facetName),
-        )
-          ? [`This view filters by topics.${quoteIfNeeded(facetName)} only.`]
-          : []),
+        ...unknownFacetErrors(topicFilters, facetName, allFacets),
         ...(traceError ? [traceError] : []),
       ];
     },
@@ -277,10 +268,9 @@ function resolveOtherFacetTopics(
 
 /**
  * Builds structured `topics` filters for "Open in Tracing" (v4 live maps).
- * Returns undefined when the current selection includes filters Tracing's
- * `topics` column cannot express unambiguously (trace fields, assignment
- * states, search text, negation-only filters, or sibling-only filters while
- * unassigned traces are hidden on the active facet).
+ * Returns undefined when Tracing's `topics` column cannot express the view
+ * (trace fields, assignment states, search text, or no positive topic filter
+ * while unassigned traces are shown).
  */
 export function topicTracingFilters(
   filters: FilterState,
@@ -301,7 +291,6 @@ export function topicTracingFilters(
   if (activeFacetFilters.some((filter) => filter.column === "assignment"))
     return undefined;
   const combined = [...activeFacetFilters, ...otherFacetFilters];
-  if (combined.length === 0) return undefined;
 
   const lookupFacets = allFacets.length > 0 ? allFacets : [activeFacet];
   const out: FilterState = [];
@@ -339,10 +328,21 @@ export function topicTracingFilters(
       value: topicIds,
     });
   }
-  // Tracing's `none of` (`NOT IN`) includes unsummarized and unassigned traces,
-  // and sibling-only filters cannot exclude unassigned active-facet traces when
-  // `assignedOnly` is on — require a positive active-facet filter in that case.
-  if (assignedOnly && !hasPositiveActiveFacetFilter) return undefined;
+  // Assigned-only means "in any of the active facet's topics", which Tracing can match exactly.
+  if (assignedOnly && !hasPositiveActiveFacetFilter) {
+    const allTopicIds = facetAllTopics(activeFacet)
+      .map((topic) => topic.id)
+      .filter((id) => id !== UNASSIGNED_TOPIC_ID);
+    if (allTopicIds.length === 0) return undefined;
+    out.push({
+      column: "topics",
+      type: "categoryOptions",
+      key: activeFacet.name,
+      operator: "any of",
+      value: allTopicIds,
+    });
+  }
+  // Tracing's `none of` (`NOT IN`) also matches traces outside the map, so a link needs a positive filter.
   return out.some((filter) => filter.operator === "any of") ? out : undefined;
 }
 
@@ -596,6 +596,33 @@ function facetAllTopics(facet: TopicFilterFacet) {
     topics: facet.topics,
     map: facet.map ?? null,
   });
+}
+
+function unknownFacetErrors(
+  topicFilters: FilterState,
+  facetName: string | undefined,
+  allFacets: readonly TopicFilterFacet[] | undefined,
+): string[] {
+  const facetNames = (allFacets ?? []).map((facet) => facet.name);
+  if (
+    facetName &&
+    !facetNames.some((name) => isFacetNameMatch(name, facetName))
+  )
+    facetNames.push(facetName);
+  if (facetNames.length === 0) return [];
+  const unknownKeys = topicFilters.flatMap((filter) =>
+    filter.column === "topics" &&
+    filter.type === "categoryOptions" &&
+    !facetNames.some((name) => isFacetNameMatch(filter.key, name))
+      ? [filter.key]
+      : [],
+  );
+  if (unknownKeys.length === 0) return [];
+  const known = facetNames.map((name) => `topics.${quoteIfNeeded(name)}`);
+  if (known.length === 1) return [`This view filters by ${known[0]} only.`];
+  return [
+    `This map has no ${unknownKeys.map((key) => `topics.${quoteIfNeeded(key)}`).join(", ")} facet. Use ${known.join(" or ")}.`,
+  ];
 }
 
 function isFacetNameMatch(key: string, facetName: string) {

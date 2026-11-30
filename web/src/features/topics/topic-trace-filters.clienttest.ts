@@ -548,7 +548,22 @@ describe("cross-facet topic filtering", () => {
     );
   });
 
-  it("builds Open in Tracing filters for cross-facet selections and guards assignedOnly sibling-only links", () => {
+  it("rejects a topics key that matches no facet in a multi-facet map", () => {
+    const multiRegistry = createTopicTraceRegistry("Intent", {
+      topics: intentFacet.topics,
+      allFacets,
+    });
+    const parsed = astToFilterState(
+      parse("topics.Sentimnt:Negative", multiRegistry).ast,
+      undefined,
+      multiRegistry,
+    );
+    expect(parsed.errors).toEqual([
+      "This map has no topics.Sentimnt facet. Use topics.Intent or topics.Sentiment.",
+    ]);
+  });
+
+  it("builds Open in Tracing filters for cross-facet selections and assigned-only views", () => {
     const crossFilters: FilterState = [
       topicFilter("any of", ["billing"], "Intent"),
       topicFilter("any of", ["neg"], "Sentiment"),
@@ -559,8 +574,12 @@ describe("cross-facet topic filtering", () => {
       }),
     ).toEqual(crossFilters);
 
-    // Sibling-only filter is valid when unassigned traces are included, but falls back
-    // to trace IDs when assignedOnly is true so Tracing does not over-include unassigned rows.
+    // Assigned-only views add every active-facet topic, so Tracing leaves out unassigned traces.
+    const assignedInIntent = topicFilter(
+      "any of",
+      ["billing", "support"],
+      "Intent",
+    );
     const siblingOnly = [topicFilter("any of", ["neg"], "Sentiment")];
     expect(
       topicTracingFilters(siblingOnly, null, intentFacet, allFacets, {
@@ -571,9 +590,18 @@ describe("cross-facet topic filtering", () => {
       topicTracingFilters(siblingOnly, null, intentFacet, allFacets, {
         assignedOnly: true,
       }),
+    ).toEqual([...siblingOnly, assignedInIntent]);
+    expect(
+      topicTracingFilters([], null, intentFacet, allFacets, {
+        assignedOnly: true,
+      }),
+    ).toEqual([assignedInIntent]);
+    // With unassigned traces shown, no topic filter selects only this map's traces.
+    expect(
+      topicTracingFilters([], null, intentFacet, allFacets),
     ).toBeUndefined();
 
-    // Negation-only, assignment, trace-field, or search-text selections fall back to trace IDs.
+    // Negation-only, assignment, trace-field, or search-text selections get no link.
     expect(
       topicTracingFilters(
         [topicFilter("none of", ["neg"], "Sentiment")],
