@@ -666,7 +666,7 @@ export class GatewaySpendLimitService {
     };
   }
 
-  /** Sets or removes (null) the organization's own budget. */
+  /** Makes `limit` the organization's own budget, or removes it when null. */
   async setOrganizationBudget(params: {
     organizationId: string;
     limit: SpendLimitInput | null;

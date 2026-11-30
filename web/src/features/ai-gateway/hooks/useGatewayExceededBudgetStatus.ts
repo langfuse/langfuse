@@ -10,7 +10,7 @@ export function useGatewayExceededBudgetStatus(organizationId: string) {
     { enabled: isRecording === true },
   );
 
-  if (!data) return null;
+  if (isRecording !== true || !data) return null;
 
   return {
     canManageGateway,
