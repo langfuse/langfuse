@@ -147,6 +147,7 @@ export const CreatedOrganizationKey = meta.story({
     ).toBeInTheDocument();
     await expect(body.textContent).toContain("Authorization: Bearer");
     await expect(body.textContent).not.toContain("Authorization: Basic");
+    await expect(screen.getByText("shell")).toBeVisible();
 
     await expect(body.textContent).toContain("claude mcp add langfuse");
     await selectMcpClient(screen, "Codex");
@@ -165,6 +166,7 @@ export const CreatedOrganizationKey = meta.story({
     await expect(
       screen.getByRole("button", { name: "Add to Cursor" }),
     ).toBeInTheDocument();
+    await expect(screen.queryByText("shell")).not.toBeInTheDocument();
     // The install link carries the key, so it is built on click and never rendered.
     await expect(body.innerHTML).not.toContain("cursor-deeplink");
     await expect(body.innerHTML).not.toContain(SECRET_KEY);
