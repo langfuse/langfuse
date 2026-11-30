@@ -138,6 +138,7 @@ done
 # 4. Major bump requires explicit 'yes' confirmation
 (
   cd "$WORK_DIR"
+  git push origin main:refs/heads/production >/dev/null 2>&1
   : > "$GH_LOG"
   out="$(printf 'no\n' | PATH="${STUB_BIN}:${PATH}" bash ./scripts/release.sh major --dry-run 2>&1 || true)"
   if [[ "$out" != *"🚨 Are you sure you want to release a new MAJOR version"* || "$out" != *"Major release cancelled"* ]]; then

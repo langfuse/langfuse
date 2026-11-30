@@ -107,7 +107,7 @@ open_url_in_browser() {
       ;;
     MINGW* | MSYS* | CYGWIN*)
       if command -v cmd.exe >/dev/null 2>&1; then
-        MSYS_NO_PATHCONV=1 cmd.exe /c start "" "$url" >/dev/null 2>&1 || true
+        MSYS_NO_PATHCONV=1 cmd.exe /c start "" "$url" </dev/null >/dev/null 2>&1 || true
       fi
       ;;
   esac
