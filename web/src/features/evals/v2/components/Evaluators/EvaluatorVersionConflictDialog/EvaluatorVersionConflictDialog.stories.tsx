@@ -35,6 +35,9 @@ export const Overriding = meta.story({
     const body = within(canvasElement.ownerDocument.body);
     await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
     await userEvent.keyboard("{Escape}");
-    await expect(body.getByRole("dialog")).toBeVisible();
+    await expect(body.getByRole("dialog")).toHaveAttribute(
+      "data-state",
+      "open",
+    );
   },
 });

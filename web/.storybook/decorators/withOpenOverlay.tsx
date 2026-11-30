@@ -1,7 +1,6 @@
 /* oxlint-disable @repo/component-file-structure -- Storybook decorator names stay camelCase. */
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
 import type { Decorator } from "@storybook/nextjs-vite";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 
@@ -17,31 +16,10 @@ type OpenOverlayParameter = {
   onBeforeClose?: (context: OpenOverlayContext) => boolean;
 };
 
-function OpenTrigger({ openDialog }: { openDialog: () => void }) {
-  const openRef = useRef(openDialog);
-  openRef.current = openDialog;
-
-  useLayoutEffect(() => {
-    openRef.current();
-  }, []);
-
-  return (
-    <button
-      type="button"
-      tabIndex={-1}
-      aria-hidden="true"
-      className="sr-only"
-      onClick={() => openDialog()}
-    >
-      Open
-    </button>
-  );
-}
-
 /**
- * Storybook-only. Opens a dialog through DialogController's trigger after
- * mount, so the story renders the dialog content and nothing else.
- * Application code cannot import this module.
+ * Storybook-only. Mounts the dialog open through DialogController's
+ * initialState and still renders a trigger. Application code should not
+ * import this module.
  */
 export const withOpenOverlay: Decorator = (Story, context) => {
   const parameter = context.parameters.openOverlay as
@@ -49,7 +27,8 @@ export const withOpenOverlay: Decorator = (Story, context) => {
     | undefined;
 
   return (
-    <DialogController
+    <DialogController<true>
+      initialState={() => true}
       onBeforeClose={
         parameter?.onBeforeClose
           ? () => parameter.onBeforeClose!(context) !== false
@@ -57,7 +36,17 @@ export const withOpenOverlay: Decorator = (Story, context) => {
       }
       renderDialog={() => <Story />}
     >
-      {({ openDialog }) => <OpenTrigger openDialog={openDialog} />}
+      {({ openDialog }) => (
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only"
+          onClick={() => openDialog(true)}
+        >
+          Open
+        </button>
+      )}
     </DialogController>
   );
 };
