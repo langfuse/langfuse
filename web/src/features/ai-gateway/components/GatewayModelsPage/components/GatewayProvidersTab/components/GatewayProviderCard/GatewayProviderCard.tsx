@@ -21,6 +21,8 @@ export type GatewayProviderCardProps = {
   status?: GatewayConnection["status"];
   /** The masked credential; managers only. */
   credential?: string;
+  /** Label shown beside `credential`; defaults to `"API key"`. */
+  credentialLabel?: string;
   /** Header actions, top-right; managers only. */
   actions?: ReactNode;
 };
@@ -32,6 +34,7 @@ export function GatewayProviderCard({
   modelsHref,
   status,
   credential,
+  credentialLabel = "API key",
   actions,
 }: GatewayProviderCardProps) {
   return (
@@ -58,7 +61,7 @@ export function GatewayProviderCard({
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 px-4 pb-4 text-sm">
         {credential !== undefined ? (
           <>
-            <dt className="text-muted-foreground">API key</dt>
+            <dt className="text-muted-foreground">{credentialLabel}</dt>
             <dd className="ph-no-capture truncate font-mono" title={credential}>
               {credential}
             </dd>
