@@ -184,11 +184,13 @@ function namedProjectId(
   return { success: true, projectId: header ?? username };
 }
 
-/** headerProjectId reads the project named in the project id header or its x- alias. */
+/** headerProjectId reads the project named in the project id header or its x- alias, treating a blank header as absent. */
 function headerProjectId(req: NextApiRequest): string | undefined {
-  return firstValue(
+  const header = firstValue(
     req.headers[`x-${projectIdHeader}`] ?? req.headers[projectIdHeader],
   );
+  if (!header) return undefined;
+  return header;
 }
 
 /** basicAuthProjectId reads a project id sent as the Basic auth username, skipping a key's own public key. */

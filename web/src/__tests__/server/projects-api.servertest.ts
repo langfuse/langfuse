@@ -328,6 +328,21 @@ describe("Projects API", () => {
       expect(result.status).toBe(400);
     });
 
+    it("reads the Basic auth username when the project id header is blank", async () => {
+      const result = await makeAPICall<{ data: { id: string }[] }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        { "langfuse-project-id": "" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(result.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
     it("returns 404 when an organization key names a project outside its organization", async () => {
       const { projectId: otherProjectId } = await createOrgProjectAndApiKey();
 
