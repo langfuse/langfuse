@@ -268,10 +268,11 @@ describe("useGatewayPages", () => {
     expect(overview?.actions).toBeUndefined();
   });
 
-  it("keeps gateway analytics from MEMBER members, who read organization settings", () => {
+  it("shows MEMBER members their own usage analytics on Overview", () => {
     grantScopesOf(Role.MEMBER);
 
     expect(visiblePages().map(([slug]) => slug)).toEqual([
+      "index",
       "api-keys",
       "models",
       "budgets",
