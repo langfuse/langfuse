@@ -48,6 +48,35 @@ export const TestFitsEveryColumn = meta.story({
   },
 });
 
+export const TestHeaderSpansPanel = meta.story({
+  name: "(Test) Header spans the panel",
+  args: {
+    onSelect: fn(),
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const category = canvas.getByText("Smileys & Emotion");
+    const firstEmoji = canvasElement.querySelector("button[data-emoji]");
+    const picker = clipRootOf(firstEmoji);
+    if (!firstEmoji || !picker) {
+      throw new Error("Emoji picker did not render");
+    }
+
+    const categoryGap =
+      firstEmoji.getBoundingClientRect().top -
+      category.getBoundingClientRect().bottom;
+    await expect(categoryGap).toBeGreaterThanOrEqual(7);
+    await expect(categoryGap).toBeLessThanOrEqual(9);
+
+    const search = canvas.getByPlaceholderText("Search emoji...");
+    await userEvent.type(search, "asdasda");
+    const searchHeader = await canvas.findByText("Search results");
+    const headerWidth = searchHeader.getBoundingClientRect().width;
+    const panelWidth = picker.getBoundingClientRect().width;
+    await expect(panelWidth - headerWidth).toBeLessThanOrEqual(4);
+  },
+});
+
 export const TestSelectsSearchResult = meta.story({
   name: "(Test) Selects a search result",
   args: {
