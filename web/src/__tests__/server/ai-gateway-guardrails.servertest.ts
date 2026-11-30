@@ -373,7 +373,26 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Moderation entire input",
         action: "BLOCK",
         scope: "ENTIRE_INPUT",
-        openAiModeration: { region: "us", apiKey: "sk-test-key" },
+        config: { region: "us" },
+        apiKey: "sk-test-key",
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining(
+        "Block guardrails only evaluate the last turn",
+      ),
+    });
+
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "LAKERA",
+        name: "Lakera entire input",
+        action: "BLOCK",
+        scope: "ENTIRE_INPUT",
+        config: { region: "eu" },
+        apiKey: "lakera-test-key",
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({
@@ -758,6 +777,145 @@ describe("aiGateway guardrails tRPC", () => {
     }
   });
 
+  it.each([
+    {
+      type: "BEDROCK",
+      providerResponse: { action: "NONE" },
+      config: {
+        guardrailId: "abc123def456",
+        guardrailVersion: "1",
+        region: "us-east-1",
+      },
+      rotatedConfig: {
+        guardrailId: "abc123def456",
+        guardrailVersion: "2",
+        region: "eu-central-1",
+      },
+      decodeCredential: decodeBedrockApiKey,
+    },
+    {
+      type: "LAKERA",
+      providerResponse: { flagged: false },
+      config: { region: "eu", projectId: "project-1" },
+      rotatedConfig: { region: "us" },
+      decodeCredential: (credential: string) => credential,
+    },
+  ] as const)(
+    "encrypts $type API keys and keeps them out of responses, viewer lists, and audit logs",
+    async ({
+      type,
+      providerResponse,
+      config,
+      rotatedConfig,
+      decodeCredential,
+    }) => {
+      Object.assign(env, {
+        NODE_ENV: "production",
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+        NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+        LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      });
+
+      const orgId = await createOrganization();
+      const owner = await createUser("Secret Owner");
+      const viewer = await createUser("Secret Viewer");
+      const ownerCaller = createCaller({
+        orgId,
+        userId: owner.id,
+        role: Role.OWNER,
+      });
+      const viewerCaller = createCaller({
+        orgId,
+        userId: viewer.id,
+        role: Role.VIEWER,
+      });
+
+      vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify(providerResponse), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        ),
+      );
+
+      const created = await ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type,
+        name: "External guardrail",
+        action: "LOG",
+        config,
+        apiKey: "provider-secret-1",
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+      expect(created.externalConfig).toEqual(config);
+
+      const stored = await prisma.gatewayGuardrail.findUniqueOrThrow({
+        where: { id: created.id },
+        select: { encryptedCredential: true, config: true },
+      });
+      expect(stored.encryptedCredential).toBeTruthy();
+      expect(stored.encryptedCredential).not.toContain("provider-secret-1");
+      expect(decodeCredential(decrypt(stored.encryptedCredential!))).toBe(
+        "provider-secret-1",
+      );
+      expect(stored.config).toEqual(config);
+
+      expect(JSON.stringify(created)).not.toContain("provider-secret-1");
+      expect(JSON.stringify(created)).not.toContain(
+        stored.encryptedCredential!,
+      );
+
+      const viewerList = await viewerCaller.aiGateway.guardrails.list({
+        orgId,
+      });
+      expect(viewerList.rows.map(({ id }) => id)).toEqual([created.id]);
+      expect(JSON.stringify(viewerList)).not.toContain("provider-secret-1");
+      expect(JSON.stringify(viewerList)).not.toContain(
+        stored.encryptedCredential!,
+      );
+
+      const updated = await ownerCaller.aiGateway.guardrails.update({
+        orgId,
+        id: created.id,
+        type,
+        name: "External guardrail",
+        action: "LOG",
+        config: rotatedConfig,
+        apiKey: "provider-secret-2",
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+      const rotated = await prisma.gatewayGuardrail.findUniqueOrThrow({
+        where: { id: created.id },
+        select: { encryptedCredential: true },
+      });
+      expect(decodeCredential(decrypt(rotated.encryptedCredential!))).toBe(
+        "provider-secret-2",
+      );
+      expect(JSON.stringify(updated)).not.toContain("provider-secret-2");
+      expect(JSON.stringify(updated)).not.toContain(
+        rotated.encryptedCredential!,
+      );
+
+      const audits = await prisma.auditLog.findMany({
+        where: { orgId, resourceId: created.id },
+      });
+      expect(audits.map(({ action }) => action).sort()).toEqual([
+        "create",
+        "update",
+      ]);
+      const serializedAudits = JSON.stringify(audits);
+      for (const secret of [
+        "provider-secret-1",
+        "provider-secret-2",
+        stored.encryptedCredential!,
+        rotated.encryptedCredential!,
+      ]) {
+        expect(serializedAudits).not.toContain(secret);
+      }
+    },
+  );
+
   it("creates, edits, resolves, and encrypts Bedrock guardrails without returning the API key", async () => {
     Object.assign(env, {
       NODE_ENV: "production",
@@ -791,12 +949,12 @@ describe("aiGateway guardrails tRPC", () => {
         type: "BEDROCK",
         name: "Bad ID",
         action: "ENFORCE",
-        bedrock: {
+        config: {
           guardrailId: "../evil",
           guardrailVersion: "1",
           region: "us-east-1",
-          apiKey: "bedrock-secret-1",
         },
+        apiKey: "bedrock-secret-1",
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -812,12 +970,12 @@ describe("aiGateway guardrails tRPC", () => {
     const failedTest = await ownerCaller.aiGateway.guardrails.test({
       orgId,
       type: "BEDROCK",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
-        apiKey: "bad-key",
       },
+      apiKey: "bad-key",
     });
     expect(failedTest).toEqual({
       success: false,
@@ -840,12 +998,12 @@ describe("aiGateway guardrails tRPC", () => {
         type: "BEDROCK",
         name: "Missing guardrail",
         action: "ENFORCE",
-        bedrock: {
+        config: {
           guardrailId: "abc123def456",
           guardrailVersion: "1",
           region: "us-east-1",
-          apiKey: "bedrock-secret-1",
         },
+        apiKey: "bedrock-secret-1",
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -854,12 +1012,12 @@ describe("aiGateway guardrails tRPC", () => {
     const passedTest = await ownerCaller.aiGateway.guardrails.test({
       orgId,
       type: "BEDROCK",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
-        apiKey: "bedrock-secret-1",
       },
+      apiKey: "bedrock-secret-1",
     });
     expect(passedTest).toEqual({ success: true });
     expect(fetchSpy).toHaveBeenLastCalledWith(
@@ -877,25 +1035,25 @@ describe("aiGateway guardrails tRPC", () => {
       type: "BEDROCK",
       name: "Bedrock content filter",
       action: "ENFORCE",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
-        apiKey: "bedrock-secret-1",
       },
+      apiKey: "bedrock-secret-1",
       assignments: [{ scope: "ORGANIZATION" }],
     });
     expect(created.type).toBe("BEDROCK");
     expect(created.action).toBe("ENFORCE");
     expect(created.redactionLabel).toBeNull();
-    expect(created.bedrock).toEqual({
+    expect(created.externalConfig).toEqual({
       guardrailId: "abc123def456",
       guardrailVersion: "1",
       region: "us-east-1",
     });
     expect(JSON.stringify(created)).not.toContain("bedrock-secret-1");
 
-    // Stored encrypted in Postgres and omitted from list responses and audit logs
+    // Stored encrypted in Postgres
     const stored = await prisma.gatewayGuardrail.findUniqueOrThrow({
       where: { id: created.id },
       select: { encryptedCredential: true, config: true },
@@ -906,16 +1064,6 @@ describe("aiGateway guardrails tRPC", () => {
       "bedrock-secret-1",
     );
     expect(JSON.stringify(stored.config)).not.toContain("bedrock-secret-1");
-
-    const listed = await ownerCaller.aiGateway.guardrails.list({ orgId });
-    expect(JSON.stringify(listed)).not.toContain("bedrock-secret-1");
-    expect(JSON.stringify(listed)).not.toContain(stored.encryptedCredential!);
-
-    const audits = await prisma.auditLog.findMany({
-      where: { orgId, resourceId: created.id },
-    });
-    expect(JSON.stringify(audits)).not.toContain("bedrock-secret-1");
-    expect(JSON.stringify(audits)).not.toContain(stored.encryptedCredential!);
 
     // Resolve keeps credential encrypted for the cache
     const resolved = await new GatewayGuardrailService(prisma).resolveForKey({
@@ -942,7 +1090,7 @@ describe("aiGateway guardrails tRPC", () => {
       orgId,
       id: created.id,
       type: "BEDROCK",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
@@ -966,7 +1114,7 @@ describe("aiGateway guardrails tRPC", () => {
       type: "BEDROCK",
       name: "Bedrock content filter renamed",
       action: "LOG",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
@@ -982,7 +1130,7 @@ describe("aiGateway guardrails tRPC", () => {
       type: "BEDROCK",
       name: "Bedrock content filter v2",
       action: "LOG",
-      bedrock: {
+      config: {
         guardrailId:
           "arn:aws:bedrock:eu-central-1:123456789012:guardrail/abc123def456",
         guardrailVersion: "DRAFT",
@@ -990,7 +1138,7 @@ describe("aiGateway guardrails tRPC", () => {
       },
       assignments: [{ scope: "ORGANIZATION" }],
     });
-    expect(updatedWithoutKey.bedrock).toEqual({
+    expect(updatedWithoutKey.externalConfig).toEqual({
       guardrailId:
         "arn:aws:bedrock:eu-central-1:123456789012:guardrail/abc123def456",
       guardrailVersion: "DRAFT",
@@ -1009,12 +1157,12 @@ describe("aiGateway guardrails tRPC", () => {
       type: "BEDROCK",
       name: "Bedrock content filter v2",
       action: "LOG",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "2",
         region: "eu-central-1",
-        apiKey: "bedrock-secret-2",
       },
+      apiKey: "bedrock-secret-2",
       assignments: [{ scope: "ORGANIZATION" }],
     });
     const afterRotate = await prisma.gatewayGuardrail.findUniqueOrThrow({
@@ -1114,12 +1262,12 @@ describe("aiGateway guardrails tRPC", () => {
       type: "BEDROCK",
       name: "Bedrock enforce",
       action: "ENFORCE",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
-        apiKey: "bedrock-secret-enforce",
       },
+      apiKey: "bedrock-secret-enforce",
       assignments: [{ scope: "API_KEY", apiKeyId: keyId }],
     });
     expect(bedrockEnforce.action).toBe("ENFORCE");
@@ -1417,12 +1565,12 @@ describe("aiGateway guardrails tRPC", () => {
       type: "BEDROCK",
       name: "Org bedrock rule",
       action: "ENFORCE",
-      bedrock: {
+      config: {
         guardrailId: "abc123def456",
         guardrailVersion: "1",
         region: "us-east-1",
-        apiKey: "victim-bedrock-secret",
       },
+      apiKey: "victim-bedrock-secret",
       assignments: [{ scope: "ORGANIZATION" }],
     });
 
@@ -1464,7 +1612,7 @@ describe("aiGateway guardrails tRPC", () => {
           orgId,
           id: bedrockGuardrail.id,
           type: "BEDROCK",
-          bedrock: {
+          config: {
             guardrailId: "abc123def456",
             guardrailVersion: "1",
             region: "us-east-1",
@@ -1521,7 +1669,7 @@ describe("aiGateway guardrails tRPC", () => {
           orgId,
           id: bedrockGuardrail.id,
           type: "BEDROCK",
-          bedrock: {
+          config: {
             guardrailId: "abc123def456",
             guardrailVersion: "1",
             region: "us-east-1",
@@ -1562,7 +1710,7 @@ describe("aiGateway guardrails tRPC", () => {
         type: "BEDROCK",
         name: "Cross-org bedrock edit",
         action: "LOG",
-        bedrock: {
+        config: {
           guardrailId: "abc123def456",
           guardrailVersion: "2",
           region: "us-east-1",
@@ -1576,7 +1724,7 @@ describe("aiGateway guardrails tRPC", () => {
         orgId: otherOrgId,
         id: bedrockGuardrail.id,
         type: "BEDROCK",
-        bedrock: {
+        config: {
           guardrailId: "abc123def456",
           guardrailVersion: "1",
           region: "us-east-1",

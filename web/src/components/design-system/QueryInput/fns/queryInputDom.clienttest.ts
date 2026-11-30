@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { WORD_JOINER } from "../../../QueryTokens/QueryTokens.constants";
+import { WORD_JOINER } from "../../QueryTokens/QueryTokens.constants";
 import {
   domPositionForLogicalOffset,
   expandRangeAcrossAtoms,
