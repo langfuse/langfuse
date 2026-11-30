@@ -763,7 +763,11 @@ export function renderTranscript(
     lastPart?.kind === "part" &&
     lastPart.message.role === "assistant" &&
     (lastPart.part.type === "reasoning" || lastPart.part.type === "text") &&
-    !assistantParts.some((part) => part.type === "custom")
+    // Custom parts and files without a spoken transcript may be what the user got.
+    !assistantParts.some(
+      (part) =>
+        part.type === "custom" || (part.type === "file" && !part.reasoning),
+    )
   )
     response =
       lastPart.part.type === "reasoning" ? "reasoning_only" : "no_text";

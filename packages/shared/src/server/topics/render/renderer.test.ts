@@ -445,11 +445,13 @@ describe("Topics transcript renderer", () => {
     ).toContain(
       "last action: assistant reasoning\nresponse: none, answer only in reasoning",
     );
-    expect(
-      ending([{ type: "data", value: { answer: 42 } }] as never),
-    ).toContain(
-      "last action: assistant structured output\nresponse: structured output",
-    );
+    // A returned file the renderer cannot read keeps "none" out, even before a reasoning ending.
+    const reasoningAfterFile = ending([
+      { type: "file", mediaType: "image/png" },
+      { type: "reasoning", content: { kind: "text", text: "Done." } },
+    ] as never);
+    expect(reasoningAfterFile).toContain("last action: assistant reasoning");
+    expect(reasoningAfterFile).not.toContain("response:");
     // A trailing blank text part does not decide how the run ended.
     const blankText = { type: "text", text: "  " };
     expect(ending([...call.parts, blankText] as never)).toContain(
