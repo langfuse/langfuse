@@ -140,23 +140,6 @@ function extractPrincipalIdentifier(payload: JWTPayload): string {
   return value;
 }
 
-// Credentials sign-ups store emails lowercased, while SSO sign-ups keep the
-// IdP's casing. Match the claim exactly first, then its lowercase form. Both
-// lookups hit the unique index, so neither can match two users that differ
-// only in case, as a case-insensitive query could.
-async function findUserByEmail(email: string) {
-  const exact = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true },
-  });
-  const lowercased = email.toLowerCase();
-  if (exact || lowercased === email) return exact;
-  return prisma.user.findUnique({
-    where: { email: lowercased },
-    select: { id: true },
-  });
-}
-
 // Opaque message used for both "user does not exist" and "user is not a
 // member of the requested project". Distinct messages would let a JWT
 // holder enumerate Langfuse user existence by probing arbitrary project
@@ -195,7 +178,11 @@ export async function resolveOidcContextFromRequest(
           where: { id: principal },
           select: { id: true },
         })
-      : await findUserByEmail(principal);
+      : await prisma.user.findUnique({
+          // Langfuse stores emails lowercased; IdPs may not.
+          where: { email: principal.toLowerCase() },
+          select: { id: true },
+        });
 
   if (!user) {
     logger.info("MCP OIDC auth: principal does not match a Langfuse user", {

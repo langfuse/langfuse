@@ -318,57 +318,22 @@ describe("MCP OIDC auth — user and project resolution", () => {
     vi.resetModules();
   });
 
-  // Users is keyed by the exact stored email, like the unique index.
-  const usersByEmail = (users: Record<string, string>) =>
-    mockPrisma.user.findUnique.mockImplementation(
-      async ({ where }: { where: { email: string } }) =>
-        users[where.email] ? { id: users[where.email] } : null,
+  it("looks the user up by the lowercased email claim", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+    mockPrisma.projectMembership.findUnique.mockResolvedValue(membership(null));
+    const { resolveOidcContextFromRequest } =
+      await import("@/src/features/mcp/server/auth/oidc");
+
+    const token = await signToken(keys.privateKey, {
+      email: "First.Last@Example.COM",
+    });
+    const ctx = await resolveOidcContextFromRequest(request(token), token);
+
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: "first.last@example.com" } }),
     );
-
-  it("matches an SSO user stored with the IdP's casing exactly", async () => {
-    usersByEmail({ "First.Last@Example.COM": "sso-user" });
-    mockPrisma.projectMembership.findUnique.mockResolvedValue(membership(null));
-    const { resolveOidcContextFromRequest } =
-      await import("@/src/features/mcp/server/auth/oidc");
-
-    const token = await signToken(keys.privateKey, {
-      email: "First.Last@Example.COM",
-    });
-    const ctx = await resolveOidcContextFromRequest(request(token), token);
-
-    expect(ctx.userId).toBe("sso-user");
+    expect(ctx.userId).toBe("user-1");
     expect(ctx.projectId).toBe(PROJECT_ID);
-  });
-
-  it("falls back to the lowercased email for users stored in lowercase", async () => {
-    usersByEmail({ "first.last@example.com": "credentials-user" });
-    mockPrisma.projectMembership.findUnique.mockResolvedValue(membership(null));
-    const { resolveOidcContextFromRequest } =
-      await import("@/src/features/mcp/server/auth/oidc");
-
-    const token = await signToken(keys.privateKey, {
-      email: "First.Last@Example.COM",
-    });
-    const ctx = await resolveOidcContextFromRequest(request(token), token);
-
-    expect(ctx.userId).toBe("credentials-user");
-  });
-
-  it("prefers the exact match when both casings exist", async () => {
-    usersByEmail({
-      "First.Last@Example.COM": "sso-user",
-      "first.last@example.com": "credentials-user",
-    });
-    mockPrisma.projectMembership.findUnique.mockResolvedValue(membership(null));
-    const { resolveOidcContextFromRequest } =
-      await import("@/src/features/mcp/server/auth/oidc");
-
-    const token = await signToken(keys.privateKey, {
-      email: "First.Last@Example.COM",
-    });
-    const ctx = await resolveOidcContextFromRequest(request(token), token);
-
-    expect(ctx.userId).toBe("sso-user");
   });
 
   it("denies access to a soft-deleted project", async () => {
