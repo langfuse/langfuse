@@ -464,13 +464,6 @@ function GuardrailDialogContent({
               ? {
                   type: guardrail.type,
                   config: guardrail.externalConfig,
-                  ...(guardrail.type === "BEDROCK"
-                    ? {
-                        bedrockAuthMethod:
-                          guardrail.bedrockAuthMethod ?? "api_key",
-                        bedrockRoleArn: guardrail.bedrockRoleArn ?? undefined,
-                      }
-                    : {}),
                 }
               : undefined,
           action: initialAction,

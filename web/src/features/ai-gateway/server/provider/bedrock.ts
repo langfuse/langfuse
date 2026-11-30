@@ -36,11 +36,6 @@ export type ParsedGatewayBedrockCredential =
   | { type: "api_key"; apiKey: string }
   | { type: "iam_role"; roleArn: string };
 
-export type GatewayBedrockAuthSummary = {
-  bedrockAuthMethod: GatewayBedrockAuthMethod;
-  bedrockRoleArn: string | null;
-};
-
 // Same shape as LLM connections so IAM role and API key credentials share the column.
 export function encodeBedrockCredential(credential: string) {
   const iamRole = parseBedrockIamRole(credential);
@@ -69,15 +64,6 @@ export function parseGatewayBedrockCredential(
 
 export function decodeBedrockApiKey(credential: string) {
   return BedrockApiKeySchema.parse(JSON.parse(credential)).apiKey;
-}
-
-export function summarizeGatewayBedrockCredential(
-  credential: string,
-): GatewayBedrockAuthSummary {
-  const iamRole = parseBedrockIamRole(credential);
-  return iamRole
-    ? { bedrockAuthMethod: "iam_role", bedrockRoleArn: iamRole.roleArn }
-    : { bedrockAuthMethod: "api_key", bedrockRoleArn: null };
 }
 
 export function bedrockRuntimeOrigin(config: GatewayBedrockConfig) {

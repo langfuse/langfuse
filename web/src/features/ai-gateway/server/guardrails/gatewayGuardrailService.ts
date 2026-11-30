@@ -20,7 +20,6 @@ import {
 } from "@langfuse/shared/src/server";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import type { GatewayBedrockAuthSummary } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL,
   GATEWAY_GUARDRAIL_FLAGGED_WINDOW_DAYS,
@@ -41,10 +40,7 @@ import {
   GatewayGuardrailRepository,
   type GatewayGuardrailRecord,
 } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailRepository";
-import {
-  EXTERNAL_GUARDRAIL_PROVIDERS,
-  readExternalGuardrailAuthSummaries,
-} from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
+import { EXTERNAL_GUARDRAIL_PROVIDERS } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
 import type {
   GatewayCachedGuardrailScope,
   GatewayCachedGuardrails,
@@ -227,31 +223,19 @@ export class GatewayGuardrailService {
       rows.length > 0
         ? await this.configService.getRecordingProjectId(params.organizationId)
         : null;
-    const [flaggedCounts, authSummaryById] = await Promise.all([
-      recordingProjectId
-        ? this.readFlaggedCounts7d(
-            recordingProjectId,
-            params.organizationId,
-            rows.map(({ id }) => id),
-          )
-        : Promise.resolve(null),
-      readExternalGuardrailAuthSummaries(
-        this.prisma,
-        params.organizationId,
-        rows,
-      ),
-    ]);
+    const flaggedCounts = recordingProjectId
+      ? await this.readFlaggedCounts7d(
+          recordingProjectId,
+          params.organizationId,
+          rows.map(({ id }) => id),
+        )
+      : null;
 
     return {
       totalCount,
       organizationCount,
       rows: rows.map((row) =>
-        toGuardrailDto(
-          row,
-          flaggedCounts,
-          params.viewer,
-          authSummaryById.get(row.id),
-        ),
+        toGuardrailDto(row, flaggedCounts, params.viewer),
       ),
     };
   }
@@ -436,7 +420,7 @@ export class GatewayGuardrailService {
     let compiledPatterns: string[] | null = null;
     if (params.type !== "REGEX") {
       const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-      const parsedConfig = provider.requireConfig(params.config);
+      const parsedConfig = provider.requireConfig(params.config, params.apiKey);
       externalId =
         provider.prepareExternalId({
           organizationId: params.organizationId,
@@ -502,21 +486,10 @@ export class GatewayGuardrailService {
     });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    const authSummary =
-      params.type !== "REGEX"
-        ? EXTERNAL_GUARDRAIL_PROVIDERS[params.type].summarizeCredential(
-            params.apiKey,
-          )
-        : undefined;
-    return toGuardrailDto(
-      created,
-      null,
-      {
-        canManageGateway: true,
-        userId: params.session.user.id,
-      },
-      authSummary,
-    );
+    return toGuardrailDto(created, null, {
+      canManageGateway: true,
+      userId: params.session.user.id,
+    });
   }
 
   async update(
@@ -552,38 +525,32 @@ export class GatewayGuardrailService {
       params.type === "REGEX" ? params.redactionLabel : undefined,
     );
     let nextExternalId: string | undefined;
-    let authSummary: GatewayBedrockAuthSummary | undefined;
     if (params.type !== "REGEX") {
       const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
       const existing = await this.findExternalCredential(params);
+      const normalizedConfig = provider.requireConfig(
+        params.config,
+        params.apiKey,
+        existing.config,
+      );
       const needsValidation =
         params.apiKey !== undefined ||
-        !provider.isSameConfig(existing.config, params.config);
+        !provider.isSameConfig(existing.config, normalizedConfig);
       if (needsValidation) {
         const effectiveCredential =
           params.apiKey ??
           decryptStoredApiKey(params.type, existing.encryptedCredential);
-        const parsedConfig = provider.requireConfig(params.config);
         nextExternalId = provider.prepareExternalId({
           organizationId: params.organizationId,
           credential: effectiveCredential,
-          config: parsedConfig,
+          config: normalizedConfig,
           externalIdNonce: params.bedrockExternalIdNonce,
           storedExternalId: existing.externalId,
         });
-        authSummary = provider.summarizeCredential(effectiveCredential);
-        await provider.validate(parsedConfig, effectiveCredential, {
+        await provider.validate(normalizedConfig, effectiveCredential, {
           organizationId: params.organizationId,
           externalId: nextExternalId,
         });
-      } else if (existing.encryptedCredential) {
-        try {
-          authSummary = provider.summarizeCredential(
-            decrypt(existing.encryptedCredential),
-          );
-        } catch {
-          // Leave auth summary omitted if the stored secret cannot be decrypted.
-        }
       }
     }
 
@@ -618,7 +585,11 @@ export class GatewayGuardrailService {
       let encryptedCredential: string | undefined;
       if (params.type !== "REGEX") {
         const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-        config = provider.requireConfig(params.config);
+        config = provider.requireConfig(
+          params.config,
+          params.apiKey,
+          existing.config,
+        );
         if (params.apiKey !== undefined) {
           encryptedCredential = encrypt(
             provider.encodeCredential(params.apiKey),
@@ -680,15 +651,10 @@ export class GatewayGuardrailService {
     });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    return toGuardrailDto(
-      updated,
-      null,
-      {
-        canManageGateway: true,
-        userId: params.session.user.id,
-      },
-      authSummary,
-    );
+    return toGuardrailDto(updated, null, {
+      canManageGateway: true,
+      userId: params.session.user.id,
+    });
   }
 
   async deleteMany(params: {
@@ -1130,7 +1096,6 @@ function toGuardrailDto(
   record: GatewayGuardrailRecord,
   flaggedCounts: Map<string, number> | null,
   viewer: { canManageGateway: boolean; userId: string },
-  authSummary?: GatewayBedrockAuthSummary,
 ) {
   const parsedRegex =
     record.type !== "REGEX"
@@ -1166,7 +1131,6 @@ function toGuardrailDto(
     containsWords,
     customRegex,
     externalConfig,
-    ...(authSummary ?? {}),
     assignments: record.assignments.map((assignment) => {
       switch (assignment.scope) {
         case "ORGANIZATION":

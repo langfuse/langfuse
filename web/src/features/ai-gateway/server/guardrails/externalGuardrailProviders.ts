@@ -1,5 +1,5 @@
+import { parseBedrockIamRole } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
-import type { PrismaClient } from "@langfuse/shared/src/db";
 import type { z } from "zod/v4";
 
 import { validateBedrockGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateBedrockGuardrail";
@@ -8,10 +8,8 @@ import { validateOpenAiModerationGuardrail } from "@/src/features/ai-gateway/ser
 import {
   decodeBedrockStoredCredential,
   encodeBedrockCredential,
-  type GatewayBedrockAuthSummary,
   resolveGatewayBedrockExternalId,
   resolveGatewayBedrockGuardrailAuth,
-  summarizeGatewayBedrockCredential,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
 import type {
   GatewayCachedGuardrails,
@@ -71,7 +69,17 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
         ...params,
         region: config.region,
       }),
-    summarizeCredential: summarizeGatewayBedrockCredential,
+    normalizeStoredConfig: (config, credential, existingConfig) => {
+      if (credential !== undefined) {
+        const iamRole = parseBedrockIamRole(credential);
+        const { roleArn: _, ...base } = config;
+        return iamRole ? { ...base, roleArn: iamRole.roleArn } : base;
+      }
+      const { roleArn: _, ...base } = config;
+      return existingConfig?.roleArn
+        ? { ...base, roleArn: existingConfig.roleArn }
+        : base;
+    },
   }),
   OPENAI_MODERATION: externalGuardrailProvider({
     gatewayType: "openai_moderation",
@@ -128,51 +136,6 @@ export async function resolveCachedExternalGuardrail(
   };
 }
 
-/** Reads non-secret auth metadata (e.g. Bedrock IAM role ARN) for external guardrail rows. */
-export async function readExternalGuardrailAuthSummaries(
-  prisma: PrismaClient,
-  organizationId: string,
-  rows: ReadonlyArray<{ id: string; type: string }>,
-): Promise<Map<string, GatewayBedrockAuthSummary>> {
-  const summaryMap = new Map<string, GatewayBedrockAuthSummary>();
-  const typesWithSummary = (
-    Object.entries(EXTERNAL_GUARDRAIL_PROVIDERS) as Array<
-      [
-        GatewayExternalGuardrailType,
-        (typeof EXTERNAL_GUARDRAIL_PROVIDERS)[GatewayExternalGuardrailType],
-      ]
-    >
-  )
-    .filter(([, provider]) => provider.hasAuthSummary)
-    .map(([type]) => type);
-  if (typesWithSummary.length === 0) return summaryMap;
-
-  const ids = rows
-    .filter((row) => (typesWithSummary as readonly string[]).includes(row.type))
-    .map(({ id }) => id);
-  if (ids.length === 0) return summaryMap;
-
-  const credentials = await prisma.gatewayGuardrail.findMany({
-    where: { organizationId, id: { in: ids } },
-    select: { id: true, type: true, encryptedCredential: true },
-  });
-  for (const row of credentials) {
-    if (!row.encryptedCredential) continue;
-    const provider =
-      EXTERNAL_GUARDRAIL_PROVIDERS[row.type as GatewayExternalGuardrailType];
-    if (!provider) continue;
-    try {
-      const summary = provider.summarizeCredential(
-        decrypt(row.encryptedCredential),
-      );
-      if (summary) summaryMap.set(row.id, summary);
-    } catch {
-      // Leave auth summary omitted if the stored secret cannot be decrypted.
-    }
-  }
-  return summaryMap;
-}
-
 /**
  * Wraps one provider's typed operations behind signatures that take stored or
  * validated input as `unknown`, so callers can use any provider through the
@@ -201,9 +164,11 @@ function externalGuardrailProvider<
       config: z.output<Schema>;
     },
   ) => string | undefined;
-  summarizeCredential?: (
-    credential: string,
-  ) => GatewayBedrockAuthSummary | undefined;
+  normalizeStoredConfig?: (
+    config: z.output<Schema>,
+    credential: string | undefined,
+    existingConfig: z.output<Schema> | null,
+  ) => z.output<Schema>;
 }) {
   const parseConfig = (config: unknown): z.output<Schema> | null => {
     const parsed = definition.configSchema.safeParse(config);
@@ -211,11 +176,22 @@ function externalGuardrailProvider<
   };
   return {
     gatewayType: definition.gatewayType,
-    hasAuthSummary: Boolean(definition.summarizeCredential),
     parseConfig,
     /** Parses router-validated input into the config to store. */
-    requireConfig: (config: unknown): z.output<Schema> =>
-      definition.configSchema.parse(config),
+    requireConfig: (
+      config: unknown,
+      credential?: string,
+      existingConfig?: unknown,
+    ): z.output<Schema> => {
+      const parsed = definition.configSchema.parse(config);
+      return definition.normalizeStoredConfig
+        ? definition.normalizeStoredConfig(
+            parsed,
+            credential,
+            existingConfig !== undefined ? parseConfig(existingConfig) : null,
+          )
+        : parsed;
+    },
     /** Checks `config` and `apiKey` against the provider; throws `ProviderCredentialRejectedError`. */
     validate: (
       config: unknown,
@@ -246,8 +222,6 @@ function externalGuardrailProvider<
         ...params,
         config: definition.configSchema.parse(params.config),
       }),
-    summarizeCredential: (credential: string) =>
-      definition.summarizeCredential?.(credential),
   };
 }
 

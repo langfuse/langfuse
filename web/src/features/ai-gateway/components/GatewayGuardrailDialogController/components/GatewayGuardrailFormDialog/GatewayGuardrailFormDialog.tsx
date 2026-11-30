@@ -342,8 +342,6 @@ export type GatewayGuardrailFormValues = {
     type: GatewayExternalGuardrailType;
     config: GatewayExternalGuardrailConfig;
     apiKey?: string;
-    bedrockAuthMethod?: GatewayBedrockAuthMethod;
-    bedrockRoleArn?: string;
     bedrockExternalIdNonce?: string;
   };
   action: GatewayGuardrailUiAction;
@@ -415,8 +413,13 @@ export function GatewayGuardrailFormDialog({
 }: GatewayGuardrailFormDialogProps) {
   const formId = useId();
   const [testText, setTestText] = useState(initialTestText);
+  const initialBedrockRoleArn =
+    initialValues.external?.type === "BEDROCK" &&
+    "roleArn" in initialValues.external.config
+      ? (initialValues.external.config.roleArn ?? "")
+      : "";
   const initialBedrockAuthMethod: GatewayBedrockAuthMethod =
-    initialValues.external?.bedrockAuthMethod ?? "api_key";
+    initialBedrockRoleArn ? "iam_role" : "api_key";
 
   const schema = useMemo(
     () =>
@@ -441,7 +444,7 @@ export function GatewayGuardrailFormDialog({
       ),
       apiKey: "",
       bedrockAuthMethod: initialBedrockAuthMethod,
-      bedrockRoleArn: initialValues.external?.bedrockRoleArn ?? "",
+      bedrockRoleArn: initialBedrockRoleArn,
       action: initialValues.action,
       scope: resolveSupportedGuardrailScope(
         initialValues.action,
@@ -541,7 +544,7 @@ export function GatewayGuardrailFormDialog({
           forSubmit &&
           hasSavedApiKey &&
           initialBedrockAuthMethod === "iam_role" &&
-          roleArn === (initialValues.external?.bedrockRoleArn ?? "");
+          roleArn === initialBedrockRoleArn;
         return {
           name: values.name.trim(),
           presets: [],
@@ -550,12 +553,13 @@ export function GatewayGuardrailFormDialog({
           customRegex: null,
           external: {
             type: guardrailType,
-            config: parsedConfig,
+            config: {
+              ...parsedConfig,
+              ...(roleArn ? { roleArn } : {}),
+            } as GatewayExternalGuardrailConfig,
             ...(isUnchangedRole || !roleArn
               ? {}
               : { apiKey: JSON.stringify({ roleArn }) }),
-            bedrockAuthMethod: "iam_role",
-            bedrockRoleArn: roleArn,
             bedrockExternalIdNonce: bedrockRoleAuth?.nonce,
           },
           action: values.action,
@@ -1728,7 +1732,7 @@ function toExternalConfigFormValues(
   );
   const values = { ...template?.external?.defaultConfig };
   for (const [key, value] of Object.entries(config ?? {})) {
-    if (typeof value === "string") values[key] = value;
+    if (key !== "roleArn" && typeof value === "string") values[key] = value;
   }
   return values;
 }
