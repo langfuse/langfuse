@@ -259,7 +259,7 @@ describe("renderWidget", () => {
       `${new Date(payload.rich!.from).getTime()}-${new Date(payload.rich!.to).getTime()}`,
     );
     expect(summary.charts[0].values).toEqual([
-      expect.objectContaining({ series: "Observations + 100", value: 100 }),
+      expect.objectContaining({ series: "A + 100", value: 100 }),
     ]);
     const definition = payload.rich!.definition;
     if (definition.kind !== "multiQuery" || definition.version !== 2)
