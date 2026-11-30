@@ -956,7 +956,7 @@
       "src/features/scores-chart-view/components/ScoresChartView.tsx -> src/features/dashboard/lib/dashboardUiTableToViewMapping.ts",
       "src/features/scores-chart-view/components/ScoresChartView.tsx -> src/features/rbac/utils/checkProjectAccess.ts",
       "src/features/scores-chart-view/components/ScoresOutlierStrip.tsx -> src/features/dashboard/lib/dashboardUiTableToViewMapping.ts",
-      "src/features/scores-chart-view/fns/outlierStripFilters.ts -> src/features/dashboard/lib/dashboardUiTableToViewMapping.ts",
+      "src/features/scores-chart-view/fns/canApplyScoreOutlierStripFilters.ts -> src/features/dashboard/lib/dashboardUiTableToViewMapping.ts",
       "src/features/scores-chart-view/fns/scoreChartConfig.ts -> src/features/chart-view/lib/chartConfigToWidget.ts",
       "src/features/scores-chart-view/fns/scoreChartConfig.ts -> src/features/chart-view/vocab.ts",
       "src/features/scores-chart-view/hooks/useScoresChartViewState.ts -> src/features/chart-view/types.ts",

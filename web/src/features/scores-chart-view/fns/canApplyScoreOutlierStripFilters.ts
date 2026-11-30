@@ -9,7 +9,9 @@ import { partitionStoredUiTableFiltersToView } from "@/src/features/dashboard/li
  * dimension on either (e.g. the numeric "Value" range) disables the strip
  * instead of showing a partial distribution.
  */
-export const outlierStripFilters = (filterState: FilterState): boolean => {
+export const canApplyScoreOutlierStripFilters = (
+  filterState: FilterState,
+): boolean => {
   if (filterState.some((filter) => filter.type === "null")) return false;
   return (["scores-numeric", "scores-categorical"] as const).every(
     (view) =>
