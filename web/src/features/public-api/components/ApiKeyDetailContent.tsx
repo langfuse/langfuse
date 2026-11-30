@@ -88,8 +88,7 @@ function EnvTabs({ envCode }: { envCode: string }) {
         <div className="flex flex-col gap-2 pt-4">
           <p className="text-muted-foreground text-sm">
             Add these environment variables to your application to send traces
-            to Langfuse. For more information see the{" "}
-            <DocsLink href={tracingQuickstartUrl}>tracing quickstart</DocsLink>.
+            to Langfuse.
           </p>
           <StepCodeSection code={envCode} language="sh" />
         </div>
