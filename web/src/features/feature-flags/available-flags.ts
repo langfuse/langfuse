@@ -12,6 +12,7 @@ export type UserFeaturePreviewFlag = (typeof userFeaturePreviewFlags)[number];
 export const defaultOnFeaturePreviewFlags = [
   "sessionViewV2",
   "sessionViewV2Timeline",
+  "unifiedTraceSessionView",
 ] as const;
 
 export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;

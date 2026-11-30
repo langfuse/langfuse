@@ -58,6 +58,9 @@ const BULK_WRITE_TIMEOUT_MS = 30_000;
 
 const NO_SUBJECTS = { totalCount: 0, rows: [] };
 
+const ADMIN_SET_BUDGET_RESET_FORBIDDEN =
+  "A gateway admin set this key's spend budget, so only an admin can reset it.";
+
 const GATEWAY_SPEND_LIMITS_UNAVAILABLE_REASON =
   "Please switch to ingestion mode usage to enable this";
 
@@ -273,23 +276,27 @@ export class GatewaySpendLimitService {
       ? await readSpend(recordingProjectId, params.scope, budgeted)
       : null;
 
-    return params.rows.map(({ subjectId, name, user, limit }) => {
-      const applied = limit ?? params.fallback;
-      return {
-        id: subjectId,
-        subjectId,
-        name,
-        user,
-        spendLimit: applied ? toGatewaySpendLimitDto(applied) : null,
-        isDefault: limit === null && applied !== null,
-        spentUsd: applied && spend ? (spend.get(subjectId) ?? 0) : undefined,
-        // Members may add a budget to their own keys, and change only budgets they set.
-        isEditable:
-          ownUserId === undefined ||
-          (params.scope === "API_KEY" &&
-            (limit === null || limit.ownerUserId === ownUserId)),
-      };
-    });
+    return params.rows.map(
+      ({ subjectId, name, user, limit, limitsNotOwnedCount }) => {
+        const applied = limit ?? params.fallback;
+        const ownsAllLimits = limit !== null && limitsNotOwnedCount === 0;
+        return {
+          id: subjectId,
+          subjectId,
+          name,
+          user,
+          spendLimit: applied ? toGatewaySpendLimitDto(applied) : null,
+          isDefault: limit === null && applied !== null,
+          spentUsd: applied && spend ? (spend.get(subjectId) ?? 0) : undefined,
+          // Members may add a budget to their own keys without the default, and change only budgets they set.
+          isEditable:
+            ownUserId === undefined ||
+            (params.scope === "API_KEY" &&
+              (limit === null ? params.fallback === null : ownsAllLimits)),
+          canResetBudget: ownUserId === undefined || ownsAllLimits,
+        };
+      },
+    );
   }
 
   /**
@@ -362,7 +369,8 @@ export class GatewaySpendLimitService {
    * the limit intact. If the subject inherits the organization's default
    * budget, creates an explicit budget for the subject copied from the default
    * with a fresh counting start. Only gateway managers may reset user budgets
-   * or another member's key; everyone else may reset only their own keys.
+   * or another member's key; everyone else may reset only budgets they set on
+   * their own keys, never one an admin set or the default.
    */
   async resetForSubject(params: {
     organizationId: string;
@@ -380,6 +388,7 @@ export class GatewaySpendLimitService {
       usageScope: params.usageScope,
       scope,
     });
+    const ownerUserId = getKeyOwnerFilter(params.usageScope);
 
     const runReset = () =>
       this.prisma.$transaction(async (tx) => {
@@ -388,6 +397,12 @@ export class GatewaySpendLimitService {
           organizationId: params.organizationId,
           scope,
         });
+        if (
+          ownerUserId !== undefined &&
+          existing.some((before) => before.ownerUserId !== ownerUserId)
+        ) {
+          throw new ForbiddenError(ADMIN_SET_BUDGET_RESET_FORBIDDEN);
+        }
         if (existing.length > 0) {
           const now = new Date();
           for (const before of existing) {
@@ -418,6 +433,10 @@ export class GatewaySpendLimitService {
               ? "Gateway key has no spend budget"
               : "User has no spend budget",
           );
+        }
+        // Only gateway admins set the default, so members never own it.
+        if (ownerUserId !== undefined) {
+          throw new ForbiddenError(ADMIN_SET_BUDGET_RESET_FORBIDDEN);
         }
         const created = await repo.create({
           organizationId: params.organizationId,
@@ -530,6 +549,18 @@ export class GatewaySpendLimitService {
     ) {
       throw new ForbiddenError(
         "A gateway admin set this key's spend budget, so only an admin can change it.",
+      );
+    }
+    // A key's own budget replaces the default, so adding one would lift the admin's cap.
+    if (
+      ownerUserId !== undefined &&
+      limit &&
+      existing.length === 0 &&
+      scope.type === "API_KEY" &&
+      (await this.repository.findDefault({ organizationId, scope: "API_KEY" }))
+    ) {
+      throw new ForbiddenError(
+        "This key has the organization's default budget, so only a gateway admin can change it.",
       );
     }
     if (limit && !isUnchanged) {
@@ -647,6 +678,96 @@ export class GatewaySpendLimitService {
       conflictMessage:
         "The organization budget was changed at the same time. Reload and try again.",
     });
+  }
+
+  /**
+   * Broadest exceeded spend budget that blocks the caller's traffic, in
+   * priority order Organization > User > API key, or null when none is
+   * exceeded. Gateway managers only check the organization budget; members and
+   * AI Gateway users check the organization budget, their own user budget, and
+   * their own gateway keys. Returns only banner metadata, never org spend totals.
+   */
+  async getExceededBudgetStatus(params: {
+    organizationId: string;
+    usageScope: GatewayUsageScope;
+  }): Promise<GatewayExceededBudgetStatus | null> {
+    const recordingProjectId = await this.getRecordingProjectId(
+      params.organizationId,
+    );
+    if (!recordingProjectId) return null;
+
+    const orgLimit = await this.repository.findSubjectless({
+      organizationId: params.organizationId,
+      scope: GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
+    });
+    if (orgLimit) {
+      const orgSpend = await readSpend(recordingProjectId, "ORGANIZATION", [
+        { subjectId: recordingProjectId, limit: orgLimit },
+      ]);
+      if (
+        (orgSpend.get(recordingProjectId) ?? 0) >= orgLimit.limitUsd.toNumber()
+      ) {
+        return {
+          scope: "ORGANIZATION",
+          interval: orgLimit.interval,
+        };
+      }
+    }
+
+    if (params.usageScope.scope === "organization") {
+      return null;
+    }
+
+    const { userId } = params.usageScope;
+    const [ownUserLimit] = await this.repository.list({
+      organizationId: params.organizationId,
+      scope: { type: "USER", userId },
+    });
+    const userLimit =
+      ownUserLimit ??
+      (await this.repository.findDefault({
+        organizationId: params.organizationId,
+        scope: "USER",
+      }));
+    if (userLimit) {
+      const userSpend = await readSpend(recordingProjectId, "USER", [
+        { subjectId: userId, limit: userLimit },
+      ]);
+      if ((userSpend.get(userId) ?? 0) >= userLimit.limitUsd.toNumber()) {
+        return {
+          scope: "USER",
+          interval: userLimit.interval,
+        };
+      }
+    }
+
+    const exceededKeys = await this.listSubjects({
+      organizationId: params.organizationId,
+      usageScope: params.usageScope,
+      scope: "API_KEY",
+      status: "exceeded",
+    });
+    if (exceededKeys.totalCount === 0) return null;
+
+    if (exceededKeys.totalCount === 1) {
+      const onlyKey = exceededKeys.rows[0];
+      if (onlyKey?.spendLimit) {
+        return {
+          scope: "API_KEY",
+          exceededCount: 1,
+          key: {
+            name: onlyKey.name,
+            interval: onlyKey.spendLimit.interval,
+            canManageBudget: onlyKey.isEditable && onlyKey.canResetBudget,
+          },
+        };
+      }
+    }
+
+    return {
+      scope: "API_KEY",
+      exceededCount: exceededKeys.totalCount,
+    };
   }
 
   /**
@@ -954,6 +1075,26 @@ type SpendLimitChange = {
   write: (tx: Prisma.TransactionClient) => Promise<void>;
   invalidateResolveCache: () => Promise<void>;
 };
+
+type GatewayExceededBudgetStatus =
+  | {
+      scope: "ORGANIZATION";
+      interval: GatewaySpendLimitInterval;
+    }
+  | {
+      scope: "USER";
+      interval: GatewaySpendLimitInterval;
+    }
+  | {
+      scope: "API_KEY";
+      exceededCount: number;
+      /** Present when exactly one of the member's gateway keys exceeded its budget. */
+      key?: {
+        name: string;
+        interval: GatewaySpendLimitInterval;
+        canManageBudget: boolean;
+      };
+    };
 
 /**
  * Which keys or users a status lists, by whether they have a budget of their

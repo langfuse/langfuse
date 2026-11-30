@@ -24,12 +24,14 @@ import {
   GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_SCOPE_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import {
   buildGatewayTracesHref,
   type GatewayTracesTarget,
 } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
-import { GATEWAY_GUARDRAIL_PRESETS } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  GATEWAY_GUARDRAIL_TEMPLATES,
+  resolveGuardrailTemplate,
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { numberFormatter } from "@/src/utils/numbers";
 import { assertUnreachable } from "@/src/utils/types";
@@ -252,36 +254,12 @@ function createFlaggedColumn({
 }
 
 function getGuardrailBadge(row: GatewayGuardrailRow) {
-  if (row.type === "BEDROCK") {
-    return <providerIcons.BEDROCK size="sm" aria-hidden />;
+  const { templateKind } = resolveGuardrailTemplate(row);
+  const template = GATEWAY_GUARDRAIL_TEMPLATES.find(
+    (candidate) => candidate.id === templateKind,
+  );
+  if (template?.external) {
+    return <template.external.badgeIcon size="sm" aria-hidden />;
   }
-  if (
-    row.presets.length === 0 &&
-    row.secretPrefixes.length === 0 &&
-    row.containsWords.length === 0 &&
-    row.customRegex
-  ) {
-    return ".*";
-  }
-  if (
-    row.presets.length === 0 &&
-    row.secretPrefixes.length === 0 &&
-    row.containsWords.length > 0
-  ) {
-    return "Aa";
-  }
-  const isSecrets =
-    row.secretPrefixes.length > 0 ||
-    (row.presets.length > 0 &&
-      row.presets.every(
-        (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "secrets",
-      ));
-  if (isSecrets) return "***";
-  const isPromptInjection =
-    row.presets.length > 0 &&
-    row.presets.every(
-      (preset) =>
-        GATEWAY_GUARDRAIL_PRESETS[preset].group === "prompt_injection",
-    );
-  return isPromptInjection ? "INJ" : "PII";
+  return template?.badge;
 }

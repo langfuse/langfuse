@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import { z } from "zod";
 import { subHours } from "date-fns";
@@ -1008,7 +1009,7 @@ export const getScoresGroupedByNameSourceType = async ({
   );
 
   let eventsCTE = "";
-  let eventsCTEParams: Record<string, unknown> = {};
+  const eventsCTEParams: Record<string, unknown> = {};
   const hasEventsFilters = eventFilterState.length > 0;
 
   let eventsFilterRes;

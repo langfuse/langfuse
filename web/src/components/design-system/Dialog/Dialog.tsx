@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -209,7 +210,7 @@ function DialogRoot({
                   aria-label={
                     typeof title === "string" ? undefined : title.label
                   }
-                  className="min-w-0 flex-1 text-lg leading-none font-bold tracking-tight outline-none"
+                  className="min-w-0 flex-1 text-xl leading-none font-bold tracking-tight outline-none"
                 >
                   {typeof title === "string" ? title : title.control}
                 </DialogPrimitive.Title>

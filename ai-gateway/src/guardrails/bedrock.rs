@@ -4,15 +4,14 @@
 use std::{fmt, fmt::Write as _};
 
 use axum::body::Bytes;
-use reqwest::{
-    StatusCode, Url,
-    header::{ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_TYPE, HeaderValue},
-};
-use reqwest_tracing::DisableOtelPropagation;
-use secrecy::{ExposeSecret, SecretString};
+use reqwest::Url;
+use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
-use crate::guardrails::external::{ExternalFailureKind, ExternalGuardrailClient, ExternalOutcome};
+use crate::guardrails::{
+    GuardrailLocation,
+    external::{ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+};
 
 const MAX_BEDROCK_RESPONSE_BYTES: usize = 256 * 1024;
 const MAX_BEDROCK_ANONYMIZED_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -41,8 +40,12 @@ impl fmt::Debug for BedrockGuardrail {
 }
 
 /// Serializes `blocks` into the AWS Bedrock `ApplyGuardrail` JSON request body
-/// for the given `source` (`"INPUT"` for requests, `"OUTPUT"` for responses).
-pub(crate) fn serialize_blocks(blocks: &[&str], source: &'static str) -> Option<Bytes> {
+/// as `source: "INPUT"` for requests and `"OUTPUT"` for responses.
+pub(crate) fn serialize_blocks(blocks: &[&str], location: GuardrailLocation) -> Option<Bytes> {
+    let source = match location {
+        GuardrailLocation::Request => "INPUT",
+        GuardrailLocation::Response => "OUTPUT",
+    };
     let content = blocks
         .iter()
         .map(|text| GuardrailContentBlock {
@@ -68,79 +71,46 @@ pub(crate) async fn evaluate_one(
         .unwrap_or_else(|| bedrock_runtime_origin(&config.region));
     #[cfg(not(test))]
     let origin = bedrock_runtime_origin(&config.region);
-    let Ok(url) = apply_url(&origin, config) else {
-        tracing::warn!(
-            guardrail_id = langfuse_guardrail_id,
+    match apply(client, &origin, config, payload).await {
+        Ok(outcome) => outcome,
+        Err(failure) => failure.into_outcome(
+            "bedrock",
+            langfuse_guardrail_id,
             organization_id,
-            region = %config.region,
-            reason = "invalid_url",
-            "bedrock guardrail check failed; failing closed"
-        );
-        return ExternalOutcome::Failed(ExternalFailureKind::Unavailable);
-    };
-    if client.policy.check_allowed_host(&url).is_err() {
-        tracing::warn!(
-            guardrail_id = langfuse_guardrail_id,
-            organization_id,
-            region = %config.region,
-            reason = "blocked_destination",
-            "bedrock guardrail destination blocked by outbound policy; failing closed"
-        );
-        return ExternalOutcome::Failed(ExternalFailureKind::Unavailable);
+            &config.region,
+        ),
     }
-    let Ok(mut authorization) =
-        HeaderValue::from_str(&format!("Bearer {}", config.api_key.expose_secret()))
-    else {
-        tracing::warn!(
-            guardrail_id = langfuse_guardrail_id,
-            organization_id,
-            region = %config.region,
-            reason = "invalid_credential",
-            "bedrock guardrail check failed; failing closed"
-        );
-        return ExternalOutcome::Failed(ExternalFailureKind::Unavailable);
-    };
-    authorization.set_sensitive(true);
+}
 
+async fn apply(
+    client: &ExternalGuardrailClient,
+    origin: &str,
+    config: &BedrockGuardrail,
+    payload: Bytes,
+) -> Result<ExternalOutcome, ExternalCallFailure> {
+    let url = apply_url(origin, config).map_err(|_| ExternalCallFailure::InvalidUrl)?;
     let response_limit = MAX_BEDROCK_RESPONSE_BYTES.max(
         payload
             .len()
             .saturating_mul(2)
             .min(MAX_BEDROCK_ANONYMIZED_RESPONSE_BYTES),
     );
-    let request = client
-        .http
-        .post(url)
-        .with_extension(DisableOtelPropagation)
-        .header(AUTHORIZATION, authorization)
-        .header(CONTENT_TYPE, "application/json")
-        .header(ACCEPT, "application/json")
-        .header(ACCEPT_ENCODING, "identity")
-        .body(payload);
-
-    match tokio::time::timeout(client.timeout, send_and_parse(request, response_limit)).await {
-        Ok(Ok(outcome)) => outcome,
-        Ok(Err(failure)) => {
-            tracing::warn!(
-                guardrail_id = langfuse_guardrail_id,
-                organization_id,
-                region = %config.region,
-                reason = failure.reason(),
-                status = failure.status(),
-                "bedrock guardrail check failed; failing closed"
-            );
-            ExternalOutcome::Failed(failure.kind())
-        }
-        Err(_) => {
-            tracing::warn!(
-                guardrail_id = langfuse_guardrail_id,
-                organization_id,
-                region = %config.region,
-                reason = "timeout",
-                "bedrock guardrail check timed out; failing closed"
-            );
-            ExternalOutcome::Failed(ExternalFailureKind::Timeout)
-        }
+    let content_length = payload.len();
+    let body = client
+        .post_json(
+            url,
+            &config.api_key,
+            payload.into(),
+            content_length,
+            response_limit,
+        )
+        .await?;
+    let parsed: ApplyGuardrailResponse =
+        serde_json::from_slice(&body).map_err(|_| ExternalCallFailure::InvalidResponse)?;
+    match parsed.action.as_str() {
+        BEDROCK_INTERVENED_ACTION => Ok(extract_external_outcome(parsed)),
+        BEDROCK_NONE_ACTION => Ok(ExternalOutcome::None),
+        _ => Err(ExternalCallFailure::UnexpectedAction),
     }
 }
 
@@ -238,69 +208,6 @@ struct BedrockPolicyItem {
     detected: Option<bool>,
 }
 
-enum BedrockFailure {
-    Transport,
-    HttpStatus(StatusCode),
-    ResponseTooLarge,
-    InvalidResponse,
-    UnexpectedAction,
-}
-
-impl BedrockFailure {
-    fn reason(&self) -> &'static str {
-        match self {
-            Self::Transport => "transport",
-            Self::HttpStatus(_) => "http_status",
-            Self::ResponseTooLarge => "response_too_large",
-            Self::InvalidResponse => "invalid_response",
-            Self::UnexpectedAction => "unexpected_action",
-        }
-    }
-
-    fn status(&self) -> Option<u16> {
-        match self {
-            Self::HttpStatus(status) => Some(status.as_u16()),
-            Self::Transport
-            | Self::ResponseTooLarge
-            | Self::InvalidResponse
-            | Self::UnexpectedAction => None,
-        }
-    }
-
-    fn kind(&self) -> ExternalFailureKind {
-        match self {
-            Self::HttpStatus(StatusCode::TOO_MANY_REQUESTS) => ExternalFailureKind::RateLimited,
-            Self::HttpStatus(_)
-            | Self::Transport
-            | Self::ResponseTooLarge
-            | Self::InvalidResponse
-            | Self::UnexpectedAction => ExternalFailureKind::Unavailable,
-        }
-    }
-}
-
-async fn send_and_parse(
-    request: reqwest_middleware::RequestBuilder,
-    response_limit: usize,
-) -> Result<ExternalOutcome, BedrockFailure> {
-    let response = request
-        .send()
-        .await
-        .map_err(|_| BedrockFailure::Transport)?;
-    let status = response.status();
-    if status != StatusCode::OK {
-        return Err(BedrockFailure::HttpStatus(status));
-    }
-    let body = read_bounded_body(response, response_limit).await?;
-    let parsed: ApplyGuardrailResponse =
-        serde_json::from_slice(&body).map_err(|_| BedrockFailure::InvalidResponse)?;
-    match parsed.action.as_str() {
-        BEDROCK_INTERVENED_ACTION => Ok(extract_external_outcome(parsed)),
-        BEDROCK_NONE_ACTION => Ok(ExternalOutcome::None),
-        _ => Err(BedrockFailure::UnexpectedAction),
-    }
-}
-
 fn is_detected(detected: Option<bool>) -> bool {
     detected != Some(false)
 }
@@ -358,30 +265,6 @@ fn extract_external_outcome(parsed: ApplyGuardrailResponse) -> ExternalOutcome {
     }
 }
 
-async fn read_bounded_body(
-    mut response: reqwest::Response,
-    limit: usize,
-) -> Result<Vec<u8>, BedrockFailure> {
-    if response
-        .content_length()
-        .is_some_and(|length| usize::try_from(length).unwrap_or(usize::MAX) > limit)
-    {
-        return Err(BedrockFailure::ResponseTooLarge);
-    }
-    let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| BedrockFailure::Transport)?
-    {
-        if chunk.len() > limit.saturating_sub(body.len()) {
-            return Err(BedrockFailure::ResponseTooLarge);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
 /// Percent-encodes every byte outside RFC 3986 unreserved characters so an ARN
 /// (`:` and `/`) stays a single URI path segment as AWS Smithy `httpLabel` requires.
 fn percent_encode_path_segment(value: &str) -> String {
@@ -403,10 +286,11 @@ mod tests {
     use super::*;
     use crate::guardrails::{
         Guardrail, GuardrailAction, GuardrailKind, GuardrailLocation, GuardrailScope,
-        external::ExternalPayloads,
+        external::{ExternalBlock, ExternalFailureKind, ExternalGuardrail, ExternalPayloads},
     };
     use axum::{body::Body, http::Response};
     use http_body_util::BodyExt;
+    use reqwest::{StatusCode, header::AUTHORIZATION};
 
     fn sample_config(guardrail_id: &str, version: &str) -> BedrockGuardrail {
         BedrockGuardrail {
@@ -424,7 +308,10 @@ mod tests {
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
             redaction_label: None,
-            kind: GuardrailKind::Bedrock(sample_config(guardrail_id, "1")),
+            kind: GuardrailKind::External(ExternalGuardrail::Bedrock(sample_config(
+                guardrail_id,
+                "1",
+            ))),
         }
     }
 
@@ -564,8 +451,11 @@ mod tests {
             sample_guardrail("g6", "error"),
         ];
         let refs: Vec<&Guardrail> = guardrails.iter().collect();
-        let payloads =
-            ExternalPayloads::for_guardrails(&refs, &["hello world"], GuardrailLocation::Request);
+        let payloads = ExternalPayloads::for_guardrails(
+            &refs,
+            &[ExternalBlock::user("hello world")],
+            GuardrailLocation::Request,
+        );
         let results = client.evaluate_many(&refs, &payloads, "org-1").await;
         assert_eq!(
             results,

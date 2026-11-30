@@ -13,17 +13,32 @@ import {
 import { getOrganizationFeaturePreviewDefaults } from "./fns/getOrganizationFeaturePreviewDefaults";
 
 describe("parseFlags", () => {
-  it("keeps the unified preview off by default and accepts organization opt-in", () => {
+  it("defaults the unified preview on when v4 beta is available and honors opt-outs", () => {
     const context = { v4BetaEnabled: true };
-    expect(parseFlags([], context).unifiedTraceSessionView).toBe(false);
+    const optOut = getFeaturePreviewOptOutFlag("unifiedTraceSessionView");
+    expect(parseFlags([], context).unifiedTraceSessionView).toBe(true);
     expect(
-      parseFlagsWithOrganizationDefaults(
-        [],
-        ["unifiedTraceSessionView"],
-        context,
-      ).unifiedTraceSessionView,
-    ).toBe(true);
+      parseFlags([], { v4BetaEnabled: false }).unifiedTraceSessionView,
+    ).toBe(false);
+    expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
+    expect(
+      parseFlagsWithOrganizationDefaults([], [optOut], context)
+        .unifiedTraceSessionView,
+    ).toBe(false);
   });
+
+  it.each(["sessionViewV2", "sessionViewV2Timeline"] as const)(
+    "does not default the unified preview on after opting out of %s",
+    (flag) => {
+      const context = { v4BetaEnabled: true };
+      const optOut = getFeaturePreviewOptOutFlag(flag);
+      expect(parseFlags([optOut], context).unifiedTraceSessionView).toBe(false);
+      expect(
+        parseFlagsWithOrganizationDefaults([], [optOut], context)
+          .unifiedTraceSessionView,
+      ).toBe(false);
+    },
+  );
 
   it.each([
     { flag: "sessionViewV2" as const, expectedView: false },
@@ -45,6 +60,7 @@ describe("parseFlags", () => {
     expect(getOrganizationFeaturePreviewDefaults([])).toEqual([
       "sessionViewV2",
       "sessionViewV2Timeline",
+      "unifiedTraceSessionView",
     ]);
     expect(
       getOrganizationFeaturePreviewDefaults([

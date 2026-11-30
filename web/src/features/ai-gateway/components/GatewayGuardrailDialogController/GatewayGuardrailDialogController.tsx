@@ -18,8 +18,9 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTemplateGallery/GatewayGuardrailTemplateGallery";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
+  resolveGuardrailTemplate,
   type GatewayGuardrailTemplate,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/assignmentsToTargetOptions";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/targetOptionsToAssignments";
@@ -34,12 +35,10 @@ import {
   type GatewayGuardrailsLimitFeedbackReason,
 } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
 import {
-  GATEWAY_GUARDRAIL_PRESETS,
-  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
+  isExternalGuardrailType,
   resolveSupportedGuardrailAction,
   resolveSupportedGuardrailScope,
-  type GatewayGuardrailPreset,
   type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
@@ -138,13 +137,12 @@ export function GatewayGuardrailDialogController({
         };
 
         const handleTestForm = async (values: GatewayGuardrailFormValues) => {
-          if (!values.bedrock) return;
+          if (!values.external) return;
           try {
             await testMutation.mutateAsync({
               orgId: organizationId,
               id: state.mode === "edit" ? state.guardrail.id : undefined,
-              type: "BEDROCK",
-              bedrock: values.bedrock,
+              ...values.external,
             });
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-guardrails");
@@ -157,68 +155,73 @@ export function GatewayGuardrailDialogController({
         ) => {
           testMutation.reset();
           const assignments = targetOptionsToAssignments(values.targets);
+          const createGuardrail = () => {
+            if (values.external) {
+              return createMutation.mutateAsync({
+                orgId: organizationId,
+                type: values.external.type,
+                name: values.name,
+                action: resolveSupportedGuardrailAction(
+                  values.external.type,
+                  values.action,
+                ),
+                scope: values.scope,
+                config: values.external.config,
+                apiKey: values.external.apiKey ?? "",
+                assignments,
+              });
+            }
+            return createMutation.mutateAsync({
+              orgId: organizationId,
+              type: "REGEX",
+              name: values.name,
+              ...toRegexActionInput(values),
+              presets: values.presets,
+              secretPrefixes: values.secretPrefixes,
+              containsWords: values.containsWords,
+              customRegex: values.customRegex || undefined,
+              assignments,
+            });
+          };
+          const updateGuardrail = (id: string) => {
+            if (values.external) {
+              return updateMutation.mutateAsync({
+                orgId: organizationId,
+                id,
+                type: values.external.type,
+                name: values.name,
+                action: resolveSupportedGuardrailAction(
+                  values.external.type,
+                  values.action,
+                ),
+                scope: values.scope,
+                config: values.external.config,
+                apiKey: values.external.apiKey,
+                assignments,
+              });
+            }
+            return updateMutation.mutateAsync({
+              orgId: organizationId,
+              id,
+              type: "REGEX",
+              name: values.name,
+              ...toRegexActionInput(values),
+              presets: values.presets,
+              secretPrefixes: values.secretPrefixes,
+              containsWords: values.containsWords,
+              customRegex: values.customRegex || undefined,
+              assignments,
+            });
+          };
           try {
             if (state.mode === "create") {
-              const created = values.bedrock
-                ? await createMutation.mutateAsync({
-                    orgId: organizationId,
-                    type: "BEDROCK",
-                    name: values.name,
-                    action: resolveSupportedGuardrailAction(
-                      "BEDROCK",
-                      values.action,
-                    ),
-                    scope: values.scope,
-                    bedrock: {
-                      guardrailId: values.bedrock.guardrailId,
-                      guardrailVersion: values.bedrock.guardrailVersion,
-                      region: values.bedrock.region,
-                      apiKey: values.bedrock.apiKey ?? "",
-                    },
-                    assignments,
-                  })
-                : await createMutation.mutateAsync({
-                    orgId: organizationId,
-                    type: "REGEX",
-                    name: values.name,
-                    ...toRegexActionInput(values),
-                    presets: values.presets,
-                    secretPrefixes: values.secretPrefixes,
-                    containsWords: values.containsWords,
-                    customRegex: values.customRegex || undefined,
-                    assignments,
-                  });
+              const created = await createGuardrail();
               capture("ai_gateway:guardrail_created", {
                 orgId: organizationId,
                 ...toGuardrailConfigAnalytics({ template, guardrail: created }),
               });
             } else if (state.mode === "edit") {
-              const updated = values.bedrock
-                ? await updateMutation.mutateAsync({
-                    orgId: organizationId,
-                    id: state.guardrail.id,
-                    type: "BEDROCK",
-                    name: values.name,
-                    action: resolveSupportedGuardrailAction(
-                      "BEDROCK",
-                      values.action,
-                    ),
-                    scope: values.scope,
-                    bedrock: values.bedrock,
-                    assignments,
-                  })
-                : await updateMutation.mutateAsync({
-                    orgId: organizationId,
-                    id: state.guardrail.id,
-                    type: "REGEX",
-                    name: values.name,
-                    ...toRegexActionInput(values),
-                    presets: values.presets,
-                    secretPrefixes: values.secretPrefixes,
-                    containsWords: values.containsWords,
-                    customRegex: values.customRegex || undefined,
-                    assignments,
-                  });
+              const updated = await updateGuardrail(state.guardrail.id);
               capture("ai_gateway:guardrail_updated", {
                 orgId: organizationId,
                 ...toGuardrailConfigAnalytics({ template, guardrail: updated }),
@@ -422,8 +425,9 @@ function GuardrailDialogContent({
     GuardrailDialogState,
     { mode: "edit" }
   >;
-  const { templateKind, availablePresets } = resolveEditableTemplate(guardrail);
-  const isExternal = guardrail.type === "BEDROCK";
+  const { templateKind, availablePresets } =
+    resolveGuardrailTemplate(guardrail);
+  const isExternal = guardrail.type !== "REGEX";
   const initialAction = resolveSupportedGuardrailAction(
     guardrail.type,
     guardrail.action,
@@ -448,7 +452,10 @@ function GuardrailDialogContent({
           secretPrefixes: guardrail.secretPrefixes,
           containsWords: guardrail.containsWords,
           customRegex: guardrail.customRegex,
-          bedrock: guardrail.bedrock ?? undefined,
+          external:
+            isExternalGuardrailType(guardrail.type) && guardrail.externalConfig
+              ? { type: guardrail.type, config: guardrail.externalConfig }
+              : undefined,
           action: initialAction,
           scope: guardrail.scope,
           redactionLabel:
@@ -558,74 +565,4 @@ function getMutationErrorMessage(
 ) {
   const active = mutations[mode];
   return active.isError ? (active.error?.message ?? "Try again.") : null;
-}
-
-function resolveEditableTemplate(guardrail: GatewayGuardrailRow): {
-  templateKind: GatewayGuardrailTemplateKind;
-  availablePresets: readonly GatewayGuardrailPreset[];
-} {
-  if (guardrail.type === "BEDROCK") {
-    return { templateKind: "bedrock", availablePresets: [] };
-  }
-  if (
-    guardrail.presets.length === 0 &&
-    guardrail.secretPrefixes.length === 0 &&
-    guardrail.containsWords.length === 0 &&
-    guardrail.customRegex
-  ) {
-    return { templateKind: "custom_regex", availablePresets: [] };
-  }
-  if (
-    guardrail.presets.length === 0 &&
-    guardrail.secretPrefixes.length === 0 &&
-    guardrail.containsWords.length > 0
-  ) {
-    return { templateKind: "contains", availablePresets: [] };
-  }
-  const hasSecrets =
-    guardrail.secretPrefixes.length > 0 ||
-    (guardrail.presets.length > 0 &&
-      guardrail.presets.every(
-        (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "secrets",
-      ));
-  if (hasSecrets) {
-    const secretsTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === "secrets",
-    );
-    return {
-      templateKind: "secrets",
-      availablePresets:
-        secretsTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS,
-    };
-  }
-  const allPromptInjection =
-    guardrail.presets.length > 0 &&
-    guardrail.presets.every(
-      (preset) =>
-        GATEWAY_GUARDRAIL_PRESETS[preset].group === "prompt_injection",
-    );
-  if (allPromptInjection) {
-    const promptInjectionTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === "prompt_injection",
-    );
-    return {
-      templateKind: "prompt_injection",
-      availablePresets:
-        promptInjectionTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS,
-    };
-  }
-  const piiTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-    (template) => template.id === "pii",
-  );
-  const allPii =
-    guardrail.presets.length > 0 &&
-    guardrail.presets.every(
-      (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "pii",
-    );
-  return {
-    templateKind: "pii",
-    availablePresets: allPii
-      ? (piiTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS)
-      : GATEWAY_GUARDRAIL_PRESET_KEYS,
-  };
 }

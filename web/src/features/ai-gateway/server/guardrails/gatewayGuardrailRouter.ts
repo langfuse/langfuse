@@ -10,15 +10,16 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
   requireGatewayAdmin,
-  requireGatewayGuardrailsRead,
+  requireGatewayRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
 import {
+  GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
+  GATEWAY_EXTERNAL_GUARDRAIL_TYPES,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
-  GatewayBedrockGuardrailCreateInputSchema,
-  GatewayBedrockGuardrailUpdateInputSchema,
+  GatewayExternalGuardrailApiKeySchema,
   GatewayGuardrailAssignmentsInputSchema,
   GatewayGuardrailContainsListSchema,
   GatewayGuardrailCustomRegexSchema,
@@ -26,6 +27,8 @@ import {
   GatewayGuardrailRedactionLabelSchema,
   GatewayGuardrailScopeSchema,
   GatewayGuardrailSecretPrefixesSchema,
+  type GatewayExternalGuardrailType,
+  type GatewayGuardrailActionForType,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
@@ -100,29 +103,68 @@ const regexWriteSchema = z
   ])
   .refine(hasGuardrailRule, GUARDRAIL_RULE_REQUIRED_MESSAGE);
 
-const bedrockActionSchema = z.enum(
-  GATEWAY_GUARDRAIL_TYPE_CAPABILITIES.BEDROCK.actions,
-);
+const isScopeSupportedByAction = (value: {
+  action: keyof typeof GATEWAY_GUARDRAIL_ACTION_SCOPES;
+  scope?: z.infer<typeof GatewayGuardrailScopeSchema>;
+}) =>
+  value.scope === undefined ||
+  (GATEWAY_GUARDRAIL_ACTION_SCOPES[value.action] as readonly string[]).includes(
+    value.scope,
+  );
+
+const SCOPE_NOT_SUPPORTED_MESSAGE =
+  "Block guardrails only evaluate the last turn";
+
+type ExternalGuardrailAction =
+  GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
+
+/** Write fields of external guardrail `type`: its actions and its config. */
+const externalGuardrailWriteFields = (type: GatewayExternalGuardrailType) => ({
+  ...commonWriteFields,
+  type: z.literal(type),
+  action: z.enum(
+    GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type].actions as readonly [
+      ExternalGuardrailAction,
+      ...ExternalGuardrailAction[],
+    ],
+  ),
+  config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
+});
 
 const createGuardrailInput = z.union([
   organizationInput.and(regexWriteSchema),
-  organizationInput.extend({
-    ...commonWriteFields,
-    type: z.literal("BEDROCK"),
-    action: bedrockActionSchema,
-    bedrock: GatewayBedrockGuardrailCreateInputSchema,
-  }),
+  ...GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    organizationInput
+      .extend({
+        ...externalGuardrailWriteFields(type),
+        apiKey: GatewayExternalGuardrailApiKeySchema,
+      })
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+  ),
 ]);
 
 const updateGuardrailInput = z.union([
   guardrailIdInput.and(regexWriteSchema),
-  guardrailIdInput.extend({
-    ...commonWriteFields,
-    type: z.literal("BEDROCK"),
-    action: bedrockActionSchema,
-    bedrock: GatewayBedrockGuardrailUpdateInputSchema,
-  }),
+  ...GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    guardrailIdInput
+      .extend({
+        ...externalGuardrailWriteFields(type),
+        apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+      })
+      .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
+  ),
 ]);
+
+const testGuardrailInput = z.union(
+  GATEWAY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
+    organizationInput.extend({
+      id: z.string().optional(),
+      type: z.literal(type),
+      config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
+      apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+    }),
+  ),
+);
 
 const bulkTargetInput = z.discriminatedUnion("type", [
   z.object({
@@ -149,7 +191,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -174,7 +216,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -216,7 +258,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         ),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -266,24 +308,17 @@ export const gatewayGuardrailRouter = createTRPCRouter({
     }),
 
   test: protectedOrganizationProcedureWithoutTracing
-    .input(
-      organizationInput.extend({
-        id: z.string().optional(),
-        type: z.literal("BEDROCK"),
-        bedrock: GatewayBedrockGuardrailUpdateInputSchema,
-      }),
-    )
+    .input(testGuardrailInput)
     .mutation(async ({ input, ctx }) => {
       requireGatewayAdmin({
         session: ctx.session,
         orgId: input.orgId,
       });
       try {
+        const { orgId, ...params } = input;
         return await new GatewayGuardrailService(ctx.prisma).test({
-          organizationId: input.orgId,
-          id: input.id,
-          type: input.type,
-          bedrock: input.bedrock,
+          organizationId: orgId,
+          ...params,
         });
       } catch (error) {
         if (error instanceof ProviderCredentialRejectedError) {
@@ -304,14 +339,15 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         orgId: input.orgId,
       });
       const service = new GatewayGuardrailService(ctx.prisma);
-      if (input.type === "BEDROCK") {
+      if (input.type !== "REGEX") {
         return service.create({
           organizationId: input.orgId,
-          type: "BEDROCK",
+          type: input.type,
           name: input.name,
           action: input.action,
           scope: input.scope,
-          bedrock: input.bedrock,
+          config: input.config,
+          apiKey: input.apiKey,
           assignments: input.assignments,
           session: ctx.session,
         });
@@ -341,15 +377,16 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         orgId: input.orgId,
       });
       const service = new GatewayGuardrailService(ctx.prisma);
-      if (input.type === "BEDROCK") {
+      if (input.type !== "REGEX") {
         return service.update({
           organizationId: input.orgId,
           id: input.id,
-          type: "BEDROCK",
+          type: input.type,
           name: input.name,
           action: input.action,
           scope: input.scope,
-          bedrock: input.bedrock,
+          config: input.config,
+          apiKey: input.apiKey,
           assignments: input.assignments,
           session: ctx.session,
         });
