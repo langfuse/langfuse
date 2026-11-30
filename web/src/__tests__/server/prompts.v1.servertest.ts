@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -18,6 +17,37 @@ import {
 } from "@langfuse/shared/src/server";
 import { createPromptForApi } from "@/src/features/prompts/server/prompt-api-service";
 import handler from "@/src/pages/api/public/prompts";
+
+type PromptWithIsActive = Prompt & { isActive: boolean };
+
+const isPrompt = (x: unknown): x is PromptWithIsActive => {
+  if (typeof x !== "object" || x === null) return false;
+  const prompt = x as PromptWithIsActive;
+  return (
+    typeof prompt.id === "string" &&
+    typeof prompt.name === "string" &&
+    typeof prompt.version === "number" &&
+    typeof prompt.prompt === "string" &&
+    typeof prompt.isActive === "boolean" &&
+    typeof prompt.projectId === "string" &&
+    typeof prompt.createdBy === "string" &&
+    typeof prompt.config === "object" &&
+    Object.values(PromptType).includes(prompt.type as PromptType)
+  );
+};
+
+const validatePrompt = (
+  obj: Record<string, unknown>,
+): LegacyValidatedPrompt => {
+  Object.keys(obj).forEach((key) => {
+    obj[key] =
+      key === "createdAt" || key === "updatedAt"
+        ? new Date(obj[key] as string)
+        : obj[key];
+  });
+
+  return LegacyPromptSchema.parse(obj);
+};
 
 describe("/api/public/prompts API Endpoint", () => {
   let auth: string;
@@ -819,34 +849,3 @@ describe("/api/public/prompts API Endpoint", () => {
     });
   });
 });
-
-type PromptWithIsActive = Prompt & { isActive: boolean };
-
-const isPrompt = (x: unknown): x is PromptWithIsActive => {
-  if (typeof x !== "object" || x === null) return false;
-  const prompt = x as PromptWithIsActive;
-  return (
-    typeof prompt.id === "string" &&
-    typeof prompt.name === "string" &&
-    typeof prompt.version === "number" &&
-    typeof prompt.prompt === "string" &&
-    typeof prompt.isActive === "boolean" &&
-    typeof prompt.projectId === "string" &&
-    typeof prompt.createdBy === "string" &&
-    typeof prompt.config === "object" &&
-    Object.values(PromptType).includes(prompt.type as PromptType)
-  );
-};
-
-const validatePrompt = (
-  obj: Record<string, unknown>,
-): LegacyValidatedPrompt => {
-  Object.keys(obj).forEach((key) => {
-    obj[key] =
-      key === "createdAt" || key === "updatedAt"
-        ? new Date(obj[key] as string)
-        : obj[key];
-  });
-
-  return LegacyPromptSchema.parse(obj);
-};
