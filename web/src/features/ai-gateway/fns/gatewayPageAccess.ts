@@ -44,13 +44,9 @@ export function gatewayPageAccess({
 /** Which AI Gateway sub-pages are visible, keyed by slug. */
 export function gatewayPageVisibility(
   access: ReturnType<typeof gatewayPageAccess>,
-  canReadOrganizationSettings: boolean,
 ): Record<GatewayPageSlug, boolean> {
-  /** Gateway-only members; members with settings access keep today's pages. */
-  const showOwnUsageAnalytics =
-    access.showApiKeys &&
-    !access.showManagement &&
-    !canReadOrganizationSettings;
+  /** Key owners who do not manage the gateway see analytics of their own usage. */
+  const showOwnUsageAnalytics = access.showApiKeys && !access.showManagement;
   const showSetup = access.showManagement || access.showNotDeployedNotice;
   return {
     [GATEWAY_PAGE_SLUGS.overview]: showSetup || showOwnUsageAnalytics,

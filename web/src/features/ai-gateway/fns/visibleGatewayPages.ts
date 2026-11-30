@@ -14,11 +14,7 @@ export function visibleGatewayPages(
   organizationId: string | undefined,
 ): Record<GatewayPageSlug, boolean> {
   const can = (
-    scope:
-      | "gateway:manage"
-      | "gateway:read"
-      | "gateway:invoke"
-      | "organizationSettings:read",
+    scope: "gateway:manage" | "gateway:read" | "gateway:invoke",
   ) =>
     organizationId !== undefined &&
     hasOrganizationAccess({ session, organizationId, scope });
@@ -34,5 +30,5 @@ export function visibleGatewayPages(
     canReadGateway: can("gateway:read"),
     canInvokeGateway: can("gateway:invoke"),
   });
-  return gatewayPageVisibility(access, can("organizationSettings:read"));
+  return gatewayPageVisibility(access);
 }

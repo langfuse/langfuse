@@ -61,10 +61,6 @@ export function useGatewayPages(): GatewayPageEntry[] {
   const { organization } = useQueryProjectOrOrganization();
   const access = useGatewaySettingsAccess(organization?.id);
   const disabledReason = useGatewaySetupRequiredReason(organization?.id);
-  const canReadSettings = useHasOrganizationAccess({
-    organizationId: organization?.id,
-    scope: "organizationSettings:read",
-  });
   const canInviteMembers = useHasOrganizationAccess({
     organizationId: organization?.id,
     scope: "organizationMembers:CUD",
@@ -100,7 +96,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
 
   if (!organization) return [];
 
-  const visible = gatewayPageVisibility(access, canReadSettings);
+  const visible = gatewayPageVisibility(access);
   /** The not-set-up notice carries its own title, so the page title row is dropped. */
   const showsNotSetUpNotice =
     !access.canManageGateway && access.isIngestionConfigured === false;
