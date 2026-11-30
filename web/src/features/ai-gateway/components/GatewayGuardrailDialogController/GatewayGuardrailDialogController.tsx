@@ -379,12 +379,11 @@ function GuardrailDialogContent({
       onSubmitForm(values, selectedTemplate.id);
     };
     const isExternal = Boolean(selectedTemplate?.external);
-    const hasSplitTestPanel =
-      !isExternal || selectedTemplate?.id === "decision_model";
+    const dialogSize = getGuardrailDialogSize(selectedTemplate?.id ?? null);
     return (
       <Dialog
         title={selectedTemplate ? selectedTemplate.name : "Add a guardrail"}
-        size={selectedTemplate && !hasSplitTestPanel ? "md" : "lg"}
+        size={dialogSize}
         closeOnInteractionOutside={selectedTemplate === null}
         noCapture={selectedTemplate !== null}
         back={
@@ -443,7 +442,6 @@ function GuardrailDialogContent({
   const { templateKind, availablePresets } =
     resolveGuardrailTemplate(guardrail);
   const isExternal = guardrail.type !== "REGEX";
-  const hasSplitTestPanel = !isExternal || guardrail.type === "DECISION_MODEL";
   const initialAction = resolveSupportedGuardrailAction(
     guardrail.type,
     guardrail.action,
@@ -455,7 +453,7 @@ function GuardrailDialogContent({
   return (
     <Dialog
       title="Edit guardrail"
-      size={hasSplitTestPanel ? "lg" : "md"}
+      size={getGuardrailDialogSize(templateKind)}
       noCapture
     >
       <ConnectedGuardrailFormContent
@@ -595,6 +593,17 @@ function getTestOutcome({
         ? data.decisionModelResults
         : undefined,
   };
+}
+
+function getGuardrailDialogSize(
+  templateKind: GatewayGuardrailTemplateKind | null,
+) {
+  if (templateKind === null) return "lg" as const;
+  if (templateKind === "decision_model") return "xl" as const;
+  const template = GATEWAY_GUARDRAIL_TEMPLATES.find(
+    (candidate) => candidate.id === templateKind,
+  );
+  return template?.external ? ("md" as const) : ("lg" as const);
 }
 
 function getMutationErrorMessage(

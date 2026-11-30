@@ -35,6 +35,14 @@ const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
   },
 ];
 
+function getStoryDialogSize(
+  templateKind: GatewayGuardrailFormDialogProps["templateKind"],
+  isExternal: boolean,
+): "md" | "lg" | "xl" {
+  if (templateKind === "decision_model") return "xl";
+  return isExternal ? "md" : "lg";
+}
+
 function StoryGuardrailFormDialog({
   title,
   onBack,
@@ -58,13 +66,12 @@ function StoryGuardrailFormDialog({
       (template) => template.id === props.templateKind,
     )?.external,
   );
-  const hasSplitTestPanel =
-    !isExternal || props.templateKind === "decision_model";
+  const dialogSize = getStoryDialogSize(props.templateKind, isExternal);
 
   return (
     <Dialog
       title={title}
-      size={hasSplitTestPanel ? "lg" : "md"}
+      size={dialogSize}
       noCapture
       back={
         onBack
