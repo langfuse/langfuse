@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, type MouseEventHandler, type Ref } from "react";
 import { expect, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Button } from "../Button/Button";
+import { FloatingController } from "../FloatingController/FloatingController";
 import { DateRangePicker } from "./DateRangePicker";
 
 const meta = preview.meta({ component: DateRangePicker });
@@ -12,6 +13,15 @@ const presets = [
   { value: "last30Days", label: "Last 30 days" },
 ];
 
+export const Inline = meta.story({
+  args: {
+    value: "last7Days",
+    presets,
+    onPresetChange: () => undefined,
+    onCustomChange: () => undefined,
+  },
+});
+
 export const ButtonTrigger = meta.story({
   name: "(Test) Button trigger selects a preset",
   args: {
@@ -19,15 +29,55 @@ export const ButtonTrigger = meta.story({
     presets,
     onPresetChange: () => undefined,
     onCustomChange: () => undefined,
-    children: null,
   },
   render: (args) => {
+    const [open, setOpen] = useState(false);
     const [value, setValue] = useState(args.value);
     const label = presets.find((preset) => preset.value === value)?.label;
     return (
-      <DateRangePicker {...args} value={value} onPresetChange={setValue}>
-        <Button type="button" variant="outline" text={label ?? "Date range"} />
-      </DateRangePicker>
+      <FloatingController
+        interaction="click"
+        placement="bottom-start"
+        open={open}
+        onOpenChange={setOpen}
+        renderContent={(floatingProps) => (
+          <div {...floatingProps} className="z-50 outline-hidden">
+            <DateRangePicker
+              {...args}
+              value={value}
+              onPresetChange={(next) => {
+                setValue(next);
+                setOpen(false);
+              }}
+            />
+          </div>
+        )}
+      >
+        {({ getTriggerProps }) => {
+          const triggerProps = getTriggerProps({ type: "button" });
+          return (
+            <Button
+              type="button"
+              variant="outline"
+              text={label ?? "Date range"}
+              ref={triggerProps.ref as Ref<HTMLButtonElement>}
+              onClick={
+                triggerProps.onClick as MouseEventHandler<HTMLButtonElement>
+              }
+              aria-expanded={
+                triggerProps["aria-expanded"] as boolean | undefined
+              }
+              aria-haspopup={
+                triggerProps["aria-haspopup"] as ButtonAriaHasPopup
+              }
+              aria-controls={
+                triggerProps["aria-controls"] as string | undefined
+              }
+              data-state={triggerProps["data-state"] as string | undefined}
+            />
+          );
+        }}
+      </FloatingController>
     );
   },
   play: async ({ canvasElement }) => {
@@ -40,3 +90,13 @@ export const ButtonTrigger = meta.story({
     ).toBeVisible();
   },
 });
+
+type ButtonAriaHasPopup =
+  | "dialog"
+  | "menu"
+  | "true"
+  | "false"
+  | "listbox"
+  | "tree"
+  | "grid"
+  | undefined;

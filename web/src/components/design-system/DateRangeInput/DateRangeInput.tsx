@@ -4,6 +4,7 @@ import * as React from "react";
 import { format } from "date-fns";
 import { CalendarDays, ChevronDown } from "@langfuse/icons";
 
+import { FloatingController } from "../FloatingController/FloatingController";
 import { InputControl } from "../internal/InputControl/InputControl";
 import { DateRangePicker } from "../DateRangePicker/DateRangePicker";
 
@@ -160,6 +161,7 @@ function DateRangePreset<V extends string>({
   "aria-describedby": ariaDescribedBy,
   disabled,
 }: Omit<PresetDateRangeInputProps<V>, "variant">) {
+  const [open, setOpen] = React.useState(false);
   const label = presets.find((preset) => preset.value === value)?.label;
   const displayValue =
     value === customValue && range
@@ -167,33 +169,52 @@ function DateRangePreset<V extends string>({
       : (label ?? "Select date range");
 
   return (
-    <DateRangePicker
-      value={value}
-      range={range}
-      earliestDate={earliestDate}
-      presets={presets}
-      onPresetChange={onPresetChange}
-      onCustomChange={onCustomChange}
+    <FloatingController
+      interaction="click"
+      placement="bottom-start"
+      open={open}
+      onOpenChange={setOpen}
+      isScrollable
+      enabled={!disabled}
+      renderContent={(floatingProps) => (
+        <div {...floatingProps} className="z-50 outline-hidden">
+          <DateRangePicker
+            value={value}
+            range={range}
+            earliestDate={earliestDate}
+            presets={presets}
+            onPresetChange={(next) => {
+              onPresetChange(next);
+              setOpen(false);
+            }}
+            onCustomChange={onCustomChange}
+          />
+        </div>
+      )}
     >
-      <InputControl contentLayout="spread" disabled={disabled}>
-        <button
-          type="button"
-          id={id}
-          disabled={disabled}
-          aria-label="Date range"
-          aria-describedby={ariaDescribedBy}
-        >
-          <span
-            className="flex min-w-0 items-center gap-2 truncate text-left"
-            title={displayValue}
+      {({ getTriggerProps }) => (
+        <InputControl contentLayout="spread" disabled={disabled}>
+          <button
+            {...getTriggerProps({
+              type: "button",
+              id,
+              disabled,
+              "aria-label": "Date range",
+              "aria-describedby": ariaDescribedBy,
+            })}
           >
-            <CalendarDays size="base" />
-            {displayValue}
-          </span>
-          <ChevronDown size="base" color="muted" />
-        </button>
-      </InputControl>
-    </DateRangePicker>
+            <span
+              className="flex min-w-0 items-center gap-2 truncate text-left"
+              title={displayValue}
+            >
+              <CalendarDays size="base" />
+              {displayValue}
+            </span>
+            <ChevronDown size="base" color="muted" />
+          </button>
+        </InputControl>
+      )}
+    </FloatingController>
   );
 }
 
