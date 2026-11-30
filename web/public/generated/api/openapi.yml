@@ -71,27 +71,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: &ref_0
         - BasicAuth: []
     post:
@@ -111,27 +116,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -163,27 +173,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/annotation-queues/{queueId}/items:
     get:
@@ -230,27 +245,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: Add an item to an annotation queue
@@ -275,27 +295,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -333,27 +358,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     patch:
       description: Update an annotation queue item
@@ -384,27 +414,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -441,27 +476,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/annotation-queues/{queueId}/assignments:
     post:
@@ -487,27 +527,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -538,27 +583,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -586,27 +636,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     put:
       description: >-
@@ -628,27 +683,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -681,27 +741,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     delete:
       description: >-
@@ -727,27 +792,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/comments:
     post:
@@ -769,27 +839,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -854,27 +929,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/comments/{commentId}:
     get:
@@ -900,27 +980,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/dataset-items:
     post:
@@ -940,27 +1025,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -1037,27 +1127,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/dataset-items/{id}:
     get:
@@ -1082,27 +1177,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     delete:
       description: >-
@@ -1127,27 +1227,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/v2/datasets:
     get:
@@ -1181,27 +1286,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: Create a dataset
@@ -1220,27 +1330,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -1271,27 +1386,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/v2/evaluation-rules:
     post:
@@ -1332,27 +1452,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
           content:
@@ -1416,27 +1541,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -1478,27 +1608,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -1550,27 +1685,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
           content:
@@ -1630,27 +1770,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -1695,27 +1840,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '412':
           description: ''
           content:
@@ -1780,27 +1930,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -1845,27 +2000,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -1923,27 +2083,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
           content:
@@ -2003,27 +2168,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -2083,27 +2253,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -2218,27 +2393,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/experiment-items:
     get:
@@ -2355,27 +2535,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/feedback:
     post:
@@ -2401,27 +2586,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
       security: *ref_0
@@ -2449,27 +2639,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '503':
           description: ''
   /api/public/llm-connections:
@@ -2504,27 +2699,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     put:
       description: >-
@@ -2545,27 +2745,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -2598,27 +2803,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/organizations/llm-connections:
     get:
@@ -2654,27 +2864,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     put:
       description: >-
@@ -2696,27 +2911,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -2750,27 +2970,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/media/{mediaId}:
     get:
@@ -2796,27 +3021,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     patch:
       description: Patch a media record
@@ -2837,27 +3067,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -2883,27 +3118,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -3251,27 +3491,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/models:
     post:
@@ -3291,27 +3536,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -3350,27 +3600,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/models/{id}:
     put:
@@ -3398,27 +3653,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -3448,27 +3708,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     delete:
       description: >-
@@ -3491,27 +3756,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/v2/observations:
     get:
@@ -3954,27 +4224,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/otel/v1/traces:
     post:
@@ -4031,27 +4306,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4123,27 +4403,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -4193,27 +4478,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
           content:
@@ -4264,27 +4554,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -4328,27 +4623,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -4382,27 +4682,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     put:
       description: >-
@@ -4423,27 +4728,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4470,27 +4780,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4523,27 +4838,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     put:
       description: >-
@@ -4570,27 +4890,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4623,27 +4948,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4671,27 +5001,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/organizations/apiKeys:
     get:
@@ -4713,27 +5048,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/projects:
     get:
@@ -4756,27 +5096,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: Create a new project (requires organization-scoped API key)
@@ -4795,27 +5140,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4863,27 +5213,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -4935,27 +5290,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/projects/{projectId}/apiKeys:
     get:
@@ -4980,27 +5340,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: >-
@@ -5025,27 +5390,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -5115,27 +5485,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/v2/prompts/{name}/versions/{version}:
     patch:
@@ -5171,27 +5546,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -5272,27 +5652,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     delete:
       description: >-
@@ -5333,27 +5718,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/v2/prompts:
     get:
@@ -5490,27 +5880,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: Create a new version for the prompt with the given `name`
@@ -5529,27 +5924,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -5577,27 +5977,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/scim/ResourceTypes:
     get:
@@ -5617,27 +6022,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/scim/Schemas:
     get:
@@ -5657,27 +6067,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/scim/Users:
     get:
@@ -5718,27 +6133,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: >-
@@ -5759,27 +6179,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -5841,27 +6266,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     delete:
       description: >-
@@ -5888,27 +6318,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/score-configs:
     post:
@@ -5930,27 +6365,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -5991,27 +6431,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/score-configs/{configId}:
     get:
@@ -6037,27 +6482,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     patch:
       description: Update a score config
@@ -6082,27 +6532,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -6132,27 +6587,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -6180,27 +6640,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/v3/scores:
     get:
@@ -6424,27 +6889,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/skills:
     get:
@@ -6521,27 +6991,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     post:
       description: Create skill version
@@ -6560,27 +7035,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -6633,27 +7113,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
     patch:
       description: >-
@@ -6680,27 +7165,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -6736,27 +7226,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/skills/{skillName}/versions/{skillVersion}:
     patch:
@@ -6788,27 +7283,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -6845,27 +7345,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/traces/{traceId}:
     delete:
@@ -6891,27 +7396,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
   /api/public/traces:
     delete:
@@ -6931,27 +7441,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
       security: *ref_0
       requestBody:
         required: true
@@ -7026,27 +7541,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7097,27 +7617,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7177,27 +7702,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7243,27 +7773,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7308,27 +7843,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7374,27 +7914,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
           content:
@@ -7448,27 +7993,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7499,27 +8049,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7562,27 +8117,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7618,27 +8178,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7680,27 +8245,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7747,27 +8317,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '409':
           description: ''
           content:
@@ -7825,27 +8400,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7894,27 +8474,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -7979,27 +8564,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8039,27 +8629,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8167,27 +8762,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8246,27 +8846,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8330,27 +8935,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8390,27 +9000,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8570,27 +9185,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -8728,27 +9348,32 @@ paths:
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '401':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '403':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '404':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '405':
           description: ''
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: '#/components/schemas/ApiErrorResponse'
         '429':
           description: ''
           content:
@@ -10901,6 +11526,38 @@ components:
         totalTokens:
           type: integer
           nullable: true
+    ApiErrorResponse:
+      title: ApiErrorResponse
+      type: object
+      description: >-
+        Body of a 400, 401, 403, 404 or 405 response. The fields that are
+        present depend on the endpoint, so all of them are optional. Use the
+        HTTP status to identify the kind of failure.
+      properties:
+        message:
+          type: string
+          nullable: true
+          description: Human-readable description of the failure.
+        error:
+          nullable: true
+          description: >-
+            Error name or description. Some endpoints return a list of
+            validation issues for invalid request data.
+        code:
+          type: string
+          nullable: true
+          description: >-
+            Machine-readable error code, returned by endpoints with structured
+            errors.
+        details:
+          nullable: true
+          description: Additional context, returned by endpoints with structured errors.
+        detail:
+          type: string
+          nullable: true
+          description: >-
+            Human-readable description of the failure, returned by SCIM
+            endpoints.
     DeleteDatasetItemResponse:
       title: DeleteDatasetItemResponse
       type: object
