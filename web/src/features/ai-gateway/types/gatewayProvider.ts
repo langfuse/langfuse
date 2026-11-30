@@ -3,6 +3,8 @@ import type { RouterOutputs } from "@/src/utils/api";
 export type GatewayConnection =
   RouterOutputs["aiGateway"]["listConnections"]["data"][number];
 
+export type GatewayBedrockAuthMethod = "api_key" | "iam_role";
+
 export type GatewayProvider =
   | "OPENAI"
   | "ANTHROPIC"

@@ -28,6 +28,8 @@ import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/sum
 import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
 import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailTargetPicker";
+import { useGatewayBedrockExternalId } from "@/src/features/ai-gateway/hooks/useGatewayBedrockExternalId";
+import { useGatewayBedrockIamRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockIamRoleAuth";
 import { GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { useInvalidateGatewayGuardrails } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayGuardrails";
 import {
@@ -142,8 +144,17 @@ export function GatewayGuardrailDialogController({
             await testMutation.mutateAsync({
               orgId: organizationId,
               id: state.mode === "edit" ? state.guardrail.id : undefined,
-              ...values.external,
-            });
+              type: values.external.type,
+              config: values.external.config,
+              apiKey: values.external.apiKey,
+              ...(values.external.type === "BEDROCK" &&
+              values.external.bedrockExternalIdNonce
+                ? {
+                    bedrockExternalIdNonce:
+                      values.external.bedrockExternalIdNonce,
+                  }
+                : {}),
+            } as RouterInputs["aiGateway"]["guardrails"]["test"]);
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-guardrails");
           }
@@ -168,8 +179,15 @@ export function GatewayGuardrailDialogController({
                 scope: values.scope,
                 config: values.external.config,
                 apiKey: values.external.apiKey ?? "",
+                ...(values.external.type === "BEDROCK" &&
+                values.external.bedrockExternalIdNonce
+                  ? {
+                      bedrockExternalIdNonce:
+                        values.external.bedrockExternalIdNonce,
+                    }
+                  : {}),
                 assignments,
-              });
+              } as RouterInputs["aiGateway"]["guardrails"]["create"]);
             }
             return createMutation.mutateAsync({
               orgId: organizationId,
@@ -197,8 +215,15 @@ export function GatewayGuardrailDialogController({
                 scope: values.scope,
                 config: values.external.config,
                 apiKey: values.external.apiKey,
+                ...(values.external.type === "BEDROCK" &&
+                values.external.bedrockExternalIdNonce
+                  ? {
+                      bedrockExternalIdNonce:
+                        values.external.bedrockExternalIdNonce,
+                    }
+                  : {}),
                 assignments,
-              });
+              } as RouterInputs["aiGateway"]["guardrails"]["update"]);
             }
             return updateMutation.mutateAsync({
               orgId: organizationId,
@@ -441,6 +466,7 @@ function GuardrailDialogContent({
       <ConnectedGuardrailFormContent
         key={guardrail.id}
         organizationId={organizationId}
+        guardrailId={guardrail.id}
         submitLabel={isExternal ? "Test and save" : "Save changes"}
         templateKind={templateKind}
         availablePresets={availablePresets}
@@ -454,7 +480,17 @@ function GuardrailDialogContent({
           customRegex: guardrail.customRegex,
           external:
             isExternalGuardrailType(guardrail.type) && guardrail.externalConfig
-              ? { type: guardrail.type, config: guardrail.externalConfig }
+              ? {
+                  type: guardrail.type,
+                  config: guardrail.externalConfig,
+                  ...(guardrail.type === "BEDROCK"
+                    ? {
+                        bedrockAuthMethod:
+                          guardrail.bedrockAuthMethod ?? "api_key",
+                        bedrockRoleArn: guardrail.bedrockRoleArn ?? undefined,
+                      }
+                    : {}),
+                }
               : undefined,
           action: initialAction,
           scope: guardrail.scope,
@@ -505,22 +541,51 @@ function toRegexActionInput(
 
 function ConnectedGuardrailFormContent({
   organizationId,
+  guardrailId,
   ...props
-}: Omit<GatewayGuardrailFormDialogProps, "customRegexPreview"> & {
+}: Omit<
+  GatewayGuardrailFormDialogProps,
+  "customRegexPreview" | "bedrockRoleAuth"
+> & {
   organizationId: string;
+  guardrailId?: string;
 }) {
   const isCustomRegex = props.templateKind === "custom_regex";
+  const isBedrock = props.templateKind === "bedrock";
+  const [bedrockExternalIdNonce] = useState(() => crypto.randomUUID());
   const customRegexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
     enabled: isCustomRegex,
     initialPattern: props.initialValues.customRegex ?? "",
     initialText: props.initialTestText ?? "",
   });
+  const bedrockIamRoleAuth = useGatewayBedrockIamRoleAuth({
+    organizationId,
+    enabled: isBedrock,
+  });
+  const bedrockExternalId = useGatewayBedrockExternalId({
+    organizationId,
+    target: "guardrail",
+    nonce: bedrockExternalIdNonce,
+    resourceId: guardrailId,
+    enabled: isBedrock && bedrockIamRoleAuth.isAvailable,
+  });
 
   return (
     <GatewayGuardrailFormDialog
       {...props}
       customRegexPreview={isCustomRegex ? customRegexPreview : undefined}
+      bedrockRoleAuth={
+        isBedrock
+          ? {
+              crossAccountRoleArn: bedrockIamRoleAuth.crossAccountRoleArn,
+              isAvailable: bedrockIamRoleAuth.isAvailable,
+              unavailableReason: bedrockIamRoleAuth.unavailableReason,
+              externalId: bedrockExternalId,
+              nonce: bedrockExternalIdNonce,
+            }
+          : undefined
+      }
     />
   );
 }

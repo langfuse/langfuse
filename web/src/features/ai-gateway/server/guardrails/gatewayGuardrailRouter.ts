@@ -138,6 +138,7 @@ const createGuardrailInput = z.union([
       .extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema,
+        bedrockExternalIdNonce: z.uuid().optional(),
       })
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
@@ -150,6 +151,7 @@ const updateGuardrailInput = z.union([
       .extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
       })
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
@@ -162,6 +164,7 @@ const testGuardrailInput = z.union(
       type: z.literal(type),
       config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
       apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+      bedrockExternalIdNonce: z.uuid().optional(),
     }),
   ),
 );
@@ -307,6 +310,27 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 
+  bedrockExternalId: protectedOrganizationProcedureWithoutTracing
+    .input(
+      organizationInput.extend({
+        nonce: z.uuid(),
+        /** An edited guardrail keeps the external ID it was saved with. */
+        guardrailId: z.string().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
+      return new GatewayGuardrailService(ctx.prisma).getBedrockExternalId({
+        organizationId: input.orgId,
+        session: ctx.session,
+        nonce: input.nonce,
+        guardrailId: input.guardrailId,
+      });
+    }),
+
   test: protectedOrganizationProcedureWithoutTracing
     .input(testGuardrailInput)
     .mutation(async ({ input, ctx }) => {
@@ -318,6 +342,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         const { orgId, ...params } = input;
         return await new GatewayGuardrailService(ctx.prisma).test({
           organizationId: orgId,
+          session: ctx.session,
           ...params,
         });
       } catch (error) {
@@ -348,6 +373,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           scope: input.scope,
           config: input.config,
           apiKey: input.apiKey,
+          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
           assignments: input.assignments,
           session: ctx.session,
         });
@@ -387,6 +413,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           scope: input.scope,
           config: input.config,
           apiKey: input.apiKey,
+          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
           assignments: input.assignments,
           session: ctx.session,
         });

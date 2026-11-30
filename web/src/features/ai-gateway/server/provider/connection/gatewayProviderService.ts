@@ -5,13 +5,20 @@ import {
   type PrismaClient,
 } from "@langfuse/shared/src/db";
 import {
+  ForbiddenError,
   InvalidRequestError,
   INVALID_LLM_BASE_URL_PREFIX,
   LangfuseConflictError,
   LangfuseNotFoundError,
+  parseBedrockIamRole,
   ServiceUnavailableError,
 } from "@langfuse/shared";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
+import { deriveBedrockExternalId } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
+import {
+  assertBedrockRolePartition,
+  getCrossAccountRoleArn,
+} from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import {
   decryptAndParseExtraHeaders,
   LLMAdapter,
@@ -23,6 +30,7 @@ import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import {
@@ -39,8 +47,11 @@ import {
   getGatewayUpstream,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import {
+  assumeGatewayBedrockRoleCredentials,
   encodeBedrockCredential,
+  encodeBedrockIamRoleCredential,
   GatewayBedrockConfigSchema,
+  rethrowBedrockRoleValidationError,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   GatewayVertexConfigSchema,
@@ -115,6 +126,47 @@ export class GatewayProviderService {
     return connections;
   }
 
+  getBedrockIamRoleAuth(params: {
+    organizationId: string;
+    session: OrgAuthedContext["session"];
+  }) {
+    const allowed = hasEntitlement({
+      sessionUser: params.session.user,
+      entitlement: "bedrock-iam-role-auth",
+      orgId: params.organizationId,
+    });
+    return {
+      crossAccountRoleArn: allowed ? getCrossAccountRoleArn() : null,
+    };
+  }
+
+  async getBedrockExternalId(params: {
+    organizationId: string;
+    session: OrgAuthedContext["session"];
+    nonce: string;
+    connectionId?: string;
+  }) {
+    const { crossAccountRoleArn } = this.getBedrockIamRoleAuth(params);
+    if (!crossAccountRoleArn) {
+      throw new ForbiddenError(
+        "IAM role auth for Bedrock is not available here.",
+      );
+    }
+    if (params.connectionId) {
+      const stored = await this.repository.getStoredExternalId({
+        organizationId: params.organizationId,
+        id: params.connectionId,
+      });
+      if (stored) return { externalId: decrypt(stored) };
+    }
+    return {
+      externalId: deriveBedrockExternalId({
+        owner: { type: "organization", organizationId: params.organizationId },
+        nonce: params.nonce,
+      }),
+    };
+  }
+
   async testCredential(params: {
     organizationId: string;
     /** Set when editing, so the test merges stored header values as saving does. */
@@ -124,6 +176,8 @@ export class GatewayProviderService {
     config?: GatewayProviderConfig;
     baseURL?: string | null;
     extraHeaders?: Record<string, string>;
+    bedrockExternalIdNonce?: string;
+    session?: OrgAuthedContext["session"];
   }) {
     if (params.connectionId) {
       const existing = await this.repository.getSafeConnection({
@@ -140,23 +194,55 @@ export class GatewayProviderService {
         extraHeaders: params.extraHeaders,
         hasCredential: true,
       });
+      const storedExternalId =
+        existing.provider === "BEDROCK" &&
+        parseBedrockIamRole(params.credential)
+          ? await this.repository.getStoredExternalId({
+              organizationId: params.organizationId,
+              id: existing.id,
+            })
+          : null;
+      const externalId = resolveGatewayBedrockExternalId({
+        organizationId: params.organizationId,
+        provider: existing.provider,
+        credential: params.credential,
+        config: existing.config,
+        session: params.session,
+        externalIdNonce: params.bedrockExternalIdNonce,
+        storedExternalId,
+      });
       return this.validateCredential({
         provider: existing.provider,
         credential: params.credential,
         config: existing.config,
+        ...(externalId !== undefined
+          ? { organizationId: params.organizationId, externalId }
+          : {}),
         ...endpoint,
       });
     }
+    const config = parseConnectionConfig(params.provider, params.config);
     const endpoint = await parseConnectionEndpoint({
       provider: params.provider,
       baseURL: params.baseURL ?? null,
       extraHeaders: params.extraHeaders ?? null,
       validateBaseURL: true,
     });
+    const externalId = resolveGatewayBedrockExternalId({
+      organizationId: params.organizationId,
+      provider: params.provider,
+      credential: params.credential,
+      config,
+      session: params.session,
+      externalIdNonce: params.bedrockExternalIdNonce,
+    });
     return this.validateCredential({
       provider: params.provider,
       credential: params.credential,
-      config: parseConnectionConfig(params.provider, params.config),
+      config,
+      ...(externalId !== undefined
+        ? { organizationId: params.organizationId, externalId }
+        : {}),
       ...endpoint,
     });
   }
@@ -169,6 +255,7 @@ export class GatewayProviderService {
     config?: GatewayProviderConfig;
     baseURL?: string | null;
     extraHeaders?: Record<string, string>;
+    bedrockExternalIdNonce?: string;
     session: OrgAuthedContext["session"];
   }) {
     const name = parseGatewayConnectionName(params.name);
@@ -179,6 +266,14 @@ export class GatewayProviderService {
       extraHeaders: params.extraHeaders ?? null,
       validateBaseURL: true,
     });
+    const externalId = resolveGatewayBedrockExternalId({
+      organizationId: params.organizationId,
+      provider: params.provider,
+      credential: params.credential,
+      config,
+      session: params.session,
+      externalIdNonce: params.bedrockExternalIdNonce,
+    });
     await this.assertNameAvailable({
       organizationId: params.organizationId,
       name,
@@ -187,6 +282,9 @@ export class GatewayProviderService {
       provider: params.provider,
       credential: params.credential,
       config,
+      ...(externalId !== undefined
+        ? { organizationId: params.organizationId, externalId }
+        : {}),
       ...endpoint,
     });
     let connection;
@@ -199,6 +297,7 @@ export class GatewayProviderService {
           toStoredCredential(params.provider, params.credential),
         ),
         displaySecret: toDisplaySecret(params.provider, params.credential),
+        externalId: externalId ?? null,
         config,
         ...toStoredEndpoint(endpoint),
         createdById: params.session.user.id,
@@ -229,6 +328,7 @@ export class GatewayProviderService {
     baseURL?: string | null;
     extraHeaders?: Record<string, string>;
     status?: GatewayConnectionStatus;
+    bedrockExternalIdNonce?: string;
     session: OrgAuthedContext["session"];
   }) {
     const existing = await this.repository.getSafeConnection({
@@ -264,11 +364,34 @@ export class GatewayProviderService {
       extraHeaders: params.extraHeaders,
       hasCredential: Boolean(params.credential),
     });
+    const storedExternalId =
+      params.credential &&
+      existing.provider === "BEDROCK" &&
+      parseBedrockIamRole(params.credential)
+        ? await this.repository.getStoredExternalId({
+            organizationId: params.organizationId,
+            id: existing.id,
+          })
+        : null;
+    const externalId = params.credential
+      ? resolveGatewayBedrockExternalId({
+          organizationId: params.organizationId,
+          provider: existing.provider,
+          credential: params.credential,
+          config: existing.config,
+          session: params.session,
+          externalIdNonce: params.bedrockExternalIdNonce,
+          storedExternalId,
+        })
+      : undefined;
     const { modelListingDenied } = params.credential
       ? await this.validateCredential({
           provider: existing.provider,
           credential: params.credential,
           config: existing.config,
+          ...(externalId !== undefined
+            ? { organizationId: params.organizationId, externalId }
+            : {}),
           ...endpoint,
         })
       : { modelListingDenied: false };
@@ -291,6 +414,7 @@ export class GatewayProviderService {
             displaySecret: params.credential
               ? toDisplaySecret(existing.provider, params.credential)
               : undefined,
+            ...(externalId !== undefined ? { externalId } : {}),
             ...(isEndpointChanged ? toStoredEndpoint(endpoint) : {}),
           },
           tx,
@@ -492,6 +616,8 @@ export class GatewayProviderService {
       baseURL: connection.baseURL,
       extraHeaders: decryptAndParseExtraHeaders(connection.extraHeaders) ?? {},
       credential: decrypt(connection.encryptedCredential),
+      organizationId: params.organizationId,
+      externalId: connection.externalId,
       model: params.model,
       reportedFormats: catalog?.success
         ? catalog.models.find(({ id }) => id === params.model)?.apiFormats
@@ -723,7 +849,12 @@ function toStoredEndpoint(endpoint: ConnectionEndpoint) {
 
 // Vertex AI keys keep only the fields the token exchange needs.
 function toStoredCredential(provider: GatewayProvider, credential: string) {
-  if (provider === "BEDROCK") return encodeBedrockCredential(credential);
+  if (provider === "BEDROCK") {
+    const iamRole = parseBedrockIamRole(credential);
+    return iamRole
+      ? encodeBedrockIamRoleCredential(iamRole.roleArn)
+      : encodeBedrockCredential(credential);
+  }
   if (provider === "VERTEX") {
     return JSON.stringify(parseVertexServiceAccountKey(credential));
   }
@@ -731,11 +862,64 @@ function toStoredCredential(provider: GatewayProvider, credential: string) {
 }
 
 // A service account key's private key must not be shown even in part, so
-// Vertex AI connections show the service account instead.
+// Vertex AI connections show the service account instead. Bedrock IAM role
+// connections display the role ARN.
 function toDisplaySecret(provider: GatewayProvider, credential: string) {
+  if (provider === "BEDROCK") {
+    const iamRole = parseBedrockIamRole(credential);
+    if (iamRole) return iamRole.roleArn;
+  }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
     : getDisplaySecretKey(credential);
+}
+
+/** Validates Bedrock IAM role access and returns the encrypted external ID to use/store. */
+function resolveGatewayBedrockExternalId(params: {
+  organizationId: string;
+  provider: GatewayProvider;
+  credential: string;
+  config: GatewayProviderConfig | null;
+  session?: OrgAuthedContext["session"];
+  externalIdNonce?: string;
+  storedExternalId?: string | null;
+}): string | undefined {
+  if (params.provider !== "BEDROCK") return undefined;
+  const iamRole = parseBedrockIamRole(params.credential);
+  if (!iamRole) return undefined;
+
+  const entitled = params.session
+    ? hasEntitlement({
+        sessionUser: params.session.user,
+        entitlement: "bedrock-iam-role-auth",
+        orgId: params.organizationId,
+      })
+    : false;
+  if (!entitled) {
+    throw new InvalidRequestError(
+      "IAM role auth for Bedrock is only available on the Enterprise plan.",
+    );
+  }
+  if (!getCrossAccountRoleArn()) {
+    throw new InvalidRequestError(
+      "IAM role auth for Bedrock is not available on this deployment.",
+    );
+  }
+  const bedrockConfig = GatewayBedrockConfigSchema.parse(params.config);
+  assertBedrockRolePartition(iamRole.roleArn, bedrockConfig.region);
+
+  if (params.storedExternalId) return params.storedExternalId;
+  if (!params.externalIdNonce) {
+    throw new InvalidRequestError(
+      "The external ID for IAM role auth is missing. Reopen the form and try again.",
+    );
+  }
+  return encrypt(
+    deriveBedrockExternalId({
+      owner: { type: "organization", organizationId: params.organizationId },
+      nonce: params.externalIdNonce,
+    }),
+  );
 }
 
 function parseVertexCredential(credential: string) {
@@ -755,17 +939,43 @@ async function validateGatewayCredential(
     provider: GatewayProviderName;
     credential: string;
     config: GatewayProviderConfig | null;
+    organizationId?: string;
+    externalId?: string | null;
   } & ConnectionEndpoint,
 ): Promise<GatewayCredentialValidation> {
   // Listing models proves the key and region without depending on which
   // models the AWS account has been granted. A denied list call still proves
   // the key authenticated, since least-privilege keys may only invoke models.
   if (params.provider === "BEDROCK") {
+    const iamRole = parseBedrockIamRole(params.credential);
+    if (iamRole) {
+      if (!params.organizationId || !params.externalId) {
+        throw new InvalidRequestError(
+          "The external ID for IAM role auth is missing. Reopen the form and try again.",
+        );
+      }
+      // Run role assumption first so confused-deputy and trust-policy errors
+      // surface with their exact message instead of a generic discovery failure.
+      try {
+        await assumeGatewayBedrockRoleCredentials({
+          organizationId: params.organizationId,
+          roleArn: iamRole.roleArn,
+          externalId: params.externalId,
+          scope: "discover",
+        });
+      } catch (error) {
+        rethrowBedrockRoleValidationError(error);
+      }
+    }
     const result = await getModelDiscoveryAdapter("BEDROCK").fetchCatalog({
-      credential: encodeBedrockCredential(params.credential),
+      credential: iamRole
+        ? encodeBedrockIamRoleCredential(iamRole.roleArn)
+        : encodeBedrockCredential(params.credential),
       config: params.config,
       baseURL: null,
       extraHeaders: {},
+      organizationId: params.organizationId,
+      externalId: params.externalId,
       fetcher: getGatewayFetch({
         baseURL: null,
         extraHeaders: {},
@@ -775,7 +985,9 @@ async function validateGatewayCredential(
     if (!result.success) {
       throw new ProviderCredentialRejectedError({
         status: null,
-        body: BEDROCK_FAILURE_DESCRIPTIONS[result.error],
+        body: iamRole
+          ? "AWS rejected the IAM role while listing Bedrock models. Check the region and the role's trust policy."
+          : BEDROCK_FAILURE_DESCRIPTIONS[result.error],
       });
     }
     return { modelListingDenied: result.modelListingDenied ?? false };
@@ -939,6 +1151,8 @@ type CredentialValidator = (
     provider: GatewayProviderName;
     credential: string;
     config: GatewayProviderConfig | null;
+    organizationId?: string;
+    externalId?: string | null;
   } & ConnectionEndpoint,
 ) => Promise<GatewayCredentialValidation>;
 

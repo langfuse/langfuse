@@ -141,6 +141,17 @@ const GatewayFailClosedCachedGuardrailSchema =
     scope: GatewayCachedGuardrailScopeSchema.optional(),
   }).strict();
 
+const GatewayResolveAwsSigV4AuthSchema = z
+  .object({
+    type: z.literal("aws-sigv4"),
+    access_key_id: z.string(),
+    secret_access_key: z.string(),
+    session_token: z.string().optional(),
+    region: z.string(),
+    service: z.literal("bedrock"),
+  })
+  .strict();
+
 /**
  * Cached shape in Redis: external guardrail credentials stay encrypted until
  * `/resolve` builds the response, matching provider connections.
@@ -160,6 +171,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         guardrail_version: z.string(),
         region: z.string(),
         encrypted_credential: z.string(),
+        encrypted_external_id: z.string().nullable().optional(),
       })
       .strict(),
     z
@@ -208,7 +220,8 @@ const GatewayResolveGuardrailsSchema = z.array(
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
-        api_key: z.string(),
+        api_key: z.string().optional(),
+        auth: GatewayResolveAwsSigV4AuthSchema.optional(),
       })
       .strict(),
     z
@@ -265,6 +278,7 @@ export const GatewayResolveResponseSchema = z
               value: z.string(),
             })
             .strict(),
+          GatewayResolveAwsSigV4AuthSchema,
         ]),
       })
       .strict(),

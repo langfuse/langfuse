@@ -1,3 +1,4 @@
+import { parseBedrockIamRole } from "@langfuse/shared";
 import type { z } from "zod/v4";
 
 import { validateBedrockGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateBedrockGuardrail";
@@ -6,6 +7,7 @@ import { validateOpenAiModerationGuardrail } from "@/src/features/ai-gateway/ser
 import {
   decodeBedrockApiKey,
   encodeBedrockCredential,
+  encodeBedrockIamRoleCredential,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
 import type { GatewayCachedGuardrails } from "@/src/features/ai-gateway/server/provider/registry";
 import {
@@ -23,8 +25,19 @@ type GatewayExternalType = CachedExternalGuardrail["type"];
 /** The provider fields a cached guardrail carries besides the common ones. */
 type CachedExternalFields<T extends GatewayExternalType> = Omit<
   Extract<CachedExternalGuardrail, { type: T }>,
-  "id" | "name" | "type" | "action" | "scope" | "encrypted_credential"
+  | "id"
+  | "name"
+  | "type"
+  | "action"
+  | "scope"
+  | "encrypted_credential"
+  | "encrypted_external_id"
 >;
+
+export type ExternalGuardrailValidationContext = {
+  organizationId?: string;
+  externalId?: string | null;
+};
 
 /**
  * Everything the control plane does per external guardrail provider. Adding a
@@ -40,9 +53,19 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
       region: config.region,
     }),
     validate: validateBedrockGuardrail,
-    // Same shape as LLM connections so SigV4 access keys can share the column later.
-    encodeCredential: encodeBedrockCredential,
-    decodeCredential: decodeBedrockApiKey,
+    // Same shape as LLM connections so IAM role and API key share the column.
+    encodeCredential: (credential) => {
+      const iamRole = parseBedrockIamRole(credential);
+      return iamRole
+        ? encodeBedrockIamRoleCredential(iamRole.roleArn)
+        : encodeBedrockCredential(credential);
+    },
+    decodeCredential: (credential) => {
+      const iamRole = parseBedrockIamRole(credential);
+      return iamRole
+        ? encodeBedrockIamRoleCredential(iamRole.roleArn)
+        : decodeBedrockApiKey(credential);
+    },
   }),
   OPENAI_MODERATION: externalGuardrailProvider({
     gatewayType: "openai_moderation",
@@ -87,7 +110,11 @@ function externalGuardrailProvider<
   gatewayType: Type;
   configSchema: Schema;
   toCachedFields: (config: z.output<Schema>) => CachedExternalFields<Type>;
-  validate: (params: z.output<Schema> & { apiKey: string }) => Promise<void>;
+  validate: (
+    params: z.output<Schema> & {
+      apiKey: string;
+    } & ExternalGuardrailValidationContext,
+  ) => Promise<void>;
   encodeCredential?: (apiKey: string) => string;
   decodeCredential?: (credential: string) => string;
 }) {
@@ -102,8 +129,16 @@ function externalGuardrailProvider<
     requireConfig: (config: unknown): z.output<Schema> =>
       definition.configSchema.parse(config),
     /** Checks `config` and `apiKey` against the provider; throws `ProviderCredentialRejectedError`. */
-    validate: (config: unknown, apiKey: string) =>
-      definition.validate({ ...definition.configSchema.parse(config), apiKey }),
+    validate: (
+      config: unknown,
+      apiKey: string,
+      context?: ExternalGuardrailValidationContext,
+    ) =>
+      definition.validate({
+        ...definition.configSchema.parse(config),
+        apiKey,
+        ...context,
+      }),
     /** Cached `/resolve` fields of a stored config, or `null` when it no longer parses. */
     toCachedFields: (config: unknown) => {
       const parsed = parseConfig(config);

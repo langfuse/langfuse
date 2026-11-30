@@ -344,6 +344,8 @@ export class GatewayModelCatalogService {
       config: connection.config,
       baseURL: connection.baseURL,
       extraHeaders,
+      organizationId: params.organizationId,
+      externalId: connection.externalId,
       fetcher: getGatewayFetch({
         baseURL: connection.baseURL,
         extraHeaders,

@@ -20,6 +20,12 @@ export function getArnPartition(arn: string) {
   return arn.split(":")[1] || "aws";
 }
 
+export function getRegionPartition(region: string) {
+  if (region.startsWith("us-gov-")) return "aws-us-gov";
+  if (region.startsWith("cn-")) return "aws-cn";
+  return "aws";
+}
+
 /**
  * Trust policy the customer attaches to their role so the Langfuse
  * cross-account role can assume it with the integration's external ID.

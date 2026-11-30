@@ -404,6 +404,9 @@ model GatewayAiConnection {
   baseURL             String?                 @map("base_url")
   extraHeaders        String?                 @map("extra_headers")
   extraHeaderKeys     String[]                @default([]) @map("extra_header_keys")
+  // Encrypted. Bedrock IAM role auth: sent when assuming the customer's role.
+  // Derived by Langfuse, never accepted as input, and kept when the role changes.
+  externalId          String?                 @map("external_id")
   createdAt           DateTime                @default(now()) @map("created_at")
   updatedAt           DateTime                @default(now()) @updatedAt @map("updated_at")
 
@@ -545,6 +548,9 @@ model GatewayGuardrail {
   config              Json                         @default("{}") @db.JsonB
   // Encrypted credential for external guardrail providers (e.g. Bedrock API key); null for REGEX.
   encryptedCredential String?                      @map("encrypted_credentials")
+  // Encrypted. Bedrock IAM role auth: sent when assuming the customer's role.
+  // Derived by Langfuse, never accepted as input, and kept when the role changes.
+  externalId          String?                      @map("external_id")
   // Replacement text used when action is REDACT (e.g. "[REDACTED]", "[PHONE]"); null otherwise.
   redactionLabel      String?                      @map("redaction_label")
   createdBy           String?                      @map("created_by")

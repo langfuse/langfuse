@@ -397,6 +397,34 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  bedrockIamRoleAuth: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayProviderService(ctx.prisma).getBedrockIamRoleAuth({
+        organizationId: input.orgId,
+        session: ctx.session,
+      });
+    }),
+
+  bedrockExternalId: protectedOrganizationProcedureWithoutTracing
+    .input(
+      organizationInput.extend({
+        nonce: z.uuid(),
+        /** An edited connection keeps the external ID it was saved with. */
+        connectionId: z.string().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayProviderService(ctx.prisma).getBedrockExternalId({
+        organizationId: input.orgId,
+        session: ctx.session,
+        nonce: input.nonce,
+        connectionId: input.connectionId,
+      });
+    }),
+
   testConnection: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
@@ -405,6 +433,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -421,6 +450,8 @@ export const aiGatewayRouter = createTRPCRouter({
           config: input.config,
           baseURL: input.baseURL,
           extraHeaders: input.extraHeaders,
+          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
+          session: ctx.session,
         });
         return { success: true as const, modelListingDenied };
       } catch (error) {
@@ -443,6 +474,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -456,6 +488,7 @@ export const aiGatewayRouter = createTRPCRouter({
         config: input.config,
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
       return connection;
@@ -467,6 +500,7 @@ export const aiGatewayRouter = createTRPCRouter({
         id: z.string(),
         name: connectionNameSchema.optional(),
         credential: z.string().min(1).optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
         status: z
           .enum([
@@ -486,6 +520,7 @@ export const aiGatewayRouter = createTRPCRouter({
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
         status: input.status,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
     }),

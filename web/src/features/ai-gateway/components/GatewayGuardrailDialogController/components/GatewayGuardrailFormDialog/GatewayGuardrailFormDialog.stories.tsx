@@ -293,6 +293,55 @@ export const EditBedrock = meta.story({
   },
 });
 
+export const EditBedrockIamRole = meta.story({
+  args: {
+    title: "Edit guardrail",
+    submitLabel: "Test and save",
+    templateKind: "bedrock",
+    availablePresets: [],
+    hasSavedApiKey: true,
+    externalTest: {
+      isPending: false,
+      outcome: null,
+      onTest: fn(),
+    },
+    bedrockRoleAuth: {
+      crossAccountRoleArn:
+        "arn:aws:iam::111122223333:role/langfuse-prod-customer-integration",
+      isAvailable: true,
+      unavailableReason: null,
+      externalId: {
+        isSet: true,
+        isLoading: false,
+        value: "lf-0123456789abcdef0123456789abcdef",
+        reveal: fn(),
+      },
+      nonce: "00000000-0000-4000-8000-000000000001",
+    },
+    initialValues: {
+      name: "Bedrock role guardrail",
+      presets: [],
+      secretPrefixes: [],
+      containsWords: [],
+      external: {
+        type: "BEDROCK",
+        config: {
+          guardrailId: "abc123def456",
+          guardrailVersion: "1",
+          region: "us-east-1",
+        },
+        bedrockAuthMethod: "iam_role",
+        bedrockRoleArn: "arn:aws:iam::123456789012:role/langfuse-guardrail",
+      },
+      action: "ENFORCE",
+      scope: "LAST_TURN_AND_OUTPUT",
+      targets: [EVERYONE_TARGET_OPTION],
+    },
+    isSubmitting: false,
+    errorMessage: null,
+  },
+});
+
 export const CreateLakera = meta.story({
   args: {
     title: lakeraTemplate.name,
