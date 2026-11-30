@@ -192,10 +192,13 @@ const topicRule = (row: RuleRow): TopicRule => ({
 /** `activeOnly` leaves out paused rules, which select no new traces. */
 export async function listTopicRules(
   projectId: string,
-  { activeOnly = false }: { activeOnly?: boolean } = {},
+  {
+    activeOnly = false,
+    tx = prisma,
+  }: { activeOnly?: boolean; tx?: Prisma.TransactionClient } = {},
 ): Promise<TopicRule[]> {
   return (
-    await prisma.evaluationRule.findMany({
+    await tx.evaluationRule.findMany({
       where: {
         ...topicRuleWhere(projectId),
         ...(activeOnly ? { status: JobConfigState.ACTIVE } : {}),
@@ -211,14 +214,35 @@ export async function setTopicRuleEnabled(
   id: string,
   enabled: boolean,
 ): Promise<TopicRule> {
-  const updated = await prisma.evaluationRule.updateMany({
-    where: { ...topicRuleWhere(projectId), id },
-    data: { status: enabled ? "ACTIVE" : "INACTIVE" },
+  const saved = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const existing = await tx.evaluationRule.findFirst({
+      where: { ...topicRuleWhere(projectId), id },
+      select: { id: true },
+    });
+    if (!existing)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    if (enabled) {
+      const config = await tx.topicConfig.findUnique({
+        where: { projectId },
+        select: { enabled: true },
+      });
+      if (!config?.enabled)
+        throw new InvalidRequestError(
+          "Turn Topics processing on in Settings before enabling a rule.",
+        );
+    }
+    const row = await tx.evaluationRule.update({
+      where: { id: existing.id },
+      data: {
+        status: enabled ? JobConfigState.ACTIVE : JobConfigState.INACTIVE,
+      },
+      include: { assignments: true },
+    });
+    return topicRule(row);
   });
-  if (!updated.count)
-    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   await invalidateProjectEvalConfigCaches(projectId);
-  return (await getTopicRule(projectId, id))!;
+  return saved;
 }
 
 /** Latest finished refit per rule, for "Updated … · next refit in …". */
@@ -254,11 +278,10 @@ export async function getTopicRule(
 }
 
 /**
- * A project has at most TOPICS_MAX_RULES Topics rules. Postgres has no
- * constraint for this, so writers hold this per-project lock while they count
- * rules; otherwise two concurrent creates could exceed the limit.
+ * Serializes per-project writes to TopicConfig processing state and Topics
+ * rules (create/limit checks, bulk pause, and per-rule enable/disable).
  */
-async function lockProjectTopicRule(
+export async function lockProjectTopicRule(
   tx: Prisma.TransactionClient,
   projectId: string,
 ) {

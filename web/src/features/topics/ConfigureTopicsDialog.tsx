@@ -17,7 +17,7 @@ import {
 } from "@langfuse/shared/topics";
 import { samplingLabel } from "./topic-maps";
 
-export type TopicsProcessingRule = {
+type TopicsProcessingRule = {
   id: string;
   name: string;
   enabled: boolean;
@@ -479,12 +479,58 @@ function processingStatusBadge(enabled: boolean, activeCount: number) {
   return <Badge text="ON · 0 ACTIVE" size="sm" color="warning" />;
 }
 
-function processingDescription(enabled: boolean, activeCount: number) {
-  if (!enabled)
+function processingDescription(enabled: boolean, activeRuleCount: number) {
+  if (!enabled) {
+    if (activeRuleCount > 0) {
+      return activeRuleCount === 1
+        ? "Automatic analysis is off for this project. 1 rule is still active and will resume when Topics is turned back on."
+        : `Automatic analysis is off for this project. ${activeRuleCount} rules are still active and will resume when Topics is turned back on.`;
+    }
     return "Automatic analysis is off for this project. All rules are paused until you turn Topics back on and re-activate them.";
-  if (activeCount > 0)
+  }
+  if (activeRuleCount > 0)
     return "Automatic analysis is on for this project. Turning it off pauses all active rules.";
   return "Automatic analysis is on, but all rules are paused. Turn on the rules you want to run.";
+}
+
+function processingConfirmCopy(
+  confirmingOff: boolean,
+  activeRules: TopicsProcessingRule[],
+) {
+  const count = activeRules.length;
+  const names = activeRules.map((rule) => rule.name).join(", ");
+  if (confirmingOff) {
+    return {
+      title: "Turn off Topics?",
+      text:
+        count === 1
+          ? `This pauses 1 active rule (${names}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate it automatically.`
+          : `This pauses ${count} active rules (${names}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate them automatically.`,
+      confirmLabel:
+        count === 1
+          ? "Pause 1 rule and turn off"
+          : `Pause ${count} rules and turn off`,
+      variant: "destructive" as const,
+    };
+  }
+  return {
+    title: "Turn on Topics?",
+    text:
+      count === 1
+        ? `This enables Topics processing and immediately resumes 1 active rule (${names}).`
+        : `This enables Topics processing and immediately resumes ${count} active rules (${names}).`,
+    confirmLabel:
+      count === 1
+        ? "Turn on and resume 1 rule"
+        : `Turn on and resume ${count} rules`,
+    variant: "default" as const,
+  };
+}
+
+function ruleStatusBadge(processingEnabled: boolean, ruleEnabled: boolean) {
+  if (!ruleEnabled) return <Badge text="PAUSED" size="sm" color="filled" />;
+  if (processingEnabled) return <Badge text="LIVE" size="sm" color="success" />;
+  return <Badge text="ACTIVE" size="sm" color="warning" />;
 }
 
 function TopicsProcessingSection({
@@ -496,30 +542,26 @@ function TopicsProcessingSection({
 }) {
   const masterId = useId();
   const activeRules = control.rules.filter((rule) => rule.enabled);
-  const activeCount = control.enabled ? activeRules.length : 0;
-  const activeNames = activeRules.map((rule) => rule.name).join(", ");
-  const confirmText =
-    activeRules.length === 1
-      ? `This pauses 1 active rule (${activeNames}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate it automatically.`
-      : `This pauses ${activeRules.length} active rules (${activeNames}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate them automatically.`;
-  const confirmLabel =
-    activeRules.length === 1
-      ? "Pause 1 rule and turn off"
-      : `Pause ${activeRules.length} rules and turn off`;
-  const statusBadge = processingStatusBadge(control.enabled, activeCount);
-  const description = processingDescription(control.enabled, activeCount);
+  const activeRuleCount = activeRules.length;
+  const confirmingOff = control.enabled;
+  const confirmCopy = processingConfirmCopy(confirmingOff, activeRules);
+  const statusBadge = processingStatusBadge(
+    control.enabled,
+    control.enabled ? activeRuleCount : 0,
+  );
+  const description = processingDescription(control.enabled, activeRuleCount);
 
   return (
     <ConfirmationDialogController
-      title="Turn off Topics?"
-      text={confirmText}
-      confirmLabel={confirmLabel}
-      variant="destructive"
+      title={confirmCopy.title}
+      text={confirmCopy.text}
+      confirmLabel={confirmCopy.confirmLabel}
+      variant={confirmCopy.variant}
       loading={control.pending}
       error={control.error ?? undefined}
-      onConfirm={() => control.onSetEnabled(false)}
+      onConfirm={() => control.onSetEnabled(!confirmingOff)}
     >
-      {({ isOpen: confirmOpen, openDialog: openConfirmOff }) => (
+      {({ isOpen: confirmOpen, openDialog: openConfirm }) => (
         <section className="flex min-w-0 flex-col gap-3">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
@@ -541,20 +583,15 @@ function TopicsProcessingSection({
               disabled={
                 !canWrite ||
                 control.pending ||
+                control.pendingRuleId !== null ||
                 (!control.enabled && control.missingModel)
               }
               onCheckedChange={(next) => {
-                if (!next) {
-                  if (activeRules.length > 0) {
-                    openConfirmOff();
-                  } else {
-                    Promise.resolve(control.onSetEnabled(false)).catch(
-                      () => undefined,
-                    );
-                  }
+                if (activeRuleCount > 0) {
+                  openConfirm();
                   return;
                 }
-                Promise.resolve(control.onSetEnabled(true)).catch(
+                Promise.resolve(control.onSetEnabled(next)).catch(
                   () => undefined,
                 );
               }}
@@ -573,7 +610,9 @@ function TopicsProcessingSection({
             </Banner>
           ) : null}
 
-          {control.enabled && control.rules.length > 0 && activeCount === 0 ? (
+          {control.enabled &&
+          control.rules.length > 0 &&
+          activeRuleCount === 0 ? (
             <Banner variant="warning" title="All rules remain paused">
               <p>
                 Turning Topics on does not re-activate paused rules
@@ -585,9 +624,8 @@ function TopicsProcessingSection({
           {control.rules.length > 0 ? (
             <div className="divide-y rounded-md border">
               {control.rules.map((rule) => {
-                const isLive = control.enabled && rule.enabled;
                 const ruleBusy =
-                  control.pending || control.pendingRuleId === rule.id;
+                  control.pending || control.pendingRuleId !== null;
                 return (
                   <div
                     key={rule.id}
@@ -605,11 +643,7 @@ function TopicsProcessingSection({
                         >
                           {rule.name}
                         </span>
-                        {isLive ? (
-                          <Badge text="LIVE" size="sm" color="success" />
-                        ) : (
-                          <Badge text="PAUSED" size="sm" color="filled" />
-                        )}
+                        {ruleStatusBadge(control.enabled, rule.enabled)}
                       </span>
                       <span className="text-muted-foreground text-xs">
                         {samplingLabel(rule.sampling)} sampled ·{" "}
@@ -621,8 +655,12 @@ function TopicsProcessingSection({
                       size="sm"
                       color="green"
                       aria-label={`Toggle ${rule.name}`}
-                      checked={isLive}
-                      disabled={!canWrite || !control.enabled || ruleBusy}
+                      checked={rule.enabled}
+                      disabled={
+                        !canWrite ||
+                        ruleBusy ||
+                        (!control.enabled && !rule.enabled)
+                      }
                       onCheckedChange={(next) => {
                         Promise.resolve(
                           control.onSetRuleEnabled(rule.id, next),

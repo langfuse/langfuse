@@ -19,8 +19,8 @@ import {
 } from "../tracingReadinessSettings";
 import {
   ensureDefaultTopicFacets,
-  getTopicRule,
   listTopicRules,
+  lockProjectTopicRule,
   writeTopicRule,
   type TopicRuleInput,
 } from "./postgres";
@@ -146,9 +146,10 @@ async function writeModelsAndReadiness<T>(
 /**
  * Turns automatic processing of new traces on or off. Turning it on requires all
  * three stored models and re-tests them after a pause, while leaving paused
- * rules paused until explicitly re-activated. Turning it off pauses every active
- * topic rule in the project. Either direction clears a pause.
- * Sampling is written only to the rule named by `ruleId`.
+ * rules paused until explicitly re-activated. Turning it off with
+ * `pauseRules: true` pauses every active topic rule in the project. Either
+ * direction clears a pause. Sampling is written only to the rule named by
+ * `ruleId`.
  */
 export async function setTopicsAutomaticProcessing(
   projectId: string,
@@ -159,8 +160,12 @@ export async function setTopicsAutomaticProcessing(
   ruleAfter: TopicRule | null;
   pausedRules: Array<{ before: TopicRule; after: TopicRule }>;
 }> {
-  const { enabled, ruleId, sampling } =
-    topicsAutomaticProcessingSchema.parse(input);
+  const {
+    enabled,
+    ruleId,
+    sampling,
+    pauseRules = false,
+  } = topicsAutomaticProcessingSchema.parse(input);
   if (sampling !== undefined && !ruleId)
     throw new InvalidRequestError(
       "Choose the Topics rule whose sample rate changes.",
@@ -177,11 +182,20 @@ export async function setTopicsAutomaticProcessing(
   if (ruleId && !rule)
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
   if (enabled) await checkStoredTopicsModels(config);
-  const activeBefore = enabled
-    ? []
-    : rules.filter((item) => item.enabled !== false);
 
-  await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const rulesInTx = await listTopicRules(projectId, { tx });
+    if (rulesInTx.length === 0)
+      throw new InvalidRequestError(
+        "Save the Topics setup in Configure Topics first.",
+      );
+    const lockedRule = ruleId
+      ? rulesInTx.find((item) => item.id === ruleId)
+      : undefined;
+    if (ruleId && !lockedRule)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+
     await tx.topicConfig.update({
       where: { projectId },
       data: {
@@ -192,36 +206,51 @@ export async function setTopicsAutomaticProcessing(
         updatedBy: userId,
       },
     });
-    if (!enabled)
+    const activeBefore =
+      !enabled && pauseRules
+        ? rulesInTx.filter((item) => item.enabled !== false)
+        : [];
+    if (activeBefore.length > 0)
       await tx.evaluationRule.updateMany({
         where: {
           ...topicRuleWhere(projectId),
+          id: { in: activeBefore.map((item) => item.id) },
           status: JobConfigState.ACTIVE,
         },
         data: { status: JobConfigState.INACTIVE },
       });
-    if (rule && sampling !== undefined && sampling !== rule.sampling)
+    const samplingChanged = Boolean(
+      lockedRule && sampling !== undefined && sampling !== lockedRule.sampling,
+    );
+    if (lockedRule && samplingChanged)
       await tx.evaluationRule.update({
-        where: { ...topicRuleWhere(projectId), id: rule.id },
+        where: { ...topicRuleWhere(projectId), id: lockedRule.id },
         data: { sampling },
       });
+
+    const needsRefresh = activeBefore.length > 0 || samplingChanged;
+    const rulesAfterById = new Map(
+      (needsRefresh ? await listTopicRules(projectId, { tx }) : rulesInTx).map(
+        (item) => [item.id, item],
+      ),
+    );
+    const pausedRules = activeBefore.map((before) => ({
+      before,
+      after: rulesAfterById.get(before.id) ?? { ...before, enabled: false },
+    }));
+    const ruleAfter = lockedRule
+      ? (rulesAfterById.get(lockedRule.id) ?? lockedRule)
+      : null;
+    return {
+      ruleBefore: lockedRule ?? null,
+      ruleAfter,
+      pausedRules,
+    };
   });
-  if (!enabled) {
+  if (result.pausedRules.length > 0) {
     await invalidateProjectEvalConfigCaches(projectId);
   } else {
     await invalidateTopicsProcessingActive(projectId);
   }
-  const rulesAfter =
-    activeBefore.length > 0 ? await listTopicRules(projectId) : [];
-  const rulesAfterById = new Map(rulesAfter.map((item) => [item.id, item]));
-  const pausedRules = activeBefore.map((before) => ({
-    before,
-    after: rulesAfterById.get(before.id) ?? { ...before, enabled: false },
-  }));
-  if (!rule) return { ruleBefore: null, ruleAfter: null, pausedRules };
-  const ruleAfter =
-    rulesAfterById.get(rule.id) ??
-    (await getTopicRule(projectId, rule.id)) ??
-    rule;
-  return { ruleBefore: rule, ruleAfter, pausedRules };
+  return result;
 }

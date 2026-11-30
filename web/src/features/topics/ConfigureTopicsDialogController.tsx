@@ -97,7 +97,11 @@ function ConfigureTopicsSettings({
   const onSetProcessingEnabled = async (enabled: boolean) => {
     setProcessingError(null);
     try {
-      await setAutomaticProcessing.mutateAsync({ projectId, enabled });
+      await setAutomaticProcessing.mutateAsync({
+        projectId,
+        enabled,
+        ...(enabled ? {} : { pauseRules: true }),
+      });
       await Promise.all([
         utils.topics.modelSettings.invalidate({ projectId }),
         utils.topics.maps.invalidate({ projectId }),

@@ -3,14 +3,15 @@ import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import {
-  ConfigureTopicsDialog,
-  type TopicsProcessingRule,
-} from "./ConfigureTopicsDialog";
+import { ConfigureTopicsDialog } from "./ConfigureTopicsDialog";
 
 type ConfigureTopicsDraft = ComponentProps<
   typeof ConfigureTopicsDialog
 >["draft"];
+
+type TopicsProcessingRule = NonNullable<
+  ComponentProps<typeof ConfigureTopicsDialog>["processingControl"]
+>["rules"][number];
 
 const providerGroups: Array<[string, string[]]> = [
   [
@@ -196,10 +197,13 @@ export const BlocksSaveWhileRunningWithFailingModel = meta.story({
   },
 });
 
-function InteractiveTopicsProcessingDialog(
-  props: ComponentProps<typeof ConfigureTopicsDialog>,
-) {
-  const [enabled, setEnabled] = useState(true);
+function InteractiveTopicsProcessingDialog({
+  initialEnabled = true,
+  ...props
+}: ComponentProps<typeof ConfigureTopicsDialog> & {
+  initialEnabled?: boolean;
+}) {
+  const [enabled, setEnabled] = useState(initialEnabled);
   const [rules, setRules] = useState<TopicsProcessingRule[]>(sampleRules);
 
   return (
@@ -263,9 +267,10 @@ export const TopicsProcessingKillSwitch = meta.story({
       body.getByRole("button", { name: "Pause 2 rules and turn off" }),
     );
 
-    await waitFor(() =>
-      expect(body.queryByText("Turn off Topics?")).not.toBeInTheDocument(),
-    );
+    await waitFor(() => {
+      expect(body.queryByText("Turn off Topics?")).not.toBeInTheDocument();
+      expect(getComputedStyle(masterSwitch).pointerEvents).not.toBe("none");
+    });
     await expect(masterSwitch).not.toBeChecked();
     await expect(supportSwitch).toBeDisabled();
     await expect(supportSwitch).not.toBeChecked();
@@ -286,5 +291,48 @@ export const TopicsProcessingKillSwitch = meta.story({
     await expect(
       body.queryByText("All rules remain paused"),
     ).not.toBeInTheDocument();
+  },
+});
+
+export const ConfirmTurnOnWithActiveRules = meta.story({
+  name: "(Test) Turning Topics on confirms before resuming rules left active while off",
+  args: {
+    draft: { ...filledDraft, automaticProcessing: false },
+    notice: "none",
+  },
+  render: (args) => (
+    <InteractiveTopicsProcessingDialog {...args} initialEnabled={false} />
+  ),
+  play: async () => {
+    const body = within(document.body);
+    const masterSwitch = body.getByRole("switch", {
+      name: "Topics processing",
+    });
+    const supportSwitch = body.getByRole("switch", {
+      name: "Toggle Support conversations",
+    });
+    const onboardingSwitch = body.getByRole("switch", {
+      name: "Toggle Onboarding flow",
+    });
+
+    await expect(masterSwitch).not.toBeChecked();
+    await expect(body.getAllByText("ACTIVE")).toHaveLength(2);
+    await expect(supportSwitch).toBeChecked();
+    await expect(supportSwitch).toBeEnabled();
+    await expect(onboardingSwitch).not.toBeChecked();
+    await expect(onboardingSwitch).toBeDisabled();
+
+    await userEvent.click(masterSwitch);
+    await waitFor(() =>
+      expect(body.getByText("Turn on Topics?")).toBeVisible(),
+    );
+    await userEvent.click(
+      body.getByRole("button", { name: "Turn on and resume 2 rules" }),
+    );
+    await waitFor(() =>
+      expect(body.queryByText("Turn on Topics?")).not.toBeInTheDocument(),
+    );
+    await expect(masterSwitch).toBeChecked();
+    await expect(body.getAllByText("LIVE")).toHaveLength(2);
   },
 });

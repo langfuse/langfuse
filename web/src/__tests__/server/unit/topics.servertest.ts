@@ -1200,8 +1200,17 @@ describe("Topics automatic processing", () => {
     });
 
     await expect(
-      caller().setAutomaticProcessing({ projectId, enabled: false }),
+      caller().setAutomaticProcessing({
+        projectId,
+        enabled: false,
+        pauseRules: true,
+      }),
     ).resolves.toEqual({ enabled: false, sampling: null });
+    expect(mocks.setTopicsAutomaticProcessing).toHaveBeenCalledWith(
+      projectId,
+      { enabled: false, pauseRules: true },
+      "user-a",
+    );
     expect(mocks.auditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         resourceType: "job",
