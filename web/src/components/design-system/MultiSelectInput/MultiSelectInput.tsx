@@ -3,6 +3,7 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command as CommandPrimitive } from "cmdk";
+import { filterCommandOption } from "@/src/fns/filterCommandOption";
 import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
@@ -94,7 +95,7 @@ function MultiSelectInputInner<V extends string>(
             onTouchMove={stopScrollPropagation()}
           >
             <InputDropdown.Root>
-              <CommandPrimitive>
+              <CommandPrimitive filter={filterCommandOption}>
                 <InputDropdown.Search>
                   <CommandPrimitive.Input
                     placeholder={searchPlaceholder}
@@ -162,7 +163,11 @@ function MultiSelectInputInner<V extends string>(
                           >
                             <CommandPrimitive.Item
                               value={option.value}
-                              keywords={[option.label]}
+                              keywords={
+                                option.secondaryLabel
+                                  ? [option.label, option.secondaryLabel]
+                                  : [option.label]
+                              }
                               disabled={option.disabled}
                               aria-checked={isSelected}
                               onSelect={() => {

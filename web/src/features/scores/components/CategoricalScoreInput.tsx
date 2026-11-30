@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { defaultFilter } from "cmdk";
 import { Plus } from "@langfuse/icons";
+import { filterCommandOption } from "@/src/fns/filterCommandOption";
 import {
   type ScoreConfigCategoryDomain,
   type ScoreConfigDomain,
@@ -91,7 +91,7 @@ export function CategoricalScoreInput({
               ? options
                   .map((option) => ({
                     option,
-                    rank: defaultFilter!(option.value.trim(), query),
+                    rank: filterCommandOption(option.value, query),
                   }))
                   .filter(({ rank }) => rank > 0)
                   .sort((a, b) => b.rank - a.rank)

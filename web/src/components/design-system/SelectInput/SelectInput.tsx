@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { defaultFilter } from "cmdk";
+import { filterCommandOption } from "@/src/fns/filterCommandOption";
 import { SelectDropdown } from "../SelectDropdown/SelectDropdown";
 import { AsyncSelectInput } from "../AsyncSelectInput/AsyncSelectInput";
 import type { InputControl } from "../internal/InputControl/InputControl";
@@ -69,10 +69,10 @@ function SelectInputInner<V extends string>(
       node.type === "group" ? node.options : [node],
     );
     const selectedOption = flatOptions.find((option) => option.value === value);
-    // cmdk exports this function, but types it as its optional `filter` prop.
     const rank = (option: (typeof flatOptions)[number]) =>
-      defaultFilter!(option.value.trim(), searchValue.trim(), [
-        option.label.trim(),
+      filterCommandOption(option.value, searchValue, [
+        option.label,
+        ...(option.secondaryLabel ? [option.secondaryLabel] : []),
       ]);
     const filteredOptions = searchValue.trim()
       ? options

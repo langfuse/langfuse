@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { defaultFilter } from "cmdk";
 
+import { filterCommandOption } from "@/src/fns/filterCommandOption";
 import {
   AsyncMultiSelectTagInput,
   type MultiSelectTagOption,
@@ -59,15 +59,15 @@ export function MultiSelectTagInput<V extends string>({
   );
 }
 
-/** Options matching the query, best match first, as cmdk itself would rank them. */
+/** Options matching the query, best match first. */
 function rankOptions<V extends string>(
   options: MultiSelectTagOption<V>[],
   query: string,
 ) {
-  // cmdk exports this function, but types it as its optional `filter` prop.
   const rank = (option: MultiSelectTagOption<V>) =>
-    defaultFilter!(option.value || option.label, query, [
-      [option.label, option.secondaryLabel].filter(Boolean).join(" "),
+    filterCommandOption(option.value || option.label, query, [
+      option.label,
+      ...(option.secondaryLabel ? [option.secondaryLabel] : []),
     ]);
   return options
     .map((option) => ({ option, score: rank(option) }))

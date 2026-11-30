@@ -7,6 +7,7 @@ import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import { Search } from "@langfuse/icons";
 
 import { cn } from "@/src/utils/tailwind";
+import { filterCommandOption } from "@/src/fns/filterCommandOption";
 import {
   KeyboardShortcut,
   type KeyboardShortcutProps,
@@ -23,9 +24,10 @@ const commandDialogSurfaceClass = "bg-popover";
 const Command = React.forwardRef<
   React.ComponentRef<typeof CommandPrimitive>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive>
->(({ className, ...props }, ref) => (
+>(({ className, filter = filterCommandOption, ...props }, ref) => (
   <CommandPrimitive
     ref={ref}
+    filter={filter}
     className={cn(
       "bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-md",
       className,
