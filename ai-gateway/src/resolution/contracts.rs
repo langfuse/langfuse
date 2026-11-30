@@ -1,4 +1,5 @@
 use super::{ResolutionError, bedrock, valid_token, vertex};
+use crate::aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
 use serde::{
@@ -101,9 +102,13 @@ impl Provider {
     }
 
     /// The credential scheme follows the API format, so Azure and Bedrock take both.
+    /// Bedrock also accepts AWS `SigV4` credentials on every format it supports.
     /// `OpenRouter` and Vercel take a Bearer key on every format, including Anthropic Messages,
     /// and Vertex AI a Google OAuth access token.
     fn accepts(self, api_format: ApiFormat, credential: ProviderCredential<'_>) -> bool {
+        if matches!(credential, ProviderCredential::AwsSigV4(_)) {
+            return self == Self::Bedrock;
+        }
         if matches!(self, Self::OpenRouter | Self::Vercel | Self::Vertex) {
             return matches!(credential, ProviderCredential::Bearer(_));
         }
@@ -178,14 +183,8 @@ pub enum ProviderCredential<'a> {
     Bearer(&'a str),
     /// `x-api-key: <key>`
     XApiKey(&'a str),
-}
-
-impl<'a> ProviderCredential<'a> {
-    fn secret(self) -> &'a str {
-        match self {
-            Self::Bearer(token) | Self::XApiKey(token) => token,
-        }
-    }
+    /// AWS `SigV4` credentials for Amazon Bedrock.
+    AwsSigV4(AwsSigV4Credentials<'a>),
 }
 
 #[derive(Deserialize)]
@@ -222,6 +221,7 @@ struct XApiKeyAuth {
 enum Auth {
     Bearer(BearerAuth),
     XApiKey(XApiKeyAuth),
+    AwsSigV4(AwsSigV4Auth),
 }
 
 impl Auth {
@@ -229,6 +229,7 @@ impl Auth {
         match self {
             Self::Bearer(auth) => ProviderCredential::Bearer(auth.token.expose_secret()),
             Self::XApiKey(auth) => ProviderCredential::XApiKey(auth.value.expose_secret()),
+            Self::AwsSigV4(auth) => ProviderCredential::AwsSigV4(auth.credentials()),
         }
     }
 }
@@ -500,7 +501,7 @@ fn non_blank(value: Option<&str>) -> Option<&str> {
 }
 
 // Web enums are JSON strings. Serde's externally tagged enums also accept objects.
-fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     deserializer: D,
 ) -> Result<T, D::Error> {
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
@@ -598,6 +599,19 @@ fn valid_ingestion(response: &ResolutionResponse, now: u64) -> bool {
     }
 }
 
+fn valid_connection_credential(connection: &ProviderConnection) -> bool {
+    match connection.credential() {
+        ProviderCredential::Bearer(token) | ProviderCredential::XApiKey(token) => {
+            valid_token(token)
+        }
+        ProviderCredential::AwsSigV4(sigv4) => {
+            sigv4.is_valid()
+                && bedrock::runtime_region(connection.api_format, &connection.base_url)
+                    == Some(sigv4.region())
+        }
+    }
+}
+
 pub(super) fn decode(
     bytes: &[u8],
     expected_format: ApiFormat,
@@ -613,7 +627,7 @@ pub(super) fn decode(
         || !provider.supports(connection.api_format)
         || !provider.allows_base_url(connection.api_format, &connection.base_url)
         || !provider.accepts(connection.api_format, connection.credential())
-        || !valid_token(connection.credential().secret())
+        || !valid_connection_credential(connection)
         || !connection
             .extra_headers()
             .all(|(name, value)| valid_extra_header(name, value))

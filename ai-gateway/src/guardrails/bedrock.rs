@@ -1,16 +1,23 @@
-//! AWS Bedrock `ApplyGuardrail` adapter authenticated with a Bedrock API key
-//! (`Authorization: Bearer`). All errors and timeouts fail closed (treated as a
-//! guardrail match) so unscreened prompts never bypass a configured guardrail.
+//! AWS Bedrock `ApplyGuardrail` adapter authenticated with either a Bedrock
+//! API key (`Authorization: Bearer`) or AWS `SigV4` credentials. All errors and
+//! timeouts fail closed (treated as a guardrail match) so unscreened prompts
+//! never bypass a configured guardrail.
 use std::{fmt, fmt::Write as _};
 
 use axum::body::Bytes;
-use reqwest::Url;
+use reqwest::{
+    Url,
+    header::{ACCEPT, ACCEPT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderValue},
+};
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
 
-use crate::guardrails::{
-    GuardrailLocation,
-    external::{ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+use crate::{
+    aws_sigv4::{AwsSigV4Auth, sign_post},
+    guardrails::{
+        GuardrailLocation,
+        external::{ExternalCallFailure, ExternalGuardrailClient, ExternalOutcome},
+    },
 };
 
 const MAX_BEDROCK_RESPONSE_BYTES: usize = 256 * 1024;
@@ -19,13 +26,29 @@ const BEDROCK_INTERVENED_ACTION: &str = "GUARDRAIL_INTERVENED";
 const BEDROCK_NONE_ACTION: &str = "NONE";
 const BEDROCK_ACTION_BLOCKED: &str = "BLOCKED";
 
+/// Credential for calling Amazon Bedrock `ApplyGuardrail`.
+#[derive(Clone)]
+pub(crate) enum BedrockGuardrailAuth {
+    ApiKey(SecretString),
+    AwsSigV4(AwsSigV4Auth),
+}
+
+impl fmt::Debug for BedrockGuardrailAuth {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApiKey(_) => formatter.write_str("ApiKey(..)"),
+            Self::AwsSigV4(auth) => formatter.debug_tuple("AwsSigV4").field(auth).finish(),
+        }
+    }
+}
+
 /// Configuration for an external AWS Bedrock Guardrail resolved from Web.
 #[derive(Clone)]
 pub(crate) struct BedrockGuardrail {
     pub guardrail_id: String,
     pub guardrail_version: String,
     pub region: String,
-    pub api_key: SecretString,
+    pub auth: BedrockGuardrailAuth,
 }
 
 impl fmt::Debug for BedrockGuardrail {
@@ -35,7 +58,8 @@ impl fmt::Debug for BedrockGuardrail {
             .field("guardrail_id", &self.guardrail_id)
             .field("guardrail_version", &self.guardrail_version)
             .field("region", &self.region)
-            .finish_non_exhaustive()
+            .field("auth", &self.auth)
+            .finish()
     }
 }
 
@@ -96,15 +120,25 @@ async fn apply(
             .min(MAX_BEDROCK_ANONYMIZED_RESPONSE_BYTES),
     );
     let content_length = payload.len();
-    let body = client
-        .post_json(
-            url,
-            &config.api_key,
-            payload.into(),
-            content_length,
-            response_limit,
-        )
-        .await?;
+    let body = match &config.auth {
+        BedrockGuardrailAuth::ApiKey(api_key) => {
+            client
+                .post_json(url, api_key, payload.into(), content_length, response_limit)
+                .await?
+        }
+        BedrockGuardrailAuth::AwsSigV4(auth) => {
+            let mut headers = HeaderMap::new();
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+            headers.insert(CONTENT_LENGTH, HeaderValue::from(content_length));
+            headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
+            headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+            sign_post(&url, &mut headers, &payload, auth.credentials())
+                .map_err(|_| ExternalCallFailure::InvalidCredential)?;
+            client
+                .post_json_with_headers(url, headers, payload.into(), response_limit)
+                .await?
+        }
+    };
     let parsed: ApplyGuardrailResponse =
         serde_json::from_slice(&body).map_err(|_| ExternalCallFailure::InvalidResponse)?;
     match parsed.action.as_str() {
@@ -297,7 +331,7 @@ mod tests {
             guardrail_id: guardrail_id.into(),
             guardrail_version: version.into(),
             region: "us-east-1".into(),
-            api_key: SecretString::from("bedrock-api-key-secret"),
+            auth: BedrockGuardrailAuth::ApiKey(SecretString::from("bedrock-api-key-secret")),
         }
     }
 
@@ -468,5 +502,73 @@ mod tests {
                 ExternalOutcome::Failed(ExternalFailureKind::Unavailable),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn calls_apply_guardrail_with_aws_sigv4_and_redacts_secrets_in_debug() {
+        let config = BedrockGuardrail {
+            guardrail_id: "arn:aws:bedrock:us-east-1:123456789012:guardrail/abc123def".into(),
+            guardrail_version: "1".into(),
+            region: "us-east-1".into(),
+            auth: BedrockGuardrailAuth::AwsSigV4(AwsSigV4Auth::for_test(
+                "ASIA-GUARDRAIL-KEY",
+                "guardrail-secret-access-key",
+                Some("guardrail-session-token"),
+                "us-east-1",
+            )),
+        };
+        let debug = format!("{config:?}");
+        for secret in [
+            "ASIA-GUARDRAIL-KEY",
+            "guardrail-secret-access-key",
+            "guardrail-session-token",
+        ] {
+            assert!(!debug.contains(secret), "debug leaked {secret}");
+        }
+
+        let server = crate::test_support::FakeServer::start(|request| async move {
+            assert_eq!(request.method(), reqwest::Method::POST);
+            assert_eq!(
+                request.uri().path(),
+                "/guardrail/arn%3Aaws%3Abedrock%3Aus-east-1%3A123456789012%3Aguardrail%2Fabc123def/version/1/apply"
+            );
+            let auth = request
+                .headers()
+                .get(AUTHORIZATION)
+                .unwrap()
+                .to_str()
+                .unwrap();
+            assert!(
+                auth.starts_with("AWS4-HMAC-SHA256 Credential=ASIA-GUARDRAIL-KEY/"),
+                "expected SigV4 authorization, got {auth}"
+            );
+            assert!(auth.contains("/us-east-1/bedrock/aws4_request"));
+            assert!(request.headers().contains_key("x-amz-date"));
+            assert_eq!(
+                request.headers().get("x-amz-security-token").unwrap(),
+                "guardrail-session-token"
+            );
+            Response::new(Body::from(r#"{"action":"GUARDRAIL_INTERVENED"}"#))
+        })
+        .await;
+
+        let client =
+            ExternalGuardrailClient::for_test(server.url.clone(), Duration::from_millis(200));
+        let guardrail = Guardrail {
+            id: "g-sigv4".into(),
+            name: "g-sigv4".into(),
+            action: GuardrailAction::Enforce,
+            scope: GuardrailScope::LastTurn,
+            redaction_label: None,
+            kind: GuardrailKind::External(ExternalGuardrail::Bedrock(config)),
+        };
+        let refs = [&guardrail];
+        let payloads = ExternalPayloads::for_guardrails(
+            &refs,
+            &[ExternalBlock::user("hello sigv4")],
+            GuardrailLocation::Request,
+        );
+        let results = client.evaluate_many(&refs, &payloads, "org-1").await;
+        assert_eq!(results, vec![ExternalOutcome::Blocked]);
     }
 }

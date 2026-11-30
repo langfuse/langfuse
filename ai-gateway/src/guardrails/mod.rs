@@ -26,6 +26,7 @@ use tokio::sync::Semaphore;
 use tracing::Instrument;
 
 use crate::{
+    aws_sigv4::AwsSigV4Auth,
     cpu::{CpuClass, CpuJob, CpuWork},
     http::ParsedRequest,
     inference::MemoryReservation,
@@ -35,7 +36,7 @@ use crate::{
 };
 use external::{
     ExternalBlock, ExternalFailureKind, ExternalFields, ExternalGuardrail, ExternalGuardrailClient,
-    ExternalOutcome, ExternalPayloads,
+    ExternalOutcome, ExternalPayloads, ExternalResolveError,
 };
 use redact::{BodyEdit, RedactionSpan};
 use regex::Compiled;
@@ -518,6 +519,8 @@ impl<'de> Deserialize<'de> for Guardrail {
             project_id: Option<String>,
             #[serde(default)]
             api_key: Option<SecretString>,
+            #[serde(default)]
+            auth: Option<AwsSigV4Auth>,
         }
 
         let raw = RawGuardrail::deserialize(deserializer)?;
@@ -534,11 +537,19 @@ impl<'de> Deserialize<'de> for Guardrail {
                     region: raw.region,
                     project_id: raw.project_id,
                     api_key: raw.api_key,
+                    auth: raw.auth,
                 };
                 match ExternalGuardrail::from_resolve(kind, fields) {
                     Ok(Some(external)) => GuardrailKind::External(external),
                     Ok(None) => GuardrailKind::Unknown,
-                    Err(field) => return Err(D::Error::missing_field(field)),
+                    Err(ExternalResolveError::MissingField(field)) => {
+                        return Err(D::Error::missing_field(field));
+                    }
+                    Err(ExternalResolveError::AmbiguousAuth) => {
+                        return Err(D::Error::custom(
+                            "bedrock guardrail cannot specify both api_key and auth",
+                        ));
+                    }
                 }
             }
         };
