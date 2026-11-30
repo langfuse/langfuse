@@ -347,7 +347,7 @@ describe("setTopicsAutomaticProcessing", () => {
     });
   });
 
-  it("pauses every active rule only when pauseRules is requested, blocks enabling rules while off, and leaves them paused on turn-on", async () => {
+  it("pauses every active rule only when pauseRules is requested and leaves them paused on turn-on", async () => {
     modelsWork();
     const { projectId } = await twoRuleProject();
     await setTopicsAutomaticProcessing(projectId, { enabled: true });
@@ -391,37 +391,6 @@ describe("setTopicsAutomaticProcessing", () => {
     ).toBe(true);
     expect(await redis?.get(processingCacheKey)).toBeNull();
     expect(await redis?.get(evalCacheKey)).toBeNull();
-
-    await expect(
-      setTopicRuleEnabled(projectId, firstRule!.id, true),
-    ).rejects.toThrow(
-      "Turn Topics processing on in Settings before enabling a rule.",
-    );
-    await expect(
-      saveTopicRule({
-        projectId,
-        id: firstRule!.id,
-        name: "Should not persist",
-        facetIds: firstRule!.facetIds,
-        sampling: 0.25,
-        enabled: true,
-      }),
-    ).rejects.toThrow(
-      "Turn Topics processing on in Settings before enabling a rule.",
-    );
-    expect(await listTopicRules(projectId)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: firstRule!.id,
-          name: firstRule!.name,
-          sampling: firstRule!.sampling,
-          enabled: false,
-        }),
-      ]),
-    );
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.enabled),
-    ).toEqual([false, false]);
 
     const enabledResult = await setTopicsAutomaticProcessing(projectId, {
       enabled: true,

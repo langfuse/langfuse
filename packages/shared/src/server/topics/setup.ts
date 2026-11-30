@@ -19,8 +19,8 @@ import {
 } from "../tracingReadinessSettings";
 import {
   ensureDefaultTopicFacets,
+  getTopicRule,
   listTopicRules,
-  lockProjectTopicRule,
   writeTopicRule,
   type TopicRuleInput,
 } from "./postgres";
@@ -151,96 +151,6 @@ async function writeModelsAndReadiness<T>(
  * direction clears a pause. Sampling is written only to the rule named by
  * `ruleId`.
  */
-function requireTargetRule(rules: TopicRule[], ruleId?: string) {
-  if (rules.length === 0)
-    throw new InvalidRequestError(
-      "Save the Topics setup in Configure Topics first.",
-    );
-  if (!ruleId) return undefined;
-  const rule = rules.find((item) => item.id === ruleId);
-  if (!rule)
-    throw new LangfuseNotFoundError("Topic rule not found in this project.");
-  return rule;
-}
-
-async function pauseActiveTopicRules(
-  tx: Prisma.TransactionClient,
-  projectId: string,
-  rules: TopicRule[],
-) {
-  const activeBefore = rules.filter((item) => item.enabled !== false);
-  if (activeBefore.length === 0) return [];
-  await tx.evaluationRule.updateMany({
-    where: {
-      ...topicRuleWhere(projectId),
-      id: { in: activeBefore.map((item) => item.id) },
-      status: JobConfigState.ACTIVE,
-    },
-    data: { status: JobConfigState.INACTIVE },
-  });
-  return activeBefore;
-}
-
-async function applyTopicsAutomaticProcessing(
-  tx: Prisma.TransactionClient,
-  projectId: string,
-  input: {
-    enabled: boolean;
-    ruleId?: string;
-    sampling?: number;
-    pauseRules: boolean;
-    userId: string | null;
-  },
-) {
-  await lockProjectTopicRule(tx, projectId);
-  const rulesBefore = await listTopicRules(projectId, { tx });
-  const ruleBefore = requireTargetRule(rulesBefore, input.ruleId);
-
-  await tx.topicConfig.update({
-    where: { projectId },
-    data: {
-      enabled: input.enabled,
-      blockedAt: null,
-      blockReason: null,
-      blockMessage: null,
-      updatedBy: input.userId,
-    },
-  });
-
-  const activeBefore =
-    !input.enabled && input.pauseRules
-      ? await pauseActiveTopicRules(tx, projectId, rulesBefore)
-      : [];
-  const samplingChanged = Boolean(
-    ruleBefore &&
-    input.sampling !== undefined &&
-    input.sampling !== ruleBefore.sampling,
-  );
-  if (ruleBefore && samplingChanged)
-    await tx.evaluationRule.update({
-      where: { ...topicRuleWhere(projectId), id: ruleBefore.id },
-      data: { sampling: input.sampling },
-    });
-
-  const needsRefresh = activeBefore.length > 0 || samplingChanged;
-  const rulesAfterById = new Map(
-    (needsRefresh ? await listTopicRules(projectId, { tx }) : rulesBefore).map(
-      (item) => [item.id, item],
-    ),
-  );
-
-  return {
-    ruleBefore: ruleBefore ?? null,
-    ruleAfter: ruleBefore
-      ? (rulesAfterById.get(ruleBefore.id) ?? ruleBefore)
-      : null,
-    pausedRules: activeBefore.map((before) => ({
-      before,
-      after: rulesAfterById.get(before.id) ?? { ...before, enabled: false },
-    })),
-  };
-}
-
 export async function setTopicsAutomaticProcessing(
   projectId: string,
   input: z.input<typeof topicsAutomaticProcessingSchema>,
@@ -260,26 +170,69 @@ export async function setTopicsAutomaticProcessing(
     throw new InvalidRequestError(
       "Choose the Topics rule whose sample rate changes.",
     );
-  const config = await prisma.topicConfig.findUnique({ where: { projectId } });
-  if (!config)
+  const [config, rules] = await Promise.all([
+    prisma.topicConfig.findUnique({ where: { projectId } }),
+    listTopicRules(projectId),
+  ]);
+  if (!config || rules.length === 0)
     throw new InvalidRequestError(
       "Save the Topics setup in Configure Topics first.",
     );
+  const rule = ruleId ? rules.find((item) => item.id === ruleId) : undefined;
+  if (ruleId && !rule)
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   if (enabled) await checkStoredTopicsModels(config);
 
-  const result = await prisma.$transaction((tx) =>
-    applyTopicsAutomaticProcessing(tx, projectId, {
-      enabled,
-      ruleId,
-      sampling,
-      pauseRules,
-      userId,
-    }),
-  );
-  if (result.pausedRules.length > 0) {
+  const activeBefore =
+    !enabled && pauseRules
+      ? rules.filter((item) => item.enabled !== false)
+      : [];
+
+  await prisma.$transaction(async (tx) => {
+    await tx.topicConfig.update({
+      where: { projectId },
+      data: {
+        enabled,
+        blockedAt: null,
+        blockReason: null,
+        blockMessage: null,
+        updatedBy: userId,
+      },
+    });
+    if (activeBefore.length > 0)
+      await tx.evaluationRule.updateMany({
+        where: {
+          ...topicRuleWhere(projectId),
+          id: { in: activeBefore.map((item) => item.id) },
+          status: JobConfigState.ACTIVE,
+        },
+        data: { status: JobConfigState.INACTIVE },
+      });
+    if (rule && sampling !== undefined && sampling !== rule.sampling)
+      await tx.evaluationRule.update({
+        where: { ...topicRuleWhere(projectId), id: rule.id },
+        data: { sampling },
+      });
+  });
+
+  if (activeBefore.length > 0) {
     await invalidateProjectEvalConfigCaches(projectId);
-  } else {
-    await invalidateTopicsProcessingActive(projectId);
+    const rulesAfterById = new Map(
+      (await listTopicRules(projectId)).map((item) => [item.id, item]),
+    );
+    const pausedRules = activeBefore.map((before) => ({
+      before,
+      after: rulesAfterById.get(before.id) ?? { ...before, enabled: false },
+    }));
+    return {
+      ruleBefore: rule ?? null,
+      ruleAfter: rule ? (rulesAfterById.get(rule.id) ?? rule) : null,
+      pausedRules,
+    };
   }
-  return result;
+
+  await invalidateTopicsProcessingActive(projectId);
+  if (!rule) return { ruleBefore: null, ruleAfter: null, pausedRules: [] };
+  const ruleAfter = (await getTopicRule(projectId, rule.id)) ?? rule;
+  return { ruleBefore: rule, ruleAfter, pausedRules: [] };
 }

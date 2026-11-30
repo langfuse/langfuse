@@ -18,7 +18,6 @@ vi.mock("./clickhouse", () => ({
   writeTopicDefinitions: vi.fn(),
 }));
 vi.mock("../../db", () => ({
-  JobConfigState: { ACTIVE: "ACTIVE", INACTIVE: "INACTIVE" },
   Prisma: {},
   prisma: {
     $transaction: (callback: (tx: unknown) => Promise<unknown>) =>

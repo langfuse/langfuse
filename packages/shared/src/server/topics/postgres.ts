@@ -192,13 +192,10 @@ const topicRule = (row: RuleRow): TopicRule => ({
 /** `activeOnly` leaves out paused rules, which select no new traces. */
 export async function listTopicRules(
   projectId: string,
-  {
-    activeOnly = false,
-    tx = prisma,
-  }: { activeOnly?: boolean; tx?: Prisma.TransactionClient } = {},
+  { activeOnly = false }: { activeOnly?: boolean } = {},
 ): Promise<TopicRule[]> {
   return (
-    await tx.evaluationRule.findMany({
+    await prisma.evaluationRule.findMany({
       where: {
         ...topicRuleWhere(projectId),
         ...(activeOnly ? { status: JobConfigState.ACTIVE } : {}),
@@ -209,46 +206,19 @@ export async function listTopicRules(
   ).map(topicRule);
 }
 
-const TOPICS_PROCESSING_DISABLED_ERROR =
-  "Turn Topics processing on in Settings before enabling a rule.";
-
-async function assertTopicsProcessingEnabled(
-  tx: Prisma.TransactionClient,
-  projectId: string,
-) {
-  const config = await tx.topicConfig.findUnique({
-    where: { projectId },
-    select: { enabled: true },
-  });
-  if (!config?.enabled)
-    throw new InvalidRequestError(TOPICS_PROCESSING_DISABLED_ERROR);
-}
-
 export async function setTopicRuleEnabled(
   projectId: string,
   id: string,
   enabled: boolean,
 ): Promise<TopicRule> {
-  const saved = await prisma.$transaction(async (tx) => {
-    await lockProjectTopicRule(tx, projectId);
-    const existing = await tx.evaluationRule.findFirst({
-      where: { ...topicRuleWhere(projectId), id },
-      select: { id: true },
-    });
-    if (!existing)
-      throw new LangfuseNotFoundError("Topic rule not found in this project.");
-    if (enabled) await assertTopicsProcessingEnabled(tx, projectId);
-    const row = await tx.evaluationRule.update({
-      where: { id: existing.id },
-      data: {
-        status: enabled ? JobConfigState.ACTIVE : JobConfigState.INACTIVE,
-      },
-      include: { assignments: true },
-    });
-    return topicRule(row);
+  const updated = await prisma.evaluationRule.updateMany({
+    where: { ...topicRuleWhere(projectId), id },
+    data: { status: enabled ? "ACTIVE" : "INACTIVE" },
   });
+  if (!updated.count)
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   await invalidateProjectEvalConfigCaches(projectId);
-  return saved;
+  return (await getTopicRule(projectId, id))!;
 }
 
 /** Latest finished refit per rule, for "Updated … · next refit in …". */
@@ -284,10 +254,11 @@ export async function getTopicRule(
 }
 
 /**
- * Serializes per-project writes to TopicConfig processing state and Topics
- * rules (create/limit checks, bulk pause, and per-rule enable/disable).
+ * A project has at most TOPICS_MAX_RULES Topics rules. Postgres has no
+ * constraint for this, so writers hold this per-project lock while they count
+ * rules; otherwise two concurrent creates could exceed the limit.
  */
-export async function lockProjectTopicRule(
+async function lockProjectTopicRule(
   tx: Prisma.TransactionClient,
   projectId: string,
 ) {
@@ -331,13 +302,7 @@ export async function writeTopicRule(
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      sampling: true,
-      filter: true,
-      status: true,
-    },
+    select: { id: true, name: true, sampling: true, filter: true },
   });
   const existing = input.id
     ? rules.find((rule) => rule.id === input.id)
@@ -348,8 +313,6 @@ export async function writeTopicRule(
     throw new InvalidRequestError(
       `A project can have at most ${TOPICS_MAX_RULES} Topics rules.`,
     );
-  if (input.enabled === true && existing?.status !== JobConfigState.ACTIVE)
-    await assertTopicsProcessingEnabled(tx, input.projectId);
   const ruleId = existing?.id;
   const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
   // A write without sampling or a filter keeps the rule's stored rate and filter.
@@ -376,13 +339,6 @@ export async function writeTopicRule(
         where: { ...topicRuleWhere(input.projectId), id: ruleId },
         data: {
           ...data,
-          ...(input.enabled !== undefined
-            ? {
-                status: input.enabled
-                  ? JobConfigState.ACTIVE
-                  : JobConfigState.INACTIVE,
-              }
-            : {}),
           assignments: { deleteMany: {}, create: assignments },
         },
         include: { assignments: true },
@@ -390,10 +346,7 @@ export async function writeTopicRule(
     : await tx.evaluationRule.create({
         data: {
           ...data,
-          status:
-            input.enabled === false
-              ? JobConfigState.INACTIVE
-              : JobConfigState.ACTIVE,
+          status: "ACTIVE",
           projectId: input.projectId,
           createdByUserId: input.userId ?? null,
           assignments: { create: assignments },
