@@ -865,6 +865,17 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** The caller's own user-level budget (explicit or default) with current-window spend, or null. */
+  getOwnUserBudget: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getOwnUserBudget({
+        organizationId: input.orgId,
+        userId: ctx.session.user.id,
+      });
+    }),
+
   // Returns the plaintext secret key once, so the procedure must not be traced.
   createApiKey: protectedOrganizationProcedureWithoutTracing
     .input(

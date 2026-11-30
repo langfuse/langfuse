@@ -13,13 +13,16 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
 import { CreateGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/CreateGatewayApiKeyDialogController/CreateGatewayApiKeyDialogController";
 import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
+import { GatewayUserBudgetIndicator } from "@/src/features/ai-gateway/components/GatewayUserBudgetIndicator/GatewayUserBudgetIndicator";
 import { ConnectedGatewayCreateFirstKeyPlaceholder } from "@/src/features/ai-gateway/components/GatewayCreateFirstKeyPlaceholder/ConnectedGatewayCreateFirstKeyPlaceholder";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { GatewayTrafficDiagram } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayTrafficDiagram";
 import { GatewayPlaceholder } from "@/src/features/ai-gateway/components/GatewayPlaceholder/GatewayPlaceholder";
 import { useGatewayExceededBudgetStatus } from "@/src/features/ai-gateway/hooks/useGatewayExceededBudgetStatus";
+import { useGatewayOwnUserBudget } from "@/src/features/ai-gateway/hooks/useGatewayOwnUserBudget";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import type { TimeRange } from "@/src/utils/date-range-utils";
 import { cn } from "@/src/utils/tailwind";
 import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
@@ -58,6 +61,8 @@ function GatewayAnalyticsContent({
 }) {
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
   const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
+  const ownUserBudget = useGatewayOwnUserBudget(organizationId);
+  const organization = useQueryOrganization();
   const view = useGatewayAnalyticsView(organizationId);
   const [timeRange, setTimeRange] = useState<TimeRange>({
     range: "last30Days",
@@ -95,6 +100,14 @@ function GatewayAnalyticsContent({
     <>
       {/* Rendered while the setup status loads too, so the header controls do not pop in. */}
       <PageHeaderControlsPortal>
+        {ownUserBudget ? (
+          <GatewayUserBudgetIndicator
+            interval={ownUserBudget.interval}
+            limitUsd={ownUserBudget.limitUsd}
+            spentUsd={ownUserBudget.spentUsd}
+            organizationName={organization?.name}
+          />
+        ) : null}
         <TimeRangePicker
           timeRange={timeRange}
           onTimeRangeChange={setTimeRange}

@@ -718,22 +718,18 @@ export class GatewaySpendLimitService {
       return null;
     }
 
-    const { userId } = params.usageScope;
-    const [ownUserLimit] = await this.repository.list({
-      organizationId: params.organizationId,
-      scope: { type: "USER", userId },
-    });
-    const userLimit =
-      ownUserLimit ??
-      (await this.repository.findDefault({
-        organizationId: params.organizationId,
-        scope: "USER",
-      }));
+    const userLimit = await this.findEffectiveUserLimit(
+      params.organizationId,
+      params.usageScope.userId,
+    );
     if (userLimit) {
       const userSpend = await readSpend(recordingProjectId, "USER", [
-        { subjectId: userId, limit: userLimit },
+        { subjectId: params.usageScope.userId, limit: userLimit },
       ]);
-      if ((userSpend.get(userId) ?? 0) >= userLimit.limitUsd.toNumber()) {
+      if (
+        (userSpend.get(params.usageScope.userId) ?? 0) >=
+        userLimit.limitUsd.toNumber()
+      ) {
         return {
           scope: "USER",
           interval: userLimit.interval,
@@ -768,6 +764,41 @@ export class GatewaySpendLimitService {
       scope: "API_KEY",
       exceededCount: exceededKeys.totalCount,
     };
+  }
+
+  /**
+   * The caller's effective user-level budget (explicit USER limit or fallback
+   * USER_DEFAULT) with what ClickHouse has recorded against it in its current
+   * window, or null when no user budget applies or spend is not recorded.
+   */
+  async getOwnUserBudget(params: { organizationId: string; userId: string }) {
+    const [recordingProjectId, userLimit] = await Promise.all([
+      this.getRecordingProjectId(params.organizationId),
+      this.findEffectiveUserLimit(params.organizationId, params.userId),
+    ]);
+    if (!recordingProjectId || !userLimit) return null;
+    const spend = await readSpend(recordingProjectId, "USER", [
+      { subjectId: params.userId, limit: userLimit },
+    ]);
+    return {
+      interval: userLimit.interval,
+      limitUsd: userLimit.limitUsd.toNumber(),
+      spentUsd: spend.get(params.userId) ?? 0,
+    };
+  }
+
+  private async findEffectiveUserLimit(organizationId: string, userId: string) {
+    const [ownUserLimit] = await this.repository.list({
+      organizationId,
+      scope: { type: "USER", userId },
+    });
+    return (
+      ownUserLimit ??
+      (await this.repository.findDefault({
+        organizationId,
+        scope: "USER",
+      }))
+    );
   }
 
   /**
