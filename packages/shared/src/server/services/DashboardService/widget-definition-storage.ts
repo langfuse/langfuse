@@ -29,6 +29,12 @@ export const SaveWidgetDefinitionInput = z
     dashboardId: z.string().optional(),
     replacePlacementId: z.string().optional(),
     replacePresetId: z.string().optional(),
+    managedSource: z
+      .object({
+        widgetId: z.string(),
+        revision: z.number().int().nonnegative(),
+      })
+      .optional(),
     beforePlacementId: z.string().optional(),
   })
   .superRefine((input, ctx) => {
@@ -49,6 +55,14 @@ export const SaveWidgetDefinitionInput = z
       ctx.addIssue({
         code: "custom",
         message: "A conversion creates a new widget.",
+      });
+    if (
+      input.managedSource &&
+      (!input.replacePlacementId || input.replacePresetId)
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: "Editing a managed widget requires its dashboard placement.",
       });
   });
 
@@ -258,7 +272,27 @@ export async function saveWidgetDefinition(
       const replaceId = parsed.replacePlacementId;
       if (replaceId) {
         const preset = dashboard.widgets.find((item) => item.id === replaceId);
-        if (
+        if (parsed.managedSource) {
+          if (
+            preset?.type !== "widget" ||
+            preset.widgetId !== parsed.managedSource.widgetId
+          )
+            throw new LangfuseConflictError(
+              "This widget placement changed. Reload it and try again.",
+            );
+          const managed = await tx.dashboardWidget.findFirst({
+            where: {
+              id: parsed.managedSource.widgetId,
+              projectId: null,
+              revision: parsed.managedSource.revision,
+            },
+            select: { id: true },
+          });
+          if (!managed)
+            throw new LangfuseConflictError(
+              "The managed widget changed. Reload it and try again.",
+            );
+        } else if (
           preset?.type !== "preset" ||
           (parsed.replacePresetId !== undefined &&
             preset.presetId !== parsed.replacePresetId)

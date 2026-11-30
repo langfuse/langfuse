@@ -8,6 +8,7 @@ import { DashboardGrid } from "@/src/features/widgets/components/DashboardGrid";
 import {
   useDashboardBlocks,
   type HomePresetDraft,
+  DashboardBlocksContext,
 } from "./dashboard-block-context";
 type GridProps = ComponentProps<typeof DashboardGrid>;
 
@@ -40,32 +41,60 @@ function ManagedDashboardCanvas({
   dashboardName: string;
 }) {
   const router = useRouter();
-  const { projectId, dashboardId, track } = useDashboardBlocks();
+  const context = useDashboardBlocks();
+  const { projectId, dashboardId, track } = context;
   return (
     <ConnectedCloneDashboardDialogController>
       {({ openDialog }) => (
-        <DashboardWidgetsGridContent
-          gridProps={gridProps}
-          onClonePreset={(preset) => {
-            track("preset_edit", "multiQuery", false, preset.source.presetId);
-            openDialog({
-              projectId,
-              dashboardId,
-              dashboardName,
-              onOpenCopy: (copyId) =>
-                openPresetInDashboardCopy(router, {
-                  projectId,
-                  dashboardId: copyId,
-                  preset,
-                  preview: {
-                    dateRange: gridProps.dateRange,
-                    filterState: gridProps.filterState,
-                    readPath: gridProps.readPath,
-                  },
-                }),
-            });
+        <DashboardBlocksContext.Provider
+          value={{
+            ...context,
+            openEditor: (request) => {
+              if (!context.capabilities[request.kind] || !request.managedSource)
+                return;
+              track("edit", request.kind, false);
+              openDialog({
+                projectId,
+                dashboardId,
+                dashboardName,
+                onOpenCopy: (copyId) =>
+                  openPresetInDashboardCopy(router, {
+                    projectId,
+                    dashboardId: copyId,
+                    widget: request,
+                    preview: {
+                      dateRange: gridProps.dateRange,
+                      filterState: gridProps.filterState,
+                      readPath: gridProps.readPath,
+                    },
+                  }),
+              });
+            },
           }}
-        />
+        >
+          <DashboardWidgetsGridContent
+            gridProps={gridProps}
+            onClonePreset={(preset) => {
+              track("preset_edit", "multiQuery", false, preset.source.presetId);
+              openDialog({
+                projectId,
+                dashboardId,
+                dashboardName,
+                onOpenCopy: (copyId) =>
+                  openPresetInDashboardCopy(router, {
+                    projectId,
+                    dashboardId: copyId,
+                    preset,
+                    preview: {
+                      dateRange: gridProps.dateRange,
+                      filterState: gridProps.filterState,
+                      readPath: gridProps.readPath,
+                    },
+                  }),
+              });
+            }}
+          />
+        </DashboardBlocksContext.Provider>
       )}
     </ConnectedCloneDashboardDialogController>
   );

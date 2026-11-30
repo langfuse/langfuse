@@ -135,6 +135,85 @@ describe("project dashboard blocks", () => {
     });
   });
 
+  it("edits a managed widget on a copy without changing the shared widget or other placements", async () => {
+    const source = await caller(projectId).dashboardWidgets.saveDefinition({
+      projectId,
+      definition: {
+        version: 1,
+        kind: "markdown",
+        config: { title: "Section", content: "Managed text" },
+      },
+    });
+    await prisma.dashboardWidget.update({
+      where: { id: source.widget.id },
+      data: { projectId: null },
+    });
+    const placement = {
+      id: randomUUID(),
+      type: "widget" as const,
+      widgetId: source.widget.id,
+      x: 0,
+      y: 2,
+      x_size: 12,
+      y_size: 3,
+    };
+    const sibling = { ...placement, id: randomUUID(), y: 5 };
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId,
+        name: "Managed copy",
+        description: "",
+        definition: { widgets: [placement, sibling] },
+      },
+    });
+    try {
+      const input = {
+        projectId,
+        dashboardId: dashboard.id,
+        replacePlacementId: placement.id,
+        managedSource: {
+          widgetId: source.widget.id,
+          revision: source.widget.revision ?? 0,
+        },
+        definition: {
+          version: 1 as const,
+          kind: "markdown" as const,
+          config: { title: "Custom section", content: "Project text" },
+        },
+      };
+      const saved =
+        await caller(projectId).dashboardWidgets.saveDefinition(input);
+      expect(saved.widget.projectId).toBe(projectId);
+      expect(saved.widget.id).not.toBe(source.widget.id);
+      expect(
+        (
+          await prisma.dashboard.findUniqueOrThrow({
+            where: { id: dashboard.id },
+          })
+        ).definition,
+      ).toEqual({
+        widgets: [{ ...placement, widgetId: saved.widget.id }, sibling],
+      });
+      expect(
+        (
+          await prisma.dashboardWidget.findUniqueOrThrow({
+            where: { id: source.widget.id },
+          })
+        ).definition,
+      ).toEqual(source.widget.definition);
+      await expect(
+        caller(projectId).dashboardWidgets.saveDefinition(input),
+      ).rejects.toThrow();
+      expect(
+        await prisma.dashboardWidget.count({
+          where: { projectId, name: "Custom section" },
+        }),
+      ).toBe(1);
+    } finally {
+      await prisma.dashboardWidget.delete({ where: { id: source.widget.id } });
+    }
+  });
+
   it("converts a Home card to independent charts atomically without moving its neighbors", async () => {
     const placement = {
       id: "convert-usage",

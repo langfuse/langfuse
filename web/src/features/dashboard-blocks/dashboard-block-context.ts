@@ -28,6 +28,7 @@ export type BlockEditorRequest = (
   placementId?: string;
   widgetId?: string;
   expectedRevision?: number;
+  managedSource?: { widgetId: string; revision: number };
 };
 
 export type DashboardBlocksContextValue = {

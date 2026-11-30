@@ -126,7 +126,9 @@ export function DashboardBlocksProvider({
   return (
     <DialogController<BlockEditorRequest>
       initialState={() =>
-        presetInCopy && { kind: "multiQuery", preset: presetInCopy }
+        presetInCopy
+          ? { kind: "multiQuery", preset: presetInCopy }
+          : pendingEdit?.widget
       }
       onDismiss={() => {
         if (conversion.current) {
@@ -149,7 +151,10 @@ export function DashboardBlocksProvider({
         const preset =
           request.kind === "multiQuery" ? request.preset : undefined;
         const isNew = !request.definition && !preset;
-        if (preset && preset === presetInCopy) {
+        if (
+          (preset && preset === presetInCopy) ||
+          request === pendingEdit?.widget
+        ) {
           if (!dashboardReady || capabilitiesPending)
             return (
               <Dialog title="Opening widget" noCapture>
@@ -159,16 +164,18 @@ export function DashboardBlocksProvider({
               </Dialog>
             );
           const placement = widgets.find(
-            (widget) => widget.id === preset.source.placementId,
+            (widget) =>
+              widget.id === (preset?.source.placementId ?? request.placementId),
           );
           if (
-            placement?.type !== "preset" ||
-            placement.presetId !== preset.source.presetId
+            preset &&
+            (placement?.type !== "preset" ||
+              placement.presetId !== preset.source.presetId)
           )
             return (
-              <Dialog title="Edit Home card" closeLabel="Close" noCapture>
+              <Dialog title="Edit widget" closeLabel="Close" noCapture>
                 <Dialog.Body>
-                  This copy no longer contains the selected Home card.
+                  This copy no longer contains the selected widget.
                 </Dialog.Body>
               </Dialog>
             );
@@ -185,7 +192,9 @@ export function DashboardBlocksProvider({
             projectId={projectId}
             dashboardId={dashboardId}
             canEdit={canEdit && capabilities[request.kind]}
-            {...(pendingEdit && preset === pendingEdit.preset
+            {...(pendingEdit &&
+            ((preset && preset === pendingEdit.preset) ||
+              request === pendingEdit.widget)
               ? pendingEdit.preview
               : { readPath, dateRange, filterState })}
             placementOptions={placementOptions}

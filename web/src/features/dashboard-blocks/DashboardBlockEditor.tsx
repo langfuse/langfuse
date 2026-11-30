@@ -103,6 +103,10 @@ export function DashboardBlockEditor({
         dashboardId,
         widgetId: request.widgetId,
         expectedRevision: request.expectedRevision,
+        replacePlacementId: request.managedSource
+          ? request.placementId
+          : undefined,
+        managedSource: request.managedSource,
         beforePlacementId: beforePlacementId ?? undefined,
         definition: content,
       },
@@ -116,6 +120,18 @@ export function DashboardBlockEditor({
           <p className="text-muted-foreground text-sm">
             You can no longer edit this widget.
           </p>
+        </Dialog.Body>
+      </Dialog>
+    );
+  if (
+    request.managedSource &&
+    (sourcePlacement?.type !== "widget" ||
+      sourcePlacement.widgetId !== request.managedSource.widgetId)
+  )
+    return (
+      <Dialog title="Edit widget" closeLabel="Close" noCapture>
+        <Dialog.Body>
+          This copy no longer contains the selected widget.
         </Dialog.Body>
       </Dialog>
     );

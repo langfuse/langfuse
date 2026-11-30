@@ -1,4 +1,8 @@
 import { Responsive } from "react-grid-layout";
+import {
+  contentSizedGridLayout,
+  persistedGridLayout,
+} from "../dashboardGridContentHeight";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import {
@@ -143,8 +147,14 @@ export function DashboardGrid({
     {},
   );
   const handleContentHeightChange = useCallback(
-    (placementId: string, height: number) => {
+    (placementId: string, height: number | null) => {
       setContentHeights((current) => {
+        if (height === null) {
+          if (!(placementId in current)) return current;
+          const next = { ...current };
+          delete next[placementId];
+          return next;
+        }
         if (current[placementId] === height) return current;
         return { ...current, [placementId]: height };
       });
@@ -168,24 +178,38 @@ export function DashboardGrid({
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
 
-  const layout = widgets.map((w) => {
+  const contentSizedIds = new Set(
+    widgets
+      .filter(
+        (widget) =>
+          widget.type === "widget" &&
+          widget.x_size === 12 &&
+          contentHeights[widget.id],
+      )
+      .map((widget) => widget.id),
+  );
+  const measuredLayout = contentSizedGridLayout(
+    widgets,
+    contentHeights,
+    rowHeight,
+    GRID_GAP,
+  );
+  const layout = widgets.map((w, index) => {
     const contentHeight = contentHeights[w.id];
     const contentRows = contentHeight
       ? Math.ceil((contentHeight + GRID_GAP) / (rowHeight + GRID_GAP))
       : 0;
 
     return {
-      i: w.id,
-      x: w.x,
-      y: w.y,
-      w: w.x_size,
+      ...measuredLayout[index]!,
       h:
         w.type === "preset" && w.presetId === "home-score-analytics"
           ? Math.max(w.y_size, contentRows)
-          : w.y_size,
+          : measuredLayout[index]!.h,
+      isResizable: canEdit && !contentSizedIds.has(w.id),
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: 2,
+      minH: contentSizedIds.has(w.id) ? 0 : 2,
     };
   });
 
@@ -197,19 +221,11 @@ export function DashboardGrid({
     // Additional safety: ensure the layout change is meaningful
     if (!newLayout || newLayout.length === 0) return;
 
-    // Update widget positions based on the new layout
-    const updatedWidgets = widgets.map((w) => {
-      const layoutItem = newLayout.find((item) => item.i === w.id);
-      if (!layoutItem) return w;
-
-      return {
-        ...w,
-        x: layoutItem.x,
-        y: layoutItem.y,
-        x_size: layoutItem.w,
-        y_size: layoutItem.h,
-      };
-    });
+    const updatedWidgets = persistedGridLayout(
+      widgets,
+      newLayout,
+      contentSizedIds,
+    );
 
     onChange(updatedWidgets);
   };
@@ -251,6 +267,7 @@ export function DashboardGrid({
       />
     ) : (
       <DashboardWidget
+        onContentHeightChange={handleContentHeightChange}
         dashboardId={dashboardId}
         chartSync={chartSync}
         projectId={projectId}
@@ -289,7 +306,10 @@ export function DashboardGrid({
               // space they get); presets size to their content like the
               // stacked bespoke Home did.
               style={{
-                height: widget.type === "preset" ? "auto" : "300px",
+                height:
+                  widget.type === "preset" || contentSizedIds.has(widget.id)
+                    ? "auto"
+                    : "300px",
               }}
             >
               {renderPlacement(widget)}

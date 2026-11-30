@@ -19,20 +19,18 @@ export function DashboardMarkdown({
   return (
     <section
       className={cn(
-        "ph-no-capture group bg-card rounded-lg border p-4",
+        "ph-no-capture group relative rounded-lg border border-transparent bg-transparent p-4 hover:border-border focus-within:border-border has-aria-expanded:border-border",
         fillContainer && "flex h-full min-h-0 flex-col overflow-hidden",
       )}
       aria-label={title || "Markdown"}
     >
-      {(title || actions) && (
-        <div className="mb-2 flex shrink-0 items-start justify-between gap-3">
-          {title ? (
-            <h2 className="min-w-0 text-lg font-bold">{title}</h2>
-          ) : (
-            <span className="sr-only">Markdown</span>
-          )}
-          {actions && <DataCardActionBar inline actions={actions} />}
+      {actions && (
+        <div className="absolute top-2 right-2 z-1">
+          <DataCardActionBar inline actions={actions} />
         </div>
+      )}
+      {title && (
+        <h2 className="mb-2 min-w-0 shrink-0 text-lg font-bold">{title}</h2>
       )}
       <div
         className={cn(fillContainer && "min-h-0 flex-1 overflow-auto")}

@@ -72,7 +72,12 @@ export interface WidgetPlacement {
 }
 
 export function DashboardWidget(
-  props: Parameters<typeof ClassicDashboardWidget>[0],
+  props: Parameters<typeof ClassicDashboardWidget>[0] & {
+    onContentHeightChange?: (
+      placementId: string,
+      height: number | null,
+    ) => void;
+  },
 ) {
   const canEdit = useHasProjectAccess({
     projectId: props.projectId,

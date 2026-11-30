@@ -53,6 +53,27 @@ export function SavedWidgetCard({
     scope: "dashboards:CUD",
   });
   const definition = widget.definition;
+  const markdownContainer = useRef<HTMLDivElement>(null);
+  const contentSized =
+    definition.kind === "markdown" && props.placement.x_size === 12;
+  const placementId = props.placement.id;
+  const onContentHeightChange = props.onContentHeightChange;
+  useEffect(() => {
+    const container = markdownContainer.current;
+    if (!contentSized || !container) {
+      onContentHeightChange?.(placementId, null);
+      return;
+    }
+    const measure = () =>
+      onContentHeightChange?.(
+        placementId,
+        Math.ceil(container.getBoundingClientRect().height),
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [contentSized, onContentHeightChange, placementId]);
   const chartContainer = useRef<HTMLDivElement>(null);
   const [hasEnteredViewport, setHasEnteredViewport] = useState(false);
 
@@ -78,10 +99,10 @@ export function SavedWidgetCard({
   }, [definition.kind, hasEnteredViewport]);
 
   const editable =
-    !props.readOnly &&
     permission &&
     authoring &&
-    props.dashboardOwner === "PROJECT";
+    (Boolean(context?.capabilities[definition.kind]) ||
+      (!props.readOnly && props.dashboardOwner === "PROJECT"));
   const edit = () => {
     if (!context) {
       router.push(
@@ -92,8 +113,14 @@ export function SavedWidgetCard({
     context.openEditor({
       kind: definition.kind,
       definition,
-      widgetId: widget.id,
-      expectedRevision: widget.revision,
+      ...(widget.owner === "LANGFUSE"
+        ? {
+            managedSource: {
+              widgetId: widget.id,
+              revision: widget.revision ?? 0,
+            },
+          }
+        : { widgetId: widget.id, expectedRevision: widget.revision }),
       placementId: props.placement.id,
     });
   };
@@ -135,7 +162,7 @@ export function SavedWidgetCard({
     buttons: editable
       ? [
           { id: "edit", label: "Edit widget", icon: Pencil, onClick: edit },
-          ...(props.onDuplicateWidget
+          ...(props.dashboardOwner === "PROJECT" && props.onDuplicateWidget
             ? [
                 {
                   id: "duplicate",
@@ -185,12 +212,17 @@ export function SavedWidgetCard({
     ],
   };
   return definition.kind === "markdown" ? (
-    <DashboardMarkdown
-      fillContainer
-      title={definition.config.title}
-      content={definition.config.content}
-      actions={actions}
-    />
+    <div
+      ref={markdownContainer}
+      className={contentSized ? undefined : "h-full min-h-0"}
+    >
+      <DashboardMarkdown
+        fillContainer={!contentSized}
+        title={definition.config.title}
+        content={definition.config.content}
+        actions={actions}
+      />
+    </div>
   ) : (
     <div ref={chartContainer} className="h-full min-h-0">
       {hasEnteredViewport ? (
