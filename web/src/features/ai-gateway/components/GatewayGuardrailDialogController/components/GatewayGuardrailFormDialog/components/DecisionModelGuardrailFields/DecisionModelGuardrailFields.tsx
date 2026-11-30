@@ -12,8 +12,8 @@ import {
 
 import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import {
-  NoulCriteriaEditor,
-  type NoulCriteriaDraft,
+  BooleanCriteriaEditor,
+  type BooleanCriteriaDraft,
 } from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { AsyncSelectInput } from "@/src/components/design-system/AsyncSelectInput/AsyncSelectInput";
@@ -47,7 +47,7 @@ const MODEL_ID_MAX_LENGTH = 500;
 export type DecisionModelQuestionFormDraft = {
   id: string;
   question: string;
-  criteria: NoulCriteriaDraft;
+  criteria: BooleanCriteriaDraft;
   threshold: number;
 };
 
@@ -525,7 +525,7 @@ function DecisionModelGuardrailQuestionCard({
           ) : null}
         </div>
 
-        <NoulCriteriaEditor
+        <BooleanCriteriaEditor
           criteria={question.criteria}
           onChange={(criteria) => onChange({ ...question, criteria })}
           errors={{

@@ -6,13 +6,13 @@ import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { cn } from "@/src/utils/tailwind";
 
-export type NoulCriteriaDraft = { true: string; false: string };
-type NoulCriteriaErrors = Partial<Record<"true" | "false", string>>;
+export type BooleanCriteriaDraft = { true: string; false: string };
+type BooleanCriteriaErrors = Partial<Record<"true" | "false", string>>;
 
-export type NoulCriteriaEditorProps = {
-  criteria: NoulCriteriaDraft;
-  onChange: (criteria: NoulCriteriaDraft) => void;
-  errors?: NoulCriteriaErrors;
+export type BooleanCriteriaEditorProps = {
+  criteria: BooleanCriteriaDraft;
+  onChange: (criteria: BooleanCriteriaDraft) => void;
+  errors?: BooleanCriteriaErrors;
   yesPlaceholder?: string;
   noPlaceholder?: string;
   disabled?: boolean;
@@ -27,14 +27,14 @@ const DEFAULT_NO_PLACEHOLDER =
  * Optional refinement of a yes/no question. Collapsed by default: most
  * questions are clear without it, and the model returns P(true) either way.
  */
-export function NoulCriteriaEditor({
+export function BooleanCriteriaEditor({
   criteria,
   onChange,
   errors,
   yesPlaceholder = DEFAULT_YES_PLACEHOLDER,
   noPlaceholder = DEFAULT_NO_PLACEHOLDER,
   disabled = false,
-}: NoulCriteriaEditorProps) {
+}: BooleanCriteriaEditorProps) {
   const id = useId();
   const hasContent = Boolean(criteria.true.trim() || criteria.false.trim());
   const hasErrors = Boolean(errors?.true || errors?.false);
