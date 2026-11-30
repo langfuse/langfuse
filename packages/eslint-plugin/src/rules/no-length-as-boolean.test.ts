@@ -266,6 +266,16 @@ ruleTester.run("no-length-as-boolean", rule, {
       errors: [{ messageId: "lengthAsBoolean" }],
     },
     {
+      code: `if (!(advance(), items.length)) done();`,
+      output: null,
+      errors: [{ messageId: "lengthAsBoolean" }],
+    },
+    {
+      code: `const has = !!(read(), buf.length);`,
+      output: null,
+      errors: [{ messageId: "lengthAsBoolean" }],
+    },
+    {
       code: `if ((0, items.length)) {}`,
       output: `if ((0, items.length > 0)) {}`,
       errors: [{ messageId: "lengthAsBoolean" }],

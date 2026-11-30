@@ -47,6 +47,11 @@ const rule = createRule({
             const lengthText = sourceCode.getText(node);
 
             if (use === "negated" || use === "double-negated") {
+              // `!(advance(), items.length)` must keep `advance()`. Replacing
+              // the `!` node would delete every operand except `.length`.
+              if (expression.type === AST_NODE_TYPES.SequenceExpression) {
+                return null;
+              }
               const inner = parentOf(expression);
               const outer = inner.parent;
               const target =
