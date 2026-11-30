@@ -1,7 +1,10 @@
 import { Play } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
+
+const ENABLED_HINT = "Run the evaluator on the selected sample";
 
 /** Starts a test run for the evaluator's currently selected sample. */
 export function TestRunButton({
@@ -32,19 +35,21 @@ export function TestRunButton({
     />
   );
 
-  return disabledReason ? (
-    <Tooltip label={disabledReason}>
+  if (disabledReason) {
+    return (
+      <DisabledActionTooltip label={disabledReason}>
+        {button}
+      </DisabledActionTooltip>
+    );
+  }
+
+  return (
+    <Tooltip label={ENABLED_HINT}>
       {({ getTriggerProps }) => (
-        <span
-          {...getTriggerProps()}
-          className="inline-flex cursor-not-allowed [&_button]:pointer-events-none"
-          tabIndex={0}
-        >
+        <span {...getTriggerProps()} className="inline-flex">
           {button}
         </span>
       )}
     </Tooltip>
-  ) : (
-    button
   );
 }
