@@ -1,5 +1,5 @@
 import {
-  ArrowRight,
+  ArrowUpRight,
   Globe,
   KeyRound,
   Pencil,
@@ -245,7 +245,7 @@ function createFlaggedColumn({
             target: tracesTarget,
           }),
           value: formatted,
-          trailingIcon: ArrowRight,
+          trailingIcon: ArrowUpRight,
           title: "View flagged traces (last 7 days)",
         },
       };

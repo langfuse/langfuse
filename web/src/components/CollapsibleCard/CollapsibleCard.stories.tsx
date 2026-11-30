@@ -2,7 +2,7 @@ import { useArgs } from "storybook/preview-api";
 import { fn } from "storybook/test";
 
 import { Button } from "@/src/components/ui/button";
-import preview from "../../../../../../.storybook/preview";
+import preview from "../../../.storybook/preview";
 import { CollapsibleCard } from "./CollapsibleCard";
 
 const meta = preview.meta({ component: CollapsibleCard });

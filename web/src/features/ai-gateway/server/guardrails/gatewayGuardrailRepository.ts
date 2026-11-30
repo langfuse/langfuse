@@ -149,6 +149,20 @@ export class GatewayGuardrailRepository {
     });
   }
 
+  listDecisionModelConfigsByOrganization(params: {
+    organizationId: string;
+    excludeId?: string;
+  }) {
+    return this.prisma.gatewayGuardrail.findMany({
+      where: {
+        organizationId: params.organizationId,
+        type: "DECISION_MODEL",
+        ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
+      },
+      select: { id: true, scope: true, config: true },
+    });
+  }
+
   listMatching(params: { organizationId: string; searchQuery?: string }) {
     return this.prisma.gatewayGuardrail.findMany({
       where: toGuardrailWhere(params),

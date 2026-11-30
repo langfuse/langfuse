@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import "./helpers/otelReplaySetup";
 
 import { createHash, randomInt } from "node:crypto";
