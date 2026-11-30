@@ -78,7 +78,7 @@ export function TopicRuleDialogView({
               tooltip="Share of new matching traces this map analyzes."
             />
           </TopicSliceFields.LiveUpdates>
-          {paused || topicsOff ? null : costEstimateField}
+          {paused ? null : costEstimateField}
           {filterError && filter.length > 0 ? (
             <TopicsErrorMessage message={filterError} />
           ) : null}

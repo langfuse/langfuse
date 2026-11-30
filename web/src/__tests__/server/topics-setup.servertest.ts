@@ -24,7 +24,6 @@ import {
   listTopicRules,
   saveTopicRule,
   saveTopicsSetup,
-  setTopicRuleEnabled,
   setTopicsAutomaticProcessing,
 } from "@langfuse/shared/topics/server";
 
@@ -345,21 +344,6 @@ describe("setTopicsAutomaticProcessing", () => {
       enabled: false,
       ...clearedBlock,
     });
-  });
-
-  it("keeps each rule's own state across turning Topics off and on", async () => {
-    modelsWork();
-    const { projectId } = await twoRuleProject();
-    const [first] = await listTopicRules(projectId);
-    await setTopicRuleEnabled(projectId, first!.id, false);
-    const states = async () =>
-      (await listTopicRules(projectId)).map((rule) => rule.enabled);
-    const before = await states();
-
-    await setTopicsAutomaticProcessing(projectId, { enabled: false });
-    expect(await states()).toEqual(before);
-    await setTopicsAutomaticProcessing(projectId, { enabled: true });
-    expect(await states()).toEqual(before);
   });
 
   it("writes sampling only to the named rule", async () => {

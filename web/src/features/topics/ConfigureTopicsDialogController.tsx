@@ -27,7 +27,7 @@ type ConfigureTopicsDialogControllerProps = {
 /**
  * Owns the Topics Settings dialog. Wrap the shared parent and pass
  * `openDialog` to every opener, e.g. the header button and the setup screen.
- * Openers stay disabled until `settings` has loaded. The save request outlives
+ * Openers stay disabled until `settings` has loaded. Every Save write outlives
  * a close, so a reopened dialog cannot start an overlapping save.
  */
 export function ConfigureTopicsDialogController({
@@ -35,14 +35,14 @@ export function ConfigureTopicsDialogController({
   settings,
   children,
 }: ConfigureTopicsDialogControllerProps) {
-  const save = useSaveTopicsSetup(projectId);
+  const writes = useSettingsWrites(projectId);
   return (
     <DialogController
       renderDialog={({ closeDialog }) =>
         settings ? (
           <ConfigureTopicsSettings
             {...settings}
-            save={save}
+            writes={writes}
             closeDialog={closeDialog}
           />
         ) : null
@@ -65,10 +65,10 @@ function ConfigureTopicsSettings({
   traceIdleMs,
   connections,
   rules,
-  save,
+  writes: { save, setAutomaticProcessing, setRuleEnabled },
   closeDialog,
 }: ConfigureTopicsSettingsInput & {
-  save: ReturnType<typeof useSaveTopicsSetup>;
+  writes: ReturnType<typeof useSettingsWrites>;
   closeDialog: () => void;
 }) {
   const requests = useRef({ summary: 0, embedding: 0, clustering: 0 });
@@ -86,9 +86,6 @@ function ConfigureTopicsSettings({
   // the warning.
   const hasEmbeddings = api.topics.hasCurrentEmbeddings.useQuery({ projectId });
   const utils = api.useUtils();
-  const setAutomaticProcessing =
-    api.topics.setAutomaticProcessing.useMutation();
-  const setRuleEnabled = api.topics.setRuleEnabled.useMutation();
   const providerGroups = connections.map<[string, string[]]>((connection) => [
     connection.provider,
     topicModelsFor(connection, "chat"),
@@ -227,10 +224,13 @@ function ConfigureTopicsSettings({
       (!summary || !embedding || !clustering)
     )
       throw new Error("Choose a model from a connection in this project.");
+    let processingWritten = false;
     try {
-      // Off before the models, so saving them doesn't re-test every model; on after, so it tests the saved ones.
-      if (turnOff)
+      // Off before the models, so saving them doesn't re-test every model.
+      if (turnOff) {
         await setAutomaticProcessing.mutateAsync({ projectId, enabled: false });
+        processingWritten = true;
+      }
       await save.mutateAsync({
         projectId,
         ...topicsSetupPayload(value, {
@@ -240,23 +240,27 @@ function ConfigureTopicsSettings({
           clustering,
         }),
       });
-      if (turnOn)
-        await setAutomaticProcessing.mutateAsync({ projectId, enabled: true });
-      for (const change of processing?.ruleChanges ?? [])
+      // Map changes land before Topics turns on, so no map runs that the user paused.
+      for (const change of processing?.ruleChanges ?? []) {
         await setRuleEnabled.mutateAsync({ projectId, ...change });
-      if (
-        processing &&
-        (turnOn || turnOff || processing.ruleChanges.length > 0)
-      )
-        await Promise.all([
-          utils.topics.modelSettings.invalidate({ projectId }),
-          utils.topics.maps.invalidate({ projectId }),
-        ]);
+        processingWritten = true;
+      }
+      if (turnOn) {
+        await setAutomaticProcessing.mutateAsync({ projectId, enabled: true });
+        processingWritten = true;
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Could not save Topics.";
       setSaveError(message);
       throw error;
+    } finally {
+      // A later step can fail after earlier writes landed; refresh either way.
+      if (processingWritten)
+        await Promise.all([
+          utils.topics.modelSettings.invalidate({ projectId }),
+          utils.topics.maps.invalidate({ projectId }),
+        ]);
     }
   };
 
@@ -304,13 +308,17 @@ function ConfigureTopicsSettings({
   );
 }
 
-function useSaveTopicsSetup(projectId: string) {
+function useSettingsWrites(projectId: string) {
   const utils = api.useUtils();
-  return api.topics.saveSetup.useMutation({
-    onSuccess: () => {
-      utils.topics.modelSettings.invalidate({ projectId });
-      utils.topics.facets.invalidate({ projectId });
-      utils.topics.tracingReadinessSettings.invalidate({ projectId });
-    },
-  });
+  return {
+    save: api.topics.saveSetup.useMutation({
+      onSuccess: () => {
+        utils.topics.modelSettings.invalidate({ projectId });
+        utils.topics.facets.invalidate({ projectId });
+        utils.topics.tracingReadinessSettings.invalidate({ projectId });
+      },
+    }),
+    setAutomaticProcessing: api.topics.setAutomaticProcessing.useMutation(),
+    setRuleEnabled: api.topics.setRuleEnabled.useMutation(),
+  };
 }

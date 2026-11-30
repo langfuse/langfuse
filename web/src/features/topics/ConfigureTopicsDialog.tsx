@@ -148,11 +148,8 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const [processingEnabled, setProcessingEnabled] = useState(
     processingControl?.enabled ?? draft.automaticProcessing,
   );
-  const [ruleEnabled, setRuleEnabled] = useState<Record<string, boolean>>(() =>
-    Object.fromEntries(
-      (processingControl?.rules ?? []).map((rule) => [rule.id, rule.enabled]),
-    ),
-  );
+  // Only the switches the user flipped; other maps follow the live data.
+  const [ruleEnabled, setRuleEnabled] = useState<Record<string, boolean>>({});
   const draftRules = (processingControl?.rules ?? []).map((rule) => ({
     ...rule,
     enabled: ruleEnabled[rule.id] ?? rule.enabled,
@@ -213,12 +210,13 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
           ? {
               processing: {
                 enabled: processingEnabled,
-                ruleChanges: draftRules
+                ruleChanges: processingControl.rules
                   .filter(
-                    (rule, index) =>
-                      rule.enabled !== processingControl.rules[index]?.enabled,
+                    (rule) =>
+                      ruleEnabled[rule.id] !== undefined &&
+                      ruleEnabled[rule.id] !== rule.enabled,
                   )
-                  .map(({ id, enabled }) => ({ id, enabled })),
+                  .map((rule) => ({ id: rule.id, enabled: !rule.enabled })),
               },
             }
           : {}),

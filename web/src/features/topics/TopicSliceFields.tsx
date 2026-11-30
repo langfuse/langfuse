@@ -209,7 +209,8 @@ function TopicLiveUpdatesField({
           onCheckedChange={onChange}
         />
       </div>
-      {live ? children : null}
+      {/* The sample rate stays editable while Topics is off, so a map can resume at a new rate. */}
+      {on ? children : null}
     </section>
   );
 }

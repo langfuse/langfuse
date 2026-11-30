@@ -1,4 +1,4 @@
-import { type ComponentProps } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
@@ -233,6 +233,60 @@ export const TopicsProcessingDraft = meta.story({
           processing: {
             enabled: false,
             ruleChanges: [{ id: "rule-billing", enabled: false }],
+          },
+        }),
+      ),
+    );
+  },
+});
+
+const PAUSED_ELSEWHERE = "story:support-paused-elsewhere";
+
+/** Settings whose maps refetch while open, as when another tab pauses one. */
+function RefetchingRulesDialog(
+  props: ComponentProps<typeof ConfigureTopicsDialog>,
+) {
+  const [rules, setRules] = useState(sampleRules);
+  useEffect(() => {
+    const pauseSupport = () =>
+      setRules((current) =>
+        current.map((rule) =>
+          rule.id === "rule-support" ? { ...rule, enabled: false } : rule,
+        ),
+      );
+    window.addEventListener(PAUSED_ELSEWHERE, pauseSupport);
+    return () => window.removeEventListener(PAUSED_ELSEWHERE, pauseSupport);
+  }, []);
+  return (
+    <ConfigureTopicsDialog
+      {...props}
+      processingControl={{ enabled: true, rules }}
+    />
+  );
+}
+
+export const KeepsMapsChangedElsewhere = meta.story({
+  name: "(Test) Save sends only the maps the user flipped, not ones changed elsewhere",
+  args: { draft: filledDraft, notice: "none" },
+  render: (args) => <RefetchingRulesDialog {...args} />,
+  play: async ({ args }) => {
+    const body = within(document.body);
+    await userEvent.click(
+      body.getByRole("switch", { name: "Toggle Onboarding flow" }),
+    );
+    window.dispatchEvent(new Event(PAUSED_ELSEWHERE));
+    await waitFor(() =>
+      expect(
+        body.getByRole("switch", { name: "Toggle Support conversations" }),
+      ).not.toBeChecked(),
+    );
+    await userEvent.click(body.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(args.onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          processing: {
+            enabled: true,
+            ruleChanges: [{ id: "rule-onboarding", enabled: true }],
           },
         }),
       ),
