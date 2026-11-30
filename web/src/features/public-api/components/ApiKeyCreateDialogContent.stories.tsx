@@ -157,7 +157,10 @@ export const CreatedOrganizationKey = meta.story({
       "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
     );
     await expect(body.textContent).toContain(
-      "Also add the LANGFUSE_MCP_TOKEN export to your shell profile",
+      "You must add the LANGFUSE_MCP_TOKEN export to your shell profile.",
+    );
+    await expect(body.textContent).toContain(
+      'echo "export LANGFUSE_MCP_TOKEN=\\"$LANGFUSE_MCP_TOKEN\\"" >> ~/.zshrc',
     );
     await expect(body.textContent).not.toContain(SECRET_KEY);
 
@@ -165,7 +168,7 @@ export const CreatedOrganizationKey = meta.story({
     await expect(
       screen.getByRole("button", { name: "Add to Cursor" }),
     ).toBeInTheDocument();
-    await expect(body.textContent).toContain('"mcpServers"');
+    await expect(body.textContent).not.toContain('"mcpServers"');
     // The install link carries the key, so it is built on click and never rendered.
     await expect(body.innerHTML).not.toContain("cursor-deeplink");
     await expect(body.innerHTML).not.toContain(SECRET_KEY);
