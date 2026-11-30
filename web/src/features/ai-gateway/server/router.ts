@@ -851,6 +851,20 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** Broadest exceeded spend budget that blocks the caller's traffic, or null when none is exceeded. */
+  getExceededBudgetStatus: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getExceededBudgetStatus({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+      });
+    }),
+
   // Returns the plaintext secret key once, so the procedure must not be traced.
   createApiKey: protectedOrganizationProcedureWithoutTracing
     .input(
