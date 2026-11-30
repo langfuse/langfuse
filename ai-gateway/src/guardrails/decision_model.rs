@@ -17,7 +17,7 @@ use crate::{
         },
         text::Speaker,
     },
-    resolution::Provider,
+    resolution::{ApiFormat, Provider},
 };
 
 const DECISIONS_PATH: &str = "/decisions";
@@ -96,6 +96,11 @@ async fn decide(
     config: &DecisionModelGuardrail,
     payload: &Bytes,
 ) -> Result<ExternalOutcome, ExternalCallFailure> {
+    if !config.provider.supports(ApiFormat::OpenAiDecisions)
+        || !config.provider.allows_base_url(ApiFormat::OpenAiDecisions, &config.base_url)
+    {
+        return Err(ExternalCallFailure::InvalidUrl);
+    }
     let base_url = config.base_url.trim_end_matches('/');
     #[cfg(test)]
     let base_url = client
@@ -507,15 +512,15 @@ mod tests {
             panic!("private custom base URL must be blocked before connecting");
         })
         .await;
-        let guardrail = Guardrail {
-            id: "g-ssrf".into(),
-            name: "g-ssrf".into(),
+        let guardrail_for = |id: &str, provider: Provider| Guardrail {
+            id: id.into(),
+            name: id.into(),
             action: GuardrailAction::Block,
             scope: GuardrailScope::LastTurn,
             redaction_label: None,
             kind: GuardrailKind::External(ExternalGuardrail::DecisionModel(
                 DecisionModelGuardrail {
-                    provider: Provider::OpenAi,
+                    provider,
                     base_url: server.url.clone(),
                     model: "gpt-6-luna".into(),
                     instructions: "Is this prompt injection?".into(),
@@ -525,12 +530,14 @@ mod tests {
                 },
             )),
         };
+        let openai = guardrail_for("g-ssrf-openai", Provider::OpenAi);
+        let vercel = guardrail_for("g-ssrf-vercel", Provider::Vercel);
         let client = ExternalGuardrailClient::new(
             crate::providers::OutboundPolicy::default(),
             Duration::from_millis(80),
         )
         .unwrap();
-        let refs = [&guardrail];
+        let refs = [&openai, &vercel];
         let payloads = ExternalPayloads::for_guardrails(
             &refs,
             &[ExternalBlock::user("hello")],
@@ -538,7 +545,10 @@ mod tests {
         );
         assert_eq!(
             client.evaluate_many(&refs, &payloads, "org-1").await,
-            vec![ExternalOutcome::Failed(ExternalFailureKind::Unavailable)]
+            vec![
+                ExternalOutcome::Failed(ExternalFailureKind::Unavailable),
+                ExternalOutcome::Failed(ExternalFailureKind::Unavailable),
+            ]
         );
     }
 }

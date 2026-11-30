@@ -149,10 +149,11 @@ impl Provider {
             Self::OpenAi => OPENAI_BASE_URL,
             Self::Anthropic => ANTHROPIC_BASE_URL,
             Self::OpenRouter => OPENROUTER_BASE_URL,
+            Self::Xai => XAI_BASE_URL,
+            Self::Vercel => VERCEL_BASE_URL,
+            Self::GoogleAiStudio => GOOGLE_AI_STUDIO_BASE_URL,
             Self::Azure => return true,
-            Self::Bedrock | Self::Xai | Self::Vercel | Self::GoogleAiStudio | Self::Vertex => {
-                return false;
-            }
+            Self::Bedrock | Self::Vertex => return false,
         };
         base_url.trim_end_matches('/') != official
     }
