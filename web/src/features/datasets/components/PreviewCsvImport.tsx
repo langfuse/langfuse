@@ -7,7 +7,7 @@ import {
   MeasuringStrategy,
   DragOverlay,
 } from "@dnd-kit/core";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/src/components/ui/button";
 import { api } from "@/src/utils/api";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
@@ -21,7 +21,7 @@ import { InfoIcon, GripVertical } from "@langfuse/icons";
 import { useCsvMapping } from "@/src/features/datasets/hooks/useCsvMapping";
 import { useCsvDragAndDrop } from "@/src/features/datasets/hooks/useCsvDragAndDrop";
 import { useCsvImport } from "@/src/features/datasets/hooks/useCsvImport";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { CsvPreviewResult } from "@/src/features/datasets/lib/csv/types";
 
 // Helper to extract schema keys from object schema
@@ -86,26 +86,26 @@ export function PreviewCsvImport({
     expectedOutputSchemaKeys: effectiveExpectedOutputSchemaKeys,
   });
 
+  const mappingRef = useRef(mapping);
+  mappingRef.current = mapping;
+
+  const scheduleResetAfterDefaultInit = () =>
+    window.setTimeout(() => mappingRef.current.reset(), 0);
+
+  // Match the old reset effect ordering: default-column init runs first, then reset.
+  useEffect(() => {
+    const timeoutId = scheduleResetAfterDefaultInit();
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
   const handleToggleDirectMappingForInput = (value: boolean) => {
-    mapping.reset({
-      inputSchemaKeys: value ? undefined : (inputSchemaKeys ?? undefined),
-      expectedOutputSchemaKeys: useDirectMappingForExpectedOutput
-        ? undefined
-        : (expectedOutputSchemaKeys ?? undefined),
-    });
-    setUseDirectMappingForInput(value);
+    flushSync(() => setUseDirectMappingForInput(value));
+    scheduleResetAfterDefaultInit();
   };
 
   const handleToggleDirectMappingForExpectedOutput = (value: boolean) => {
-    mapping.reset({
-      inputSchemaKeys: useDirectMappingForInput
-        ? undefined
-        : (inputSchemaKeys ?? undefined),
-      expectedOutputSchemaKeys: value
-        ? undefined
-        : (expectedOutputSchemaKeys ?? undefined),
-    });
-    setUseDirectMappingForExpectedOutput(value);
+    flushSync(() => setUseDirectMappingForExpectedOutput(value));
+    scheduleResetAfterDefaultInit();
   };
 
   // Drag and drop
