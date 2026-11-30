@@ -2471,7 +2471,10 @@ function GutterContent({
           <span className="shrink-0">
             <ItemTypeIcon type={node.type as LangfuseItemType} size="sm" />
           </span>
-          <span className="text-foreground truncate text-xs" title={node.name}>
+          <span
+            className="ph-no-capture text-foreground truncate text-xs"
+            title={node.name}
+          >
             {node.name}
           </span>
         </div>
