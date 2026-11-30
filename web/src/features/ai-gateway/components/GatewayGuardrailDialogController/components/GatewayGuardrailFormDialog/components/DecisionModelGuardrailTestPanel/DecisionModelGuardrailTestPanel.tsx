@@ -8,8 +8,10 @@ import {
   ConnectionTestStatus,
   type ConnectionTestFailure,
 } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
-import type { DecisionModelGuardrailTestQuestionResult } from "@/src/features/ai-gateway/server/guardrails/validateDecisionModelGuardrail";
-import type { GatewayGuardrailUiAction } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import type {
+  DecisionModelGuardrailTestQuestionResult,
+  GatewayGuardrailUiAction,
+} from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 export type DecisionModelGuardrailTestPanelProps = {
   value: string;

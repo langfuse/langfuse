@@ -1,18 +1,8 @@
-import { InvalidRequestError } from "@langfuse/shared";
-import { decrypt } from "@langfuse/shared/encryption";
-import { decryptAndParseExtraHeaders } from "@langfuse/shared/src/server";
 import type { z } from "zod/v4";
 
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
-import { validateBedrockGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateBedrockGuardrail";
-import {
-  validateDecisionModelGuardrail,
-  type DecisionModelGuardrailTestQuestionResult,
-} from "@/src/features/ai-gateway/server/guardrails/validateDecisionModelGuardrail";
-import { validateLakeraGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateLakeraGuardrail";
-import { validateOpenAiModerationGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateOpenAiModerationGuardrail";
 import {
   decodeBedrockApiKey,
   encodeBedrockCredential,
@@ -53,8 +43,10 @@ export type ResolvedGuardrailConnection = {
 };
 
 /**
- * Everything the control plane does per external guardrail provider. Adding a
- * provider means adding a config schema, a gateway type, and an entry here.
+ * Pure control-plane config parsing, `/resolve` serialization, and credential
+ * encoding per external guardrail provider. Adding a provider means adding a
+ * config schema, a gateway type, an entry here, and its validation handler in
+ * `GatewayGuardrailService`.
  */
 export const EXTERNAL_GUARDRAIL_PROVIDERS = {
   BEDROCK: externalGuardrailProvider({
@@ -65,7 +57,6 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
       guardrail_version: config.guardrailVersion,
       region: config.region,
     }),
-    validate: validateBedrockGuardrail,
     // Same shape as LLM connections so SigV4 access keys can share the column later.
     encodeCredential: encodeBedrockCredential,
     decodeCredential: decodeBedrockApiKey,
@@ -76,7 +67,6 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
     toCachedFields: (config) => ({
       region: config.region,
     }),
-    validate: validateOpenAiModerationGuardrail,
   }),
   LAKERA: externalGuardrailProvider({
     gatewayType: "lakera",
@@ -85,7 +75,6 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
       region: config.region,
       ...(config.projectId ? { project_id: config.projectId } : {}),
     }),
-    validate: validateLakeraGuardrail,
   }),
   DECISION_MODEL: connectionExternalGuardrailProvider({
     gatewayType: "decision_model",
@@ -127,34 +116,6 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
           : {}),
       };
     },
-    validate: async (config, connection, options) => {
-      let apiKey: string;
-      let extraHeaders: Record<string, string>;
-      try {
-        apiKey = decrypt(connection.encryptedCredential);
-        extraHeaders =
-          decryptAndParseExtraHeaders(connection.extraHeaders) ?? {};
-      } catch {
-        throw new InvalidRequestError(
-          "Selected gateway connection credentials could not be read. Re-save the connection and try again.",
-        );
-      }
-      const upstream = getGatewayUpstream({
-        provider: connection.provider,
-        apiFormat: "openai.decisions",
-        config: connection.config,
-        baseURL: connection.baseURL,
-        credential: apiKey,
-      });
-      return validateDecisionModelGuardrail({
-        ...config,
-        baseUrl: upstream.baseUrl,
-        baseURL: connection.baseURL,
-        apiKey,
-        extraHeaders,
-        sampleInput: options?.sampleInput,
-      });
-    },
   }),
 } satisfies Record<GatewayExternalGuardrailType, unknown>;
 
@@ -182,7 +143,6 @@ function externalGuardrailProvider<
   gatewayType: Type;
   configSchema: Schema;
   toCachedFields: (config: z.output<Schema>) => CachedExternalFields<Type>;
-  validate: (params: z.output<Schema> & { apiKey: string }) => Promise<void>;
   encodeCredential?: (apiKey: string) => string;
   decodeCredential?: (credential: string) => string;
 }) {
@@ -198,9 +158,6 @@ function externalGuardrailProvider<
     requireConfig: (config: unknown): z.output<Schema> =>
       definition.configSchema.parse(config),
     getConnectionId: (_config: unknown): string | null => null,
-    /** Checks `config` and `apiKey` against the provider; throws `ProviderCredentialRejectedError`. */
-    validate: (config: unknown, apiKey: string) =>
-      definition.validate({ ...definition.configSchema.parse(config), apiKey }),
     /** Cached `/resolve` fields of a stored config, or `null` when it no longer parses. */
     toCachedFields: (config: unknown) => {
       const parsed = parseConfig(config);
@@ -233,11 +190,6 @@ function connectionExternalGuardrailProvider<
     config: z.output<Schema>,
     connection: ResolvedGuardrailConnection,
   ) => CachedExternalFields<Type> | null;
-  validate: (
-    config: z.output<Schema>,
-    connection: ResolvedGuardrailConnection,
-    options?: { sampleInput?: string },
-  ) => Promise<DecisionModelGuardrailTestQuestionResult[]>;
 }) {
   const parseConfig = (config: unknown): z.output<Schema> | null => {
     const parsed = definition.configSchema.safeParse(config);
@@ -253,16 +205,6 @@ function connectionExternalGuardrailProvider<
       const parsed = parseConfig(config);
       return parsed ? definition.getConnectionId(parsed) : null;
     },
-    validateWithConnection: (
-      config: unknown,
-      connection: ResolvedGuardrailConnection,
-      options?: { sampleInput?: string },
-    ) =>
-      definition.validate(
-        definition.configSchema.parse(config),
-        connection,
-        options,
-      ),
     toCachedFieldsWithConnection: (
       config: unknown,
       connection: ResolvedGuardrailConnection | undefined,

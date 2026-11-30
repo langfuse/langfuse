@@ -29,7 +29,6 @@ import {
 import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailFields/DecisionModelGuardrailFields";
 import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
-import type { DecisionModelGuardrailTestQuestionResult } from "@/src/features/ai-gateway/server/guardrails/validateDecisionModelGuardrail";
 import {
   GatewayGuardrailTargetsInput,
   type GatewayGuardrailTargetPicker,
@@ -81,6 +80,7 @@ import {
   supportsEntireInputScope,
   validateContainsWordsText,
   validateSecretPrefix,
+  type DecisionModelGuardrailTestQuestionResult,
   type GatewayGuardrailPreset,
   type GatewayGuardrailTemplateKind,
   type GatewayGuardrailUiAction,

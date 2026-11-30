@@ -13,6 +13,7 @@ import { Prisma, Role, type PrismaClient } from "@langfuse/shared/src/db";
 import { MAX_TIME_SERIES_BREAKDOWN_VALUES } from "@langfuse/shared/query";
 import { organizationRoleAccessRights } from "@langfuse/shared/rbac";
 import {
+  decryptAndParseExtraHeaders,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,
   logger,
@@ -46,8 +47,12 @@ import {
   EXTERNAL_GUARDRAIL_PROVIDERS,
   type ResolvedGuardrailConnection,
 } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
+import { bedrockRuntimeOrigin } from "@/src/features/ai-gateway/server/provider/bedrock";
+import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
 import { GatewayProviderRepository } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderRepository";
+import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
+  getGatewayUpstream,
   providerSupportsApiFormat,
   type GatewayCachedGuardrailScope,
   type GatewayCachedGuardrails,
@@ -56,6 +61,7 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GATEWAY_USER_SCOPE } from "@/src/features/ai-gateway/server/team/gatewayTeamService";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import {
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
@@ -67,10 +73,14 @@ import {
   isKnownGuardrailPreset,
   resolveSupportedGuardrailAction,
   resolveSupportedGuardrailScope,
+  type DecisionModelGuardrailTestQuestionResult,
+  type GatewayDecisionModelGuardrailConfig,
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
   type GatewayGuardrailAssignmentInput,
   type GatewayGuardrailPreset,
+  type GatewayLakeraGuardrailConfig,
+  type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { assertUnreachable } from "@/src/utils/types";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
@@ -400,15 +410,17 @@ export class GatewayGuardrailService {
     apiKey?: string;
     sampleInput?: string;
   }) {
-    const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-    if (provider.usesGatewayConnection) {
-      const parsedConfig = provider.requireConfig(params.config);
+    if (params.type === "DECISION_MODEL") {
+      const parsedConfig =
+        EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.requireConfig(
+          params.config,
+        );
       const connection = await this.requireDecisionModelConnection(
         params.organizationId,
         parsedConfig.connectionId,
         parsedConfig.model,
       );
-      const decisionModelResults = await provider.validateWithConnection(
+      const decisionModelResults = await validateDecisionModelGuardrail(
         parsedConfig,
         connection,
         { sampleInput: params.sampleInput },
@@ -416,7 +428,7 @@ export class GatewayGuardrailService {
       return { success: true as const, decisionModelResults };
     }
     const apiKey = params.apiKey || (await this.readStoredApiKey(params));
-    await provider.validate(params.config, apiKey);
+    await validateApiKeyGuardrail(params.type, params.config, apiKey);
     return { success: true as const };
   }
 
@@ -490,21 +502,28 @@ export class GatewayGuardrailService {
     let encryptedCredential: string | null = null;
     let compiledPatterns: string[] | null = null;
     if (params.type !== "REGEX") {
-      const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
-      if (provider.usesGatewayConnection) {
-        const parsedConfig = provider.requireConfig(params.config);
+      if (params.type === "DECISION_MODEL") {
+        const parsedConfig =
+          EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL.requireConfig(
+            params.config,
+          );
         const connection = await this.requireDecisionModelConnection(
           params.organizationId,
           parsedConfig.connectionId,
           parsedConfig.model,
         );
-        await provider.validateWithConnection(parsedConfig, connection);
+        await validateDecisionModelGuardrail(parsedConfig, connection);
         config = parsedConfig;
       } else {
         if (!params.apiKey) {
           throw new InvalidRequestError("Enter an API key");
         }
-        await provider.validate(params.config, params.apiKey);
+        await validateApiKeyGuardrail(
+          params.type,
+          params.config,
+          params.apiKey,
+        );
+        const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
         config = provider.requireConfig(params.config);
         encryptedCredential = encrypt(provider.encodeCredential(params.apiKey));
       }
@@ -597,9 +616,9 @@ export class GatewayGuardrailService {
       params.type === "REGEX" ? params.redactionLabel : undefined,
     );
     if (params.type !== "REGEX") {
-      const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
       const existing = await this.findExternalCredential(params);
-      if (provider.usesGatewayConnection) {
+      if (params.type === "DECISION_MODEL") {
+        const provider = EXTERNAL_GUARDRAIL_PROVIDERS.DECISION_MODEL;
         const parsedConfig = provider.requireConfig(params.config);
         if (!provider.isSameConfig(existing.config, parsedConfig)) {
           const connection = await this.requireDecisionModelConnection(
@@ -607,17 +626,21 @@ export class GatewayGuardrailService {
             parsedConfig.connectionId,
             parsedConfig.model,
           );
-          await provider.validateWithConnection(parsedConfig, connection);
+          await validateDecisionModelGuardrail(parsedConfig, connection);
         }
-      } else if (
-        params.apiKey !== undefined ||
-        !provider.isSameConfig(existing.config, params.config)
-      ) {
-        await provider.validate(
-          params.config,
-          params.apiKey ??
-            decryptStoredApiKey(params.type, existing.encryptedCredential),
-        );
+      } else {
+        const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+        if (
+          params.apiKey !== undefined ||
+          !provider.isSameConfig(existing.config, params.config)
+        ) {
+          await validateApiKeyGuardrail(
+            params.type,
+            params.config,
+            params.apiKey ??
+              decryptStoredApiKey(params.type, existing.encryptedCredential),
+          );
+        }
       }
     }
 
@@ -1318,6 +1341,252 @@ function toGuardrailDto(
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
+}
+
+const EXTERNAL_GUARDRAIL_TEST_TIMEOUT_MS = 10_000;
+const EXTERNAL_GUARDRAIL_TEST_FAILED_MESSAGE = "Guardrail test failed";
+
+// Mirrors the gateway's `moderation_origin` region-to-host mapping.
+const OPENAI_MODERATION_ORIGINS = {
+  us: "https://api.openai.com",
+  eu: "https://eu.api.openai.com",
+} as const satisfies Record<
+  GatewayOpenAiModerationGuardrailConfig["region"],
+  string
+>;
+
+// Mirrors the gateway's `lakera::origin` region-to-host mapping.
+const LAKERA_GUARD_ORIGINS = {
+  eu: "https://eu.api.lakera.ai",
+  us: "https://us.api.lakera.ai",
+  "ap-southeast-1": "https://ap-southeast-1.api.lakera.ai",
+} as const satisfies Record<GatewayLakeraGuardrailConfig["region"], string>;
+
+async function validateApiKeyGuardrail(
+  type: Exclude<GatewayExternalGuardrailType, "DECISION_MODEL">,
+  rawConfig: unknown,
+  apiKey: string,
+): Promise<void> {
+  switch (type) {
+    case "BEDROCK": {
+      const config =
+        EXTERNAL_GUARDRAIL_PROVIDERS.BEDROCK.requireConfig(rawConfig);
+      const origin = bedrockRuntimeOrigin({ region: config.region });
+      await postExternalGuardrailTest({
+        url: `${origin}/guardrail/${encodeURIComponent(config.guardrailId)}/version/${encodeURIComponent(config.guardrailVersion)}/apply`,
+        apiKey,
+        body: { source: "INPUT", content: [{ text: { text: "Hello" } }] },
+        providerName: "Amazon Bedrock",
+        unreachableMessage:
+          "Could not reach Amazon Bedrock in the selected region.",
+        isExpectedResponse: (json) => {
+          const action = (json as { action?: unknown } | null)?.action;
+          return action === "NONE" || action === "GUARDRAIL_INTERVENED";
+        },
+      });
+      return;
+    }
+    case "OPENAI_MODERATION": {
+      const config =
+        EXTERNAL_GUARDRAIL_PROVIDERS.OPENAI_MODERATION.requireConfig(rawConfig);
+      await postExternalGuardrailTest({
+        url: `${OPENAI_MODERATION_ORIGINS[config.region]}/v1/moderations`,
+        apiKey,
+        body: { model: "omni-moderation-latest", input: ["Hello"] },
+        providerName: "OpenAI",
+        unreachableMessage: "Could not reach the OpenAI Moderation API.",
+        isExpectedResponse: (json) => {
+          const results = (json as { results?: unknown } | null)?.results;
+          return Array.isArray(results) && results.length === 1;
+        },
+      });
+      return;
+    }
+    case "LAKERA": {
+      const config =
+        EXTERNAL_GUARDRAIL_PROVIDERS.LAKERA.requireConfig(rawConfig);
+      await postExternalGuardrailTest({
+        url: `${LAKERA_GUARD_ORIGINS[config.region]}/v2/guard`,
+        apiKey,
+        body: {
+          messages: [{ role: "user", content: "Hello" }],
+          ...(config.projectId ? { project_id: config.projectId } : {}),
+        },
+        providerName: "Lakera Guard",
+        unreachableMessage:
+          "Could not reach Lakera Guard in the selected region.",
+        isExpectedResponse: (json) =>
+          typeof (json as { flagged?: unknown } | null)?.flagged === "boolean",
+      });
+      return;
+    }
+    default:
+      assertUnreachable(type);
+  }
+}
+
+async function validateDecisionModelGuardrail(
+  config: GatewayDecisionModelGuardrailConfig,
+  connection: ResolvedGuardrailConnection,
+  options?: { sampleInput?: string },
+): Promise<DecisionModelGuardrailTestQuestionResult[]> {
+  let apiKey: string;
+  let extraHeaders: Record<string, string>;
+  try {
+    apiKey = decrypt(connection.encryptedCredential);
+    extraHeaders = decryptAndParseExtraHeaders(connection.extraHeaders) ?? {};
+  } catch {
+    throw new InvalidRequestError(
+      "Selected gateway connection credentials could not be read. Re-save the connection and try again.",
+    );
+  }
+  const upstream = getGatewayUpstream({
+    provider: connection.provider,
+    apiFormat: "openai.decisions",
+    config: connection.config,
+    baseURL: connection.baseURL,
+    credential: apiKey,
+  });
+
+  const expectedNames = config.questions.map((question) => question.id);
+  const json = await postExternalGuardrailTest({
+    url: `${upstream.baseUrl.replace(/\/+$/, "")}/decisions`,
+    apiKey,
+    baseURL: connection.baseURL,
+    extraHeaders,
+    body: {
+      model: config.model,
+      input: options?.sampleInput ?? "Hello",
+      questions: config.questions.map((question) => ({
+        type: "predicate",
+        name: question.id,
+        instructions: formatDecisionModelPredicateInstructions(
+          question.question,
+          question.criteria,
+        ),
+      })),
+    },
+    providerName: "Decision model",
+    unreachableMessage:
+      "Could not reach the decision model endpoint on the selected connection.",
+    isExpectedResponse: (response) =>
+      extractPredicateProbabilities(response, expectedNames) !== null,
+  });
+
+  const probabilities = extractPredicateProbabilities(json, expectedNames)!;
+  return config.questions.map((question) => {
+    const probability = probabilities.get(question.id)!;
+    return {
+      id: question.id,
+      question: question.question,
+      probability,
+      threshold: question.threshold,
+      matched: probability >= question.threshold,
+    };
+  });
+}
+
+async function postExternalGuardrailTest(params: {
+  url: string;
+  apiKey: string;
+  body: unknown;
+  providerName: string;
+  unreachableMessage: string;
+  isExpectedResponse: (json: unknown) => boolean;
+  baseURL?: string | null;
+  extraHeaders?: Record<string, string>;
+}) {
+  const extraHeaders = params.extraHeaders ?? {};
+  const fetcher = getGatewayFetch({
+    baseURL: params.baseURL ?? null,
+    extraHeaders,
+    logContext: `AI Gateway ${params.providerName} guardrail validation`,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(params.url, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(EXTERNAL_GUARDRAIL_TEST_TIMEOUT_MS),
+      headers: {
+        ...extraHeaders,
+        authorization: `Bearer ${params.apiKey}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify(params.body),
+    });
+  } catch (error) {
+    if (error instanceof InvalidRequestError) throw error;
+    throw new ProviderCredentialRejectedError(
+      { status: null, body: params.unreachableMessage },
+      EXTERNAL_GUARDRAIL_TEST_FAILED_MESSAGE,
+    );
+  }
+
+  const body = await response.text().catch(() => "");
+  if (!response.ok) {
+    throw new ProviderCredentialRejectedError(
+      {
+        status: response.status,
+        body:
+          body ||
+          response.statusText ||
+          `${params.providerName} rejected the request.`,
+      },
+      EXTERNAL_GUARDRAIL_TEST_FAILED_MESSAGE,
+    );
+  }
+
+  let json: unknown;
+  try {
+    json = JSON.parse(body);
+  } catch {
+    json = null;
+  }
+  if (!params.isExpectedResponse(json)) {
+    throw new ProviderCredentialRejectedError(
+      {
+        status: response.status,
+        body: `Unexpected response from ${params.providerName}.`,
+      },
+      EXTERNAL_GUARDRAIL_TEST_FAILED_MESSAGE,
+    );
+  }
+  return json;
+}
+
+function extractPredicateProbabilities(
+  json: unknown,
+  expectedNames: readonly string[],
+): Map<string, number> | null {
+  if (!json || typeof json !== "object" || !("answers" in json)) return null;
+  const answers = (json as { answers?: unknown }).answers;
+  if (!Array.isArray(answers)) return null;
+
+  const probabilities = new Map<string, number>();
+  for (const name of expectedNames) {
+    const matching = answers.filter(
+      (entry): entry is Record<string, unknown> =>
+        Boolean(entry) &&
+        typeof entry === "object" &&
+        (entry as { name?: unknown }).name === name,
+    );
+    if (matching.length !== 1) return null;
+    const answer = matching[0];
+    if (
+      answer.type !== "predicate" ||
+      typeof answer.probability !== "number" ||
+      !Number.isFinite(answer.probability) ||
+      answer.probability < 0 ||
+      answer.probability > 1
+    ) {
+      return null;
+    }
+    probabilities.set(name, answer.probability);
+  }
+  return probabilities;
 }
 
 function audit(

@@ -397,10 +397,6 @@ const GatewayBedrockGuardrailConfigSchema = z.object({
     .regex(BEDROCK_AWS_REGION_REGEX, "Select a valid AWS region"),
 });
 
-export type GatewayBedrockGuardrailConfig = z.infer<
-  typeof GatewayBedrockGuardrailConfigSchema
->;
-
 /** API key of an external guardrail provider, sent as a bearer token. */
 export const GatewayExternalGuardrailApiKeySchema = z
   .string()
@@ -535,6 +531,14 @@ const GatewayDecisionModelGuardrailConfigSchema = z.object({
 export type GatewayDecisionModelGuardrailConfig = z.infer<
   typeof GatewayDecisionModelGuardrailConfigSchema
 >;
+
+export type DecisionModelGuardrailTestQuestionResult = {
+  id: string;
+  question: string;
+  probability: number;
+  threshold: number;
+  matched: boolean;
+};
 
 const GatewayGuardrailSecretPrefixSchema = z
   .string()
