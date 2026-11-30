@@ -117,7 +117,7 @@ function RegionOptionsList({
   onSelect,
 }: RegionOptionsListProps) {
   return (
-    <Command>
+    <Command filter={filterRegionOption}>
       <CommandInput placeholder="Search regions" />
       <CommandList id={listId}>
         <CommandEmpty>No matching region</CommandEmpty>
@@ -154,4 +154,15 @@ function RegionOptionsList({
       </CommandList>
     </Command>
   );
+}
+
+function filterRegionOption(
+  value: string,
+  search: string,
+  keywords?: string[],
+) {
+  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return 1;
+  const haystack = `${value} ${keywords?.join(" ") ?? ""}`.toLowerCase();
+  return terms.every((term) => haystack.includes(term)) ? 1 : 0;
 }
