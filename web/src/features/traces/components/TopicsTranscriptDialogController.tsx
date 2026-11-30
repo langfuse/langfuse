@@ -4,6 +4,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Codeblock } from "@/src/components/design-system/Codeblock/Codeblock";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { useLangfuseV4WriteMode } from "@/src/features/organizations/hooks";
 import { useCanViewTopics } from "@/src/features/topics/topicsAccess";
 import { type TranscriptSource } from "@/src/features/traces/components/InternalTranscriptDialogController";
@@ -16,9 +17,10 @@ export function TopicsTranscriptDialogController({
   children: (control: { openDialog: (() => void) | undefined }) => ReactNode;
 }) {
   const canViewTopics = useCanViewTopics(source.projectId);
+  const { isV4 } = useReadPath();
   const v4WriteMode = useLangfuseV4WriteMode();
 
-  if (!canViewTopics || !v4WriteMode || v4WriteMode === "legacy") {
+  if (!canViewTopics || !isV4 || !v4WriteMode || v4WriteMode === "legacy") {
     return children({ openDialog: undefined });
   }
 
