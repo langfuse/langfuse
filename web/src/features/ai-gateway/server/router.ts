@@ -65,8 +65,8 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
 import {
+  getGatewayBedrockCrossAccountRole,
   getGatewayBedrockExternalId,
-  getGatewayBedrockIamRoleAuth,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
@@ -401,14 +401,16 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  bedrockIamRoleAuth: protectedOrganizationProcedure
+  /** The deployment's AWS cross-account role ARN that Bedrock IAM roles must trust, or null when unconfigured. */
+  getBedrockCrossAccountRole: protectedOrganizationProcedure
     .input(organizationInput)
     .query(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return getGatewayBedrockIamRoleAuth();
+      return getGatewayBedrockCrossAccountRole();
     }),
 
-  bedrockExternalId: protectedOrganizationProcedureWithoutTracing
+  /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
+  getBedrockExternalId: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
         nonce: z.uuid(),

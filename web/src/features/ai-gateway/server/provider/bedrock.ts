@@ -74,7 +74,7 @@ export function bedrockControlPlaneOrigin(config: GatewayBedrockConfig) {
   return `https://bedrock.${config.region}.amazonaws.com`;
 }
 
-export function getGatewayBedrockIamRoleAuth() {
+export function getGatewayBedrockCrossAccountRole() {
   return {
     crossAccountRoleArn: getCrossAccountRoleArn(),
   };
@@ -87,7 +87,7 @@ export async function getGatewayBedrockExternalId(params: {
   connectionId?: string;
   guardrailId?: string;
 }) {
-  const { crossAccountRoleArn } = getGatewayBedrockIamRoleAuth();
+  const { crossAccountRoleArn } = getGatewayBedrockCrossAccountRole();
   if (!crossAccountRoleArn) {
     throw new ForbiddenError(
       "IAM role auth for Bedrock is not available on this deployment.",

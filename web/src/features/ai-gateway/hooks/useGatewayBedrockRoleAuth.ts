@@ -30,7 +30,7 @@ export function useGatewayBedrockRoleAuth(params: {
 }): GatewayBedrockRoleAuthState {
   const [defaultNonce] = useState(() => crypto.randomUUID());
   const nonce = params.nonce ?? defaultNonce;
-  const authQuery = api.aiGateway.bedrockIamRoleAuth.useQuery(
+  const authQuery = api.aiGateway.getBedrockCrossAccountRole.useQuery(
     { orgId: params.organizationId },
     { enabled: params.enabled },
   );
@@ -38,7 +38,7 @@ export function useGatewayBedrockRoleAuth(params: {
   const isAvailable = crossAccountRoleArn !== null;
 
   const reveal = useExternalIdReveal(true);
-  const externalIdQuery = api.aiGateway.bedrockExternalId.useQuery(
+  const externalIdQuery = api.aiGateway.getBedrockExternalId.useQuery(
     {
       orgId: params.organizationId,
       nonce,
