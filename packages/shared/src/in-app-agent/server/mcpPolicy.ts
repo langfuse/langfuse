@@ -228,10 +228,6 @@ export const IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES = {
     approval: "auto",
     availability: { scope: "project:read" },
   },
-  listProjects: {
-    approval: "auto",
-    availability: { scope: "project:read" },
-  },
   getMedia: {
     approval: "auto",
     availability: { scope: "project:read" },
