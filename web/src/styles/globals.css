@@ -31,13 +31,6 @@
     var(--font-plex-mono, "IBM Plex Mono"), ui-monospace, SFMono-Regular, Menlo,
     Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
-  /* Weight ROLES — two weights exist in this app: regular and bold.
-     Both are font-relative, so components never hardcode numbers.
-     Each role uses Tailwind's built-in name, so the `font-normal` and
-     `font-bold` utilities ARE the roles; `--font-weight-bold` deliberately
-     overrides the built-in 700. Bold follows the text size: 540 up to 14px,
-     500 above (`--bold-weight-*`, set by the `text-*` size utilities).
-     font-medium / font-semibold / raw numbers are drift. */
   --font-weight-normal: 400;
   --font-weight-bold: 540;
 }
@@ -265,7 +258,7 @@
   --text-3xl--line-height: 1.25;
   --text-3xl--font-weight: var(--font-weight-normal);
 
-  /* Bold weight per text size: 540 up to 14px, 500 above. */
+  /* Bold weight per text size, applied by `@utility text-*` below. */
   --bold-weight-2xs: 540;
   --bold-weight-xs: 540;
   --bold-weight-sm: 540;
@@ -1007,9 +1000,7 @@
   }
 }
 
-/* Every size utility also sets the bold weight for its size, so `font-bold`
-   follows the text size, variants and `@apply` included. Small sizes set it
-   too, so a small label inside a large block gets its own weight. */
+/* Adds to Tailwind's `text-*` utilities, does not replace them. */
 @utility text-* {
   --font-weight-bold: --value(--bold-weight-*);
 }

@@ -228,7 +228,6 @@ it("finds the faces fonts.ts loads", () => {
   ]);
 });
 
-// Declared heavier than a bold weight of 500 or less, that bold gets the Regular face.
 it("declares the bold mono face at or below the lightest bold weight", () => {
   const fontsSource = readFileSync(
     join(import.meta.dirname, "fonts.ts"),

@@ -3,20 +3,6 @@ import { type TSESTree } from "@typescript-eslint/utils";
 import { createRule } from "../util.js";
 import { extractTailwindUtilityTokens } from "../rule-helpers/tailwind.js";
 
-// The app uses a two-weight type system: text-* size tokens carry the
-// regular weight (--font-weight-normal) and `font-bold` is the bold role
-// (--font-weight-bold). Any other weight utility escapes the system.
-//
-// Banned: font-thin, font-extralight, font-light, font-medium, font-semibold,
-// font-extrabold, font-black, font-regular (not a utility: the regular role
-// is `font-normal`), and arbitrary numeric weights like `font-[550]`
-// — including variant-prefixed (`hover:font-semibold`, `dark:font-semibold`,
-// `md:font-light`, `data-[state=open]:font-light`) and important-marked
-// (`!font-semibold`, `font-semibold!`) forms.
-//
-// Allowed: `font-bold` (the bold role) and `font-normal` (the regular role,
-// e.g. to undo an inherited bold). Font-family utilities
-// (`font-sans`, `font-mono`, `font-[Inter]`) are untouched.
 const FORBIDDEN_FONT_WEIGHT_UTILITIES = new Set([
   "font-thin",
   "font-extralight",
