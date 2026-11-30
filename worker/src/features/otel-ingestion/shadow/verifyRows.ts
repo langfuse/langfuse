@@ -1,4 +1,4 @@
-import { PreparedEvent } from "@langfuse/native";
+import { PreparedEvent, shadowInputMismatchRule } from "@langfuse/native";
 import {
   logger,
   queryClickhouse,
@@ -51,6 +51,17 @@ type Comparison = {
   readError?: string;
 };
 
+/** Input hashes identify the exact stored values seen by the comparison read. */
+type StoredDifference = [
+  id: RowId,
+  columns: string[],
+  tsHash: string,
+  rustHash: string,
+];
+type StoredComparison = Omit<Comparison, "different" | "changedColumns"> & {
+  differences: StoredDifference[];
+};
+
 const METRIC = "langfuse.ingestion.otel.shadow.rows";
 /** Both writers flush on an interval, so rows are read once they had time to land. */
 const SETTLE_MS = 20_000;
@@ -62,6 +73,8 @@ const SETTLE_MS = 20_000;
 const FIELD_BYTES = 100_000;
 const ID_FIELDS_PER_READ = 4;
 const READ_TIMEOUT_S = 60;
+const MAX_RULE_INPUTS = 64;
+const RULE_READ_BYTES = 16 * 1024 * 1024;
 /**
  * A batch is sampled only while fewer rows than this wait to be compared, so
  * sampling slows down to what the comparison keeps up with.
@@ -208,7 +221,9 @@ function takeSettled(now: number): Sample[] {
  * names in one more. A full parameter starts the next one, and a full read
  * starts the next read, so a large file's rows can span several reads.
  */
-function packRowsIntoReads(samples: Sample[]): Read[] {
+function packRowsIntoReads(
+  samples: Pick<Sample, "fileKey" | "rows">[],
+): Read[] {
   const reads: Read[] = [];
   let read: Read = { idFields: [[]], fileKeys: [] };
   let idBytes = 0;
@@ -275,14 +290,25 @@ const inWantedGranules = `(project_id, toStartOfMinute(start_time), xxHash32(tra
 /** Exactly the wanted rows. An id starts with its file's position in {files}. */
 const isWantedRow = `(indexOf({files: Array(String)}, blob_storage_file_path), project_id, trace_id, span_id, start_time) IN ids`;
 
+const storedRowId = `(project_id, trace_id, span_id, toString(start_time, 'UTC'))`;
+const inputKey = (file: string, id: RowId, side: string, hash: string) =>
+  JSON.stringify([file, ...id, side, hash]);
+
 /** The wanted rows one table stores, each with its column hashes. */
 const storedRows = (side: "ts" | "rust", table: string) => `
     SELECT '${side}' AS side, blob_storage_file_path AS file,
-      trace_id, span_id, start_time, event_ts,
+      project_id, trace_id, span_id, start_time, event_ts,
       ${columnHashes} AS hashes
     FROM ${table}
     WHERE ${inWantedGranules}
       AND ${isWantedRow}`;
+
+const wantedIds = (idFields: number) =>
+  `arrayConcat(${Array.from(
+    { length: idFields },
+    (_, field) =>
+      `{ids${field}: Array(Tuple(UInt64, String, String, String, DateTime64(6, 'UTC')))}`,
+  ).join(", ")}) AS ids`;
 
 /**
  * Reads the given rows of many files from both tables in one pass and returns
@@ -298,19 +324,14 @@ const storedRows = (side: "ts" | "rust", table: string) => `
  * values for the same row.
  */
 const query = (idFields: number) => `
-WITH
-  arrayConcat(${Array.from(
-    { length: idFields },
-    (_, field) =>
-      `{ids${field}: Array(Tuple(UInt64, String, String, String, DateTime64(6, 'UTC')))}`,
-  ).join(", ")}) AS ids,
+WITH ${wantedIds(idFields)},
   ts_stored AS (${storedRows("ts", "events_full")}
   ),
   rust_stored AS (${storedRows("rust", "events_native_test")}
   ),
   paired AS (
     SELECT
-      file, trace_id, span_id, start_time,
+      file, project_id, trace_id, span_id, start_time,
       countIf(side = 'ts') AS ts_rows,
       countIf(side = 'rust') AS rust_rows,
       argMaxIf(hashes, event_ts, side = 'ts') AS ts,
@@ -318,16 +339,15 @@ WITH
       if(ts_rows > 0 AND rust_rows > 0,
          arrayFilter(name -> ts[name] != rust[name], mapKeys(ts)), []) AS changed
     FROM (SELECT * FROM ts_stored UNION ALL SELECT * FROM rust_stored)
-    GROUP BY file, trace_id, span_id, start_time
+    GROUP BY file, project_id, trace_id, span_id, start_time
   )
 SELECT
   file,
   toUInt32(count()) AS found,
   toUInt32(countIf(ts_rows = 0)) AS missing_ts,
   toUInt32(countIf(rust_rows = 0)) AS missing_rust,
-  toUInt32(countIf(notEmpty(changed))) AS different,
-  groupUniqArrayArray(changed) AS changedColumns,
-  groupArrayIf(3)(span_id, ts_rows = 0 OR rust_rows = 0 OR notEmpty(changed)) AS exampleSpanIds
+  groupArrayIf(3)(span_id, ts_rows = 0 OR rust_rows = 0) AS exampleSpanIds,
+  groupArrayIf((${storedRowId}, changed, toString(ts['input']), toString(rust['input'])), notEmpty(changed)) AS differences
 FROM paired
 GROUP BY file`;
 
@@ -341,38 +361,135 @@ const nothingFound = (file: string): Comparison => ({
   exampleSpanIds: [],
 });
 
-/** Run one read. A failed read answers for each of its files with the failure class. */
-async function compare({ idFields, fileKeys }: Read): Promise<Comparison[]> {
+function queryRows<T>({ idFields, fileKeys }: Read, sql: string) {
+  return queryClickhouse<T>({
+    query: sql,
+    params: {
+      ...Object.fromEntries(
+        idFields.map((ids, field) => [
+          `ids${field}`,
+          ids.map((id) => new TupleParam(id)),
+        ]),
+      ),
+      files: fileKeys,
+    },
+    useMultipartParamsAuto: true,
+    // Read where the rows were written, before replicas catch up.
+    preferredClickhouseService: "ReadWrite",
+    // The client waits longer than the server limit, so that limit is what ends a slow read.
+    clickhouseConfigs: { request_timeout: (READ_TIMEOUT_S + 10) * 1000 },
+    clickhouseSettings: {
+      enable_named_columns_in_function_tuple: 1,
+      // Columns ClickHouse derives follow from the compared ones.
+      asterisk_include_alias_columns: 0,
+      asterisk_include_materialized_columns: 0,
+      max_threads: 2,
+      max_execution_time: READ_TIMEOUT_S,
+      timeout_overflow_mode: "throw",
+    },
+  });
+}
+
+// A second, batched read fetches only differing inputs. Bound both the number
+// and size of values sent to the worker. Unexamined differences stay visible.
+async function explainInputDifferences(files: StoredComparison[]) {
+  const candidates = files
+    .flatMap(({ file, differences }) =>
+      differences
+        .filter(([, columns]) => columns.includes("input"))
+        .map((difference) => ({ file, difference })),
+    )
+    .slice(0, MAX_RULE_INPUTS);
+  const [read] = packRowsIntoReads(
+    candidates.map(({ file, difference: [id] }) => ({
+      fileKey: file,
+      rows: [id],
+    })),
+  );
+  const explained = new Map<StoredDifference, string>();
+  if (!read) return explained;
+
+  const bytesPerInput = Math.floor(RULE_READ_BYTES / (2 * candidates.length));
+  const select = (side: "ts" | "rust", table: string) => `
+    SELECT '${side}' AS side, blob_storage_file_path AS file, ${storedRowId} AS id,
+      argMax((toString(sipHash64(tuple(input))),
+              if(length(input) <= ${bytesPerInput}, input, NULL)), event_ts) AS stored
+    FROM ${table}
+    WHERE ${inWantedGranules} AND ${isWantedRow}
+    GROUP BY blob_storage_file_path, project_id, trace_id, span_id, start_time`;
   try {
-    return await queryClickhouse<Comparison>({
-      query: query(idFields.length),
-      params: {
-        ...Object.fromEntries(
-          idFields.map((ids, field) => [
-            `ids${field}`,
-            ids.map((id) => new TupleParam(id)),
-          ]),
-        ),
-        files: fileKeys,
-      },
-      useMultipartParamsAuto: true,
-      // Read where the rows were written, before replicas catch up.
-      preferredClickhouseService: "ReadWrite",
-      // The client waits longer than the server limit, so that limit is what ends a slow read.
-      clickhouseConfigs: { request_timeout: (READ_TIMEOUT_S + 10) * 1000 },
-      clickhouseSettings: {
-        enable_named_columns_in_function_tuple: 1,
-        // Columns ClickHouse derives follow from the compared ones.
-        asterisk_include_alias_columns: 0,
-        asterisk_include_materialized_columns: 0,
-        max_threads: 2,
-        max_execution_time: READ_TIMEOUT_S,
-        timeout_overflow_mode: "throw",
-      },
+    const inputs = await queryRows<{
+      file: string;
+      id: RowId;
+      side: string;
+      stored: [string, string | null];
+    }>(
+      read,
+      `WITH ${wantedIds(read.idFields.length)}
+        ${select("ts", "events_full")} UNION ALL ${select("rust", "events_native_test")}`,
+    );
+    const values = new Map<string, string | null>(
+      inputs.map(({ file, id, side, stored: [hash, value] }) => [
+        inputKey(file, id, side, hash),
+        value,
+      ]),
+    );
+    for (const { file, difference } of candidates) {
+      const [id, , tsHash, rustHash] = difference;
+      const ts = values.get(inputKey(file, id, "ts", tsHash));
+      const rust = values.get(inputKey(file, id, "rust", rustHash));
+      if (ts && rust) {
+        const rule = shadowInputMismatchRule(ts, rust);
+        if (rule) explained.set(difference, rule);
+      }
+    }
+  } catch (error) {
+    logger.warn("OTEL shadow input comparison unavailable", {
+      reason: classifyJobFailure(error),
+    });
+  }
+  return explained;
+}
+
+async function compare(read: Read): Promise<Comparison[]> {
+  try {
+    const files = await queryRows<StoredComparison>(
+      read,
+      query(read.idFields.length),
+    );
+    const explained = await explainInputDifferences(files);
+    return files.map(({ differences, ...counts }) => {
+      const summary: Comparison = {
+        ...counts,
+        different: 0,
+        changedColumns: [],
+      };
+      const rules: Record<string, number> = {};
+      for (const difference of differences) {
+        const [id, columns] = difference;
+        const rule = explained.get(difference);
+        if (rule) rules[rule] = (rules[rule] ?? 0) + 1;
+        const remaining = rule
+          ? columns.filter((name) => name !== "input")
+          : columns;
+        if (remaining.length > 0) {
+          summary.different++;
+          summary.changedColumns.push(...remaining);
+          if (summary.exampleSpanIds.length < 3)
+            summary.exampleSpanIds.push(id[2]);
+        }
+      }
+      if (Object.keys(rules).length > 0) {
+        logger.info("OTEL shadow input differences explained", {
+          fileKey: summary.file,
+          rules,
+        });
+      }
+      return summary;
     });
   } catch (error) {
     const readError = classifyJobFailure(error);
-    return fileKeys.map((file) => ({ ...nothingFound(file), readError }));
+    return read.fileKeys.map((file) => ({ ...nothingFound(file), readError }));
   }
 }
 

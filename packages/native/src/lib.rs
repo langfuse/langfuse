@@ -217,3 +217,10 @@ pub fn hello(source: String) {
     tracing::debug!(source, "hello from the native addon");
     metrics::counter!("langfuse.native.hello_calls", "source" => source).increment(1);
 }
+
+/// Explain a TypeScript/Rust stored-input mismatch when Rust replaced only
+/// small inline media immediately before a message newline.
+#[napi]
+pub fn shadow_input_mismatch_rule(ts: String, rust: String) -> Option<String> {
+    otel_media::input_mismatch_rule(&ts, &rust).map(str::to_owned)
+}

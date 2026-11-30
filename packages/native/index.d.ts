@@ -270,6 +270,12 @@ export interface PreparedOtelBatch {
 export declare function prepareOtelJson(bytes: Buffer, extractMedia: boolean): Promise<EarlyOtelBatch>
 
 /**
+ * Explain a TypeScript/Rust stored-input mismatch when Rust replaced only
+ * small inline media immediately before a message newline.
+ */
+export declare function shadowInputMismatchRule(ts: string, rust: string): string | null
+
+/**
  * Overrides for [`init_telemetry`]. Everything left unset comes from the
  * environment: `DD_DOGSTATSD_HOST` / `DD_AGENT_HOST` and `DD_DOGSTATSD_PORT`
  * for the agent, `DD_ENV`, `DD_SERVICE`, `DD_VERSION`, `DD_TAGS` for global

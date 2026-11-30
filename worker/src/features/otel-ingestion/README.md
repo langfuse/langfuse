@@ -91,11 +91,13 @@ With TypeScript as the direct writer, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` 
 
 `rows` by `outcome`:
 
-- `matched`: both paths stored the row with equal columns.
-- `different`: both paths stored the row and another column differs; `rows.changed_column` names it.
+- `matched`: every compared column matched or a verifier rule explained its difference.
+- `different`: both paths stored the row and at least one difference is unexplained; `rows.changed_column` names it.
 - `missing_rust`, `missing_ts`: the named path has no row under that file, trace id, span id and start time. A span the two paths store under different start times counts as both.
 - `not_found`: neither table had the row when it was read.
 - `read_error`, `unverified`: the read failed, or the row's start time was not readable.
+
+The Rust rule `inline_media_before_newline` handles sub-1 KiB data URIs immediately before a newline in `messages[].content`. It reconstructs the expected references from the TypeScript input and requires the resulting bytes to equal the stored Rust input. Possible line-wrapped base64 stays flagged. When the rule matches, the verifier logs the file key, rule name and affected row count. Other changed columns still count toward `different`.
 
 For `duration_ms`, compare only batches tagged `side_effects:none` and `write_mode:events_only`.
 
@@ -103,7 +105,8 @@ For the Rust breakdown, group `langfuse.shadow.ingestion.otel.stage_duration_ms`
 
 **Limits.**
 
-- A failed TypeScript media upload shows as a `different` row, because the Rust run does not upload.
+- A failed TypeScript media upload can show as a `different` row because the Rust run simulates upload success. The input exception above compares stored representations only.
+- Only input mismatches trigger a batched follow-up read for the Rust rule. It checks up to 64 candidate rows, dividing a 16 MiB payload budget equally across their TypeScript and Rust inputs. Differences outside that budget, or whose original values can no longer be read, are reported.
 - Rows that reach ClickHouse after the comparison read count as missing, or as `not_found` when both sides are late.
 - A span sent twice, such as an exporter retry, is stored in two files but keeps one row in `events_full`. When the kept row belongs to the other file, the sampled file's span counts as `missing_ts`.
 - A batch whose TypeScript processing fails before the direct step is not compared.
