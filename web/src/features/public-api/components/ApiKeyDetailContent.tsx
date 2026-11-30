@@ -108,10 +108,11 @@ function McpPanel(props: {
         onValueChange={props.onActiveClientChange}
       >
         <div className="flex min-w-0 flex-col overflow-hidden rounded-md border">
-          <div className="flex h-9 shrink-0 items-center border-b px-1 sm:px-0">
+          <div className="flex h-9 shrink-0 items-center border-b">
             <Tabs.List
               variant="underline"
               overflow="menu"
+              mobile="menu"
               aria-label="MCP client"
             >
               {props.clients.map((client) => (

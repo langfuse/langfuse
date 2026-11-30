@@ -99,9 +99,11 @@ const overflowPanels = overflowTabs.map((tab) => (
 function OverflowTabs({
   initialValue,
   width,
+  mobile,
 }: {
   initialValue: string;
   width: "w-40" | "w-sm" | "w-2xl";
+  mobile?: "select" | "menu";
 }) {
   const [value, setValue] = React.useState(initialValue);
 
@@ -112,6 +114,7 @@ function OverflowTabs({
           <Tabs.List
             variant="underline"
             overflow="menu"
+            mobile={mobile}
             aria-label="Detail views"
           >
             {overflowTriggers}
@@ -200,6 +203,36 @@ export const MobileOverflow = meta.story({
     await userEvent.click(await page.findByRole("option", { name: "Scores" }));
     await expect(canvas.getByText("Scores panel")).toBeVisible();
     await expect(canvas.queryByRole("tablist")).not.toBeInTheDocument();
+  },
+});
+
+export const MobileOverflowMenu = meta.story({
+  name: "(Test) Mobile overflow menu",
+  globals: { viewport: { value: "tabs-phone", isRotated: false } },
+  parameters: {
+    viewport: {
+      options: {
+        "tabs-phone": {
+          name: "Phone",
+          styles: { width: "390px", height: "844px" },
+        },
+      },
+    },
+  },
+  render: () => (
+    <OverflowTabs initialValue="preview" width="w-sm" mobile="menu" />
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await expect(canvas.queryByRole("combobox")).not.toBeInTheDocument();
+    await expect(canvas.getByRole("tab", { name: "Preview" })).toBeVisible();
+
+    await userEvent.click(canvas.getByRole("button", { name: "More tabs" }));
+    await userEvent.click(
+      await page.findByRole("menuitem", { name: "Scores" }),
+    );
+    await expect(canvas.getByText("Scores panel")).toBeVisible();
   },
 });
 
