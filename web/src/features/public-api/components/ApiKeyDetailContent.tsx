@@ -13,7 +13,6 @@ import { SiClaude, SiGithubcopilot, SiOpenai } from "@langfuse/icons/si";
 
 import { type SystemRole } from "@langfuse/shared";
 
-import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { MaskedGatewayKey } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GeneratedKeyContent/components/MaskedGatewayKey";
@@ -119,9 +118,6 @@ function McpPanel(props: {
   activeClient: string;
   onActiveClientChange: (client: string) => void;
 }) {
-  const activeClient = props.clients.find(
-    (client) => client.id === props.activeClient,
-  );
   return (
     <div className="flex flex-col gap-3 pt-4">
       <p className="text-muted-foreground text-sm">
@@ -153,11 +149,6 @@ function McpPanel(props: {
                 />
               ))}
             </Tabs.List>
-            {activeClient?.code && (
-              <span className="shrink-0 px-3">
-                <Badge text="shell" size="sm" />
-              </span>
-            )}
           </div>
           {props.clients.map((client) => (
             <Tabs.Content key={client.id} value={client.id}>
