@@ -109,6 +109,10 @@ import {
 } from "@/src/features/events/lib/v4Rollout";
 import { canCreateOrganizations } from "@/src/features/organizations/server/canCreateOrganizations";
 import { isSignupOnboardingEnabled } from "@/src/features/onboarding/server/onboardingService";
+import {
+  getDemoOrgMembership,
+  withDemoProjectPolicy,
+} from "@/src/features/auth/lib/demoProjectAccess";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
 import { authorize } from "@/src/features/rbac/authorize";
 import { type Policy } from "@/src/features/rbac/types";
@@ -943,10 +947,23 @@ export async function getAuthOptions(
 
           span.setAttribute("langfuse.user.id", dbUser?.id ?? "");
           // Support engineers with an unexpired ConductorOne grant see the
-          // org as VIEWER.
+          // org as VIEWER. The demo organization is appended last so
+          // `project/~/` still prefers a user's own project.
+          const dbMemberships = dbUser?.organizationMemberships ?? [];
+          const supportAccessMemberships =
+            await getSupportAccessMemberships(dbUser);
+          const demoMemberships = getDemoOrgMembership(
+            new Set([
+              ...dbMemberships.map((membership) => membership.organization.id),
+              ...supportAccessMemberships.map(
+                (membership) => membership.organization.id,
+              ),
+            ]),
+          );
           const organizationMemberships = [
-            ...(dbUser?.organizationMemberships ?? []),
-            ...(await getSupportAccessMemberships(dbUser)),
+            ...dbMemberships,
+            ...supportAccessMemberships,
+            ...demoMemberships,
           ];
           // V4 preview availability is governed by the write mode:
           // - events_only: the legacy traces/observations tables are no longer
@@ -1413,5 +1430,5 @@ async function sessionPolicies(
   user: { id: string } | null,
 ): Promise<Policy[][]> {
   if (!user) return [];
-  return [await getPoliciesForUser(prisma, user.id)];
+  return [withDemoProjectPolicy(await getPoliciesForUser(prisma, user.id))];
 }

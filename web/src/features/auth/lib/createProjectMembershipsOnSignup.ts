@@ -48,7 +48,8 @@ export async function createProjectMembershipsOnSignup(
       select: { id: true },
     }));
 
-    // Langfuse Cloud: provide view-only access to the demo project, none access to the demo org
+    // Demo-project access is attached on the session. This lookup only records
+    // whether that project exists for signup analytics.
     const demoProject =
       env.NEXT_PUBLIC_DEMO_ORG_ID && env.NEXT_PUBLIC_DEMO_PROJECT_ID
         ? ((await prisma.project.findUnique({
@@ -58,13 +59,6 @@ export async function createProjectMembershipsOnSignup(
             },
           })) ?? undefined)
         : undefined;
-    if (demoProject !== undefined) {
-      await findOrCreateOrgMembership(prisma, {
-        userId: user.id,
-        orgId: demoProject.orgId,
-        role: Role.VIEWER,
-      });
-    }
 
     // self-hosted: LANGFUSE_DEFAULT_ORG_ID (supports comma-separated list of org IDs)
     const defaultOrgIds = env.LANGFUSE_DEFAULT_ORG_ID ?? [];
