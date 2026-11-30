@@ -113,8 +113,8 @@ export function DecisionModelGuardrailTestPanel({
                     {result.question}
                   </span>
                   <span className="text-muted-foreground tabular-nums">
-                    Score {result.probability.toFixed(2)} (threshold ≥{" "}
-                    {result.threshold.toFixed(2)})
+                    Score {Math.round(result.probability * 100)}% (threshold ≥{" "}
+                    {Math.round(result.threshold * 100)}%)
                   </span>
                 </div>
                 <Badge

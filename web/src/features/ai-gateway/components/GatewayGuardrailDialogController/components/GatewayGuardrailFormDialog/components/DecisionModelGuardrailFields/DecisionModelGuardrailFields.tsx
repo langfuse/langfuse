@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { Trash2 } from "@langfuse/icons";
+import * as SliderPrimitive from "@radix-ui/react-slider";
 import {
   useController,
   useFormState,
@@ -23,7 +24,6 @@ import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
-import { Slider } from "@/src/components/ui/Slider";
 import { Textarea } from "@/src/components/ui/textarea";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
@@ -32,6 +32,7 @@ import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatew
 import {
   GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
   GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
+  type GatewayGuardrailUiAction,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { cn } from "@/src/utils/tailwind";
 
@@ -61,6 +62,7 @@ export type DecisionModelGuardrailFieldsProps<
   TFieldValues extends FieldValues,
 > = {
   control: Control<TFieldValues>;
+  action: GatewayGuardrailUiAction;
   isEditMode: boolean;
   connections: GatewayDecisionModelConnection[] | undefined;
   isLoadingConnections: boolean;
@@ -75,6 +77,7 @@ export type DecisionModelGuardrailFieldsProps<
  */
 export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
   control,
+  action,
   isEditMode,
   connections,
   isLoadingConnections,
@@ -396,6 +399,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
             <DecisionModelGuardrailQuestionCard
               key={question.id}
               question={question}
+              action={action}
               expanded={activeExpandedId === question.id}
               onExpandedChange={(open) =>
                 setExpandedQuestionId(open ? question.id : null)
@@ -425,6 +429,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
 
 type DecisionModelGuardrailQuestionCardProps = {
   question: DecisionModelQuestionFormDraft;
+  action: GatewayGuardrailUiAction;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onChange: (question: DecisionModelQuestionFormDraft) => void;
@@ -434,6 +439,7 @@ type DecisionModelGuardrailQuestionCardProps = {
 
 function DecisionModelGuardrailQuestionCard({
   question,
+  action,
   expanded,
   onExpandedChange,
   onChange,
@@ -451,6 +457,9 @@ function DecisionModelGuardrailQuestionCard({
   const threshold = Number.isFinite(question.threshold)
     ? question.threshold
     : GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD;
+  const thresholdPercent = Math.round(threshold * 100);
+  const isBlockAction = action === "BLOCK";
+  const actionLabel = isBlockAction ? "Block" : "Log";
 
   return (
     <CollapsibleCard
@@ -469,7 +478,10 @@ function DecisionModelGuardrailQuestionCard({
           >
             {summary}
           </span>
-          <Badge color="filled" text={`≥ ${threshold.toFixed(2)}`} />
+          <Badge
+            color="filled"
+            text={`${actionLabel} ≥ ${thresholdPercent}%`}
+          />
           {hasErrors ? <Badge color="error" text="Needs attention" /> : null}
         </span>
       }
@@ -528,22 +540,44 @@ function DecisionModelGuardrailQuestionCard({
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor={`${id}-threshold`}>Threshold</Label>
             <span className="text-muted-foreground font-mono text-xs tabular-nums">
-              {threshold.toFixed(2)}
+              {thresholdPercent}%
             </span>
           </div>
-          <Slider
+          <SliderPrimitive.Root
             id={`${id}-threshold`}
             min={0}
-            max={1}
-            step={0.05}
-            value={[threshold]}
-            onValueChange={([nextValue]) => {
-              if (nextValue !== undefined) {
-                onChange({ ...question, threshold: nextValue });
+            max={100}
+            step={1}
+            value={[thresholdPercent]}
+            onValueChange={([nextPercent]) => {
+              if (nextPercent !== undefined) {
+                onChange({ ...question, threshold: nextPercent / 100 });
               }
             }}
             aria-label="Threshold"
-          />
+            className="relative flex w-full touch-none items-center py-1 select-none"
+          >
+            <SliderPrimitive.Track
+              className={cn(
+                "relative h-1.5 w-full grow overflow-hidden rounded-full",
+                isBlockAction ? "bg-destructive" : "bg-dark-yellow",
+              )}
+            >
+              <SliderPrimitive.Range className="bg-border absolute h-full" />
+            </SliderPrimitive.Track>
+            <SliderPrimitive.Thumb className="bg-background border-foreground ring-offset-background focus-visible:ring-ring block size-4 rounded-full border-2 shadow-2xs transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden" />
+          </SliderPrimitive.Root>
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-muted-foreground">Passes</span>
+            <span
+              className={cn(
+                "font-medium",
+                isBlockAction ? "text-destructive" : "text-dark-yellow",
+              )}
+            >
+              {actionLabel}
+            </span>
+          </div>
           {errors?.threshold ? (
             <p className="text-destructive text-xs">{errors.threshold}</p>
           ) : null}

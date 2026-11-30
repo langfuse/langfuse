@@ -661,6 +661,7 @@ export function GatewayGuardrailFormDialog({
               customRegexLength={customRegex.length}
               customRegexErrorMessage={customRegexServerError}
               customRegexErrorCode={customRegexServerErrorCode}
+              selectedAction={selectedAction}
               isEditMode={isEditMode}
               hasSavedApiKey={hasSavedApiKey}
               decisionModelConnections={decisionModelConnections}
@@ -926,6 +927,7 @@ type TemplateRuleFieldsProps = {
   customRegexLength: number;
   customRegexErrorMessage?: string;
   customRegexErrorCode?: string;
+  selectedAction: GatewayGuardrailUiAction;
   isEditMode: boolean;
   hasSavedApiKey: boolean;
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
@@ -948,6 +950,7 @@ function TemplateRuleFields({
   customRegexLength,
   customRegexErrorMessage,
   customRegexErrorCode,
+  selectedAction,
   isEditMode,
   hasSavedApiKey,
   decisionModelConnections,
@@ -987,6 +990,7 @@ function TemplateRuleFields({
     return (
       <DecisionModelGuardrailFields
         control={control}
+        action={selectedAction}
         isEditMode={isEditMode}
         connections={decisionModelConnections?.connections}
         isLoadingConnections={decisionModelConnections?.isLoading ?? false}
