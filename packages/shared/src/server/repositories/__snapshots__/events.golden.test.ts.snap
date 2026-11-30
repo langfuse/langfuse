@@ -9386,7 +9386,7 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
     e.output
 FROM events_full AS e
 WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND ((position(lower(e.input), lower({param3:String})) > 0) AND hasAllTokens(lower(e.input), arraySlice(arrayDistinct(tokens(lower({param3:String}))), 1, 64))))
+    AND ((e.project_id = {param2:String}) AND ((position(lower(e.input), lower({param3:String})) > 0) AND (empty(arraySlice(arraySlice(tokens(lower({param3:String})), 2, -1), 1, 64)) OR hasAllTokens(lower(e.input), arraySlice(arraySlice(tokens(lower({param3:String})), 2, -1), 1, 64)))))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,

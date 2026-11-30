@@ -414,10 +414,7 @@ function lowerMapMetadataCondition(
 const isEmptyOrNull = (value: Expression<unknown>) =>
   ops.or([ops(value, "=", literal("")), ops(value, "is", null)]);
 
-/**
- * `hasAllTokens(lower(text), arraySlice(arrayDistinct(tokens(lower(search))), 1, 64))`:
- * the text-index prefilter of an input/output match.
- */
+/** The text-index prefilter for equality and free-text search. */
 const textTokenPrefilter = (
   text: Expression<string>,
   search: Expression<string>,
@@ -430,6 +427,26 @@ const textTokenPrefilter = (
       literal(FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS),
     ),
   );
+
+/** Interior search tokens keep their boundaries inside a literal substring. */
+const literalSubstringTokenPrefilter = (
+  text: Expression<string>,
+  search: Expression<string>,
+) => {
+  const searchTokens = tokens(lower(search));
+  const interiorTokens = arraySlice(
+    arraySlice(searchTokens, literal(2), literal(-1)),
+    literal(1),
+    literal(FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS),
+  );
+
+  // Edge tokens can join adjacent Unicode punctuation in stored text. Short
+  // phrases rely on the exact substring check when no interior token exists.
+  return ops.or([
+    empty(interiorTokens),
+    hasAllTokens(lower(text), interiorTokens),
+  ]);
+};
 
 /** `lower(value) LIKE lower(pattern)`: the ngram-index prefilter. */
 const ngramLike = (value: Expression<string>, pattern: string) =>
@@ -545,7 +562,7 @@ function lowerString<B>(
       return [
         ops.and([
           ops(position(lower(text), lower(bound)), ">", literal(0)),
-          textTokenPrefilter(text, bound),
+          literalSubstringTokenPrefilter(text, bound),
         ]),
       ];
     }

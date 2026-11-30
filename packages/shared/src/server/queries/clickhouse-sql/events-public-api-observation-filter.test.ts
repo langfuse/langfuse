@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EventsTableFilterState } from "../../../types";
+import { queryClickhouse } from "../../repositories/clickhouse";
 import {
   compilePublicApiObservationsFilter,
   type PublicApiObservationsFilterParams,
@@ -89,6 +90,38 @@ describe("compilePublicApiObservationsFilter precedence", () => {
 });
 
 describe("compilePublicApiObservationsFilter simple params and IO checks", () => {
+  it("matches input phrases inside straight and curly quotes", async () => {
+    const { events } = compilePublicApiObservationsFilter({
+      projectId: "p",
+      params: {},
+      advancedFilters: [
+        {
+          column: "input",
+          type: "string",
+          operator: "matches",
+          value: "no service",
+        },
+      ],
+    });
+
+    const rows = await queryClickhouse<{ id: string }>({
+      query: `
+        SELECT e.id AS id
+        FROM values(
+          'id String, project_id String, input String',
+          ('curly', 'p', 'The status bar says “No Service” today.'),
+          ('straight', 'p', 'The status bar says "No Service" today.')
+        ) AS e
+        WHERE ${events?.sql}
+        ORDER BY e.id
+      `,
+      params: events?.params,
+      preferredClickhouseService: "EventsReadOnly",
+    });
+
+    expect(rows.map((row) => row.id)).toEqual(["curly", "straight"]);
+  });
+
   it("splits a comma-separated environment param into its values", () => {
     const { events } = compilePublicApiObservationsFilter({
       projectId: "p",

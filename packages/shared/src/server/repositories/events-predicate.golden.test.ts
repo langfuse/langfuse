@@ -515,6 +515,21 @@ describeWithClickhouse("events search lowering vs eventSearchCondition", () => {
 });
 
 describe("events search lowering", () => {
+  it("keeps token prefilters for short equality and free-text searches", () => {
+    for (const text of ["needle", "two words"]) {
+      const equality = compileForProject(condition("input", "=", text));
+      const search = withoutTenancy(
+        compileEventsSearch({ text, scopes: ["input"] }, PROJECT_ID),
+      );
+
+      for (const { sql } of [equality, search]) {
+        expect(sql).toContain("hasAllTokens(");
+        expect(sql).toContain("arrayDistinct(tokens(");
+        expect(sql).not.toContain("empty(");
+      }
+    }
+  });
+
   it.each([
     ["an empty text", { text: "", scopes: ["id"] }],
     ["no scopes", { text: "needle", scopes: [] }],

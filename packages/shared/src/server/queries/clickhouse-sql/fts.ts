@@ -136,8 +136,15 @@ export const ftsTextTokenPredicate = (
 const ftsTextIndexedSubstringCondition = (
   fieldExpr: string,
   valueParam: string,
-): string =>
-  `(position(${normalizeFtsTextExpr(fieldExpr)}, ${normalizeFtsTextExpr(valueParam)}) > 0 AND ${ftsTextTokenPredicate(fieldExpr, valueParam)})`;
+): string => {
+  const searchTokens = `tokens(${normalizeFtsTextExpr(valueParam)})`;
+  const interiorTokens = `arraySlice(arraySlice(${searchTokens}, 2, -1), 1, ${FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS})`;
+
+  // A substring's edge tokens can join adjacent Unicode punctuation in the
+  // stored text. Interior tokens retain their boundaries; short searches use
+  // the exact substring check alone.
+  return `(position(${normalizeFtsTextExpr(fieldExpr)}, ${normalizeFtsTextExpr(valueParam)}) > 0 AND (empty(${interiorTokens}) OR hasAllTokens(${normalizeFtsTextExpr(fieldExpr)}, ${interiorTokens})))`;
+};
 
 const ftsMetadataArrayTokenConjunct = (
   arrayExpr: string,

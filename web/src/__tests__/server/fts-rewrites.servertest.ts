@@ -43,6 +43,9 @@ const filterFixture = `
     ('input-substring-alpha', 'alphabet token', 'unrelated output', ['topic'], ['unrelated metadata']),
     ('input-ending-substring-alpha', 'token betalpha', 'unrelated output', ['topic'], ['unrelated metadata']),
     ('input-phrase-alpha-beta', 'alpha beta token', 'unrelated output', ['topic'], ['unrelated metadata']),
+    ('input-phrase-curly-quotes', 'The status bar says “No Service” today.', 'unrelated output', ['topic'], ['unrelated metadata']),
+    ('input-phrase-straight-quotes', 'The status bar says "No Service" today.', 'unrelated output', ['topic'], ['unrelated metadata']),
+    ('input-phrase-three-curly', 'The status bar says “A Curious Phrase” today.', 'unrelated output', ['topic'], ['unrelated metadata']),
     ('input-phrase-alpha-beta-uppercase', 'ALPHA BETA token', 'unrelated output', ['topic'], ['unrelated metadata']),
     ('input-phrase-beta-alpha', 'beta alpha token', 'unrelated output', ['topic'], ['unrelated metadata']),
     ('input-phrase-alpha-gap-beta', 'alpha gap beta', 'unrelated output', ['topic'], ['unrelated metadata']),
@@ -137,6 +140,30 @@ const metadataBaselineFilter = (opts: {
 };
 
 maybeEventsTable("FTS filter rewrites", () => {
+  it("matches phrases inside straight and curly quotes", async () => {
+    const filter = new StringFilter({
+      clickhouseTable: "events_full",
+      field: "e.input",
+      operator: FTS_MATCH_OPERATOR,
+      value: "no service",
+    }).apply();
+
+    await expect(matchingIds(filter)).resolves.toEqual([
+      "input-phrase-curly-quotes",
+      "input-phrase-straight-quotes",
+    ]);
+
+    const longerFilter = new StringFilter({
+      clickhouseTable: "events_full",
+      field: "e.input",
+      operator: FTS_MATCH_OPERATOR,
+      value: "a curious phrase",
+    }).apply();
+    await expect(matchingIds(longerFilter)).resolves.toEqual([
+      "input-phrase-three-curly",
+    ]);
+  });
+
   it.each(
     Array.from(FTS_EVENTS_TABLES).flatMap((table) =>
       Array.from(FTS_TEXT_FIELDS).flatMap((field) =>
