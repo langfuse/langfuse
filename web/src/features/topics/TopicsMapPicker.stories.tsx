@@ -381,9 +381,11 @@ export const TestRefreshPreviewedMap = meta.story({
       picker.getByRole("button", { name: "Actions for Support agent" }),
     );
     const body = within(canvasElement.ownerDocument.body);
-    await userEvent.click(
-      await body.findByRole("menuitem", { name: /^Refresh/ }),
-    );
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await waitFor(() => expect(refreshItem).toBeVisible());
+    await userEvent.click(refreshItem);
     await expect(args.onRefresh).toHaveBeenCalledWith("rule-support");
   },
 });
@@ -436,8 +438,10 @@ export const TestRefreshCooldown = meta.story({
     });
     await expect(refreshItem).toHaveAttribute("aria-disabled", "true");
     // Touch screens show no tooltip, so the reason must be visible inside the menu.
-    await expect(
-      body.getByText("Refreshed recently. Available again in 10 min."),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        body.getByText("Refreshed recently. Available again in 10 min."),
+      ).toBeVisible(),
+    );
   },
 });
