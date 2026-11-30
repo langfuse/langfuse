@@ -1,4 +1,4 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { CsvColumnsCard } from "./CsvColumnsCard";
 import { MappingCard } from "./MappingCard";
 import {
@@ -7,7 +7,7 @@ import {
   MeasuringStrategy,
   DragOverlay,
 } from "@dnd-kit/core";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useEffectEvent } from "react";
 import { Button } from "@/src/components/ui/button";
 import { api } from "@/src/utils/api";
 import { Progress } from "@/src/components/design-system/Progress/Progress";
@@ -86,10 +86,13 @@ export function PreviewCsvImport({
     expectedOutputSchemaKeys: effectiveExpectedOutputSchemaKeys,
   });
 
-  // Reset mappings when switching modes (avoids stale closure in callback)
-  useEffect(() => {
+  const resetMappingOnDirectModeChange = useEffectEvent(() => {
     mapping.reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+
+  // Reset mappings when switching direct-mapping modes.
+  useEffect(() => {
+    resetMappingOnDirectModeChange();
   }, [useDirectMappingForInput, useDirectMappingForExpectedOutput]);
 
   // Drag and drop
@@ -190,12 +193,14 @@ export function PreviewCsvImport({
             </div>
             {createPortal(
               <DragOverlay dropAnimation={null} adjustScale={false}>
-                {dragAndDrop.activeColumn ? (
-                  dragAndDrop.activeColumn.startsWith("mapped-") ? (
+                {dragAndDrop.activeColumn &&
+                  dragAndDrop.activeColumn.startsWith("mapped-") && (
                     <div className="bg-accent-dark-blue text-muted-foreground cursor-grabbing rounded-md px-2 py-1 text-sm font-bold shadow-xl">
                       {dragAndDrop.activeColumn.replace("mapped-", "")}
                     </div>
-                  ) : (
+                  )}
+                {dragAndDrop.activeColumn &&
+                  !dragAndDrop.activeColumn.startsWith("mapped-") && (
                     <div className="bg-background flex cursor-grabbing items-center gap-2 rounded-md border p-2 shadow-xl">
                       <GripVertical
                         size="base"
@@ -217,8 +222,7 @@ export function PreviewCsvImport({
                         </span>
                       </div>
                     </div>
-                  )
-                ) : null}
+                  )}
               </DragOverlay>,
               document.body,
             )}
