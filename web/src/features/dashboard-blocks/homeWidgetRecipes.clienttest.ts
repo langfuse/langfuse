@@ -73,7 +73,12 @@ describe.each(["v1", "v2"] as const)(
       },
     );
     it("keeps the cardinality measure, null-name scope and ungrouped total independent", () => {
-      const { config } = editable("home-traces", { version });
+      const { config, conversionTabIds } = editable("home-traces", { version });
+      expect(conversionTabIds).toEqual(["names"]);
+      const traffic = editable("home-traces-obs-time-series", { version });
+      expect(traffic.conversionTabIds).toEqual(
+        version === "v1" ? ["traces", "observations"] : ["observations"],
+      );
       const [top, whole] = config.tabs;
       expect(top?.display.rowLimit).toBe(20);
       expect(top?.queries[0]?.dimensions).toEqual([
@@ -109,6 +114,19 @@ describe.each(["v1", "v2"] as const)(
         activeTab: "2",
       });
       expect(recipe.initialTabId).toBe("usageByModel");
+      expect(recipe.conversionTabIds).toEqual([
+        "costByModel",
+        "costByType",
+        "usageByModel",
+        "usageByType",
+      ]);
+      const converted = recipe.config.tabs.filter((tab) =>
+        recipe.conversionTabIds.includes(tab.id),
+      );
+      expect(
+        converted.map((tab) => tab.queries[0]?.metrics[0]?.measure),
+      ).toEqual(["totalCost", "costByType", "totalTokens", "usageByType"]);
+      expect(recipe.config.tabs).toHaveLength(6);
       expect(recipe.config.tabs[0]?.id).toBe("costByModel");
       expect(recipe.config.tabs.slice(0, 4).map((t) => t.id)).toEqual([
         "costByModel",

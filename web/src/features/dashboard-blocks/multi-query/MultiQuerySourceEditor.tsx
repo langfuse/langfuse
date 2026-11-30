@@ -1,12 +1,10 @@
 import { useState } from "react";
 import {
   CopyPlusIcon,
-  EyeIcon,
-  EyeOff,
   PlusIcon,
   TrashIcon,
-  ChevronDown,
-  ChevronRight,
+  EllipsisVertical,
+  X,
 } from "@langfuse/icons";
 import {
   getViewDeclaration,
@@ -15,18 +13,24 @@ import {
   resolveWidgetEditorVersion,
   views,
 } from "@langfuse/shared/query";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import { MultiSelectTagInput } from "@/src/components/design-system/MultiSelectTagInput/MultiSelectTagInput";
+import { TagShell } from "@/src/components/design-system/Tag/Tag";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/src/components/ui/popover";
 import { ConnectedMetricsFilterBuilder } from "@/src/features/metrics/components/ConnectedMetricsFilterBuilder";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { EditorFieldRow } from "./EditorFieldRow";
+import { InlineNameField } from "./InlineNameField";
+import { seriesColor } from "@/src/features/widgets/chart-library/seriesColors";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
-import {
-  readableMultiQueryField,
-  multiQueryMetricLabel,
-} from "./multiQueryModel";
+import { readableMultiQueryField } from "./multiQueryModel";
 
 import {
   type MultiQueryTab,
@@ -35,12 +39,40 @@ import {
 
 type MultiQuerySource = MultiQueryTab["queries"][number];
 
+/** The default series name: its data source. */
+function dataSourceName(view: string) {
+  return view === "scores"
+    ? "Score summary"
+    : readableMultiQueryField(view.replaceAll("-", " "));
+}
+
+/** Chip text for one filter, e.g. "Type is any of 8 values". */
+function filterChip(filter: MultiQuerySource["filters"][number]) {
+  const name = readableMultiQueryField(filter.column);
+  const column = "key" in filter && filter.key ? `${name}.${filter.key}` : name;
+  const raw: unknown = "value" in filter ? filter.value : "";
+  const values = (Array.isArray(raw) ? raw : [raw]).map((value) =>
+    value instanceof Date ? value.toLocaleString() : String(value ?? ""),
+  );
+  const operator =
+    {
+      "=": "is",
+      "any of": "is any of",
+      "none of": "is none of",
+      "all of": "has all of",
+    }[filter.operator as string] ?? filter.operator;
+  return {
+    column,
+    operator,
+    value: values.length > 2 ? `${values.length} values` : values.join(", "),
+    title: `${column} ${operator} ${values.join(", ")}`.trim(),
+  };
+}
+
 export function MultiQuerySourceEditor({
   source,
   index,
   context,
-  expanded,
-  onExpandedChange,
   onChange,
   onDuplicate,
   onRemove,
@@ -50,15 +82,13 @@ export function MultiQuerySourceEditor({
   source: MultiQuerySource;
   index: number;
   context: MultiQueryWidgetContext;
-  expanded: boolean;
-  onExpandedChange: () => void;
   onChange: (source: MultiQuerySource) => void;
   onDuplicate: (() => void) | undefined;
   onRemove: (() => void) | undefined;
   hasInvalidFilters: boolean;
   onHasInvalidFiltersChange: (hasInvalidFilters: boolean) => void;
 }) {
-  const [hasOpened, setHasOpened] = useState(expanded);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const version = resolveWidgetEditorVersion({
     baseMinVersion: 1,
     activeVersion: context.readPath === "v4" ? "v2" : "v1",
@@ -80,10 +110,15 @@ export function MultiQuerySourceEditor({
   const defaultAggregation = (measure: string) => {
     if (isScoreSummary)
       return measure === "value" ? ("avg" as const) : ("count" as const);
-    return (
-      declaration.measures[measure]?.defaultAggregation ??
-      (measure === "count" ? ("count" as const) : ("sum" as const))
+    const declared = declaration.measures[measure]?.defaultAggregation;
+    if (declared) return declared;
+    if (measure === "count") return "count" as const;
+    // Identifier measures such as user ids only count or count distinct.
+    const valid = getValidAggregationsForMeasureType(
+      declaration.measures[measure]?.type,
     );
+    if (valid.includes("sum")) return "sum" as const;
+    return valid.includes("uniq") ? ("uniq" as const) : valid[0]!;
   };
   const availableAggregations = (
     metric: MultiQuerySource["metrics"][number],
@@ -143,30 +178,96 @@ export function MultiQuerySourceEditor({
     });
     track("multi_query_metric_changed", metrics.length);
   };
+  const canAddMetric =
+    source.metrics.length < 5 && (!isScoreSummary || Boolean(nextMeasure));
+  const addMetric = () => {
+    const measure = nextMeasure;
+    if (!measure) return;
+    let next = 1;
+    while (source.metrics.some((metric) => metric.id === `metric_${next}`))
+      next++;
+    updateMetrics([
+      ...source.metrics,
+      {
+        id: `metric_${next}`,
+        measure,
+        aggregation: defaultAggregation(measure),
+      },
+    ]);
+  };
+  const groupedFields = source.dimensions.map((dimension) => dimension.field);
+  const setGroupedFields = (fields: string[]) => {
+    const dimensions = fields.slice(0, 3).map((field) => ({ field }));
+    const orderBy = source.orderBy?.filter(
+      (order) =>
+        source.metrics.some(
+          (metric) => order.field === `${metric.aggregation}_${metric.measure}`,
+        ) || fields.includes(order.field),
+    );
+    onChange({
+      ...source,
+      dimensions,
+      orderBy: orderBy && orderBy.length > 0 ? orderBy : undefined,
+    });
+    track("multi_query_grouping_changed", dimensions.length);
+  };
+  const letter = String.fromCharCode(65 + index);
+  const color = seriesColor(index);
+  const menuItems = [
+    ...(onDuplicate
+      ? [
+          {
+            id: "duplicate",
+            type: "item" as const,
+            title: "Duplicate series",
+            icon: CopyPlusIcon,
+            onClick: onDuplicate,
+          },
+        ]
+      : []),
+    ...(onRemove
+      ? [
+          {
+            id: "remove",
+            type: "item" as const,
+            variant: "destructive" as const,
+            title: "Remove series",
+            icon: TrashIcon,
+            onClick: onRemove,
+          },
+        ]
+      : []),
+  ];
   return (
-    <section className="ph-no-capture bg-background rounded-md">
-      <div className="flex min-w-0 items-center gap-1 p-2">
-        <IconButton
-          label={`${expanded ? "Collapse" : "Expand"} series ${String.fromCharCode(65 + index)}`}
-          icon={expanded ? ChevronDown : ChevronRight}
-          size="sm"
+    <section className="ph-no-capture flex min-w-0 flex-col gap-3 border-b pb-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          aria-pressed={!source.hidden}
+          aria-label={`${source.hidden ? "Show" : "Hide"} series ${letter}`}
           onClick={() => {
-            setHasOpened(true);
-            onExpandedChange();
+            onChange({ ...source, hidden: !source.hidden || undefined });
+            track("multi_query_series_visibility_changed");
           }}
-          aria-expanded={expanded}
-        />
-        <span className="bg-muted flex h-6 w-6 shrink-0 items-center justify-center rounded font-mono text-xs font-bold">
-          {String.fromCharCode(65 + index)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <Input
-            aria-label={`Series ${String.fromCharCode(65 + index)} name`}
-            value={source.label}
+          className="focus-visible:ring-ring flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border font-mono text-xs font-bold focus-visible:ring-2 focus-visible:outline-hidden"
+          style={
+            source.hidden
+              ? { borderColor: color, color }
+              : { borderColor: color, backgroundColor: color, color: "white" }
+          }
+        >
+          {letter}
+        </button>
+
+        <div
+          className={`flex min-w-0 flex-1 items-center ${source.hidden ? "opacity-50" : ""}`}
+        >
+          <InlineNameField
+            label={`Series ${letter} name`}
             placeholder="Series name"
-            onChange={(event) =>
-              onChange({ ...source, label: event.target.value })
-            }
+            value={source.label}
+            emptyFallback={dataSourceName(source.view)}
+            onChange={(label) => onChange({ ...source, label })}
           />
         </div>
         {hasInvalidFilters ? (
@@ -174,58 +275,31 @@ export function MultiQuerySourceEditor({
             Incomplete filter
           </span>
         ) : null}
-        <IconButton
-          label={
-            source.hidden ? "Show series on chart" : "Hide series from chart"
-          }
-          icon={source.hidden ? EyeOff : EyeIcon}
-          aria-pressed={!source.hidden}
-          size="sm"
-          onClick={() => {
-            onChange({ ...source, hidden: !source.hidden || undefined });
-            track("multi_query_series_visibility_changed");
-          }}
-        />
-        {onDuplicate ? (
-          <IconButton
-            label="Duplicate series"
-            icon={CopyPlusIcon}
-            onClick={onDuplicate}
-            size="sm"
-          />
-        ) : null}
-        {onRemove ? (
-          <IconButton
-            label="Remove series"
-            icon={TrashIcon}
-            onClick={onRemove}
-            size="sm"
-          />
+        {menuItems.length > 0 ? (
+          <DropdownMenu
+            ariaLabel={`Series ${letter} actions`}
+            items={menuItems}
+          >
+            {({ getTriggerProps }) => (
+              <IconButton
+                {...getTriggerProps()}
+                label={`Series ${letter} actions`}
+                icon={EllipsisVertical}
+                size="sm"
+              />
+            )}
+          </DropdownMenu>
         ) : null}
       </div>
-      {!expanded ? (
-        <p className="text-muted-foreground px-3 pb-2 text-xs break-words">
-          {source.metrics.map(multiQueryMetricLabel).join(", ")}
-          {source.dimensions.length > 0
-            ? ` · By ${source.dimensions.map((dimension) => readableMultiQueryField(dimension.field)).join(", ")}`
-            : ""}
-          {source.filters.length > 0
-            ? ` · ${source.filters.length} filter${source.filters.length === 1 ? "" : "s"}`
-            : ""}
-        </p>
-      ) : null}
-      {hasOpened || expanded ? (
-        <div
-          className={`${expanded ? "flex" : "hidden"} min-w-0 flex-col gap-3 border-t p-3`}
-        >
-          <label className="flex min-w-0 flex-col gap-1 text-xs">
-            Data source
+      <div className="flex min-w-0 flex-col gap-3">
+        <EditorFieldRow label="From">
+          <div className="w-50 min-w-0">
             <SelectInput
               aria-label="Data source"
               placeholder="Choose data"
               value={source.view}
               options={[
-                { value: "scores", label: "Score summary" },
+                { value: "scores", label: dataSourceName("scores") },
                 ...views.options
                   .filter(
                     (view) =>
@@ -234,7 +308,7 @@ export function MultiQuerySourceEditor({
                   )
                   .map((view) => ({
                     value: view,
-                    label: readableMultiQueryField(view.replaceAll("-", " ")),
+                    label: dataSourceName(view),
                   })),
               ]}
               onValueChange={(view) => {
@@ -243,6 +317,11 @@ export function MultiQuerySourceEditor({
                 onChange({
                   ...source,
                   view,
+                  // A name the user typed stays; the default follows the data.
+                  label:
+                    source.label === dataSourceName(source.view)
+                      ? dataSourceName(view)
+                      : source.label,
                   metrics: [
                     {
                       id: "value",
@@ -256,282 +335,177 @@ export function MultiQuerySourceEditor({
                 track("multi_query_source_changed");
               }}
             />
-          </label>
-          {source.view.startsWith("scores") && (
-            <p className="text-muted-foreground text-xs">
-              {source.view === "scores"
-                ? "Full-period counts and numeric means. On the current observations read path, this includes numeric, boolean and categorical scores; the legacy trace read path also includes text and correction scores."
-                : "Individual score records · score timestamp · all attachment types unless filtered."}
-            </p>
-          )}
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium">Metrics</span>
-            {source.metrics.map((metric) => (
-              <div
-                key={metric.id}
-                className="flex flex-col gap-1.5 rounded border p-2"
-              >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <div className="min-w-0 flex-1">
-                    <SelectInput
-                      noCapture
-                      aria-label="Metric"
-                      placeholder="Choose metric"
-                      value={metric.measure}
-                      options={(isScoreSummary
-                        ? [...new Set([...availableMeasures, metric.measure])]
-                        : availableMeasures
-                      ).map((measure) => ({
-                        value: measure,
-                        label: readableMultiQueryField(measure),
-                      }))}
-                      onValueChange={(measure) =>
-                        updateMetrics(
-                          source.metrics.map((item) =>
-                            item.id === metric.id
-                              ? {
-                                  ...item,
-                                  measure,
-                                  aggregation: defaultAggregation(measure),
-                                }
-                              : item,
-                          ),
-                        )
-                      }
-                    />
-                  </div>
-                  {source.metrics.length > 1 && (
-                    <IconButton
-                      label={
-                        metric.hidden
-                          ? "Show metric on chart"
-                          : "Hide metric from chart"
-                      }
-                      icon={metric.hidden ? EyeOff : EyeIcon}
-                      aria-pressed={!metric.hidden}
-                      size="sm"
-                      onClick={() => {
-                        updateMetrics(
-                          source.metrics.map((item) =>
-                            item.id === metric.id
-                              ? { ...item, hidden: !metric.hidden || undefined }
-                              : item,
-                          ),
-                        );
-                        track("multi_query_metric_visibility_changed");
-                      }}
-                    />
-                  )}
-                  {source.metrics.length > 1 ? (
-                    <IconButton
-                      label="Remove metric"
-                      icon={TrashIcon}
-                      size="sm"
-                      onClick={() =>
-                        updateMetrics(
-                          source.metrics.filter(
-                            (item) => item.id !== metric.id,
-                          ),
-                        )
-                      }
-                    />
-                  ) : null}
-                </div>
-                {(metric.measure !== "count" ||
-                  metric.aggregation !== "count") && (
-                  <label className="flex min-w-0 flex-col gap-1 text-xs">
-                    Aggregation
-                    <SelectInput
-                      aria-label="Aggregation"
-                      placeholder="Choose aggregation"
-                      value={metric.aggregation}
-                      options={availableAggregations(metric).map(
-                        (aggregation) => ({
-                          value: aggregation,
-                          label: aggregation.startsWith("p")
-                            ? `${aggregation.slice(1)}th percentile`
-                            : readableMultiQueryField(aggregation),
-                        }),
-                      )}
-                      onValueChange={(aggregation) =>
-                        updateMetrics(
-                          source.metrics.map((item) =>
-                            item.id === metric.id
-                              ? { ...item, aggregation }
-                              : item,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                )}
-                <details className="text-xs">
-                  <summary className="text-muted-foreground cursor-pointer">
-                    Metric name
-                  </summary>
-                  <div className="pt-2">
-                    <Input
-                      aria-label="Metric name"
-                      value={metric.label ?? ""}
-                      placeholder={multiQueryMetricLabel({
-                        ...metric,
-                        label: undefined,
-                      })}
-                      onChange={(event) =>
-                        onChange({
-                          ...source,
-                          metrics: source.metrics.map((item) =>
-                            item.id === metric.id
-                              ? {
-                                  ...item,
-                                  label: event.target.value || undefined,
-                                }
-                              : item,
-                          ),
-                        })
-                      }
-                    />
-                  </div>
-                </details>
+          </div>
+        </EditorFieldRow>
+        <EditorFieldRow label="Where">
+          <Popover
+            open={filtersOpen}
+            onOpenChange={(open) => {
+              setFiltersOpen(open);
+              if (!open) onHasInvalidFiltersChange(false);
+            }}
+          >
+            <PopoverAnchor asChild>
+              <div className="border-input bg-background focus-within:ring-ring flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-md border px-1.5 py-1 focus-within:ring-2 focus-within:ring-offset-2">
+                {source.filters.map((filter, filterIndex) => {
+                  const chip = filterChip(filter);
+                  return (
+                    <TagShell key={filterIndex}>
+                      <button
+                        type="button"
+                        className="min-w-0 truncate py-0.5 text-left"
+                        title={chip.title}
+                        aria-label={`Edit filter ${chip.column}`}
+                        onClick={() => setFiltersOpen(true)}
+                      >
+                        {chip.column}
+                        <span className="text-foreground-tertiary mx-1">
+                          {chip.operator}
+                        </span>
+                        {chip.value}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove filter ${chip.column}`}
+                        className="text-foreground-tertiary hover:text-foreground -mr-0.5 flex shrink-0 items-center rounded-sm"
+                        onClick={() => {
+                          const filters = source.filters.filter(
+                            (_, position) => position !== filterIndex,
+                          );
+                          onChange({ ...source, filters });
+                          track("multi_query_filter_changed", filters.length);
+                        }}
+                      >
+                        <X size="sm" />
+                      </button>
+                    </TagShell>
+                  );
+                })}
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Add filter"
+                    className="h-5 min-w-8 flex-1 outline-hidden"
+                  />
+                </PopoverTrigger>
               </div>
-            ))}
-            {source.metrics.length < 5 && (!isScoreSummary || nextMeasure) ? (
-              <Button
-                text="Add metric"
-                icon={PlusIcon}
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  const measure = nextMeasure;
-                  if (!measure) return;
-                  let index = 1;
-                  while (
-                    source.metrics.some(
-                      (metric) => metric.id === `metric_${index}`,
-                    )
-                  )
-                    index++;
-                  updateMetrics([
-                    ...source.metrics,
-                    {
-                      id: `metric_${index}`,
-                      measure,
-                      aggregation: defaultAggregation(measure),
-                    },
-                  ]);
+            </PopoverAnchor>
+            <PopoverContent
+              align="start"
+              className="ph-no-capture w-lg max-w-[90vw]"
+            >
+              <ConnectedMetricsFilterBuilder
+                onHasInvalidFiltersChange={onHasInvalidFiltersChange}
+                version={version}
+                view={getWidgetQueryView(source.view)}
+                projectId={context.projectId}
+                dateRange={context.dateRange}
+                filters={source.filters}
+                onChange={(filters) => {
+                  onChange({ ...source, filters });
+                  track("multi_query_filter_changed", filters.length);
                 }}
               />
-            ) : null}
-          </div>
-          <label className="flex min-w-0 flex-col gap-1 text-xs">
-            Group by
+            </PopoverContent>
+          </Popover>
+        </EditorFieldRow>
+        {source.metrics.map((metric, metricIndex) => (
+          <EditorFieldRow
+            key={metric.id}
+            label={metricIndex === 0 ? "Aggregate" : ""}
+          >
+            {(metric.measure !== "count" || metric.aggregation !== "count") && (
+              <div className="w-28 shrink-0">
+                <SelectInput
+                  aria-label="Aggregation"
+                  placeholder="Choose aggregation"
+                  value={metric.aggregation}
+                  options={availableAggregations(metric).map((aggregation) => ({
+                    value: aggregation,
+                    label: /^p\d+$/.test(aggregation)
+                      ? aggregation
+                      : readableMultiQueryField(aggregation),
+                  }))}
+                  onValueChange={(aggregation) =>
+                    updateMetrics(
+                      source.metrics.map((item) =>
+                        item.id === metric.id ? { ...item, aggregation } : item,
+                      ),
+                    )
+                  }
+                />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <SelectInput
+                noCapture
+                aria-label="Metric"
+                placeholder="Choose metric"
+                value={metric.measure}
+                options={(isScoreSummary
+                  ? [...new Set([...availableMeasures, metric.measure])]
+                  : availableMeasures
+                ).map((measure) => ({
+                  value: measure,
+                  label: readableMultiQueryField(measure),
+                }))}
+                onValueChange={(measure) =>
+                  updateMetrics(
+                    source.metrics.map((item) =>
+                      item.id === metric.id
+                        ? {
+                            ...item,
+                            measure,
+                            aggregation: defaultAggregation(measure),
+                          }
+                        : item,
+                    ),
+                  )
+                }
+              />
+            </div>
+            {source.metrics.length > 1 && (
+              <IconButton
+                label="Remove metric"
+                icon={TrashIcon}
+                size="sm"
+                onClick={() =>
+                  updateMetrics(
+                    source.metrics.filter((item) => item.id !== metric.id),
+                  )
+                }
+              />
+            )}
+            {canAddMetric && metricIndex === source.metrics.length - 1 && (
+              <IconButton
+                label="Add metric"
+                icon={PlusIcon}
+                size="sm"
+                onClick={addMetric}
+              />
+            )}
+            {canAddMetric && metricIndex < source.metrics.length - 1 && (
+              <span className="size-6 shrink-0" aria-hidden />
+            )}
+          </EditorFieldRow>
+        ))}
+        <EditorFieldRow label="Group by">
+          <div className="min-w-0 flex-1">
             <MultiSelectTagInput
               aria-label="Group by"
-              value={source.dimensions.map((dimension) => dimension.field)}
+              value={groupedFields}
               options={groupingFields.map((field) => ({
                 value: field,
                 label: readableMultiQueryField(field),
               }))}
-              placeholder="Everything"
+              placeholder="Add field"
               searchPlaceholder="Find a field"
               emptyMessage="No grouping fields"
-              onValueChange={(fields) => {
-                const dimensions = fields
-                  .slice(0, 3)
-                  .map((field) => ({ field }));
-                const orderBy = source.orderBy?.filter(
-                  (order) =>
-                    source.metrics.some(
-                      (metric) =>
-                        order.field ===
-                        `${metric.aggregation}_${metric.measure}`,
-                    ) || fields.includes(order.field),
-                );
-                onChange({
-                  ...source,
-                  dimensions,
-                  orderBy: orderBy && orderBy.length > 0 ? orderBy : undefined,
-                });
-                track("multi_query_grouping_changed", dimensions.length);
-              }}
-            />
-          </label>
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-xs font-medium">Series filters</span>
-            <ConnectedMetricsFilterBuilder
-              onHasInvalidFiltersChange={onHasInvalidFiltersChange}
-              version={version}
-              view={getWidgetQueryView(source.view)}
-              projectId={context.projectId}
-              dateRange={context.dateRange}
-              filters={source.filters}
-              onChange={(filters) => {
-                onChange({ ...source, filters });
-                track("multi_query_filter_changed", filters.length);
-              }}
+              onValueChange={setGroupedFields}
             />
           </div>
-          <details className="text-xs">
-            <summary className="text-muted-foreground cursor-pointer">
-              Sort results
-            </summary>
-            <div className="flex flex-col gap-2 pt-2">
-              <SelectInput
-                noCapture
-                aria-label="Sort by"
-                placeholder="Automatic"
-                value={source.orderBy?.[0]?.field ?? "automatic"}
-                options={[
-                  { value: "automatic", label: "Automatic" },
-                  ...source.metrics
-                    .filter((metric) => metric.aggregation !== "histogram")
-                    .map((metric) => ({
-                      value: `${metric.aggregation}_${metric.measure}`,
-                      label: multiQueryMetricLabel(metric),
-                    })),
-                  ...source.dimensions.map((dimension) => ({
-                    value: dimension.field,
-                    label: readableMultiQueryField(dimension.field),
-                  })),
-                ]}
-                onValueChange={(field) => {
-                  onChange({
-                    ...source,
-                    orderBy:
-                      field === "automatic"
-                        ? undefined
-                        : [
-                            {
-                              field,
-                              direction:
-                                source.orderBy?.[0]?.direction ?? "desc",
-                            },
-                          ],
-                  });
-                  track("multi_query_sort_changed");
-                }}
-              />
-              <SelectInput
-                aria-label="Sort direction"
-                placeholder="Largest first"
-                value={source.orderBy?.[0]?.direction ?? "desc"}
-                disabled={(source.orderBy?.length ?? 0) === 0}
-                options={[
-                  { value: "desc", label: "Largest first" },
-                  { value: "asc", label: "Smallest first" },
-                ]}
-                onValueChange={(direction) => {
-                  const field = source.orderBy?.[0]?.field;
-                  if (field) {
-                    onChange({ ...source, orderBy: [{ field, direction }] });
-                    track("multi_query_sort_changed");
-                  }
-                }}
-              />
-            </div>
-          </details>
-        </div>
-      ) : null}
+        </EditorFieldRow>
+      </div>
     </section>
   );
 }

@@ -16,7 +16,6 @@ import { type BlockEditorRequest } from "./dashboard-block-context";
 import { buildHomeWidgetRecipe } from "./homeWidgetRecipes";
 import { HomePresetSelectionDialog } from "./HomePresetSelectionDialog";
 import { DashboardMarkdownEditor } from "./DashboardMarkdownEditor";
-import { DashboardBlockPlacement } from "./DashboardBlockPlacement";
 export function DashboardBlockEditor({
   request,
   placement,
@@ -26,10 +25,8 @@ export function DashboardBlockEditor({
   readPath,
   dateRange,
   filterState,
-  placementOptions,
   onSaved,
   onConversion,
-  onPlacementChanged,
   onPreview,
   onCancel,
 }: {
@@ -41,14 +38,12 @@ export function DashboardBlockEditor({
   readPath: ResolvedReadPath;
   dateRange: { from: Date; to: Date } | undefined;
   filterState: FilterState;
-  placementOptions: { value: string | null; label: string }[];
   onSaved: () => void;
   onConversion?: (
     action: "opened" | "succeeded",
     sourceKind: "home_card" | "saved_widget",
     chartCount: number,
   ) => void;
-  onPlacementChanged: () => void;
   onPreview: () => void;
   onCancel: () => void;
 }) {
@@ -77,14 +72,6 @@ export function DashboardBlockEditor({
       onSaved();
     },
   });
-  const [beforePlacementId, setBeforePlacementId] = useState<string | null>(
-    null,
-  );
-  const updatePlacement = (next: string | null) => {
-    if (next === beforePlacementId) return;
-    setBeforePlacementId(next);
-    onPlacementChanged();
-  };
   const mutation = api.dashboardWidgets.saveDefinition.useMutation({
     onSuccess: async () => {
       await Promise.all([
@@ -107,7 +94,6 @@ export function DashboardBlockEditor({
           ? request.placementId
           : undefined,
         managedSource: request.managedSource,
-        beforePlacementId: beforePlacementId ?? undefined,
         definition: content,
       },
       { onSuccess: () => finishSave() },
@@ -144,11 +130,8 @@ export function DashboardBlockEditor({
             ? request.definition.config
             : { title: "", content: "" }
         }
-        beforePlacementId={beforePlacementId}
-        placementOptions={request.definition ? [] : placementOptions}
         pending={mutation.isPending}
         error={error}
-        onPlacementChange={updatePlacement}
         onSave={(config) => save({ version: 1, kind: "markdown", config })}
         onCancel={onCancel}
         onPreview={onPreview}
@@ -206,8 +189,14 @@ export function DashboardBlockEditor({
             chartCount,
           )
         }
-        config={legacyConfig ?? recipe!.config}
-        context={{ projectId, readPath, dateRange, filterState }}
+        config={
+          legacyConfig ?? {
+            ...recipe!.config,
+            tabs: recipe!.config.tabs.filter((tab) =>
+              recipe!.conversionTabIds.includes(tab.id),
+            ),
+          }
+        }
         pending={convert.isPending}
         error={saveErrorMessage(convert.isError, convert.error?.data?.code)}
         onConvert={(definitions) => {
@@ -251,16 +240,6 @@ export function DashboardBlockEditor({
       onSave={(config) => save({ version: 2, kind: "multiQuery", config })}
       onCancel={onCancel}
     >
-      {!request.definition &&
-        !request.preset &&
-        placementOptions.length > 1 && (
-          <DashboardBlockPlacement
-            value={beforePlacementId}
-            options={placementOptions}
-            disabled={mutation.isPending}
-            onChange={updatePlacement}
-          />
-        )}
       {request.widgetId && (
         <p className="text-muted-foreground text-sm">
           Changes apply wherever this widget is used.

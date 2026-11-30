@@ -211,7 +211,7 @@ describe("multi-query ordinary query composition", () => {
     );
   });
 
-  it("labels unnamed formulas with their tab expression until a name is supplied", () => {
+  it("labels unnamed formulas with letter expressions while preserving saved custom names", () => {
     const tab = structuredClone(config);
     const result = normalizeMultiQueryResults(
       buildMultiQueryPlan(config, context),
@@ -223,8 +223,8 @@ describe("multi-query ordinary query composition", () => {
       })),
     );
     for (const [label, expression, expected] of [
-      ["", "a.count / b.count", "Has abc / Has bbc"],
-      ["", "(a.count + b.count) / 2", "(Has abc + Has bbc) / 2"],
+      ["", "a.count / b.count", "A / B"],
+      ["", "(a.count + b.count) / 2", "(A + B) / 2"],
       ["Average", "(a.count + b.count) / 2", "Average"],
     ] as const) {
       const saved = multiQueryTabSchema.parse({
@@ -242,7 +242,7 @@ describe("multi-query ordinary query composition", () => {
     }
   });
 
-  it("round-trips duplicate series names alongside a literal name that looks like their qualifier", () => {
+  it("round-trips stable metric references when series names are duplicated or renamed", () => {
     const tab = structuredClone(config);
     const source = tab.queries[0]!;
     tab.queries = [
@@ -251,10 +251,12 @@ describe("multi-query ordinary query composition", () => {
       { ...source, id: "c", label: "Count [A]" },
     ];
     const stored = "a.count + b.count / c.count";
-    const named = 'Count [A] + Count [B] / "Count [A]"';
+    const named = "A + B / C";
     expect(formatMultiQueryFormula(tab, stored)).toBe(named);
     expect(parseMultiQueryFormulaInput(tab, named)).toBe(stored);
-    expect(parseMultiQueryFormulaInput(tab, "A + B / C")).toBe(stored);
+    tab.queries[0]!.label = "Renamed";
+    expect(formatMultiQueryFormula(tab, stored)).toBe(named);
+    expect(parseMultiQueryFormulaInput(tab, named)).toBe(stored);
   });
 
   it("builds separate presence queries with production environment override and canonical query versions", () => {

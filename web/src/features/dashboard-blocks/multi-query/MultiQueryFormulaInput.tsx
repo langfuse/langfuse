@@ -78,7 +78,7 @@ export function MultiQueryFormulaInput({
   const id = tab.id + "-" + formula.id;
   return (
     <div
-      className="flex flex-col gap-1"
+      className="min-w-0 flex-1"
       onFocusCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
           setFocused(true);
@@ -92,9 +92,6 @@ export function MultiQueryFormulaInput({
         }
       }}
     >
-      <label className="text-xs font-medium" htmlFor={id}>
-        Formula
-      </label>
       <QueryInput
         inputId={id}
         label="Formula expression"
@@ -141,7 +138,6 @@ export function MultiQueryFormulaInput({
           update(value.slice(0, token.from) + value.slice(token.to))
         }
       />
-      {diagnostic && <p className="text-destructive text-xs">{diagnostic}</p>}
     </div>
   );
 }

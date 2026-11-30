@@ -97,6 +97,8 @@ export function buildHomeWidgetRecipe(
         [
           "The Total traces tab queries the whole population separately from the top 20 names.",
         ],
+        ctx.activeTab,
+        ["names"],
       );
     }
     case "home-model-costs":

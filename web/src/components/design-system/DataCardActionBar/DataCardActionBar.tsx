@@ -39,7 +39,7 @@ export function DataCardActionBar({
       className={
         inline
           ? "ph-no-capture text-muted-foreground flex shrink-0 items-center gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100"
-          : "bg-card text-muted-foreground absolute top-2 right-2 z-1 flex items-center gap-2 rounded-md border px-2 py-1 opacity-0 shadow-sm group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100"
+          : "bg-card text-muted-foreground absolute top-2 right-2 z-1 flex items-center gap-2 rounded-md border p-1.5 opacity-0 shadow-sm group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100"
       }
     >
       {actions.draggable && (

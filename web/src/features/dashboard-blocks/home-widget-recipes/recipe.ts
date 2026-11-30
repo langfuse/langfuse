@@ -19,6 +19,7 @@ export type HomeWidgetRecipeContext = {
 type ReadyRecipe = {
   config: LegacyMultiQueryConfig;
   initialTabId?: string;
+  conversionTabIds: string[];
   limitations: string[];
 };
 export type HomeWidgetRecipe = ReadyRecipe | { reason: string };
@@ -106,5 +107,6 @@ export function recipe(
     },
     limitations,
     initialTabId,
+    conversionTabIds: legacyIds,
   };
 }

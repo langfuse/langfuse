@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import {
   multiQueryConfigSaveSchema,
@@ -7,21 +7,19 @@ import {
   type MultiQueryFormula,
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
-import { PauseIcon, PlayIcon, RefreshCw, PencilIcon } from "@langfuse/icons";
+import { ChevronDown, ChevronRight, RefreshCw } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { WidgetNameDialog } from "./WidgetNameDialog";
-import { Input } from "@/src/components/design-system/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { InlineFilterState } from "@/src/features/filters/components/filter-builder";
 import { formatDateRange } from "@/src/utils/date-range-utils";
 import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
+import { InlineNameField } from "./InlineNameField";
+import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
 import { incompatibleTabUnits, unitName } from "./multiQueryTabEditing";
 import {
@@ -51,7 +49,7 @@ export function MultiQueryEditor({
   const [initialDraft] = useState(
     () =>
       initial ?? {
-        title: "New chart",
+        title: "",
         description: "",
         queries: createMultiQueryTab().queries,
         display: createMultiQueryTab().display,
@@ -61,11 +59,10 @@ export function MultiQueryEditor({
     defaultValues: initialDraft,
   });
   const config = watch();
-  const widgetTitle = useRef<HTMLButtonElement>(null);
   const [invalidFilters, setInvalidFilters] = useState<ReadonlySet<string>>(
     new Set(),
   );
-  const [enabled, setEnabled] = useState(true);
+  const [displayOpen, setDisplayOpen] = useState(false);
   const [mobileArea, setMobileArea] = useState("series");
   const [submitError, setSubmitError] = useState("");
   const capture = usePostHogClientCapture();
@@ -106,7 +103,7 @@ export function MultiQueryEditor({
   const runtime = useMultiQueryWidget(
     previewTab,
     context,
-    enabled && activeFiltersComplete,
+    activeFiltersComplete,
   );
   const plotUnits = incompatibleTabUnits(previewTab, readPath);
   const schemaIssue = !schema.success ? schema.error.issues[0] : undefined;
@@ -121,7 +118,9 @@ export function MultiQueryEditor({
     }
   })();
   const schemaMessage =
-    schemaIssue?.path[0] === "formulas" && schemaIssue.path[2] === "expression"
+    !config.title.trim() ||
+    (schemaIssue?.path[0] === "formulas" &&
+      schemaIssue.path[2] === "expression")
       ? undefined
       : schemaIssue?.message;
   const error =
@@ -131,7 +130,6 @@ export function MultiQueryEditor({
       ? "Finish or remove the incomplete filter."
       : (schemaMessage ?? definitionError ?? runtime.validationError));
   const canSave =
-    enabled &&
     activeFiltersComplete &&
     schema.success &&
     !definitionError &&
@@ -170,8 +168,8 @@ export function MultiQueryEditor({
     }
   };
   const editor = (
-    <div className="ph-no-capture flex h-[min(75vh,54rem)] min-h-80 min-w-0 flex-col gap-3">
-      <div className="md:hidden">
+    <div className="ph-no-capture -m-4 flex h-[min(75vh,54rem)] min-h-80 min-w-0 flex-col border-t">
+      <div className="p-4 pb-0 md:hidden">
         <Tabs value={mobileArea} onValueChange={setMobileArea}>
           <Tabs.List variant="inset" size="sm" aria-label="Chart editor areas">
             <Tabs.Trigger value="series" label="Series" />
@@ -179,26 +177,11 @@ export function MultiQueryEditor({
           </Tabs.List>
         </Tabs>
       </div>
-      <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[minmax(17rem,22rem)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(31.25rem,1fr)_minmax(0,1fr)]">
         <div
-          className={`${mobileArea === "series" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto md:flex`}
+          className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
         >
-          <details
-            className="text-xs"
-            open={config.description ? true : undefined}
-          >
-            <summary className="text-muted-foreground cursor-pointer">
-              Description
-            </summary>
-            <div className="pt-2">
-              <Input
-                aria-label="Chart description"
-                value={config.description}
-                maxLength={10000}
-                onChange={(e) => setValue("description", e.target.value)}
-              />
-            </div>
-          </details>
+          {children}
           <MultiQueryTabSources
             tab={active}
             context={context}
@@ -208,90 +191,81 @@ export function MultiQueryEditor({
             onInvalidChange={changeInvalid}
             track={track}
           />
+          <div className="flex min-w-0 flex-col gap-3">
+            <button
+              type="button"
+              aria-expanded={displayOpen}
+              onClick={() => setDisplayOpen(!displayOpen)}
+              className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex w-fit items-center gap-1 rounded-sm text-sm focus-visible:ring-2 focus-visible:outline-hidden"
+            >
+              {displayOpen ? (
+                <ChevronDown color="inherit" aria-hidden />
+              ) : (
+                <ChevronRight color="inherit" aria-hidden />
+              )}
+              Display options
+            </button>
+            {displayOpen && (
+              <MultiQueryDisplayOptions
+                tab={active}
+                onChange={changeTab}
+                track={track}
+              />
+            )}
+          </div>
         </div>
         <div
-          className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-2 [--multi-query-plot-height:clamp(16rem,38vh,30rem)] md:flex`}
+          className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex shrink-0 items-start justify-between gap-2">
             <div className="min-w-0">
-              <h3 className="text-sm font-bold">Live preview</h3>
-              <p className="text-muted-foreground text-xs">
+              <h3 className="text-sm font-bold">Preview</h3>
+              <p className="text-muted-foreground text-sm">
                 {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
               </p>
-              {filterState.length > 0 && (
-                <details className="text-muted-foreground text-xs">
-                  <summary className="cursor-pointer">
-                    Dashboard filters ({filterState.length})
-                  </summary>
-                  <div className="flex flex-wrap gap-1">
-                    <InlineFilterState
-                      filterState={filterState}
-                      className="m-0"
-                    />
-                  </div>
-                </details>
-              )}
             </div>
-            <div className="flex items-center gap-1">
-              <ChartTypePicker
-                value={active.display.chartType}
-                onOpenChartType={() => track("multi_query_chart_type_opened")}
-                onValueChange={(chartType) => {
-                  changeTab({
-                    ...active,
-                    display: { ...active.display, chartType },
-                  });
-                  track("multi_query_chart_type_changed");
-                }}
-              />
-              <IconButton
-                label={enabled ? "Pause preview" : "Resume preview"}
-                icon={enabled ? PauseIcon : PlayIcon}
-                size="sm"
-                onClick={() => {
-                  setEnabled(!enabled);
-                  track(
-                    enabled
-                      ? "multi_query_preview_paused"
-                      : "multi_query_preview_resumed",
-                  );
-                }}
-              />
-              <IconButton
-                label="Refresh preview"
-                icon={RefreshCw}
-                size="sm"
-                disabled={!enabled}
-                onClick={() => {
-                  runtime.refresh();
-                  track("multi_query_preview_refreshed");
-                }}
-              />
-            </div>
+            <IconButton
+              label="Refresh preview"
+              icon={RefreshCw}
+              variant="outline"
+              onClick={() => {
+                runtime.refresh();
+                track("multi_query_preview_refreshed");
+              }}
+            />
           </div>
-          {(!activeFiltersComplete || !enabled) && (
+          <ChartTypePicker
+            field
+            value={active.display.chartType}
+            onOpenChartType={() => track("multi_query_chart_type_opened")}
+            onValueChange={(chartType) => {
+              changeTab({
+                ...active,
+                display: { ...active.display, chartType },
+              });
+              track("multi_query_chart_type_changed");
+            }}
+          />
+          {!activeFiltersComplete && (
             <VisualizationFrame
               content={{
                 type: "empty",
-                message: !enabled
-                  ? "Preview paused"
-                  : "Complete the series filters",
+                message: "Complete the series filters",
               }}
             />
           )}
-          {activeFiltersComplete && enabled && plotUnits.length > 1 && (
+          {activeFiltersComplete && plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
               <p className="text-sm font-bold">
                 These series use different units
               </p>
               <p className="text-muted-foreground text-xs">
-                {plotUnits.map(unitName).join(" · ")}. Create a separate widget
-                for each unit, or choose Table to see the values together.
+                {plotUnits.map(unitName).join(" · ")}. Choose Table to see the
+                values together, or give each unit its own widget.
               </p>
             </div>
           )}
           {activeFiltersComplete &&
-            enabled &&
             plotUnits.length === 0 &&
             (incompleteFormulas && !runtime.hasVisibleMetrics ? (
               <VisualizationFrame
@@ -301,22 +275,17 @@ export function MultiQueryEditor({
                 }}
               />
             ) : (
-              <>
-                {incompleteFormulas && (
-                  <p className="text-muted-foreground text-xs">
-                    The preview includes only complete series and formulas.
-                  </p>
-                )}
+              <div className="flex min-h-64 shrink-0 flex-col">
                 <MultiQueryResultView
                   key={active.id}
                   config={runtime.config}
                   runtime={runtime}
                 />
-              </>
+              </div>
             ))}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2 border-t pt-3">
+      <div className="flex shrink-0 items-center gap-2 border-t p-4">
         <div className="mr-auto min-w-0 text-xs">
           {error && (
             <p className="text-destructive" role="alert">
@@ -331,7 +300,7 @@ export function MultiQueryEditor({
           disabled={savePending}
         />
         <Button
-          text={initial ? "Save chart" : "Add chart"}
+          text={initial ? "Save widget" : "Add widget"}
           variant="primary"
           onClick={save}
           disabled={!canSave}
@@ -342,50 +311,32 @@ export function MultiQueryEditor({
   );
   return (
     <Dialog
-      title={config.title}
+      title={initial ? "Edit widget" : "New widget"}
       renderTitle={() => (
-        <DialogController
-          renderDialog={({ closeDialog }) => (
-            <WidgetNameDialog
-              title="Rename widget"
-              fieldLabel="Widget name"
-              initialName={config.title}
-              submitLabel="Rename"
-              onClose={closeDialog}
-              returnFocus={() => widgetTitle.current?.focus()}
-              onConfirm={(name) => {
-                if (name === config.title) return;
-                setValue("title", name);
-                track("multi_query_widget_renamed");
-              }}
-            />
-          )}
-        >
-          {({ openDialog }) => (
-            <button
-              type="button"
-              ref={widgetTitle}
-              onClick={() => openDialog()}
-              aria-label={`Rename widget, ${config.title}`}
-              disabled={savePending}
-              className="hover:bg-accent focus-visible:ring-ring -ms-2 inline-flex min-h-8 max-w-full items-center gap-2 rounded-md px-2 py-1 text-left leading-6 focus-visible:ring-2 focus-visible:outline-hidden"
-            >
-              <span className="truncate" title={config.title}>
-                {config.title}
-              </span>
-              <PencilIcon size="sm" color="muted" aria-hidden />
-            </button>
-          )}
-        </DialogController>
+        <div className="flex min-w-0 flex-col gap-1">
+          <InlineNameField
+            size="lg"
+            label="Widget name"
+            placeholder="Widget name"
+            value={config.title}
+            autoFocus={!initial}
+            onChange={(title) => setValue("title", title)}
+          />
+          <input
+            aria-label="Widget description"
+            placeholder="Description"
+            value={config.description}
+            maxLength={10000}
+            onChange={(e) => setValue("description", e.target.value)}
+            className="text-muted-foreground placeholder:text-muted-foreground/70 hover:bg-muted focus:bg-muted -mx-1 min-w-0 rounded-sm border-0 bg-transparent px-1 py-0.5 text-sm leading-normal font-normal tracking-normal shadow-none outline-hidden focus:ring-0"
+          />
+        </div>
       )}
       size="xxl"
       noCapture
       requireExplicitClose={savePending}
     >
-      <Dialog.Body>
-        {children}
-        {editor}
-      </Dialog.Body>
+      <Dialog.Body>{editor}</Dialog.Body>
     </Dialog>
   );
 }

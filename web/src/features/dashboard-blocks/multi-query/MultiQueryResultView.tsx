@@ -62,7 +62,6 @@ export function MultiQueryResultView({
     !showTable &&
     config.display.chartType !== "NUMBER" &&
     config.display.chartType !== "HISTOGRAM" &&
-    config.display.legend !== false &&
     result.series.length > 0;
   const visibleSeries = canToggle
     ? result.series.filter((item) => !hidden.has(item.id))
@@ -266,7 +265,6 @@ export function MultiQueryResultView({
           ))}
         </details>
       ) : null}
-
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
         {content ? (
           <VisualizationFrame content={content} />

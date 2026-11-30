@@ -16,7 +16,7 @@ The same migration also installs a PostgreSQL trigger. Updates to a rich widget'
 
 Prefer turning off authoring on the updated application to rolling back its binaries. A rollback can still read the first-query projection, but cannot edit rich widgets. Retain both additive columns and the trigger during rollback. Dropping the columns destroys saved rich content. Widgets whose definition is null continue to use the classic columns.
 
-Dashboards use their existing `widgets` array of placements. Saving a chart creates or updates a widget record. Adding it to a dashboard creates a placement with that widget ID. Converting a Home card preserves its placement ID and geometry for the first selected chart; additional charts go below the existing layout. The chart content is saved on the widget.
+Dashboards use their existing `widgets` array of placements. Saving a chart creates or updates a widget record. Adding it to a dashboard creates a placement with that widget ID. Converting a Home card preserves its placement ID and geometry for the first original chart; additional charts go below the existing layout. The chart content is saved on the widget.
 
 Dashboard documents contain placements only. Existing classic widgets remain readable without a JSON definition. All newly authored charts and Markdown use the widget definition above.
 
@@ -24,7 +24,7 @@ Malformed saved widgets are returned with `invalid: true`, their identity and me
 
 ## Home card templates
 
-For employees in Internal view, the Add widget interface offers the Home cards as starting templates. Choosing a template selects one starting chart and opens the editor. Editing an existing Home card opens a conversion wizard: select charts, name them, preview, then convert. Cancel changes nothing. Conversion creates all selected widgets and replaces the source placement in one transaction; stale source placements or revisions reject the entire change.
+For employees in Internal view, the Add widget interface offers the Home cards as starting templates. Choosing a template selects one starting chart and opens the editor. Editing an existing Home card opens a confirmation listing the separate widgets it will create. Each original chart becomes one widget; auxiliary total templates are not added during conversion. Cancel changes nothing. Convert creates all listed widgets and replaces the source placement in one transaction; stale source placements or revisions reject the entire change.
 
 Managed dashboards retain their original stored layouts. Eligible users see new layouts containing only charts and Markdown, at the same IDs; other users see the original layouts. Selection falls back to the old layout until the worker publishes every referenced widget. Cloning saves the viewed layout. Managed Home dashboards are copied into the project before editing. The copy becomes the editable destination. Existing preset readers remain available for dashboards that still contain preset placements.
 
@@ -45,5 +45,9 @@ Direct saved-widget links also render for readers without authoring access. MCP 
 ## Frontend ownership
 
 The `multi-query/` subtree owns query editing, execution, formulas and chart rendering. `DashboardBlockEditor` hosts the content editor. Dashboard and widget entry points supply saved widget identity and revision, and save through the widget service. Widget rendering is available independently of authoring eligibility.
+
+The chart editor uses compact From, Where, Aggregate and Group by rows, inline naming, and a chart-type row that becomes a dropdown in narrow previews. Formula references display series letters while stored expressions retain stable metric IDs. Source visibility is independent of deletion, so a single source can be hidden while its formula remains plotted. Preview updates automatically.
+
+Full-width Markdown measures its content and reflows the grid without persisting viewport-dependent heights. Its actions and border appear on hover or focus.
 
 `DashboardWidgetsGrid` supplies Home-card editing and clone-first behavior around the regular placement grid. There is no inline dashboard content renderer or separate layout mode.

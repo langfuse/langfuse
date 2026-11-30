@@ -1,9 +1,11 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { CheckIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { PopoverController } from "@/src/components/ui/popover";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
 import { dashboardWidgetChartTypeIcons } from "@/src/features/widgets/chart-library/chartTypeIcons";
 import { cn } from "@/src/utils/tailwind";
@@ -22,20 +24,39 @@ const chartOptions = [
   label: string;
 }[];
 
+/** The one-row toggle: short names, and one "Bar" for both bar charts. */
+const fieldOptions = [
+  { value: "VERTICAL_BAR", label: "Bar" },
+  { value: "HORIZONTAL_BAR", label: "Top list" },
+  { value: "LINE_TIME_SERIES", label: "Line" },
+  { value: "AREA_TIME_SERIES", label: "Area" },
+  { value: "PIVOT_TABLE", label: "Table" },
+  { value: "PIE", label: "Pie" },
+  { value: "NUMBER", label: "Big number" },
+  { value: "HISTOGRAM", label: "Histogram" },
+] satisfies {
+  value: MultiQueryTab["display"]["chartType"];
+  label: string;
+}[];
+
 export function ChartTypePicker({
   value,
   onValueChange,
   onOpenChartType,
+  field = false,
 }: {
   value: MultiQueryTab["display"]["chartType"];
   onValueChange: (value: MultiQueryTab["display"]["chartType"]) => void;
   onOpenChartType?: () => void;
+  /** List every chart type by name instead of a dropdown. */
+  field?: boolean;
 }) {
   const selectedIndex = Math.max(
     0,
     chartOptions.findIndex((option) => option.value === value),
   );
   const [focusedIndex, setFocusedIndex] = useState(selectedIndex);
+  const overTimeId = useId();
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
   const Icon = dashboardWidgetChartTypeIcons[value];
   const moveFocus = (
@@ -57,6 +78,57 @@ export function ChartTypePicker({
     setFocusedIndex(next);
     tiles.current[next]?.focus();
   };
+  if (field) {
+    // Bars by group and bars over time are one choice; a switch sets the axis.
+    const barOverTime = value === "BAR_TIME_SERIES";
+    const shown = barOverTime ? "VERTICAL_BAR" : value;
+    const select = (next: string) => {
+      const option = fieldOptions.find((item) => item.value === next);
+      if (option && option.value !== shown) onValueChange(option.value);
+    };
+    return (
+      <div className="@container flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+        {/* Keep every chart type accessible when the preview column is narrow. */}
+        <div className="hidden @2xl:block">
+          <Tabs value={shown} onValueChange={select} activationMode="manual">
+            <Tabs.List variant="inset" size="sm" aria-label="Chart type">
+              {fieldOptions.map((option) => (
+                <Tabs.Trigger
+                  key={option.value}
+                  value={option.value}
+                  label={option.label}
+                  icon={dashboardWidgetChartTypeIcons[option.value]}
+                />
+              ))}
+            </Tabs.List>
+          </Tabs>
+        </div>
+        <div className="@2xl:hidden">
+          <ChartTypePicker
+            value={value}
+            onValueChange={onValueChange}
+            onOpenChartType={onOpenChartType}
+          />
+        </div>
+        {shown === "VERTICAL_BAR" && (
+          <label
+            htmlFor={overTimeId}
+            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @2xl:flex"
+          >
+            <Switch
+              id={overTimeId}
+              size="sm"
+              checked={barOverTime}
+              onCheckedChange={(checked) =>
+                onValueChange(checked ? "BAR_TIME_SERIES" : "VERTICAL_BAR")
+              }
+            />
+            Over time
+          </label>
+        )}
+      </div>
+    );
+  }
   return (
     <PopoverController
       align="end"

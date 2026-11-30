@@ -206,8 +206,6 @@ export function SavedWidgetEditor({
               readPath={readPath}
               dateRange={dateRange}
               filterState={[]}
-              placementOptions={[]}
-              onPlacementChanged={() => {}}
               onPreview={() => {}}
               onSaved={() => {
                 back();
@@ -222,11 +220,8 @@ export function SavedWidgetEditor({
             <DashboardMarkdownEditor
               sharedWidget={editingOwnedWidget}
               initial={definition.config}
-              beforePlacementId={null}
-              placementOptions={[]}
               pending={mutation.isPending}
               error={error}
-              onPlacementChange={() => {}}
               onPreview={() => {}}
               onSave={(config) =>
                 save({ version: 1, kind: "markdown", config })

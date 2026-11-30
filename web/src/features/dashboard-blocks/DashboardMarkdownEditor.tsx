@@ -8,7 +8,6 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Textarea } from "@/src/components/ui/textarea";
 import { DashboardMarkdown } from "./DashboardMarkdown";
-import { DashboardBlockPlacement } from "./DashboardBlockPlacement";
 
 const markdownFormSchema = dashboardMarkdownConfigSchema.refine(
   (config) => config.content.trim().length > 0,
@@ -18,11 +17,8 @@ type MarkdownConfig = z.infer<typeof dashboardMarkdownConfigSchema>;
 
 export function DashboardMarkdownEditor({
   initial,
-  beforePlacementId,
-  placementOptions,
   pending,
   error,
-  onPlacementChange,
   onSave,
   onCancel,
   onPreview,
@@ -30,11 +26,8 @@ export function DashboardMarkdownEditor({
 }: {
   initial: MarkdownConfig;
   sharedWidget?: boolean;
-  beforePlacementId: string | null;
-  placementOptions: { value: string | null; label: string }[];
   pending: boolean;
   error: string | undefined;
-  onPlacementChange: (value: string | null) => void;
   onSave: (config: MarkdownConfig) => void;
   onCancel: () => void;
   onPreview: () => void;
@@ -92,14 +85,6 @@ export function DashboardMarkdownEditor({
             disabled={pending}
             placeholder="Section title"
           />
-          {placementOptions.length > 1 && (
-            <DashboardBlockPlacement
-              value={beforePlacementId}
-              options={placementOptions}
-              disabled={pending}
-              onChange={onPlacementChange}
-            />
-          )}
           <Tabs
             value={tab}
             onValueChange={(next) => {
