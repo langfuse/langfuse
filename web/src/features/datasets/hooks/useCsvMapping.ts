@@ -293,9 +293,14 @@ export function useCsvMapping({
     inputSchemaKeys?: string[];
     expectedOutputSchemaKeys?: string[];
   }) => {
-    const nextInputSchemaKeys = schemaKeys?.inputSchemaKeys ?? inputSchemaKeys;
+    const nextInputSchemaKeys =
+      schemaKeys !== undefined && "inputSchemaKeys" in schemaKeys
+        ? schemaKeys.inputSchemaKeys
+        : inputSchemaKeys;
     const nextExpectedOutputSchemaKeys =
-      schemaKeys?.expectedOutputSchemaKeys ?? expectedOutputSchemaKeys;
+      schemaKeys !== undefined && "expectedOutputSchemaKeys" in schemaKeys
+        ? schemaKeys.expectedOutputSchemaKeys
+        : expectedOutputSchemaKeys;
     const nextHasInputSchema =
       nextInputSchemaKeys && nextInputSchemaKeys.length > 0;
     const nextHasExpectedSchema =
