@@ -1,9 +1,4 @@
-import {
-  CopyPlusIcon,
-  PlusIcon,
-  TrashIcon,
-  EllipsisVertical,
-} from "@langfuse/icons";
+import { CopyPlusIcon, TrashIcon, EllipsisVertical } from "@langfuse/icons";
 import {
   getViewDeclaration,
   getValidAggregationsForMeasureType,
@@ -14,7 +9,6 @@ import {
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
-import { MultiSelectTagInput } from "@/src/components/design-system/MultiSelectTagInput/MultiSelectTagInput";
 import { MultiQueryFilterBar } from "./MultiQueryFilterBar";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { EditorFieldRow } from "./EditorFieldRow";
@@ -99,14 +93,6 @@ export function MultiQuerySourceEditor({
       declaration.measures[metric.measure]?.type,
     );
   };
-  const nextMeasure = availableMeasures.find(
-    (measure) =>
-      !source.metrics.some(
-        (metric) =>
-          metric.measure === measure &&
-          metric.aggregation === defaultAggregation(measure),
-      ),
-  );
   const groupingFields = isScoreSummary
     ? [
         ...new Set([
@@ -143,31 +129,16 @@ export function MultiQuerySourceEditor({
     });
     track("multi_query_metric_changed", metrics.length);
   };
-  const canAddMetric =
-    source.metrics.length < 5 && (!isScoreSummary || Boolean(nextMeasure));
-  const addMetric = () => {
-    const measure = nextMeasure;
-    if (!measure) return;
-    let next = 1;
-    while (source.metrics.some((metric) => metric.id === `metric_${next}`))
-      next++;
-    updateMetrics([
-      ...source.metrics,
-      {
-        id: `metric_${next}`,
-        measure,
-        aggregation: defaultAggregation(measure),
-      },
-    ]);
-  };
-  const groupedFields = source.dimensions.map((dimension) => dimension.field);
-  const setGroupedFields = (fields: string[]) => {
-    const dimensions = fields.slice(0, 3).map((field) => ({ field }));
+  const savedGrouping = source.dimensions.length > 1;
+  const setGrouping = (field: string | undefined) => {
+    const dimensions = field ? [{ field }] : [];
     const orderBy = source.orderBy?.filter(
       (order) =>
         source.metrics.some(
-          (metric) => order.field === `${metric.aggregation}_${metric.measure}`,
-        ) || fields.includes(order.field),
+          (metric) =>
+            order.field ===
+            `${metric.aggregation}_${declaration.measures[metric.measure]?.alias ?? metric.measure}`,
+        ) || order.field === field,
     );
     onChange({
       ...source,
@@ -312,6 +283,14 @@ export function MultiQuerySourceEditor({
             }}
           />
         </EditorFieldRow>
+        {source.metrics.length > 1 && (
+          <EditorFieldRow label="Aggregate">
+            <p className="text-muted-foreground text-xs">
+              This saved series has several aggregates. They are preserved
+              below. For another aggregate, add a separate series.
+            </p>
+          </EditorFieldRow>
+        )}
         {source.metrics.map((metric, metricIndex) => (
           <EditorFieldRow
             key={metric.id}
@@ -379,33 +358,53 @@ export function MultiQuerySourceEditor({
                 }
               />
             )}
-            {canAddMetric && metricIndex === source.metrics.length - 1 && (
-              <IconButton
-                label="Add metric"
-                icon={PlusIcon}
-                size="sm"
-                onClick={addMetric}
-              />
-            )}
-            {canAddMetric && metricIndex < source.metrics.length - 1 && (
-              <span className="size-6 shrink-0" aria-hidden />
-            )}
           </EditorFieldRow>
         ))}
         <EditorFieldRow label="Group by">
           <div className="min-w-0 flex-1">
-            <MultiSelectTagInput
+            <SelectInput
               aria-label="Group by"
-              value={groupedFields}
-              options={groupingFields.map((field) => ({
-                value: field,
-                label: readableMultiQueryField(field),
-              }))}
-              placeholder="Add field"
-              searchPlaceholder="Find a field"
+              value={
+                savedGrouping
+                  ? "__saved_grouping__"
+                  : source.dimensions[0]?.field
+              }
+              options={[
+                ...(savedGrouping
+                  ? [
+                      {
+                        value: "__saved_grouping__",
+                        disabled: true as const,
+                        disabledReason:
+                          "Choose one field to replace the saved breakdowns",
+                        label: source.dimensions
+                          .map(({ field }) => readableMultiQueryField(field))
+                          .join(" + "),
+                      },
+                    ]
+                  : []),
+                ...groupingFields.map((field) => ({
+                  value: field,
+                  label: readableMultiQueryField(field),
+                })),
+              ]}
+              placeholder="No breakdown"
+              search={{ placeholder: "Find a field" }}
               emptyMessage="No grouping fields"
-              onValueChange={setGroupedFields}
+              clearAction={{
+                label: "Remove breakdown",
+                onClear: () => setGrouping(undefined),
+              }}
+              onValueChange={(field) => {
+                if (field !== "__saved_grouping__") setGrouping(field);
+              }}
             />
+            {savedGrouping && (
+              <p className="text-muted-foreground mt-2 text-xs">
+                This saved series has several breakdowns. Choosing a field
+                replaces them with one.
+              </p>
+            )}
           </div>
         </EditorFieldRow>
       </div>
