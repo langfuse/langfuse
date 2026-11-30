@@ -188,10 +188,12 @@ export default async function handler(
 
       let role: Role = "NONE";
       if (roles && Array.isArray(roles) && roles.length > 0) {
+        // ["ADMIN"] (Okta) or [{ value: "ADMIN" }] (Entra)
+        const roleValues = roles.map((r) => r?.value ?? r);
         const roleSchema = z.array(
           z.enum(["OWNER", "ADMIN", "MEMBER", "VIEWER", "NONE", "AI_GATEWAY"]),
         );
-        const parsedRoles = roleSchema.safeParse(roles);
+        const parsedRoles = roleSchema.safeParse(roleValues);
         if (!parsedRoles.success) {
           logger.warn("[SCIM] Invalid roles provided for user creation");
           return res.status(400).json({

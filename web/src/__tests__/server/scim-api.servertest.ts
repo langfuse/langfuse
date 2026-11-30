@@ -1334,12 +1334,7 @@ describe("SCIM API", () => {
           deprovisionOp,
           patchAuth(),
         );
-        // PATCH ends by delegating to handleGet, so after a successful
-        // deprovision the user is no longer a member and the endpoint responds
-        // 404. The deprovision (and its audit log) still happened — asserted
-        // below. (PUT active:false returns 200 instead; this PATCH quirk is
-        // pre-existing and out of scope here.)
-        expect(result.status).toBe(404);
+        expect(result.status).toBe(204);
 
         const remaining = await prisma.organizationMembership.findMany({
           where: { userId: testUserId, orgId: orgId },
@@ -1356,6 +1351,64 @@ describe("SCIM API", () => {
         });
         expect(auditLogs.length).toBe(1);
         expect(auditLogs[0].before).toContain(before!.id);
+      });
+
+      it.each([
+        [
+          "Entra disable",
+          { op: "Replace", path: "active", value: "False" },
+          undefined,
+        ],
+        [
+          "Entra app role",
+          { op: "Add", path: 'roles[primary eq "True"].value', value: "ADMIN" },
+          "ADMIN",
+        ],
+        [
+          "Entra role objects",
+          { op: "replace", path: "roles", value: [{ value: "VIEWER" }] },
+          "VIEWER",
+        ],
+        [
+          "Okta role push",
+          { op: "replace", value: { roles: ["MEMBER"] } },
+          "MEMBER",
+        ],
+        [
+          "unused attribute",
+          { op: "Replace", path: "displayName", value: "New Name" },
+          "NONE",
+        ],
+      ] as const)("accepts %s", async (_name, operation, expectedRole) => {
+        await makeAPICall(
+          "PATCH",
+          `/api/public/scim/Users/${testUserId}`,
+          {
+            schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            Operations: [
+              { op: "Replace", path: "externalId", value: "ext-1" },
+              operation,
+            ],
+          },
+          patchAuth(),
+        );
+        const membership = await prisma.organizationMembership.findFirst({
+          where: { userId: testUserId, orgId: orgId },
+        });
+        expect(membership?.role).toBe(expectedRole);
+      });
+
+      it("rejects an unsupported PATCH op with 400", async () => {
+        const result = await makeAPICall(
+          "PATCH",
+          `/api/public/scim/Users/${testUserId}`,
+          {
+            schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            Operations: [{ op: "copy", path: "active", value: false }],
+          },
+          patchAuth(),
+        );
+        expect(result.status).toBe(400);
       });
     });
 
