@@ -9,12 +9,11 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayUserBudgetIndicator/components/GatewayUserBudgetDetails/GatewayUserBudgetDetails";
 import { usdFormatter } from "@/src/utils/numbers";
 
-/** Remaining-budget pill in the Overview header; opens the budget breakdown popover on click. */
+/** Remaining-budget pill in the Budgets header; opens the budget breakdown popover on click. */
 export function GatewayUserBudgetIndicator({
   interval,
   limitUsd,
   spentUsd,
-  organizationName,
 }: GatewayUserBudgetIndicatorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const remainingUsd = Math.max(0, limitUsd - spentUsd);
@@ -33,7 +32,6 @@ export function GatewayUserBudgetIndicator({
           interval={interval}
           limitUsd={limitUsd}
           spentUsd={spentUsd}
-          organizationName={organizationName}
         />
       }
     >

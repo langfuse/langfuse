@@ -19,7 +19,6 @@ export function GatewayUserBudgetDetails({
   interval,
   limitUsd,
   spentUsd,
-  organizationName,
 }: GatewayUserBudgetDetailsProps) {
   const title = BUDGET_TITLE_BY_INTERVAL[interval];
   const resetLabel = formatShortResetLabel(interval);
@@ -46,13 +45,6 @@ export function GatewayUserBudgetDetails({
           of {formatLimitUsd(limitUsd)}
         </span>
       </div>
-      <p className="text-muted-foreground text-xs leading-relaxed">
-        Covers all your keys. Set by an admin of{" "}
-        <span className="ph-no-capture">
-          {organizationName ?? "your organization"}
-        </span>
-        .
-      </p>
     </div>
   );
 }
@@ -85,5 +77,4 @@ export type GatewayUserBudgetDetailsProps = {
   interval: GatewaySpendBudgetInterval;
   limitUsd: number;
   spentUsd: number;
-  organizationName: string | undefined;
 };

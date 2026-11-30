@@ -13,7 +13,6 @@ export const Monthly = meta.story({
     interval: "MONTHLY",
     limitUsd: 150,
     spentUsd: 112.4,
-    organizationName: "Acme Labs",
   },
 });
 
@@ -22,7 +21,6 @@ export const Unused = meta.story({
     interval: "MONTHLY",
     limitUsd: 150,
     spentUsd: 0,
-    organizationName: "Acme Labs",
   },
 });
 
@@ -31,7 +29,6 @@ export const Reached = meta.story({
     interval: "MONTHLY",
     limitUsd: 150,
     spentUsd: 150,
-    organizationName: "Acme Labs",
   },
 });
 
@@ -40,7 +37,6 @@ export const NeverResets = meta.story({
     interval: "TOTAL",
     limitUsd: 500,
     spentUsd: 120.5,
-    organizationName: "Acme Labs",
   },
 });
 
@@ -54,7 +50,6 @@ const matrixStates: ReadonlyArray<{
       interval: "MONTHLY",
       limitUsd: 150,
       spentUsd: 112.4,
-      organizationName: "Acme Labs",
     },
   },
   {
@@ -63,7 +58,6 @@ const matrixStates: ReadonlyArray<{
       interval: "MONTHLY",
       limitUsd: 150,
       spentUsd: 0,
-      organizationName: "Acme Labs",
     },
   },
   {
@@ -72,7 +66,6 @@ const matrixStates: ReadonlyArray<{
       interval: "DAILY",
       limitUsd: 25,
       spentUsd: 28.15,
-      organizationName: "Acme Labs",
     },
   },
   {
@@ -81,7 +74,6 @@ const matrixStates: ReadonlyArray<{
       interval: "TOTAL",
       limitUsd: 500,
       spentUsd: 120.5,
-      organizationName: "Acme Labs",
     },
   },
 ];
@@ -91,7 +83,6 @@ export const VariantMatrix = meta.story({
     interval: "MONTHLY",
     limitUsd: 150,
     spentUsd: 112.4,
-    organizationName: "Acme Labs",
   },
   parameters: { controls: { disable: true } },
   render: () => (
