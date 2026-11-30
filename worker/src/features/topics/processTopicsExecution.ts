@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
   getCurrentSpan,
   instrumentAsync,
@@ -606,12 +607,18 @@ async function clusterFacet(
     progress.outcome = "published";
     progress.error = run.error;
   } catch (error) {
-    await saveTopicRun({
-      ...run,
-      status: "failed",
-      error: errorMessage(error),
-      finishedAt: new Date().toISOString(),
-    });
+    if (error instanceof LangfuseNotFoundError) throw error;
+    try {
+      await saveTopicRun({
+        ...run,
+        status: "failed",
+        error: errorMessage(error),
+        finishedAt: new Date().toISOString(),
+      });
+    } catch (saveError) {
+      if (saveError instanceof LangfuseNotFoundError) throw saveError;
+      throw error;
+    }
     throw error;
   }
 }
@@ -798,6 +805,9 @@ async function updateTopics(
                 status: "failed",
                 error: errorMessage(error),
                 finishedAt: new Date().toISOString(),
+              }).catch((saveError: unknown) => {
+                if (saveError instanceof LangfuseNotFoundError) throw saveError;
+                throw error;
               });
             throw error;
           });
@@ -815,6 +825,7 @@ async function updateTopics(
             previous,
           );
         } catch (error) {
+          if (error instanceof LangfuseNotFoundError) throw error;
           failFacet(metrics, execution, facet, progress, error);
         }
         await saveProgress(metrics, execution, "processing");
@@ -881,8 +892,8 @@ export async function processTopicUpdateExecution({
       progress.error = null;
     }
   }
-  await save("selecting");
   try {
+    await save("selecting");
     const models = await getTopicsModels(projectId);
     if (!models)
       throw new TopicsProviderUnavailable(
@@ -905,13 +916,29 @@ export async function processTopicUpdateExecution({
     await save("completed");
     metrics.execution(execution.status);
   } catch (error) {
+    if (error instanceof LangfuseNotFoundError) {
+      await prisma.topicClusteringRun.deleteMany({
+        where: { projectId, batchActionId: executionId },
+      });
+      return;
+    }
     if (isRejectedConnection(error))
       await pauseForRejectedConnection(projectId, error);
     metrics.error("execution", error);
     metrics.execution("failed");
     execution.status = "failed";
     execution.error = errorMessage(error);
-    await save("failed");
+    try {
+      await save("failed");
+    } catch (saveError) {
+      if (saveError instanceof LangfuseNotFoundError) {
+        await prisma.topicClusteringRun.deleteMany({
+          where: { projectId, batchActionId: executionId },
+        });
+        return;
+      }
+      throw saveError;
+    }
   } finally {
     getCurrentSpan()?.setAttributes({
       "langfuse.project.id": projectId,
@@ -1037,11 +1064,10 @@ export async function processTopicRuleRefit({
   }
   if (run.status !== "pending") return;
   const ruleId = run.ruleId;
-  const rule = await getTopicRule(projectId, ruleId);
-  if (!rule) return;
   const metrics = new TopicMetrics();
   const startedAt = performance.now();
   let failure: unknown;
+  let deleted = false;
   const progress: TopicFacetProgress = {
     facetId: run.facetId,
     facetVersion: run.facetVersion,
@@ -1069,6 +1095,11 @@ export async function processTopicRuleRefit({
         "langfuse.topics.facet_version": run.facetVersion,
       });
       try {
+        const rule = await getTopicRule(projectId, ruleId);
+        if (!rule) {
+          deleted = true;
+          return;
+        }
         const embeddingConfig = {
           embeddingModel: String(run.config.embeddingModel),
           embeddingDimensions: Number(run.config.dimensions),
@@ -1106,7 +1137,12 @@ export async function processTopicRuleRefit({
             provisional: run.config.provisional === true,
             ruleId,
             batchActionId: null,
-            save: async () => {},
+            save: async () => {
+              if (!(await getTopicRule(projectId, ruleId)))
+                throw new LangfuseNotFoundError(
+                  "Topic rule not found in this project.",
+                );
+            },
           },
           facet,
           (await listTopicFacets(projectId)).find(
@@ -1118,6 +1154,10 @@ export async function processTopicRuleRefit({
           previous,
         );
       } catch (error) {
+        if (error instanceof LangfuseNotFoundError) {
+          deleted = true;
+          return;
+        }
         progress.outcome = "failed";
         failure = error;
         metrics.error("execution", error);
@@ -1125,13 +1165,22 @@ export async function processTopicRuleRefit({
           await pauseForRejectedConnection(projectId, error);
         // clusterFacet fails the run once fitting starts; earlier failures land here.
         const latest = await getTopicRun(projectId, runId);
-        if (latest?.status === "pending" || latest?.status === "running")
-          await saveTopicRun({
-            ...latest,
-            status: "failed",
-            error: errorMessage(error),
-            finishedAt: new Date().toISOString(),
-          });
+        if (latest?.status === "pending" || latest?.status === "running") {
+          try {
+            await saveTopicRun({
+              ...latest,
+              status: "failed",
+              error: errorMessage(error),
+              finishedAt: new Date().toISOString(),
+            });
+          } catch (saveError) {
+            if (saveError instanceof LangfuseNotFoundError) {
+              deleted = true;
+              return;
+            }
+            throw saveError;
+          }
+        }
         const log =
           error instanceof TopicsProviderUnavailable
             ? logger.warn
@@ -1148,6 +1197,7 @@ export async function processTopicRuleRefit({
       span.setAttribute("langfuse.topics.facet_outcome", progress.outcome);
     },
   );
+  if (deleted) return;
   metrics.ruleFit(
     progress.outcome,
     run.config.refresh === true ? "manual" : "automatic",

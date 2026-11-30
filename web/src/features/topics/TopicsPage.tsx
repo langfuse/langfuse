@@ -698,18 +698,21 @@ function TopicsWorkspaceContent({
             const mapPickerShown =
               !showOnboarding && Boolean(maps.data && mapSelection);
             let selectedDeleteTarget: TopicDeleteTarget | null = null;
+            let selectedDeleteLabel = "";
             if (selectedRule) {
               selectedDeleteTarget = {
                 kind: "rule",
                 id: selectedRule.id,
                 name: selectedRule.name,
               };
+              selectedDeleteLabel = "Delete live map";
             } else if (selectedAnalysis) {
               selectedDeleteTarget = {
                 kind: "analysis",
                 id: selectedAnalysis.id,
                 name: selectedAnalysis.label,
               };
+              selectedDeleteLabel = "Delete snapshot";
             }
             const refreshMapEntry = (
               rule: NonNullable<typeof selectedRule>,
@@ -746,10 +749,7 @@ function TopicsWorkspaceContent({
               onDeleteSelected:
                 !showOnboarding && selectedDeleteTarget
                   ? {
-                      label:
-                        selectedDeleteTarget.kind === "rule"
-                          ? "Delete live map"
-                          : "Delete snapshot",
+                      label: selectedDeleteLabel,
                       onSelect: () => openDeleteDialog(selectedDeleteTarget),
                     }
                   : undefined,

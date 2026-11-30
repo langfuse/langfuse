@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
   TopicAssignment,
   TopicEmbeddingConfig,
@@ -46,6 +47,7 @@ const state = vi.hoisted(() => ({
   sampleNaming: false,
   numeric: vi.fn(),
   ruleDeleted: false,
+  ruleLookupError: null as Error | null,
 }));
 // Replayed refits fail their run with a conditional update on the run row.
 vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
@@ -68,6 +70,26 @@ vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
             finishedAt: data.finishedAt.toISOString(),
           });
           return { count: 1 };
+        },
+      ),
+      deleteMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { projectId: string; batchActionId?: string };
+        }) => {
+          let count = 0;
+          for (const [id, run] of state.runs.entries()) {
+            if (
+              run.projectId === where.projectId &&
+              (where.batchActionId === undefined ||
+                run.batchActionId === where.batchActionId)
+            ) {
+              state.runs.delete(id);
+              count += 1;
+            }
+          }
+          return { count };
         },
       ),
     },
@@ -103,7 +125,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     }),
     getTopicTextResponseMetadata: () => undefined,
     // A refit's rule selects every trace unless the test marks it deleted.
-    getTopicRule: async () => (state.ruleDeleted ? null : { filter: [] }),
+    getTopicRule: async () => {
+      if (state.ruleLookupError) throw state.ruleLookupError;
+      return state.ruleDeleted ? null : { filter: [] };
+    },
     getTopicsModels: async () => {
       const slot = (name: string, model: string) => ({
         slot: name,
@@ -129,6 +154,8 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     },
     writeTopicExecution: async (execution: TopicExecution) => {
       await state.saveExecution(execution);
+      if (!state.executions.has(execution.id))
+        throw new LangfuseNotFoundError("Topics execution does not exist.");
       state.executions.set(execution.id, structuredClone(execution));
     },
     getTopicFacetVersion: async (
@@ -148,7 +175,12 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     createTopicRun: async (
       input: Pick<
         TopicRun,
-        "projectId" | "facetId" | "facetVersion" | "config"
+        | "projectId"
+        | "facetId"
+        | "facetVersion"
+        | "config"
+        | "ruleId"
+        | "batchActionId"
       >,
     ) => pendingRun({ ...input, id: `generated-run-${state.runs.size}` }),
     getPublishedTopicRun: async (_project: string, facetId: string) =>
@@ -257,6 +289,10 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
           inTimeRange(row, timeRange),
       ),
     saveTopicRun: async (run: TopicRun) => {
+      if (!state.runs.has(run.id))
+        throw new LangfuseNotFoundError(
+          "Run not found or facet version mismatch.",
+        );
       state.runs.set(run.id, structuredClone(run));
       return structuredClone(run);
     },
@@ -411,7 +447,8 @@ function pendingRun(
   input: Pick<
     TopicRun,
     "id" | "projectId" | "facetId" | "facetVersion" | "config"
-  >,
+  > &
+    Partial<Pick<TopicRun, "ruleId" | "batchActionId">>,
 ): TopicRun {
   const run: TopicRun = {
     ...input,
@@ -500,6 +537,8 @@ beforeEach(() => {
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
+  state.ruleDeleted = false;
+  state.ruleLookupError = null;
   state.numeric.mockImplementation(async (vectors: number[][]) => ({
     status: "complete",
     labels: vectors.map((vector) =>
@@ -1208,5 +1247,92 @@ describe("Topics execution", () => {
     } finally {
       state.ruleDeleted = false;
     }
+  });
+
+  it("marks a pending refit run failed when rule lookup throws", async () => {
+    state.runs.set("refit-lookup-error", {
+      ...pendingRun({
+        id: "refit-lookup-error",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.ruleLookupError = new Error("transient prisma error");
+    await processTopicRuleRefit({
+      projectId: "project",
+      runId: "refit-lookup-error",
+    });
+    expect(state.runs.get("refit-lookup-error")?.status).toBe("failed");
+    expect(state.runs.get("refit-lookup-error")?.error).toBe(
+      "transient prisma error",
+    );
+  });
+
+  it("exits cleanly when a live map or snapshot is deleted mid-flight", async () => {
+    state.facets.set(`${facet.facetId}/${facet.version}`, facet);
+    seedSummaries(100);
+    state.runs.set("refit-mid-delete", {
+      ...pendingRun({
+        id: "refit-mid-delete",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.numeric.mockImplementationOnce(async (vectors: number[][]) => {
+      // Simulate deleting the live map while clustering is in flight.
+      state.ruleDeleted = true;
+      state.runs.delete("refit-mid-delete");
+      return {
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : 1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      };
+    });
+    await expect(
+      processTopicRuleRefit({
+        projectId: "project",
+        runId: "refit-mid-delete",
+      }),
+    ).resolves.toBeUndefined();
+    expect(state.name).not.toHaveBeenCalled();
+    expect(state.assignmentWrites).not.toHaveBeenCalled();
+
+    // Simulate deleting a snapshot after createTopicRun runs, before clustering saves.
+    const snap = execution("snap-mid-delete", 100);
+    state.executions.set(snap.id, snap);
+    state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
+      if (exec.phase === "clustering") {
+        state.executions.delete(exec.id);
+      }
+    });
+    await expect(
+      processTopicUpdateExecution({
+        projectId: "project",
+        executionId: snap.id,
+      }),
+    ).resolves.toBeUndefined();
+    expect(
+      [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
+    ).toEqual([]);
   });
 });

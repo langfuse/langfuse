@@ -724,8 +724,9 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const stored = await prisma.topicClusteringRun.findFirst({
     where: { projectId: run.projectId, id: run.id },
   });
+  if (!stored)
+    throw new LangfuseNotFoundError("Run not found or facet version mismatch.");
   if (
-    !stored ||
     stored.facetId !== run.facetId ||
     stored.facetVersion !== run.facetVersion
   )
