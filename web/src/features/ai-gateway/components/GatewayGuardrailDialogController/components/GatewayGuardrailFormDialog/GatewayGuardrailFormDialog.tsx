@@ -1,7 +1,17 @@
 import { useId, useMemo, useState, type ChangeEvent } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Info, LifeBuoy, SquareArrowOutUpRight } from "@langfuse/icons";
-import { Controller, useForm, type Control } from "react-hook-form";
+import {
+  GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY,
+  STORAGE_ROLE_ARN_INVALID_MESSAGE,
+  STORAGE_ROLE_ARN_REGEX,
+} from "@langfuse/shared";
+import {
+  Controller,
+  useController,
+  useForm,
+  type Control,
+} from "react-hook-form";
 import { z } from "zod";
 
 import {
@@ -22,10 +32,16 @@ import { PasswordInput } from "@/src/components/design-system/PasswordInput/Pass
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
+import type { RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
 import {
   ConnectionTestStatus,
   type ConnectionTestFailure,
 } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
+import {
+  GatewayBedrockRoleFields,
+  type GatewayBedrockAuthMethod,
+} from "@/src/features/ai-gateway/components/GatewayBedrockRoleFields/GatewayBedrockRoleFields";
+import type { GatewayBedrockRoleAuthState } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailFields/DecisionModelGuardrailFields";
 import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
@@ -147,6 +163,7 @@ const ADD_PREFIX_VALUE_PREFIX = "add-prefix:";
 function createGuardrailFormSchema(
   templateKind: GatewayGuardrailTemplateKind,
   hasSavedApiKey: boolean,
+  initialBedrockAuthMethod: GatewayBedrockAuthMethod,
 ) {
   const guardrailType = getGuardrailTypeForTemplate(templateKind);
   const capabilities = GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[guardrailType];
@@ -171,6 +188,8 @@ function createGuardrailFormSchema(
       customRegex: z.string(),
       externalConfig: z.record(z.string(), z.unknown()),
       apiKey: z.string(),
+      bedrockAuthMethod: z.enum(["api_key", "iam_role"]),
+      bedrockRoleArn: z.string(),
       action: z.enum(capabilities.actions),
       scope: z.enum(GATEWAY_GUARDRAIL_SCOPES),
       redactionLabel: z.string(),
@@ -212,19 +231,40 @@ function createGuardrailFormSchema(
       }
       if (isExternalGuardrailType(guardrailType)) {
         if (
-          !capabilities.usesGatewayConnection &&
-          (!hasSavedApiKey || values.apiKey.trim())
+          guardrailType === "BEDROCK" &&
+          values.bedrockAuthMethod === "iam_role"
         ) {
-          const apiKeyResult = GatewayExternalGuardrailApiKeySchema.safeParse(
-            values.apiKey,
-          );
-          if (!apiKeyResult.success) {
+          const roleArn = values.bedrockRoleArn.trim();
+          if (!roleArn) {
             ctx.addIssue({
               code: "custom",
-              path: ["apiKey"],
-              message:
-                apiKeyResult.error.issues[0]?.message ?? "Enter an API key",
+              path: ["bedrockRoleArn"],
+              message: "Role ARN is required.",
             });
+          } else if (!STORAGE_ROLE_ARN_REGEX.test(roleArn)) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["bedrockRoleArn"],
+              message: STORAGE_ROLE_ARN_INVALID_MESSAGE,
+            });
+          }
+        } else if (!capabilities.usesGatewayConnection) {
+          const canKeepSavedApiKey =
+            hasSavedApiKey &&
+            (guardrailType !== "BEDROCK" ||
+              initialBedrockAuthMethod === "api_key");
+          if (!canKeepSavedApiKey || values.apiKey.trim()) {
+            const apiKeyResult = GatewayExternalGuardrailApiKeySchema.safeParse(
+              values.apiKey,
+            );
+            if (!apiKeyResult.success) {
+              ctx.addIssue({
+                code: "custom",
+                path: ["apiKey"],
+                message:
+                  apiKeyResult.error.issues[0]?.message ?? "Enter an API key",
+              });
+            }
           }
         }
         const configResult = GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[
@@ -307,6 +347,7 @@ export type GatewayGuardrailFormValues = {
     type: GatewayExternalGuardrailType;
     config: GatewayExternalGuardrailConfig;
     apiKey?: string;
+    bedrockExternalIdNonce?: string;
   };
   action: GatewayGuardrailUiAction;
   scope?: GatewayGuardrailScope;
@@ -356,6 +397,7 @@ export type GatewayGuardrailFormDialogProps = {
   /** True when editing an existing external guardrail so a blank key keeps the saved secret. */
   hasSavedApiKey?: boolean;
   externalTest?: ExternalGuardrailTestControl;
+  bedrockRoleAuth?: GatewayBedrockRoleAuthState;
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
   gatewayModelsHref?: string;
   customRegexPreview?: CustomRegexPreviewControl;
@@ -375,6 +417,7 @@ export function GatewayGuardrailFormDialog({
   isEditMode = false,
   hasSavedApiKey = false,
   externalTest,
+  bedrockRoleAuth,
   decisionModelConnections,
   gatewayModelsHref,
   customRegexPreview,
@@ -386,10 +429,22 @@ export function GatewayGuardrailFormDialog({
 }: GatewayGuardrailFormDialogProps) {
   const formId = useId();
   const [testText, setTestText] = useState(initialTestText);
+  const initialBedrockRoleArn =
+    initialValues.external?.type === "BEDROCK" &&
+    "roleArn" in initialValues.external.config
+      ? (initialValues.external.config.roleArn ?? "")
+      : "";
+  const initialBedrockAuthMethod: GatewayBedrockAuthMethod =
+    initialBedrockRoleArn ? "iam_role" : "api_key";
 
   const schema = useMemo(
-    () => createGuardrailFormSchema(templateKind, hasSavedApiKey),
-    [templateKind, hasSavedApiKey],
+    () =>
+      createGuardrailFormSchema(
+        templateKind,
+        hasSavedApiKey,
+        initialBedrockAuthMethod,
+      ),
+    [templateKind, hasSavedApiKey, initialBedrockAuthMethod],
   );
   const form = useForm<GuardrailFormSchemaValues>({
     resolver: zodResolver(schema),
@@ -404,6 +459,8 @@ export function GatewayGuardrailFormDialog({
         initialValues.external?.config,
       ),
       apiKey: "",
+      bedrockAuthMethod: initialBedrockAuthMethod,
+      bedrockRoleArn: initialBedrockRoleArn,
       action: initialValues.action,
       scope: resolveSupportedGuardrailScope(
         initialValues.action,
@@ -423,6 +480,8 @@ export function GatewayGuardrailFormDialog({
   const customRegex = form.watch("customRegex");
   const externalConfig = form.watch("externalConfig");
   const apiKey = form.watch("apiKey");
+  const bedrockAuthMethod = form.watch("bedrockAuthMethod");
+  const bedrockRoleArn = form.watch("bedrockRoleArn");
   const selectedAction = form.watch("action");
   const selectedScope = form.watch("scope");
   const checksOutput = guardrailScopeChecksOutput(selectedScope);
@@ -442,13 +501,21 @@ export function GatewayGuardrailFormDialog({
   const isExternal = externalTemplate !== null;
   const isTesting = externalTest?.isPending ?? false;
   const isBusy = isSubmitting || isTesting;
+  const isBedrockIamRole =
+    guardrailType === "BEDROCK" && bedrockAuthMethod === "iam_role";
   const isApiKeyReady =
-    capabilities.usesGatewayConnection ||
-    (hasSavedApiKey && apiKey.trim().length === 0) ||
+    (hasSavedApiKey &&
+      (guardrailType !== "BEDROCK" || initialBedrockAuthMethod === "api_key") &&
+      apiKey.trim().length === 0) ||
     GatewayExternalGuardrailApiKeySchema.safeParse(apiKey).success;
+  const isCredentialReady =
+    capabilities.usesGatewayConnection ||
+    (isBedrockIamRole
+      ? STORAGE_ROLE_ARN_REGEX.test(bedrockRoleArn.trim())
+      : isApiKeyReady);
   const canTestExternal =
     isExternalGuardrailType(guardrailType) &&
-    isApiKeyReady &&
+    isCredentialReady &&
     GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[guardrailType].safeParse(
       externalConfig,
     ).success;
@@ -497,8 +564,44 @@ export function GatewayGuardrailFormDialog({
 
   const toFormValues = (
     values: GuardrailFormSchemaValues,
+    forSubmit: boolean,
   ): GatewayGuardrailFormValues => {
     if (isExternalGuardrailType(guardrailType)) {
+      const parsedConfig = GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[
+        guardrailType
+      ].parse(values.externalConfig);
+      if (
+        guardrailType === "BEDROCK" &&
+        values.bedrockAuthMethod === "iam_role"
+      ) {
+        const roleArn = values.bedrockRoleArn.trim();
+        const isUnchangedRole =
+          forSubmit &&
+          hasSavedApiKey &&
+          initialBedrockAuthMethod === "iam_role" &&
+          roleArn === initialBedrockRoleArn;
+        return {
+          name: values.name.trim(),
+          presets: [],
+          secretPrefixes: [],
+          containsWords: [],
+          customRegex: null,
+          external: {
+            type: guardrailType,
+            config: {
+              ...parsedConfig,
+              ...(roleArn ? { roleArn } : {}),
+            } as GatewayExternalGuardrailConfig,
+            ...(isUnchangedRole || !roleArn
+              ? {}
+              : { apiKey: JSON.stringify({ roleArn }) }),
+            bedrockExternalIdNonce: bedrockRoleAuth?.nonce,
+          },
+          action: values.action,
+          scope: values.scope,
+          targets: values.targets,
+        };
+      }
       const apiKey = capabilities.usesGatewayConnection
         ? ""
         : values.apiKey.trim();
@@ -510,9 +613,7 @@ export function GatewayGuardrailFormDialog({
         customRegex: null,
         external: {
           type: guardrailType,
-          config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[
-            guardrailType
-          ].parse(values.externalConfig),
+          config: parsedConfig,
           ...(apiKey ? { apiKey } : {}),
         },
         action: values.action,
@@ -559,18 +660,22 @@ export function GatewayGuardrailFormDialog({
   };
 
   const handleValidSubmit = (values: GuardrailFormSchemaValues) => {
-    onSubmit(toFormValues(values));
+    onSubmit(toFormValues(values, true));
   };
 
   const handleTestExternal = () => {
-    externalTest?.onTest(toFormValues(form.getValues()));
+    externalTest?.onTest(toFormValues(form.getValues(), false));
+  };
+
+  const handleBedrockAuthMethodChange = () => {
+    form.clearErrors(["apiKey", "bedrockRoleArn"]);
   };
 
   const handleTestDecisionModel = () => {
     const trimmedSample = testText.trim();
     if (!trimmedSample) return;
     setLastDecisionModelTestKey(decisionModelTestKey);
-    externalTest?.onTest(toFormValues(form.getValues()), {
+    externalTest?.onTest(toFormValues(form.getValues(), false), {
       sampleInput: trimmedSample,
     });
   };
@@ -684,6 +789,9 @@ export function GatewayGuardrailFormDialog({
               selectedAction={selectedAction}
               isEditMode={isEditMode}
               hasSavedApiKey={hasSavedApiKey}
+              initialBedrockAuthMethod={initialBedrockAuthMethod}
+              bedrockRoleAuth={bedrockRoleAuth}
+              onAfterBedrockAuthMethodChange={handleBedrockAuthMethodChange}
               decisionModelConnections={decisionModelConnections}
               gatewayModelsHref={gatewayModelsHref}
               onDecisionModelSelect={handleDecisionModelSelect}
@@ -916,6 +1024,9 @@ type TemplateRuleFieldsProps = {
   selectedAction: GatewayGuardrailUiAction;
   isEditMode: boolean;
   hasSavedApiKey: boolean;
+  initialBedrockAuthMethod: GatewayBedrockAuthMethod;
+  bedrockRoleAuth?: GatewayBedrockRoleAuthState;
+  onAfterBedrockAuthMethodChange: () => void;
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
   gatewayModelsHref?: string;
   onDecisionModelSelect: (connectionId: string, model: string) => void;
@@ -939,6 +1050,9 @@ function TemplateRuleFields({
   selectedAction,
   isEditMode,
   hasSavedApiKey,
+  initialBedrockAuthMethod,
+  bedrockRoleAuth,
+  onAfterBedrockAuthMethodChange,
   decisionModelConnections,
   gatewayModelsHref,
   onDecisionModelSelect,
@@ -952,7 +1066,14 @@ function TemplateRuleFields({
     return (
       <BedrockGuardrailFields
         control={control}
-        hasSavedApiKey={hasSavedApiKey}
+        hasSavedApiKey={
+          hasSavedApiKey && initialBedrockAuthMethod === "api_key"
+        }
+        usesSavedIamRole={
+          hasSavedApiKey && initialBedrockAuthMethod === "iam_role"
+        }
+        roleAuth={bedrockRoleAuth}
+        onAfterAuthMethodChange={onAfterBedrockAuthMethodChange}
       />
     );
   }
@@ -1039,15 +1160,44 @@ function TemplateRuleFields({
   );
 }
 
+const BEDROCK_GUARDRAIL_ROLE_DESCRIPTION =
+  "Let the Langfuse cross-account role assume your role with this external ID, then allow the role to apply your Bedrock guardrail. The external ID belongs to this guardrail and stays the same when you change the role.";
+
 type BedrockGuardrailFieldsProps = {
   control: Control<GuardrailFormSchemaValues>;
   hasSavedApiKey: boolean;
+  usesSavedIamRole: boolean;
+  roleAuth?: GatewayBedrockRoleAuthState;
+  onAfterAuthMethodChange: () => void;
 };
 
 function BedrockGuardrailFields({
   control,
   hasSavedApiKey,
+  usesSavedIamRole,
+  roleAuth,
+  onAfterAuthMethodChange,
 }: BedrockGuardrailFieldsProps) {
+  const { field: authMethodField } = useController({
+    control,
+    name: "bedrockAuthMethod",
+  });
+  const { field: roleArnField, fieldState: roleArnState } = useController({
+    control,
+    name: "bedrockRoleArn",
+  });
+  const isIamRoleDisabled =
+    !(roleAuth?.isAvailable ?? false) && !usesSavedIamRole;
+  const iamRoleDisabledReason = isIamRoleDisabled
+    ? (roleAuth?.unavailableReason ?? null)
+    : null;
+  const externalId: RevealableExternalId = roleAuth?.externalId ?? {
+    isSet: false,
+    isLoading: false,
+    value: undefined,
+    reveal: () => undefined,
+  };
+
   return (
     <>
       <CustomTooltip
@@ -1125,16 +1275,34 @@ function BedrockGuardrailFields({
         </FormField>
       </div>
 
-      <ExternalApiKeyField
-        control={control}
-        hasSavedApiKey={hasSavedApiKey}
-        tooltip={{
-          docsHref:
-            "https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html",
-          docsLabel: "Amazon Bedrock API keys",
-          note: "Needs the bedrock:ApplyGuardrail permission in the selected region.",
+      <GatewayBedrockRoleFields
+        authMethod={authMethodField.value}
+        onAuthMethodChange={(nextMethod) => {
+          authMethodField.onChange(nextMethod);
+          onAfterAuthMethodChange();
         }}
-      />
+        isIamRoleDisabled={isIamRoleDisabled}
+        iamRoleDisabledReason={iamRoleDisabledReason}
+        roleArn={roleArnField.value}
+        roleArnError={roleArnState.error?.message ?? null}
+        onRoleArnChange={roleArnField.onChange}
+        onRoleArnBlur={roleArnField.onBlur}
+        crossAccountRoleArn={roleAuth?.crossAccountRoleArn ?? null}
+        externalId={externalId}
+        permissionPolicy={GATEWAY_BEDROCK_GUARDRAIL_ROLE_PERMISSION_POLICY}
+        setupDescription={BEDROCK_GUARDRAIL_ROLE_DESCRIPTION}
+      >
+        <ExternalApiKeyField
+          control={control}
+          hasSavedApiKey={hasSavedApiKey}
+          tooltip={{
+            docsHref:
+              "https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html",
+            docsLabel: "Amazon Bedrock API keys",
+            note: "Needs the bedrock:ApplyGuardrail permission in the selected region.",
+          }}
+        />
+      </GatewayBedrockRoleFields>
     </>
   );
 }
@@ -1640,7 +1808,7 @@ function toExternalConfigFormValues(
     ...template?.external?.defaultConfig,
   };
   for (const [key, value] of Object.entries(config ?? {})) {
-    if (value !== undefined) values[key] = value;
+    if (key !== "roleArn" && value !== undefined) values[key] = value;
   }
   if (template?.guardrailType === "DECISION_MODEL") {
     values.questions = toDecisionModelQuestionDrafts(values.questions);

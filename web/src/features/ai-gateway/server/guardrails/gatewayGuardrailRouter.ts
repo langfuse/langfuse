@@ -147,6 +147,7 @@ const createGuardrailInput = z.union([
       .extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema,
+        bedrockExternalIdNonce: z.uuid().optional(),
       })
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
@@ -164,6 +165,7 @@ const updateGuardrailInput = z.union([
       .extend({
         ...externalGuardrailWriteFields(type),
         apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
       })
       .refine(isScopeSupportedByAction, SCOPE_NOT_SUPPORTED_MESSAGE),
   ),
@@ -183,6 +185,7 @@ const testGuardrailInput = z.union([
       type: z.literal(type),
       config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
       apiKey: GatewayExternalGuardrailApiKeySchema.optional(),
+      bedrockExternalIdNonce: z.uuid().optional(),
     }),
   ),
   ...CONNECTION_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
@@ -382,6 +385,10 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           scope: input.scope,
           config: input.config,
           apiKey: "apiKey" in input ? input.apiKey : undefined,
+          bedrockExternalIdNonce:
+            "bedrockExternalIdNonce" in input
+              ? input.bedrockExternalIdNonce
+              : undefined,
           assignments: input.assignments,
           session: ctx.session,
         });
@@ -421,6 +428,10 @@ export const gatewayGuardrailRouter = createTRPCRouter({
           scope: input.scope,
           config: input.config,
           apiKey: "apiKey" in input ? input.apiKey : undefined,
+          bedrockExternalIdNonce:
+            "bedrockExternalIdNonce" in input
+              ? input.bedrockExternalIdNonce
+              : undefined,
           assignments: input.assignments,
           session: ctx.session,
         });
