@@ -140,5 +140,34 @@ export const CreatedOrganizationKey = meta.story({
     await expect(body.textContent).toContain(
       "langfuse-project-id: <your-project-id>",
     );
+
+    await userEvent.click(screen.getByRole("tab", { name: "MCP" }));
+    await expect(
+      screen.getByRole("tab", { name: "Claude", selected: true }),
+    ).toBeInTheDocument();
+    await expect(body.textContent).toContain("Authorization: Bearer");
+    await expect(body.textContent).not.toContain("Authorization: Basic");
+
+    await expect(body.textContent).toContain(
+      "Run in your terminal to connect Claude Code to Langfuse.",
+    );
+    await expect(body.textContent).toContain("claude mcp add langfuse");
+    await userEvent.click(screen.getByRole("tab", { name: "Codex" }));
+    await expect(body.textContent).toContain(
+      "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
+    );
+    await expect(body.textContent).not.toContain(SECRET_KEY);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
+    await expect(
+      screen.getByRole("button", { name: "Add to Cursor" }),
+    ).toBeInTheDocument();
+    await expect(body.textContent).toContain('"mcpServers"');
+    // The install link carries the key, so it is built on click and never rendered.
+    await expect(body.innerHTML).not.toContain("cursor-deeplink");
+    await expect(body.innerHTML).not.toContain(SECRET_KEY);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Pi" }));
+    await expect(body.textContent).toContain("pi mcp add langfuse");
   },
 });
