@@ -112,11 +112,12 @@ export type TopicResponse =
   | "assistant_audio"
   | "structured_output"
   | "application_output"
-  | "pending_tool_call"
-  | "tool_result"
   | "reasoning_only"
   | "no_text"
-  // No line: the transcript cannot tell what the run returned.
+  // No line: the transcript cannot tell what the run returned. An unanswered call is often the app's output
+  // (a reply or decision tool, structured output) or a tool whose run is not traced, rarely a wait.
+  | "pending_tool_call"
+  | "tool_result"
   | "no_assistant_message"
   | "unreadable";
 const TOPIC_RESPONSE_TEXT: Partial<Record<TopicResponse, string>> = {
@@ -124,8 +125,6 @@ const TOPIC_RESPONSE_TEXT: Partial<Record<TopicResponse, string>> = {
   assistant_audio: "assistant audio",
   structured_output: "structured output",
   application_output: "application output",
-  pending_tool_call: "none, waits on a tool call",
-  tool_result: "none, ended on a tool result",
   reasoning_only: "none, answer only in reasoning",
   no_text: "none, final message has no text",
 };
