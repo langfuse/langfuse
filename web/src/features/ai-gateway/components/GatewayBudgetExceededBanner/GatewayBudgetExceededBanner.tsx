@@ -19,7 +19,9 @@ export type GatewayBudgetExceededBannerProps = {
   organizationId: string;
   page: "overview" | "budgets" | "apiKeys";
   canManageGateway: boolean;
-  exceeded: NonNullable<RouterOutputs["aiGateway"]["getExceededBudgetStatus"]>;
+  exceeded: NonNullable<
+    RouterOutputs["aiGateway"]["getBudgetStatus"]["exceeded"]
+  >;
 };
 
 export function GatewayBudgetExceededBanner({

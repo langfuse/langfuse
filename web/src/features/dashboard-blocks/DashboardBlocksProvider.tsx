@@ -7,7 +7,6 @@ import {
 } from "./homePresetNavigation";
 import { type FilterState } from "@langfuse/shared";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { type DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -125,7 +124,7 @@ export function DashboardBlocksProvider({
             return (
               <Dialog title="Opening widget" noCapture>
                 <Dialog.Body>
-                  <Skeleton className="h-64 w-full" />
+                  <div className="bg-skeleton h-64 w-full rounded-md" />
                 </Dialog.Body>
               </Dialog>
             );

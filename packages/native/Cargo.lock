@@ -463,8 +463,6 @@ dependencies = [
 [[package]]
 name = "holomap"
 version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eb61fb5dca9c3fa5d233ae09b3a953ab65d593a82dbeca24af7420eb35255556"
 dependencies = [
  "libm",
  "nalgebra",

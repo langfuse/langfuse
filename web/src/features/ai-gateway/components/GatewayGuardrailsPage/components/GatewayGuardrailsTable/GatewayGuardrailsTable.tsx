@@ -1,5 +1,5 @@
 import {
-  ArrowRight,
+  ArrowUpRight,
   Globe,
   KeyRound,
   Pencil,
@@ -16,7 +16,6 @@ import { createTableColumn } from "@/src/components/design-system/table/columns/
 import type { TableProps } from "@/src/components/design-system/table/Table";
 import type { MultiSelect } from "@/src/components/table/data-table-toolbar";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   GATEWAY_GUARDRAIL_ACTION_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_ACTION_LABELS,
@@ -57,8 +56,8 @@ type GuardrailAssignment = GatewayGuardrailRow["assignments"][number];
 
 const guardrailCellSkeleton = (
   <div className="flex items-center gap-2.5">
-    <Skeleton className="size-6 shrink-0 rounded-md" />
-    <Skeleton className="h-3.5 w-32" />
+    <div className="bg-skeleton size-6 shrink-0 rounded-md" />
+    <div className="bg-skeleton h-3.5 w-32 rounded-md" />
   </div>
 );
 
@@ -245,7 +244,7 @@ function createFlaggedColumn({
             target: tracesTarget,
           }),
           value: formatted,
-          trailingIcon: ArrowRight,
+          trailingIcon: ArrowUpRight,
           title: "View flagged traces (last 7 days)",
         },
       };

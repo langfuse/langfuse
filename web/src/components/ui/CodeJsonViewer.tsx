@@ -8,7 +8,6 @@ import dynamic from "next/dynamic";
 import "react18-json-view/src/dark.css";
 import { deepParseJson } from "@langfuse/shared";
 import { decodeUnicodeInJson } from "@/src/utils/decodeUnicodeInJson";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useTheme } from "next-themes";
 import type { MediaReturnType } from "@/src/features/media/validation";
 import { LangfuseMediaView } from "@/src/components/ui/LangfuseMediaView";
@@ -105,7 +104,7 @@ export function JSONView(props: {
         )}
       >
         {props.isLoading ? (
-          <Skeleton className="h-3 w-3/4" />
+          <div className="bg-skeleton h-3 w-3/4 rounded-md" />
         ) : promptReferenceProjectId && typeof parsedJson === "string" ? (
           <code
             className="max-w-full min-w-0 wrap-break-word whitespace-pre-wrap"
@@ -244,9 +243,9 @@ export const JsonSkeleton = ({
     >
       <div className="flex flex-col gap-1">
         {[...Array<number>(numRows)].map((_, i) => (
-          <Skeleton
+          <div
             className={cn(
-              "h-4 w-full",
+              "bg-skeleton rounded-md h-4 w-full",
               !isSingleLine && i === numRows - 1 ? "w-3/4" : undefined,
             )}
             key={i}

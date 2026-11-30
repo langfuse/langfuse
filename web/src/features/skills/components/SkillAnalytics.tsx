@@ -9,7 +9,6 @@ import { createTextTableColumn } from "@/src/components/design-system/table/colu
 import { createNumberTableColumn } from "@/src/components/design-system/table/columns/createNumberTableColumn";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { StatusMessage } from "@/src/components/design-system/StatusMessage/StatusMessage";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
@@ -184,7 +183,7 @@ function Metric({
       <div className="flex items-center justify-between gap-3">
         <p className="text-sm">{label}</p>
         {loading ? (
-          <Skeleton className="h-6 w-12" />
+          <div className="bg-skeleton h-6 w-12 rounded-md" />
         ) : (
           <p className="text-lg font-bold tabular-nums">{displayValue}</p>
         )}

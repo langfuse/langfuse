@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import { encrypt } from "@langfuse/shared/encryption";
 import type * as SharedServer from "@langfuse/shared/src/server";
+import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { VertexTokenExchangeError } from "@langfuse/shared/src/server";
 import type { Redis } from "ioredis";
 
@@ -30,6 +31,22 @@ const getVertexAccessToken = vi.hoisted(() =>
 );
 const testModelCall = vi.hoisted(() =>
   vi.fn<typeof SharedServer.testModelCall>(),
+);
+const assumeGatewayBedrockRole = vi.hoisted(() =>
+  vi.fn(async () => ({
+    accessKeyId: "ASIA-DISCOVERY-KEY",
+    secretAccessKey: "discovery-secret-key",
+    sessionToken: "discovery-session-token",
+  })),
+);
+vi.mock(
+  "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof BedrockRoleCredentials>()),
+    createGatewayBedrockRoleCredentialProvider: vi.fn(
+      () => assumeGatewayBedrockRole,
+    ),
+  }),
 );
 vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedServer>()),
@@ -1032,5 +1049,77 @@ describe("AI Gateway model credential check", () => {
       testKey({ provider: "OPENAI", baseURL: null, fetcher }),
     ).rejects.toMatchObject({ providerResponse: { status: 404 } });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("discovers Bedrock models with SigV4 headers when authenticated by IAM role", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.includes("/foundation-models")) {
+        return Response.json({
+          modelSummaries: [
+            {
+              modelId: "openai.gpt-oss-120b-1:0",
+              modelName: "GPT OSS 120B",
+              modelLifecycle: { status: "ACTIVE" },
+            },
+          ],
+        });
+      }
+      return Response.json({ inferenceProfileSummaries: [] });
+    });
+
+    const result = await bedrockModelDiscoveryAdapter.fetchCatalog({
+      credential: JSON.stringify({
+        roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+      }),
+      config: { region: "us-east-1" },
+      baseURL: null,
+      extraHeaders: {},
+      organizationId: "org-1",
+      externalId: "encrypted-external-id",
+      fetcher,
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      modelListingDenied: false,
+      models: [{ id: "openai.gpt-oss-120b-1:0" }],
+    });
+    const headers = new Headers(fetcher.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("authorization")).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=ASIA-DISCOVERY-KEY\/\d{8}\/us-east-1\/bedrock\/aws4_request,/,
+    );
+    expect(headers.get("x-amz-security-token")).toBe("discovery-session-token");
+  });
+
+  it("maps transient Bedrock STS errors to provider_error and AccessDenied to unauthorized", async () => {
+    const fetchCatalog = () =>
+      bedrockModelDiscoveryAdapter.fetchCatalog({
+        credential: JSON.stringify({
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+        }),
+        config: { region: "us-east-1" },
+        baseURL: null,
+        extraHeaders: {},
+        organizationId: "org-1",
+        externalId: "encrypted-external-id",
+        fetcher: vi.fn<typeof fetch>(),
+      });
+
+    const timeoutError = new Error("STS timed out");
+    timeoutError.name = "TimeoutError";
+    assumeGatewayBedrockRole.mockRejectedValueOnce(timeoutError);
+    await expect(fetchCatalog()).resolves.toEqual({
+      success: false,
+      error: "provider_error",
+    });
+
+    const deniedError = new Error("Not authorized to perform sts:AssumeRole");
+    deniedError.name = "AccessDenied";
+    assumeGatewayBedrockRole.mockRejectedValueOnce(deniedError);
+    await expect(fetchCatalog()).resolves.toEqual({
+      success: false,
+      error: "unauthorized",
+    });
   });
 });

@@ -986,13 +986,10 @@
   }
 }
 
-/* A scrollport that says so. Overlay scrollbars — the platform default on
-   macOS, and Chrome's default everywhere — paint nothing until a scroll is
-   already under way, so a region holding more than it shows is
-   indistinguishable from one whose content was truncated: the reader has no
-   reason to try the wheel. This paints a thin scrollbar whenever the content
-   overflows, and still nothing when it fits. `scrollbar-color` also opts
-   Firefox out of overlay scrollbars, which it uses by default too. */
+@utility bg-skeleton {
+  @apply bg-muted animate-pulse;
+}
+
 /* Spaced dotted underline for values with a hover breakdown; drawn below the
    box so it never changes layout. */
 @utility underline-dotted {
@@ -1107,6 +1104,13 @@
   }
 }
 
+/* A scrollport that says so. Overlay scrollbars — the platform default on
+   macOS, and Chrome's default everywhere — paint nothing until a scroll is
+   already under way, so a region holding more than it shows is
+   indistinguishable from one whose content was truncated: the reader has no
+   reason to try the wheel. This paints a thin scrollbar whenever the content
+   overflows, and still nothing when it fits. `scrollbar-color` also opts
+   Firefox out of overlay scrollbars, which it uses by default too. */
 @utility scrollbar-visible {
   &::-webkit-scrollbar {
     width: 8px;

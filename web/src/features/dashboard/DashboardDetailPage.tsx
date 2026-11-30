@@ -13,7 +13,6 @@ import {
 
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PopoverFilterBuilder } from "@/src/features/filters/components/filter-builder";
 import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
@@ -140,7 +139,7 @@ export default function DashboardDetailPage() {
         }}
       >
         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         </div>
       </Page>
     );
@@ -1747,7 +1746,7 @@ function DashboardDetailView({
                     {!dashboard.isError &&
                       (dashboard.isPending || !dashboardDefinition) && (
                         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-                          <Skeleton className="h-full w-full" />
+                          <div className="bg-skeleton h-full w-full rounded-md" />
                         </div>
                       )}
                     {dashboard.isError && (

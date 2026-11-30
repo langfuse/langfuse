@@ -15,6 +15,7 @@ const allSizes = Object.keys({
   default: true,
   md: true,
   lg: true,
+  xl: true,
   xxl: true,
 } satisfies Record<Size, true>) as Size[];
 

@@ -5,15 +5,15 @@ import { api } from "@/src/utils/api";
 export function useGatewayExceededBudgetStatus(organizationId: string) {
   const { canManageGateway, isRecording } =
     useGatewaySettingsAccess(organizationId);
-  const { data } = api.aiGateway.getExceededBudgetStatus.useQuery(
+  const { data } = api.aiGateway.getBudgetStatus.useQuery(
     { orgId: organizationId },
     { enabled: isRecording === true },
   );
 
-  if (isRecording !== true || !data) return null;
+  if (isRecording !== true || !data?.exceeded) return null;
 
   return {
     canManageGateway,
-    exceeded: data,
+    exceeded: data.exceeded,
   };
 }

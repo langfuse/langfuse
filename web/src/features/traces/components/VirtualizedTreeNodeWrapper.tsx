@@ -20,7 +20,6 @@ import {
   ItemTypeIcon,
   type LangfuseItemType,
 } from "@/src/components/ItemBadge";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ChevronRight } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 
@@ -150,7 +149,7 @@ export function VirtualizedTreeNodeWrapper(
             {loaded ? (
               <ItemTypeIcon type={loaded.nodeType} size="base" />
             ) : (
-              <Skeleton className="size-4 rounded-sm" />
+              <div className="bg-skeleton size-4 rounded-sm" />
             )}
           </div>
           {/* Vertical bar downwards if there are expanded children (skipped
