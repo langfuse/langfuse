@@ -85,6 +85,7 @@ export type SessionConversationTimelineScrollTarget = {
 export function useSessionConversationTimelineController(
   traces: readonly { trace: Pick<EventSessionTrace, "id">; itemId?: string }[],
   onVisibleTraceIdsChange?: (traceIds: string[]) => void,
+  options?: { isLoading?: boolean },
 ) {
   const items = traces.map(({ trace, itemId }) => ({
     ...trace,
@@ -125,13 +126,17 @@ export function useSessionConversationTimelineController(
     fallbackOffset?: number;
   } | null>(null);
   const navigationCleanupRef = useRef<(() => void) | null>(null);
+  const fallbackCleanupRef = useRef<(() => void) | null>(null);
   const highlightCleanupRef = useRef<(() => void) | null>(null);
   const latestTracesRef = useRef(traces);
+  const latestIsLoadingRef = useRef(options?.isLoading ?? false);
   useLayoutEffect(() => {
     latestTracesRef.current = traces;
-  }, [traces]);
+    latestIsLoadingRef.current = options?.isLoading ?? false;
+  }, [traces, options?.isLoading]);
   useEffect(
     () => () => {
+      fallbackCleanupRef.current?.();
       navigationCleanupRef.current?.();
       highlightCleanupRef.current?.();
     },
@@ -152,8 +157,15 @@ export function useSessionConversationTimelineController(
         setSelection(null);
       }
     };
+    const detach = () => feed.removeEventListener("scroll", clearFallback);
+    fallbackCleanupRef.current = detach;
     feed.addEventListener("scroll", clearFallback, { passive: true });
-    return () => feed.removeEventListener("scroll", clearFallback);
+    return () => {
+      detach();
+      if (fallbackCleanupRef.current === detach) {
+        fallbackCleanupRef.current = null;
+      }
+    };
   }, [feedRef, selection]);
 
   const onSelect = (
@@ -162,6 +174,8 @@ export function useSessionConversationTimelineController(
     rowId?: string,
     toolGroupId?: string,
   ) => {
+    fallbackCleanupRef.current?.();
+    fallbackCleanupRef.current = null;
     highlightCleanupRef.current?.();
     highlightCleanupRef.current = null;
     navigationCleanupRef.current?.();
@@ -385,6 +399,8 @@ export function useSessionConversationTimelineController(
     virtualized?: boolean;
     onSettled?: () => void;
   }) => {
+    fallbackCleanupRef.current?.();
+    fallbackCleanupRef.current = null;
     highlightCleanupRef.current?.();
     highlightCleanupRef.current = null;
     navigationCleanupRef.current?.();
@@ -454,6 +470,7 @@ export function useSessionConversationTimelineController(
         feed.scrollTo({ top: nextTop, behavior: "instant" });
       }
       if (
+        latestIsLoadingRef.current ||
         virtualizer.isScrolling ||
         Math.abs(previousScrollTop - feed.scrollTop) > 0.5
       ) {

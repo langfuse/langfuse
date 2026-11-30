@@ -87,7 +87,13 @@ function SingleTraceMessagesView({
       },
       scrollTarget: null,
     }));
-  const controller = useSessionConversationTimelineController(traces);
+  const controller = useSessionConversationTimelineController(
+    traces,
+    undefined,
+    {
+      isLoading: state.type === "loading",
+    },
+  );
 
   return (
     <ErrorBoundary

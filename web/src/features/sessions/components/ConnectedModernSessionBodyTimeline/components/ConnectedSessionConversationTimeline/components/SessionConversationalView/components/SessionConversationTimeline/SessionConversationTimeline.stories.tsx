@@ -168,11 +168,24 @@ export const JumpToLatest = meta.story({
     );
     timeline.scrollTop = 0;
     timeline.dispatchEvent(new Event("scroll", { bubbles: true }));
-    await waitFor(() => {
-      expect(
-        canvas.getByRole("button", { name: "Jump to latest" }),
-      ).toBeVisible();
+    const reappearedButton = await canvas.findByRole("button", {
+      name: "Jump to latest",
     });
+    await expect(reappearedButton).toBeVisible();
+
+    // Keyboard activation moves focus to the timeline so PageUp/ArrowUp cancels the jump.
+    reappearedButton.focus();
+    await expect(reappearedButton).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await expect(timeline).toHaveFocus();
+    await expect(
+      canvas.queryByRole("button", { name: "Jump to latest" }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.keyboard("{PageUp}");
+    const stoppedTop = timeline.scrollTop;
+    await new Promise((resolve) => window.setTimeout(resolve, 150));
+    expect(timeline.scrollTop).toBeLessThanOrEqual(stoppedTop);
   },
 });
 

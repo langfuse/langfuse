@@ -65,9 +65,10 @@ export function SessionConversationTimeline({
     <div className="relative h-full min-h-0 w-full">
       <div
         ref={feedRef}
+        tabIndex={-1}
         aria-label="Session conversation timeline"
         onScroll={updateNearBottom}
-        className={`${styles.timeline} h-full min-h-0 overflow-y-auto [overflow-anchor:none]`}
+        className={`${styles.timeline} h-full min-h-0 overflow-y-auto outline-none [overflow-anchor:none]`}
       >
         <div
           ref={contentRef}
@@ -131,6 +132,7 @@ export function SessionConversationTimeline({
               icon={ArrowDown}
               text="Jump to latest"
               onClick={() => {
+                feedRef.current?.focus({ preventScroll: true });
                 isJumpingToLatestRef.current = true;
                 setIsNearBottom(true);
                 scrollToBottom({

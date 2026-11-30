@@ -148,6 +148,9 @@ export function ConnectedModernSessionBodyTimeline({
       };
     }),
   );
+  const isLoadingTranscripts = Array.from(activeTranscriptTraceIds).some(
+    (traceId) => resultsByTraceId.get(traceId)?.state === "loading",
+  );
   const timelineController = useSessionConversationTimelineController(
     entries.map((entry) => ({
       trace: traces[entry.traceIndex]!,
@@ -162,6 +165,7 @@ export function ConnectedModernSessionBodyTimeline({
           return current;
         return nextTraceIds;
       }),
+    { isLoading: tracesState.type === "loading" || isLoadingTranscripts },
   );
   const expandedTraceIds = new Set(
     entries
@@ -169,9 +173,6 @@ export function ConnectedModernSessionBodyTimeline({
       .map((entry) => entry.itemId),
   );
 
-  const isLoadingTranscripts = Array.from(activeTranscriptTraceIds).some(
-    (traceId) => resultsByTraceId.get(traceId)?.state === "loading",
-  );
   const transcriptLoadError = Array.from(resultsByTraceId.values()).some(
     (result) => result.state === "error",
   );

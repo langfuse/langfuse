@@ -639,4 +639,88 @@ describe("useSessionConversationTimelineController", () => {
     await act(async () => await vi.advanceTimersByTimeAsync(250));
     expect(onSettled).toHaveBeenCalledTimes(1);
   });
+
+  it("is not aborted by a leftover fallback scroll listener from an earlier selection", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    const feed = createMeasuredFeed();
+    Object.defineProperty(feed, "clientHeight", {
+      value: 800,
+      configurable: true,
+    });
+    appendMeasuredRow(feed, "trace:0", "0:0", 0);
+    const onSettled = vi.fn();
+    const { result } = renderHook(() =>
+      useSessionConversationTimelineController([
+        { trace, itemId: "trace:0" },
+        { trace, itemId: "trace:2" },
+      ]),
+    );
+
+    // Establish a fallbackOffset listener on feed before jumping to bottom.
+    act(() => result.current.onSelect(0));
+    await act(async () => await vi.advanceTimersByTimeAsync(300));
+
+    act(() => result.current.scrollToBottom({ onSettled }));
+    fireEvent.scroll(feed);
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(feed.scrollTop).toBe(9_200);
+
+    await act(async () => await vi.advanceTimersByTimeAsync(250));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(feed.scrollTop).toBe(9_200);
+  });
+
+  it("keeps tracking past the idle window while transcripts are loading and settles after loading finishes", async () => {
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
+    const totalSize = vi
+      .spyOn(virtualizer, "getTotalSize")
+      .mockReturnValue(2_000);
+    const feed = createMeasuredFeed();
+    const onSettled = vi.fn();
+    const traces = [
+      { trace, itemId: "trace:0" },
+      { trace, itemId: "trace:1" },
+    ];
+    const { result, rerender } = renderHook(
+      ({ isLoading }) =>
+        useSessionConversationTimelineController(traces, undefined, {
+          isLoading,
+        }),
+      { initialProps: { isLoading: true } },
+    );
+
+    act(() => result.current.scrollToBottom({ onSettled }));
+    expect(feed.scrollTop).toBe(1_500);
+
+    // Stay past the 200ms idle window while transcripts are still loading.
+    await act(async () => await vi.advanceTimersByTimeAsync(400));
+    expect(onSettled).not.toHaveBeenCalled();
+
+    // Late transcript response expands the bottom of the timeline.
+    totalSize.mockReturnValue(3_000);
+    await act(async () => await vi.advanceTimersByTimeAsync(32));
+    expect(feed.scrollTop).toBe(2_500);
+    expect(onSettled).not.toHaveBeenCalled();
+
+    rerender({ isLoading: false });
+    await act(async () => await vi.advanceTimersByTimeAsync(250));
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(feed.scrollTop).toBe(2_500);
+  });
 });
