@@ -18,7 +18,9 @@ import {
   type NoulCriteriaDraft,
 } from "@/src/components/NoulCriteriaEditor/NoulCriteriaEditor";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
+import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import type { GatewayDecisionModelConnection } from "@/src/features/ai-gateway/fns/listGatewayDecisionModelConnections";
+import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { cn } from "@/src/utils/tailwind";
 
@@ -96,6 +98,13 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
     hasLoadedConnections &&
     selectedConnectionId.length > 0 &&
     !selectedConnection;
+  const isSavedModelDisabled =
+    Boolean(selectedConnection) &&
+    selectedModel.length > 0 &&
+    !isGatewayModelAllowed(
+      toGatewayAllowedModelsSet(selectedConnection?.allowedModels ?? null),
+      selectedModel,
+    );
 
   const connectionOptions = useMemo(() => {
     const items = (connections ?? []).map((connection) => ({
@@ -115,12 +124,22 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
 
   const modelOptions = useMemo(() => {
     const discovered = selectedConnection?.models ?? [];
-    const items = discovered.map((model) => ({ value: model, label: model }));
+    const items: Array<{
+      value: string;
+      label: string;
+      secondaryLabel?: string;
+    }> = discovered.map((model) => ({ value: model, label: model }));
     if (selectedModel && !discovered.includes(selectedModel)) {
-      items.unshift({ value: selectedModel, label: selectedModel });
+      items.unshift({
+        value: selectedModel,
+        label: selectedModel,
+        ...(isSavedModelDisabled
+          ? { secondaryLabel: "Disabled on connection" }
+          : {}),
+      });
     }
     return items;
-  }, [selectedConnection, selectedModel]);
+  }, [selectedConnection, selectedModel, isSavedModelDisabled]);
 
   const useModelSelect =
     Boolean(selectedConnection) &&
@@ -156,6 +175,13 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
         <Banner variant="warning">
           The saved gateway connection is disabled or deleted. This guardrail
           fails closed until you select an enabled connection.
+        </Banner>
+      ) : null}
+
+      {isSavedModelDisabled ? (
+        <Banner variant="warning">
+          The saved model is disabled on this connection. This guardrail fails
+          closed until you enable the model or select another one.
         </Banner>
       ) : null}
 

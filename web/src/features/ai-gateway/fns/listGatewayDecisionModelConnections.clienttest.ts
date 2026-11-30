@@ -77,6 +77,7 @@ describe("listGatewayDecisionModelConnections", () => {
         id: "conn-openai",
         name: "Production OpenAI",
         provider: "OPENAI",
+        allowedModels: ["gpt-4o", "gpt-6-luna", "text-embedding-3-small"],
         // Known OpenAI decision models sort ahead of general OpenAI models; embeddings and disallowed models are excluded.
         models: ["gpt-6-luna", "gpt-4o"],
         isCatalogUnknown: false,
@@ -85,6 +86,7 @@ describe("listGatewayDecisionModelConnections", () => {
         id: "conn-vercel",
         name: "Vercel AI Gateway",
         provider: "VERCEL",
+        allowedModels: null,
         models: ["typesafe-ai/jev", "openai/gpt-6-luna-decisions"],
         isCatalogUnknown: false,
       },
@@ -92,6 +94,7 @@ describe("listGatewayDecisionModelConnections", () => {
         id: "conn-openai-denied",
         name: "Restricted OpenAI",
         provider: "OPENAI",
+        allowedModels: null,
         models: [],
         isCatalogUnknown: true,
       },

@@ -10,6 +10,7 @@ export type GatewayDecisionModelConnection = {
   id: string;
   name: string;
   provider: GatewayProvider;
+  allowedModels: string[] | null;
   models: string[];
   isCatalogUnknown: boolean;
 };
@@ -47,6 +48,7 @@ export function listGatewayDecisionModelConnections(
         id: connection.id,
         name: connection.name,
         provider: connection.provider,
+        allowedModels: connection.allowedModels,
         models: [],
         isCatalogUnknown: true,
       };
@@ -73,6 +75,7 @@ export function listGatewayDecisionModelConnections(
       id: connection.id,
       name: connection.name,
       provider: connection.provider,
+      allowedModels: connection.allowedModels,
       models,
       isCatalogUnknown: false,
     };
