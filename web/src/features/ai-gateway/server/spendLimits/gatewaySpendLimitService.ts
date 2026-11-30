@@ -666,7 +666,7 @@ export class GatewaySpendLimitService {
     };
   }
 
-  /** Makes `limit` the organization's own budget, or removes it when null. */
+  /** Sets or removes (null) the organization's own budget. */
   async setOrganizationBudget(params: {
     organizationId: string;
     limit: SpendLimitInput | null;
@@ -678,6 +678,96 @@ export class GatewaySpendLimitService {
       conflictMessage:
         "The organization budget was changed at the same time. Reload and try again.",
     });
+  }
+
+  /**
+   * Broadest exceeded spend budget that blocks the caller's traffic, in
+   * priority order Organization > User > API key, or null when none is
+   * exceeded. Gateway managers only check the organization budget; members and
+   * AI Gateway users check the organization budget, their own user budget, and
+   * their own gateway keys. Returns only banner metadata, never org spend totals.
+   */
+  async getExceededBudgetStatus(params: {
+    organizationId: string;
+    usageScope: GatewayUsageScope;
+  }): Promise<GatewayExceededBudgetStatus | null> {
+    const recordingProjectId = await this.getRecordingProjectId(
+      params.organizationId,
+    );
+    if (!recordingProjectId) return null;
+
+    const orgLimit = await this.repository.findSubjectless({
+      organizationId: params.organizationId,
+      scope: GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
+    });
+    if (orgLimit) {
+      const orgSpend = await readSpend(recordingProjectId, "ORGANIZATION", [
+        { subjectId: recordingProjectId, limit: orgLimit },
+      ]);
+      if (
+        (orgSpend.get(recordingProjectId) ?? 0) >= orgLimit.limitUsd.toNumber()
+      ) {
+        return {
+          scope: "ORGANIZATION",
+          interval: orgLimit.interval,
+        };
+      }
+    }
+
+    if (params.usageScope.scope === "organization") {
+      return null;
+    }
+
+    const { userId } = params.usageScope;
+    const [ownUserLimit] = await this.repository.list({
+      organizationId: params.organizationId,
+      scope: { type: "USER", userId },
+    });
+    const userLimit =
+      ownUserLimit ??
+      (await this.repository.findDefault({
+        organizationId: params.organizationId,
+        scope: "USER",
+      }));
+    if (userLimit) {
+      const userSpend = await readSpend(recordingProjectId, "USER", [
+        { subjectId: userId, limit: userLimit },
+      ]);
+      if ((userSpend.get(userId) ?? 0) >= userLimit.limitUsd.toNumber()) {
+        return {
+          scope: "USER",
+          interval: userLimit.interval,
+        };
+      }
+    }
+
+    const exceededKeys = await this.listSubjects({
+      organizationId: params.organizationId,
+      usageScope: params.usageScope,
+      scope: "API_KEY",
+      status: "exceeded",
+    });
+    if (exceededKeys.totalCount === 0) return null;
+
+    if (exceededKeys.totalCount === 1) {
+      const onlyKey = exceededKeys.rows[0];
+      if (onlyKey?.spendLimit) {
+        return {
+          scope: "API_KEY",
+          exceededCount: 1,
+          key: {
+            name: onlyKey.name,
+            interval: onlyKey.spendLimit.interval,
+            canManageBudget: onlyKey.isEditable && onlyKey.canResetBudget,
+          },
+        };
+      }
+    }
+
+    return {
+      scope: "API_KEY",
+      exceededCount: exceededKeys.totalCount,
+    };
   }
 
   /**
@@ -985,6 +1075,26 @@ type SpendLimitChange = {
   write: (tx: Prisma.TransactionClient) => Promise<void>;
   invalidateResolveCache: () => Promise<void>;
 };
+
+type GatewayExceededBudgetStatus =
+  | {
+      scope: "ORGANIZATION";
+      interval: GatewaySpendLimitInterval;
+    }
+  | {
+      scope: "USER";
+      interval: GatewaySpendLimitInterval;
+    }
+  | {
+      scope: "API_KEY";
+      exceededCount: number;
+      /** Present when exactly one of the member's gateway keys exceeded its budget. */
+      key?: {
+        name: string;
+        interval: GatewaySpendLimitInterval;
+        canManageBudget: boolean;
+      };
+    };
 
 /**
  * Which keys or users a status lists, by whether they have a budget of their
