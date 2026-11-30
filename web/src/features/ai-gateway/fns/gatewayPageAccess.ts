@@ -22,22 +22,23 @@ export function gatewayPageAccess({
   canReadGateway: boolean;
   canInvokeGateway: boolean;
 }) {
+  const canRead =
+    organizationId !== undefined &&
+    canReadGatewayModels({
+      organizationId,
+      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
+      canReadGateway,
+      canManageGateway,
+    });
+
   return {
     /** Self-hosted without a gateway: managers get a pointer to the docs. */
     showNotDeployedNotice: aiGatewayDeployed === false && canManageGateway,
     showManagement: isAiGatewayEnabled && canManageGateway,
     /** Members manage their own gateway keys; managers see every key. */
     showApiKeys: isAiGatewayEnabled && canInvokeGateway,
-    showModels:
-      isAiGatewayEnabled &&
-      organizationId !== undefined &&
-      canReadGatewayModels({
-        organizationId,
-        demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
-        canReadGateway,
-        canManageGateway,
-      }),
-    showGuardrails: isAiGatewayEnabled && (canReadGateway || canManageGateway),
+    showModels: isAiGatewayEnabled && canRead,
+    showGuardrails: isAiGatewayEnabled && (canRead || canManageGateway),
   };
 }
 
