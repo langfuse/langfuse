@@ -560,6 +560,43 @@ describe("MCP public API tools", () => {
     ).resolves.toEqual({ message: "Model successfully deleted" });
   });
 
+  it("rejects NUL in dataset item upsert IDs and JSON keys as invalid input", async () => {
+    const { context, projectId } = await createMcpTestSetup();
+    const dataset = await prisma.dataset.create({
+      data: { name: uuidv4(), projectId },
+    });
+    const invalidDatasetId = dataset.id + "\u0000";
+    const input = { question: "ping" };
+
+    await expect(
+      handleUpsertDatasetItem({ datasetId: invalidDatasetId, input }, context),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message: expect.stringContaining("datasetId"),
+    });
+    await expect(
+      handleBatchUpsertDatasetItems(
+        { datasetId: invalidDatasetId, items: [{ input }] },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message: expect.stringContaining("datasetId"),
+    });
+    await expect(
+      handleUpsertDatasetItem(
+        {
+          datasetId: dataset.id,
+          input: { nested: [{ "bad\u0000key": true }] },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({
+      httpCode: 400,
+      message: expect.stringContaining("input"),
+    });
+  });
+
   it("covers dataset, dataset item, run item, and run public API routes", async () => {
     const { context, projectId, apiKeyId } = await createMcpTestSetup();
     const datasetName = `mcp-dataset-100% accuracy %20 ${uuidv4()}`;
