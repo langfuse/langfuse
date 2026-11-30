@@ -231,6 +231,7 @@ export interface OtelProcessingContext {
   fileKey: string
   now: string
   isLangfuseInternal: boolean
+  shadowTimings?: boolean
 }
 
 export interface OtelSkillAvailable {
