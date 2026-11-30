@@ -52,10 +52,10 @@ import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
   TopicTraceTooLarge,
-} from "@langfuse/shared/topics/server";
-import {
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
+} from "@langfuse/shared/topics/server";
+import {
   instrumentAsync,
   getCurrentSpan,
   getScoresAndCorrectionsForTraces,
@@ -664,7 +664,7 @@ export const eventsRouter = createTRPCRouter({
             text: renderStoredTopicText(
               loaded.transcript,
               loaded.executionIssues,
-            ),
+            ).text,
             // Topics skips traces without projected content as insufficient input.
             hasContent: prepareAssembledTopicTranscript(loaded.transcript)
               .hasContent,

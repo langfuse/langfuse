@@ -6,7 +6,36 @@ import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
 export { DEFAULT_TOPIC_FACETS };
 
-/** Tracing filter column: key is the facet name, values are topic names. */
+const BUILT_IN_FACET_ORDER = new Map<string, number>(
+  DEFAULT_TOPIC_FACETS.map((facet, index) => [facet.name, index]),
+);
+
+function facetRank(facet: { name: string; isBuiltIn: boolean }) {
+  if (!facet.isBuiltIn) return BUILT_IN_FACET_ORDER.size + 1;
+  return BUILT_IN_FACET_ORDER.get(facet.name) ?? BUILT_IN_FACET_ORDER.size;
+}
+
+/** Built-in presets in `DEFAULT_TOPIC_FACETS` order first; other facets keep their existing order. */
+export function sortTopicFacets<T extends { name: string; isBuiltIn: boolean }>(
+  facets: readonly T[],
+): T[] {
+  return [...facets].sort((a, b) => facetRank(a) - facetRank(b));
+}
+
+/** Orders `{ facetId }` items to match `facets`, keeping unknown IDs last. */
+export function orderByFacetIds<T extends { facetId: string }>(
+  items: readonly T[],
+  facets: readonly { id: string }[],
+): T[] {
+  const rank = new Map(facets.map((facet, index) => [facet.id, index]));
+  return [...items].sort(
+    (a, b) =>
+      (rank.get(a.facetId) ?? facets.length) -
+      (rank.get(b.facetId) ?? facets.length),
+  );
+}
+
+/** Topic filter column: key is the facet name, values are stable topic IDs (with name fallback for legacy URLs). */
 const TOPIC_FILTER_COLUMN = "topics";
 
 export function isTopicFilter<T extends { type: string; column: string }>(
@@ -15,6 +44,55 @@ export function isTopicFilter<T extends { type: string; column: string }>(
   return (
     filter.type === "categoryOptions" && filter.column === TOPIC_FILTER_COLUMN
   );
+}
+
+/**
+ * Builds labeled topic filter options keyed by stable topic ID. Unique names
+ * display as-is; duplicate names append `(<qualifier>)` when provided (e.g. a
+ * rule name across multi-rule maps) and fall back to `(<id>)` only when a
+ * collision still remains, so filter display labels stay 1:1 with topic IDs.
+ */
+export function buildTopicFilterOptions(
+  topics: readonly { id: string; name: string; qualifier?: string }[],
+): { value: string; displayValue: string }[] {
+  const unique: { id: string; name: string; qualifier?: string }[] = [];
+  const seenIds = new Set<string>();
+  for (const topic of topics) {
+    if (seenIds.has(topic.id)) continue;
+    seenIds.add(topic.id);
+    unique.push(topic);
+  }
+  const nameCounts = new Map<string, number>();
+  for (const topic of unique) {
+    nameCounts.set(topic.name, (nameCounts.get(topic.name) ?? 0) + 1);
+  }
+  const candidates = unique.map((topic) => {
+    if ((nameCounts.get(topic.name) ?? 0) === 1) return topic.name;
+    return topic.qualifier ? `${topic.name} (${topic.qualifier})` : null;
+  });
+  const candidateCounts = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (candidate !== null) {
+      candidateCounts.set(candidate, (candidateCounts.get(candidate) ?? 0) + 1);
+    }
+  }
+  const taken = new Set(
+    candidates.filter(
+      (candidate): candidate is string =>
+        candidate !== null && candidateCounts.get(candidate) === 1,
+    ),
+  );
+  return unique.map((topic, index) => {
+    const candidate = candidates[index];
+    if (candidate !== null && candidateCounts.get(candidate) === 1) {
+      return { value: topic.id, displayValue: candidate };
+    }
+    const base = candidate ?? topic.name;
+    let displayValue = `${base} (${topic.id})`;
+    while (taken.has(displayValue)) displayValue += ` (${topic.id})`;
+    taken.add(displayValue);
+    return { value: topic.id, displayValue };
+  });
 }
 
 /** Batch jobs read without topic membership, so they must not drop a topic filter silently. */
@@ -140,8 +218,8 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 export const TOPICS_MAX_RULES = 5;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
-/** Largest random cohort a one-off analysis selects. */
-export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 10_000;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -304,10 +382,25 @@ export type TopicFacetOutcome =
   | "no_applicable_summaries"
   | "no_topics"
   | "failed";
-export type TopicSummaryState =
-  | "complete"
-  | "not_applicable"
-  | "insufficient_input";
+export const TOPIC_SUMMARY_STATES = [
+  "complete",
+  "not_applicable",
+  "insufficient_input",
+  /** Written without a model call: the transcript has nothing for the model. */
+  "empty_input",
+  /** Written without a model call: the rendered text exceeds the Topics input limit (`LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS`). */
+  "input_too_large",
+] as const;
+export type TopicSummaryState = (typeof TOPIC_SUMMARY_STATES)[number];
+
+/** Execution progress counts collapse summaries written without a model call into `insufficient_input`. */
+export function reportedTopicSummaryState(
+  state: TopicSummaryState,
+): "complete" | "not_applicable" | "insufficient_input" {
+  return state === "empty_input" || state === "input_too_large"
+    ? "insufficient_input"
+    : state;
+}
 
 export interface TopicFacetVersion {
   projectId: string;
@@ -358,7 +451,7 @@ export type TopicSummary = z.infer<typeof topicSourceSchema> & {
   usageDetails: Record<string, number>;
   providedCostDetails: Record<string, number>;
   costDetails: Record<string, number>;
-  processedAt: string;
+  createdAt: string;
   metadata: Record<string, unknown>;
 };
 
@@ -379,13 +472,15 @@ export type TopicAssignment = z.infer<typeof topicSourceSchema> & {
   distance: number | null;
   runnerUpDistance: number | null;
   origin: "initial" | "online";
-  assignedAt: string;
+  createdAt: string;
 };
 export interface TopicDefinition {
   topicVersionId: string;
   projectId: string;
   topicId: string;
   createdByRunId: string;
+  /** Naming costs for this version. Absent or empty when no price was available. */
+  costDetails?: Record<string, number>;
   createdAt: string;
   labels: string[];
   name: string;
@@ -410,7 +505,7 @@ export function sameTopicGeometry(
     Math.abs(a - b) <=
       8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
   if (
-    !left.centroid.length ||
+    left.centroid.length === 0 ||
     left.centroid.length !== right.centroid.length ||
     !sameNumber(left.radius, right.radius)
   )

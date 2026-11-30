@@ -1,24 +1,39 @@
 // @vitest-environment node
 
 import type { FilterState } from "@langfuse/shared";
+import { buildTopicFilterOptions } from "@langfuse/shared/topics";
 import { describe, expect, it } from "vitest";
 import { astToFilterState } from "@/src/features/search-bar/lib/adapter";
 import { planCommit } from "@/src/features/search-bar/lib/commit";
 import { filterStateToQueryText } from "@/src/features/search-bar/lib/filter-state-to-query";
 import { parse } from "@/src/features/search-bar/lib/langQ";
-import { runSearchBarInvariants } from "@/src/features/search-bar/lib/searchBarInvariants";
+import { runSearchBarInvariants } from "@/src/features/search-bar/__tests__/searchBarInvariants";
 import {
   createTopicTraceRegistry,
   filterTopicTraces,
   topicTraceQuery,
   getTopicAssignment,
-  selectTopicTraceFilters,
+  pickedTopicFilters,
+  pickedTopicId,
 } from "./topic-trace-filters";
+import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
 
 const topics = [
   { id: "billing", name: "Billing questions" },
   { id: "support", name: "Support" },
 ];
+const facet = { name: "Intent", topics };
+const topicFilter = (
+  operator: "any of" | "none of",
+  value: string[],
+  key = "Intent",
+): FilterState[number] => ({
+  column: "topics",
+  type: "categoryOptions",
+  key,
+  operator,
+  value,
+});
 const rows = [
   {
     traceId: "trace-one",
@@ -63,69 +78,153 @@ const rows = [
     outcome: "awaiting_map",
   },
 ];
-const ids = (result: typeof rows) => result.map((row) => row.traceId);
+const ids = (result: readonly { traceId: string }[]) =>
+  result.map((row) => row.traceId);
 
 describe("topic trace filtering", () => {
-  it("turns map and card selections into canonical filters", () => {
-    const activeFilters: FilterState = [
-      {
-        column: "topicId",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["support", "billing"],
-      },
+  it("turns map and card selections into canonical stable-ID filters and back", () => {
+    const billing = pickedTopicFilters("Intent", "billing");
+    expect(billing).toEqual([topicFilter("any of", ["billing"])]);
+    expect(pickedTopicId(billing, facet)).toBe("billing");
+    expect(pickedTopicId(billing, facet, "invoice")).toBeNull();
+    expect(
+      pickedTopicId([topicFilter("none of", ["billing"])], facet),
+    ).toBeNull();
+    expect(
+      pickedTopicId([topicFilter("any of", ["Missing"])], facet),
+    ).toBeNull();
+    expect(
+      pickedTopicId([topicFilter("any of", ["billing"], "Sentiment")], facet),
+    ).toBeNull();
+    const unassigned = pickedTopicFilters("Intent", null);
+    expect(unassigned).toEqual([
       {
         column: "assignment",
         type: "stringOptions",
         operator: "none of",
-        value: ["outlier"],
-      },
-    ];
-    expect(selectTopicTraceFilters(activeFilters, null)).toEqual(activeFilters);
-    expect(selectTopicTraceFilters(activeFilters, "outliers")).toEqual([
-      {
-        column: "assignment",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["outlier"],
+        value: ["assigned"],
       },
     ]);
-    const billing: FilterState = [
-      {
-        column: "topicId",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["billing"],
-      },
-    ];
-    expect(selectTopicTraceFilters(activeFilters, "billing")).toEqual(billing);
-    expect(selectTopicTraceFilters(billing, "billing")).toEqual([]);
+    expect(pickedTopicId(unassigned, facet)).toBe(UNASSIGNED_TOPIC_ID);
+  });
+
+  it("disambiguates duplicate topic names by stable ID while keeping bare-name queries working", () => {
+    const duplicateFacet = {
+      name: "Intent",
+      topics: [
+        { id: "one", name: "Support" },
+        { id: "two", name: "Support" },
+        { id: "three", name: "Support (one)" },
+      ],
+    };
     expect(
-      selectTopicTraceFilters([...billing, activeFilters[1]!], "billing"),
-    ).toEqual(billing);
-    expect(
-      selectTopicTraceFilters(
-        [
-          {
-            column: "topicId",
-            type: "stringOptions",
-            operator: "none of",
-            value: ["billing"],
-          },
-        ],
-        "billing",
+      buildTopicFilterOptions(duplicateFacet.topics).map(
+        (option) => option.displayValue,
       ),
-    ).toEqual(billing);
+    ).toEqual(["Support (one) (one)", "Support (two)", "Support (one)"]);
+    const picked = pickedTopicFilters("Intent", "one");
+    expect(picked).toEqual([topicFilter("any of", ["one"])]);
+    expect(pickedTopicId(picked, duplicateFacet)).toBe("one");
+    expect(topicTraceQuery(picked, null, duplicateFacet)).toEqual({
+      topicIds: { operator: "any of", values: ["one"] },
+    });
+    expect(
+      ids(
+        filterTopicTraces(
+          [
+            {
+              traceId: "t1",
+              summary: null,
+              topicId: "one",
+              topicName: "Support",
+              outcome: "assigned",
+            },
+            {
+              traceId: "t2",
+              summary: null,
+              topicId: "two",
+              topicName: "Support",
+              outcome: "assigned",
+            },
+          ],
+          picked,
+          null,
+          duplicateFacet,
+        ),
+      ),
+    ).toEqual(["t1"]);
+    expect(
+      topicTraceQuery(
+        [topicFilter("any of", ["Support"])],
+        null,
+        duplicateFacet,
+      ),
+    ).toEqual({
+      topicIds: { operator: "any of", values: ["one", "two"] },
+    });
+    // Preserved v2 localStorage snapshots holding disambiguated labels still resolve to their single topic.
+    const legacyDisambiguated = [
+      topicFilter("any of", ["Support (one) (one)"]),
+    ];
+    expect(pickedTopicId(legacyDisambiguated, duplicateFacet)).toBe("one");
+    expect(topicTraceQuery(legacyDisambiguated, null, duplicateFacet)).toEqual({
+      topicIds: { operator: "any of", values: ["one"] },
+    });
+  });
+
+  it("qualifies cross-rule duplicate topic names by rule name before falling back to IDs", () => {
+    expect(
+      buildTopicFilterOptions([
+        { id: "t-a", name: "Billing", qualifier: "Support" },
+        { id: "t-b", name: "Billing", qualifier: "Sales" },
+        { id: "t-c", name: "Refunds", qualifier: "Support" },
+      ]),
+    ).toEqual([
+      { value: "t-a", displayValue: "Billing (Support)" },
+      { value: "t-b", displayValue: "Billing (Sales)" },
+      { value: "t-c", displayValue: "Refunds" },
+    ]);
+
+    expect(
+      buildTopicFilterOptions([
+        { id: "t-a1", name: "Billing", qualifier: "Support" },
+        { id: "t-a2", name: "Billing", qualifier: "Support" },
+        { id: "t-b", name: "Billing", qualifier: "Sales" },
+      ]),
+    ).toEqual([
+      { value: "t-a1", displayValue: "Billing (Support) (t-a1)" },
+      { value: "t-a2", displayValue: "Billing (Support) (t-a2)" },
+      { value: "t-b", displayValue: "Billing (Sales)" },
+    ]);
+  });
+
+  it("survives topic renames without rewriting FilterState", () => {
+    const picked = pickedTopicFilters("Intent", "billing");
+    const renamedFacet = {
+      name: "Intent",
+      topics: [
+        { id: "billing", name: "Invoices & billing" },
+        { id: "support", name: "Support" },
+      ],
+    };
+    expect(pickedTopicId(picked, renamedFacet)).toBe("billing");
+    expect(topicTraceQuery(picked, null, renamedFacet)).toEqual({
+      topicIds: { operator: "any of", values: ["billing"] },
+    });
+    expect(ids(filterTopicTraces(rows, picked, null, renamedFacet))).toEqual([
+      "trace-one",
+    ]);
+    const renamedRegistry = createTopicTraceRegistry("Intent", {
+      topics: renamedFacet.topics,
+    });
+    expect(filterStateToQueryText(picked, {}, renamedRegistry).text).toBe(
+      'topics.Intent:"Invoices & billing"',
+    );
   });
 
   it("combines fields with AND and values within a field with OR", () => {
     const filters: FilterState = [
-      {
-        column: "topicId",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["billing", "support"],
-      },
+      topicFilter("any of", ["billing", "support"]),
       {
         column: "assignment",
         type: "stringOptions",
@@ -133,11 +232,11 @@ describe("topic trace filtering", () => {
         value: ["assigned"],
       },
     ];
-    expect(ids(filterTopicTraces(rows, filters, null))).toEqual([
+    expect(ids(filterTopicTraces(rows, filters, null, facet))).toEqual([
       "trace-one",
       "trace-two",
     ]);
-    expect(ids(filterTopicTraces(rows, filters, "trace-one"))).toEqual([
+    expect(ids(filterTopicTraces(rows, filters, "trace-one", facet))).toEqual([
       "trace-one",
     ]);
   });
@@ -147,15 +246,9 @@ describe("topic trace filtering", () => {
       ids(
         filterTopicTraces(
           rows,
-          [
-            {
-              column: "topicId",
-              type: "stringOptions",
-              operator: "none of",
-              value: ["billing", "support"],
-            },
-          ],
+          [topicFilter("none of", ["billing", "support"])],
           null,
+          facet,
         ),
       ),
     ).toEqual(["trace-three", "trace-four", "trace-five", "trace-six"]);
@@ -177,27 +270,24 @@ describe("topic trace filtering", () => {
             },
           ],
           null,
+          facet,
         ),
       ),
     ).toEqual(["trace-four", "trace-five", "trace-six"]);
   });
 
   it("searches topic names case-insensitively and trace IDs exactly, like the server", () => {
-    expect(ids(filterTopicTraces(rows, [], "BILLING QUESTIONS"))).toEqual([
-      "trace-one",
-    ]);
-    expect(ids(filterTopicTraces(rows, [], "trace-four"))).toEqual([
+    expect(
+      ids(filterTopicTraces(rows, [], "BILLING QUESTIONS", facet)),
+    ).toEqual(["trace-one"]);
+    expect(ids(filterTopicTraces(rows, [], "trace-four", facet))).toEqual([
       "trace-four",
     ]);
-    expect(filterTopicTraces(rows, [], "TRACE-FOUR")).toEqual([]);
-    expect(filterTopicTraces(rows, [], "refund policy")).toEqual([]);
+    expect(filterTopicTraces(rows, [], "TRACE-FOUR", facet)).toEqual([]);
+    expect(filterTopicTraces(rows, [], "refund policy", facet)).toEqual([]);
   });
 
   it("turns filters and search into the server query, or null when nothing can match", () => {
-    const topics = [
-      { id: "billing", name: "Billing questions" },
-      { id: "support", name: "Support" },
-    ];
     const assignment = (operator: "any of" | "none of", value: string[]) => ({
       column: "assignment",
       type: "stringOptions" as const,
@@ -207,27 +297,30 @@ describe("topic trace filtering", () => {
     expect(
       topicTraceQuery(
         [
-          {
-            column: "topicId",
-            type: "stringOptions",
-            operator: "any of",
-            value: ["billing", "support"],
-          },
+          topicFilter("any of", ["Billing questions", "Support"]),
           assignment("any of", ["no_topic"]),
         ],
         "billing",
-        topics,
+        facet,
       ),
     ).toEqual({
       topicIds: { operator: "any of", values: ["billing"] },
       statuses: {
         operator: "any of",
-        values: ["not_applicable", "insufficient_input"],
+        values: [
+          "not_applicable",
+          "insufficient_input",
+          "empty_input",
+          "input_too_large",
+        ],
       },
     });
     expect(
-      topicTraceQuery([], "trace-1", topics, { assignedOnly: true }),
+      topicTraceQuery([], "trace-1", facet, { assignedOnly: true }),
     ).toEqual({ assigned: true, traceId: "trace-1" });
+    expect(
+      topicTraceQuery([topicFilter("any of", ["Unknown"])], null, facet),
+    ).toBeNull();
     expect(
       topicTraceQuery(
         [
@@ -235,62 +328,43 @@ describe("topic trace filtering", () => {
           assignment("none of", ["assigned"]),
         ],
         null,
-        topics,
+        facet,
       ),
     ).toBeNull();
   });
 
   it("handles empty results, cleared filters and empty positive selections", () => {
-    expect(filterTopicTraces([], [], null)).toEqual([]);
-    expect(filterTopicTraces(rows, [], " ")).toEqual(rows);
+    expect(filterTopicTraces([], [], null, facet)).toEqual([]);
+    expect(filterTopicTraces(rows, [], " ", facet)).toEqual(rows);
     expect(
-      filterTopicTraces(
-        rows,
-        [
-          {
-            column: "topicId",
-            type: "stringOptions",
-            operator: "any of",
-            value: [],
-          },
-        ],
-        null,
-      ),
+      filterTopicTraces(rows, [topicFilter("any of", [])], null, facet),
     ).toEqual([]);
     expect(
       filterTopicTraces(
         rows,
-        [
-          {
-            column: "topicId",
-            type: "stringOptions",
-            operator: "any of",
-            value: ["missing"],
-          },
-        ],
+        [topicFilter("any of", ["missing"])],
         null,
+        facet,
       ),
     ).toEqual([]);
   });
 });
 
 describe("topic search registry", () => {
-  const registry = createTopicTraceRegistry(topics);
+  const registry = createTopicTraceRegistry("Intent", { topics });
 
-  it("round-trips readable labels to stable IDs", () => {
+  it("round-trips topics.<facet> display names to stable IDs and assignment labels", () => {
     const parsed = astToFilterState(
-      parse('topic:"Billing questions" assignment:"In a topic"', registry).ast,
+      parse(
+        'topics.Intent:"Billing questions" assignment:"In a topic"',
+        registry,
+      ).ast,
       undefined,
       registry,
     );
     expect(parsed.errors).toEqual([]);
     expect(parsed.filters).toEqual([
-      {
-        column: "topicId",
-        type: "stringOptions",
-        operator: "any of",
-        value: ["billing"],
-      },
+      topicFilter("any of", ["billing"]),
       {
         column: "assignment",
         type: "stringOptions",
@@ -300,16 +374,7 @@ describe("topic search registry", () => {
     ]);
     const roundTrip = filterStateToQueryText(parsed.filters, {}, registry);
     expect(roundTrip.skippedFilters).toEqual([]);
-    expect(roundTrip.text).toContain('topic:"Billing questions"');
-    expect(roundTrip.text).not.toContain("topicId:");
-    expect(
-      astToFilterState(
-        parse('topicId:"Billing questions" assignment:"In a topic"', registry)
-          .ast,
-        undefined,
-        registry,
-      ).filters,
-    ).toEqual(parsed.filters);
+    expect(roundTrip.text).toContain('topics.Intent:"Billing questions"');
     expect(
       astToFilterState(parse(roundTrip.text, registry).ast, undefined, registry)
         .filters,
@@ -317,7 +382,7 @@ describe("topic search registry", () => {
   });
 
   it("keeps status: on the assignment state when trace fields are added", () => {
-    const traceRegistry = createTopicTraceRegistry(topics, [], {
+    const traceRegistry = createTopicTraceRegistry("Intent", {
       traceFields: true,
     });
     expect(
@@ -336,77 +401,36 @@ describe("topic search registry", () => {
     ]);
   });
 
-  it("keeps duplicate topic labels distinct", () => {
-    const duplicateRegistry = createTopicTraceRegistry([
-      { id: "one", name: "Support" },
-      { id: "two", name: "Support" },
-    ]);
+  it("keeps saved topic selections editable even when options disappear", () => {
     const filters: FilterState = [
-      {
-        column: "topicId",
+      topicFilter("any of", ["billing", "retired-topic-id"]),
+    ];
+    const query = filterStateToQueryText(filters, {}, registry);
+    expect(query.skippedFilters).toEqual([]);
+    const committed = planCommit(
+      `${query.text} assignment:"In a topic" invoice`,
+      undefined,
+      registry,
+    );
+    expect(committed).toMatchObject({
+      status: "committed",
+      filters: filters.concat({
+        column: "assignment",
         type: "stringOptions",
         operator: "any of",
-        value: ["one", "two"],
-      },
-    ];
-    const query = filterStateToQueryText(filters, {}, duplicateRegistry);
-    expect(
-      astToFilterState(
-        parse(query.text, duplicateRegistry).ast,
-        undefined,
-        duplicateRegistry,
-      ).filters,
-    ).toEqual(filters);
+        value: ["assigned"],
+      }),
+      searchQuery: "invoice",
+    });
   });
 
-  it.each([["retired"], ["billing", "retired"]])(
-    "keeps saved topic selections editable when options disappear: %j",
-    (...values) => {
-      const filters: FilterState = [
-        {
-          column: "topicId",
-          type: "stringOptions",
-          operator: "any of",
-          value: values,
-        },
-      ];
-      const savedRegistry = createTopicTraceRegistry(topics, filters);
-      const query = filterStateToQueryText(filters, {}, savedRegistry);
-      expect(query.skippedFilters).toEqual([]);
-      const committed = planCommit(
-        `${query.text} assignment:"In a topic" invoice`,
-        undefined,
-        savedRegistry,
-      );
-      expect(committed).toMatchObject({
-        status: "committed",
-        filters: filters.concat({
-          column: "assignment",
-          type: "stringOptions",
-          operator: "any of",
-          value: ["assigned"],
-        }),
-        searchQuery: "invoice",
-      });
-      expect(query.text).toContain("Unavailable topic (retired)");
-      expect(
-        planCommit('assignment:"In a topic" invoice', undefined, savedRegistry),
-      ).toMatchObject({
-        status: "committed",
-        filters: [
-          {
-            column: "assignment",
-            type: "stringOptions",
-            operator: "any of",
-            value: ["assigned"],
-          },
-        ],
-      });
-    },
-  );
-
-  it("rejects operators and fields the local evaluator cannot apply", () => {
-    for (const query of ["topic:>billing", "topic:*bill*", "summary:refund"]) {
+  it("rejects operators, other facets, and fields the local evaluator cannot apply", () => {
+    for (const query of [
+      "topics.Intent:>billing",
+      "topics.Intent:*bill*",
+      'topics.Sentiment:"Happy"',
+      "summary:refund",
+    ]) {
       expect(
         astToFilterState(parse(query, registry).ast, undefined, registry)
           .errors,
@@ -420,7 +444,7 @@ describe("topic search registry", () => {
       runSearchBarInvariants({
         name: "topics",
         registry,
-        extraKeys: [],
+        extraKeys: ["topics.Intent"],
         scoreContexts: [{}],
         fieldValues: ["billing", "Support", '"Billing questions"', "outlier"],
         freeTextValues: ["refund policy", "or", "a*b", "trace-one"],

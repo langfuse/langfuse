@@ -9,7 +9,7 @@ import {
   type UIEvent,
   useState,
 } from "react";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { DataTable } from "@/src/components/table/data-table";
 import {
   type CustomHeights,
@@ -295,7 +295,7 @@ export function TopicTraceList({
                 text="Open in Tracing"
                 variant="ghost"
                 size="sm"
-                icon={ExternalLink}
+                icon={SquareArrowOutUpRight}
               />
             )}
           </div>
@@ -357,7 +357,7 @@ type TopicTraceListProps = {
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
   /** The listed topic, so Open in Tracing can filter by it instead of trace IDs. */
-  tracingTopic?: { facet: Facet; name: string };
+  tracingTopic?: { facet: Facet; topicId: string };
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
   /** Lets a neighbouring panel match this header's height. */

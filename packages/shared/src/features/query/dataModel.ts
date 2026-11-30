@@ -24,7 +24,14 @@ import {
 /** numericMeasureTypes are the measure types whose values carry their own unit. */
 const numericMeasureTypes = new Set(["integer", "decimal", "number"]);
 
+/** The relations the v2 score views join, as their entries' `relationTable` names them. */
+export const SCORE_V2_RELATIONS = {
+  traces: "events_traces",
+  observations: "events_observations",
+} as const;
+
 // The data model defines all available dimensions, measures, and the timeDimension for a given view.
+// New views build their SQL on the query AST, not from these `sql` strings: see ./AGENTS.md.
 // Make sure to update web/src/features/dashboard/lib/dashboardUiTableToViewMapping.ts if you make changes
 
 export const traceView: ViewDeclarationType = {
@@ -257,7 +264,7 @@ export const eventsTracesView: ViewDeclarationType = {
         "argMaxIf(events_traces.environment, events_traces.event_ts, events_traces.environment <> '')",
     },
     timestampMonth: {
-      sql: "events_traces.start_time",
+      sql: "formatDateTime(events_traces.start_time, '%Y-%m')",
       alias: "timestampMonth",
       type: "string",
       description: "Month of the trace timestamp in YYYY-MM format.",
@@ -809,14 +816,14 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     sql: "events_traces.name",
     alias: "traceName",
     type: "string",
-    relationTable: "events_traces",
+    relationTable: SCORE_V2_RELATIONS.traces,
     description: "Name of the parent trace.",
   },
   userId: {
     sql: "nullIf(events_traces.user_id, '')",
     alias: "userId",
     type: "string",
-    relationTable: "events_traces",
+    relationTable: SCORE_V2_RELATIONS.traces,
     description: "Identifier of the user.",
     highCardinality: true,
   },
@@ -824,21 +831,21 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     sql: "events_traces.tags",
     alias: "tags",
     type: "string[]",
-    relationTable: "events_traces",
+    relationTable: SCORE_V2_RELATIONS.traces,
     description: "User-defined tags.",
   },
   traceRelease: {
     sql: "nullIf(events_traces.release, '')",
     alias: "traceRelease",
     type: "string",
-    relationTable: "events_traces",
+    relationTable: SCORE_V2_RELATIONS.traces,
     description: "Release version.",
   },
   traceVersion: {
     sql: "nullIf(events_traces.version, '')",
     alias: "traceVersion",
     type: "string",
-    relationTable: "events_traces",
+    relationTable: SCORE_V2_RELATIONS.traces,
     description: "Version of the parent trace.",
   },
   // Observation fields from events table (accessed via events_observations JOIN)
@@ -846,28 +853,28 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     sql: "events_observations.name",
     alias: "observationName",
     type: "string",
-    relationTable: "events_observations",
+    relationTable: SCORE_V2_RELATIONS.observations,
     description: "Name of the observation associated with the score.",
   },
   observationModelName: {
     sql: "nullIf(events_observations.provided_model_name, '')",
     alias: "observationModelName",
     type: "string",
-    relationTable: "events_observations",
+    relationTable: SCORE_V2_RELATIONS.observations,
     description: "Name of the model used for the observation.",
   },
   observationPromptName: {
     sql: "nullIf(events_observations.prompt_name, '')",
     alias: "observationPromptName",
     type: "string",
-    relationTable: "events_observations",
+    relationTable: SCORE_V2_RELATIONS.observations,
     description: "Name of the prompt used for the observation.",
   },
   observationPromptVersion: {
     sql: "events_observations.prompt_version",
     alias: "observationPromptVersion",
     type: "number",
-    relationTable: "events_observations",
+    relationTable: SCORE_V2_RELATIONS.observations,
     description: "Version of the prompt used for the observation.",
   },
   // Experiment fields for observation-attached scores. These stay hidden from
@@ -877,7 +884,7 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     sql: "nullIf(events_observations.experiment_name, '')",
     alias: "experimentName",
     type: "string",
-    relationTable: "events_observations",
+    relationTable: SCORE_V2_RELATIONS.observations,
     description: "Name of the experiment associated with the score.",
     highCardinality: true,
     uiHidden: true,
@@ -886,7 +893,7 @@ const scoresV2BaseDimensions: DimensionsDeclarationType = {
     sql: "nullIf(events_observations.experiment_id, '')",
     alias: "experimentId",
     type: "string",
-    relationTable: "events_observations",
+    relationTable: SCORE_V2_RELATIONS.observations,
     description: "ID of the experiment associated with the score.",
     highCardinality: true,
     uiHidden: true,
@@ -998,7 +1005,6 @@ const createScoreTableRelations = (
     joinConditionSql: string;
     timeDimension: string;
     useFinal?: boolean;
-    source?: "eventsTraceAttributes";
   }
 > => {
   if (version === "v1") {
@@ -1018,18 +1024,19 @@ const createScoreTableRelations = (
     };
   }
 
+  // The score views compile their joins on the query AST (scoresQuery.ts);
+  // these strings only describe them.
   return {
     // Trace attributes are spread over spans in v4, so the join reads one
-    // aggregated row per trace (see compileEventsTraceAttributesSubquery).
-    events_traces: {
+    // aggregated row per trace (see eventsTraceAttributes).
+    [SCORE_V2_RELATIONS.traces]: {
       name: "events_core",
-      source: "eventsTraceAttributes",
       joinConditionSql:
         "ON scores.trace_id = events_traces.id AND scores.project_id = events_traces.project_id",
       timeDimension: "start_time",
       useFinal: false,
     },
-    events_observations: {
+    [SCORE_V2_RELATIONS.observations]: {
       name: "events_core",
       joinConditionSql:
         "ON scores.project_id = events_observations.project_id AND scores.trace_id = events_observations.trace_id AND scores.observation_id = events_observations.span_id",
@@ -1253,6 +1260,76 @@ export const scoresListableCountView: ViewDeclarationType =
 export const scoresListableCountViewV2: ViewDeclarationType =
   scoresListableCountViewBase("v2");
 
+/**
+ * Billable units from the append-only `billable_events` ledger, bucketed by
+ * ingestion time. Deleting data or retention never lowers them. A unit counts
+ * once per time bucket it appears in, estimated with `uniq` over
+ * (event type, event id), so a trace whose spans arrive in several buckets
+ * counts in each. Billing instead deduplicates each window against the 24
+ * hours before it. The ledger is not backfilled, so it holds no usage from
+ * before it started filling, and it stays empty in legacy v4 write mode.
+ * The same declaration serves v1 and v2, since the ledger does not change
+ * with the read path. The query AST builds its SQL from
+ * `server/billableUnitsRegistry.ts`; the `sql` strings here only describe it.
+ */
+export const billableUnitsView: ViewDeclarationType = {
+  name: "billable_units",
+  description:
+    "Billable units (traces, observations, scores and topic facet summaries) by ingestion time, from the append-only billing ledger. Deleting data does not lower them.",
+  dimensions: {
+    unitType: {
+      sql: "billable_units.event_type",
+      alias: "unitType",
+      type: "string",
+      description:
+        "Kind of billable unit: trace, observation, score or topic_facet_summary.",
+    },
+    environment: {
+      sql: "billable_units.environment",
+      alias: "environment",
+      type: "string",
+      description: "The environment the unit was ingested into.",
+    },
+  },
+  measures: {
+    count: {
+      sql: "tuple(billable_units.event_type, billable_units.event_id)",
+      alias: "count",
+      type: "string",
+      description:
+        "Distinct billable units, counted once per time bucket they appear in.",
+      unit: "units",
+      defaultAggregation: "count",
+      // A unit gets a ledger row every time it is ingested, so `count` would
+      // count rows. The override runs `count` as `uniq`, which the query
+      // builder reads as `queryAggregation`, while the widget keeps its
+      // `count` aggregation and `count_count` column.
+      aggregationOverrides: {
+        count: {
+          sql: "tuple(billable_units.event_type, billable_units.event_id)",
+          type: "string",
+          queryAggregation: "uniq",
+        },
+      },
+    },
+  },
+  tableRelations: {},
+  segments: [],
+  timeDimension: "ingested_at",
+  baseCte: "billable_events billable_units",
+};
+
+/**
+ * The columns a billable-units query can filter by: its dimensions and its
+ * time dimension, so a `metadata` or `*Name` filter is rejected.
+ * `server/billableUnitsRegistry.ts` lowers each.
+ */
+export const BILLABLE_UNITS_FILTER_COLUMNS = [
+  "unitType",
+  "environment",
+  "ingested_at",
+] as const;
+
 // Events-Observations View - queries from events table instead of observations table
 export const eventsObservationsView: ViewDeclarationType = {
   name: "events_observations",
@@ -1431,7 +1508,7 @@ export const eventsObservationsView: ViewDeclarationType = {
       alias: "skillsNamesLoaded",
       type: "arrayString",
       explodeArray: true,
-      description: "Names of skills made available.",
+      description: "Names of skills with loaded files.",
     },
     skillIdsAvailable: {
       sql: "arrayDistinct(events_observations.skills_available.langfuseSkillId)",
@@ -1456,6 +1533,21 @@ export const eventsObservationsView: ViewDeclarationType = {
       explodeArray: true,
       uiHidden: true,
       description: "Paths of loaded skill files.",
+    },
+    skillVersionsAvailable: {
+      sql: "arrayDistinct(arrayMap(skill -> concat(skill.skillName, ifNull(concat('@', toString(skill.skillVersion)), '')), events_observations.skills_available))",
+      alias: "skillVersionsAvailable",
+      type: "arrayString",
+      explodeArray: true,
+      description:
+        "Versions of skills made available, as name@version (the bare name for a skill without a Langfuse version).",
+    },
+    skillFilesLoaded: {
+      sql: "arrayDistinct(arrayMap(skill -> concat(skill.skillName, '/', skill.filePath), events_observations.skills_resource_loaded))",
+      alias: "skillFilesLoaded",
+      type: "arrayString",
+      explodeArray: true,
+      description: "Loaded skill files, as skillName/filePath.",
     },
     toolNames: {
       sql: "mapKeys(events_observations.tool_definitions)",
@@ -1746,6 +1838,7 @@ export const viewDeclarations: VersionedViewDeclarations = {
     "scores-numeric": scoresNumericView,
     "scores-boolean": scoresBooleanView,
     "scores-categorical": scoresCategoricalView,
+    "billable-units": billableUnitsView,
   },
   v2: {
     traces: eventsTracesView,
@@ -1753,6 +1846,7 @@ export const viewDeclarations: VersionedViewDeclarations = {
     "scores-numeric": scoresNumericViewV2,
     "scores-boolean": scoresBooleanViewV2,
     "scores-categorical": scoresCategoricalViewV2,
+    "billable-units": billableUnitsView,
   },
 } as const;
 

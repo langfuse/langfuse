@@ -35,7 +35,6 @@ import {
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { getDatasetBreadcrumb } from "@/src/features/datasets/utils/getDatasetBreadcrumb";
 import { default as ExperimentsTable } from "@/src/features/experiments/components/table/ExperimentsTable";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { DatasetActionMenu } from "@/src/features/datasets/components/DatasetActionMenu";
@@ -191,7 +190,7 @@ function DatasetExperimentsView({
   );
 
   if (isInitializing) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   if (isExperimentsBetaActive) {

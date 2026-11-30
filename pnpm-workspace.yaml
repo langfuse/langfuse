@@ -48,6 +48,7 @@ catalog:
   "@aws-sdk/credential-providers": 3.1074.0
   "@aws-sdk/lib-storage": 3.1074.0
   "@aws-sdk/s3-request-presigner": 3.1074.0
+  ioredis: ^5.10.1
   # The official TS 6 side-by-side wrapper (resolves to typescript 6.0.3):
   # provides the JS compiler API for tooling that still needs it but
   # ships no `tsc` bin, so package scripts fall through to the workspace-root
@@ -55,42 +56,6 @@ catalog:
   typescript: npm:@typescript/typescript6@^6.0.2
 # 5 day delay for new dep upgrades to reduce supply chain attack risk
 minimumReleaseAge: 7200
-minimumReleaseAgeExclude:
-  # Next.js 16.4.6 and its matching tooling clear the five-day window on November 14.
-  - next@16.4.6
-  - "@next/env@16.4.6"
-  - "@next/eslint-plugin-next@16.4.6"
-  - "@next/swc-darwin-arm64@16.4.6"
-  - "@next/swc-darwin-x64@16.4.6"
-  - "@next/swc-linux-arm64-gnu@16.4.6"
-  - "@next/swc-linux-arm64-musl@16.4.6"
-  - "@next/swc-linux-x64-gnu@16.4.6"
-  - "@next/swc-linux-x64-musl@16.4.6"
-  - "@next/swc-win32-arm64-msvc@16.4.6"
-  - "@next/swc-win32-x64-msvc@16.4.6"
-  # CVE-2026-125755: recipient address parsing fix.
-  - nodemailer@10.4.1
-  # Security fix for CVE-2026-116592 and related redirect/cache advisories.
-  - undici@7.30.2
-  # Coordinated protocol upgrade accompanying the Mastra security fix.
-  - "@ag-ui/client@1.0.4"
-  - "@ag-ui/core@1.0.4"
-  - "@ag-ui/encoder@1.0.4"
-  - "@ag-ui/proto@1.0.4"
-  # AI SDK release with native Gemini Decisions support; the set shares one provider
-  # version and clears the five-day window on November 16.
-  - ai@7.0.170
-  - "@ai-sdk/amazon-bedrock@5.0.139"
-  - "@ai-sdk/anthropic@4.0.102"
-  - "@ai-sdk/azure@4.0.123"
-  - "@ai-sdk/deepseek@3.0.84"
-  - "@ai-sdk/gateway@4.0.143"
-  - "@ai-sdk/google@4.0.118"
-  - "@ai-sdk/google-vertex@5.0.138"
-  - "@ai-sdk/openai@4.0.115"
-  - "@ai-sdk/openai-compatible@3.0.90"
-  - "@ai-sdk/provider-utils@5.0.79"
-  - "@ai-sdk/typesafe-ai@3.0.38"
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -139,6 +104,8 @@ allowBuilds:
   ssh2: true
   vue-demi: true
 overrides:
+  # BullMQ 5.76.6 pins msgpackr 2.0.1, which lacks the streaming decoder fix.
+  "bullmq@5.76.6>msgpackr": 2.1.4
   # BullMQ instrumentation 0.9.0 requires ^0.221.0.
   # Keep it on the same instrumentation runtime as the Node SDK.
   "@appsignal/opentelemetry-instrumentation-bullmq@0.9.0>@opentelemetry/instrumentation": 0.222.0
@@ -147,15 +114,15 @@ overrides:
   "@react-email/render>html-to-text": 10.0.1
   # The root Mastra adapter does not load CopilotKit. Only its unused
   # `@ag-ui/mastra/copilotkit` subpath requires this peer.
-  "@ag-ui/mastra@2.0.2>@copilotkit/runtime": "-"
+  "@ag-ui/mastra@2.0.2>@copilotkit/runtime:peer": "-"
   # The adapter only drives local agents and never requires the remote-agent
   # client at runtime (its types import MastraClient). Auto-installing this peer
   # added @mastra/client-js, which pins a second, older @mastra/core (~60MB).
-  "@ag-ui/mastra@2.0.2>@mastra/client-js": "-"
+  "@ag-ui/mastra@2.0.2>@mastra/client-js:peer": "-"
   # The generated client loads its query engine from .prisma/client and never
   # requires the CLI. Resolving this optional peer made `pnpm deploy --prod`
   # ship the Prisma CLI and its engines in the worker image.
-  "@prisma/client>prisma": "-"
+  "@prisma/client>prisma:peer": "-"
   browserslist: 4.28.7
   postcss: 8.5.25
   esbuild: "0.28.1"
@@ -175,14 +142,12 @@ overrides:
   # this repo uses. Its only call is globSync with absolute/cwd/ignore/nodir.
   "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.3
   qs: 6.17.0
-  path-to-regexp@0.1.12: 0.1.13
   # ReDoS only affects the 8.x line (CVE-2026-4926/-4923, >=8.0.0 <8.4.0).
   path-to-regexp@8.3.0: 8.4.0
   # SSRF + throttling fixes land in 4.0.29/4.0.33. @mastra/core pins its
   # provider-utils-v6 alias to exactly 4.0.27, which the range key can't
-  # catch — aliased deps need alias-name overrides (same reason -v5 exists).
+  # catch. Target the alias by name as well.
   "@ai-sdk/provider-utils@<=4.0.32": 4.0.33
-  "@ai-sdk/provider-utils-v5": "npm:@ai-sdk/provider-utils@4.0.33"
   "@ai-sdk/provider-utils-v6": "npm:@ai-sdk/provider-utils@4.0.33"
   # Scalar's agent package pins an SSRF-vulnerable AI SDK through two paths.
   "@scalar/agent-chat@0.12.28>ai": 6.0.230
@@ -192,9 +157,11 @@ overrides:
   # CVE-2026-104844: quadratic flat-selector parsing, fixed in 6.1.5.
   # @tailwindcss/typography pins exactly 6.0.10, including at its latest release.
   "@tailwindcss/typography>postcss-selector-parser": 6.1.5
-  # Hono 4.13.16 fixes middleware bypasses, multipart validation,
-  # CSS injection, and hyperlink-auditing CSRF. All dependents allow it.
-  hono: 4.13.16
+  # Hono 4.13.18 fixes middleware bypasses, multipart and Content-Type
+  # validation, bodyLimit chunk exhaustion, serveStatic double decoding,
+  # mount() prefix stripping, CSS injection, and hyperlink-auditing CSRF.
+  # All dependents allow it.
+  hono: 4.13.18
   # CVE-2026-126204: MemoryStore.resetClient lets in-flight requests extend
   # the next window's limit, fixed in 8.7.2. @modelcontextprotocol/sdk declares
   # ^8.2.1, which the vulnerable 8.6.1 already satisfies.

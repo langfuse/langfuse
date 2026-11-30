@@ -7,9 +7,9 @@ import { Button } from "@/src/components/ui/button";
 import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
 import { Input } from "@/src/components/ui/input";
 import { Label } from "@/src/components/ui/label";
-import { CollapsibleCard } from "@/src/features/evals/v2/components/CollapsibleCard/CollapsibleCard";
+import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import { ChoiceOptionsEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/ChoiceOptionsEditor/ChoiceOptionsEditor";
-import { NoulCriteriaEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/NoulCriteriaEditor/NoulCriteriaEditor";
+import { BooleanCriteriaEditor } from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
 import { QuestionInstructionsField } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/QuestionInstructionsField/QuestionInstructionsField";
 import {
   QUESTION_TYPE_COPY,
@@ -72,7 +72,7 @@ function CriteriaEditor({
       );
     case DecisionModelQuestionType.NOUL:
       return (
-        <NoulCriteriaEditor
+        <BooleanCriteriaEditor
           criteria={question.criteria}
           onChange={(criteria) => onChange({ ...question, criteria })}
         />

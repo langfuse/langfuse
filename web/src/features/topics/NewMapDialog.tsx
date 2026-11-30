@@ -59,7 +59,14 @@ export function NewMapDialog({
     { enabled: !filterError, retry: false },
   );
   const createRule = api.topics.saveRule.useMutation({
-    onSuccess: () => Promise.all([utils.topics.maps.invalidate({ projectId })]),
+    onSuccess: () =>
+      Promise.all([
+        utils.topics.maps.invalidate({ projectId }),
+        utils.topics.ruleMapCosts.invalidate(
+          { projectId },
+          { refetchType: "none" },
+        ),
+      ]),
   });
   const startRuleSetup = api.topics.startRuleSetup.useMutation({
     onSuccess: () => utils.topics.ruleSetupStatus.invalidate({ projectId }),
@@ -145,7 +152,7 @@ export function NewMapDialog({
       }
       starting={createRule.isPending || startRuleSetup.isPending}
       errors={[
-        filterError && filter.length ? filterError : null,
+        filterError && filter.length > 0 ? filterError : null,
         createRule.error?.message ?? null,
       ].flatMap((message) => (message ? [message] : []))}
       onStart={() => {
