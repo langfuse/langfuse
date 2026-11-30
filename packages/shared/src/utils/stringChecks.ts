@@ -60,7 +60,20 @@ export function stringifyValue(value: unknown) {
 }
 
 export function truncate(str: string, n = 16) {
-  // '...' suffix if the string is longer than n.
+  return truncateWithSuffix(str, n, {
+    suffix: "...",
+    limitIncludesSuffix: false,
+  });
+}
+
+export function truncateWithSuffix(
+  str: string,
+  n: number,
+  {
+    suffix,
+    limitIncludesSuffix,
+  }: { suffix: string; limitIncludesSuffix: boolean },
+) {
   // Iterate by code point (Array.from) rather than UTF-16 code unit
   // (String.prototype.substring) so that characters outside the Basic
   // Multilingual Plane - emoji, CJK extension-B ideographs, mathematical
@@ -70,7 +83,14 @@ export function truncate(str: string, n = 16) {
   // Note: `n` counts code points, not UTF-16 code units.
   const codePoints = Array.from(str);
   if (codePoints.length > n) {
-    return codePoints.slice(0, n).join("") + "...";
+    if (!limitIncludesSuffix) return codePoints.slice(0, n).join("") + suffix;
+
+    const limit = Math.max(0, Math.floor(n));
+    const suffixCodePoints = Array.from(suffix).slice(0, limit);
+    return (
+      codePoints.slice(0, limit - suffixCodePoints.length).join("") +
+      suffixCodePoints.join("")
+    );
   }
   return str;
 }
