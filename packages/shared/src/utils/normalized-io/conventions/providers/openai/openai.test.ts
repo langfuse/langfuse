@@ -11,6 +11,7 @@ import {
   openAiResponsesBuiltInToolsAndMediaFixture,
   openAiResponsesFunctionCallFixture,
   openAiResponsesReasoningWithParallelCallsFixture,
+  openAiResponsesWrappedInArrayFixture,
 } from "./__tests__/fixtures";
 
 describe("OpenAI normalized I/O", () => {
@@ -23,6 +24,7 @@ describe("OpenAI normalized I/O", () => {
     openAiResponsesFunctionCallFixture,
     openAiResponsesBuiltInToolsAndMediaFixture,
     openAiResponsesReasoningWithParallelCallsFixture,
+    openAiResponsesWrappedInArrayFixture,
   ])("$name", ({ spanIO, expected }) => {
     const actual = normalizeSpanIO(spanIO);
     expect(actual).toEqual({

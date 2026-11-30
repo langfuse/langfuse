@@ -152,6 +152,14 @@ function collectMessageSequence(
     if (record?.type === "mcp_list_tools") continue;
 
     if (record && !isMessageLike(record)) {
+      // A response envelope inside a list, such as [responseObject], holds its own messages.
+      const claimed = claimMessages(record, source, parserContext);
+      if (claimed.length > 0) {
+        flushStandaloneToolCalls();
+        for (const claimedSource of claimed)
+          emitRootSource(claimedSource, parserContext, messages, accumulator);
+        continue;
+      }
       const parts = normalizePartValue(record, parserContext);
       const onlyToolCalls =
         parts.length > 0 && parts.every((part) => part.type === "tool-call");
