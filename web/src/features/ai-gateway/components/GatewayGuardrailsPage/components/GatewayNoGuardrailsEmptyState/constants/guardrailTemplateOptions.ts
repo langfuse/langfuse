@@ -53,19 +53,19 @@ export const GUARDRAIL_TEMPLATE_OPTIONS: readonly GuardrailTemplateOption[] = [
   {
     id: "bedrock",
     title: "Amazon Bedrock",
-    hint: "Guardrail ID & key",
+    hint: "Content, topics & PII",
     icon: AwsColorMark,
   },
   {
     id: "openai_moderation",
     title: "OpenAI Moderation",
-    hint: "Harmful content & key",
+    hint: "Harmful content",
     icon: SiOpenai,
   },
   {
     id: "lakera",
     title: "Lakera Guard",
-    hint: "Prompt attacks & key",
+    hint: "Prompt attacks",
     icon: LakeraMark,
   },
 ];
