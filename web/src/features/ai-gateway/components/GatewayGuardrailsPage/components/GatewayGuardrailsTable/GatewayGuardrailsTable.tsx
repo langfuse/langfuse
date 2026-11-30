@@ -28,8 +28,10 @@ import {
   buildGatewayTracesHref,
   type GatewayTracesTarget,
 } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
-import { GATEWAY_GUARDRAIL_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
-import { resolveGuardrailTemplate } from "@/src/features/ai-gateway/fns/resolveGuardrailTemplate";
+import {
+  GATEWAY_GUARDRAIL_TEMPLATES,
+  resolveGuardrailTemplate,
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { numberFormatter } from "@/src/utils/numbers";
 import { assertUnreachable } from "@/src/utils/types";

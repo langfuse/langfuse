@@ -135,16 +135,6 @@ const SCOPE_OPTIONS_ALL = GATEWAY_GUARDRAIL_SCOPES.map(toScopeSelectOption);
 const SCOPE_OPTIONS_BLOCK =
   GATEWAY_GUARDRAIL_ACTION_SCOPES.BLOCK.map(toScopeSelectOption);
 
-/** Empty form values of each external guardrail type's config. */
-const EXTERNAL_CONFIG_DEFAULTS: Record<
-  GatewayExternalGuardrailType,
-  Record<string, string>
-> = {
-  BEDROCK: { guardrailId: "", guardrailVersion: "", region: "" },
-  OPENAI_MODERATION: { region: "us" },
-  LAKERA: { region: "eu", projectId: "" },
-};
-
 const PRESET_VALUE_PREFIX = "preset:";
 const CUSTOM_PREFIX_VALUE_PREFIX = "prefix:";
 const ADD_PREFIX_VALUE_PREFIX = "add-prefix:";
@@ -1563,14 +1553,15 @@ function getLimitFeedbackReason(
   }
 }
 
-/** Form values of an external config: the type's defaults, overlaid with `config`. */
+/** Form values of an external config: the template's defaults, overlaid with `config`. */
 function toExternalConfigFormValues(
   templateKind: GatewayGuardrailTemplateKind,
   config: GatewayExternalGuardrailConfig | undefined,
 ): Record<string, string> {
-  const guardrailType = getGuardrailTypeForTemplate(templateKind);
-  if (!isExternalGuardrailType(guardrailType)) return {};
-  const values = { ...EXTERNAL_CONFIG_DEFAULTS[guardrailType] };
+  const template = GATEWAY_GUARDRAIL_TEMPLATES.find(
+    (candidate) => candidate.id === templateKind,
+  );
+  const values = { ...template?.external?.defaultConfig };
   for (const [key, value] of Object.entries(config ?? {})) {
     if (typeof value === "string") values[key] = value;
   }

@@ -7,10 +7,14 @@ import type {
 } from "@langfuse/shared/src/db";
 
 import {
+  GATEWAY_GUARDRAIL_PRESETS,
+  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_PRESETS_BY_GROUP,
   type GatewayGuardrailPreset,
+  type GatewayGuardrailPresetGroup,
   type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 
 export type GatewayGuardrailTemplatePreview =
   | { kind: "snippet"; label: string; value: string }
@@ -39,6 +43,8 @@ export type GatewayGuardrailTemplate = {
     icon: IconComponent;
     /** Guardrails table badge. */
     badgeIcon: IconComponent;
+    /** Initial form values of the provider's config fields. */
+    defaultConfig: Record<string, string>;
   };
   presets: readonly GatewayGuardrailPreset[];
   defaultPresets: readonly GatewayGuardrailPreset[];
@@ -204,6 +210,7 @@ export const GATEWAY_GUARDRAIL_TEMPLATES: readonly GatewayGuardrailTemplate[] =
         hint: "Content, topics & PII",
         icon: AwsColorMark,
         badgeIcon: SiAmazonwebservices,
+        defaultConfig: { guardrailId: "", guardrailVersion: "", region: "" },
       },
       presets: [],
       defaultPresets: [],
@@ -227,6 +234,7 @@ export const GATEWAY_GUARDRAIL_TEMPLATES: readonly GatewayGuardrailTemplate[] =
         hint: "Harmful content",
         icon: SiOpenai,
         badgeIcon: SiOpenai,
+        defaultConfig: { region: "us" },
       },
       presets: [],
       defaultPresets: [],
@@ -250,6 +258,7 @@ export const GATEWAY_GUARDRAIL_TEMPLATES: readonly GatewayGuardrailTemplate[] =
         hint: "Prompt attacks",
         icon: LakeraMark,
         badgeIcon: LakeraMark,
+        defaultConfig: { region: "eu", projectId: "" },
       },
       presets: [],
       defaultPresets: [],
@@ -275,4 +284,72 @@ export function getGuardrailTypeForTemplate(
   templateKind: GatewayGuardrailTemplateKind,
 ): GatewayGuardrailType {
   return TEMPLATE_GUARDRAIL_TYPE[templateKind];
+}
+
+/**
+ * The template a stored guardrail is edited and badged with, and the presets
+ * its form offers. Regex guardrails are matched by the rules they hold.
+ */
+export function resolveGuardrailTemplate(
+  guardrail: Pick<
+    GatewayGuardrailRow,
+    "type" | "presets" | "secretPrefixes" | "containsWords" | "customRegex"
+  >,
+): {
+  templateKind: GatewayGuardrailTemplateKind;
+  availablePresets: readonly GatewayGuardrailPreset[];
+} {
+  const external = GATEWAY_GUARDRAIL_TEMPLATES.find(
+    (template) =>
+      template.external && template.guardrailType === guardrail.type,
+  );
+  if (external) {
+    return { templateKind: external.id, availablePresets: [] };
+  }
+  const { presets, secretPrefixes, containsWords, customRegex } = guardrail;
+  if (
+    presets.length === 0 &&
+    secretPrefixes.length === 0 &&
+    containsWords.length === 0 &&
+    customRegex
+  ) {
+    return { templateKind: "custom_regex", availablePresets: [] };
+  }
+  if (
+    presets.length === 0 &&
+    secretPrefixes.length === 0 &&
+    containsWords.length > 0
+  ) {
+    return { templateKind: "contains", availablePresets: [] };
+  }
+  const allInGroup = (group: GatewayGuardrailPresetGroup) =>
+    presets.length > 0 &&
+    presets.every(
+      (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === group,
+    );
+  if (secretPrefixes.length > 0 || allInGroup("secrets")) {
+    return {
+      templateKind: "secrets",
+      availablePresets: templatePresets("secrets"),
+    };
+  }
+  if (allInGroup("prompt_injection")) {
+    return {
+      templateKind: "prompt_injection",
+      availablePresets: templatePresets("prompt_injection"),
+    };
+  }
+  return {
+    templateKind: "pii",
+    availablePresets: allInGroup("pii")
+      ? templatePresets("pii")
+      : GATEWAY_GUARDRAIL_PRESET_KEYS,
+  };
+}
+
+function templatePresets(templateKind: GatewayGuardrailTemplateKind) {
+  return (
+    GATEWAY_GUARDRAIL_TEMPLATES.find((template) => template.id === templateKind)
+      ?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS
+  );
 }
