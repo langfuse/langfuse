@@ -54,7 +54,12 @@ import {
   useSampleObservationFilterOptions,
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/hooks/useSampleObservationFilterOptions";
 import { EvaluatorSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleDetail/EvaluatorSampleDetail";
+import {
+  awaitSampleStep,
+  type AwaitedSampleStep,
+} from "@/src/features/evals/v2/fns/evaluatorTesting/awaitSampleStep";
 import { orderSamplesByTrace } from "@/src/features/evals/v2/fns/evaluatorTesting/orderSamplesByTrace";
+import { resolveAwaitedSample } from "@/src/features/evals/v2/fns/evaluatorTesting/resolveAwaitedSample";
 import { useEvaluatorTraceMatches } from "@/src/features/evals/v2/hooks/useEvaluatorTraceMatches";
 import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useReusableRuleFilterPresets";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
@@ -544,6 +549,35 @@ export function SampleObservationSelectorBase(
       ? resolveSelection(detailObservations, selectedObservationId)
       : undefined;
   const loadedPageCount = observationQuery.data?.pages.length ?? 0;
+  // A step into the next trace waits for that trace's matches, so it lands on the first one.
+  const [awaitedStep, setAwaitedStep] = useState<AwaitedSampleStep | null>(
+    null,
+  );
+  const stepContext = {
+    scope: matchScope,
+    selectedId: selectedObservationId,
+    nextTrace: { id: nextTraceId, isSettled: nextTrace.isSettled },
+  };
+  const awaitedSample = resolveAwaitedSample(
+    awaitedStep,
+    stepContext,
+    detailObservations,
+  );
+  const selectSample = (observation: SampleObservation | null) => {
+    const awaited = awaitSampleStep(observation, stepContext);
+    setAwaitedStep(awaited);
+    if (awaited) return;
+    const keptIds = new Set(keptMatches.map(({ id }) => id));
+    setVisitedMatches({
+      scope: matchScope,
+      samples: [
+        ...keptMatches,
+        ...traceMatches.filter(({ id }) => !keptIds.has(id)),
+      ],
+      pageLimit: loadedPageCount + MAX_TRACE_SAMPLE_PAGES,
+    });
+    onSelect(observation);
+  };
   const canAutoLoad =
     showTraceDetail &&
     querySettled &&
@@ -781,12 +815,16 @@ export function SampleObservationSelectorBase(
         >
           <div
             ref={
-              detailSelectionToReconcile !== undefined
+              awaitedSample !== undefined
                 ? (element) => {
-                    // Commit fresh query results through the existing selection owner without a data-sync effect.
-                    if (element) onSelect(detailSelectionToReconcile);
+                    if (element) selectSample(awaitedSample);
                   }
-                : undefined
+                : detailSelectionToReconcile !== undefined
+                  ? (element) => {
+                      // Commit fresh query results through the existing selection owner without a data-sync effect.
+                      if (element) onSelect(detailSelectionToReconcile);
+                    }
+                  : undefined
             }
             hidden
           />
@@ -798,18 +836,7 @@ export function SampleObservationSelectorBase(
             observations={detailObservations}
             selectedObservationId={selectedObservationId}
             pending={observationsPending}
-            onSelect={(observation) => {
-              const keptIds = new Set(keptMatches.map(({ id }) => id));
-              setVisitedMatches({
-                scope: matchScope,
-                samples: [
-                  ...keptMatches,
-                  ...traceMatches.filter(({ id }) => !keptIds.has(id)),
-                ],
-                pageLimit: loadedPageCount + MAX_TRACE_SAMPLE_PAGES,
-              });
-              onSelect(observation);
-            }}
+            onSelect={selectSample}
           />
         </section>
       )}
