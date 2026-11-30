@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { TopicsTargetObject } from "@langfuse/shared";
 import { useStore } from "zustand";
 
@@ -6,7 +6,6 @@ import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcript
 import { EvaluatorTestPanel } from "@/src/features/evals/v2/components/EvaluatorTestPanel/EvaluatorTestPanel";
 import { TestSectionContainer } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestSectionContainer/TestSectionContainer";
 import { EvaluatorTestStrip } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStrip";
-import type { TestResultSize } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStripView";
 import {
   selectHasValidModel,
   type EvaluatorSetupStore,
@@ -21,10 +20,7 @@ export function EvaluatorTestPanelContainer({
   heading,
   testResult,
   testPending,
-  rawResultOpen,
-  onRawResultOpenChange,
   onRunTest,
-  onOpenExecutionTrace,
 }: {
   projectId: string;
   store: EvaluatorSetupStore;
@@ -33,28 +29,19 @@ export function EvaluatorTestPanelContainer({
   heading: ReactNode;
   testResult: unknown;
   testPending: boolean;
-  rawResultOpen: boolean;
-  onRawResultOpenChange: (open: boolean) => void;
   onRunTest: () => void;
-  onOpenExecutionTrace: (traceId: string) => void;
 }) {
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
-  const open = useStore(store, (state) => state.testPanelOpen);
   const hasValidModel = useStore(store, selectHasValidModel);
   const isTraceTarget = useStore(
     store,
     (state) => state.targetObject === TopicsTargetObject,
   );
-  const actions = store.getState().actions;
-  const [testResultSize, setTestResultSize] = useState<TestResultSize | null>(
-    null,
-  );
 
   if (!traceEvalsAvailable) {
     return (
       <EvaluatorTestPanel
-        open={open}
-        onOpenChange={actions.setTestPanelOpen}
+        store={store}
         sampleSelector={sampleSelector}
         testSection={
           <TestSectionContainer
@@ -63,10 +50,7 @@ export function EvaluatorTestPanelContainer({
             hasValidModel={hasValidModel}
             testResult={testResult}
             testPending={testPending}
-            rawResultOpen={rawResultOpen}
-            onRawResultOpenChange={onRawResultOpenChange}
             onRunTest={onRunTest}
-            onOpenExecutionTrace={onOpenExecutionTrace}
           />
         }
       />
@@ -75,10 +59,8 @@ export function EvaluatorTestPanelContainer({
 
   return (
     <EvaluatorTestPanel
-      open={open}
-      onOpenChange={actions.setTestPanelOpen}
+      store={store}
       pinTestSection
-      testSectionResized={testResultSize !== null}
       heading={heading}
       sampleSelector={isTraceTarget ? traceSampleSelector : sampleSelector}
       testSection={
@@ -87,12 +69,7 @@ export function EvaluatorTestPanelContainer({
           store={store}
           testResult={testResult}
           testPending={testPending}
-          resultSize={testResultSize}
-          onResultSizeChange={setTestResultSize}
-          rawResultOpen={rawResultOpen}
-          onRawResultOpenChange={onRawResultOpenChange}
           onRunTest={onRunTest}
-          onOpenExecutionTrace={onOpenExecutionTrace}
         />
       }
     />

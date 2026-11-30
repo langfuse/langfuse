@@ -1,15 +1,19 @@
-import { fn } from "storybook/test";
-
 import preview from "../../../../../../.storybook/preview";
 import { EvaluatorTestResult } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestResult/EvaluatorTestResult";
+import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorTestPanel } from "./EvaluatorTestPanel";
 import { TestSection } from "./components/TestSection/TestSection";
 
 const meta = preview.meta({ component: EvaluatorTestPanel });
 
-const actions = {
-  onOpenChange: fn(),
-};
+function setupStore({ testPanelOpen = true } = {}) {
+  const store = createEvaluatorSetupStore({
+    initialEvaluator: null,
+    mode: "create",
+  });
+  store.getState().actions.setTestPanelOpen(testPanelOpen);
+  return store;
+}
 
 const sampleSelector = (
   <div className="bg-card rounded-md border p-4">
@@ -32,8 +36,7 @@ const testSection = (testResult: unknown = null) => (
 
 export const ReadyToTest = meta.story({
   args: {
-    onOpenChange: actions.onOpenChange,
-    open: true,
+    store: setupStore(),
     sampleSelector,
     testSection: testSection(),
   },
@@ -41,8 +44,7 @@ export const ReadyToTest = meta.story({
 
 export const SuccessfulResult = meta.story({
   args: {
-    onOpenChange: actions.onOpenChange,
-    open: true,
+    store: setupStore(),
     sampleSelector,
     testSection: testSection({
       result: {
@@ -56,8 +58,7 @@ export const SuccessfulResult = meta.story({
 
 export const Collapsed = meta.story({
   args: {
-    onOpenChange: actions.onOpenChange,
-    open: false,
+    store: setupStore({ testPanelOpen: false }),
     sampleSelector,
     testSection: testSection(),
   },
@@ -71,8 +72,7 @@ const transcript = Array.from({ length: 12 }, (_, index) => ({
 export const PinnedLargeResult = meta.story({
   parameters: { layout: "fullscreen" },
   args: {
-    onOpenChange: actions.onOpenChange,
-    open: true,
+    store: setupStore(),
     pinTestSection: true,
     sampleSelector,
     testSection: (

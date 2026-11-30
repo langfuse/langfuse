@@ -1,12 +1,10 @@
 import { useState } from "react";
 import { useStore } from "zustand";
 
-import {
-  EvaluatorTestStripView,
-  type TestResultSize,
-} from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStripView";
+import { EvaluatorTestStripView } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStripView";
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
 import { useEvaluatorTestAvailability } from "@/src/features/evals/v2/hooks/useEvaluatorTestAvailability";
+import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import {
   selectHasValidModel,
   type EvaluatorSetupStore,
@@ -18,23 +16,13 @@ export function EvaluatorTestStrip({
   store,
   testResult,
   testPending,
-  resultSize,
-  onResultSizeChange,
-  rawResultOpen,
-  onRawResultOpenChange,
   onRunTest,
-  onOpenExecutionTrace,
 }: {
   projectId: string;
   store: EvaluatorSetupStore;
   testResult: unknown;
   testPending: boolean;
-  resultSize: TestResultSize | null;
-  onResultSizeChange: (size: TestResultSize | null) => void;
-  rawResultOpen: boolean;
-  onRawResultOpenChange: (open: boolean) => void;
   onRunTest: () => void;
-  onOpenExecutionTrace: (traceId: string) => void;
 }) {
   const type = useStore(store, (state) => state.type);
   const hasValidModel = useStore(store, selectHasValidModel);
@@ -43,6 +31,7 @@ export function EvaluatorTestStrip({
     store,
     hasValidModel,
   });
+  const { openPeek } = useSampleTracePeekNavigation(projectId);
   const [open, setOpen] = useState(false);
   const executionTraceId =
     testResult &&
@@ -54,10 +43,9 @@ export function EvaluatorTestStrip({
 
   return (
     <EvaluatorTestStripView
+      store={store}
       open={open}
       onOpenChange={setOpen}
-      resultSize={resultSize}
-      onResultSizeChange={onResultSizeChange}
       state={toTestResultPanelState({
         type,
         // A re-run keeps the previous result on screen until the new one lands.
@@ -71,13 +59,8 @@ export function EvaluatorTestStrip({
         setOpen(true);
         onRunTest();
       }}
-      rawOpen={rawResultOpen}
-      onRawOpenChange={(checked) => {
-        setOpen(true);
-        onRawResultOpenChange(checked);
-      }}
       executionTraceId={executionTraceId}
-      onOpenExecutionTrace={onOpenExecutionTrace}
+      onOpenExecutionTrace={openPeek}
     />
   );
 }

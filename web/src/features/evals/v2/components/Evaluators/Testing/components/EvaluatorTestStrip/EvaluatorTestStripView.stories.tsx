@@ -1,25 +1,28 @@
-import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../../../../../../.storybook/preview";
-import {
-  EvaluatorTestStripView,
-  type TestResultSize,
-} from "./EvaluatorTestStripView";
+import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorTestStripView } from "./EvaluatorTestStripView";
 
 const meta = preview.meta({ component: EvaluatorTestStripView });
 
+function setupStore({ rawResultOpen = false } = {}) {
+  const store = createEvaluatorSetupStore({
+    initialEvaluator: null,
+    mode: "create",
+  });
+  store.getState().actions.setRawResultOpen(rawResultOpen);
+  return store;
+}
+
 const baseArgs = {
+  store: setupStore(),
   open: true,
   onOpenChange: fn(),
-  resultSize: null,
-  onResultSizeChange: fn(),
   testResult: null,
   isPending: false,
   disabledReason: null,
   onRunTest: fn(),
-  rawOpen: false,
-  onRawOpenChange: fn(),
   executionTraceId: null,
   onOpenExecutionTrace: fn(),
 };
@@ -142,7 +145,7 @@ export const RequestError = meta.story({
 export const RawOutput = meta.story({
   args: {
     ...baseArgs,
-    rawOpen: true,
+    store: setupStore({ rawResultOpen: true }),
     executionTraceId: "trace-1",
     testResult: {
       success: true,
@@ -164,21 +167,15 @@ export const ResizesWithArrowKeys = meta.story({
   name: "(Test) Resizes with arrow keys",
   args: {
     ...baseArgs,
+    store: setupStore(),
     state: { status: "llm-success", score: "0.65", reasoning: longReasoning },
   },
-  render: function Render(args) {
-    const [resultSize, setResultSize] = useState<TestResultSize | null>(null);
-    // Narrow enough that the long reasoning needs more than three lines.
-    return (
-      <div className="w-160">
-        <EvaluatorTestStripView
-          {...args}
-          resultSize={resultSize}
-          onResultSizeChange={setResultSize}
-        />
-      </div>
-    );
-  },
+  // Narrow enough that the long reasoning needs more than three lines.
+  render: (args) => (
+    <div className="w-160">
+      <EvaluatorTestStripView {...args} />
+    </div>
+  ),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const handle = canvas.getByRole("separator", {
