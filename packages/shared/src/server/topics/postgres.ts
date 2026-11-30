@@ -646,19 +646,31 @@ export async function createTopicRun(input: {
     ))
   )
     throw new InvalidRequestError("Facet version not found in this project.");
-  const row = await prisma.topicClusteringRun.create({
-    data: {
-      id: input.id,
-      projectId: input.projectId,
-      facetId: input.facetId,
-      facetVersion: input.facetVersion,
-      config: input.config as Prisma.InputJsonValue,
-      status: input.status ?? "pending",
-      ruleId: input.ruleId ?? null,
-      batchActionId: input.batchActionId ?? null,
-      finishedAt: input.status === "skipped" ? new Date() : null,
-    },
-  });
+  const data = {
+    id: input.id,
+    projectId: input.projectId,
+    facetId: input.facetId,
+    facetVersion: input.facetVersion,
+    config: input.config as Prisma.InputJsonValue,
+    status: input.status ?? "pending",
+    ruleId: input.ruleId ?? null,
+    batchActionId: input.batchActionId ?? null,
+    finishedAt: input.status === "skipped" ? new Date() : null,
+  };
+  const row = input.ruleId
+    ? await prisma.$transaction(async (tx) => {
+        await lockProjectTopicRule(tx, input.projectId);
+        const rule = await tx.evaluationRule.findFirst({
+          where: { ...topicRuleWhere(input.projectId), id: input.ruleId! },
+          select: { id: true },
+        });
+        if (!rule)
+          throw new LangfuseNotFoundError(
+            "Topic rule not found in this project.",
+          );
+        return tx.topicClusteringRun.create({ data });
+      })
+    : await prisma.topicClusteringRun.create({ data });
   return runResult(row, new Map());
 }
 
