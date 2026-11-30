@@ -9,7 +9,8 @@ const numericResultSchema = z.object({
 });
 type NumericResult = z.infer<typeof numericResultSchema>;
 
-export const TOPICS_NUMERIC_VERSION = "3-holomap-0.3.1-hdbscan-rs-0.6.1";
+export const TOPICS_NUMERIC_VERSION =
+  "4-holomap-0.3.1-hdbscan-rs-0.6.1-eom-max60-min2";
 
 export const topicClusterSettings = (
   exploratory: boolean,
