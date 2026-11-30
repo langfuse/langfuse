@@ -9,14 +9,16 @@ permissions: {}
 
 jobs:
   release:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: "protected branches"
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main # Always checkout main even for tagged releases
           fetch-depth: 0
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
           persist-credentials: false
       # Releases can be cut from `main` and from OSS maintenance branches
       # (e.g. `v3`). Only tags whose commit is on `main` may promote to
@@ -25,6 +27,7 @@ jobs:
       - name: Check released commit is on main
         id: guard
         run: |
+          set -euo pipefail
           git fetch origin main
           RELEASED_COMMIT="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
           if git merge-base --is-ancestor "$RELEASED_COMMIT" origin/main; then
@@ -33,16 +36,28 @@ jobs:
             echo "::notice::${GITHUB_REF_NAME} is not on main (maintenance-branch release) — skipping production promotion"
             echo "promote=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Create release GitHub App token
+        if: steps.guard.outputs.promote == 'true'
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
       - name: Push to production
         if: steps.guard.outputs.promote == 'true'
-        run: git push "https://x-access-token:${GH_ACCESS_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" +main:production
         env:
-          GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git push origin "+refs/remotes/origin/main:refs/heads/production"
 
   notify-slack-on-failure:
     needs: release
     if: failure()
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read

@@ -1,5 +1,4 @@
 import { Button } from "@/src/components/design-system/Button/Button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/components/GatewayNotSetUpNotice/ConnectedGatewayNotSetUpNotice";
 import { GatewayBudgetExceededBanner } from "@/src/features/ai-gateway/components/GatewayBudgetExceededBanner/GatewayBudgetExceededBanner";
 import { GATEWAY_API_KEYS_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
@@ -75,8 +74,8 @@ export function GatewayApiKeysPage({
 function ApiKeysSkeleton() {
   return (
     <div className="flex flex-col gap-4">
-      <Skeleton className="h-7 w-48" />
-      <Skeleton className="h-48 w-full" />
+      <div className="bg-skeleton h-7 w-48 rounded-md" />
+      <div className="bg-skeleton h-48 w-full rounded-md" />
     </div>
   );
 }
