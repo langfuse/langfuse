@@ -25,8 +25,9 @@ export function EventsNameFilterPopover({
   return (
     <PopoverController
       align="start"
+      ariaLabel={`Filter by ${filter.label.toLowerCase()}`}
       contentClassName="ph-no-capture w-72 p-0"
-      disabled={filter.isDisabled}
+      disabled={filter.isDisabled && filter.conditionCount === undefined}
       modal={false}
       onOpenChange={(open) => {
         if (open) onAfterOpen();

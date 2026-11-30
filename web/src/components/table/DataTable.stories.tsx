@@ -1,7 +1,7 @@
 /* eslint-disable @repo/storybook-play-no-implementation-detail-assertions, no-nested-ternary */
 import preview from "../../../.storybook/preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { expect, fireEvent, fn, within } from "storybook/test";
+import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
 import {
   type OnChangeFn,
   type PaginationState,
@@ -15,7 +15,10 @@ import {
   type LangfuseColumnDef,
   type AsyncTableData,
 } from "@/src/components/table/types";
-import { EventsNameFilterPopover } from "@/src/features/events/components/EventsNameFilterPopover";
+import {
+  EventsNameFilterContext,
+  EventsNameFilterHeader,
+} from "@/src/features/events/components/EventsNameFilterHeader";
 import {
   resolveRowHeightRendering,
   type CustomHeights,
@@ -2007,79 +2010,86 @@ type RowHeightLifecycleStoryProps = Pick<
   | "onCustomRowHeightChange"
 > & { initialRowCount?: number };
 
-export const NameFilteringPreservesRestoredSort = meta.story({
-  name: "(Test) Name filtering preserves restored sort",
-  render: () => {
+export const FilterByNameFromHeader = meta.story({
+  name: "(Test) Filter by name from the header",
+  args: { setOrderBy: fn() },
+  render: ({ setOrderBy }) => {
     const [selectedNames, setSelectedNames] = useState(["alpha", "beta"]);
-    const [orderBy, setOrderBy] = useState<OrderByState>({
-      column: "name",
-      order: "ASC",
-    });
+    const [compound, setCompound] = useState(true);
     return (
-      <DataTable
-        tableName="observations-events"
-        columns={[
-          createTextTableColumn<{ name: string }>({
-            accessorKey: "name",
-            header: "Name",
-            enableSorting: true,
-            enableHeaderSorting: false,
-            headerBlock: true,
-            headerContent: (
-              <EventsNameFilterPopover
-                tableName="observations-events"
-                onAfterOpen={fn()}
-                filter={{
-                  type: "categorical",
-                  column: "name",
-                  label: "Name",
-                  loading: false,
-                  expanded: true,
-                  isActive: selectedNames.length < 2,
-                  isDisabled: false,
-                  value: selectedNames,
-                  options: ["alpha", "beta"],
-                  counts: new Map(),
-                  onChange: setSelectedNames,
-                  onOnlyChange: (name) => setSelectedNames([name]),
-                  onReset: () => setSelectedNames(["alpha", "beta"]),
-                  onTextFilterAdd: fn(),
-                }}
-              >
-                {({ Trigger, disabled }) => (
-                  <Trigger asChild>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      aria-label="Filter by name"
-                    >
-                      Name
-                    </button>
-                  </Trigger>
-                )}
-              </EventsNameFilterPopover>
-            ),
-          }),
-        ]}
-        orderBy={orderBy}
-        setOrderBy={setOrderBy}
-        hidePagination
-        data={{
-          isLoading: false,
-          isError: false,
-          data: selectedNames.map((name) => ({ name })),
+      <EventsNameFilterContext.Provider
+        value={{
+          tableName: "observations-events",
+          resetKey: "story",
+          onOpen: fn(),
+          filters: {
+            traceName: undefined,
+            name: {
+              type: "categorical",
+              column: "name",
+              label: "Name",
+              loading: false,
+              expanded: true,
+              isActive: compound || selectedNames.length < 2,
+              isDisabled: compound,
+              conditionCount: compound ? 2 : undefined,
+              disabledReason: compound
+                ? "Edit these conditions in the filter bar."
+                : undefined,
+              value: selectedNames,
+              options: ["alpha", "beta"],
+              counts: new Map(),
+              onChange: setSelectedNames,
+              onOnlyChange: (name) => setSelectedNames([name]),
+              onReset: () => {
+                setCompound(false);
+                setSelectedNames(["alpha", "beta"]);
+              },
+              onTextFilterAdd: fn(),
+            },
+          },
         }}
-      />
+      >
+        <DataTable
+          tableName="observations-events"
+          columns={[
+            createTextTableColumn<{ name: string }>({
+              accessorKey: "name",
+              header: EventsNameFilterHeader,
+              headerLabel: "Name",
+              enableSorting: false,
+              headerBlock: true,
+            }),
+          ]}
+          setOrderBy={setOrderBy}
+          hidePagination
+          data={{
+            isLoading: false,
+            isError: false,
+            data: selectedNames.map((name) => ({ name })),
+          }}
+        />
+      </EventsNameFilterContext.Provider>
     );
   },
-  play: async ({ canvas, canvasElement, userEvent }) => {
-    const header = canvas.getByRole("columnheader", { name: /Name/ });
-    await userEvent.click(header);
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    await expect(
+      canvas.getByRole("button", { name: "Filter by name" }),
+    ).toBeEnabled();
     await userEvent.click(
       canvas.getByRole("button", { name: "Filter by name" }),
     );
     const dialog = await within(canvasElement.ownerDocument.body).findByRole(
       "dialog",
+      { name: "Filter by name" },
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText("Edit these conditions in the filter bar."),
+      ).toBeVisible(),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Clear filter" }),
     );
     await userEvent.click(within(dialog).getByText("alpha"));
     await expect(canvas.getByRole("cell", { name: "alpha" })).toBeVisible();
@@ -2091,6 +2101,6 @@ export const NameFilteringPreservesRestoredSort = meta.story({
       within(dialog).getByRole("button", { name: "Clear filter" }),
     );
     await expect(canvas.getByRole("cell", { name: "beta" })).toBeVisible();
-    await expect(header).toHaveTextContent("sorted ascending");
+    await expect(args.setOrderBy).not.toHaveBeenCalled();
   },
 });
