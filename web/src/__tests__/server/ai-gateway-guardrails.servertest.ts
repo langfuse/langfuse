@@ -1187,6 +1187,105 @@ describe("aiGateway guardrails tRPC", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("encrypts OpenAI moderation API keys and keeps them out of responses, viewer lists, and audit logs", async () => {
+    Object.assign(env, {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const owner = await createUser("Moderation Owner");
+    const viewer = await createUser("Moderation Viewer");
+    const ownerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+    const viewerCaller = createCaller({
+      orgId,
+      userId: viewer.id,
+      role: Role.VIEWER,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ results: [{ flagged: false }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+
+    const created = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "OPENAI_MODERATION",
+      name: "OpenAI moderation",
+      action: "BLOCK",
+      config: { region: "us" },
+      apiKey: "sk-moderation-secret-1",
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    expect(created.externalConfig).toEqual({ region: "us" });
+
+    const stored = await prisma.gatewayGuardrail.findUniqueOrThrow({
+      where: { id: created.id },
+      select: { encryptedCredential: true, config: true },
+    });
+    expect(stored.encryptedCredential).toBeTruthy();
+    expect(stored.encryptedCredential).not.toContain("sk-moderation-secret-1");
+    expect(decrypt(stored.encryptedCredential!)).toBe("sk-moderation-secret-1");
+    expect(stored.config).toEqual({ region: "us" });
+
+    expect(JSON.stringify(created)).not.toContain("sk-moderation-secret-1");
+    expect(JSON.stringify(created)).not.toContain(stored.encryptedCredential!);
+
+    const viewerList = await viewerCaller.aiGateway.guardrails.list({ orgId });
+    expect(viewerList.rows.map(({ id }) => id)).toEqual([created.id]);
+    expect(JSON.stringify(viewerList)).not.toContain("sk-moderation-secret-1");
+    expect(JSON.stringify(viewerList)).not.toContain(
+      stored.encryptedCredential!,
+    );
+
+    const updated = await ownerCaller.aiGateway.guardrails.update({
+      orgId,
+      id: created.id,
+      type: "OPENAI_MODERATION",
+      name: "OpenAI moderation",
+      action: "LOG",
+      config: { region: "eu" },
+      apiKey: "sk-moderation-secret-2",
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    const rotated = await prisma.gatewayGuardrail.findUniqueOrThrow({
+      where: { id: created.id },
+      select: { encryptedCredential: true },
+    });
+    expect(decrypt(rotated.encryptedCredential!)).toBe(
+      "sk-moderation-secret-2",
+    );
+    expect(JSON.stringify(updated)).not.toContain("sk-moderation-secret-2");
+    expect(JSON.stringify(updated)).not.toContain(rotated.encryptedCredential!);
+
+    const audits = await prisma.auditLog.findMany({
+      where: { orgId, resourceId: created.id },
+    });
+    expect(audits.map(({ action }) => action).sort()).toEqual([
+      "create",
+      "update",
+    ]);
+    const serializedAudits = JSON.stringify(audits);
+    for (const secret of [
+      "sk-moderation-secret-1",
+      "sk-moderation-secret-2",
+      stored.encryptedCredential!,
+      rotated.encryptedCredential!,
+    ]) {
+      expect(serializedAudits).not.toContain(secret);
+    }
+  });
+
   it("persists, validates, and resolves REDACT replacement labels for regex and ENFORCE for Bedrock guardrails", async () => {
     Object.assign(env, {
       NODE_ENV: "production",
