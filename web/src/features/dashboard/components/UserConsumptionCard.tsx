@@ -2,8 +2,6 @@
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
-import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
@@ -18,6 +16,7 @@ import { cn } from "@/src/utils/tailwind";
 const MAX_BARS = 20;
 
 export const UserConsumptionCard = ({
+  chart = "cost",
   actions,
   actionsForSelection,
   className,
@@ -29,6 +28,8 @@ export const UserConsumptionCard = ({
   metricsVersion,
   schedulerId,
 }: {
+  /** Which single ranking the card renders. */
+  chart?: "cost" | "traces";
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
   className?: string;
@@ -79,7 +80,7 @@ export const UserConsumptionCard = ({
         },
       },
       queryId: `${schedulerId ?? "home:users"}:cost`,
-      enabled: !isLoading,
+      enabled: !isLoading && chart === "cost",
     },
   );
 
@@ -122,7 +123,7 @@ export const UserConsumptionCard = ({
         },
       },
       queryId: `${schedulerId ?? "home:users"}:traces`,
-      enabled: !isLoading,
+      enabled: !isLoading && chart === "traces",
     },
   );
 
@@ -150,56 +151,32 @@ export const UserConsumptionCard = ({
         })
     : [];
 
-  const totalCost = user.data?.reduce(
-    (acc, curr) => acc + (Number(curr.sum_totalCost) || 0),
-    0,
-  );
-
-  const totalTraces = traces.data?.reduce(
-    (acc, curr) => acc + (Number(curr[countField]) || 0),
-    0,
-  );
-
-  const data = [
-    {
-      tabTitle: "Token cost",
-      data: transformedCost,
-      totalMetric: costFormatter(totalCost),
-      metricDescription: "Total cost",
-      chartMetricLabel: "USD",
-      chartUnit: "USD",
-    },
-    {
-      tabTitle: "Count of Traces",
-      data: transformedNumberOfTraces,
-      totalMetric: totalTraces
-        ? compactNumberFormatter(totalTraces)
-        : compactNumberFormatter(0),
-      metricDescription: "Total traces",
-      chartMetricLabel: "Traces",
-      chartUnit: "traces",
-    },
-  ] as const;
-
-  const {
-    selectedItem: item,
-    selectedIndex,
-    tabs,
-  } = useDashboardCardTabs(data);
+  const item =
+    chart === "cost"
+      ? ({
+          title: "User cost",
+          data: transformedCost,
+          isPending: user.isPending,
+          label: "USD",
+          unit: "USD",
+        } as const)
+      : ({
+          title: "User trace count",
+          data: transformedNumberOfTraces,
+          isPending: traces.isPending,
+          label: "Traces",
+          unit: "traces",
+        } as const);
   const chartData = item.data;
 
   return (
     <div className={cn(className, "h-full")}>
       <WidgetChartCard
         chartType="HORIZONTAL_BAR"
-        actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}
-        title="User consumption"
-        tabs={tabs}
+        actions={actionsForSelection?.({}) ?? actions}
+        title={item.title}
         content={(() => {
-          if (
-            isLoading ||
-            (selectedIndex === 0 ? user.isPending : traces.isPending)
-          )
+          if (isLoading || item.isPending)
             return { type: "loading", progress: { type: "spinner" } };
           if (isChartDataEmpty(chartData))
             return {
@@ -210,14 +187,10 @@ export const UserConsumptionCard = ({
             };
           return undefined;
         })()}
-        metric={{
-          value: item.totalMetric,
-          description: item.metricDescription,
-        }}
         data={chartData}
         rowLimit={MAX_BARS}
-        label={item.chartMetricLabel}
-        unit={item.chartUnit}
+        label={item.label}
+        unit={item.unit}
       />
     </div>
   );

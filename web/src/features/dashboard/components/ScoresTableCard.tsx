@@ -186,11 +186,6 @@ export const ScoresTableCard = ({
 
   const data = joinRequestData();
 
-  const totalScores = data.reduce(
-    (acc, curr) => acc + (curr.countScoreId as number),
-    0,
-  );
-
   const isPending =
     isLoading ||
     metrics.isPending ||
@@ -268,10 +263,6 @@ export const ScoresTableCard = ({
             collapse: { collapsed: 5, expanded: 20 },
           };
         })()}
-        metric={{
-          value: totalScores ? compactNumberFormatter(totalScores) : "0",
-          description: "Total scores tracked",
-        }}
       />
     </div>
   );

@@ -5,8 +5,6 @@ import {
   extractTimeSeriesData,
   fillMissingValuesAndTransform,
 } from "@/src/features/dashboard/components/hooks";
-import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
-import { costFormatter, compactNumberFormatter } from "@/src/utils/numbers";
 import { api } from "@/src/utils/api";
 import {
   type DashboardDateRangeAggregationOption,
@@ -22,7 +20,17 @@ import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { useMemo } from "react";
 
+const MODEL_USAGE_CHARTS = {
+  costByModel: { title: "Cost by model", label: "USD", unit: "USD" },
+  costByType: { title: "Cost by type", label: "USD", unit: "USD" },
+  usageByModel: { title: "Usage by model", label: "Tokens", unit: "tokens" },
+  usageByType: { title: "Usage by type", label: "Tokens", unit: "tokens" },
+} as const;
+
+export type ModelUsageChart = keyof typeof MODEL_USAGE_CHARTS;
+
 export const ModelUsageCard = ({
+  chart = "costByModel",
   actions,
   actionsForSelection,
   className,
@@ -38,6 +46,8 @@ export const ModelUsageCard = ({
   syncId,
   sync,
 }: {
+  /** Which single chart the card renders. */
+  chart?: ModelUsageChart;
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
   className?: string;
@@ -59,7 +69,6 @@ export const ModelUsageCard = ({
   const {
     allModels,
     selectedModels,
-    setSelectedModels,
     isPending: modelsPending,
   } = useModelSelection(
     projectId,
@@ -74,6 +83,7 @@ export const ModelUsageCard = ({
   );
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
   const isModelUsageEnabled = !isLoading && hasModelSelection;
+  const isByModel = chart === "costByModel" || chart === "usageByModel";
 
   const modelUsageQuery: QueryType = {
     view: "observations",
@@ -113,7 +123,7 @@ export const ModelUsageCard = ({
       version: metricsVersion,
     },
     {
-      enabled: isModelUsageEnabled,
+      enabled: isModelUsageEnabled && isByModel,
       trpc: {
         context: {
           skipBatch: true,
@@ -167,7 +177,7 @@ export const ModelUsageCard = ({
       version: metricsVersion,
     },
     {
-      enabled: isModelUsageEnabled,
+      enabled: isModelUsageEnabled && chart === "costByType",
       trpc: {
         context: {
           skipBatch: true,
@@ -217,7 +227,7 @@ export const ModelUsageCard = ({
       version: metricsVersion,
     },
     {
-      enabled: isModelUsageEnabled,
+      enabled: isModelUsageEnabled && chart === "usageByType",
       trpc: {
         context: {
           skipBatch: true,
@@ -301,108 +311,37 @@ export const ModelUsageCard = ({
     [queryResult.data, allModels, selectedModels],
   );
 
-  const totalCost = queryResult.data?.reduce(
-    (acc, curr) =>
-      acc +
-      (!isNaN(Number(curr.sum_totalCost)) ? Number(curr.sum_totalCost) : 0),
-    0,
-  );
-
-  const totalTokens = queryResult.data?.reduce(
-    (acc, curr) =>
-      acc +
-      (!isNaN(Number(curr.sum_totalTokens)) ? Number(curr.sum_totalTokens) : 0),
-    0,
-  );
-
-  const data = [
-    {
-      tabTitle: "Cost by model",
-      data: costByModel,
-      totalMetric: costFormatter(totalCost),
-      metricDescription: `Cost`,
-      chartMetricLabel: "USD",
-      chartUnit: "USD",
-    },
-    {
-      tabTitle: "Cost by type",
-      data: costByType,
-      totalMetric: costFormatter(totalCost),
-      metricDescription: `Cost`,
-      chartMetricLabel: "USD",
-      chartUnit: "USD",
-    },
-    {
-      tabTitle: "Usage by model",
-      data: unitsByModel,
-      totalMetric: totalTokens
-        ? compactNumberFormatter(totalTokens)
-        : compactNumberFormatter(0),
-      metricDescription: `Units`,
-      chartMetricLabel: "Tokens",
-      chartUnit: "tokens",
-    },
-    {
-      tabTitle: "Usage by type",
-      data: unitsByType,
-      totalMetric: totalTokens
-        ? compactNumberFormatter(totalTokens)
-        : compactNumberFormatter(0),
-      metricDescription: `Units`,
-      chartMetricLabel: "Tokens",
-      chartUnit: "tokens",
-    },
-  ] as const;
-
-  const { selectedItem: item, tabs } = useDashboardCardTabs(data);
-  const chartData = useMemo(
-    () => timeSeriesToDataPoints(item.data),
-    [item.data],
-  );
+  const series = {
+    costByModel,
+    costByType,
+    usageByModel: unitsByModel,
+    usageByType: unitsByType,
+  }[chart];
+  const isChartPending = {
+    costByModel: queryResult.isPending,
+    costByType: queryCostByType.isPending,
+    usageByModel: queryResult.isPending,
+    usageByType: queryUsageByType.isPending,
+  }[chart];
+  const { title, label, unit } = MODEL_USAGE_CHARTS[chart];
+  const chartData = useMemo(() => timeSeriesToDataPoints(series), [series]);
 
   return (
     <div className={className}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
-        actions={
-          actionsForSelection?.({
-            models: selectedModels,
-            activeTab: tabs.value,
-          }) ?? actions
-        }
-        title="Model Usage"
-        tabs={tabs}
+        actions={actionsForSelection?.({ models: selectedModels }) ?? actions}
+        title={title}
         content={
           isLoading ||
           modelsPending ||
-          (queryResult.isPending && selectedModels.length > 0)
+          (isChartPending && selectedModels.length > 0)
             ? { type: "loading", progress: { type: "spinner" } }
             : undefined
         }
-        controls={[
-          {
-            type: "multiselect",
-            id: "models",
-            label: "Models",
-            value: selectedModels,
-            options: allModels.map(({ model }) => ({
-              value: model,
-              label: model || "none",
-            })),
-            onValueChange: setSelectedModels,
-            placeholder: "Select models",
-            searchPlaceholder: "Search models...",
-            emptyMessage: "No model found.",
-            selectAllLabel: "Select All",
-          },
-        ]}
-        metric={{
-          value: item.totalMetric,
-          description: item.metricDescription,
-        }}
         data={chartData}
-        label={item.chartMetricLabel}
-        unit={item.chartUnit}
+        label={label}
+        unit={unit}
         // Token/cost totals are additive sums. (LFE-10498)
         legendSummary="sum"
         syncId={syncId}

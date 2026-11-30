@@ -6,7 +6,6 @@ import {
 } from "@/src/features/dashboard/components/hooks";
 import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import {
   type DashboardDateRangeAggregationOption,
   dashboardDateRangeAggregationSettings,
@@ -20,7 +19,10 @@ import { timeSeriesToDataPoints } from "@/src/features/dashboard/lib/chart-data-
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { useMemo } from "react";
 
+export type LatencyPercentile = "p50" | "p75" | "p90" | "p95" | "p99";
+
 export const GenerationLatencyCard = ({
+  percentile = "p50",
   actions,
   actionsForSelection,
   className,
@@ -35,6 +37,8 @@ export const GenerationLatencyCard = ({
   syncId,
   sync,
 }: {
+  /** Which single percentile the card charts. */
+  percentile?: LatencyPercentile;
   actions?: DataCardActions;
   actionsForSelection?: PresetSelectionActions;
   className?: string;
@@ -55,7 +59,6 @@ export const GenerationLatencyCard = ({
   const {
     allModels,
     selectedModels,
-    setSelectedModels,
     isPending: modelsPending,
   } = useModelSelection(
     projectId,
@@ -74,13 +77,7 @@ export const GenerationLatencyCard = ({
   const latenciesQuery: QueryType = {
     view: "observations",
     dimensions: [{ field: "providedModelName" }],
-    metrics: [
-      { measure: "latency", aggregation: "p50" },
-      { measure: "latency", aggregation: "p75" },
-      { measure: "latency", aggregation: "p90" },
-      { measure: "latency", aggregation: "p95" },
-      { measure: "latency", aggregation: "p99" },
-    ],
+    metrics: [{ measure: "latency", aggregation: percentile }],
     filters: [
       ...mapLegacyUiTableFilterToView("observations", globalFilterState),
       {
@@ -123,56 +120,42 @@ export const GenerationLatencyCard = ({
     },
   );
 
-  // Memoized on the raw query result + model selection so each series ref is
+  // Memoized on the raw query result + model selection so the series ref is
   // stable across the scheduler's page re-renders (lets the chart memo bail).
-  const data = useMemo(() => {
-    const getData = (valueColumn: string) =>
-      latencies.data && selectedModels.length > 0
-        ? fillMissingValuesAndTransform(
-            extractTimeSeriesData(
-              latencies.data as DatabaseRow[],
-              "time_dimension",
-              [
-                {
-                  uniqueIdentifierColumns: [{ accessor: "providedModelName" }],
-                  valueColumn: valueColumn,
-                },
-              ],
-            ),
-            selectedModels,
-            // A latency percentile has no honest value on a bucket without
-            // generations — gap the line, don't fabricate a 0. (LFE-10694)
-            "gap",
-          )
-        : [];
-    return [
-      { tabTitle: "50th Percentile", data: getData("p50_latency") },
-      { tabTitle: "75th Percentile", data: getData("p75_latency") },
-      { tabTitle: "90th Percentile", data: getData("p90_latency") },
-      { tabTitle: "95th Percentile", data: getData("p95_latency") },
-      { tabTitle: "99th Percentile", data: getData("p99_latency") },
-    ] as const;
-  }, [latencies.data, selectedModels]);
-
-  const { selectedItem: item, tabs } = useDashboardCardTabs(data);
   const chartData = useMemo(
-    () => timeSeriesToDataPoints(item?.data ?? []),
-    [item?.data],
+    () =>
+      timeSeriesToDataPoints(
+        latencies.data && selectedModels.length > 0
+          ? fillMissingValuesAndTransform(
+              extractTimeSeriesData(
+                latencies.data as DatabaseRow[],
+                "time_dimension",
+                [
+                  {
+                    uniqueIdentifierColumns: [
+                      { accessor: "providedModelName" },
+                    ],
+                    valueColumn: `${percentile}_latency`,
+                  },
+                ],
+              ),
+              selectedModels,
+              // A latency percentile has no honest value on a bucket without
+              // generations — gap the line, don't fabricate a 0. (LFE-10694)
+              "gap",
+            )
+          : [],
+      ),
+    [latencies.data, selectedModels, percentile],
   );
 
   return (
     <div className={className}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
-        actions={
-          actionsForSelection?.({
-            models: selectedModels,
-            activeTab: tabs.value,
-          }) ?? actions
-        }
-        title="Model latencies"
+        actions={actionsForSelection?.({ models: selectedModels }) ?? actions}
+        title={`Model latency ${percentile}`}
         description="Latencies (seconds) per LLM generation"
-        tabs={tabs}
         content={
           isLoading ||
           modelsPending ||
@@ -180,23 +163,6 @@ export const GenerationLatencyCard = ({
             ? { type: "loading", progress: { type: "spinner" } }
             : undefined
         }
-        controls={[
-          {
-            type: "multiselect",
-            id: "models",
-            label: "Models",
-            value: selectedModels,
-            options: allModels.map(({ model }) => ({
-              value: model,
-              label: model || "none",
-            })),
-            onValueChange: setSelectedModels,
-            placeholder: "Select models",
-            searchPlaceholder: "Search models...",
-            emptyMessage: "No model found.",
-            selectAllLabel: "Select All",
-          },
-        ]}
         data={chartData}
         label="Latency"
         unit="milliseconds"

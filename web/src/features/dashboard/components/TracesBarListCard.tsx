@@ -1,7 +1,6 @@
 /* eslint-disable @repo/no-style-props */
 import { type FilterState } from "@langfuse/shared";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
-import { compactNumberFormatter } from "@/src/utils/numbers";
 import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -38,33 +37,6 @@ export const TracesBarListCard = ({
   const isV2 = metricsVersion === "v2";
   const traceNameField = isV2 ? "traceName" : "name";
   const countField = isV2 ? "uniq_traceId" : "count_count";
-
-  // Total traces query using executeQuery
-  const totalTracesQuery: QueryType = {
-    ...traceViewQuery({ metricsVersion, globalFilterState }),
-    dimensions: [],
-    timeDimension: null,
-    fromTimestamp: fromTimestamp.toISOString(),
-    toTimestamp: toTimestamp.toISOString(),
-    orderBy: null,
-  };
-
-  const totalTraces = useScheduledDashboardExecuteQuery(
-    {
-      projectId,
-      query: totalTracesQuery,
-      version: metricsVersion,
-    },
-    {
-      trpc: {
-        context: {
-          skipBatch: true,
-        },
-      },
-      queryId: `${schedulerId ?? "home:traces"}:total`,
-      enabled: !isLoading,
-    },
-  );
 
   // Traces grouped by name query using executeQuery
   const tracesQuery: QueryType = {
@@ -117,7 +89,7 @@ export const TracesBarListCard = ({
         title="Traces"
         description={null}
         content={(() => {
-          if (isLoading || traces.isPending || totalTraces.isPending)
+          if (isLoading || traces.isPending)
             return { type: "loading", progress: { type: "spinner" } };
           if (transformedTraces.length === 0)
             return {
@@ -128,14 +100,6 @@ export const TracesBarListCard = ({
             };
           return undefined;
         })()}
-        metric={{
-          value: compactNumberFormatter(
-            totalTraces.data?.[0]?.[countField]
-              ? Number(totalTraces.data[0][countField])
-              : 0,
-          ),
-          description: "Total traces tracked",
-        }}
         data={transformedTraces}
         rowLimit={MAX_BARS}
         label="Traces"

@@ -10,7 +10,6 @@ import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { cn } from "@/src/utils/tailwind";
-import DocPopup from "@/src/components/layouts/doc-popup";
 
 export const ModelCostTableCard = ({
   actions,
@@ -73,12 +72,6 @@ export const ModelCostTableCard = ({
     },
   );
 
-  const totalTokenCost = metrics.data?.reduce(
-    (acc, curr) =>
-      acc + (curr.sum_totalCost ? (curr.sum_totalCost as number) : 0),
-    0,
-  );
-
   const metricsData = metrics.data
     ? metrics.data
         .filter((item) => item.providedModelName !== null)
@@ -109,44 +102,33 @@ export const ModelCostTableCard = ({
 
   return (
     <div className={cn(className, "h-full")}>
-      <DocPopup
+      <DataCard
+        actions={actions}
+        title="Model costs"
         description="Calculated multiplying the number of tokens with cost per token for each model."
-        href="https://langfuse.com/docs/model-usage-and-cost"
-      >
-        {({ getTriggerProps }) => (
-          <DataCard
-            actions={actions}
-            title="Model costs"
-            content={(() => {
-              const columns = [
-                { id: "model", label: "Model" },
-                { id: "tokens", label: "Tokens", align: "right" as const },
-                { id: "cost", label: "USD", align: "right" as const },
-              ];
-              if (isLoading || metrics.isPending)
-                return {
-                  type: "loading",
-                  skeleton: "table",
-                  columns,
-                  collapse: { collapsed: 5, expanded: 20 },
-                  progress: { type: "spinner" },
-                };
-              if (metricsData.length === 0) return { type: "empty" };
-              return {
-                type: "table",
-                columns,
-                rows: metricsData,
-                collapse: { collapsed: 5, expanded: 20 },
-              };
-            })()}
-            metric={{
-              value: costFormatter(totalTokenCost),
-              description: "Total cost",
-              documentation: getTriggerProps(),
-            }}
-          />
-        )}
-      </DocPopup>
+        content={(() => {
+          const columns = [
+            { id: "model", label: "Model" },
+            { id: "tokens", label: "Tokens", align: "right" as const },
+            { id: "cost", label: "USD", align: "right" as const },
+          ];
+          if (isLoading || metrics.isPending)
+            return {
+              type: "loading",
+              skeleton: "table",
+              columns,
+              collapse: { collapsed: 5, expanded: 20 },
+              progress: { type: "spinner" },
+            };
+          if (metricsData.length === 0) return { type: "empty" };
+          return {
+            type: "table",
+            columns,
+            rows: metricsData,
+            collapse: { collapsed: 5, expanded: 20 },
+          };
+        })()}
+      />
     </div>
   );
 };

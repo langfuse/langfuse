@@ -19,7 +19,7 @@ import startCase from "lodash/startCase";
 import { getChartTypeDisplayName } from "@/src/features/widgets/chart-library/utils";
 import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
 import {
-  HOME_DASHBOARD_PRESET_IDS,
+  PLACEABLE_HOME_DASHBOARD_PRESET_IDS,
   type HomeDashboardPresetId,
 } from "@langfuse/shared";
 import {
@@ -256,7 +256,7 @@ export function SelectWidgetDialog({
                   {onSelectPreset && (
                     <Tabs.Trigger
                       value="home-cards"
-                      label={`${useTemplates ? "Templates" : "Home cards"} (${HOME_DASHBOARD_PRESET_IDS.length})`}
+                      label={`${useTemplates ? "Templates" : "Home cards"} (${PLACEABLE_HOME_DASHBOARD_PRESET_IDS.length})`}
                     />
                   )}
                 </Tabs.List>
@@ -287,7 +287,7 @@ export function SelectWidgetDialog({
                   <div className="mt-2">
                     <Tabs.Content value="home-cards">
                       <div className="flex max-h-[360px] flex-col gap-2 overflow-y-auto p-1">
-                        {HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+                        {PLACEABLE_HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
                           const meta = getHomePresetMetadata(
                             presetId,
                             suggestedVersion,

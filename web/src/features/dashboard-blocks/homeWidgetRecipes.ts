@@ -1,4 +1,8 @@
-import { type FilterState, HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
+import {
+  type FilterState,
+  HOME_DASHBOARD_PRESET_IDS,
+  type HomeDashboardPresetId,
+} from "@langfuse/shared";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { traceViewQuery } from "@/src/features/dashboard/lib/dashboard-utils";
@@ -72,13 +76,24 @@ function latencyTable(
   ]);
 }
 
-export function buildHomeWidgetRecipe(
-  presetId: string,
+function recipeFor(
+  preset: HomeDashboardPresetId,
   ctx: HomeWidgetRecipeContext,
 ): HomeWidgetRecipe {
-  const preset = HOME_DASHBOARD_PRESET_IDS.find((id) => id === presetId);
-  if (!preset) return { reason: "This Home card has no editable recipe." };
   switch (preset) {
+    case "home-traces-by-time":
+      return recipe(
+        "Traces by time",
+        "Traces within each dashboard time bucket.",
+        [
+          tab(
+            "traces",
+            "Traces",
+            "LINE_TIME_SERIES",
+            traces(ctx.version, false),
+          ),
+        ],
+      );
     case "home-traces": {
       const byName = traces(ctx.version, true, [
         ctx.version === "v2" ? "traceName" : "name",
@@ -102,7 +117,7 @@ export function buildHomeWidgetRecipe(
     case "home-model-costs":
       return recipe(
         "Model costs",
-        "Generation-like observations grouped by model, ranked by cost. The subtotal covers the top 20 returned groups, including unattributed cost.",
+        "Generation-like observations grouped by model, ranked by cost.",
         [
           tab(
             "models",
@@ -257,5 +272,109 @@ export function buildHomeWidgetRecipe(
           },
         ],
       );
+    default:
+      return { reason: "This Home card has no editable recipe." };
   }
+}
+
+type ReadyHomeWidgetRecipe = Extract<HomeWidgetRecipe, { config: unknown }>;
+
+// A Home chart that used to be one tab of a card reuses that card's recipe
+// and keeps the one chart.
+const SPLIT_HOME_PRESETS: Partial<
+  Record<
+    HomeDashboardPresetId,
+    {
+      source: HomeDashboardPresetId;
+      chart: string;
+      title?: string;
+      description?: string;
+    }
+  >
+> = {
+  "home-observations-by-level": {
+    source: "home-traces-obs-time-series",
+    chart: "observations",
+  },
+  "home-cost-by-model": { source: "home-model-usage", chart: "costByModel" },
+  "home-cost-by-type": { source: "home-model-usage", chart: "costByType" },
+  "home-usage-by-model": { source: "home-model-usage", chart: "usageByModel" },
+  "home-usage-by-type": { source: "home-model-usage", chart: "usageByType" },
+  "home-user-cost": {
+    source: "home-users",
+    chart: "cost",
+    title: "User cost",
+    description: "The top 20 users by token cost.",
+  },
+  "home-user-trace-count": {
+    source: "home-users",
+    chart: "traces",
+    title: "User trace count",
+    description: "The top 20 users by trace count.",
+  },
+  "home-model-latency-p50": {
+    source: "home-generation-latency",
+    chart: "p50",
+    title: "Model latency p50",
+  },
+  "home-model-latency-p75": {
+    source: "home-generation-latency",
+    chart: "p75",
+    title: "Model latency p75",
+  },
+  "home-model-latency-p90": {
+    source: "home-generation-latency",
+    chart: "p90",
+    title: "Model latency p90",
+  },
+  "home-model-latency-p95": {
+    source: "home-generation-latency",
+    chart: "p95",
+    title: "Model latency p95",
+  },
+  "home-model-latency-p99": {
+    source: "home-generation-latency",
+    chart: "p99",
+    title: "Model latency p99",
+  },
+};
+
+export function homeRecipeSourcePreset(presetId: string): string {
+  const preset = HOME_DASHBOARD_PRESET_IDS.find((id) => id === presetId);
+  return (preset && SPLIT_HOME_PRESETS[preset]?.source) ?? presetId;
+}
+
+function singleChart(
+  built: ReadyHomeWidgetRecipe,
+  split?: { chart: string; title?: string; description?: string },
+): ReadyHomeWidgetRecipe {
+  const { config } = built;
+  const chart =
+    config.tabs.find(
+      (tab) => tab.id === (split?.chart ?? built.initialTabId),
+    ) ?? config.tabs[0]!;
+  const display = { ...chart.display };
+  delete display.subtotalMetric;
+  return {
+    config: {
+      title: split ? (split.title ?? chart.label) : config.title,
+      description: split?.description ?? config.description,
+      tabs: [{ ...chart, display }],
+    },
+    initialTabId: chart.id,
+    limitations: built.limitations.filter(
+      (text) => !/\btabs?\b|subtotal/i.test(text),
+    ),
+  };
+}
+
+export function buildHomeWidgetRecipe(
+  presetId: string,
+  ctx: HomeWidgetRecipeContext,
+): HomeWidgetRecipe {
+  const preset = HOME_DASHBOARD_PRESET_IDS.find((id) => id === presetId);
+  if (!preset) return { reason: "This Home card has no editable recipe." };
+  const split = SPLIT_HOME_PRESETS[preset];
+  const built = recipeFor(split?.source ?? preset, ctx);
+  return "config" in built ? singleChart(built, split) : built;
 }
