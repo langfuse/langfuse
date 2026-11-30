@@ -1,3 +1,4 @@
+import { InvalidRequestError } from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import { decryptAndParseExtraHeaders } from "@langfuse/shared/src/server";
 import type { z } from "zod/v4";
@@ -121,9 +122,17 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
       };
     },
     validate: async (config, connection) => {
-      const apiKey = decrypt(connection.encryptedCredential);
-      const extraHeaders =
-        decryptAndParseExtraHeaders(connection.extraHeaders) ?? {};
+      let apiKey: string;
+      let extraHeaders: Record<string, string>;
+      try {
+        apiKey = decrypt(connection.encryptedCredential);
+        extraHeaders =
+          decryptAndParseExtraHeaders(connection.extraHeaders) ?? {};
+      } catch {
+        throw new InvalidRequestError(
+          "Selected gateway connection credentials could not be read. Re-save the connection and try again.",
+        );
+      }
       const upstream = getGatewayUpstream({
         provider: connection.provider,
         apiFormat: "openai.decisions",
