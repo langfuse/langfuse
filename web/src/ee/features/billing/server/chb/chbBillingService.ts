@@ -27,6 +27,7 @@ import {
   IdempotencyKind,
   makeIdempotencyKey,
 } from "../../utils/stripeIdempotencyKey";
+import { CHB_CHECKOUT_RETURN_QUERY } from "../../constants";
 
 /**
  * ClickHouse Billing implementation of the router-facing billing surface.
@@ -75,6 +76,14 @@ export class ChbBillingService {
 
   private returnUrl(orgId: string) {
     return `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing`;
+  }
+
+  // The plan is attached by a webhook that lands after the user is back, so
+  // the marker lets the billing page wait for it instead of offering checkout
+  // again.
+  private checkoutReturnUrl(orgId: string) {
+    const { key, value } = CHB_CHECKOUT_RETURN_QUERY;
+    return `${this.returnUrl(orgId)}?${key}=${value}`;
   }
 
   private toBillingPeriod(
@@ -297,7 +306,7 @@ export class ChbBillingService {
       name: parsedOrg.name,
       email,
       planCode,
-      returnUrl: this.returnUrl(orgId),
+      returnUrl: this.checkoutReturnUrl(orgId),
       idempotencyKey,
     });
 
