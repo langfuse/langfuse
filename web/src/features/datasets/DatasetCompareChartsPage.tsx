@@ -38,7 +38,6 @@ import {
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { useDatasetRunsCompare } from "@/src/features/datasets/hooks/useDatasetRunsCompare";
 import { useDatasetRunCompareChartData } from "@/src/features/datasets/hooks/useDatasetRunCompareChartData";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   DATASET_RUN_COMPARE_TABS,
   getDatasetRunCompareTabs,
@@ -269,7 +268,9 @@ function DatasetCompareChartsLegacy() {
             {!(
               Boolean(selectedMetrics.length > 0) && Boolean(chartDataMap?.size)
             ) &&
-              isLoading && <Skeleton className="h-52 w-full" />}
+              isLoading && (
+                <div className="bg-skeleton h-52 w-full rounded-md" />
+              )}
             {!(
               Boolean(selectedMetrics.length > 0) && Boolean(chartDataMap?.size)
             ) &&
@@ -337,7 +338,7 @@ export default function DatasetCompareChartsPage() {
   }, [isExperimentsBetaActive, isInitializing, projectId, router, runsQuery]);
 
   if (!router.isReady || isInitializing || isExperimentsBetaActive) {
-    return <Skeleton className="h-full w-full" />;
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   }
 
   return <DatasetCompareChartsLegacy />;

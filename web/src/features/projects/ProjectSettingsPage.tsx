@@ -29,7 +29,6 @@ import { AuditLogsSettingsPage } from "@/src/ee/features/audit-log-viewer/AuditL
 import { ModelsSettings } from "@/src/features/models/components/ModelsSettings";
 import ConfigureRetention from "@/src/features/projects/components/ConfigureRetention";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { default as ProtectedLabelsSettings } from "@/src/features/prompts/components/ProtectedLabelsSettings";
 import { SiSlack } from "@langfuse/icons/si";
 import { ScoreConfigSettings } from "@/src/features/score-configs/components/ScoreConfigSettings";
@@ -341,7 +340,7 @@ export default function ProjectSettingsPage() {
         }}
       >
         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         </div>
       </ContainerPage>
     );

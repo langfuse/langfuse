@@ -99,6 +99,8 @@ With TypeScript as the direct writer, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` 
 
 For `duration_ms`, compare only batches tagged `side_effects:none` and `write_mode:events_only`.
 
+For the Rust breakdown, group `langfuse.shadow.ingestion.otel.stage_duration_ms` by `stage` and `scope`. For `process` and `complete`, `worker` measures the awaited call and `native` measures elapsed time executing its libuv task. The difference includes queueing, argument and result conversion, and resuming JavaScript. The worker-only `lookups` stage measures model, prompt and skill resolution. It runs within `services`, which waits for those lookups, evaluation rules and media work in parallel.
+
 **Limits.**
 
 - A failed TypeScript media upload shows as a `different` row, because the Rust run does not upload.

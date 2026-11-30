@@ -37,10 +37,8 @@ const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
 
 function getStoryDialogSize(
   templateKind: GatewayGuardrailFormDialogProps["templateKind"],
-  isExternal: boolean,
-): "md" | "lg" | "xl" {
-  if (templateKind === "decision_model") return "xl";
-  return isExternal ? "md" : "lg";
+): "lg" | "xl" {
+  return templateKind === "decision_model" ? "xl" : "lg";
 }
 
 function StoryGuardrailFormDialog({
@@ -61,17 +59,10 @@ function StoryGuardrailFormDialog({
       )
     : TARGET_OPTIONS;
 
-  const isExternal = Boolean(
-    GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === props.templateKind,
-    )?.external,
-  );
-  const dialogSize = getStoryDialogSize(props.templateKind, isExternal);
-
   return (
     <Dialog
       title={title}
-      size={dialogSize}
+      size={getStoryDialogSize(props.templateKind)}
       noCapture
       back={
         onBack
@@ -288,6 +279,54 @@ export const EditBedrock = meta.story({
           guardrailId: "abc123def456",
           guardrailVersion: "1",
           region: "us-east-1",
+        },
+      },
+      action: "ENFORCE",
+      scope: "LAST_TURN_AND_OUTPUT",
+      targets: [EVERYONE_TARGET_OPTION],
+    },
+    isSubmitting: false,
+    errorMessage: null,
+  },
+});
+
+export const EditBedrockIamRole = meta.story({
+  args: {
+    title: "Edit guardrail",
+    submitLabel: "Test and save",
+    templateKind: "bedrock",
+    availablePresets: [],
+    hasSavedApiKey: true,
+    externalTest: {
+      isPending: false,
+      outcome: null,
+      onTest: fn(),
+    },
+    bedrockRoleAuth: {
+      crossAccountRoleArn:
+        "arn:aws:iam::111122223333:role/langfuse-prod-customer-integration",
+      isAvailable: true,
+      unavailableReason: null,
+      externalId: {
+        isSet: true,
+        isLoading: false,
+        value: "lf-0123456789abcdef0123456789abcdef",
+        reveal: fn(),
+      },
+      nonce: "00000000-0000-4000-8000-000000000001",
+    },
+    initialValues: {
+      name: "Bedrock role guardrail",
+      presets: [],
+      secretPrefixes: [],
+      containsWords: [],
+      external: {
+        type: "BEDROCK",
+        config: {
+          guardrailId: "abc123def456",
+          guardrailVersion: "1",
+          region: "us-east-1",
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-guardrail",
         },
       },
       action: "ENFORCE",

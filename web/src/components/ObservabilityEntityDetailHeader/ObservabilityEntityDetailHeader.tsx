@@ -33,7 +33,6 @@ import { OverflowCountBadge } from "@/src/components/OverflowCountBadge";
 import { Input } from "@/src/components/ui/input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { CollapsibleBadgeRow } from "@/src/features/traces/components/CollapsibleBadgeRow";
 import { CostBadge } from "@/src/features/traces/components/ObservationMetadataBadgesTooltip";
 import { UsageCostWarningBadge } from "@/src/features/traces/components/UsageCostWarningBadge";
@@ -241,7 +240,7 @@ function EntityMetricsSkeleton() {
     <CollapsibleBadgeRow>
       {["w-16", "w-14", "w-24", "w-20", "w-40"].map((width) => (
         <Metric key={width}>
-          <Skeleton className={`h-3 ${width}`} />
+          <div className={`bg-skeleton h-3 rounded-md ${width}`} />
         </Metric>
       ))}
     </CollapsibleBadgeRow>
