@@ -13,8 +13,8 @@ use futures_util::future::join_all;
 use reqwest::{
     Body, Client, StatusCode, Url,
     header::{
-        ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderName,
-        HeaderValue,
+        ACCEPT, ACCEPT_ENCODING, AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, HeaderMap,
+        HeaderName, HeaderValue,
     },
 };
 use reqwest_middleware::ClientWithMiddleware;
@@ -22,9 +22,10 @@ use reqwest_tracing::DisableOtelPropagation;
 use secrecy::{ExposeSecret, SecretString};
 
 use crate::{
+    aws_sigv4::AwsSigV4Auth,
     guardrails::{
         Guardrail, GuardrailLocation,
-        bedrock::{self, BedrockGuardrail},
+        bedrock::{self, BedrockGuardrail, BedrockGuardrailAuth},
         decision_model::{self, DecisionModelGuardrail, DecisionModelQuestion},
         lakera::{self, LakeraGuardrail},
         openai_moderation::{self, OpenAiModerationGuardrail},
@@ -183,16 +184,23 @@ pub(crate) struct ExternalFields {
     pub model: Option<String>,
     pub questions: Option<Vec<DecisionModelQuestion>>,
     pub api_key: Option<SecretString>,
+    pub auth: Option<AwsSigV4Auth>,
     pub extra_headers: BTreeMap<String, SecretString>,
+}
+
+/// Why an external guardrail failed to deserialize from `/resolve`.
+pub(crate) enum ExternalResolveError {
+    MissingField(&'static str),
+    AmbiguousAuth,
 }
 
 impl ExternalGuardrail {
     /// Builds the provider named by the `/resolve` `type`, `Ok(None)` for a type
-    /// this gateway does not know, or the name of a missing required field.
+    /// this gateway does not know, or a deserialization error.
     pub(crate) fn from_resolve(
         kind: &str,
         fields: ExternalFields,
-    ) -> Result<Option<Self>, &'static str> {
+    ) -> Result<Option<Self>, ExternalResolveError> {
         let ExternalFields {
             guardrail_id,
             guardrail_version,
@@ -203,30 +211,41 @@ impl ExternalGuardrail {
             model,
             questions,
             api_key,
+            auth,
             extra_headers,
         } = fields;
         Ok(Some(match kind {
-            "bedrock" => Self::Bedrock(BedrockGuardrail {
-                guardrail_id: guardrail_id.ok_or("guardrail_id")?,
-                guardrail_version: guardrail_version.ok_or("guardrail_version")?,
-                region: region.ok_or("region")?,
-                api_key: api_key.ok_or("api_key")?,
-            }),
+            "bedrock" => {
+                let auth = match (api_key, auth) {
+                    (Some(api_key), None) => BedrockGuardrailAuth::ApiKey(api_key),
+                    (None, Some(sigv4)) => BedrockGuardrailAuth::AwsSigV4(sigv4),
+                    (None, None) => return Err(ExternalResolveError::MissingField("api_key")),
+                    (Some(_), Some(_)) => return Err(ExternalResolveError::AmbiguousAuth),
+                };
+                Self::Bedrock(BedrockGuardrail {
+                    guardrail_id: guardrail_id
+                        .ok_or(ExternalResolveError::MissingField("guardrail_id"))?,
+                    guardrail_version: guardrail_version
+                        .ok_or(ExternalResolveError::MissingField("guardrail_version"))?,
+                    region: region.ok_or(ExternalResolveError::MissingField("region"))?,
+                    auth,
+                })
+            }
             "openai_moderation" => Self::OpenAiModeration(OpenAiModerationGuardrail {
-                region: region.ok_or("region")?,
-                api_key: api_key.ok_or("api_key")?,
+                region: region.ok_or(ExternalResolveError::MissingField("region"))?,
+                api_key: api_key.ok_or(ExternalResolveError::MissingField("api_key"))?,
             }),
             "lakera" => Self::Lakera(LakeraGuardrail {
-                region: region.ok_or("region")?,
+                region: region.ok_or(ExternalResolveError::MissingField("region"))?,
                 project_id,
-                api_key: api_key.ok_or("api_key")?,
+                api_key: api_key.ok_or(ExternalResolveError::MissingField("api_key"))?,
             }),
             "decision_model" => Self::DecisionModel(DecisionModelGuardrail {
-                provider: provider.ok_or("provider")?,
-                base_url: base_url.ok_or("base_url")?,
-                model: model.ok_or("model")?,
-                questions: questions.ok_or("questions")?,
-                api_key: api_key.ok_or("api_key")?,
+                provider: provider.ok_or(ExternalResolveError::MissingField("provider"))?,
+                base_url: base_url.ok_or(ExternalResolveError::MissingField("base_url"))?,
+                model: model.ok_or(ExternalResolveError::MissingField("model"))?,
+                questions: questions.ok_or(ExternalResolveError::MissingField("questions"))?,
+                api_key: api_key.ok_or(ExternalResolveError::MissingField("api_key"))?,
                 extra_headers,
             }),
             _ => return Ok(None),
@@ -242,7 +261,14 @@ impl ExternalGuardrail {
                 crate::resolution::bedrock::is_aws_region(&config.region)
                     && !config.guardrail_id.trim().is_empty()
                     && !config.guardrail_version.trim().is_empty()
-                    && valid_token(config.api_key.expose_secret())
+                    && match &config.auth {
+                        BedrockGuardrailAuth::ApiKey(api_key) => {
+                            valid_token(api_key.expose_secret())
+                        }
+                        BedrockGuardrailAuth::AwsSigV4(auth) => {
+                            auth.is_valid() && auth.region() == config.region
+                        }
+                    }
             }
             Self::OpenAiModeration(config) => valid_token(config.api_key.expose_secret()),
             Self::Lakera(config) => {
@@ -520,6 +546,27 @@ impl ExternalGuardrailClient {
         .await
     }
 
+    /// POSTs a JSON body with caller-supplied headers (e.g. AWS `SigV4`) under
+    /// the outbound host allowlist and per-call timeout.
+    pub(crate) async fn post_json_with_headers(
+        &self,
+        url: Url,
+        headers: HeaderMap,
+        body: Body,
+        response_limit: usize,
+    ) -> Result<Vec<u8>, ExternalCallFailure> {
+        if self.policy.check_allowed_host(&url).is_err() {
+            return Err(ExternalCallFailure::BlockedDestination);
+        }
+        let request = self
+            .http
+            .post(url)
+            .with_extension(DisableOtelPropagation)
+            .headers(headers)
+            .body(body);
+        self.send_json_request(request, response_limit).await
+    }
+
     /// POSTs a JSON body with bearer auth and optional extra headers under the
     /// per-call timeout, returning a `200 OK` body bounded by `response_limit`.
     pub(crate) async fn post_json_request(
@@ -569,6 +616,14 @@ impl ExternalGuardrailClient {
             .header(ACCEPT, "application/json")
             .header(ACCEPT_ENCODING, "identity")
             .body(body);
+        self.send_json_request(request, response_limit).await
+    }
+
+    async fn send_json_request(
+        &self,
+        request: reqwest_middleware::RequestBuilder,
+        response_limit: usize,
+    ) -> Result<Vec<u8>, ExternalCallFailure> {
         tokio::time::timeout(self.timeout, async {
             let response = request
                 .send()

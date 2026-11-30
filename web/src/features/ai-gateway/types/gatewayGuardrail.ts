@@ -1,3 +1,7 @@
+import {
+  STORAGE_ROLE_ARN_INVALID_MESSAGE,
+  STORAGE_ROLE_ARN_REGEX,
+} from "@langfuse/shared";
 import type {
   GatewayGuardrailAction,
   GatewayGuardrailScope,
@@ -399,6 +403,12 @@ const GatewayBedrockGuardrailConfigSchema = z.object({
     .trim()
     .min(1, "Select an AWS region")
     .regex(BEDROCK_AWS_REGION_REGEX, "Select a valid AWS region"),
+  // Present when authenticating with an AWS IAM role instead of an API key.
+  roleArn: z
+    .string()
+    .trim()
+    .regex(STORAGE_ROLE_ARN_REGEX, STORAGE_ROLE_ARN_INVALID_MESSAGE)
+    .optional(),
 });
 
 /** API key of an external guardrail provider, sent as a bearer token. */
