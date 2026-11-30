@@ -1009,7 +1009,7 @@ export const getScoresGroupedByNameSourceType = async ({
   );
 
   let eventsCTE = "";
-  let eventsCTEParams: Record<string, unknown> = {};
+  const eventsCTEParams: Record<string, unknown> = {};
   const hasEventsFilters = eventFilterState.length > 0;
 
   let eventsFilterRes;

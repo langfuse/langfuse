@@ -26,12 +26,12 @@ import {
   normalizeToolMetadataForObservation,
   normalizeEnvironment,
   DEFAULT_TRACE_ENVIRONMENT,
-  LangfuseInternalTraceEnvironment,
   sanitizeSdkMetricTagValue,
   normalizeIngestionSdkName,
   isStructuredMetadataSdkVersion,
   type IngestionSdkCanonicalName,
 } from "../";
+import { LangfuseInternalTraceEnvironment } from "../llm/types";
 
 import { LangfuseOtelSpanAttributes } from "./attributes";
 import {
@@ -2592,7 +2592,7 @@ export class OtelIngestionProcessor {
   private extractOpenRouterFailedRequestEnvironment(
     attributes: Record<string, unknown>,
     resourceAttributes: Record<string, unknown>,
-  ): LangfuseInternalTraceEnvironment.LLMJudge | undefined {
+  ): LangfuseInternalTraceEnvironment | undefined {
     if (
       resourceAttributes["service.name"] !== "openrouter" ||
       attributes["openrouter.source"] !== "openrouter"
@@ -2611,11 +2611,15 @@ export class OtelIngestionProcessor {
     }
 
     // OpenRouter Broadcast can omit custom trace metadata when a request fails,
-    // but echoes the original request here. Recover only our reserved evaluator
-    // marker so failed judge calls cannot be scheduled as fresh evaluations.
-    return completion.rawRequest.trace.environment ===
-      LangfuseInternalTraceEnvironment.LLMJudge
-      ? LangfuseInternalTraceEnvironment.LLMJudge
+    // but echoes the original request here. Recover any reserved Langfuse
+    // internal environment marker so failed internal calls (e.g. judge evals or
+    // Topics) cannot be scheduled as fresh customer traces.
+    const rawEnvironment = completion.rawRequest.trace.environment;
+    return typeof rawEnvironment === "string" &&
+      (Object.values(LangfuseInternalTraceEnvironment) as string[]).includes(
+        rawEnvironment,
+      )
+      ? (rawEnvironment as LangfuseInternalTraceEnvironment)
       : undefined;
   }
 
@@ -3118,9 +3122,23 @@ export class OtelIngestionProcessor {
           totalTokens: total,
         } = usage;
 
+        // OpenAI-compatible plugins count thoughts inside outputTokens, Gemini
+        // plugins beside them. A total that differs from input + output shows
+        // the latter; without all three counts, output is read as inclusive.
+        const thoughtsCountedApart =
+          typeof input === "number" &&
+          typeof output === "number" &&
+          typeof total === "number" &&
+          total !== 0 &&
+          input + output !== total;
+
         const usageDetails: Record<string, number> = {};
         if (input) usageDetails.input = input;
-        if (output) usageDetails.output = Math.max(output - (thoughts ?? 0), 0);
+        if (output)
+          usageDetails.output = Math.max(
+            output - (thoughtsCountedApart ? 0 : (thoughts ?? 0)),
+            0,
+          );
         if (total) usageDetails.total = total;
         if (thoughts) usageDetails.output_reasoning = thoughts;
 
@@ -3160,6 +3178,7 @@ export class OtelIngestionProcessor {
         };
 
         const providerMetadata = attributes["ai.response.providerMetadata"];
+        let inputExcludesCacheTokens = false;
 
         // Try reading token details from ai.usage
         if (
@@ -3214,6 +3233,12 @@ export class OtelIngestionProcessor {
               string,
               unknown
             >;
+
+            // Anthropic's own input_tokens leaves cache reads and writes out,
+            // so a reported input equal to it has no cache tokens to subtract.
+            inputExcludesCacheTokens =
+              typeof anthropicMetadata["input_tokens"] === "number" &&
+              anthropicMetadata["input_tokens"] === usageDetails["input"];
 
             if (isNullOrUndefined(usageDetails["input_cache_creation"])) {
               usageDetails["input_cache_creation"] = (
@@ -3298,12 +3323,14 @@ export class OtelIngestionProcessor {
 
         // Subtract cached token count from total input and output
         usageDetails["input"] = Math.max(
-          (usageDetails["input"] ?? 0) -
-            (usageDetails["input_cached_tokens"] ?? 0) -
-            (usageDetails["input_cache_creation"] ?? 0) -
-            (usageDetails["input_cache_creation_5m"] ?? 0) -
-            (usageDetails["input_cache_creation_1h"] ?? 0) -
-            (usageDetails["input_cache_read"] ?? 0),
+          inputExcludesCacheTokens
+            ? (usageDetails["input"] ?? 0)
+            : (usageDetails["input"] ?? 0) -
+                (usageDetails["input_cached_tokens"] ?? 0) -
+                (usageDetails["input_cache_creation"] ?? 0) -
+                (usageDetails["input_cache_creation_5m"] ?? 0) -
+                (usageDetails["input_cache_creation_1h"] ?? 0) -
+                (usageDetails["input_cache_read"] ?? 0),
           0,
         );
 

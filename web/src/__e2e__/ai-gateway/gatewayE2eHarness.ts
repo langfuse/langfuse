@@ -10,6 +10,7 @@ import type { Session } from "next-auth";
 import { afterAll, beforeAll, expect } from "vitest";
 import waitForExpect from "wait-for-expect";
 import { z } from "zod/v4";
+import { encrypt } from "@langfuse/shared/encryption";
 
 import { env } from "@/src/env.mjs";
 import { $root } from "@/src/pages/api/public/otel/otlp-proto/generated/root";
@@ -24,6 +25,10 @@ import type { GatewayGuardrailPreset } from "@/src/features/ai-gateway/types/gat
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { signHmacSha256 } from "@/src/server/utils/hmac";
+import {
+  AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
+  AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
+} from "@langfuse/shared";
 import {
   GatewayConnectionStatus,
   GatewayIngestionMode,
@@ -119,10 +124,35 @@ type GatewayKeySpendLimit = Parameters<
   Admin["caller"]["aiGateway"]["createApiKey"]
 >[0]["spendLimit"];
 
-type GatewayKeyGuardrail = {
-  action: "BLOCK" | "LOG";
-  presets: GatewayGuardrailPreset[];
-};
+type GatewayKeyGuardrailScope =
+  | "LAST_TURN"
+  | "ENTIRE_INPUT"
+  | "OUTPUT"
+  | "LAST_TURN_AND_OUTPUT"
+  | "ENTIRE_INPUT_AND_OUTPUT";
+
+type GatewayKeyGuardrail =
+  | {
+      action: "BLOCK" | "LOG" | "REDACT";
+      scope?: GatewayKeyGuardrailScope;
+      redactionLabel?: string;
+      presets?: GatewayGuardrailPreset[];
+      containsWords?: string[];
+    }
+  | {
+      /** An external provider whose stored credential is the plain API key. */
+      type: "OPENAI_MODERATION" | "LAKERA";
+      action: "BLOCK" | "LOG";
+      scope?: GatewayKeyGuardrailScope;
+      config: Record<string, string>;
+      apiKey: string;
+    };
+
+export const REDACT_REQUEST_EMAIL = "alice@example.com";
+const REDACT_REQUEST_LABEL = "[EMAIL]";
+const REDACT_RESPONSE_TOKEN = "SECRET_OUTPUT_TOKEN";
+const REDACT_RESPONSE_LABEL = "[REDACTED_OUT]";
+export const REDACT_STREAM_PROMPT = `My email is ${REDACT_REQUEST_EMAIL}. Reply ONLY with the exact token ${REDACT_RESPONSE_TOKEN} and nothing else.`;
 
 type ConnectionSpec = Omit<CreateConnectionInput, "orgId" | "name"> & {
   /** Provider model ids the suite calls. Connections whose key may not list models get them as custom models. */
@@ -336,7 +366,20 @@ export async function withGatewayApiKey(
           organizationId: ORGANIZATION_ID,
           name: `e2e-${guardrail.action.toLowerCase()}-${randomBytes(3).toString("hex")}`,
           action: guardrail.action,
-          config: { presets: guardrail.presets },
+          scope: guardrail.scope ?? "LAST_TURN",
+          ...("type" in guardrail
+            ? {
+                type: guardrail.type,
+                config: guardrail.config,
+                encryptedCredential: encrypt(guardrail.apiKey),
+              }
+            : {
+                redactionLabel: guardrail.redactionLabel,
+                config: {
+                  presets: guardrail.presets ?? [],
+                  containsWords: guardrail.containsWords ?? [],
+                },
+              }),
           assignments: {
             create: {
               organizationId: ORGANIZATION_ID,
@@ -421,6 +464,51 @@ export function chatCompletionRequest(providerModel: string) {
   } as const;
 }
 
+/**
+ * Sends a benign and a flagged Chat Completions request of `providerModel`
+ * through a key with one external BLOCK guardrail: the benign one completes and
+ * is ingested, the flagged one is refused before it reaches the provider.
+ */
+export async function expectExternalGuardrailBlocks(input: {
+  providerModel: string;
+  guardrail: Extract<GatewayKeyGuardrail, { type: string }>;
+  benignPrompt: string;
+  flaggedPrompt: string;
+}) {
+  const request = chatCompletionRequest(input.providerModel);
+  const withPrompt = (content: string) => ({
+    ...request.body,
+    messages: [{ role: "user", content }],
+  });
+  await withGatewayApiKey(
+    request.apiFormat,
+    async ({ secretKey }) => {
+      await completeAndExpectIngested({
+        ...request,
+        body: withPrompt(input.benignPrompt),
+        secretKey,
+      });
+
+      const blocked = await fetch(`${suite.gatewayBaseUrl}${request.path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(withPrompt(input.flaggedPrompt)),
+      });
+      await expectGatewayError(blocked, 400, {
+        error: {
+          message: expect.stringContaining("Request blocked by guardrail"),
+          type: "invalid_request_error",
+          code: "guardrail_blocked",
+        },
+      });
+    },
+    { guardrails: [input.guardrail] },
+  );
+}
+
 /** Checks the gateway lists `providerModel`, then completes it as `completeAndExpectIngested` does. */
 export async function expectListedAndIngested(
   input: Omit<CompletionRequest, "secretKey">,
@@ -497,6 +585,144 @@ export async function completeAndExpectIngested(input: CompletionRequest) {
     POLL_INTERVAL_MS,
   );
   return { traceId: traceId!, observationId: observationId! };
+}
+
+/**
+ * Runs one streaming request with internal regex REDACT guardrails covering
+ * both the request (email preset) and the SSE response (contains word), then
+ * verifies the delivered SSE stream and ingested ClickHouse observation contain
+ * only the redacted labels and record cost + both guardrail metadata keys.
+ */
+export async function expectRedactedStreamingCompletion(input: {
+  apiFormat: GatewayApiFormat;
+  path: string;
+  body: Record<string, unknown>;
+  headers?: Record<string, string>;
+}) {
+  await withGatewayApiKey(
+    input.apiFormat,
+    async ({
+      secretKey,
+      guardrailIds: [inputGuardrailId, outputGuardrailId],
+    }) => {
+      const response = await fetch(`${suite.gatewayBaseUrl}${input.path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          "Content-Type": "application/json",
+          ...input.headers,
+        },
+        body: JSON.stringify(input.body),
+      });
+      const text = await response.text();
+      expect(response.status, text).toBe(200);
+      expect(response.headers.get("content-type")).toMatch(
+        /text\/event-stream/i,
+      );
+      expect(text).toContain(REDACT_RESPONSE_LABEL);
+      expect(text).not.toContain(REDACT_RESPONSE_TOKEN);
+      expect(text).not.toContain(REDACT_REQUEST_EMAIL);
+
+      const traceId = response.headers.get("langfuse-trace-id");
+      const observationId = response.headers.get("langfuse-observation-id");
+      expect(traceId).toMatch(/^[0-9a-f]{32}$/);
+      expect(observationId).toMatch(/^[0-9a-f]{16}$/);
+
+      await waitForExpect(
+        async () => {
+          const observation = await getObservationByIdFromEventsTable({
+            id: observationId!,
+            projectId: suite.projectId,
+            traceId: traceId!,
+            fetchWithInputOutput: true,
+          });
+          if (!observation) {
+            throw new Error(`Observation ${observationId} was not found`);
+          }
+          expect(observation.level).toBe("WARNING");
+          expect(observation.statusMessage).toBe(
+            "Request and response matched a guardrail",
+          );
+          const inputJson = JSON.stringify(observation.input);
+          expect(inputJson).toContain(REDACT_REQUEST_LABEL);
+          expect(inputJson).not.toContain(REDACT_REQUEST_EMAIL);
+          const outputJson = JSON.stringify(observation.output);
+          expect(outputJson).toContain(REDACT_RESPONSE_LABEL);
+          expect(outputJson).not.toContain(REDACT_RESPONSE_TOKEN);
+          expect(observation.metadata).toMatchObject({
+            [AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY]: "redact",
+            [`${AI_GATEWAY_GUARDRAIL_METADATA_PREFIX}${inputGuardrailId}`]:
+              "redact",
+            [`${AI_GATEWAY_GUARDRAIL_METADATA_PREFIX}${outputGuardrailId}`]:
+              "redact",
+          });
+          expect(observation.totalCost).toBeGreaterThan(0);
+        },
+        90_000,
+        POLL_INTERVAL_MS,
+      );
+    },
+    {
+      guardrails: [
+        {
+          action: "REDACT",
+          scope: "LAST_TURN_AND_OUTPUT",
+          presets: ["email"],
+          redactionLabel: REDACT_REQUEST_LABEL,
+        },
+        {
+          action: "REDACT",
+          scope: "OUTPUT",
+          containsWords: [REDACT_RESPONSE_TOKEN],
+          redactionLabel: REDACT_RESPONSE_LABEL,
+        },
+      ],
+    },
+  );
+}
+
+/**
+ * Runs one non-streaming request for input-only formats (`openai.decisions`,
+ * `openai.embeddings`) with an internal regex REDACT guardrail and verifies the
+ * ingested observation stores the redacted input and guardrail metadata.
+ */
+export async function expectRedactedRequestOnly(
+  input: Omit<CompletionRequest, "secretKey">,
+) {
+  await withGatewayApiKey(
+    input.apiFormat,
+    async ({ secretKey, guardrailIds: [inputGuardrailId] }) => {
+      const { traceId, observationId } = await completeAndExpectIngested({
+        ...input,
+        secretKey,
+      });
+      const observation = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId: suite.projectId,
+        traceId,
+        fetchWithInputOutput: true,
+      });
+      expect(observation?.level).toBe("WARNING");
+      const inputJson = JSON.stringify(observation?.input);
+      expect(inputJson).toContain(REDACT_REQUEST_LABEL);
+      expect(inputJson).not.toContain(REDACT_REQUEST_EMAIL);
+      expect(observation?.metadata).toMatchObject({
+        [AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY]: "redact",
+        [`${AI_GATEWAY_GUARDRAIL_METADATA_PREFIX}${inputGuardrailId}`]:
+          "redact",
+      });
+    },
+    {
+      guardrails: [
+        {
+          action: "REDACT",
+          scope: "LAST_TURN",
+          presets: ["email"],
+          redactionLabel: REDACT_REQUEST_LABEL,
+        },
+      ],
+    },
+  );
 }
 
 export async function gatewayControlPlaneRequest(input: {

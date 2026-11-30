@@ -12,11 +12,14 @@ use crate::{
     capture::{ExecutionCapture, GatewayRejection, RequestInput},
     config::{GatewayConfig, RequestLimits},
     correlation::RequestCorrelation,
-    cpu::{CpuJob, CpuWork},
+    cpu::{CpuClass, CpuJob, CpuWork},
     guardrails::Finding,
     http::ParsedRequest,
     observability::ErrorOrigin,
-    providers::{ProviderError, ProviderTransport, RequestBody, RequestPermit, Route},
+    providers::{
+        ForwardError, ForwardRequest, ProviderError, ProviderTransport, RequestBody, RequestPermit,
+        Route,
+    },
     resolution::{
         ApiFormat, ControlPlaneClient, ControlPlaneConfig, IngestionMode, RateLimitKind,
         ResolutionError, ResolvedRequestContext,
@@ -308,11 +311,12 @@ impl InferenceService {
     pub(crate) async fn run_cpu<T: Send + 'static>(
         &self,
         job: CpuJob,
+        class: CpuClass,
         input_bytes: usize,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<T, ResolutionError> {
         self.cpu
-            .run(job, input_bytes, work)
+            .run(job, class, input_bytes, work)
             .await
             .ok_or(ResolutionError::Busy)
     }
@@ -437,7 +441,10 @@ impl InferenceService {
             } else {
                 None
             };
-            let guardrails = self.guardrails.check(api_format, &context, request).await?;
+            let guardrails = self
+                .guardrails
+                .check(api_format, &context, request, correlation.observation())
+                .await?;
             if let Some(rejection) = guardrails.rejection() {
                 let error = ResolutionError::GuardrailBlocked(rejection);
                 let findings = guardrails.into_findings();
@@ -495,8 +502,13 @@ impl InferenceService {
         let Some(telemetry) = &self.telemetry else {
             return;
         };
-        let Some((input, _reservation)) =
-            RequestInput::parse_on_cpu(&self.cpu, request.body().clone(), reservation).await
+        let Some((input, _reservation)) = RequestInput::parse_on_cpu(
+            &self.cpu,
+            CpuClass::for_context(context),
+            request.body().clone(),
+            reservation,
+        )
+        .await
         else {
             return;
         };
@@ -519,9 +531,19 @@ impl InferenceService {
         request: RequestBody,
         route: Route,
         correlation: &mut RequestCorrelation,
-    ) -> Result<Response<Body>, ProviderError> {
+    ) -> Result<Response<Body>, ForwardError> {
         self.provider
-            .forward_route(permit, context, headers, request, route, correlation)
+            .forward_route(
+                ForwardRequest {
+                    permit,
+                    context,
+                    headers,
+                    request,
+                    route,
+                    guardrails: Some(&self.guardrails),
+                },
+                correlation,
+            )
             .await
     }
 
