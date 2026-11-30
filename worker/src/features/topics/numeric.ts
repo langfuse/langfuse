@@ -9,7 +9,7 @@ const numericResultSchema = z.object({
 });
 type NumericResult = z.infer<typeof numericResultSchema>;
 
-export const TOPICS_NUMERIC_VERSION = "3-holomap-0.3.0-hdbscan-rs-0.6.1";
+export const TOPICS_NUMERIC_VERSION = "3-holomap-0.3.1-hdbscan-rs-0.6.1";
 
 export const topicClusterSettings = (
   exploratory: boolean,
@@ -60,9 +60,9 @@ export async function runTopicClustering(
     const maximumOutputLength = 4096 + embeddings.length * 256;
     let outputExceeded = false;
     const timeout = setTimeout(() => {
-      reject(new Error("Topics numerical fit exceeded 120 seconds"));
+      reject(new Error("Topics numerical fit exceeded 300 seconds"));
       child.kill("SIGKILL");
-    }, 120_000);
+    }, 300_000);
     child.stdout.on("data", (data: Buffer) => {
       if (outputExceeded) return;
       output += data.toString();

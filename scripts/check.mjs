@@ -659,6 +659,15 @@ function planRepositoryChecks(
       component: "tests",
       when:
         options.all ||
+        files.some((file) => /^scripts\/check\.(mjs|test\.mjs)$/.test(file)),
+      label: "Local check CLI tests",
+      isTest: true,
+      args: ["exec", "node", "--test", "scripts/check.test.mjs"],
+    },
+    {
+      component: "tests",
+      when:
+        options.all ||
         files.some((file) =>
           /^scripts\/vitest\/ci-reporter\.(ts|test\.mjs)$/.test(file),
         ),
@@ -675,12 +684,22 @@ function planRepositoryChecks(
           /\.[cm]?[jt]sx?$|\.jsonc?$|\.ya?ml$|knip\./.test(file),
         ),
       label: "Unused code · repository-wide",
-      args: [
-        "exec",
-        "knip",
-        "--cache",
-        "--cache-location",
-        ".turbo/check-knip/cache",
+      steps: [
+        [
+          "exec",
+          "knip",
+          "--production",
+          "--cache",
+          "--cache-location",
+          ".turbo/check-knip/cache/production",
+        ],
+        [
+          "exec",
+          "knip",
+          "--cache",
+          "--cache-location",
+          ".turbo/check-knip/cache/default",
+        ],
       ],
       isKnip: true,
     },

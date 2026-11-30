@@ -1,3 +1,4 @@
+import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import type { FilterState } from "@langfuse/shared";
 import {
@@ -8,9 +9,9 @@ import {
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { TopicRuleDialogView } from "./TopicRuleDialogView";
+import { TopicCostEstimateView } from "./TopicCostEstimateView";
 import {
   topicsFilterRegistry,
   useTopicTraceFilterState,
@@ -116,6 +117,19 @@ function EditScanStory({
       samplingPercent={samplingPercent}
       onSamplingPercentChange={setSamplingPercent}
       dailyTraces={dailyTraces}
+      costEstimateField={
+        <TopicCostEstimateView
+          showUsage
+          estimate={null}
+          samplingPercent={samplingPercent}
+          dailyTraces={dailyTraces}
+          backfillTraces={null}
+          starting={false}
+          facetCount={facetIds.length}
+          error={null}
+          onStart={fn()}
+        />
+      }
       canSave={traceFilterState.ready && facetIds.length > 0}
       saving={saving}
       saveError={saveError}
@@ -127,16 +141,7 @@ function EditScanStory({
 const meta = preview.meta({
   component: EditScanStory,
   parameters: { layout: "fullscreen" },
-  decorators: [
-    (Story) => (
-      <DialogController<null>
-        initialState={() => null}
-        renderDialog={() => <Story />}
-      >
-        {() => null}
-      </DialogController>
-    ),
-  ],
+  decorators: [withOpenOverlay],
 });
 
 export const Live = meta.story({});
