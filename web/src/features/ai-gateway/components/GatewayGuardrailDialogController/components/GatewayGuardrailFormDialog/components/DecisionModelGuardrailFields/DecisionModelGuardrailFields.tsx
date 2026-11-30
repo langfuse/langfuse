@@ -14,7 +14,7 @@ import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCar
 import {
   NoulCriteriaEditor,
   type NoulCriteriaDraft,
-} from "@/src/components/NoulCriteriaEditor/NoulCriteriaEditor";
+} from "@/src/components/BooleanCriteriaEditor/BooleanCriteriaEditor";
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { AsyncSelectInput } from "@/src/components/design-system/AsyncSelectInput/AsyncSelectInput";
 import { Badge } from "@/src/components/design-system/Badge/Badge";

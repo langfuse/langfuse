@@ -2,7 +2,7 @@ import { useState } from "react";
 import { fn } from "storybook/test";
 
 import preview from "../../../.storybook/preview";
-import { NoulCriteriaEditor } from "./NoulCriteriaEditor";
+import { NoulCriteriaEditor } from "./BooleanCriteriaEditor";
 
 const meta = preview.meta({ component: NoulCriteriaEditor });
 
