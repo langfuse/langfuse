@@ -243,6 +243,29 @@ describe("Blob Storage Integration tRPC Router", () => {
       expect(remaining).toBeNull();
     });
 
+    it("does not let cloud:hobby read or delete another project's integration", async () => {
+      const tenantA = await prepare({ plan: "cloud:hobby" });
+      const tenantB = await prepare({ plan: "cloud:hobby" });
+      await createIntegration({ projectId: tenantA.project.id });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.get({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      await expect(
+        tenantB.caller.blobStorageIntegration.delete({
+          projectId: tenantA.project.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      const remaining = await prisma.blobStorageIntegration.findUnique({
+        where: { projectId: tenantA.project.id },
+      });
+      expect(remaining).not.toBeNull();
+    });
+
     it("allows an OWNER on cloud:team to read the integration", async () => {
       const { caller, project } = await prepare({
         plan: "cloud:team",
