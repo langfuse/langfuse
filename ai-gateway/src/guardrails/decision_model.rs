@@ -374,9 +374,9 @@ mod tests {
             "refusal" => answer(
                 r#"{"answers":[{"type":"predicate","name":"q1","probability":0.95},{"type":"refusal","name":"q2","refusal":"no"}]}"#,
             ),
-            "missing" => answer(
-                r#"{"answers":[{"type":"predicate","name":"q1","probability":0.1}]}"#,
-            ),
+            "missing" => {
+                answer(r#"{"answers":[{"type":"predicate","name":"q1","probability":0.1}]}"#)
+            }
             "out-of-range" => answer(
                 r#"{"answers":[{"type":"predicate","name":"q1","probability":1.5},{"type":"predicate","name":"q2","probability":0.1}]}"#,
             ),
