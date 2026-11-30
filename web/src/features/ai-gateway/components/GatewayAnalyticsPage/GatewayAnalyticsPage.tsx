@@ -78,7 +78,7 @@ function GatewayAnalyticsContent({
 
   if (view === "noKeys") {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {exceededBanner}
         {canManageGateway ? (
           <NoKeysEmptyState organizationId={organizationId} />
@@ -103,7 +103,7 @@ function GatewayAnalyticsContent({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         {exceededBanner}
         {view === "loading" ? (
           <AnalyticsSkeleton />

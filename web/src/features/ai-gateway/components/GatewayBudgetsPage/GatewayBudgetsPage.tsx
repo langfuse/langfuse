@@ -62,7 +62,7 @@ export function GatewayBudgetsPage({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2">
         {isRecording === false && (
           <Banner title="Gateway requests aren’t recorded">
             {canManageGateway
