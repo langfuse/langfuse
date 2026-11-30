@@ -6,9 +6,9 @@ import {
   TextSearch,
   type IconComponent,
 } from "@langfuse/icons";
-import { AwsColorMark } from "@langfuse/icons/brand";
 
 import type { GatewayGuardrailTemplateKind } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/GatewayGuardrailDialogController";
+import { GATEWAY_GUARDRAIL_TEMPLATES } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 
 export type GuardrailTemplateOption = {
   id: GatewayGuardrailTemplateKind;
@@ -17,7 +17,7 @@ export type GuardrailTemplateOption = {
   icon: IconComponent;
 };
 
-/** Display order and distinct icons for the empty-state guardrail options. */
+/** Display order and distinct icons for the empty-state guardrail options; integrations follow the built-in ones. */
 export const GUARDRAIL_TEMPLATE_OPTIONS: readonly GuardrailTemplateOption[] = [
   {
     id: "pii",
@@ -49,10 +49,9 @@ export const GUARDRAIL_TEMPLATE_OPTIONS: readonly GuardrailTemplateOption[] = [
     hint: "Words and phrases",
     icon: TextSearch,
   },
-  {
-    id: "bedrock",
-    title: "Amazon Bedrock",
-    hint: "Guardrail ID & key",
-    icon: AwsColorMark,
-  },
+  ...GATEWAY_GUARDRAIL_TEMPLATES.flatMap(({ id, name, external }) =>
+    external
+      ? [{ id, title: name, hint: external.hint, icon: external.icon }]
+      : [],
+  ),
 ];

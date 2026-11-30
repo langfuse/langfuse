@@ -2,8 +2,14 @@ import { useState, type ReactNode } from "react";
 import { cva } from "class-variance-authority";
 import { Check, ChevronDown, Info } from "@langfuse/icons";
 
+import {
+  RichDescription as RichDescriptionContent,
+  type RichDescription,
+} from "@/src/components/design-system/internal/RichDescription/RichDescription";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
+
+export type { RichDescription };
 
 const markerVariants = cva(
   "flex shrink-0 items-center justify-center font-bold",
@@ -16,6 +22,7 @@ const markerVariants = cva(
       },
       size: {
         default: "size-7 rounded-lg text-sm",
+        md: "size-6 rounded-lg text-xs",
         sm: "size-5 rounded-md text-xs",
       },
       status: {
@@ -31,6 +38,7 @@ const headerVariants = cva("flex items-center gap-1.5 text-left", {
   variants: {
     size: {
       default: "min-h-7",
+      md: "min-h-6",
       sm: "min-h-5",
     },
   },
@@ -40,6 +48,7 @@ const titleVariants = cva("font-bold", {
   variants: {
     size: {
       default: "text-lg",
+      md: "text-base",
       sm: "text-sm",
     },
     status: {
@@ -54,6 +63,7 @@ const descriptionVariants = cva("text-muted-foreground", {
   variants: {
     size: {
       default: "text-sm",
+      md: "text-sm",
       sm: "text-xs",
     },
   },
@@ -64,9 +74,19 @@ type StepperProps = {
   title: string;
   /** Shown in an info tooltip beside the title, outside the collapse control. */
   tooltipText?: string;
-  description?: ReactNode;
+  description?: RichDescription;
+  /** Keeps the description out of session replay when it contains customer data. */
+  descriptionNoCapture?: boolean;
+  /**
+   * A control after the title; stays visible when collapsed and gets the rest
+   * of the header row. The title then takes a field label's width, so the
+   * control lines up with labelled rows.
+   */
+  // TODO: typed API
+  // eslint-disable-next-line @repo/no-node-slot-props -- one caller places a tabs toggle in the header
+  headerEnd?: ReactNode;
   variant?: "filled" | "outline";
-  size?: "default" | "sm";
+  size?: "default" | "md" | "sm";
   /** Complete swaps the number for a check; upcoming mutes the step. */
   status?: "current" | "complete" | "upcoming";
   compactBottomSpacing?: boolean;
@@ -99,6 +119,8 @@ export function Stepper({
   title,
   tooltipText,
   description,
+  descriptionNoCapture = false,
+  headerEnd,
   variant = "filled",
   size = "default",
   status = "current",
@@ -112,6 +134,10 @@ export function Stepper({
   const [internalOpen, setInternalOpen] = useState(defaultOpen);
   const expanded = !isCollapsible || (open ?? internalOpen);
   const hasBody = Boolean(description) || Boolean(children);
+  const titleClassName = cn(
+    titleVariants({ size, status }),
+    headerEnd ? "min-w-16 shrink-0 text-left" : null,
+  );
 
   const toggle = () => {
     const nextOpen = !expanded;
@@ -142,7 +168,10 @@ export function Stepper({
           {isCollapsible ? (
             <button
               type="button"
-              className="inline-flex items-center gap-1.5"
+              className={cn(
+                "inline-flex items-center gap-1.5",
+                headerEnd ? "shrink-0" : null,
+              )}
               aria-label={`Step ${number}: ${title}`}
               aria-expanded={expanded}
               onClick={toggle}
@@ -155,10 +184,10 @@ export function Stepper({
                   !expanded && "-rotate-90",
                 )}
               />
-              <span className={titleVariants({ size, status })}>{title}</span>
+              <span className={titleClassName}>{title}</span>
             </button>
           ) : (
-            <span className={titleVariants({ size, status })}>{title}</span>
+            <span className={titleClassName}>{title}</span>
           )}
           {tooltipText ? (
             <Tooltip label={tooltipText}>
@@ -174,6 +203,11 @@ export function Stepper({
               )}
             </Tooltip>
           ) : null}
+          {headerEnd ? (
+            <div className="-my-1 ml-0.5 flex min-w-0 flex-1 items-center">
+              {headerEnd}
+            </div>
+          ) : null}
         </div>
         {expanded && hasBody ? (
           <div
@@ -183,7 +217,14 @@ export function Stepper({
             )}
           >
             {description ? (
-              <p className={descriptionVariants({ size })}>{description}</p>
+              <p
+                className={cn(
+                  descriptionVariants({ size }),
+                  descriptionNoCapture && "ph-no-capture",
+                )}
+              >
+                <RichDescriptionContent description={description} />
+              </p>
             ) : null}
             {children}
           </div>

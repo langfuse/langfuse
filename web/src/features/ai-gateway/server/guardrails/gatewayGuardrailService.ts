@@ -40,13 +40,7 @@ import {
   GatewayGuardrailRepository,
   type GatewayGuardrailRecord,
 } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailRepository";
-import {
-  bedrockRuntimeOrigin,
-  decodeBedrockApiKey,
-  encodeBedrockCredential,
-} from "@/src/features/ai-gateway/server/provider/bedrock";
-import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
-import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
+import { EXTERNAL_GUARDRAIL_PROVIDERS } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
 import type {
   GatewayCachedGuardrailScope,
   GatewayCachedGuardrails,
@@ -58,14 +52,14 @@ import {
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
-  GatewayBedrockGuardrailConfigSchema,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
   GatewayRegexGuardrailConfigSchema,
+  isExternalGuardrailType,
   isKnownGuardrailPreset,
   resolveSupportedGuardrailAction,
   resolveSupportedGuardrailScope,
-  type GatewayBedrockGuardrailConfig,
+  type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
   type GatewayGuardrailAssignmentInput,
   type GatewayGuardrailPreset,
@@ -100,8 +94,6 @@ const GATEWAY_MEMBER_ROLES = Object.values(Role).filter((role) =>
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DUPLICATE_NAME_MESSAGE = "A guardrail with this name already exists";
-const EXTERNAL_GUARDRAIL_TEST_TIMEOUT_MS = 10_000;
-const GUARDRAIL_TEST_FAILED_MESSAGE = "Guardrail test failed";
 
 export type GatewayGuardrailDeleteTarget =
   | { type: "ids"; ids: string[] }
@@ -174,15 +166,18 @@ export class GatewayGuardrailService {
             },
           ];
         }
-        case "BEDROCK": {
-          const config = GatewayBedrockGuardrailConfigSchema.safeParse(
-            guardrail.config,
-          );
-          if (!config.success || !guardrail.encryptedCredential) {
+        case "BEDROCK":
+        case "OPENAI_MODERATION":
+        case "LAKERA": {
+          const fields = EXTERNAL_GUARDRAIL_PROVIDERS[
+            guardrail.type
+          ].toCachedFields(guardrail.config);
+          if (!fields || !guardrail.encryptedCredential) {
             logger.error(
-              "Bedrock gateway guardrail has invalid config or missing credential; failing closed",
+              "External gateway guardrail has invalid config or missing credential; failing closed",
               {
                 guardrailId: guardrail.id,
+                guardrailType: guardrail.type,
                 organizationId: params.organizationId,
               },
             );
@@ -201,12 +196,9 @@ export class GatewayGuardrailService {
             {
               id: guardrail.id,
               name: guardrail.name,
-              type: "bedrock" as const,
               action,
               scope,
-              guardrail_id: config.data.guardrailId,
-              guardrail_version: config.data.guardrailVersion,
-              region: config.data.region,
+              ...fields,
               encrypted_credential: guardrail.encryptedCredential,
             },
           ];
@@ -321,20 +313,15 @@ export class GatewayGuardrailService {
   async test(params: {
     organizationId: string;
     id?: string;
-    type: "BEDROCK";
-    bedrock: GatewayBedrockGuardrailConfig & { apiKey?: string };
+    type: GatewayExternalGuardrailType;
+    config: unknown;
+    apiKey?: string;
   }) {
-    const config = GatewayBedrockGuardrailConfigSchema.parse({
-      guardrailId: params.bedrock.guardrailId,
-      guardrailVersion: params.bedrock.guardrailVersion,
-      region: params.bedrock.region,
-    });
-    const apiKey = await this.resolveBedrockApiKey({
-      organizationId: params.organizationId,
-      id: params.id,
-      apiKey: params.bedrock.apiKey,
-    });
-    await validateBedrockGuardrail({ ...config, apiKey });
+    const apiKey = params.apiKey || (await this.readStoredApiKey(params));
+    await EXTERNAL_GUARDRAIL_PROVIDERS[params.type].validate(
+      params.config,
+      apiKey,
+    );
     return { success: true as const };
   }
 
@@ -392,9 +379,10 @@ export class GatewayGuardrailService {
           customRegex?: string;
         }
       | {
-          type: "BEDROCK";
-          action: GatewayGuardrailActionForType<"BEDROCK">;
-          bedrock: GatewayBedrockGuardrailConfig & { apiKey: string };
+          type: GatewayExternalGuardrailType;
+          action: GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
+          config: unknown;
+          apiKey: string;
         }
     ),
   ) {
@@ -406,20 +394,11 @@ export class GatewayGuardrailService {
     let config: Prisma.InputJsonValue;
     let encryptedCredential: string | null = null;
     let compiledPatterns: string[] | null = null;
-    if (params.type === "BEDROCK") {
-      const bedrockConfig = GatewayBedrockGuardrailConfigSchema.parse({
-        guardrailId: params.bedrock.guardrailId,
-        guardrailVersion: params.bedrock.guardrailVersion,
-        region: params.bedrock.region,
-      });
-      await validateBedrockGuardrail({
-        ...bedrockConfig,
-        apiKey: params.bedrock.apiKey,
-      });
-      config = bedrockConfig;
-      encryptedCredential = encrypt(
-        encodeBedrockCredential(params.bedrock.apiKey),
-      );
+    if (params.type !== "REGEX") {
+      const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+      await provider.validate(params.config, params.apiKey);
+      config = provider.requireConfig(params.config);
+      encryptedCredential = encrypt(provider.encodeCredential(params.apiKey));
     } else {
       const regexConfig = normalizeGuardrailConfig({
         presets: params.presets,
@@ -496,9 +475,10 @@ export class GatewayGuardrailService {
           customRegex?: string;
         }
       | {
-          type: "BEDROCK";
-          action: GatewayGuardrailActionForType<"BEDROCK">;
-          bedrock: GatewayBedrockGuardrailConfig & { apiKey?: string };
+          type: GatewayExternalGuardrailType;
+          action: GatewayGuardrailActionForType<GatewayExternalGuardrailType>;
+          config: unknown;
+          apiKey?: string;
         }
     ),
   ) {
@@ -507,36 +487,18 @@ export class GatewayGuardrailService {
       params.action,
       params.type === "REGEX" ? params.redactionLabel : undefined,
     );
-    if (params.type === "BEDROCK") {
-      const existingCredential = await this.repository.findCredentialById({
-        organizationId: params.organizationId,
-        id: params.id,
-      });
-      if (!existingCredential) {
-        throw new LangfuseNotFoundError("Guardrail not found");
-      }
-      if (existingCredential.type !== "BEDROCK") {
-        throw new InvalidRequestError("Guardrail type cannot be changed");
-      }
-      const nextConfig = GatewayBedrockGuardrailConfigSchema.parse({
-        guardrailId: params.bedrock.guardrailId,
-        guardrailVersion: params.bedrock.guardrailVersion,
-        region: params.bedrock.region,
-      });
-      const existingConfig = GatewayBedrockGuardrailConfigSchema.safeParse(
-        existingCredential.config,
-      );
-      const isBedrockConfigChanged =
-        params.bedrock.apiKey !== undefined ||
-        !existingConfig.success ||
-        existingConfig.data.guardrailId !== nextConfig.guardrailId ||
-        existingConfig.data.guardrailVersion !== nextConfig.guardrailVersion ||
-        existingConfig.data.region !== nextConfig.region;
-      if (isBedrockConfigChanged) {
-        const apiKey =
-          params.bedrock.apiKey ??
-          decryptStoredBedrockApiKey(existingCredential.encryptedCredential);
-        await validateBedrockGuardrail({ ...nextConfig, apiKey });
+    if (params.type !== "REGEX") {
+      const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+      const existing = await this.findExternalCredential(params);
+      if (
+        params.apiKey !== undefined ||
+        !provider.isSameConfig(existing.config, params.config)
+      ) {
+        await provider.validate(
+          params.config,
+          params.apiKey ??
+            decryptStoredApiKey(params.type, existing.encryptedCredential),
+        );
       }
     }
 
@@ -569,15 +531,12 @@ export class GatewayGuardrailService {
 
       let config: Prisma.InputJsonValue;
       let encryptedCredential: string | undefined;
-      if (params.type === "BEDROCK") {
-        config = GatewayBedrockGuardrailConfigSchema.parse({
-          guardrailId: params.bedrock.guardrailId,
-          guardrailVersion: params.bedrock.guardrailVersion,
-          region: params.bedrock.region,
-        });
-        if (params.bedrock.apiKey !== undefined) {
+      if (params.type !== "REGEX") {
+        const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
+        config = provider.requireConfig(params.config);
+        if (params.apiKey !== undefined) {
           encryptedCredential = encrypt(
-            encodeBedrockCredential(params.bedrock.apiKey),
+            provider.encodeCredential(params.apiKey),
           );
         }
       } else {
@@ -728,24 +687,33 @@ export class GatewayGuardrailService {
     return { updatedCount };
   }
 
-  private async resolveBedrockApiKey(params: {
+  private async findExternalCredential(params: {
     organizationId: string;
-    id?: string;
-    apiKey?: string;
-  }): Promise<string> {
-    if (params.apiKey) return params.apiKey;
-    if (!params.id) {
-      throw new InvalidRequestError("Enter a Bedrock API key");
-    }
+    id: string;
+    type: GatewayExternalGuardrailType;
+  }) {
     const existing = await this.repository.findCredentialById({
       organizationId: params.organizationId,
       id: params.id,
     });
     if (!existing) throw new LangfuseNotFoundError("Guardrail not found");
-    if (existing.type !== "BEDROCK") {
-      throw new InvalidRequestError("Guardrail is not a Bedrock guardrail");
+    if (existing.type !== params.type) {
+      throw new InvalidRequestError("Guardrail type cannot be changed");
     }
-    return decryptStoredBedrockApiKey(existing.encryptedCredential);
+    return existing;
+  }
+
+  private async readStoredApiKey(params: {
+    organizationId: string;
+    id?: string;
+    type: GatewayExternalGuardrailType;
+  }): Promise<string> {
+    if (!params.id) throw new InvalidRequestError("Enter an API key");
+    const existing = await this.findExternalCredential({
+      ...params,
+      id: params.id,
+    });
+    return decryptStoredApiKey(params.type, existing.encryptedCredential);
   }
 
   private async resolveBulkTargetIds(
@@ -868,81 +836,16 @@ export class GatewayGuardrailService {
   }
 }
 
-function decryptStoredBedrockApiKey(
+function decryptStoredApiKey(
+  type: GatewayExternalGuardrailType,
   encryptedCredential: string | null,
 ): string {
   if (!encryptedCredential) {
-    throw new InvalidRequestError("Enter a Bedrock API key");
+    throw new InvalidRequestError("Enter an API key");
   }
-  return decodeBedrockApiKey(decrypt(encryptedCredential));
-}
-
-async function validateBedrockGuardrail(
-  params: GatewayBedrockGuardrailConfig & { apiKey: string },
-) {
-  const origin = bedrockRuntimeOrigin({ region: params.region });
-  const url = `${origin}/guardrail/${encodeURIComponent(params.guardrailId)}/version/${encodeURIComponent(params.guardrailVersion)}/apply`;
-  const fetcher = getGatewayFetch({
-    baseURL: null,
-    extraHeaders: {},
-    logContext: "AI Gateway Bedrock guardrail validation",
-  });
-
-  let response: Response;
-  try {
-    response = await fetcher(url, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(EXTERNAL_GUARDRAIL_TEST_TIMEOUT_MS),
-      headers: {
-        authorization: `Bearer ${params.apiKey}`,
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: JSON.stringify({
-        source: "INPUT",
-        content: [{ text: { text: "Hello" } }],
-      }),
-    });
-  } catch (error) {
-    if (error instanceof InvalidRequestError) throw error;
-    throw new ProviderCredentialRejectedError(
-      {
-        status: null,
-        body: "Could not reach Amazon Bedrock in the selected region.",
-      },
-      GUARDRAIL_TEST_FAILED_MESSAGE,
-    );
-  }
-
-  const body = await response.text().catch(() => "");
-  if (!response.ok) {
-    throw new ProviderCredentialRejectedError(
-      {
-        status: response.status,
-        body:
-          body || response.statusText || "Amazon Bedrock rejected the request.",
-      },
-      GUARDRAIL_TEST_FAILED_MESSAGE,
-    );
-  }
-
-  let action: unknown;
-  try {
-    const parsed = JSON.parse(body) as { action?: unknown };
-    action = parsed.action;
-  } catch {
-    action = null;
-  }
-  if (action !== "NONE" && action !== "GUARDRAIL_INTERVENED") {
-    throw new ProviderCredentialRejectedError(
-      {
-        status: response.status,
-        body: "Unexpected response from Amazon Bedrock.",
-      },
-      GUARDRAIL_TEST_FAILED_MESSAGE,
-    );
-  }
+  return EXTERNAL_GUARDRAIL_PROVIDERS[type].decodeCredential(
+    decrypt(encryptedCredential),
+  );
 }
 
 function deduplicateAssignments(
@@ -1150,10 +1053,10 @@ function toGuardrailDto(
   flaggedCounts: Map<string, number> | null,
   viewer: { canManageGateway: boolean; userId: string },
 ) {
-  const isBedrock = record.type === "BEDROCK";
-  const parsedRegex = isBedrock
-    ? null
-    : GatewayRegexGuardrailConfigSchema.safeParse(record.config);
+  const parsedRegex =
+    record.type !== "REGEX"
+      ? null
+      : GatewayRegexGuardrailConfigSchema.safeParse(record.config);
   const presets = parsedRegex?.success
     ? parsedRegex.data.presets.filter(isKnownGuardrailPreset)
     : [];
@@ -1166,10 +1069,9 @@ function toGuardrailDto(
   const customRegex = parsedRegex?.success
     ? (parsedRegex.data.customRegex ?? null)
     : null;
-  const parsedBedrock = isBedrock
-    ? GatewayBedrockGuardrailConfigSchema.safeParse(record.config)
+  const externalConfig = isExternalGuardrailType(record.type)
+    ? EXTERNAL_GUARDRAIL_PROVIDERS[record.type].parseConfig(record.config)
     : null;
-  const bedrock = parsedBedrock?.success ? parsedBedrock.data : null;
 
   const action = resolveSupportedGuardrailAction(record.type, record.action);
 
@@ -1184,7 +1086,7 @@ function toGuardrailDto(
     secretPrefixes,
     containsWords,
     customRegex,
-    bedrock,
+    externalConfig,
     assignments: record.assignments.map((assignment) => {
       switch (assignment.scope) {
         case "ORGANIZATION":

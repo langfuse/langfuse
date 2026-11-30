@@ -5,19 +5,22 @@
 //! `redact` guardrail replaces matched spans before forwarding or returning;
 //! an `enforce` external guardrail follows the provider's block or anonymize
 //! verdict. Each API format's capture module finds the request's last turn
-//! (`capture::guardrail_turn`), and `response` extracts provider output blocks.
+//! (`capture::request_spec`), and `response` extracts provider output blocks.
 pub(crate) mod bedrock;
 pub(crate) mod external;
+pub(crate) mod lakera;
+pub(crate) mod openai_moderation;
 pub(crate) mod redact;
 mod regex;
 pub(crate) mod response;
+pub(crate) mod spec;
 pub(crate) mod text;
 
 use std::{ops::Range, sync::Arc, time::Duration};
 
 use axum::body::Bytes;
 use regex_automata::{Input, PatternSet, util::captures::Captures};
-use secrecy::{ExposeSecret, SecretString};
+use secrecy::SecretString;
 use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use tokio::sync::Semaphore;
 use tracing::Instrument;
@@ -30,12 +33,15 @@ use crate::{
     providers::OutboundPolicy,
     resolution::{ApiFormat, ResolutionError, ResolvedRequestContext},
 };
-use bedrock::BedrockGuardrail;
-use external::{ExternalFailureKind, ExternalGuardrailClient, ExternalOutcome, ExternalPayloads};
+use external::{
+    ExternalBlock, ExternalFailureKind, ExternalFields, ExternalGuardrail, ExternalGuardrailClient,
+    ExternalOutcome, ExternalPayloads,
+};
 use redact::{BodyEdit, RedactionSpan};
 use regex::Compiled;
 use response::{ParsedResponse, RedactionApply, ResponseFormat, ResponseParseError};
-use text::{LastTurn, Unreadable};
+use spec::Members;
+use text::{LastTurn, Speaker, Unreadable};
 
 /// Evaluates local regex and external provider guardrails against a request's
 /// configured scope (`last_turn` or `entire_input`), keeping CPU work off the
@@ -182,7 +188,7 @@ impl Guardrails {
         api_format: ApiFormat,
         format: ResponseFormat,
         context: &ResolvedRequestContext,
-        body: Bytes,
+        body: Vec<Bytes>,
     ) -> Result<Outcome, ResolutionError> {
         if !context
             .response_guardrails()
@@ -194,9 +200,10 @@ impl Guardrails {
         let guardrails: Arc<[Guardrail]> = context.response_guardrails().into();
         let organization_id = context.attribution().organization_id().as_str().to_owned();
         let max_scan_bytes = self.max_scan_bytes;
+        let has_external = guardrails.iter().any(Guardrail::is_external);
         async move {
             let check_started = std::time::Instant::now();
-            let body_bytes = body.len();
+            let body_bytes = body.iter().map(Bytes::len).sum();
             let ((local, parsed, scanned_bytes), local_duration) = self
                 .cpu
                 .run(CpuJob::ScanGuardrails, CpuClass::Guardrailed, body_bytes, {
@@ -231,12 +238,20 @@ impl Guardrails {
                 .ok_or(ResolutionError::Busy)?;
             let mut eval = local?;
             let external_duration = if !eval.is_blocking() && !eval.blocks.is_empty() {
-                let mut no_drop = None;
+                // External guardrails receive copies of the response text.
+                let mut text_reservation = parsed
+                    .as_ref()
+                    .map(ParsedResponse::text_bytes)
+                    .filter(|&bytes| has_external && bytes > 0)
+                    .map(|bytes| {
+                        MemoryReservation::from_budget(&self.memory_budget, bytes, "guardrails")
+                    })
+                    .transpose()?;
                 self.evaluate_external(
                     &guardrails,
                     GuardrailLocation::Response,
                     &mut eval,
-                    &mut no_drop,
+                    &mut text_reservation,
                     &organization_id,
                 )
                 .await?
@@ -289,7 +304,7 @@ impl Guardrails {
                 continue;
             }
             let payload_reservation =
-                self.reserve_external_payload(&eval.blocks, guardrail.scope)?;
+                self.reserve_external_payload(&eval.blocks, guardrail.scope, 1)?;
             let payloads = eval
                 .blocks
                 .serialize_for_scope(guardrail.scope, &[guardrail], location);
@@ -322,7 +337,11 @@ impl Guardrails {
                 }
                 let batch: Vec<&Guardrail> =
                     group.iter().map(|(_, guardrail)| *guardrail).collect();
-                let reservation = self.reserve_external_payload(&eval.blocks, scope)?;
+                let reservation = self.reserve_external_payload(
+                    &eval.blocks,
+                    scope,
+                    ExternalPayloads::count_for(&batch),
+                )?;
                 let payloads = eval.blocks.serialize_for_scope(scope, &batch, location);
                 scope_batches.push(ObservingBatch {
                     group,
@@ -358,12 +377,14 @@ impl Guardrails {
         &self,
         blocks: &TurnBlocks,
         scope: GuardrailScope,
+        payload_count: usize,
     ) -> Result<MemoryReservation, ResolutionError> {
         MemoryReservation::from_budget(
             &self.memory_budget,
             blocks
                 .external_payload_bytes_for_scope(scope)
-                .saturating_add(64),
+                .saturating_add(64)
+                .saturating_mul(payload_count),
             "guardrails",
         )
     }
@@ -386,7 +407,8 @@ pub(crate) enum GuardrailKind {
     Regex {
         patterns: Vec<String>,
     },
-    Bedrock(BedrockGuardrail),
+    /// Evaluated over HTTP by an external guardrail provider.
+    External(ExternalGuardrail),
     /// Control plane could not decrypt or validate a fail-closed guardrail;
     /// always matches so the gateway enforces its action without forwarding
     /// unscreened requests.
@@ -394,6 +416,15 @@ pub(crate) enum GuardrailKind {
     /// A guardrail type this gateway does not know skips the guardrail rather
     /// than failing resolution, so Web can add types before every gateway upgrades.
     Unknown,
+}
+
+impl GuardrailKind {
+    pub(crate) fn external(&self) -> Option<&ExternalGuardrail> {
+        match self {
+            Self::External(external) => Some(external),
+            Self::Regex { .. } | Self::FailClosed | Self::Unknown => None,
+        }
+    }
 }
 
 /// Which part of the request input a guardrail evaluates.
@@ -425,7 +456,7 @@ impl Guardrail {
         }
         match &self.kind {
             GuardrailKind::Regex { patterns } => !patterns.is_empty(),
-            GuardrailKind::Bedrock(_) | GuardrailKind::FailClosed => true,
+            GuardrailKind::External(_) | GuardrailKind::FailClosed => true,
             GuardrailKind::Unknown => false,
         }
     }
@@ -435,24 +466,19 @@ impl Guardrail {
             GuardrailKind::Regex { .. } | GuardrailKind::FailClosed | GuardrailKind::Unknown => {
                 true
             }
-            GuardrailKind::Bedrock(config) => {
-                crate::resolution::bedrock::is_aws_region(&config.region)
-                    && !config.guardrail_id.trim().is_empty()
-                    && !config.guardrail_version.trim().is_empty()
-                    && crate::resolution::valid_token(config.api_key.expose_secret())
-            }
+            GuardrailKind::External(external) => external.is_valid(),
         }
     }
 
     fn regex_patterns(&self) -> Option<&[String]> {
         match &self.kind {
             GuardrailKind::Regex { patterns } => Some(patterns),
-            GuardrailKind::Bedrock(_) | GuardrailKind::FailClosed | GuardrailKind::Unknown => None,
+            GuardrailKind::External(_) | GuardrailKind::FailClosed | GuardrailKind::Unknown => None,
         }
     }
 
     fn is_external(&self) -> bool {
-        self.is_active() && matches!(self.kind, GuardrailKind::Bedrock(_))
+        self.is_active() && self.kind.external().is_some()
     }
 
     fn is_external_enforce(&self) -> bool {
@@ -489,6 +515,8 @@ impl<'de> Deserialize<'de> for Guardrail {
             #[serde(default)]
             region: Option<String>,
             #[serde(default)]
+            project_id: Option<String>,
+            #[serde(default)]
             api_key: Option<SecretString>,
         }
 
@@ -498,22 +526,21 @@ impl<'de> Deserialize<'de> for Guardrail {
             None | Some("regex") => GuardrailKind::Regex {
                 patterns: raw.patterns,
             },
-            Some("bedrock") => GuardrailKind::Bedrock(BedrockGuardrail {
-                guardrail_id: raw
-                    .guardrail_id
-                    .ok_or_else(|| D::Error::missing_field("guardrail_id"))?,
-                guardrail_version: raw
-                    .guardrail_version
-                    .ok_or_else(|| D::Error::missing_field("guardrail_version"))?,
-                region: raw
-                    .region
-                    .ok_or_else(|| D::Error::missing_field("region"))?,
-                api_key: raw
-                    .api_key
-                    .ok_or_else(|| D::Error::missing_field("api_key"))?,
-            }),
             Some("fail_closed") => GuardrailKind::FailClosed,
-            Some(_) => GuardrailKind::Unknown,
+            Some(kind) => {
+                let fields = ExternalFields {
+                    guardrail_id: raw.guardrail_id,
+                    guardrail_version: raw.guardrail_version,
+                    region: raw.region,
+                    project_id: raw.project_id,
+                    api_key: raw.api_key,
+                };
+                match ExternalGuardrail::from_resolve(kind, fields) {
+                    Ok(Some(external)) => GuardrailKind::External(external),
+                    Ok(None) => GuardrailKind::Unknown,
+                    Err(field) => return Err(D::Error::missing_field(field)),
+                }
+            }
         };
         Ok(Self {
             id: raw.id,
@@ -540,15 +567,25 @@ pub(crate) enum GuardrailAction {
     Unknown,
 }
 
-/// Where the request parse found the members of `capture::guardrail_members`.
-#[derive(Clone, Debug, Default)]
+/// Where the request parse found the members its format's
+/// [`text::RequestSpec`] declares.
+#[derive(Clone, Debug)]
 pub(crate) struct ScannedMembers {
+    declared: &'static [&'static str],
     members: Vec<(&'static str, Range<usize>)>,
     /// A member appeared twice; parsers disagree on which one the provider reads.
     duplicated: bool,
 }
 
 impl ScannedMembers {
+    pub(crate) fn new(declared: &'static [&'static str]) -> Self {
+        Self {
+            declared,
+            members: Vec::new(),
+            duplicated: false,
+        }
+    }
+
     pub(crate) fn push(&mut self, name: &'static str, range: Range<usize>) {
         self.members.push((name, range));
     }
@@ -569,15 +606,6 @@ impl ScannedMembers {
 pub(crate) enum GuardrailLocation {
     Request,
     Response,
-}
-
-impl GuardrailLocation {
-    pub(crate) fn bedrock_source(self) -> &'static str {
-        match self {
-            Self::Request => "INPUT",
-            Self::Response => "OUTPUT",
-        }
-    }
 }
 
 /// Fail-closed outcome for an unreadable or oversized response (e.g. non-identity
@@ -834,7 +862,8 @@ fn last_turn(
     if scanned.duplicated {
         return Err(Unreadable);
     }
-    crate::capture::guardrail_turn(api_format, member(body, scanned))
+    let find = member(body, scanned);
+    (crate::capture::request_spec(api_format).last_turn)(&Members::new(scanned.declared, &find))
 }
 
 fn member<'a>(body: &'a [u8], scanned: &ScannedMembers) -> impl Fn(&str) -> Option<&'a str> {
@@ -956,8 +985,9 @@ enum BlockMutation {
 /// Per-`TurnBlock` structural overhead (struct + heap `String` allocator slack)
 /// charged against `memory_budget` when buffering leaves.
 const TURN_BLOCK_OVERHEAD_BYTES: usize = size_of::<TurnBlock>() + 32;
-/// Per-block JSON wrapper overhead (`{"text":{"text":""}},`) in external payloads.
-const EXTERNAL_PAYLOAD_BLOCK_OVERHEAD_BYTES: usize = 24;
+/// Per-block JSON wrapper overhead in external payloads; the widest is a Lakera
+/// message (`{"role":"assistant","content":""},`).
+const EXTERNAL_PAYLOAD_BLOCK_OVERHEAD_BYTES: usize = 40;
 
 enum EditTarget {
     BodyRange(Range<usize>),
@@ -969,6 +999,7 @@ struct TurnBlock {
     target: EditTarget,
     text: String,
     in_last_turn: bool,
+    speaker: Speaker,
     mutation: BlockMutation,
 }
 
@@ -1019,12 +1050,14 @@ impl TurnBlocks {
         target: EditTarget,
         text: String,
         in_last_turn: bool,
+        speaker: Speaker,
         mutation: BlockMutation,
     ) {
         self.0.push(TurnBlock {
             target,
             text,
             in_last_turn,
+            speaker,
             mutation,
         });
     }
@@ -1044,13 +1077,16 @@ impl TurnBlocks {
         guardrails: &[&Guardrail],
         location: GuardrailLocation,
     ) -> ExternalPayloads {
-        let texts: Vec<&str> = self
+        let blocks: Vec<ExternalBlock<'_>> = self
             .0
             .iter()
             .filter(|block| Self::matches_scope(block, scope))
-            .map(|block| block.text.as_str())
+            .map(|block| ExternalBlock {
+                text: &block.text,
+                speaker: block.speaker,
+            })
             .collect();
-        ExternalPayloads::for_guardrails(guardrails, &texts, location)
+        ExternalPayloads::for_guardrails(guardrails, &blocks, location)
     }
 
     /// Applies one enforcing external guardrail's anonymized `outputs` 1:1 onto
@@ -1135,6 +1171,14 @@ impl TurnBlocks {
     #[cfg(test)]
     fn texts(&self) -> Vec<&str> {
         self.0.iter().map(|block| block.text.as_str()).collect()
+    }
+
+    #[cfg(test)]
+    fn speakers(&self) -> Vec<(&str, Speaker)> {
+        self.0
+            .iter()
+            .map(|block| (block.text.as_str(), block.speaker))
+            .collect()
     }
 }
 
@@ -1404,7 +1448,7 @@ fn apply_local_response_guardrails(
                 } else {
                     EditTarget::Uneditable
                 };
-                if !state.evaluate_text_block(&block.text, target, true) {
+                if !state.evaluate_text_block(&block.text, target, true, Speaker::Assistant) {
                     break;
                 }
             }
@@ -1569,19 +1613,26 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
 
     fn evaluate_turn(&mut self, body: &[u8], turn: &LastTurn, scanned: &ScannedMembers) -> bool {
         let include_entire_input = self.entire_input.is_active();
+        let find = member(body, scanned);
         turn.read_scoped_leaves(
-            member(body, scanned),
+            &Members::new(scanned.declared, &find),
             include_entire_input,
-            &mut |leaf, in_last_turn| {
+            &mut |leaf, in_last_turn, speaker| {
                 let target =
                     raw_range(body, leaf.raw).map_or(EditTarget::Uneditable, EditTarget::BodyRange);
-                self.evaluate_text_block(leaf.text, target, in_last_turn)
+                self.evaluate_text_block(leaf.text, target, in_last_turn, speaker)
             },
         )
         .is_err()
     }
 
-    fn evaluate_text_block(&mut self, text: &str, target: EditTarget, in_last_turn: bool) -> bool {
+    fn evaluate_text_block(
+        &mut self,
+        text: &str,
+        target: EditTarget,
+        in_last_turn: bool,
+        speaker: Speaker,
+    ) -> bool {
         if self.budget_exhausted {
             return false;
         }
@@ -1630,7 +1681,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
         match redacted {
             BlockRedaction::Redacted(target, text) => {
                 self.blocks
-                    .push(target, text, in_last_turn, BlockMutation::Local);
+                    .push(target, text, in_last_turn, speaker, BlockMutation::Local);
             }
             BlockRedaction::Unchanged(target) if external_needs_leaf && !text.is_empty() => {
                 if reserve_guardrail_bytes(
@@ -1647,6 +1698,7 @@ impl<'g, 'b> LocalEvalState<'g, 'b> {
                     target,
                     text.to_owned(),
                     in_last_turn,
+                    speaker,
                     BlockMutation::Unchanged,
                 );
             }

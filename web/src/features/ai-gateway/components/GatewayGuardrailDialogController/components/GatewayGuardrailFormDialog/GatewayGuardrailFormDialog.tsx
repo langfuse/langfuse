@@ -35,7 +35,7 @@ import {
   GATEWAY_GUARDRAIL_PRESET_LABELS,
   GATEWAY_GUARDRAIL_TEMPLATES,
   getGuardrailTypeForTemplate,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { RegionSelect } from "@/src/features/ai-gateway/components/RegionSelect";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
 import { GATEWAY_GUARDRAILS_DOCS_URL } from "@/src/features/ai-gateway/constants/gatewayDocsUrls";
@@ -65,10 +65,11 @@ import {
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
-  GatewayBedrockGuardrailApiKeySchema,
-  GatewayBedrockGuardrailConfigSchema,
+  GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
+  GatewayExternalGuardrailApiKeySchema,
+  isExternalGuardrailType,
   guardrailScopeChecksOutput,
   parseContainsWordsText,
   resolveSupportedGuardrailScope,
@@ -78,11 +79,12 @@ import {
   type GatewayGuardrailPreset,
   type GatewayGuardrailTemplateKind,
   type GatewayGuardrailUiAction,
+  type GatewayExternalGuardrailConfig,
+  type GatewayExternalGuardrailType,
+  type GatewayLakeraGuardrailConfig,
+  type GatewayOpenAiModerationGuardrailConfig,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
-import type {
-  GatewayGuardrailScope,
-  GatewayGuardrailType,
-} from "@langfuse/shared/src/db";
+import type { GatewayGuardrailScope } from "@langfuse/shared/src/db";
 import { cn } from "@/src/utils/tailwind";
 
 function toActionOption(value: GatewayGuardrailUiAction) {
@@ -109,24 +111,29 @@ function toScopeSelectOption(value: GatewayGuardrailScope) {
   };
 }
 
-const ACTION_OPTIONS_BY_TYPE: Record<
-  GatewayGuardrailType,
-  ReturnType<typeof toActionOption>[]
-> = {
-  REGEX: GATEWAY_GUARDRAIL_TYPE_CAPABILITIES.REGEX.actions.map(toActionOption),
-  BEDROCK:
-    GATEWAY_GUARDRAIL_TYPE_CAPABILITIES.BEDROCK.actions.map(toActionOption),
-};
+const OPENAI_MODERATION_REGION_OPTIONS: {
+  value: GatewayOpenAiModerationGuardrailConfig["region"];
+  label: string;
+}[] = [
+  { value: "us", label: "US (api.openai.com)" },
+  { value: "eu", label: "EU (eu.api.openai.com)" },
+];
+
+const LAKERA_REGION_OPTIONS: {
+  value: GatewayLakeraGuardrailConfig["region"];
+  label: string;
+}[] = [
+  { value: "eu", label: "EU (eu.api.lakera.ai)" },
+  { value: "us", label: "US (us.api.lakera.ai)" },
+  {
+    value: "ap-southeast-1",
+    label: "Singapore (ap-southeast-1.api.lakera.ai)",
+  },
+];
 
 const SCOPE_OPTIONS_ALL = GATEWAY_GUARDRAIL_SCOPES.map(toScopeSelectOption);
 const SCOPE_OPTIONS_BLOCK =
   GATEWAY_GUARDRAIL_ACTION_SCOPES.BLOCK.map(toScopeSelectOption);
-
-const BEDROCK_FIELD_PATHS = {
-  guardrailId: "bedrockGuardrailId",
-  guardrailVersion: "bedrockGuardrailVersion",
-  region: "bedrockRegion",
-} as const;
 
 const PRESET_VALUE_PREFIX = "preset:";
 const CUSTOM_PREFIX_VALUE_PREFIX = "prefix:";
@@ -136,10 +143,8 @@ function createGuardrailFormSchema(
   templateKind: GatewayGuardrailTemplateKind,
   hasSavedApiKey: boolean,
 ) {
-  const capabilities =
-    GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[
-      getGuardrailTypeForTemplate(templateKind)
-    ];
+  const guardrailType = getGuardrailTypeForTemplate(templateKind);
+  const capabilities = GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[guardrailType];
   return z
     .object({
       name: z
@@ -159,10 +164,8 @@ function createGuardrailFormSchema(
         ),
       containsText: z.string(),
       customRegex: z.string(),
-      bedrockGuardrailId: z.string(),
-      bedrockGuardrailVersion: z.string(),
-      bedrockRegion: z.string(),
-      bedrockApiKey: z.string(),
+      externalConfig: z.record(z.string(), z.string()),
+      apiKey: z.string(),
       action: z.enum(capabilities.actions),
       scope: z.enum(GATEWAY_GUARDRAIL_SCOPES),
       redactionLabel: z.string(),
@@ -202,40 +205,29 @@ function createGuardrailFormSchema(
           });
         }
       }
-      if (templateKind === "bedrock") {
-        const configResult = GatewayBedrockGuardrailConfigSchema.safeParse({
-          guardrailId: values.bedrockGuardrailId,
-          guardrailVersion: values.bedrockGuardrailVersion,
-          region: values.bedrockRegion,
-        });
-        if (!configResult.success) {
-          for (const issue of configResult.error.issues) {
-            const key = issue.path[0];
-            if (typeof key === "string" && key in BEDROCK_FIELD_PATHS) {
-              ctx.addIssue({
-                code: "custom",
-                path: [
-                  BEDROCK_FIELD_PATHS[key as keyof typeof BEDROCK_FIELD_PATHS],
-                ],
-                message: issue.message,
-              });
-            }
-          }
-        }
-        const trimmedApiKey = values.bedrockApiKey.trim();
-        if (!hasSavedApiKey || trimmedApiKey.length > 0) {
-          const apiKeyResult = GatewayBedrockGuardrailApiKeySchema.safeParse(
-            values.bedrockApiKey,
+      if (isExternalGuardrailType(guardrailType)) {
+        if (!hasSavedApiKey || values.apiKey.trim()) {
+          const apiKeyResult = GatewayExternalGuardrailApiKeySchema.safeParse(
+            values.apiKey,
           );
           if (!apiKeyResult.success) {
             ctx.addIssue({
               code: "custom",
-              path: ["bedrockApiKey"],
+              path: ["apiKey"],
               message:
-                apiKeyResult.error.issues[0]?.message ??
-                "Enter a Bedrock API key",
+                apiKeyResult.error.issues[0]?.message ?? "Enter an API key",
             });
           }
+        }
+        const configResult = GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[
+          guardrailType
+        ].safeParse(values.externalConfig);
+        for (const issue of configResult.error?.issues ?? []) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["externalConfig", String(issue.path[0] ?? "")],
+            message: issue.message,
+          });
         }
         return;
       }
@@ -302,10 +294,10 @@ export type GatewayGuardrailFormValues = {
   secretPrefixes: string[];
   containsWords: string[];
   customRegex?: string | null;
-  bedrock?: {
-    guardrailId: string;
-    guardrailVersion: string;
-    region: string;
+  /** Set for external guardrails; a blank `apiKey` keeps the saved key. */
+  external?: {
+    type: GatewayExternalGuardrailType;
+    config: GatewayExternalGuardrailConfig;
     apiKey?: string;
   };
   action: GatewayGuardrailUiAction;
@@ -388,10 +380,11 @@ export function GatewayGuardrailFormDialog({
       secretPrefixes: initialValues.secretPrefixes,
       containsText: initialValues.containsWords.join("\n"),
       customRegex: initialValues.customRegex ?? "",
-      bedrockGuardrailId: initialValues.bedrock?.guardrailId ?? "",
-      bedrockGuardrailVersion: initialValues.bedrock?.guardrailVersion ?? "",
-      bedrockRegion: initialValues.bedrock?.region ?? "",
-      bedrockApiKey: "",
+      externalConfig: toExternalConfigFormValues(
+        templateKind,
+        initialValues.external?.config,
+      ),
+      apiKey: "",
       action: initialValues.action,
       scope: resolveSupportedGuardrailScope(
         initialValues.action,
@@ -409,10 +402,8 @@ export function GatewayGuardrailFormDialog({
   const secretPrefixes = form.watch("secretPrefixes");
   const containsText = form.watch("containsText");
   const customRegex = form.watch("customRegex");
-  const bedrockGuardrailId = form.watch("bedrockGuardrailId");
-  const bedrockGuardrailVersion = form.watch("bedrockGuardrailVersion");
-  const bedrockRegion = form.watch("bedrockRegion");
-  const bedrockApiKey = form.watch("bedrockApiKey");
+  const externalConfig = form.watch("externalConfig");
+  const apiKey = form.watch("apiKey");
   const selectedAction = form.watch("action");
   const selectedScope = form.watch("scope");
   const checksOutput = guardrailScopeChecksOutput(selectedScope);
@@ -432,17 +423,15 @@ export function GatewayGuardrailFormDialog({
   const isExternal = externalTemplate !== null;
   const isTesting = externalTest?.isPending ?? false;
   const isBusy = isSubmitting || isTesting;
+  const isApiKeyReady =
+    (hasSavedApiKey && apiKey.trim().length === 0) ||
+    GatewayExternalGuardrailApiKeySchema.safeParse(apiKey).success;
   const canTestExternal =
-    templateKind === "bedrock" &&
-    GatewayBedrockGuardrailConfigSchema.safeParse({
-      guardrailId: bedrockGuardrailId,
-      guardrailVersion: bedrockGuardrailVersion,
-      region: bedrockRegion,
-    }).success &&
-    (hasSavedApiKey
-      ? bedrockApiKey.trim().length === 0 ||
-        GatewayBedrockGuardrailApiKeySchema.safeParse(bedrockApiKey).success
-      : GatewayBedrockGuardrailApiKeySchema.safeParse(bedrockApiKey).success);
+    isExternalGuardrailType(guardrailType) &&
+    isApiKeyReady &&
+    GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[guardrailType].safeParse(
+      externalConfig,
+    ).success;
 
   const isCustomRegex = templateKind === "custom_regex";
   const activeCustomRegexPreview =
@@ -473,18 +462,19 @@ export function GatewayGuardrailFormDialog({
   const toFormValues = (
     values: GuardrailFormSchemaValues,
   ): GatewayGuardrailFormValues => {
-    if (templateKind === "bedrock") {
-      const apiKey = values.bedrockApiKey.trim();
+    if (isExternalGuardrailType(guardrailType)) {
+      const apiKey = values.apiKey.trim();
       return {
         name: values.name.trim(),
         presets: [],
         secretPrefixes: [],
         containsWords: [],
         customRegex: null,
-        bedrock: {
-          guardrailId: values.bedrockGuardrailId.trim(),
-          guardrailVersion: values.bedrockGuardrailVersion.trim(),
-          region: values.bedrockRegion.trim(),
+        external: {
+          type: guardrailType,
+          config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[
+            guardrailType
+          ].parse(values.externalConfig),
           ...(apiKey ? { apiKey } : {}),
         },
         action: values.action,
@@ -692,7 +682,7 @@ export function GatewayGuardrailFormDialog({
                           }
                         }}
                         onBlur={onBlur}
-                        options={ACTION_OPTIONS_BY_TYPE[guardrailType]}
+                        options={capabilities.actions.map(toActionOption)}
                       />
                     )}
                   </FormField>
@@ -907,6 +897,22 @@ function TemplateRuleFields({
       />
     );
   }
+  if (templateKind === "openai_moderation") {
+    return (
+      <OpenAiModerationGuardrailFields
+        control={control}
+        hasSavedApiKey={hasSavedApiKey}
+      />
+    );
+  }
+  if (templateKind === "lakera") {
+    return (
+      <LakeraGuardrailFields
+        control={control}
+        hasSavedApiKey={hasSavedApiKey}
+      />
+    );
+  }
   if (templateKind === "contains") {
     return (
       <Controller
@@ -978,7 +984,7 @@ function BedrockGuardrailFields({
         {({ getTriggerProps }) => (
           <FormField
             control={control}
-            name="bedrockGuardrailId"
+            name="externalConfig.guardrailId"
             label="Guardrail ID"
             registerLabelTooltip={getTriggerProps}
           >
@@ -1007,7 +1013,7 @@ function BedrockGuardrailFields({
           {({ getTriggerProps }) => (
             <FormField
               control={control}
-              name="bedrockGuardrailVersion"
+              name="externalConfig.guardrailVersion"
               label="Version"
               registerLabelTooltip={getTriggerProps}
             >
@@ -1025,7 +1031,11 @@ function BedrockGuardrailFields({
           )}
         </CustomTooltip>
 
-        <FormField control={control} name="bedrockRegion" label="AWS region">
+        <FormField
+          control={control}
+          name="externalConfig.region"
+          label="AWS region"
+        >
           {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
             <RegionSelect
               id={id}
@@ -1041,50 +1051,211 @@ function BedrockGuardrailFields({
         </FormField>
       </div>
 
+      <ExternalApiKeyField
+        control={control}
+        hasSavedApiKey={hasSavedApiKey}
+        tooltip={{
+          docsHref:
+            "https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html",
+          docsLabel: "Amazon Bedrock API keys",
+          note: "Needs the bedrock:ApplyGuardrail permission in the selected region.",
+        }}
+      />
+    </>
+  );
+}
+
+type OpenAiModerationGuardrailFieldsProps = {
+  control: Control<GuardrailFormSchemaValues>;
+  hasSavedApiKey: boolean;
+};
+
+function OpenAiModerationGuardrailFields({
+  control,
+  hasSavedApiKey,
+}: OpenAiModerationGuardrailFieldsProps) {
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <CustomTooltip
         content={
           <span>
-            Use{" "}
-            <TextLink
-              path="https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html"
-              value="Amazon Bedrock API keys"
-              icon={SquareArrowOutUpRight}
-              external
-            />
-            . Needs{" "}
-            <code className="bg-muted rounded-md px-1 py-px font-mono text-xs">
-              bedrock:ApplyGuardrail
-            </code>{" "}
-            permission in the selected region.
+            EU requires an OpenAI project with EU data residency enabled.
           </span>
         }
       >
         {({ getTriggerProps }) => (
           <FormField
             control={control}
-            name="bedrockApiKey"
-            label="API key"
+            name="externalConfig.region"
+            label="Region"
             registerLabelTooltip={getTriggerProps}
           >
-            {({ id, inputDescribedById, error, ...field }) => (
-              <PasswordInput
-                {...field}
+            {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
+              <SelectInput
                 id={id}
-                autoComplete="new-password"
                 aria-describedby={inputDescribedById}
                 aria-invalid={Boolean(error)}
                 error={Boolean(error)}
-                placeholder={
-                  hasSavedApiKey
-                    ? "Leave blank to keep current key"
-                    : "Enter API key"
-                }
+                placeholder="Select region"
+                value={value}
+                onValueChange={onChange}
+                onBlur={onBlur}
+                options={OPENAI_MODERATION_REGION_OPTIONS}
               />
             )}
           </FormField>
         )}
       </CustomTooltip>
+
+      <ExternalApiKeyField
+        control={control}
+        hasSavedApiKey={hasSavedApiKey}
+        tooltip={{
+          docsHref: "https://platform.openai.com/api-keys",
+          docsLabel: "OpenAI API keys",
+          note: "Use a key from the project matching the region.",
+        }}
+      />
+    </div>
+  );
+}
+
+type LakeraGuardrailFieldsProps = {
+  control: Control<GuardrailFormSchemaValues>;
+  hasSavedApiKey: boolean;
+};
+
+function LakeraGuardrailFields({
+  control,
+  hasSavedApiKey,
+}: LakeraGuardrailFieldsProps) {
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <CustomTooltip
+          content={
+            <span>Where Lakera processes requests for this guardrail.</span>
+          }
+        >
+          {({ getTriggerProps }) => (
+            <FormField
+              control={control}
+              name="externalConfig.region"
+              label="Region"
+              registerLabelTooltip={getTriggerProps}
+            >
+              {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
+                <SelectInput
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={Boolean(error)}
+                  error={Boolean(error)}
+                  placeholder="Select region"
+                  value={value}
+                  onValueChange={onChange}
+                  onBlur={onBlur}
+                  options={LAKERA_REGION_OPTIONS}
+                />
+              )}
+            </FormField>
+          )}
+        </CustomTooltip>
+
+        <CustomTooltip
+          content={
+            <span>
+              Project whose policy screens requests. Leave blank to use the
+              Lakera default policy.
+            </span>
+          }
+        >
+          {({ getTriggerProps }) => (
+            <FormField
+              control={control}
+              name="externalConfig.projectId"
+              label="Project ID"
+              registerLabelTooltip={getTriggerProps}
+            >
+              {({ id, inputDescribedById, error, ...field }) => (
+                <Input
+                  {...field}
+                  id={id}
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={Boolean(error)}
+                  error={Boolean(error)}
+                  placeholder="Optional"
+                />
+              )}
+            </FormField>
+          )}
+        </CustomTooltip>
+      </div>
+
+      <ExternalApiKeyField
+        control={control}
+        hasSavedApiKey={hasSavedApiKey}
+        tooltip={{
+          docsHref: "https://docs.lakera.ai/docs/api",
+          docsLabel: "Lakera API keys",
+          note: "Create one in the API access section of the Lakera dashboard. Requests over your plan's size limit (8k tokens on Community) fail closed.",
+        }}
+      />
     </>
+  );
+}
+
+type ExternalApiKeyFieldProps = {
+  control: Control<GuardrailFormSchemaValues>;
+  hasSavedApiKey: boolean;
+  /** Where to get the key, and what it needs or limits. */
+  tooltip: { docsHref: string; docsLabel: string; note: string };
+};
+
+function ExternalApiKeyField({
+  control,
+  hasSavedApiKey,
+  tooltip,
+}: ExternalApiKeyFieldProps) {
+  return (
+    <CustomTooltip
+      content={
+        <span>
+          Use{" "}
+          <TextLink
+            path={tooltip.docsHref}
+            value={tooltip.docsLabel}
+            icon={SquareArrowOutUpRight}
+            external
+          />
+          . {tooltip.note}
+        </span>
+      }
+    >
+      {({ getTriggerProps }) => (
+        <FormField
+          control={control}
+          name="apiKey"
+          label="API key"
+          registerLabelTooltip={getTriggerProps}
+        >
+          {({ id, inputDescribedById, error, ...field }) => (
+            <PasswordInput
+              {...field}
+              id={id}
+              autoComplete="new-password"
+              aria-describedby={inputDescribedById}
+              aria-invalid={Boolean(error)}
+              error={Boolean(error)}
+              placeholder={
+                hasSavedApiKey
+                  ? "Leave blank to keep current key"
+                  : "Enter API key"
+              }
+            />
+          )}
+        </FormField>
+      )}
+    </CustomTooltip>
   );
 }
 
@@ -1380,6 +1551,21 @@ function getLimitFeedbackReason(
     default:
       return null;
   }
+}
+
+/** Form values of an external config: the template's defaults, overlaid with `config`. */
+function toExternalConfigFormValues(
+  templateKind: GatewayGuardrailTemplateKind,
+  config: GatewayExternalGuardrailConfig | undefined,
+): Record<string, string> {
+  const template = GATEWAY_GUARDRAIL_TEMPLATES.find(
+    (candidate) => candidate.id === templateKind,
+  );
+  const values = { ...template?.external?.defaultConfig };
+  for (const [key, value] of Object.entries(config ?? {})) {
+    if (typeof value === "string") values[key] = value;
+  }
+  return values;
 }
 
 function isExternalGuardrailAlternativeError(
