@@ -19,7 +19,7 @@ import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashb
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { ScoreOutlierStripHeader } from "@/src/features/scores-chart-view/components/ScoreOutlierStripHeader";
 import { SCORE_OUTLIER_STRIP_METRICS } from "@/src/features/scores-chart-view/constants/scoreOutlierStripMetrics";
-import { canApplyScoreOutlierStripFilters } from "@/src/features/scores-chart-view/fns/outlierStripFilters";
+import { outlierStripFilters } from "@/src/features/scores-chart-view/fns/outlierStripFilters";
 import {
   mergeScoreOutlierRows,
   prepareScoreOutlierSeries,
@@ -105,7 +105,7 @@ export function ScoresOutlierStrip({
     () => mapLegacyUiTableFilterToView("scores-numeric", filterState),
     [filterState],
   );
-  const canApplyFilters = canApplyScoreOutlierStripFilters(filterState);
+  const canApplyFilters = outlierStripFilters(filterState);
 
   const countQuery: QueryType = useMemo(
     () => ({

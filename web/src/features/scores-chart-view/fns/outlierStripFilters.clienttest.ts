@@ -1,15 +1,15 @@
 // @vitest-environment node
 
-import { canApplyScoreOutlierStripFilters } from "@/src/features/scores-chart-view/fns/outlierStripFilters";
+import { outlierStripFilters } from "@/src/features/scores-chart-view/fns/outlierStripFilters";
 
-describe("canApplyScoreOutlierStripFilters", () => {
+describe("outlierStripFilters", () => {
   it("allows an empty filter state", () => {
-    expect(canApplyScoreOutlierStripFilters([])).toBe(true);
+    expect(outlierStripFilters([])).toBe(true);
   });
 
   it("allows filters on scores-numeric dimensions", () => {
     expect(
-      canApplyScoreOutlierStripFilters([
+      outlierStripFilters([
         { column: "name", type: "string", operator: "=", value: "accuracy" },
         { column: "source", type: "string", operator: "=", value: "API" },
       ]),
@@ -18,7 +18,7 @@ describe("canApplyScoreOutlierStripFilters", () => {
 
   it("disallows a presence (null) filter", () => {
     expect(
-      canApplyScoreOutlierStripFilters([
+      outlierStripFilters([
         { column: "comment", type: "null", operator: "is null", value: "" },
       ]),
     ).toBe(false);
@@ -26,7 +26,7 @@ describe("canApplyScoreOutlierStripFilters", () => {
 
   it("disallows a filter with no scores-numeric dimension", () => {
     expect(
-      canApplyScoreOutlierStripFilters([
+      outlierStripFilters([
         {
           column: "stringValue",
           type: "string",
