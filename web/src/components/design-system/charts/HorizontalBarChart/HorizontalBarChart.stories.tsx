@@ -113,9 +113,7 @@ export const LayoutAndCopy = meta.story({
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
     );
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy label");
 
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
@@ -124,11 +122,8 @@ export const LayoutAndCopy = meta.story({
       await expect(
         within(tooltip).getByText("Label copied to clipboard"),
       ).toBeVisible();
-      bar.focus();
-      await userEvent.keyboard("{Enter}");
-      await expect(copy).toHaveBeenCalledTimes(2);
       await userEvent.click(hoverArea);
-      await expect(copy).toHaveBeenCalledTimes(3);
+      await expect(copy).toHaveBeenCalledTimes(2);
     } finally {
       copy.mockRestore();
     }

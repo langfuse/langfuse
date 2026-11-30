@@ -1,3 +1,4 @@
+import { useSectionStyle } from "@/src/features/dashboard-blocks/DashboardSectionHeading";
 import { Responsive } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
@@ -168,6 +169,26 @@ export function DashboardGrid({
   // stacked layout must never overlap them. (LFE-10813)
   const isSmallScreen = useMediaQuery("(max-width: 1023.98px)");
 
+  // A full-width, one-row placement is a section heading. With the band look,
+  // each heading and the rows below it (up to the next heading) share a panel.
+  const sectionStyle = useSectionStyle();
+  const rowUnit = rowHeight + GRID_GAP;
+  const sectionRows = widgets
+    .filter((w) => w.y_size === 1 && w.x_size === 12)
+    .sort((a, b) => a.y - b.y);
+  const gridBottom = Math.max(0, ...widgets.map((w) => w.y + w.y_size));
+  const sectionBands =
+    sectionStyle === "band"
+      ? sectionRows.map((heading, index) => ({
+          id: heading.id,
+          top: heading.y * rowUnit - 4,
+          height:
+            ((sectionRows[index + 1]?.y ?? gridBottom) - heading.y) * rowUnit -
+            GRID_GAP +
+            8,
+        }))
+      : [];
+
   const layout = widgets.map((w) => {
     const contentHeight = contentHeights[w.id];
     const contentRows = contentHeight
@@ -185,7 +206,9 @@ export function DashboardGrid({
           : w.y_size,
       isDraggable: canEdit && !isSmallScreen,
       minW: 2,
-      minH: 2,
+      minH: w.y_size === 1 ? 1 : 2,
+      // A one-row heading keeps its size; its actions sit where the handle would.
+      ...(w.y_size === 1 && { isResizable: false }),
     };
   });
 
@@ -301,7 +324,15 @@ export function DashboardGrid({
 
   // Desktop grid. Small screens render the stacked layout above.
   return (
-    <div ref={containerRef} className="w-full min-w-0">
+    <div ref={containerRef} className="relative w-full min-w-0">
+      {sectionBands.map((band) => (
+        <div
+          key={band.id}
+          aria-hidden
+          className="bg-muted/60 absolute -inset-x-1.5 rounded-xl"
+          style={{ top: band.top, height: band.height }}
+        />
+      ))}
       {width !== null && (
         <Responsive
           className="layout"

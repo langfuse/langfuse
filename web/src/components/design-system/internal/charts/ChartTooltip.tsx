@@ -17,7 +17,6 @@ import {
   useRef,
   useState,
   type FocusEvent,
-  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -88,9 +87,6 @@ export function ChartTooltip({
       onFocus: (event: FocusEvent<SVGElement | HTMLElement>) => void;
       onBlur: () => void;
       onClick: (() => Promise<void>) | undefined;
-      onKeyDown:
-        | ((event: KeyboardEvent<SVGElement | HTMLElement>) => Promise<void>)
-        | undefined;
     };
   }) => ReactNode;
 }) {
@@ -380,15 +376,6 @@ export function ChartTooltip({
         labelToCopy === undefined
           ? undefined
           : async () => copyLabel(data.index, labelToCopy),
-      onKeyDown:
-        labelToCopy === undefined
-          ? undefined
-          : async (event: KeyboardEvent<SVGElement | HTMLElement>) => {
-              if (event.currentTarget instanceof HTMLElement) return;
-              if (event.key !== "Enter" && event.key !== " ") return;
-              event.preventDefault();
-              await copyLabel(data.index, labelToCopy);
-            },
     };
   };
 

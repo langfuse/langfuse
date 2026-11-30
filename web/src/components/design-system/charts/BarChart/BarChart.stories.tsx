@@ -88,16 +88,11 @@ export const KeyboardFocus = meta.story({
     );
     await expect(tooltip).toHaveTextContent("Alpha");
     await expect(tooltip).toHaveTextContent("12");
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy label");
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
       await userEvent.click(firstBar);
       await expect(copy).toHaveBeenCalledWith("Alpha");
-      firstBar.focus();
-      await userEvent.keyboard("{Enter}");
-      await expect(copy).toHaveBeenCalledTimes(2);
     } finally {
       copy.mockRestore();
     }

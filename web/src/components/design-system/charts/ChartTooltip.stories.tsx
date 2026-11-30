@@ -221,14 +221,12 @@ export const WithCopyHint = meta.story({
       label: "Alpha",
       value: "12",
       copyLabel: "Alpha",
-      hint: "Click or press Enter to copy label",
+      hint: "Click to copy label",
     },
   },
   play: async ({ canvasElement }) => {
     const tooltip = await focusTooltip(canvasElement);
-    const hint = within(tooltip).getByText(
-      "Click or press Enter to copy label",
-    );
+    const hint = within(tooltip).getByText("Click to copy label");
     await expect(hint).toBeVisible();
     await expect(hint.parentElement).toHaveClass(
       "border-t",

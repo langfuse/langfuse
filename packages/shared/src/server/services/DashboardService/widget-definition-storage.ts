@@ -263,7 +263,11 @@ export async function saveWidgetDefinition(
         widget.id,
         replaceId,
         parsed.beforePlacementId,
-        parsed.definition.kind === "markdown" ? 2 : 5,
+        parsed.definition.kind === "markdown"
+          ? parsed.definition.config.content.trim()
+            ? 2
+            : 1
+          : 5,
       );
       placementId = placement.id;
       await tx.dashboard.update({

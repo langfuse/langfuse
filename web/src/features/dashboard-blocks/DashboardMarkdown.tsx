@@ -1,5 +1,6 @@
 import { cn } from "@/src/utils/tailwind";
 import { MarkdownView } from "@/src/components/ui/MarkdownView";
+import { DashboardSectionHeading } from "./DashboardSectionHeading";
 import {
   DataCardActionBar,
   type DataCardActions,
@@ -16,6 +17,8 @@ export function DashboardMarkdown({
   actions?: DataCardActions;
   fillContainer?: boolean;
 }) {
+  if (title && !content.trim())
+    return <DashboardSectionHeading title={title} actions={actions} />;
   return (
     <section
       className={cn(

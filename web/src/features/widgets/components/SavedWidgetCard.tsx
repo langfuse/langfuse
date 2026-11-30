@@ -107,12 +107,19 @@ export function SavedWidgetCard({
       });
     }
   };
+  const isSection =
+    definition.kind === "markdown" && !definition.config.content.trim();
   const actions: DataCardActions = {
     draggable:
       !props.readOnly && permission && props.dashboardOwner === "PROJECT",
     buttons: editable
       ? [
-          { id: "edit", label: "Edit widget", icon: Pencil, onClick: edit },
+          {
+            id: "edit",
+            label: isSection ? "Rename section" : "Edit widget",
+            icon: Pencil,
+            onClick: edit,
+          },
           ...(props.onDuplicateWidget
             ? [
                 {
@@ -153,7 +160,7 @@ export function SavedWidgetCard({
             {
               id: "remove",
               type: "item" as const,
-              title: "Remove widget",
+              title: isSection ? "Remove section" : "Remove widget",
               icon: Trash2,
               variant: "destructive" as const,
               onClick: () => props.onDeleteWidget(props.placement.id),
