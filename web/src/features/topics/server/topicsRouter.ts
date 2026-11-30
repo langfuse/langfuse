@@ -525,6 +525,7 @@ export const topicsRouter = createTRPCRouter({
         name: z.string().trim().min(1).max(100),
         facetIds: z.array(topicIdSchema).min(1),
         sampling: z.number().gt(0).max(1).optional(),
+        enabled: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {

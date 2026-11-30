@@ -22,6 +22,7 @@ export function TopicRuleDialogView({
   onFacetIdsChange,
   paused,
   onPausedChange,
+  liveUpdatesDisabledReason,
   samplingPercent,
   onSamplingPercentChange,
   dailyTraces,
@@ -68,6 +69,8 @@ export function TopicRuleDialogView({
           <TopicSliceFields.LiveUpdates
             on={!paused}
             onChange={(on) => onPausedChange(!on)}
+            disabled={Boolean(liveUpdatesDisabledReason)}
+            disabledReason={liveUpdatesDisabledReason}
           >
             <TopicSliceFields.Sampling
               value={samplingPercent}
@@ -100,6 +103,7 @@ type TopicRuleDialogViewProps = {
   onFacetIdsChange: (facetIds: string[]) => void;
   paused: boolean;
   onPausedChange: (paused: boolean) => void;
+  liveUpdatesDisabledReason?: string;
   samplingPercent: number;
   onSamplingPercentChange: (percent: number) => void;
   /** Matching traces per day over the last week; null while unknown. */

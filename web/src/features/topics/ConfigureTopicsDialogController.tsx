@@ -82,6 +82,7 @@ function ConfigureTopicsSettings({
   }));
   const [saveError, setSaveError] = useState<string | null>(null);
   const [processingError, setProcessingError] = useState<string | null>(null);
+  const [ruleError, setRuleError] = useState<string | null>(null);
   const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const test = api.topics.testModelSettings.useMutation();
   // Fetched on every open: the first summary can be embedded while the page
@@ -96,6 +97,7 @@ function ConfigureTopicsSettings({
 
   const onSetProcessingEnabled = async (enabled: boolean) => {
     setProcessingError(null);
+    setRuleError(null);
     try {
       await setAutomaticProcessing.mutateAsync({
         projectId,
@@ -117,7 +119,7 @@ function ConfigureTopicsSettings({
   };
 
   const onSetRuleEnabled = async (ruleId: string, enabled: boolean) => {
-    setProcessingError(null);
+    setRuleError(null);
     setPendingRuleId(ruleId);
     try {
       await setRuleEnabled.mutateAsync({ projectId, id: ruleId, enabled });
@@ -125,7 +127,7 @@ function ConfigureTopicsSettings({
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Could not update rule.";
-      setProcessingError(message);
+      setRuleError(message);
     } finally {
       setPendingRuleId((current) => (current === ruleId ? null : current));
     }
@@ -312,6 +314,8 @@ function ConfigureTopicsSettings({
               pending: setAutomaticProcessing.isPending,
               pendingRuleId,
               error: processingError,
+              ruleError,
+              onClearError: () => setProcessingError(null),
               onSetEnabled: onSetProcessingEnabled,
               onSetRuleEnabled,
             }

@@ -33,6 +33,8 @@ type TopicsProcessingControl = {
   pending: boolean;
   pendingRuleId: string | null;
   error?: string | null;
+  ruleError?: string | null;
+  onClearError?: () => void;
   onSetEnabled: (enabled: boolean) => void | Promise<void>;
   onSetRuleEnabled: (ruleId: string, enabled: boolean) => void | Promise<void>;
 };
@@ -557,6 +559,7 @@ function TopicsProcessingSection({
       text={confirmCopy.text}
       confirmLabel={confirmCopy.confirmLabel}
       variant={confirmCopy.variant}
+      noCapture
       loading={control.pending}
       error={control.error ?? undefined}
       onConfirm={() => control.onSetEnabled(!confirmingOff)}
@@ -588,6 +591,7 @@ function TopicsProcessingSection({
               }
               onCheckedChange={(next) => {
                 if (activeRuleCount > 0) {
+                  control.onClearError?.();
                   openConfirm();
                   return;
                 }
@@ -610,6 +614,12 @@ function TopicsProcessingSection({
             </Banner>
           ) : null}
 
+          {control.ruleError ? (
+            <Banner variant="error" title="Could not update rule">
+              <p>{control.ruleError}</p>
+            </Banner>
+          ) : null}
+
           {control.enabled &&
           control.rules.length > 0 &&
           activeRuleCount === 0 ? (
@@ -622,7 +632,7 @@ function TopicsProcessingSection({
           ) : null}
 
           {control.rules.length > 0 ? (
-            <div className="divide-y rounded-md border">
+            <div className="ph-no-capture divide-y rounded-md border">
               {control.rules.map((rule) => {
                 const ruleBusy =
                   control.pending || control.pendingRuleId !== null;

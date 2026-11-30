@@ -397,6 +397,28 @@ describe("setTopicsAutomaticProcessing", () => {
     ).rejects.toThrow(
       "Turn Topics processing on in Settings before enabling a rule.",
     );
+    await expect(
+      saveTopicRule({
+        projectId,
+        id: firstRule!.id,
+        name: "Should not persist",
+        facetIds: firstRule!.facetIds,
+        sampling: 0.25,
+        enabled: true,
+      }),
+    ).rejects.toThrow(
+      "Turn Topics processing on in Settings before enabling a rule.",
+    );
+    expect(await listTopicRules(projectId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: firstRule!.id,
+          name: firstRule!.name,
+          sampling: firstRule!.sampling,
+          enabled: false,
+        }),
+      ]),
+    );
     expect(
       (await listTopicRules(projectId)).map((rule) => rule.enabled),
     ).toEqual([false, false]);

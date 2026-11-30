@@ -209,6 +209,21 @@ export async function listTopicRules(
   ).map(topicRule);
 }
 
+const TOPICS_PROCESSING_DISABLED_ERROR =
+  "Turn Topics processing on in Settings before enabling a rule.";
+
+async function assertTopicsProcessingEnabled(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+) {
+  const config = await tx.topicConfig.findUnique({
+    where: { projectId },
+    select: { enabled: true },
+  });
+  if (!config?.enabled)
+    throw new InvalidRequestError(TOPICS_PROCESSING_DISABLED_ERROR);
+}
+
 export async function setTopicRuleEnabled(
   projectId: string,
   id: string,
@@ -222,16 +237,7 @@ export async function setTopicRuleEnabled(
     });
     if (!existing)
       throw new LangfuseNotFoundError("Topic rule not found in this project.");
-    if (enabled) {
-      const config = await tx.topicConfig.findUnique({
-        where: { projectId },
-        select: { enabled: true },
-      });
-      if (!config?.enabled)
-        throw new InvalidRequestError(
-          "Turn Topics processing on in Settings before enabling a rule.",
-        );
-    }
+    if (enabled) await assertTopicsProcessingEnabled(tx, projectId);
     const row = await tx.evaluationRule.update({
       where: { id: existing.id },
       data: {
@@ -325,7 +331,13 @@ export async function writeTopicRule(
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    select: { id: true, name: true, sampling: true, filter: true },
+    select: {
+      id: true,
+      name: true,
+      sampling: true,
+      filter: true,
+      status: true,
+    },
   });
   const existing = input.id
     ? rules.find((rule) => rule.id === input.id)
@@ -336,6 +348,8 @@ export async function writeTopicRule(
     throw new InvalidRequestError(
       `A project can have at most ${TOPICS_MAX_RULES} Topics rules.`,
     );
+  if (input.enabled === true && existing?.status !== JobConfigState.ACTIVE)
+    await assertTopicsProcessingEnabled(tx, input.projectId);
   const ruleId = existing?.id;
   const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
   // A write without sampling or a filter keeps the rule's stored rate and filter.
@@ -362,6 +376,13 @@ export async function writeTopicRule(
         where: { ...topicRuleWhere(input.projectId), id: ruleId },
         data: {
           ...data,
+          ...(input.enabled !== undefined
+            ? {
+                status: input.enabled
+                  ? JobConfigState.ACTIVE
+                  : JobConfigState.INACTIVE,
+              }
+            : {}),
           assignments: { deleteMany: {}, create: assignments },
         },
         include: { assignments: true },
@@ -369,7 +390,10 @@ export async function writeTopicRule(
     : await tx.evaluationRule.create({
         data: {
           ...data,
-          status: "ACTIVE",
+          status:
+            input.enabled === false
+              ? JobConfigState.INACTIVE
+              : JobConfigState.ACTIVE,
           projectId: input.projectId,
           createdByUserId: input.userId ?? null,
           assignments: { create: assignments },

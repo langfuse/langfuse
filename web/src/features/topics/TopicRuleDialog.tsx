@@ -49,9 +49,7 @@ export function TopicRuleDialog({
     onFiltersChange: (next) => form.setValue("filter", next),
   });
   const utils = api.useUtils();
-  const setEnabled = api.topics.setRuleEnabled.useMutation({
-    onSuccess: () => utils.topics.maps.invalidate({ projectId }),
-  });
+  const modelSettings = api.topics.modelSettings.useQuery({ projectId });
   const save = api.topics.saveRule.useMutation({
     // Questions decide the page's tabs and trace lists, so refresh those too.
     onSuccess: () =>
@@ -69,6 +67,10 @@ export function TopicRuleDialog({
   const dailyTraces = traceCounts.data
     ? traceCounts.data.finished7d / TOPIC_SETUP_BACKFILL_DAYS
     : null;
+  const liveUpdatesDisabledReason =
+    modelSettings.data?.enabled === false && rule.enabled === false && paused
+      ? "Turn Topics processing on in Settings before enabling live updates."
+      : undefined;
 
   async function submit(values: TopicRuleForm) {
     await save.mutateAsync({
@@ -78,13 +80,10 @@ export function TopicRuleDialog({
       filter: values.filter,
       facetIds: values.facetIds,
       sampling: values.samplingPercent / 100,
+      ...(values.paused !== (rule.enabled === false)
+        ? { enabled: !values.paused }
+        : {}),
     });
-    if (values.paused !== (rule.enabled === false))
-      await setEnabled.mutateAsync({
-        projectId,
-        id: rule.id,
-        enabled: !values.paused,
-      });
     closeDialog();
   }
 
@@ -102,6 +101,7 @@ export function TopicRuleDialog({
       onFacetIdsChange={(next) => form.setValue("facetIds", next)}
       paused={paused}
       onPausedChange={(next) => form.setValue("paused", next)}
+      liveUpdatesDisabledReason={liveUpdatesDisabledReason}
       samplingPercent={samplingPercent}
       onSamplingPercentChange={(next) => form.setValue("samplingPercent", next)}
       dailyTraces={dailyTraces}
@@ -119,8 +119,8 @@ export function TopicRuleDialog({
       canSave={
         name.trim().length > 0 && traceFilter.ready && facetIds.length > 0
       }
-      saving={save.isPending || setEnabled.isPending}
-      saveError={(save.error ?? setEnabled.error)?.message ?? null}
+      saving={save.isPending}
+      saveError={save.error?.message ?? null}
       onSave={() => {
         form
           .handleSubmit(submit)()

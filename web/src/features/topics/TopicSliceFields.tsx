@@ -164,13 +164,22 @@ function TopicSamplingField({
 function TopicLiveUpdatesField({
   on,
   onChange,
+  disabled,
+  disabledReason,
   children,
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
+  disabled?: boolean;
+  disabledReason?: string;
   children: ReactNode;
 }) {
   const id = useId();
+  const description =
+    disabledReason ??
+    (on
+      ? "Analyzes new matching traces as they arrive and refits nightly."
+      : "Paused. The map keeps its current topics; new traces aren’t analyzed.");
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -185,13 +194,14 @@ function TopicLiveUpdatesField({
               <Badge text="PAUSED" size="sm" color="filled" />
             )}
           </span>
-          <p className="text-muted-foreground text-sm">
-            {on
-              ? "Analyzes new matching traces as they arrive and refits nightly."
-              : "Paused. The map keeps its current topics; new traces aren’t analyzed."}
-          </p>
+          <p className="text-muted-foreground text-sm">{description}</p>
         </div>
-        <Switch id={id} checked={on} onCheckedChange={onChange} />
+        <Switch
+          id={id}
+          checked={on}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
       </div>
       {on ? children : null}
     </section>
