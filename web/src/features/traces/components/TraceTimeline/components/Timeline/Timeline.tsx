@@ -2199,7 +2199,7 @@ export function Timeline({
         {focused && pointerPos && !dragging ? (
           <Layer name="tooltip">
             <div
-              className="border-border bg-background text-foreground pointer-events-none fixed flex flex-col rounded-md border text-xs shadow-md"
+              className="ph-no-capture border-border bg-background text-foreground pointer-events-none fixed flex flex-col rounded-md border text-xs shadow-md"
               style={tooltipStyle(
                 tooltipPlacement({
                   clientX: pointerPos.clientX,
