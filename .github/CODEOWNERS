@@ -42,6 +42,7 @@
 # CI and release scripts
 /scripts/ci/ @Steffen911 @hassiebp @nimarb @maxdeichmann
 /scripts/release*.sh @Steffen911 @hassiebp @nimarb @maxdeichmann
+/scripts/validate-release-tag-branch.sh @Steffen911 @hassiebp @nimarb @maxdeichmann
 
 # RBAC and entitlements
 /packages/shared/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
@@ -50,12 +51,14 @@
 /packages/shared/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/server/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 
-# Auth (NextAuth, credentials, API key and role checks)
+# Auth (NextAuth, credentials, API key, tRPC, admin auth, and role checks)
 /web/src/server/auth.ts @marksalpeter @jordibosch20 @Steffen911
 /web/src/pages/api/auth/ @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/auth/policy/ @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/auth-credentials/server/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/server/auth/ @marksalpeter @jordibosch20 @Steffen911
+/web/src/server/api/trpc.ts @marksalpeter @jordibosch20 @Steffen911
+/web/src/ee/features/admin-api/server/adminApiAuth.ts @marksalpeter @jordibosch20 @Steffen911
 
 # Public API security: API-key auth, access scopes, rate limiting and request middleware
 /web/src/features/public-api/server/apiAuth.ts @marksalpeter @jordibosch20 @Steffen911
