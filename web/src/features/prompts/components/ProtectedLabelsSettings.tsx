@@ -106,6 +106,7 @@ export default function ProtectedLabelsSettings({
   }
 
   const [open, setOpen] = React.useState(false);
+  const labelListId = React.useId();
 
   return (
     <div>
@@ -160,9 +161,10 @@ export default function ProtectedLabelsSettings({
                       <FormControl>
                         <Button
                           variant="outline"
-                          // eslint-disable-next-line jsx-a11y/role-has-required-aria-props
+                          type="button"
                           role="combobox"
                           aria-expanded={open}
+                          aria-controls={labelListId}
                           className={cn(
                             "w-full justify-between gap-2",
                             !field.value && "text-muted-foreground",
@@ -175,7 +177,7 @@ export default function ProtectedLabelsSettings({
                       </FormControl>
                     </PopoverTrigger>
                     <PopoverContent className="w-full p-0">
-                      <Command>
+                      <Command id={labelListId}>
                         <CommandInput
                           placeholder="Search or enter a new label..."
                           onValueChange={(value) => {
