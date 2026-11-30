@@ -15,6 +15,65 @@ const SESSION_TIMELINE_OVERSCAN = 5;
 const SESSION_TIMELINE_ANCHOR_RATIO = 0.2;
 const SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS = 80;
 const SESSION_TIMELINE_HIGHLIGHT_MS = 1_500;
+const NAVIGATION_CANCEL_KEYS = [
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+];
+
+function computeNextScrollTop({
+  currentTop,
+  targetTop,
+  elapsedMs,
+  reduceMotion,
+}: {
+  currentTop: number;
+  targetTop: number;
+  elapsedMs: number;
+  reduceMotion: boolean;
+}) {
+  const distance = targetTop - currentTop;
+  if (reduceMotion || Math.abs(distance) <= 1) return targetTop;
+  // Integer scroll positions would otherwise stall on subpixel steps.
+  const step = Math.min(
+    Math.abs(distance),
+    Math.max(
+      elapsedMs > 0 ? 1 : 0,
+      Math.abs(distance) *
+        (1 - Math.exp(-elapsedMs / SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS)),
+    ),
+  );
+  return currentTop + Math.sign(distance) * step;
+}
+
+function attachFeedCancellation(feed: HTMLDivElement, onCancel: () => void) {
+  const cancelOnKey = (event: KeyboardEvent) => {
+    if (
+      NAVIGATION_CANCEL_KEYS.includes(event.key) &&
+      !(
+        event.target instanceof HTMLElement &&
+        event.target.closest("input, textarea, [contenteditable=true]")
+      )
+    ) {
+      onCancel();
+    }
+  };
+  feed.addEventListener("wheel", onCancel, { passive: true });
+  feed.addEventListener("touchstart", onCancel, { passive: true });
+  feed.addEventListener("pointerdown", onCancel, { passive: true });
+  feed.addEventListener("keydown", cancelOnKey);
+  return () => {
+    feed.removeEventListener("wheel", onCancel);
+    feed.removeEventListener("touchstart", onCancel);
+    feed.removeEventListener("pointerdown", onCancel);
+    feed.removeEventListener("keydown", cancelOnKey);
+  };
+}
+
 export type SessionConversationTimelineScrollTarget = {
   itemId?: string;
   traceId: string;
@@ -126,15 +185,6 @@ export function useSessionConversationTimelineController(
       "(prefers-reduced-motion: reduce)",
     ).matches;
     let stopped = false;
-    const cleanup = () => {
-      stopped = true;
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(timeout);
-      feed.removeEventListener("wheel", cancel);
-      feed.removeEventListener("touchstart", cancel);
-      feed.removeEventListener("pointerdown", cancel);
-      feed.removeEventListener("keydown", cancelOnKey);
-    };
     const cancel = () => {
       cleanup();
       highlightCleanupRef.current?.();
@@ -142,29 +192,13 @@ export function useSessionConversationTimelineController(
       feed.scrollTo({ top: feed.scrollTop, behavior: "instant" });
       setSelection(null);
     };
-    const cancelOnKey = (event: KeyboardEvent) => {
-      if (
-        [
-          "ArrowUp",
-          "ArrowDown",
-          "PageUp",
-          "PageDown",
-          "Home",
-          "End",
-          " ",
-        ].includes(event.key) &&
-        !(
-          event.target instanceof HTMLElement &&
-          event.target.closest("input, textarea, [contenteditable=true]")
-        )
-      ) {
-        cancel();
-      }
+    const detachListeners = attachFeedCancellation(feed, cancel);
+    const cleanup = () => {
+      stopped = true;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+      detachListeners();
     };
-    feed.addEventListener("wheel", cancel, { passive: true });
-    feed.addEventListener("touchstart", cancel, { passive: true });
-    feed.addEventListener("pointerdown", cancel, { passive: true });
-    feed.addEventListener("keydown", cancelOnKey);
     navigationCleanupRef.current = cleanup;
 
     const correctPosition = () => {
@@ -249,20 +283,12 @@ export function useSessionConversationTimelineController(
       previousFrameTime = now;
       // Retarget each frame as virtual rows mount and resize, without restarting
       // a browser smooth-scroll animation or relying on estimated row heights.
-      const distance = top - feed.scrollTop;
-      // Integer scroll positions would otherwise stall on subpixel steps.
-      const step = Math.min(
-        Math.abs(distance),
-        Math.max(
-          elapsed > 0 ? 1 : 0,
-          Math.abs(distance) *
-            (1 - Math.exp(-elapsed / SESSION_TIMELINE_SCROLL_TIME_CONSTANT_MS)),
-        ),
-      );
-      const nextTop =
-        reduceMotion || Math.abs(distance) <= 1
-          ? top
-          : feed.scrollTop + Math.sign(distance) * step;
+      const nextTop = computeNextScrollTop({
+        currentTop: feed.scrollTop,
+        targetTop: top,
+        elapsedMs: elapsed,
+        reduceMotion,
+      });
       if (reduceMotion ? targetChanged : nextTop !== feed.scrollTop) {
         feed.scrollTo({ top: nextTop, behavior: "instant" });
       }
@@ -355,6 +381,106 @@ export function useSessionConversationTimelineController(
     correctPosition();
   };
 
+  const scrollToBottom = (options?: {
+    virtualized?: boolean;
+    onSettled?: () => void;
+  }) => {
+    highlightCleanupRef.current?.();
+    highlightCleanupRef.current = null;
+    navigationCleanupRef.current?.();
+    navigationCleanupRef.current = null;
+    setSelection(null);
+    const feed = feedRef.current;
+    if (!feed) {
+      options?.onSettled?.();
+      return;
+    }
+
+    const virtualized = options?.virtualized ?? true;
+    let frame = 0;
+    let timeout = 0;
+    let previousTarget: number | undefined;
+    let stableSince = performance.now();
+    let previousScrollTop = feed.scrollTop;
+    let previousFrameTime = performance.now();
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    let stopped = false;
+
+    const cleanup = () => {
+      if (stopped) return;
+      stopped = true;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+      detachListeners();
+    };
+    const cancel = () => {
+      if (stopped) return;
+      cleanup();
+      navigationCleanupRef.current = null;
+      feed.scrollTo({ top: feed.scrollTop, behavior: "instant" });
+      options?.onSettled?.();
+    };
+    const detachListeners = attachFeedCancellation(feed, cancel);
+    navigationCleanupRef.current = () => {
+      cleanup();
+      options?.onSettled?.();
+    };
+
+    const step = () => {
+      if (stopped) return;
+      const contentSize = virtualized
+        ? Math.max(virtualizer.getTotalSize(), feed.scrollHeight)
+        : feed.scrollHeight;
+      const top = Math.max(0, contentSize - feed.clientHeight);
+      const maxNativeTop = Math.max(0, feed.scrollHeight - feed.clientHeight);
+      const targetChanged =
+        previousTarget === undefined || Math.abs(previousTarget - top) > 1;
+      if (targetChanged) {
+        previousTarget = top;
+        stableSince = performance.now();
+      }
+      const now = performance.now();
+      const elapsed = Math.max(0, now - previousFrameTime);
+      previousFrameTime = now;
+      const nextTop = computeNextScrollTop({
+        currentTop: feed.scrollTop,
+        targetTop: top,
+        elapsedMs: elapsed,
+        reduceMotion,
+      });
+      if (reduceMotion ? targetChanged : nextTop !== feed.scrollTop) {
+        feed.scrollTo({ top: nextTop, behavior: "instant" });
+      }
+      if (
+        virtualizer.isScrolling ||
+        Math.abs(previousScrollTop - feed.scrollTop) > 0.5
+      ) {
+        previousScrollTop = feed.scrollTop;
+        stableSince = performance.now();
+      }
+      const reachedBottom =
+        Math.abs(feed.scrollTop - top) <= 1 ||
+        (feed.scrollHeight > 0 &&
+          top >= maxNativeTop &&
+          Math.abs(feed.scrollTop - maxNativeTop) <= 1);
+      if (
+        reachedBottom &&
+        performance.now() - stableSince >=
+          STABLE_VIRTUAL_ROW_MEASUREMENT_CONFIG.scrollIdleMs + 50
+      ) {
+        cleanup();
+        navigationCleanupRef.current = null;
+        options?.onSettled?.();
+        return;
+      }
+      frame = window.requestAnimationFrame(step);
+    };
+    timeout = window.setTimeout(cancel, 5_000);
+    step();
+  };
+
   const selectedItem = selection
     ? (traces.find(
         (item) => (item.itemId ?? item.trace.id) === selection.itemId,
@@ -391,6 +517,7 @@ export function useSessionConversationTimelineController(
         : (activeItemId ?? null),
     feedRef,
     onSelect,
+    scrollToBottom,
     virtualItems,
     virtualizer,
   };
