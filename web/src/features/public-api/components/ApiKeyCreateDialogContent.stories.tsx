@@ -120,9 +120,25 @@ export const CreatedOrganizationKey = meta.story({
   },
   play: async ({ canvasElement }) => {
     const body = canvasElement.ownerDocument.body;
+    const screen = within(body);
     await expect(body.textContent).toContain(
       'LANGFUSE_PUBLIC_KEY="<your-project-id>"',
     );
     await expect(body.textContent).not.toContain("pk-lf-");
+    await expect(
+      screen.getByRole("link", { name: "tracing quickstart" }),
+    ).toHaveAttribute(
+      "href",
+      "https://langfuse.com/docs/observability/get-started",
+    );
+
+    await userEvent.click(screen.getByRole("tab", { name: "API" }));
+    await expect(body.textContent).toContain("# lists all projects");
+    await expect(body.textContent).toContain(
+      "# requires a project id in the header",
+    );
+    await expect(body.textContent).toContain(
+      "langfuse-project-id: <your-project-id>",
+    );
   },
 });
