@@ -40,6 +40,7 @@ setup_repo() {
 
 WORK_DIR="$(setup_repo)"
 GH_LOG="${TMP_DIR}/gh.log"
+OPEN_LOG="${TMP_DIR}/open.log"
 STUB_BIN="${TMP_DIR}/bin"
 mkdir -p "$STUB_BIN"
 
@@ -56,7 +57,15 @@ printf 'https://github.com/langfuse/langfuse/actions/runs/123456789\n'
 EOF
 chmod +x "${STUB_BIN}/gh"
 
-# 1. Clean repo (no unpromoted migrations): dispatches cut-release.yml with expected_sha and prints run URL + approval reminder
+for opener in open xdg-open; do
+  cat > "${STUB_BIN}/${opener}" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${OPEN_LOG}"
+EOF
+  chmod +x "${STUB_BIN}/${opener}"
+done
+
+# 1. Clean repo (no unpromoted migrations): dispatches cut-release.yml with expected_sha, prints run URL + approval reminder, and opens browser
 (
   cd "$WORK_DIR"
   head_sha="$(git rev-parse HEAD)"
@@ -75,6 +84,11 @@ chmod +x "${STUB_BIN}/gh"
   fi
   if [[ "$out" != *"🚨 Request approval from another maintainer"* ]]; then
     echo "FAIL: expected maintainer approval prompt in output, got: $out"
+    exit 1
+  fi
+  opened="$(cat "$OPEN_LOG")"
+  if [[ "$opened" != "https://github.com/langfuse/langfuse/actions/runs/123456789" ]]; then
+    echo "FAIL: expected browser opener to receive run URL, got: $opened"
     exit 1
   fi
 )
@@ -119,6 +133,32 @@ chmod +x "${STUB_BIN}/gh"
     exit 1
   fi
   git checkout -- package.json
+)
+
+# 4. Major bump requires explicit 'yes' confirmation
+(
+  cd "$WORK_DIR"
+  : > "$GH_LOG"
+  out="$(printf 'no\n' | PATH="${STUB_BIN}:${PATH}" bash ./scripts/release.sh major --dry-run 2>&1 || true)"
+  if [[ "$out" != *"🚨 Are you sure you want to release a new MAJOR version"* || "$out" != *"Major release cancelled"* ]]; then
+    echo "FAIL: expected major confirmation cancel error, got: $out"
+    exit 1
+  fi
+  if [[ -s "$GH_LOG" ]]; then
+    echo "FAIL: expected gh not to run when major release is cancelled, got: $(cat "$GH_LOG")"
+    exit 1
+  fi
+
+  head_sha="$(git rev-parse HEAD)"
+  printf 'yes\n' | PATH="${STUB_BIN}:${PATH}" bash ./scripts/release.sh major --dry-run >/dev/null
+  recorded="$(cat "$GH_LOG")"
+  expected="workflow run cut-release.yml --ref main -f version=major -f expected_sha=${head_sha} -f confirm_migrations=none -f dry_run=true"
+  if [[ "$recorded" != "$expected" ]]; then
+    echo "FAIL: unexpected gh args for confirmed major bump:"
+    echo "  got:      $recorded"
+    echo "  expected: $expected"
+    exit 1
+  fi
 )
 
 echo "PASS: release-preflight.sh and release.sh checks passed"
