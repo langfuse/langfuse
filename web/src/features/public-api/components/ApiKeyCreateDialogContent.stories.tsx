@@ -143,7 +143,7 @@ export const CreatedOrganizationKey = meta.story({
 
     await userEvent.click(screen.getByRole("tab", { name: "MCP" }));
     await expect(
-      screen.getByRole("tab", { name: "Claude", selected: true }),
+      await screen.findByRole("tab", { name: "Claude", selected: true }),
     ).toBeInTheDocument();
     await expect(body.textContent).toContain("Authorization: Bearer");
     await expect(body.textContent).not.toContain("Authorization: Basic");
