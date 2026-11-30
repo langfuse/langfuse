@@ -558,11 +558,16 @@ export function SampleObservationSelectorBase(
     selectedId: selectedObservationId,
     nextTrace: { id: nextTraceId, isSettled: nextTrace.isSettled },
   };
-  const awaitedSample = resolveAwaitedSample(
+  const awaitedResolution = resolveAwaitedSample(
     awaitedStep,
     stepContext,
     detailObservations,
   );
+  const awaitedSample =
+    awaitedResolution?.status === "landed"
+      ? awaitedResolution.sample
+      : undefined;
+  const isAwaitedStepDropped = awaitedResolution?.status === "dropped";
   const selectSample = (observation: SampleObservation | null) => {
     const awaited = awaitSampleStep(observation, stepContext);
     setAwaitedStep(awaited);
@@ -750,7 +755,17 @@ export function SampleObservationSelectorBase(
       : null;
 
   return (
-    <div className={selectorLayoutClassName(showTraceDetail)}>
+    <div
+      className={selectorLayoutClassName(showTraceDetail)}
+      ref={
+        isAwaitedStepDropped
+          ? (element) => {
+              // Forget a dropped step, so going back to its sample and filter cannot revive it.
+              if (element) setAwaitedStep(null);
+            }
+          : undefined
+      }
+    >
       <section
         aria-label={showTraceDetail ? filterTitle : undefined}
         className={

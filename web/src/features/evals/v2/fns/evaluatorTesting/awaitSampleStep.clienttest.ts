@@ -17,21 +17,22 @@ describe("awaitSampleStep", () => {
     // Only the trace's later match is in the loaded pages.
     const awaited = awaitSampleStep(late, loading);
     expect(awaited).toEqual({ scope: "filters", fromId: "a-1", traceId: "b" });
-    expect(
-      resolveAwaitedSample(awaited, loading, [current, late]),
-    ).toBeUndefined();
+    expect(resolveAwaitedSample(awaited, loading, [current, late])).toEqual({
+      status: "waiting",
+    });
 
     const settled = { ...loading, nextTrace: { id: "b", isSettled: true } };
-    expect(resolveAwaitedSample(awaited, settled, [current, early, late])).toBe(
-      early,
-    );
-    // The user picked another sample while the step waited.
+    const samples = [current, early, late];
+    expect(resolveAwaitedSample(awaited, settled, samples)).toEqual({
+      status: "landed",
+      sample: early,
+    });
+    // The user picked another sample, or changed the filter, while the step waited.
     expect(
-      resolveAwaitedSample(awaited, { ...settled, selectedId: "a-0" }, [
-        current,
-        early,
-        late,
-      ]),
-    ).toBeUndefined();
+      resolveAwaitedSample(awaited, { ...settled, selectedId: "a-0" }, samples),
+    ).toEqual({ status: "dropped" });
+    expect(
+      resolveAwaitedSample(awaited, { ...loading, scope: "other" }, samples),
+    ).toEqual({ status: "dropped" });
   });
 });

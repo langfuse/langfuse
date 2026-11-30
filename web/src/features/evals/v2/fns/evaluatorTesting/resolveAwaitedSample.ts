@@ -4,22 +4,33 @@ import type {
   StepSample,
 } from "@/src/features/evals/v2/fns/evaluatorTesting/awaitSampleStep";
 
+/** What a waiting step does now. */
+type AwaitedSampleResolution<T> =
+  | { status: "waiting" }
+  /** The user moved on or the filter changed. The step must be forgotten. */
+  | { status: "dropped" }
+  | { status: "landed"; sample: T };
+
 /**
- * The sample a waiting step lands on: the first of its trace, once the
- * trace's matches are in. Undefined while it waits, and once the user moved
- * on or the filter changed.
+ * Resolves a waiting step. It lands on the first sample of its trace once
+ * the trace's matches are in. It is dropped when the user moved on or the
+ * filter changed, so going back to that sample and filter cannot revive it.
+ * Null when no step waits.
  */
 export function resolveAwaitedSample<T extends StepSample>(
   awaited: AwaitedSampleStep | null,
   { scope, selectedId, nextTrace }: SampleStepContext,
   samples: T[],
-): T | undefined {
-  if (awaited === null) return undefined;
-  if (awaited.scope !== scope || awaited.fromId !== selectedId) {
-    return undefined;
+): AwaitedSampleResolution<T> | null {
+  if (awaited === null) return null;
+  if (
+    awaited.scope !== scope ||
+    awaited.fromId !== selectedId ||
+    awaited.traceId !== nextTrace.id
+  ) {
+    return { status: "dropped" };
   }
-  if (awaited.traceId !== nextTrace.id || !nextTrace.isSettled) {
-    return undefined;
-  }
-  return samples.find(({ traceId }) => traceId === awaited.traceId);
+  if (!nextTrace.isSettled) return { status: "waiting" };
+  const sample = samples.find(({ traceId }) => traceId === awaited.traceId);
+  return sample ? { status: "landed", sample } : { status: "dropped" };
 }
