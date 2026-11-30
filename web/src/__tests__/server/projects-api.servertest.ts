@@ -341,6 +341,21 @@ describe("Projects API", () => {
       expect(result.status).toBe(403);
     });
 
+    it("ignores a project key's header naming another project", async () => {
+      const result = await makeAPICall<{ data: { id: string }[] }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectApiKey, projectSecretKey),
+        { "langfuse-project-id": "other-project" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(result.body.data.map((project) => project.id)).toEqual([
+        projectId,
+      ]);
+    });
+
     it("should return 401 when invalid API keys are provided", async () => {
       const result = await makeAPICall<{ message: string }>(
         "GET",

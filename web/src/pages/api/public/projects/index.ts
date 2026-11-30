@@ -136,19 +136,28 @@ function readableProjectIds(
   return { success: true, projectIds };
 }
 
-/** selectedProjectId is the project a request is limited to, refusing a bound key that names another. */
+/** selectedProjectId is the project a request is limited to, if any. */
 function selectedProjectId(
   ctx: AuthorizationContext,
   req: NextApiRequest,
 ): SelectedProjectId {
   const bound = boundProjectId(ctx);
-  const named = namedProjectId(req);
-  if (bound && named && named !== bound) {
+  if (bound) return boundKeyProjectId(bound, req);
+  return { success: true, projectId: namedProjectId(req) };
+}
+
+/** boundKeyProjectId limits a bound key to its project, ignoring the header but refusing a Basic auth username naming another. */
+function boundKeyProjectId(
+  bound: string,
+  req: NextApiRequest,
+): SelectedProjectId {
+  const username = basicAuthProjectId(req);
+  if (username && username !== bound) {
     return forbiddenError(
-      `The API Key is not authorized to access project '${named}'`,
+      `The API Key is not authorized to access project '${username}'`,
     );
   }
-  return { success: true, projectId: bound ?? named };
+  return { success: true, projectId: bound };
 }
 
 /** boundProjectId is the project an API key is bound to, if any. */
@@ -163,6 +172,11 @@ function namedProjectId(req: NextApiRequest): string | undefined {
     req.headers[`x-${projectIdHeader}`] ?? req.headers[projectIdHeader],
   );
   if (header) return header;
+  return basicAuthProjectId(req);
+}
+
+/** basicAuthProjectId reads a project id sent as the Basic auth username. */
+function basicAuthProjectId(req: NextApiRequest): string | undefined {
   const credential = parseAuthorizationHeader(req.headers.authorization);
   if (credential.kind !== "basic" || isApiKey(credential.publicKey)) {
     return undefined;
