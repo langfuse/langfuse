@@ -612,7 +612,7 @@ export const eventsRouter = createTRPCRouter({
    * events-backed writes.
    */
   topicsTranscriptByTraceId: auditedQuery(
-    protectedGetEventsTraceProcedure.input(
+    protectedProjectProcedure.input(
       zodSchema.object({
         projectId: zodSchema.string(),
         traceId: zodSchema.string(),
@@ -646,7 +646,7 @@ export const eventsRouter = createTRPCRouter({
             loaded = await loadTopicTranscript({
               projectId: input.projectId,
               traceId: input.traceId,
-              timestamp: ctx.trace?.timestamp ?? input.timestamp,
+              timestamp: input.timestamp,
             });
           } catch (error) {
             if (error instanceof TopicTraceTooLarge)

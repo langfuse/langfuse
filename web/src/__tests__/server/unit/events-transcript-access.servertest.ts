@@ -18,6 +18,15 @@ const mocks = vi.hoisted(() => {
       observations: [],
       totalCount: 0,
     })),
+    getTraceByIdFromEventsTable: vi.fn(async () => ({
+      id: "trace-id",
+      projectId: "project-id",
+      timestamp: new Date("2026-01-01"),
+      public: false,
+      sessionId: null,
+      input: null,
+      output: null,
+    })),
     loadTopicTranscript: vi.fn(),
   };
 });
@@ -26,15 +35,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedServer>()),
   getObservationsForTraceFromEventsTable:
     mocks.getObservationsForTraceFromEventsTable,
-  getTraceByIdFromEventsTable: vi.fn(async () => ({
-    id: "trace-id",
-    projectId: "project-id",
-    timestamp: new Date("2026-01-01"),
-    public: false,
-    sessionId: null,
-    input: null,
-    output: null,
-  })),
+  getTraceByIdFromEventsTable: mocks.getTraceByIdFromEventsTable,
 }));
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -81,6 +82,7 @@ describe("events transcript access", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
   beforeEach(() => {
     mocks.getObservationsForTraceFromEventsTable.mockClear();
+    mocks.getTraceByIdFromEventsTable.mockClear();
     mocks.loadTopicTranscript.mockReset();
     Object.assign(env, {
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false",
@@ -268,4 +270,29 @@ describe("events transcript access", () => {
       expect(text).toContain("[error TOOL bash] exit code 1");
     },
   );
+
+  it("topicsTranscriptByTraceId returns empty transcript when trace has no v4 event rows", async () => {
+    mocks.getTraceByIdFromEventsTable.mockResolvedValueOnce(null as never);
+    mocks.loadTopicTranscript.mockResolvedValue({
+      transcript: null,
+      executionIssues: [],
+    });
+
+    const result = await createCaller({
+      email: "user@example.com",
+      role: "MEMBER",
+      flags: [],
+      defaults: [],
+    }).events.topicsTranscriptByTraceId({
+      projectId: "project-id",
+      traceId: "legacy-only-trace-id",
+    });
+
+    expect(result).toEqual({
+      text: null,
+      hasContent: false,
+      tooLarge: false,
+    });
+    expect(mocks.getTraceByIdFromEventsTable).not.toHaveBeenCalled();
+  });
 });
