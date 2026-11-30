@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { type DatasetRunItemDomain } from "@langfuse/shared";
 import { calculateRecursiveCost } from "../lib/costCalculations";
 import { type ObservationTuple } from "@langfuse/shared/src/server";

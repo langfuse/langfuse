@@ -92,6 +92,7 @@ function AddDomainDialogContent({
   return (
     <Dialog
       title="Add a domain"
+      noCapture
       actions={[
         {
           label: "Add",

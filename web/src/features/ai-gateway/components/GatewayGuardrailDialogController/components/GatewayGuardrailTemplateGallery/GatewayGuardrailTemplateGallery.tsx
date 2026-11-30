@@ -1,4 +1,5 @@
-import { ChevronRight } from "@langfuse/icons";
+import { ChevronRight, Split } from "@langfuse/icons";
+import { LakeraMark } from "@langfuse/icons/brand";
 import { SiOpenai } from "@langfuse/icons/si";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -7,7 +8,7 @@ import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   type GatewayGuardrailTemplate,
   type GatewayGuardrailTemplatePreview,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { cn } from "@/src/utils/tailwind";
 
 import styles from "./GatewayGuardrailTemplateGallery.module.css";
@@ -192,6 +193,10 @@ function TemplatePreview({
         return <AwsColorLogo />;
       case "openai":
         return <SiOpenai size="xl" aria-hidden />;
+      case "lakera":
+        return <LakeraMark size="xl" aria-hidden />;
+      case "decision_model":
+        return <Split size="xl" aria-hidden />;
     }
   }
   return (

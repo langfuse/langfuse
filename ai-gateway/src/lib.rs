@@ -1,3 +1,4 @@
+mod aws_sigv4;
 mod capture;
 pub mod config;
 mod correlation;

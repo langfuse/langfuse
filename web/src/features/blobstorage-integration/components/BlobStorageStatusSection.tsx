@@ -25,7 +25,7 @@ export const BlobStorageStatusSection = ({
       {config.lastError && (
         <div className="mb-4">
           <Banner variant="error" title="Last export failed">
-            {config.lastError}
+            <span className="ph-no-capture">{config.lastError}</span>
             {config.lastErrorAt && (
               <>
                 <br />

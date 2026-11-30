@@ -105,7 +105,7 @@ const buildOrderByClause = (
   entries: OrderByEntry[],
   options: OrderByColumnsOptions = {},
 ) => {
-  if (!entries.length) {
+  if (entries.length === 0) {
     return undefined;
   }
 
@@ -811,7 +811,7 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
   protected buildSelectClause(): string {
     // Build field expressions from field keys
     // Exclude fields that have custom handling (IO, metadata)
-    let fieldsToExclude: string[] = [];
+    const fieldsToExclude: string[] = [];
     if (this.ioFields) {
       fieldsToExclude.push("input", "output");
     }

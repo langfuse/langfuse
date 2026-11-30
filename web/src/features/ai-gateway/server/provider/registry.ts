@@ -141,6 +141,25 @@ const GatewayFailClosedCachedGuardrailSchema =
     scope: GatewayCachedGuardrailScopeSchema.optional(),
   }).strict();
 
+const GatewayResolveAwsSigV4AuthSchema = z
+  .object({
+    type: z.literal("aws-sigv4"),
+    access_key_id: z.string(),
+    secret_access_key: z.string(),
+    session_token: z.string().optional(),
+    region: z.string(),
+    service: z.literal("bedrock"),
+  })
+  .strict();
+
+const GatewayDecisionModelWireQuestionSchema = z
+  .object({
+    name: z.string().min(1),
+    instructions: z.string().min(1),
+    threshold: z.number().min(0).max(1),
+  })
+  .strict();
+
 /**
  * Cached shape in Redis: external guardrail credentials stay encrypted until
  * `/resolve` builds the response, matching provider connections.
@@ -160,6 +179,7 @@ export const GatewayCachedGuardrailsSchema = z.array(
         guardrail_version: z.string(),
         region: z.string(),
         encrypted_credential: z.string(),
+        encrypted_external_id: z.string().nullable().optional(),
       })
       .strict(),
     z
@@ -171,6 +191,33 @@ export const GatewayCachedGuardrailsSchema = z.array(
         scope: GatewayCachedGuardrailScopeSchema.optional(),
         region: z.string(),
         encrypted_credential: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("lakera"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        region: z.string(),
+        project_id: z.string().optional(),
+        encrypted_credential: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("decision_model"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        provider: z.enum(gatewayProviderIds),
+        base_url: z.url(),
+        model: z.string(),
+        questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
+        encrypted_credential: z.string(),
+        encrypted_extra_headers: z.string().nullable().optional(),
       })
       .strict(),
   ]),
@@ -196,7 +243,8 @@ const GatewayResolveGuardrailsSchema = z.array(
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
-        api_key: z.string(),
+        api_key: z.string().optional(),
+        auth: GatewayResolveAwsSigV4AuthSchema.optional(),
       })
       .strict(),
     z
@@ -210,6 +258,37 @@ const GatewayResolveGuardrailsSchema = z.array(
         patterns: z.tuple([]),
         region: z.string(),
         api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("lakera"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        region: z.string(),
+        project_id: z.string().optional(),
+        api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("decision_model"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        provider: z.enum(gatewayProviderIds),
+        base_url: z.url(),
+        model: z.string(),
+        questions: z.array(GatewayDecisionModelWireQuestionSchema).min(1),
+        api_key: z.string(),
+        extra_headers: z.record(z.string(), z.string()).optional(),
       })
       .strict(),
   ]),
@@ -239,6 +318,7 @@ export const GatewayResolveResponseSchema = z
               value: z.string(),
             })
             .strict(),
+          GatewayResolveAwsSigV4AuthSchema,
         ]),
       })
       .strict(),
