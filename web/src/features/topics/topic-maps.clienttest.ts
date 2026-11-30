@@ -31,6 +31,17 @@ describe("resolveTopicMapSelection", () => {
       id: "support",
     });
   });
+
+  it("falls back to the first snapshot when no live maps remain", () => {
+    const snapshotsOnly = {
+      rules: [],
+      analyses: [{ id: "refunds" }],
+    } as unknown as TopicMapsOverview;
+    expect(resolveTopicMapSelection(snapshotsOnly, "rule:deleted")).toEqual({
+      kind: "analysis",
+      id: "refunds",
+    });
+  });
 });
 
 describe("topicNextRefitLabel", () => {

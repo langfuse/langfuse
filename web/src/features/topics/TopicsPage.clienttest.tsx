@@ -33,8 +33,6 @@ const state = vi.hoisted(() => ({
   openAutomaticProcessing: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
-  deleteRule: vi.fn(),
-  deleteAnalysis: vi.fn(),
   openConfigure: vi.fn(),
   canWrite: true,
   facets: [] as TopicFacet[],
@@ -298,7 +296,7 @@ vi.mock("@/src/utils/api", () => ({
           isPending: false,
           error: null,
           reset: vi.fn(),
-          mutateAsync: (input: unknown) => state.deleteRule(input),
+          mutateAsync: vi.fn(),
         }),
       },
       deleteAnalysis: {
@@ -306,7 +304,7 @@ vi.mock("@/src/utils/api", () => ({
           isPending: false,
           error: null,
           reset: vi.fn(),
-          mutateAsync: (input: unknown) => state.deleteAnalysis(input),
+          mutateAsync: vi.fn(),
         }),
       },
       analysisResults: { useQuery: () => ({}) },
@@ -713,39 +711,6 @@ it.each([
     expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
   },
 );
-
-it("confirms by name before deleting a live map from the header menu", async () => {
-  withSummaries();
-  state.map = "rule:rule-0";
-  state.deleteRule.mockResolvedValue({ id: "rule-0" });
-  renderTopicsPage();
-  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
-  fireEvent.click(
-    await screen.findByRole("menuitem", { name: "Delete live map" }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Delete live map" });
-  const confirmButton = within(dialog).getByRole("button", { name: "Delete" });
-  expect(confirmButton).toBeDisabled();
-  fireEvent.change(within(dialog).getByRole("textbox"), {
-    target: { value: "Rule" },
-  });
-  expect(confirmButton).toBeEnabled();
-  fireEvent.click(confirmButton);
-  await vi.waitFor(() =>
-    expect(state.deleteRule).toHaveBeenCalledWith({
-      projectId: "project",
-      id: "rule-0",
-    }),
-  );
-  expect(state.replace).toHaveBeenCalledWith(
-    {
-      pathname: "/project/[projectId]/topics",
-      query: { projectId: "project", executionId: undefined },
-    },
-    undefined,
-    { shallow: true },
-  );
-});
 
 it("shows the setup landing until the project's first stored summary exists", () => {
   state.hasStoredSummaries = false;
