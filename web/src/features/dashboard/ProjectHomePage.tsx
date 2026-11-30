@@ -35,7 +35,6 @@ import {
 
 import { type ViewVersion } from "@langfuse/shared/query";
 import { useEnvironmentFilterOptionsCache } from "@/src/hooks/use-environment-filter-options-cache";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   DashboardQuerySchedulerProvider,
   getDashboardQuerySchedulerMaxConcurrent,
@@ -63,7 +62,7 @@ export default function ProjectHomePage() {
     return (
       <Page withPadding scrollable headerProps={{ title: "Home" }}>
         <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         </div>
       </Page>
     );
@@ -547,7 +546,7 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
         </PageHeaderControlsPortal>
         {!isDashboardDataReady || isResolvingDashboard ? (
           <div className="flex h-3/4 min-h-36 w-full items-center justify-center rounded-md">
-            <Skeleton className="h-full w-full" />
+            <div className="bg-skeleton h-full w-full rounded-md" />
           </div>
         ) : (
           <DashboardGrid

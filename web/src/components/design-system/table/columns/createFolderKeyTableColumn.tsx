@@ -1,9 +1,8 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { type CellContext, type RowData } from "@tanstack/react-table";
 import { Folder } from "@langfuse/icons";
 
 import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   createTableColumn,
   type TableColumnOptions,
@@ -31,7 +30,7 @@ export function createFolderKeyTableColumn<
 }) {
   return createTableColumn<TData, TValue>({
     ...options,
-    loadingCell: <Skeleton className="h-4 w-1/2" />,
+    loadingCell: <SkeletonText length={14} />,
     renderCell: (value, context) => {
       const cell = getCell(value, context);
       if (!cell) return null;

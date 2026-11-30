@@ -4,7 +4,6 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
 } from "@/src/components/ui/resizable";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import useSessionStorage from "@/src/components/useSessionStorage";
 import { CommentsSection } from "@/src/features/annotation-queues/components/shared/CommentsSection";
 import { useActiveCell } from "@/src/features/datasets/contexts/ActiveCellProvider";
@@ -15,7 +14,8 @@ import { useCallback } from "react";
 
 export const AnnotationPanel = ({ projectId }: { projectId: string }) => {
   const { activeCell, clearActiveCell, setCommentDraft } = useActiveCell();
-  if (!activeCell) return <Skeleton className="h-full w-full" />;
+  if (!activeCell)
+    return <div className="bg-skeleton h-full w-full rounded-md" />;
   return (
     <ActiveAnnotationPanel
       key={JSON.stringify([
@@ -113,7 +113,7 @@ function ActiveAnnotationPanel({
             )}
           </>
         ) : (
-          <Skeleton className="h-full w-full" />
+          <div className="bg-skeleton h-full w-full rounded-md" />
         )}
       </ResizablePanel>
       <ResizableHandle withHandle />
