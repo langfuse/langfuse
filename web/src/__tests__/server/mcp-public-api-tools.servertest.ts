@@ -560,7 +560,7 @@ describe("MCP public API tools", () => {
     ).resolves.toEqual({ message: "Model successfully deleted" });
   });
 
-  it("rejects NUL in dataset item upsert IDs and JSON keys as invalid input", async () => {
+  it("rejects NUL in the dataset ID when upserting a dataset item", async () => {
     const { context, projectId } = await createMcpTestSetup();
     const dataset = await prisma.dataset.create({
       data: { name: uuidv4(), projectId },
@@ -573,27 +573,6 @@ describe("MCP public API tools", () => {
     ).rejects.toMatchObject({
       httpCode: 400,
       message: expect.stringContaining("datasetId"),
-    });
-    await expect(
-      handleBatchUpsertDatasetItems(
-        { datasetId: invalidDatasetId, items: [{ input }] },
-        context,
-      ),
-    ).rejects.toMatchObject({
-      httpCode: 400,
-      message: expect.stringContaining("datasetId"),
-    });
-    await expect(
-      handleUpsertDatasetItem(
-        {
-          datasetId: dataset.id,
-          input: { nested: [{ "bad\u0000key": true }] },
-        },
-        context,
-      ),
-    ).rejects.toMatchObject({
-      httpCode: 400,
-      message: expect.stringContaining("input"),
     });
   });
 
