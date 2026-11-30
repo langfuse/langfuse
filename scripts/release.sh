@@ -102,7 +102,8 @@ open_url_in_browser() {
       ;;
     Linux)
       if command -v xdg-open >/dev/null 2>&1; then
-        xdg-open "$url" >/dev/null 2>&1 || true
+        xdg-open "$url" </dev/null >/dev/null 2>&1 &
+        disown 2>/dev/null || true
       fi
       ;;
     MINGW* | MSYS* | CYGWIN*)

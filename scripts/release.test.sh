@@ -57,13 +57,17 @@ printf 'https://github.com/langfuse/langfuse/actions/runs/123456789\n'
 EOF
 chmod +x "${STUB_BIN}/gh"
 
-for opener in open xdg-open cmd.exe; do
-  cat > "${STUB_BIN}/${opener}" <<EOF
+cat > "${STUB_BIN}/uname" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "\${@: -1}" >> "${OPEN_LOG}"
+printf 'Darwin\n'
 EOF
-  chmod +x "${STUB_BIN}/${opener}"
-done
+chmod +x "${STUB_BIN}/uname"
+
+cat > "${STUB_BIN}/open" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$1" >> "${OPEN_LOG}"
+EOF
+chmod +x "${STUB_BIN}/open"
 
 # 1. Clean repo (no unpromoted migrations): dispatches cut-release.yml with expected_sha, prints run URL + approval reminder, and opens browser
 (
