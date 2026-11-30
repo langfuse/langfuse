@@ -6,6 +6,7 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import {
   type BaseError,
   type ForbiddenError,
+  type InvalidRequestError,
   type LangfuseNotFoundError,
   hasEntitlementBasedOnPlan,
   publicKeyPrefix,
@@ -18,6 +19,7 @@ import { authenticator } from "@/src/features/apiKey/authenticator";
 import { parseAuthorizationHeader } from "@/src/features/apiKey/helpers/parseAuthorizationHeader";
 import {
   forbiddenError,
+  invalidRequestError,
   notFoundError,
   type AuthorizationContext,
   type ErrorResult,
@@ -143,7 +145,7 @@ function selectedProjectId(
 ): SelectedProjectId {
   const bound = boundProjectId(ctx);
   if (bound) return boundKeyProjectId(ctx, bound, req);
-  return { success: true, projectId: namedProjectId(ctx, req) };
+  return namedProjectId(ctx, req);
 }
 
 /** boundKeyProjectId limits a bound key to its project, ignoring the header but refusing a Basic auth username naming another. */
@@ -167,16 +169,26 @@ function boundProjectId(ctx: AuthorizationContext): string | undefined {
   return ctx.principal.boundResource.projectId;
 }
 
-/** namedProjectId reads the project a request names in its header or Basic auth username. */
+/** namedProjectId reads the project a key without one names in its header or Basic auth username, refusing the two when they disagree. */
 function namedProjectId(
   ctx: AuthorizationContext,
   req: NextApiRequest,
-): string | undefined {
-  const header = firstValue(
+): SelectedProjectId {
+  const header = headerProjectId(req);
+  const username = basicAuthProjectId(ctx, req);
+  if (header && username && header !== username) {
+    return invalidRequestError(
+      `Project ids from the '${projectIdHeader}' header and authorization header disagree`,
+    );
+  }
+  return { success: true, projectId: header ?? username };
+}
+
+/** headerProjectId reads the project named in the project id header or its x- alias. */
+function headerProjectId(req: NextApiRequest): string | undefined {
+  return firstValue(
     req.headers[`x-${projectIdHeader}`] ?? req.headers[projectIdHeader],
   );
-  if (header) return header;
-  return basicAuthProjectId(ctx, req);
 }
 
 /** basicAuthProjectId reads a project id sent as the Basic auth username, skipping a key's own public key. */
@@ -263,4 +275,4 @@ type ReadableProjectIds =
 /** SelectedProjectId is the project a request is limited to, if any, or the error refusing it. */
 type SelectedProjectId =
   | (Success & { projectId: string | undefined })
-  | ErrorResult<ForbiddenError>;
+  | ErrorResult<ForbiddenError | InvalidRequestError>;

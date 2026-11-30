@@ -316,6 +316,18 @@ describe("Projects API", () => {
       ]);
     });
 
+    it("returns 400 when an organization key's header and Basic auth username disagree", async () => {
+      const result = await makeAPICall<{ message: string }>(
+        "GET",
+        "/api/public/projects",
+        undefined,
+        createBasicAuthHeader(projectId, orgSecretKey),
+        { "langfuse-project-id": "other-project" },
+      );
+
+      expect(result.status).toBe(400);
+    });
+
     it("returns 404 when an organization key names a project outside its organization", async () => {
       const { projectId: otherProjectId } = await createOrgProjectAndApiKey();
 
