@@ -485,8 +485,8 @@ function processingDescription(enabled: boolean, activeRuleCount: number) {
   if (!enabled) {
     if (activeRuleCount > 0) {
       return activeRuleCount === 1
-        ? "Automatic analysis is off for this project. 1 rule is still active and will resume when Topics is turned back on."
-        : `Automatic analysis is off for this project. ${activeRuleCount} rules are still active and will resume when Topics is turned back on.`;
+        ? "Automatic analysis is off for this project. All rules are paused while Topics is off; 1 rule will resume when you turn Topics back on."
+        : `Automatic analysis is off for this project. All rules are paused while Topics is off; ${activeRuleCount} rules will resume when you turn Topics back on.`;
     }
     return "Automatic analysis is off for this project. All rules are paused until you turn Topics back on and re-activate them.";
   }
@@ -530,9 +530,9 @@ function processingConfirmCopy(
 }
 
 function ruleStatusBadge(processingEnabled: boolean, ruleEnabled: boolean) {
-  if (!ruleEnabled) return <Badge text="PAUSED" size="sm" color="filled" />;
-  if (processingEnabled) return <Badge text="LIVE" size="sm" color="success" />;
-  return <Badge text="ACTIVE" size="sm" color="warning" />;
+  if (processingEnabled && ruleEnabled)
+    return <Badge text="LIVE" size="sm" color="success" />;
+  return <Badge text="PAUSED" size="sm" color="filled" />;
 }
 
 function TopicsProcessingSection({
@@ -665,12 +665,8 @@ function TopicsProcessingSection({
                       size="sm"
                       color="green"
                       aria-label={`Toggle ${rule.name}`}
-                      checked={rule.enabled}
-                      disabled={
-                        !canWrite ||
-                        ruleBusy ||
-                        (!control.enabled && !rule.enabled)
-                      }
+                      checked={control.enabled && rule.enabled}
+                      disabled={!canWrite || !control.enabled || ruleBusy}
                       onCheckedChange={(next) => {
                         Promise.resolve(
                           control.onSetRuleEnabled(rule.id, next),

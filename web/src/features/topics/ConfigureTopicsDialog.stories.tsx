@@ -316,9 +316,9 @@ export const ConfirmTurnOnWithActiveRules = meta.story({
     });
 
     await expect(masterSwitch).not.toBeChecked();
-    await expect(body.getAllByText("ACTIVE")).toHaveLength(2);
-    await expect(supportSwitch).toBeChecked();
-    await expect(supportSwitch).toBeEnabled();
+    await expect(body.getAllByText("PAUSED")).toHaveLength(3);
+    await expect(supportSwitch).not.toBeChecked();
+    await expect(supportSwitch).toBeDisabled();
     await expect(onboardingSwitch).not.toBeChecked();
     await expect(onboardingSwitch).toBeDisabled();
 
@@ -334,5 +334,6 @@ export const ConfirmTurnOnWithActiveRules = meta.story({
     );
     await expect(masterSwitch).toBeChecked();
     await expect(body.getAllByText("LIVE")).toHaveLength(2);
+    await expect(body.getAllByText("PAUSED")).toHaveLength(1);
   },
 });
