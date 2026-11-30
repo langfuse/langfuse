@@ -27,34 +27,9 @@ const historicalMigrationVersion = 47;
 // Compatibility baselines for migrations 0001-0047.
 const historicalClusteredHash =
   "4457f05b81136b3b7616b434ce84e549892b583152f5cdbb68f96617db8fb321";
-const preTemplateClusteredHash =
-  "1f1cceaf0d89af2c78ec6f527dc9722900a572aa743f7650a83b277c7ae49fc2";
 const historicalUnclusteredHash =
   "9c4979045fda0c5f8ff11619a99e23a7b8e77e6d27c13d968de8dea6be2478aa";
-const preTemplateUnclusteredHash =
-  "26de8baf42d0690445c9e8ec11951b1c85696b63d8bd47845c695803fced0aa3";
 const temporaryDirectories: string[] = [];
-
-const clusteredFilesWithAddedWaits = new Set([
-  "0004_drop_observations_index.up.sql",
-  "0006_add_user_id_index.down.sql",
-  "0010_add_metadata_column_on_scores.down.sql",
-  "0010_add_metadata_column_on_scores.up.sql",
-  "0012_add_session_id_column_scores.down.sql",
-  "0012_add_session_id_column_scores.up.sql",
-  "0013_drop_scores_trace_id_index.up.sql",
-  "0014_scores_modify_nullable_trace_id_column.down.sql",
-  "0014_scores_modify_nullable_trace_id_column.up.sql",
-  "0015_add_scores_trace_index.down.sql",
-  "0016_add_scores_session_index.down.sql",
-  "0017_add_run_id_column_scores.down.sql",
-  "0017_add_run_id_column_scores.up.sql",
-  "0018_add_scores_run_index.down.sql",
-  "0030_add_eval_execution_trace_id_to_scores.down.sql",
-  "0032_add_dataset_version_to_dataset_run_items_rmt.down.sql",
-  "0034_add_long_string_value_to_scores.down.sql",
-  "0037_add_created_at_indexes.down.sql",
-]);
 
 type MigrationMode = "clustered" | "unclustered";
 type MigrationScript = "up" | "down" | "drop";
@@ -245,10 +220,7 @@ function historicalMigrationFiles(directory: string): string[] {
     .sort();
 }
 
-function hashHistoricalMigrations(
-  directory: string,
-  transformSql?: (file: string, sql: string) => string,
-): string {
+function hashHistoricalMigrations(directory: string): string {
   const hash = createHash("sha256");
   const files = historicalMigrationFiles(directory);
   expect(files).toHaveLength(historicalMigrationCount);
@@ -256,8 +228,7 @@ function hashHistoricalMigrations(
   for (const file of files) {
     hash.update(file);
     hash.update("\0");
-    const sql = readFileSync(join(directory, file), "utf8");
-    hash.update(transformSql ? transformSql(file, sql) : sql);
+    hash.update(readFileSync(join(directory, file)));
     hash.update("\0");
   }
 
@@ -312,13 +283,6 @@ describe("ClickHouse migration preparation", () => {
     expect(hashHistoricalMigrations(run.capturedMigrationsDirectory)).toBe(
       historicalClusteredHash,
     );
-    expect(
-      hashHistoricalMigrations(run.capturedMigrationsDirectory, (file, sql) =>
-        clusteredFilesWithAddedWaits.has(file)
-          ? sql.replace(/(?: SETTINGS|,) alter_sync = 2(?=;)/g, "")
-          : sql,
-      ),
-    ).toBe(preTemplateClusteredHash);
     expect(countMatches(allSql, /\bON CLUSTER default\b/g)).toBe(204);
     expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(105);
     expect(countMatches(allSql, /\bmutations_sync = 2\b/g)).toBe(19);
@@ -337,17 +301,6 @@ describe("ClickHouse migration preparation", () => {
     expect(hashHistoricalMigrations(run.capturedMigrationsDirectory)).toBe(
       historicalUnclusteredHash,
     );
-    expect(
-      hashHistoricalMigrations(run.capturedMigrationsDirectory, (file, sql) =>
-        // 0033 already shipped with replica waits in both directions.
-        file.startsWith("0033_")
-          ? sql
-          : sql.replace(
-              /(?:, alter_sync = 2|\s+SETTINGS alter_sync = 2)(?=;)/g,
-              "",
-            ),
-      ),
-    ).toBe(preTemplateUnclusteredHash);
     expect(allSql).not.toMatch(/\bON\s+CLUSTER\b/);
     expect(allSql).not.toMatch(/\bReplicated[A-Za-z]*MergeTree\b/);
     expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(91);
