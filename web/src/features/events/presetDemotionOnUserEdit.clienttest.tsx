@@ -19,6 +19,7 @@ import { useSidebarFilterState } from "@/src/features/filters/hooks/useSidebarFi
 import { useTableViewManager } from "../../components/table/table-view-presets/hooks/useTableViewManager";
 import { KeyValueFilterBuilder } from "@/src/components/table/KeyValueFilterBuilder";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
+import { migrateEventsOrderBy } from "@/src/features/events/lib/eventsTableStatePolicy";
 import {
   demoteViewOnUserFilterEdit,
   type ViewDemotionControllers,
@@ -204,7 +205,13 @@ const storedViewId = () => {
 /** Mirrors the EventsTable wiring: sidebar filter state with the demotion
  * callback (reading late-bound view controllers through a ref), and the view
  * manager applying saved-view filters with origin "saved_view". */
-function Harness({ projectId = PROJECT_ID }: { projectId?: string }) {
+function Harness({
+  projectId = PROJECT_ID,
+  userView = USER_VIEW_STATE,
+}: {
+  projectId?: string;
+  userView?: TableViewPresetState;
+}) {
   const viewControllersRef = useRef<ViewDemotionControllers | null>(null);
   const [orderBy, setOrderBy] = useOrderByState(null);
   const resetSearchDraftRef = useRef<((filters: FilterState) => void) | null>(
@@ -271,7 +278,11 @@ function Harness({ projectId = PROJECT_ID }: { projectId?: string }) {
       setColumnVisibility: () => {},
     },
     validationContext: {
-      columns: [],
+      migrateOrderBy: migrateEventsOrderBy,
+      columns: [
+        { id: "traceName", accessorKey: "traceName", enableSorting: false },
+        { id: "startTime", accessorKey: "startTime", enableSorting: true },
+      ],
       filterColumnDefinition: TEST_FILTER_CONFIG.columnDefinitions,
     },
     currentFilterState: queryFilter.explicitFilterState,
@@ -332,7 +343,7 @@ function Harness({ projectId = PROJECT_ID }: { projectId?: string }) {
         onClick={() => {
           // Mirrors the saved-views drawer's handleSelectView.
           handleSetViewId(USER_VIEW_ID);
-          applyViewState(USER_VIEW_STATE, {
+          applyViewState(userView, {
             trigger: "select",
             viewId: USER_VIEW_ID,
           });
@@ -741,6 +752,22 @@ describe("saved-view demotion on user filter edits", () => {
     fireEvent.click(screen.getByRole("button", { name: "apply-user-view" }));
     expect(screen.queryByDisplayValue("pending-key")).not.toBeInTheDocument();
     expect(screen.getByDisplayValue("eu")).toBeInTheDocument();
+  });
+
+  it("applies a saved view with a retired name sort newest first", () => {
+    render(
+      <Harness
+        userView={{
+          ...USER_VIEW_STATE,
+          orderBy: { column: "traceName", order: "ASC" },
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "apply-user-view" }));
+    expect(queryParamStore.get("orderBy")).toEqual({
+      column: "startTime",
+      order: "DESC",
+    });
   });
 
   it("keeps selection for unchanged sorting and clears it when the sort changes", async () => {

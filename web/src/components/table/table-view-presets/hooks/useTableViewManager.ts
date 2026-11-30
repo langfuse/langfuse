@@ -59,6 +59,7 @@ interface UseTableStateProps {
     filterColumnDefinition?: ColumnDefinition[];
     expandableFilterColumns?: string[];
     migrateFilterState?: FilterStateMigration;
+    migrateOrderBy?: (orderBy: OrderByState) => OrderByState;
     /**
      * Runs on a persisted saved-view `columnOrder` before it is applied, so a
      * table whose default column position changed can reposition a stale column
@@ -339,15 +340,15 @@ export function useTableViewManager({
       /**
        * Validate orderBy and filters
        */
-      let validOrderBy: OrderByState | null = null;
+      const requestedOrderBy = validationContext.migrateOrderBy
+        ? validationContext.migrateOrderBy(viewData.orderBy)
+        : viewData.orderBy;
+      const validOrderBy = validateOrderBy(
+        requestedOrderBy,
+        validationContext.columns,
+        validationContext.filterColumnDefinition,
+      );
       let validFilters: FilterState = [];
-      if (viewData.orderBy) {
-        validOrderBy = validateOrderBy(
-          viewData.orderBy,
-          validationContext.columns,
-          validationContext.filterColumnDefinition,
-        );
-      }
 
       // Validate and apply filters
       if (viewData.filters) {
@@ -359,7 +360,7 @@ export function useTableViewManager({
       }
 
       if (
-        !isEqual(validOrderBy, viewData.orderBy) ||
+        !isEqual(validOrderBy, requestedOrderBy) ||
         validFilters.length !== viewData.filters.length
       ) {
         showErrorToast(

@@ -188,7 +188,11 @@ import {
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import type { CompareOp } from "@/src/features/search-bar/lib/ast";
-import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
+import {
+  defaultEventsOrderBy,
+  getEventsTableStatePolicy,
+  migrateEventsOrderBy,
+} from "@/src/features/events/lib/eventsTableStatePolicy";
 import {
   useFacetOptionsWithObservedMetadata,
   useObservedMetadataPaths,
@@ -306,8 +310,6 @@ export type EventsTableProps = {
   showAllEnvironments?: boolean;
 };
 
-const defaultEventsOrderBy = { column: "startTime", order: "DESC" } as const;
-
 // Build the start-time filters for an absolute date range (lower bound
 // always, upper bound when present). Shared by the live table-rows range and the
 // tick-decoupled facet-options range.
@@ -423,12 +425,7 @@ export default function ObservationsEventsTable({
 
   const [requestedOrderBy, setOrderByState] =
     useOrderByState(defaultEventsOrderBy);
-  // Older table URLs can still request an alphabetical sort.
-  const orderByState =
-    requestedOrderBy?.column === "name" ||
-    requestedOrderBy?.column === "traceName"
-      ? defaultEventsOrderBy
-      : requestedOrderBy;
+  const orderByState = migrateEventsOrderBy(requestedOrderBy);
 
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
 
@@ -1882,6 +1879,7 @@ export default function ObservationsEventsTable({
     },
     validationContext: {
       columns,
+      migrateOrderBy: migrateEventsOrderBy,
       filterColumnDefinition: eventsFilterConfig.columnDefinitions,
       expandableFilterColumns: eventsFilterConfig.facets.map(
         (facet) => facet.column,
