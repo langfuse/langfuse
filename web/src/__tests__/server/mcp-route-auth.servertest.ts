@@ -19,6 +19,7 @@ import { prisma, type SystemRole } from "@langfuse/shared/src/db";
 import mcpHandler from "@/src/pages/api/public/mcp";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { handleListProjects } from "@/src/features/mcp/server/projects/tools/listProjects";
+import { getEnabledTools } from "@/src/features/mcp/server/tools";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
 import { mockKeyContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
@@ -184,11 +185,13 @@ describe("MCP route auth", () => {
     });
   });
 
-  it("lists only its own project for a project key", async () => {
-    const result = await handleListProjects({}, await connect(projectKey));
-    expect(result).toEqual({
-      projects: [expect.objectContaining({ id: projectId })],
-    });
+  it("offers listProjects only to keys bound to no project", async () => {
+    const toolNames = async (key: KeyPair) =>
+      (await getEnabledTools(await connect(key))).map(
+        (tool) => tool.definition.name,
+      );
+    await expect(toolNames(orgKey)).resolves.toContain("listProjects");
+    await expect(toolNames(projectKey)).resolves.not.toContain("listProjects");
   });
 
   it("leaves deleted projects out", async () => {
