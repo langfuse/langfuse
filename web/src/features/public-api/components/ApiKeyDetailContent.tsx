@@ -31,6 +31,8 @@ const tracingQuickstartUrl =
 const mcpDocsUrl =
   "https://langfuse.com/docs/api-and-data-platform/features/mcp-server";
 const skillInstallCommand = 'npx skills add langfuse/skills --skill "langfuse"';
+/** setupPanelClassName caps a setup tab on desktop at the Claude example's height; longer tabs scroll. */
+const setupPanelClassName = "sm:max-h-44 sm:overflow-y-auto";
 const tracingPrompt =
   "Use the Langfuse skill to add tracing to this application with Langfuse following best practices.";
 
@@ -121,11 +123,15 @@ function SetupTabs(props: { envCode: string; clients: McpHarnessCommand[] }) {
         </Tabs.List>
       </div>
       <Tabs.Content value="sdk">
-        <SdkSetupSteps envCode={props.envCode} />
+        <div className={setupPanelClassName}>
+          <SdkSetupSteps envCode={props.envCode} />
+        </div>
       </Tabs.Content>
       {props.clients.map((client) => (
         <Tabs.Content key={client.id} value={client.id}>
-          <McpClientPanel client={client} />
+          <div className={setupPanelClassName}>
+            <McpClientPanel client={client} />
+          </div>
         </Tabs.Content>
       ))}
     </Tabs>
@@ -222,7 +228,7 @@ function McpInstallPanel({
     window.location.href = install.link(secretKey);
   };
   return (
-    <div className="flex flex-col items-start gap-2">
+    <div className="bg-background flex flex-col items-start gap-2 rounded-md border p-3">
       <p className="text-muted-foreground text-sm">
         Add Langfuse to {product} with one click.
       </p>
