@@ -38,7 +38,7 @@ export function GatewayUserBudgetIndicator({
       }
     >
       {({ getTriggerProps }) => (
-        <span className="inline-flex font-mono" {...getTriggerProps()}>
+        <span className="inline-flex" {...getTriggerProps()}>
           <Button
             variant="outline"
             icon={Gauge}
