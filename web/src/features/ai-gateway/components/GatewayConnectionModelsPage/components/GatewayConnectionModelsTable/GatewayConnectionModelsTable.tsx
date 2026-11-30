@@ -6,12 +6,12 @@ import { useStore } from "zustand";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { DataTable } from "@/src/components/table/data-table";
 import type { CustomHeights } from "@/src/components/table/data-table-row-height-switch";
 import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import type { GatewayCustomModel } from "@/src/features/ai-gateway/fns/parseGatewayCustomModels";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
@@ -99,7 +99,7 @@ function GatewayConnectionModelPriceCell({
   onSetPrice?: (model: string) => void;
 }) {
   if (modelPrices === "loading") {
-    return <Skeleton className="h-5 w-24 rounded-sm" />;
+    return <SkeletonText length={12} />;
   }
 
   const matched = modelPrices[modelId];
