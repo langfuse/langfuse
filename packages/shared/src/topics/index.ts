@@ -319,7 +319,6 @@ export const topicsAutomaticProcessingSchema = z.object({
   enabled: z.boolean(),
   ruleId: topicIdSchema.optional(),
   sampling: z.number().min(0).max(1).optional(),
-  pauseRules: z.boolean().optional(),
 });
 
 export type TopicRule = z.infer<typeof topicRuleSettingsSchema> & {

@@ -28,8 +28,7 @@ export type TopicSetupNoticeState = {
 
 /**
  * Topics setup state. The page wraps itself in `ConfigureTopicsDialogController`
- * and `AutomaticProcessingDialogController` and wires their `openDialog` into
- * the header buttons and `TopicSetupNotice`.
+ * and wires its `openDialog` into the header buttons and `TopicSetupNotice`.
  */
 export function useTopicSettings({
   projectId,
@@ -101,16 +100,7 @@ export function useTopicSettings({
         ? `Could not load Topics configuration: ${configurationError.message} Reload the page to retry.`
         : null,
     },
-    automaticProcessing: {
-      ...automaticProcessing,
-      dialog: {
-        projectId,
-        rule,
-        stored: settings.data,
-        save: automaticProcessing.save,
-        saving: automaticProcessing.saving,
-      },
-    },
+    automaticProcessing,
     notice: {
       status,
     } satisfies TopicSetupNoticeState,

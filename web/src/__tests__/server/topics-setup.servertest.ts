@@ -347,68 +347,19 @@ describe("setTopicsAutomaticProcessing", () => {
     });
   });
 
-  it("pauses every active rule only when pauseRules is requested and leaves them paused on turn-on", async () => {
+  it("keeps each rule's own state across turning Topics off and on", async () => {
     modelsWork();
     const { projectId } = await twoRuleProject();
+    const [first] = await listTopicRules(projectId);
+    await setTopicRuleEnabled(projectId, first!.id, false);
+    const states = async () =>
+      (await listTopicRules(projectId)).map((rule) => rule.enabled);
+    const before = await states();
+
+    await setTopicsAutomaticProcessing(projectId, { enabled: false });
+    expect(await states()).toEqual(before);
     await setTopicsAutomaticProcessing(projectId, { enabled: true });
-    const [firstRule] = await listTopicRules(projectId);
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.enabled),
-    ).toEqual([true, true]);
-
-    const keepRules = await setTopicsAutomaticProcessing(projectId, {
-      enabled: false,
-    });
-    expect(keepRules.pausedRules).toEqual([]);
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.enabled),
-    ).toEqual([true, true]);
-
-    await setTopicsAutomaticProcessing(projectId, { enabled: true });
-
-    const processingCacheKey = `langfuse:topics:processing-active:${projectId}`;
-    const evalCacheKey = `langfuse:eval:no-trace-transcript-rules:${projectId}`;
-    await redis?.set(processingCacheKey, "1");
-    await redis?.set(evalCacheKey, "1");
-
-    const disabled = await setTopicsAutomaticProcessing(projectId, {
-      enabled: false,
-      pauseRules: true,
-    });
-
-    expect(await storedConfig(projectId)).toMatchObject({
-      enabled: false,
-      ...clearedBlock,
-    });
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.enabled),
-    ).toEqual([false, false]);
-    expect(disabled.pausedRules).toHaveLength(2);
-    expect(
-      disabled.pausedRules.every(
-        ({ before, after }) => before.enabled && !after.enabled,
-      ),
-    ).toBe(true);
-    expect(await redis?.get(processingCacheKey)).toBeNull();
-    expect(await redis?.get(evalCacheKey)).toBeNull();
-
-    const enabledResult = await setTopicsAutomaticProcessing(projectId, {
-      enabled: true,
-    });
-
-    expect(await storedConfig(projectId)).toMatchObject({
-      enabled: true,
-      ...clearedBlock,
-    });
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.enabled),
-    ).toEqual([false, false]);
-    expect(enabledResult.pausedRules).toEqual([]);
-
-    await setTopicRuleEnabled(projectId, firstRule!.id, true);
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.enabled),
-    ).toEqual([true, false]);
+    expect(await states()).toEqual(before);
   });
 
   it("writes sampling only to the named rule", async () => {
@@ -422,9 +373,7 @@ describe("setTopicsAutomaticProcessing", () => {
       }),
     ).rejects.toThrow("Choose the Topics rule");
     await setTopicsAutomaticProcessing(projectId, { enabled: false });
-    expect(
-      (await listTopicRules(projectId)).map((rule) => rule.sampling),
-    ).toEqual(before.map((rule) => rule.sampling));
+    expect(await listTopicRules(projectId)).toEqual(before);
 
     await setTopicsAutomaticProcessing(projectId, {
       enabled: false,

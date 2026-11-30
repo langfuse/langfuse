@@ -12,7 +12,7 @@ import {
   prepareTopicsModelSettings,
   writeTopicsModelSettings,
 } from "./model-config";
-import { JobConfigState, prisma, type Prisma } from "../../db";
+import { prisma, type Prisma } from "../../db";
 import {
   cacheTracingReadinessSettings,
   writeTracingReadinessSettings,
@@ -145,27 +145,17 @@ async function writeModelsAndReadiness<T>(
 
 /**
  * Turns automatic processing of new traces on or off. Turning it on requires all
- * three stored models and re-tests them after a pause, while leaving paused
- * rules paused until explicitly re-activated. Turning it off with
- * `pauseRules: true` pauses every active topic rule in the project. Either
- * direction clears a pause. Sampling is written only to the rule named by
- * `ruleId`.
+ * three stored models and re-tests them after a pause; either direction clears
+ * a pause.
+ * Sampling is written only to the rule named by `ruleId`.
  */
 export async function setTopicsAutomaticProcessing(
   projectId: string,
   input: z.input<typeof topicsAutomaticProcessingSchema>,
   userId: string | null = null,
-): Promise<{
-  ruleBefore: TopicRule | null;
-  ruleAfter: TopicRule | null;
-  pausedRules: Array<{ before: TopicRule; after: TopicRule }>;
-}> {
-  const {
-    enabled,
-    ruleId,
-    sampling,
-    pauseRules = false,
-  } = topicsAutomaticProcessingSchema.parse(input);
+): Promise<{ ruleBefore: TopicRule | null; ruleAfter: TopicRule | null }> {
+  const { enabled, ruleId, sampling } =
+    topicsAutomaticProcessingSchema.parse(input);
   if (sampling !== undefined && !ruleId)
     throw new InvalidRequestError(
       "Choose the Topics rule whose sample rate changes.",
@@ -183,11 +173,6 @@ export async function setTopicsAutomaticProcessing(
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
   if (enabled) await checkStoredTopicsModels(config);
 
-  const activeBefore =
-    !enabled && pauseRules
-      ? rules.filter((item) => item.enabled !== false)
-      : [];
-
   await prisma.$transaction(async (tx) => {
     await tx.topicConfig.update({
       where: { projectId },
@@ -199,40 +184,14 @@ export async function setTopicsAutomaticProcessing(
         updatedBy: userId,
       },
     });
-    if (activeBefore.length > 0)
-      await tx.evaluationRule.updateMany({
-        where: {
-          ...topicRuleWhere(projectId),
-          id: { in: activeBefore.map((item) => item.id) },
-          status: JobConfigState.ACTIVE,
-        },
-        data: { status: JobConfigState.INACTIVE },
-      });
     if (rule && sampling !== undefined && sampling !== rule.sampling)
       await tx.evaluationRule.update({
         where: { ...topicRuleWhere(projectId), id: rule.id },
         data: { sampling },
       });
   });
-
-  if (activeBefore.length > 0) {
-    await invalidateProjectEvalConfigCaches(projectId);
-    const rulesAfterById = new Map(
-      (await listTopicRules(projectId)).map((item) => [item.id, item]),
-    );
-    const pausedRules = activeBefore.map((before) => ({
-      before,
-      after: rulesAfterById.get(before.id) ?? { ...before, enabled: false },
-    }));
-    return {
-      ruleBefore: rule ?? null,
-      ruleAfter: rule ? (rulesAfterById.get(rule.id) ?? rule) : null,
-      pausedRules,
-    };
-  }
-
   await invalidateTopicsProcessingActive(projectId);
-  if (!rule) return { ruleBefore: null, ruleAfter: null, pausedRules: [] };
+  if (!rule) return { ruleBefore: null, ruleAfter: null };
   const ruleAfter = (await getTopicRule(projectId, rule.id)) ?? rule;
-  return { ruleBefore: rule, ruleAfter, pausedRules: [] };
+  return { ruleBefore: rule, ruleAfter };
 }

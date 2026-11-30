@@ -430,3 +430,25 @@ export const TestRefreshCooldown = meta.story({
     ).toBeVisible();
   },
 });
+
+export const TestRefreshWhileTopicsOff = meta.story({
+  name: "(Test) Refresh says why on hover while Topics is off",
+  args: {
+    refreshDisabledReason: refreshMapDisabledReason({
+      canWrite: true,
+      state: { status: "off" },
+      rule: { enabled: true, refresh: { availableAt: null, running: false } },
+      setupActive: false,
+      now,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const picker = await openPicker(canvasElement);
+    const refresh = picker.getByRole("button", { name: "Refresh" });
+    await expect(refresh).toBeDisabled();
+    await userEvent.hover(refresh.parentElement!);
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("tooltip"),
+    ).toHaveTextContent("Turn on Topics in Settings to refresh this map.");
+  },
+});

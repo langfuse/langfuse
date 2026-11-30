@@ -42,7 +42,6 @@ import {
 } from "./TopicsResultsViewSelect";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
-import { AutomaticProcessingDialogController } from "./AutomaticProcessingDialogController";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
 import { TopicSetupFlowController } from "./TopicSetupFlowController";
 import { TopicSetupNotice } from "./TopicSetupNotice";
@@ -212,21 +211,14 @@ function TopicsWorkspaceView({
       settings={modelSettings.configure.settings}
     >
       {({ openDialog: openConfigure }) => (
-        <AutomaticProcessingDialogController
-          {...modelSettings.automaticProcessing.dialog}
-        >
-          {({ openDialog: openAutomaticProcessing }) => (
-            <TopicsWorkspaceContent
-              projectId={projectId}
-              facets={facets}
-              canWrite={canWrite}
-              modelSettings={modelSettings}
-              openConfigure={openConfigure}
-              openSetup={openSetup}
-              openAutomaticProcessing={openAutomaticProcessing}
-            />
-          )}
-        </AutomaticProcessingDialogController>
+        <TopicsWorkspaceContent
+          projectId={projectId}
+          facets={facets}
+          canWrite={canWrite}
+          modelSettings={modelSettings}
+          openConfigure={openConfigure}
+          openSetup={openSetup}
+        />
       )}
     </ConfigureTopicsDialogController>
   );
@@ -234,7 +226,6 @@ function TopicsWorkspaceView({
 
 type TopicsWorkspaceContentProps = TopicsWorkspaceViewProps & {
   openConfigure: () => void;
-  openAutomaticProcessing: (initialEnabled: boolean) => void;
 };
 
 function TopicsWorkspaceContent({
@@ -244,7 +235,6 @@ function TopicsWorkspaceContent({
   modelSettings,
   openConfigure,
   openSetup,
-  openAutomaticProcessing,
 }: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
@@ -509,9 +499,6 @@ function TopicsWorkspaceContent({
     setHistoryOpen(true);
   }
   const automaticProcessing = modelSettings.automaticProcessing;
-  function turnAutomaticProcessingBackOn() {
-    openAutomaticProcessing(true);
-  }
 
   const mapCount =
     (maps.data?.rules.length ?? 0) + (maps.data?.analyses.length ?? 0);
@@ -778,7 +765,7 @@ function TopicsWorkspaceContent({
                   onStart={openSetup}
                   startBlockedReason={setupBlockedReason}
                   onKeepOff={automaticProcessing.clearPause}
-                  onTurnBackOn={turnAutomaticProcessingBackOn}
+                  onTurnBackOn={openConfigure}
                   showOnboarding={landingShown}
                 />
                 {waitingForTraces ? (

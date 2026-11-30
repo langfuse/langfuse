@@ -25,18 +25,10 @@ type TopicsProcessingRule = {
   facetCount: number;
 };
 
+/** The stored master switch and maps; the dialog drafts changes until Save. */
 type TopicsProcessingControl = {
   enabled: boolean;
-  /** A missing stored model blocks turning Topics processing on. */
-  missingModel: boolean;
   rules: TopicsProcessingRule[];
-  pending: boolean;
-  pendingRuleId: string | null;
-  error?: string | null;
-  ruleError?: string | null;
-  onClearError?: () => void;
-  onSetEnabled: (enabled: boolean) => void | Promise<void>;
-  onSetRuleEnabled: (ruleId: string, enabled: boolean) => void | Promise<void>;
 };
 
 export type TopicSlotCheck = {
@@ -50,6 +42,11 @@ export type ConfigureTopicsSaveDraft = {
   embeddingDimensions: string;
   clustering: JudgeModel | null;
   idleSeconds: string;
+  /** The drafted master switch and only the maps whose switch changed. */
+  processing?: {
+    enabled: boolean;
+    ruleChanges: Array<{ id: string; enabled: boolean }>;
+  };
 };
 
 type ConfigureTopicsDraft = {
@@ -148,6 +145,25 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const [dimensions, setDimensions] = useState(draft.embeddingDimensions);
   const [clustering, setClustering] = useState(draft.clustering);
   const [idleSeconds, setIdleSeconds] = useState(draft.idleSeconds);
+  const [processingEnabled, setProcessingEnabled] = useState(
+    processingControl?.enabled ?? draft.automaticProcessing,
+  );
+  const [ruleEnabled, setRuleEnabled] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(
+      (processingControl?.rules ?? []).map((rule) => [rule.id, rule.enabled]),
+    ),
+  );
+  const draftRules = (processingControl?.rules ?? []).map((rule) => ({
+    ...rule,
+    enabled: ruleEnabled[rule.id] ?? rule.enabled,
+  }));
+  const activeRules = draftRules.filter((rule) => rule.enabled);
+  // Pausing or resuming live maps asks first.
+  const confirmProcessing =
+    processingControl !== undefined &&
+    processingEnabled !== processingControl.enabled &&
+    activeRules.length > 0;
+  const confirmCopy = processingConfirmCopy(!processingEnabled, activeRules);
   const modelsReady = Boolean(summary && embedding && clustering);
   const testsReady =
     !slotChecks ||
@@ -177,7 +193,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
     canWrite &&
     !saving &&
     !leavesLockedEmbedding &&
-    (draft.automaticProcessing ? modelsPass : changedSlotsPass);
+    (processingEnabled ? modelsPass : changedSlotsPass);
   const commitSlot = (
     slot: "summary" | "embedding" | "clustering",
     model: JudgeModel,
@@ -185,6 +201,29 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   ) => {
     onSlotCommit?.(slot, model, nextDimensions);
   };
+  const submit = () =>
+    Promise.resolve(
+      onSave({
+        summary,
+        embedding,
+        embeddingDimensions: dimensions,
+        clustering,
+        idleSeconds,
+        ...(processingControl
+          ? {
+              processing: {
+                enabled: processingEnabled,
+                ruleChanges: draftRules
+                  .filter(
+                    (rule, index) =>
+                      rule.enabled !== processingControl.rules[index]?.enabled,
+                  )
+                  .map(({ id, enabled }) => ({ id, enabled })),
+              },
+            }
+          : {}),
+      }),
+    ).then(closeDialog);
   return (
     <Dialog
       title="Settings"
@@ -199,124 +238,134 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
         },
       ]}
     >
-      <form
-        id={formId}
-        className="flex min-h-0 flex-1 flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          Promise.resolve(
-            onSave({
-              summary,
-              embedding,
-              embeddingDimensions: dimensions,
-              clustering,
-              idleSeconds,
-            }),
-          )
-            .then(closeDialog)
-            .catch(() => undefined);
-        }}
+      <ConfirmationDialogController
+        title={confirmCopy.title}
+        text={confirmCopy.text}
+        confirmLabel={confirmCopy.confirmLabel}
+        variant={confirmCopy.variant}
+        noCapture
+        loading={saving}
+        error={saveError ?? undefined}
+        onConfirm={submit}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
-          <Banner variant="info">
-            Applies to every map in this project. Questions and filters live in
-            Edit map.
-          </Banner>
-          {processingControl ? (
-            <TopicsProcessingSection
-              control={processingControl}
-              canWrite={canWrite}
-            />
-          ) : null}
-          {paused ? (
-            <PausedNotice
-              shortLabel={paused.shortLabel}
-              pausedAgo={paused.pausedAgo}
-              message={paused.message}
-              onConfigureProviders={onConfigureProviders}
-            />
-          ) : null}
-          <SettingsSection
-            title="Models"
-            description="The connections and models used for summaries, embeddings, and clustering."
+        {({ openDialog: openConfirm }) => (
+          <form
+            id={formId}
+            className="flex min-h-0 flex-1 flex-col"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (confirmProcessing) openConfirm();
+              else submit().catch(() => undefined);
+            }}
           >
-            <ModelSlot
-              name="summary"
-              model={summary}
-              disabled={!canWrite}
-              check={slotChecks?.summary}
-              connectionMissing={paused !== null}
-              providerGroups={providerGroups}
-              onConfigureProviders={onConfigureProviders}
-              onSelect={(model) => {
-                setSummary(model);
-                commitSlot("summary", model);
-              }}
-            />
-            <ModelSlot
-              name="embedding"
-              model={embedding}
-              disabled={!canWrite}
-              check={slotChecks?.embedding}
-              dimensions={dimensions}
-              onDimensionsChange={(value) => {
-                setDimensions(value);
-                if (embedding) commitSlot("embedding", embedding, value);
-              }}
-              providerGroups={embeddingProviderGroups}
-              onConfigureProviders={onConfigureProviders}
-              onSelect={(model) => {
-                setEmbedding(model);
-                commitSlot("embedding", model);
-              }}
-            >
-              {lockedEmbedding && leavesLockedEmbedding ? (
-                <EmbeddingLockedWarning
-                  model={lockedEmbedding.model}
-                  dimensions={draft.embeddingDimensions}
+            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4">
+              <Banner variant="info">
+                Applies to every map in this project. Questions and filters live
+                in Edit map.
+              </Banner>
+              {processingControl ? (
+                <TopicsProcessingSection
+                  enabled={processingEnabled}
+                  rules={draftRules}
+                  canWrite={canWrite}
+                  modelsReady={modelsReady}
+                  onEnabledChange={setProcessingEnabled}
+                  onRuleEnabledChange={(id, enabled) =>
+                    setRuleEnabled((current) => ({ ...current, [id]: enabled }))
+                  }
                 />
               ) : null}
-            </ModelSlot>
-            <ModelSlot
-              name="clustering"
-              model={clustering}
-              disabled={!canWrite}
-              check={slotChecks?.clustering}
-              providerGroups={providerGroups}
-              onConfigureProviders={onConfigureProviders}
-              onSelect={(model) => {
-                setClustering(model);
-                commitSlot("clustering", model);
-              }}
-            />
-          </SettingsSection>
-          <SettingsSection
-            title="Trace readiness"
-            description="Set when a trace is ready to be summarized across the project."
-          >
-            <div className="flex items-center gap-2">
-              <div className="w-24 shrink-0">
-                <Input
-                  aria-label="Seconds to wait after the last observation"
-                  type="number"
-                  inputMode="numeric"
-                  min={60}
-                  max={3600}
-                  value={idleSeconds}
-                  onChange={(event) => setIdleSeconds(event.target.value)}
+              {paused ? (
+                <PausedNotice
+                  shortLabel={paused.shortLabel}
+                  pausedAgo={paused.pausedAgo}
+                  message={paused.message}
+                  onConfigureProviders={onConfigureProviders}
                 />
-              </div>
-              <p className="text-muted-foreground text-sm">
-                seconds to wait after the last observation before considering
-                the trace done and summarizing it.
-              </p>
+              ) : null}
+              <SettingsSection
+                title="Models"
+                description="The connections and models used for summaries, embeddings, and clustering."
+              >
+                <ModelSlot
+                  name="summary"
+                  model={summary}
+                  disabled={!canWrite}
+                  check={slotChecks?.summary}
+                  connectionMissing={paused !== null}
+                  providerGroups={providerGroups}
+                  onConfigureProviders={onConfigureProviders}
+                  onSelect={(model) => {
+                    setSummary(model);
+                    commitSlot("summary", model);
+                  }}
+                />
+                <ModelSlot
+                  name="embedding"
+                  model={embedding}
+                  disabled={!canWrite}
+                  check={slotChecks?.embedding}
+                  dimensions={dimensions}
+                  onDimensionsChange={(value) => {
+                    setDimensions(value);
+                    if (embedding) commitSlot("embedding", embedding, value);
+                  }}
+                  providerGroups={embeddingProviderGroups}
+                  onConfigureProviders={onConfigureProviders}
+                  onSelect={(model) => {
+                    setEmbedding(model);
+                    commitSlot("embedding", model);
+                  }}
+                >
+                  {lockedEmbedding && leavesLockedEmbedding ? (
+                    <EmbeddingLockedWarning
+                      model={lockedEmbedding.model}
+                      dimensions={draft.embeddingDimensions}
+                    />
+                  ) : null}
+                </ModelSlot>
+                <ModelSlot
+                  name="clustering"
+                  model={clustering}
+                  disabled={!canWrite}
+                  check={slotChecks?.clustering}
+                  providerGroups={providerGroups}
+                  onConfigureProviders={onConfigureProviders}
+                  onSelect={(model) => {
+                    setClustering(model);
+                    commitSlot("clustering", model);
+                  }}
+                />
+              </SettingsSection>
+              <SettingsSection
+                title="Trace readiness"
+                description="Set when a trace is ready to be summarized across the project."
+              >
+                <div className="flex items-center gap-2">
+                  <div className="w-24 shrink-0">
+                    <Input
+                      aria-label="Seconds to wait after the last observation"
+                      type="number"
+                      inputMode="numeric"
+                      min={60}
+                      max={3600}
+                      value={idleSeconds}
+                      onChange={(event) => setIdleSeconds(event.target.value)}
+                    />
+                  </div>
+                  <p className="text-muted-foreground text-sm">
+                    seconds to wait after the last observation before
+                    considering the trace done and summarizing it.
+                  </p>
+                </div>
+              </SettingsSection>
             </div>
-          </SettingsSection>
-        </div>
-        {saveError ? (
-          <p className="text-destructive px-4 pb-2 text-sm">{saveError}</p>
-        ) : null}
-      </form>
+            {saveError ? (
+              <p className="text-destructive px-4 pb-2 text-sm">{saveError}</p>
+            ) : null}
+          </form>
+        )}
+      </ConfirmationDialogController>
     </Dialog>
   );
 }
@@ -482,17 +531,15 @@ function processingStatusBadge(enabled: boolean, activeCount: number) {
 }
 
 function processingDescription(enabled: boolean, activeRuleCount: number) {
-  if (!enabled) {
-    if (activeRuleCount > 0) {
-      return activeRuleCount === 1
-        ? "Automatic analysis is off for this project. All rules are paused while Topics is off; 1 rule will resume when you turn Topics back on."
-        : `Automatic analysis is off for this project. All rules are paused while Topics is off; ${activeRuleCount} rules will resume when you turn Topics back on.`;
-    }
-    return "Automatic analysis is off for this project. All rules are paused until you turn Topics back on and re-activate them.";
-  }
+  const resume =
+    activeRuleCount === 1 ? "1 map resumes" : `${activeRuleCount} maps resume`;
+  if (!enabled)
+    return activeRuleCount > 0
+      ? `Automatic analysis is off for this project, so every map is paused. ${resume} when you turn Topics back on.`
+      : "Automatic analysis is off for this project, and every map is paused.";
   if (activeRuleCount > 0)
-    return "Automatic analysis is on for this project. Turning it off pauses all active rules.";
-  return "Automatic analysis is on, but all rules are paused. Turn on the rules you want to run.";
+    return "Automatic analysis is on for this project. Turning it off pauses every map and keeps each map's own setting.";
+  return "Automatic analysis is on, but every map is paused. Turn on the maps you want to run.";
 }
 
 function processingConfirmCopy(
@@ -501,30 +548,23 @@ function processingConfirmCopy(
 ) {
   const count = activeRules.length;
   const names = activeRules.map((rule) => rule.name).join(", ");
+  const maps =
+    count === 1 ? `1 live map (${names})` : `${count} live maps (${names})`;
   if (confirmingOff) {
     return {
       title: "Turn off Topics?",
-      text:
-        count === 1
-          ? `This pauses 1 active rule (${names}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate it automatically.`
-          : `This pauses ${count} active rules (${names}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate them automatically.`,
-      confirmLabel:
-        count === 1
-          ? "Pause 1 rule and turn off"
-          : `Pause ${count} rules and turn off`,
+      text: `New traces stop being analyzed for ${maps}. Each map keeps its setting and resumes when you turn Topics back on.`,
+      confirmLabel: "Turn off",
       variant: "destructive" as const,
     };
   }
   return {
     title: "Turn on Topics?",
-    text:
-      count === 1
-        ? `This enables Topics processing and immediately resumes 1 active rule (${names}).`
-        : `This enables Topics processing and immediately resumes ${count} active rules (${names}).`,
+    text: `This turns Topics processing on and immediately resumes ${maps}.`,
     confirmLabel:
       count === 1
-        ? "Turn on and resume 1 rule"
-        : `Turn on and resume ${count} rules`,
+        ? "Turn on and resume 1 map"
+        : `Turn on and resume ${count} maps`,
     variant: "default" as const,
   };
 }
@@ -536,151 +576,97 @@ function ruleStatusBadge(processingEnabled: boolean, ruleEnabled: boolean) {
 }
 
 function TopicsProcessingSection({
-  control,
+  enabled,
+  rules,
   canWrite,
+  modelsReady,
+  onEnabledChange,
+  onRuleEnabledChange,
 }: {
-  control: TopicsProcessingControl;
+  enabled: boolean;
+  rules: TopicsProcessingRule[];
   canWrite: boolean;
+  modelsReady: boolean;
+  onEnabledChange: (enabled: boolean) => void;
+  onRuleEnabledChange: (id: string, enabled: boolean) => void;
 }) {
   const masterId = useId();
-  const activeRules = control.rules.filter((rule) => rule.enabled);
-  const activeRuleCount = activeRules.length;
-  const confirmingOff = control.enabled;
-  const confirmCopy = processingConfirmCopy(confirmingOff, activeRules);
-  const statusBadge = processingStatusBadge(
-    control.enabled,
-    control.enabled ? activeRuleCount : 0,
-  );
-  const description = processingDescription(control.enabled, activeRuleCount);
-
+  const activeRuleCount = rules.filter((rule) => rule.enabled).length;
   return (
-    <ConfirmationDialogController
-      title={confirmCopy.title}
-      text={confirmCopy.text}
-      confirmLabel={confirmCopy.confirmLabel}
-      variant={confirmCopy.variant}
-      noCapture
-      loading={control.pending}
-      error={control.error ?? undefined}
-      onConfirm={() => control.onSetEnabled(!confirmingOff)}
-    >
-      {({ isOpen: confirmOpen, openDialog: openConfirm }) => (
-        <section className="flex min-w-0 flex-col gap-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 flex-col gap-1">
+    <section className="flex min-w-0 flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="flex items-center gap-2">
+            <label
+              htmlFor={masterId}
+              className="text-sm leading-none font-bold"
+            >
+              Topics processing
+            </label>
+            {processingStatusBadge(enabled, enabled ? activeRuleCount : 0)}
+          </span>
+          <p className="text-muted-foreground text-sm">
+            {processingDescription(enabled, activeRuleCount)}
+          </p>
+        </div>
+        <Switch
+          id={masterId}
+          color="green"
+          checked={enabled}
+          disabled={!canWrite || (!enabled && !modelsReady)}
+          onCheckedChange={onEnabledChange}
+        />
+      </div>
+
+      {!enabled && !modelsReady ? (
+        <p className="text-muted-foreground text-xs">
+          Choose all three models below before turning Topics on.
+        </p>
+      ) : null}
+
+      {enabled && activeRuleCount === 0 ? (
+        <Banner variant="warning" title="Every map is paused">
+          <p>Turn on the maps below that you want to run.</p>
+        </Banner>
+      ) : null}
+
+      <div className="ph-no-capture divide-y rounded-md border">
+        {rules.map((rule) => (
+          <div
+            key={rule.id}
+            className="flex items-center justify-between gap-3 px-3 py-2.5"
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
               <span className="flex items-center gap-2">
-                <label
-                  htmlFor={masterId}
-                  className="text-sm leading-none font-bold"
+                <span
+                  title={rule.name}
+                  className={
+                    enabled
+                      ? "truncate text-sm font-medium"
+                      : "text-muted-foreground truncate text-sm font-medium"
+                  }
                 >
-                  Topics processing
-                </label>
-                {statusBadge}
+                  {rule.name}
+                </span>
+                {ruleStatusBadge(enabled, rule.enabled)}
               </span>
-              <p className="text-muted-foreground text-sm">{description}</p>
+              <span className="text-muted-foreground text-xs">
+                {samplingLabel(rule.sampling)} sampled · {rule.facetCount}{" "}
+                {rule.facetCount === 1 ? "facet" : "facets"}
+              </span>
             </div>
             <Switch
-              id={masterId}
+              size="sm"
               color="green"
-              checked={control.enabled}
-              disabled={
-                !canWrite ||
-                control.pending ||
-                control.pendingRuleId !== null ||
-                (!control.enabled && control.missingModel)
-              }
-              onCheckedChange={(next) => {
-                if (activeRuleCount > 0) {
-                  control.onClearError?.();
-                  openConfirm();
-                  return;
-                }
-                Promise.resolve(control.onSetEnabled(next)).catch(
-                  () => undefined,
-                );
-              }}
+              aria-label={`Toggle ${rule.name}`}
+              checked={enabled && rule.enabled}
+              disabled={!canWrite || !enabled}
+              onCheckedChange={(next) => onRuleEnabledChange(rule.id, next)}
             />
           </div>
-
-          {!control.enabled && control.missingModel ? (
-            <p className="text-muted-foreground text-xs">
-              Save all three models below before turning Topics on.
-            </p>
-          ) : null}
-
-          {control.error && !confirmOpen ? (
-            <Banner variant="error" title="Could not update Topics processing">
-              <p>{control.error}</p>
-            </Banner>
-          ) : null}
-
-          {control.ruleError ? (
-            <Banner variant="error" title="Could not update rule">
-              <p>{control.ruleError}</p>
-            </Banner>
-          ) : null}
-
-          {control.enabled &&
-          control.rules.length > 0 &&
-          activeRuleCount === 0 ? (
-            <Banner variant="warning" title="All rules remain paused">
-              <p>
-                Turning Topics on does not re-activate paused rules
-                automatically. Turn on the rules below that you want to run.
-              </p>
-            </Banner>
-          ) : null}
-
-          {control.rules.length > 0 ? (
-            <div className="ph-no-capture divide-y rounded-md border">
-              {control.rules.map((rule) => {
-                const ruleBusy =
-                  control.pending || control.pendingRuleId !== null;
-                return (
-                  <div
-                    key={rule.id}
-                    className="flex items-center justify-between gap-3 px-3 py-2.5"
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="flex items-center gap-2">
-                        <span
-                          title={rule.name}
-                          className={
-                            control.enabled
-                              ? "truncate text-sm font-medium"
-                              : "text-muted-foreground truncate text-sm font-medium"
-                          }
-                        >
-                          {rule.name}
-                        </span>
-                        {ruleStatusBadge(control.enabled, rule.enabled)}
-                      </span>
-                      <span className="text-muted-foreground text-xs">
-                        {samplingLabel(rule.sampling)} sampled ·{" "}
-                        {rule.facetCount}{" "}
-                        {rule.facetCount === 1 ? "facet" : "facets"}
-                      </span>
-                    </div>
-                    <Switch
-                      size="sm"
-                      color="green"
-                      aria-label={`Toggle ${rule.name}`}
-                      checked={control.enabled && rule.enabled}
-                      disabled={!canWrite || !control.enabled || ruleBusy}
-                      onCheckedChange={(next) => {
-                        Promise.resolve(
-                          control.onSetRuleEnabled(rule.id, next),
-                        ).catch(() => undefined);
-                      }}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
-        </section>
-      )}
-    </ConfirmationDialogController>
+        ))}
+      </div>
+    </section>
   );
 }
 

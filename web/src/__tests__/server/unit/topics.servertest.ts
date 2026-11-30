@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   getTopicRuns: vi.fn(),
   readTopicMapAssignments: vi.fn(),
   getTopicsModels: vi.fn(),
+  getEnabledTopicsModels: vi.fn(),
   checkTopicsModelSettings: vi.fn(),
   saveTopicsSetup: vi.fn(),
   setTopicsAutomaticProcessing: vi.fn(),
@@ -205,6 +206,10 @@ afterEach(() => setCloudRegion(originalCloudRegion));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Topics is on unless a test turns it off.
+  mocks.getEnabledTopicsModels.mockImplementation(
+    async (ids: string[]) => new Map(ids.map((id) => [id, {}])),
+  );
   setCloudRegion("EU");
   mocks.listTopicRules.mockResolvedValue([]);
   mocks.queryClickhouse.mockResolvedValue([]);
@@ -1146,7 +1151,6 @@ describe("Topics automatic processing", () => {
     mocks.setTopicsAutomaticProcessing.mockResolvedValue({
       ruleBefore: { ...rule, sampling: 1 },
       ruleAfter: { ...rule, sampling: 0.25 },
-      pausedRules: [],
     });
 
     await expect(
@@ -1176,7 +1180,6 @@ describe("Topics automatic processing", () => {
     mocks.setTopicsAutomaticProcessing.mockResolvedValue({
       ruleBefore: { ...rule, sampling: 1 },
       ruleAfter: { ...rule, sampling: 1 },
-      pausedRules: [],
     });
 
     await expect(
@@ -1184,41 +1187,6 @@ describe("Topics automatic processing", () => {
     ).resolves.toEqual({ enabled: false, sampling: 1 });
     expect(mocks.auditLog).not.toHaveBeenCalledWith(
       expect.objectContaining({ resourceType: "job" }),
-    );
-  });
-
-  it("audit-logs rules paused when turning processing off", async () => {
-    mocks.setTopicsAutomaticProcessing.mockResolvedValue({
-      ruleBefore: null,
-      ruleAfter: null,
-      pausedRules: [
-        {
-          before: { ...rule, sampling: 1, enabled: true },
-          after: { ...rule, sampling: 1, enabled: false },
-        },
-      ],
-    });
-
-    await expect(
-      caller().setAutomaticProcessing({
-        projectId,
-        enabled: false,
-        pauseRules: true,
-      }),
-    ).resolves.toEqual({ enabled: false, sampling: null });
-    expect(mocks.setTopicsAutomaticProcessing).toHaveBeenCalledWith(
-      projectId,
-      { enabled: false, pauseRules: true },
-      "user-a",
-    );
-    expect(mocks.auditLog).toHaveBeenCalledWith(
-      expect.objectContaining({
-        resourceType: "job",
-        resourceId: "rule-a",
-        action: "update",
-        before: expect.objectContaining({ enabled: true }),
-        after: expect.objectContaining({ enabled: false }),
-      }),
     );
   });
 });
@@ -1446,5 +1414,40 @@ describe("Topics analyses", () => {
         ],
       }),
     );
+  });
+});
+
+describe("Topics creation while off", () => {
+  it("refuses new live maps and snapshots but still saves an existing map", async () => {
+    mocks.getEnabledTopicsModels.mockResolvedValue(new Map());
+    await expect(
+      caller().saveRule({
+        projectId,
+        name: "New",
+        filter: [],
+        facetIds: [facetId],
+      }),
+    ).rejects.toThrow("Turn on Topics in Settings to create live maps.");
+    await expect(
+      caller().startAnalysis({
+        projectId,
+        filter: [],
+        timeRange,
+        facets: selectedFacets,
+        label: "Snapshot",
+      }),
+    ).rejects.toThrow("Turn on Topics in Settings to create snapshots.");
+    expect(mocks.saveTopicRule).not.toHaveBeenCalled();
+    expect(mocks.createTopicExecution).not.toHaveBeenCalled();
+
+    mocks.saveTopicRule.mockResolvedValue({ id: "rule-a" });
+    await caller().saveRule({
+      projectId,
+      id: "rule-a",
+      name: "Renamed",
+      filter: [],
+      facetIds: [facetId],
+    });
+    expect(mocks.saveTopicRule).toHaveBeenCalledOnce();
   });
 });
