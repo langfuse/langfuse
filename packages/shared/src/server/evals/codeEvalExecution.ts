@@ -33,6 +33,12 @@ import type { CodeEvalTraceThread } from "../transcript/eval-threads";
 const INTERNAL_CODE_EVAL_ERROR_MESSAGE = "An internal error occurred";
 const INTERNAL_CODE_EVAL_ERROR_CODE = "INTERNAL_ERROR" as const;
 
+// Python runners deployed before trace targets have no trace fields on ctx.
+const OLD_PYTHON_RUNNER_TRACE_ERROR =
+  /^AttributeError: 'EvaluationContext' object has no attribute '(trace|target_type)'( \(line \d+\))?$/;
+const OLD_PYTHON_RUNNER_TRACE_MESSAGE =
+  "This code evaluator runtime does not support trace evaluators. Update the code eval runners.";
+
 const INTERNAL_CODE_EVAL_ERROR_CODES = new Set<CodeEvalDispatcherErrorCode>([
   CodeEvalDispatcherErrorCodes.LAMBDA_CONCURRENCY_LIMIT,
   CodeEvalDispatcherErrorCodes.LAMBDA_CONFIGURATION_ERROR,
@@ -289,6 +295,14 @@ export async function runCodeBasedEvaluationDispatch(params: {
   } catch (error) {
     const errorDetails = getCodeEvalErrorDetails(error);
     const visibleError = getCodeEvalUserVisibleError(error);
+    if (
+      params.version.sourceCodeLanguage === "PYTHON" &&
+      params.targetType === "trace" &&
+      visibleError.code === CodeEvalDispatcherErrorCodes.USER_CODE_ERROR &&
+      OLD_PYTHON_RUNNER_TRACE_ERROR.test(visibleError.message)
+    ) {
+      visibleError.message = OLD_PYTHON_RUNNER_TRACE_MESSAGE;
+    }
     const traceError = {
       name: errorDetails.name,
       code: visibleError.code,
