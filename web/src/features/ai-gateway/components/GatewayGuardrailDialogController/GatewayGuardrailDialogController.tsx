@@ -138,7 +138,10 @@ export function GatewayGuardrailDialogController({
           openLimitFeedback(reason);
         };
 
-        const handleTestForm = async (values: GatewayGuardrailFormValues) => {
+        const handleTestForm = async (
+          values: GatewayGuardrailFormValues,
+          options?: { sampleInput?: string },
+        ) => {
           if (!values.external) return;
           try {
             const { type, config, apiKey } = values.external;
@@ -149,7 +152,7 @@ export function GatewayGuardrailDialogController({
               config,
               ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
                 .usesGatewayConnection
-                ? {}
+                ? { sampleInput: options?.sampleInput }
                 : { apiKey }),
             } as RouterInputs["aiGateway"]["guardrails"]["test"]);
           } catch (error) {
@@ -376,10 +379,12 @@ function GuardrailDialogContent({
       onSubmitForm(values, selectedTemplate.id);
     };
     const isExternal = Boolean(selectedTemplate?.external);
+    const hasSplitTestPanel =
+      !isExternal || selectedTemplate?.id === "decision_model";
     return (
       <Dialog
         title={selectedTemplate ? selectedTemplate.name : "Add a guardrail"}
-        size={selectedTemplate && isExternal ? "md" : "lg"}
+        size={selectedTemplate && !hasSplitTestPanel ? "md" : "lg"}
         closeOnInteractionOutside={selectedTemplate === null}
         noCapture={selectedTemplate !== null}
         back={
@@ -438,6 +443,7 @@ function GuardrailDialogContent({
   const { templateKind, availablePresets } =
     resolveGuardrailTemplate(guardrail);
   const isExternal = guardrail.type !== "REGEX";
+  const hasSplitTestPanel = !isExternal || guardrail.type === "DECISION_MODEL";
   const initialAction = resolveSupportedGuardrailAction(
     guardrail.type,
     guardrail.action,
@@ -447,13 +453,18 @@ function GuardrailDialogContent({
   };
 
   return (
-    <Dialog title="Edit guardrail" size={isExternal ? "md" : "lg"} noCapture>
+    <Dialog
+      title="Edit guardrail"
+      size={hasSplitTestPanel ? "lg" : "md"}
+      noCapture
+    >
       <ConnectedGuardrailFormContent
         key={guardrail.id}
         organizationId={organizationId}
         submitLabel={isExternal ? "Test and save" : "Save changes"}
         templateKind={templateKind}
         availablePresets={availablePresets}
+        isEditMode
         hasSavedApiKey={isExternal}
         externalTest={isExternal ? externalTest : undefined}
         initialValues={{
@@ -577,7 +588,13 @@ function getTestOutcome({
       failure: { title: "Provider response", ...data.providerResponse },
     };
   }
-  return { status: "success" };
+  return {
+    status: "success",
+    decisionModelResults:
+      data && "decisionModelResults" in data
+        ? data.decisionModelResults
+        : undefined,
+  };
 }
 
 function getMutationErrorMessage(

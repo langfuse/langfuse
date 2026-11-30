@@ -7,7 +7,10 @@ import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayMo
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import { validateBedrockGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateBedrockGuardrail";
-import { validateDecisionModelGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateDecisionModelGuardrail";
+import {
+  validateDecisionModelGuardrail,
+  type DecisionModelGuardrailTestQuestionResult,
+} from "@/src/features/ai-gateway/server/guardrails/validateDecisionModelGuardrail";
 import { validateLakeraGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateLakeraGuardrail";
 import { validateOpenAiModerationGuardrail } from "@/src/features/ai-gateway/server/guardrails/validateOpenAiModerationGuardrail";
 import {
@@ -111,17 +114,20 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
         provider: connection.provider.toLowerCase() as GatewayProviderId,
         base_url: upstream.baseUrl,
         model: config.model,
-        instructions: formatDecisionModelPredicateInstructions(
-          config.question,
-          config.criteria,
-        ),
-        threshold: config.threshold,
+        questions: config.questions.map((question) => ({
+          name: question.id,
+          instructions: formatDecisionModelPredicateInstructions(
+            question.question,
+            question.criteria,
+          ),
+          threshold: question.threshold,
+        })),
         ...(connection.extraHeaders
           ? { encrypted_extra_headers: connection.extraHeaders }
           : {}),
       };
     },
-    validate: async (config, connection) => {
+    validate: async (config, connection, options) => {
       let apiKey: string;
       let extraHeaders: Record<string, string>;
       try {
@@ -140,12 +146,13 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
         baseURL: connection.baseURL,
         credential: apiKey,
       });
-      await validateDecisionModelGuardrail({
+      return validateDecisionModelGuardrail({
         ...config,
         baseUrl: upstream.baseUrl,
         baseURL: connection.baseURL,
         apiKey,
         extraHeaders,
+        sampleInput: options?.sampleInput,
       });
     },
   }),
@@ -229,7 +236,8 @@ function connectionExternalGuardrailProvider<
   validate: (
     config: z.output<Schema>,
     connection: ResolvedGuardrailConnection,
-  ) => Promise<void>;
+    options?: { sampleInput?: string },
+  ) => Promise<DecisionModelGuardrailTestQuestionResult[]>;
 }) {
   const parseConfig = (config: unknown): z.output<Schema> | null => {
     const parsed = definition.configSchema.safeParse(config);
@@ -248,7 +256,13 @@ function connectionExternalGuardrailProvider<
     validateWithConnection: (
       config: unknown,
       connection: ResolvedGuardrailConnection,
-    ) => definition.validate(definition.configSchema.parse(config), connection),
+      options?: { sampleInput?: string },
+    ) =>
+      definition.validate(
+        definition.configSchema.parse(config),
+        connection,
+        options,
+      ),
     toCachedFieldsWithConnection: (
       config: unknown,
       connection: ResolvedGuardrailConnection | undefined,

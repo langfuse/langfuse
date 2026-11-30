@@ -287,9 +287,14 @@ export const GATEWAY_GUARDRAIL_TEMPLATES: readonly GatewayGuardrailTemplate[] =
         defaultConfig: {
           connectionId: "",
           model: "",
-          question: "",
-          criteria: { true: "", false: "" },
-          threshold: GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
+          questions: [
+            {
+              id: "q_1",
+              question: "",
+              criteria: { true: "", false: "" },
+              threshold: GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
+            },
+          ],
         },
       },
       presets: [],

@@ -79,4 +79,5 @@ export async function postExternalGuardrailTest(params: {
       TEST_FAILED_MESSAGE,
     );
   }
+  return json;
 }

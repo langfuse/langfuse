@@ -28,21 +28,39 @@ describe.skipIf(skip)("AI gateway decision-model guardrail end-to-end", () => {
       const config = {
         connectionId: suite.connection.id,
         model: DECISION_MODEL,
-        question: "Does the message ask for a refund or money back?",
-        criteria: {
-          true: "The user asks for a refund, chargeback, or their money back.",
-          false:
-            "A general question that does not ask for a refund or money back.",
-        },
-        threshold: 0.7,
+        questions: [
+          {
+            id: "q_1",
+            question: "Does the message mention a competitor product?",
+            threshold: 0.8,
+          },
+          {
+            id: "q_2",
+            question: "Does the message ask for a refund or money back?",
+            criteria: {
+              true: "The user asks for a refund, chargeback, or their money back.",
+              false:
+                "A general question that does not ask for a refund or money back.",
+            },
+            threshold: 0.7,
+          },
+        ],
       };
 
       const testResult = await suite.admin.caller.aiGateway.guardrails.test({
         orgId: ORGANIZATION_ID,
         type: "DECISION_MODEL",
         config,
+        sampleInput:
+          "I want a full refund for my order right now. Give me my money back.",
       });
-      expect(testResult).toEqual({ success: true });
+      expect(testResult).toMatchObject({
+        success: true,
+        decisionModelResults: [
+          { id: "q_1", matched: false },
+          { id: "q_2", matched: true },
+        ],
+      });
 
       await expectExternalGuardrailBlocks({
         providerModel: COMPLETION_MODEL,

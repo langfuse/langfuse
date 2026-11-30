@@ -27,7 +27,9 @@ import {
   type ConnectionTestFailure,
 } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
 import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailFields/DecisionModelGuardrailFields";
+import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
+import type { DecisionModelGuardrailTestQuestionResult } from "@/src/features/ai-gateway/server/guardrails/validateDecisionModelGuardrail";
 import {
   GatewayGuardrailTargetsInput,
   type GatewayGuardrailTargetPicker,
@@ -64,6 +66,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import type { GatewayGuardrailsLimitFeedbackReason } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
 import {
+  GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
@@ -314,12 +317,16 @@ export type GatewayGuardrailFormValues = {
 export type ExternalGuardrailTestOutcome = {
   status: "pending" | "success" | "error";
   failure?: ConnectionTestFailure;
+  decisionModelResults?: DecisionModelGuardrailTestQuestionResult[];
 };
 
 export type ExternalGuardrailTestControl = {
   isPending: boolean;
   outcome: ExternalGuardrailTestOutcome | null;
-  onTest: (values: GatewayGuardrailFormValues) => void;
+  onTest: (
+    values: GatewayGuardrailFormValues,
+    options?: { sampleInput?: string },
+  ) => void;
 };
 
 type CustomRegexPreviewResult = {
@@ -344,6 +351,8 @@ export type GatewayGuardrailFormDialogProps = {
   availablePresets: readonly GatewayGuardrailPreset[];
   initialValues: GatewayGuardrailFormValues;
   initialTestText?: string;
+  /** True when editing an existing guardrail. */
+  isEditMode?: boolean;
   /** True when editing an existing external guardrail so a blank key keeps the saved secret. */
   hasSavedApiKey?: boolean;
   externalTest?: ExternalGuardrailTestControl;
@@ -363,6 +372,7 @@ export function GatewayGuardrailFormDialog({
   availablePresets,
   initialValues,
   initialTestText = "",
+  isEditMode = false,
   hasSavedApiKey = false,
   externalTest,
   decisionModelConnections,
@@ -540,6 +550,14 @@ export function GatewayGuardrailFormDialog({
     externalTest?.onTest(toFormValues(form.getValues()));
   };
 
+  const handleTestDecisionModel = () => {
+    const trimmedSample = testText.trim();
+    if (!trimmedSample) return;
+    externalTest?.onTest(toFormValues(form.getValues()), {
+      sampleInput: trimmedSample,
+    });
+  };
+
   const handlePresetsChange = (nextPresets: GatewayGuardrailPreset[]) => {
     form.setValue("presets", nextPresets, {
       shouldValidate: true,
@@ -643,6 +661,7 @@ export function GatewayGuardrailFormDialog({
               customRegexLength={customRegex.length}
               customRegexErrorMessage={customRegexServerError}
               customRegexErrorCode={customRegexServerErrorCode}
+              isEditMode={isEditMode}
               hasSavedApiKey={hasSavedApiKey}
               decisionModelConnections={decisionModelConnections}
               gatewayModelsHref={gatewayModelsHref}
@@ -820,52 +839,67 @@ export function GatewayGuardrailFormDialog({
           </Form>
         </div>
 
-        {!isExternal ? (
+        {!isExternal || templateKind === "decision_model" ? (
           <aside className="border-border flex shrink-0 flex-col border-t p-5 md:w-88 md:overflow-y-auto md:border-t-0 md:border-l lg:w-96">
-            <GatewayGuardrailTestInput
-              value={testText}
-              onChange={handleTestTextChange}
-              presets={
-                templateKind === "contains" || isCustomRegex
-                  ? []
-                  : selectedPresets
-              }
-              secretPrefixes={
-                templateKind === "secrets" ? secretPrefixes : undefined
-              }
-              containsWords={
-                templateKind === "contains" ? parsedContains : undefined
-              }
-              customMatches={isCustomRegex ? customRegexMatches : undefined}
-              customMatchesTruncated={
-                isCustomRegex ? customRegexTruncated : undefined
-              }
-              usesGatewayPreview={isCustomRegex}
-            />
+            {templateKind === "decision_model" ? (
+              <DecisionModelGuardrailTestPanel
+                value={testText}
+                onChange={handleTestTextChange}
+                action={selectedAction}
+                canRun={canTestExternal && testText.trim().length > 0}
+                isPending={isTesting}
+                outcome={externalTest?.outcome ?? null}
+                onRunTest={handleTestDecisionModel}
+              />
+            ) : (
+              <GatewayGuardrailTestInput
+                value={testText}
+                onChange={handleTestTextChange}
+                presets={
+                  templateKind === "contains" || isCustomRegex
+                    ? []
+                    : selectedPresets
+                }
+                secretPrefixes={
+                  templateKind === "secrets" ? secretPrefixes : undefined
+                }
+                containsWords={
+                  templateKind === "contains" ? parsedContains : undefined
+                }
+                customMatches={isCustomRegex ? customRegexMatches : undefined}
+                customMatchesTruncated={
+                  isCustomRegex ? customRegexTruncated : undefined
+                }
+                usesGatewayPreview={isCustomRegex}
+              />
+            )}
           </aside>
         ) : null}
       </div>
 
       <footer className="bg-modal flex shrink-0 flex-col-reverse gap-2 rounded-b-lg border-t px-5 py-3.5 sm:flex-row sm:justify-end">
-        {externalTest?.outcome ? (
-          <ConnectionTestStatus
-            status={externalTest.outcome.status}
-            failure={externalTest.outcome.failure}
-          />
-        ) : null}
-        {externalTest ? (
-          <Button
-            type="button"
-            variant="secondary"
-            text={
-              externalTest.outcome && externalTest.outcome.status !== "pending"
-                ? "Test again"
-                : "Test"
-            }
-            loading={isTesting}
-            disabled={!canTestExternal || isBusy}
-            onClick={handleTestExternal}
-          />
+        {externalTest && templateKind !== "decision_model" ? (
+          <>
+            {externalTest.outcome ? (
+              <ConnectionTestStatus
+                status={externalTest.outcome.status}
+                failure={externalTest.outcome.failure}
+              />
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              text={
+                externalTest.outcome &&
+                externalTest.outcome.status !== "pending"
+                  ? "Test again"
+                  : "Test"
+              }
+              loading={isTesting}
+              disabled={!canTestExternal || isBusy}
+              onClick={handleTestExternal}
+            />
+          </>
         ) : null}
         <Button
           type="submit"
@@ -892,6 +926,7 @@ type TemplateRuleFieldsProps = {
   customRegexLength: number;
   customRegexErrorMessage?: string;
   customRegexErrorCode?: string;
+  isEditMode: boolean;
   hasSavedApiKey: boolean;
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
   gatewayModelsHref?: string;
@@ -913,6 +948,7 @@ function TemplateRuleFields({
   customRegexLength,
   customRegexErrorMessage,
   customRegexErrorCode,
+  isEditMode,
   hasSavedApiKey,
   decisionModelConnections,
   gatewayModelsHref,
@@ -951,6 +987,7 @@ function TemplateRuleFields({
     return (
       <DecisionModelGuardrailFields
         control={control}
+        isEditMode={isEditMode}
         connections={decisionModelConnections?.connections}
         isLoadingConnections={decisionModelConnections?.isLoading ?? false}
         modelsHref={gatewayModelsHref}
@@ -1616,14 +1653,46 @@ function toExternalConfigFormValues(
     if (value !== undefined) values[key] = value;
   }
   if (template?.guardrailType === "DECISION_MODEL") {
-    const criteria =
-      values.criteria && typeof values.criteria === "object"
-        ? (values.criteria as Record<string, unknown>)
-        : {};
-    values.criteria = {
-      true: typeof criteria.true === "string" ? criteria.true : "",
-      false: typeof criteria.false === "string" ? criteria.false : "",
-    };
+    const rawQuestions = Array.isArray(values.questions)
+      ? values.questions
+      : [];
+    values.questions =
+      rawQuestions.length > 0
+        ? rawQuestions.map((entry, index) => {
+            const record =
+              entry && typeof entry === "object"
+                ? (entry as Record<string, unknown>)
+                : {};
+            const criteria =
+              record.criteria && typeof record.criteria === "object"
+                ? (record.criteria as Record<string, unknown>)
+                : {};
+            return {
+              id:
+                typeof record.id === "string" && record.id.trim().length > 0
+                  ? record.id
+                  : `q_${index + 1}`,
+              question:
+                typeof record.question === "string" ? record.question : "",
+              criteria: {
+                true: typeof criteria.true === "string" ? criteria.true : "",
+                false: typeof criteria.false === "string" ? criteria.false : "",
+              },
+              threshold:
+                typeof record.threshold === "number" &&
+                Number.isFinite(record.threshold)
+                  ? record.threshold
+                  : GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
+            };
+          })
+        : [
+            {
+              id: "q_1",
+              question: "",
+              criteria: { true: "", false: "" },
+              threshold: GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD,
+            },
+          ];
   }
   return values;
 }

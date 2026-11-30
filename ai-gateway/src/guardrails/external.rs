@@ -25,7 +25,7 @@ use crate::{
     guardrails::{
         Guardrail, GuardrailLocation,
         bedrock::{self, BedrockGuardrail},
-        decision_model::{self, DecisionModelGuardrail},
+        decision_model::{self, DecisionModelGuardrail, DecisionModelQuestion},
         lakera::{self, LakeraGuardrail},
         openai_moderation::{self, OpenAiModerationGuardrail},
         text::Speaker,
@@ -181,8 +181,7 @@ pub(crate) struct ExternalFields {
     pub provider: Option<Provider>,
     pub base_url: Option<String>,
     pub model: Option<String>,
-    pub instructions: Option<String>,
-    pub threshold: Option<f64>,
+    pub questions: Option<Vec<DecisionModelQuestion>>,
     pub api_key: Option<SecretString>,
     pub extra_headers: BTreeMap<String, SecretString>,
 }
@@ -202,8 +201,7 @@ impl ExternalGuardrail {
             provider,
             base_url,
             model,
-            instructions,
-            threshold,
+            questions,
             api_key,
             extra_headers,
         } = fields;
@@ -227,8 +225,7 @@ impl ExternalGuardrail {
                 provider: provider.ok_or("provider")?,
                 base_url: base_url.ok_or("base_url")?,
                 model: model.ok_or("model")?,
-                instructions: instructions.ok_or("instructions")?,
-                threshold: threshold.ok_or("threshold")?,
+                questions: questions.ok_or("questions")?,
                 api_key: api_key.ok_or("api_key")?,
                 extra_headers,
             }),
@@ -258,9 +255,7 @@ impl ExternalGuardrail {
                         .provider
                         .allows_base_url(ApiFormat::OpenAiDecisions, &config.base_url)
                     && !config.model.trim().is_empty()
-                    && !config.instructions.trim().is_empty()
-                    && config.threshold.is_finite()
-                    && (0.0..=1.0).contains(&config.threshold)
+                    && config.has_valid_questions()
                     && valid_token(config.api_key.expose_secret())
                     && config
                         .extra_headers

@@ -544,7 +544,7 @@ model GatewayGuardrail {
   // For BEDROCK: { "guardrailId": "...", "guardrailVersion": "...", "region": "..." };
   // For OPENAI_MODERATION: { "region": "us" | "eu" };
   // For LAKERA: { "region": "...", "projectId": "..." } (projectId optional).
-  // For DECISION_MODEL: { "connectionId": "...", "model": "...", "question": "...", "criteria": { "true": "...", "false": "..." }, "threshold": 0.7 } (criteria optional).
+  // For DECISION_MODEL: { "connectionId": "...", "model": "...", "questions": [{ "id": "...", "question": "...", "criteria": { "true": "...", "false": "..." }, "threshold": 0.7 }] }.
   config              Json                         @default("{}") @db.JsonB
   // Encrypted credential for external guardrail providers (e.g. Bedrock API key); null for REGEX.
   encryptedCredential String?                      @map("encrypted_credentials")

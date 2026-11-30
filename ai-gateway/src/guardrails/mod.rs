@@ -524,9 +524,7 @@ impl<'de> Deserialize<'de> for Guardrail {
             #[serde(default)]
             model: Option<String>,
             #[serde(default)]
-            instructions: Option<String>,
-            #[serde(default)]
-            threshold: Option<f64>,
+            questions: Option<Vec<decision_model::DecisionModelQuestion>>,
             #[serde(default)]
             api_key: Option<SecretString>,
             #[serde(default)]
@@ -549,8 +547,7 @@ impl<'de> Deserialize<'de> for Guardrail {
                     provider: raw.provider,
                     base_url: raw.base_url,
                     model: raw.model,
-                    instructions: raw.instructions,
-                    threshold: raw.threshold,
+                    questions: raw.questions,
                     api_key: raw.api_key,
                     extra_headers: raw.extra_headers,
                 };

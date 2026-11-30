@@ -398,6 +398,7 @@ export class GatewayGuardrailService {
     type: GatewayExternalGuardrailType;
     config: unknown;
     apiKey?: string;
+    sampleInput?: string;
   }) {
     const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
     if (provider.usesGatewayConnection) {
@@ -407,8 +408,12 @@ export class GatewayGuardrailService {
         parsedConfig.connectionId,
         parsedConfig.model,
       );
-      await provider.validateWithConnection(parsedConfig, connection);
-      return { success: true as const };
+      const decisionModelResults = await provider.validateWithConnection(
+        parsedConfig,
+        connection,
+        { sampleInput: params.sampleInput },
+      );
+      return { success: true as const, decisionModelResults };
     }
     const apiKey = params.apiKey || (await this.readStoredApiKey(params));
     await provider.validate(params.config, apiKey);

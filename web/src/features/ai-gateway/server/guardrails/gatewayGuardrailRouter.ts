@@ -174,6 +174,8 @@ const updateGuardrailInput = z.union([
   ),
 ]);
 
+const DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH = 16_000;
+
 const testGuardrailInput = z.union([
   ...API_KEY_EXTERNAL_GUARDRAIL_TYPES.map((type) =>
     organizationInput.extend({
@@ -188,6 +190,12 @@ const testGuardrailInput = z.union([
       id: z.string().optional(),
       type: z.literal(type),
       config: GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS[type],
+      sampleInput: z
+        .string()
+        .trim()
+        .min(1, "Enter sample text to test")
+        .max(DECISION_MODEL_TEST_SAMPLE_MAX_LENGTH)
+        .optional(),
     }),
   ),
 ]);

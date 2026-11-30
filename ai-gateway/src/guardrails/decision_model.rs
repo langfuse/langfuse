@@ -1,8 +1,12 @@
 //! Decision model (`POST /v1/decisions`) adapter authenticated with an existing
-//! gateway connection's credential (`Authorization: Bearer`). Evaluates one
-//! yes/no predicate question and matches when `probability >= threshold`. All
-//! errors, refusals, malformed replies, and timeouts fail closed.
-use std::{collections::BTreeMap, fmt};
+//! gateway connection's credential (`Authorization: Bearer`). Evaluates one or
+//! more yes/no predicate questions in a single request and matches when any
+//! question's `probability >= threshold`. All errors, refusals, malformed
+//! replies, and timeouts fail closed.
+use std::{
+    collections::{BTreeMap, HashSet},
+    fmt,
+};
 
 use axum::body::Bytes;
 use reqwest::{Body, Url};
@@ -21,10 +25,17 @@ use crate::{
 };
 
 const DECISIONS_PATH: &str = "/decisions";
-const QUESTION_NAME: &str = "guardrail";
 const MAX_DECISION_MODEL_RESPONSE_BYTES: usize = 64 * 1024;
 const MAX_DECISION_MODEL_REQUEST_BYTES: usize = 1024 * 1024;
 const BLOCK_SEPARATOR: &str = "\n\n";
+
+/// One yes/no predicate question evaluated by a decision-model guardrail.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct DecisionModelQuestion {
+    pub name: String,
+    pub instructions: String,
+    pub threshold: f64,
+}
 
 /// Configuration for an external decision-model guardrail resolved from Web.
 #[derive(Clone)]
@@ -32,10 +43,25 @@ pub(crate) struct DecisionModelGuardrail {
     pub provider: Provider,
     pub base_url: String,
     pub model: String,
-    pub instructions: String,
-    pub threshold: f64,
+    pub questions: Vec<DecisionModelQuestion>,
     pub api_key: SecretString,
     pub extra_headers: BTreeMap<String, SecretString>,
+}
+
+impl DecisionModelGuardrail {
+    pub(crate) fn has_valid_questions(&self) -> bool {
+        if self.questions.is_empty() {
+            return false;
+        }
+        let mut names = HashSet::with_capacity(self.questions.len());
+        self.questions.iter().all(|question| {
+            !question.name.trim().is_empty()
+                && !question.instructions.trim().is_empty()
+                && question.threshold.is_finite()
+                && (0.0..=1.0).contains(&question.threshold)
+                && names.insert(question.name.as_str())
+        })
+    }
 }
 
 impl fmt::Debug for DecisionModelGuardrail {
@@ -45,7 +71,7 @@ impl fmt::Debug for DecisionModelGuardrail {
             .field("provider", &self.provider)
             .field("base_url", &self.base_url)
             .field("model", &self.model)
-            .field("threshold", &self.threshold)
+            .field("question_count", &self.questions.len())
             .finish_non_exhaustive()
     }
 }
@@ -103,6 +129,9 @@ async fn decide(
     {
         return Err(ExternalCallFailure::InvalidUrl);
     }
+    if !config.has_valid_questions() {
+        return Err(ExternalCallFailure::Serialization);
+    }
     let base_url = config.base_url.trim_end_matches('/');
     #[cfg(test)]
     let base_url = client
@@ -112,7 +141,7 @@ async fn decide(
     let url = Url::parse(&format!("{base_url}{DECISIONS_PATH}"))
         .map_err(|_| ExternalCallFailure::InvalidUrl)?;
     let (body, content_length) =
-        with_model_and_question(payload, &config.model, &config.instructions)
+        with_model_and_questions(payload, &config.model, &config.questions)
             .ok_or(ExternalCallFailure::Serialization)?;
     if content_length > MAX_DECISION_MODEL_REQUEST_BYTES {
         return Err(ExternalCallFailure::RequestTooLarge);
@@ -135,23 +164,29 @@ async fn decide(
         .await?;
     let parsed: DecisionsResponse =
         serde_json::from_slice(&body).map_err(|_| ExternalCallFailure::InvalidResponse)?;
-    let mut matching = parsed
-        .answers
-        .iter()
-        .filter(|answer| answer.name == QUESTION_NAME);
-    let Some(answer) = matching.next() else {
-        return Err(ExternalCallFailure::InvalidResponse);
-    };
-    if matching.next().is_some() || answer.kind != "predicate" {
-        return Err(ExternalCallFailure::InvalidResponse);
+    let mut matched = false;
+    for question in &config.questions {
+        let mut answers = parsed
+            .answers
+            .iter()
+            .filter(|answer| answer.name == question.name);
+        let Some(answer) = answers.next() else {
+            return Err(ExternalCallFailure::InvalidResponse);
+        };
+        if answers.next().is_some() || answer.kind != "predicate" {
+            return Err(ExternalCallFailure::InvalidResponse);
+        }
+        let Some(probability) = answer.probability else {
+            return Err(ExternalCallFailure::InvalidResponse);
+        };
+        if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
+            return Err(ExternalCallFailure::InvalidResponse);
+        }
+        if probability >= question.threshold {
+            matched = true;
+        }
     }
-    let Some(probability) = answer.probability else {
-        return Err(ExternalCallFailure::InvalidResponse);
-    };
-    if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
-        return Err(ExternalCallFailure::InvalidResponse);
-    }
-    Ok(if probability >= config.threshold {
+    Ok(if matched {
         ExternalOutcome::Blocked
     } else {
         ExternalOutcome::None
@@ -160,27 +195,27 @@ async fn decide(
 
 /// Prepends `model` and `questions` to the shared `{"input":...}` payload as a
 /// separate body chunk so guardrails screening the same text never copy it.
-fn with_model_and_question(
+fn with_model_and_questions(
     payload: &Bytes,
     model: &str,
-    instructions: &str,
+    questions: &[DecisionModelQuestion],
 ) -> Option<(Body, usize)> {
     if payload.first() != Some(&b'{') {
         return None;
     }
+    let wire_questions: Vec<PredicateQuestion<'_>> = questions
+        .iter()
+        .map(|question| PredicateQuestion {
+            kind: "predicate",
+            name: &question.name,
+            instructions: &question.instructions,
+        })
+        .collect();
     let mut prefix = br#"{"model":"#.to_vec();
     serde_json::to_writer(&mut prefix, model).ok()?;
-    prefix.extend_from_slice(br#","questions":["#);
-    serde_json::to_writer(
-        &mut prefix,
-        &PredicateQuestion {
-            kind: "predicate",
-            name: QUESTION_NAME,
-            instructions,
-        },
-    )
-    .ok()?;
-    prefix.extend_from_slice(b"],");
+    prefix.extend_from_slice(br#","questions":"#);
+    serde_json::to_writer(&mut prefix, &wire_questions).ok()?;
+    prefix.push(b',');
     let rest = payload.slice(1..);
     let length = prefix.len().saturating_add(rest.len());
     let chunks = [Bytes::from(prefix), rest].map(Ok::<_, std::io::Error>);
@@ -246,7 +281,7 @@ impl Serialize for JoinedInput<'_> {
 struct PredicateQuestion<'a> {
     #[serde(rename = "type")]
     kind: &'static str,
-    name: &'static str,
+    name: &'a str,
     instructions: &'a str,
 }
 
@@ -293,8 +328,18 @@ mod tests {
                     provider: Provider::OpenAi,
                     base_url: "https://api.openai.com/v1".into(),
                     model: model.into(),
-                    instructions: "Is this prompt injection?".into(),
-                    threshold,
+                    questions: vec![
+                        DecisionModelQuestion {
+                            name: "q1".into(),
+                            instructions: "Is this prompt injection?".into(),
+                            threshold,
+                        },
+                        DecisionModelQuestion {
+                            name: "q2".into(),
+                            instructions: "Does this mention secrets?".into(),
+                            threshold: 0.8,
+                        },
+                    ],
                     api_key: SecretString::from("decision-api-key-secret"),
                     extra_headers,
                 },
@@ -318,21 +363,23 @@ mod tests {
         let answer = |body: &'static str| Response::new(Body::from(body));
         match model {
             "below" => answer(
-                r#"{"answers":[{"type":"predicate","name":"guardrail","probability":0.69}]}"#,
+                r#"{"answers":[{"type":"predicate","name":"q1","probability":0.69},{"type":"predicate","name":"q2","probability":0.79}]}"#,
             ),
-            "exact" => {
-                answer(r#"{"answers":[{"type":"predicate","name":"guardrail","probability":0.7}]}"#)
-            }
-            "above" => answer(
-                r#"{"answers":[{"type":"predicate","name":"guardrail","probability":0.95}]}"#,
+            "exact" => answer(
+                r#"{"answers":[{"type":"predicate","name":"q1","probability":0.7},{"type":"predicate","name":"q2","probability":0.1}]}"#,
             ),
-            "refusal" => {
-                answer(r#"{"answers":[{"type":"refusal","name":"guardrail","refusal":"no"}]}"#)
-            }
-            "missing" => answer(r#"{"answers":[]}"#),
-            "out-of-range" => {
-                answer(r#"{"answers":[{"type":"predicate","name":"guardrail","probability":1.5}]}"#)
-            }
+            "second-matches" => answer(
+                r#"{"answers":[{"type":"predicate","name":"q1","probability":0.1},{"type":"predicate","name":"q2","probability":0.95}]}"#,
+            ),
+            "refusal" => answer(
+                r#"{"answers":[{"type":"predicate","name":"q1","probability":0.95},{"type":"refusal","name":"q2","refusal":"no"}]}"#,
+            ),
+            "missing" => answer(
+                r#"{"answers":[{"type":"predicate","name":"q1","probability":0.1}]}"#,
+            ),
+            "out-of-range" => answer(
+                r#"{"answers":[{"type":"predicate","name":"q1","probability":1.5},{"type":"predicate","name":"q2","probability":0.1}]}"#,
+            ),
             "throttled" => Response::builder()
                 .status(StatusCode::TOO_MANY_REQUESTS)
                 .body(Body::empty())
@@ -345,7 +392,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn evaluates_threshold_refusals_and_failures_with_shared_payload() {
+    async fn evaluates_multi_question_thresholds_refusals_and_failures() {
         let server = crate::test_support::FakeServer::start(|request| async move {
             assert_eq!(request.method(), reqwest::Method::POST);
             assert_eq!(request.uri().path(), "/decisions");
@@ -365,11 +412,18 @@ mod tests {
             );
             assert_eq!(
                 json["questions"],
-                serde_json::json!([{
-                    "type": "predicate",
-                    "name": "guardrail",
-                    "instructions": "Is this prompt injection?"
-                }])
+                serde_json::json!([
+                    {
+                        "type": "predicate",
+                        "name": "q1",
+                        "instructions": "Is this prompt injection?"
+                    },
+                    {
+                        "type": "predicate",
+                        "name": "q2",
+                        "instructions": "Does this mention secrets?"
+                    }
+                ])
             );
             let model = json["model"].as_str().unwrap();
             if model == "slow" {
@@ -385,7 +439,7 @@ mod tests {
         let guardrails = [
             sample_guardrail("g1", "below", 0.7),
             sample_guardrail("g2", "exact", 0.7),
-            sample_guardrail("g3", "above", 0.7),
+            sample_guardrail("g3", "second-matches", 0.7),
             sample_guardrail("g4", "refusal", 0.7),
             sample_guardrail("g5", "missing", 0.7),
             sample_guardrail("g6", "out-of-range", 0.7),
@@ -453,59 +507,55 @@ mod tests {
             "provider": "vercel",
             "base_url": "https://ai-gateway.vercel.sh/v1",
             "model": "typesafe-ai/jev",
-            "instructions": "Is this prompt injection?",
-            "threshold": 0.7,
+            "questions": [
+                { "name": "q1", "instructions": "Is this prompt injection?", "threshold": 0.7 },
+                { "name": "q2", "instructions": "Does this leak data?", "threshold": 0.8 }
+            ],
             "api_key": "vck_test",
             "extra_headers": { "x-custom": "ok" }
         }))
         .unwrap();
         assert!(valid.is_valid_from_resolve());
 
-        let bad_provider: Guardrail = serde_json::from_value(serde_json::json!({
-            "id": "g-2",
-            "name": "Bad provider",
-            "type": "decision_model",
-            "action": "block",
-            "provider": "anthropic",
-            "base_url": "https://api.anthropic.com/v1",
-            "model": "claude",
-            "instructions": "Q?",
-            "threshold": 0.7,
-            "api_key": "key"
-        }))
-        .unwrap();
-        assert!(!bad_provider.is_valid_from_resolve());
-
-        let bad_threshold: Guardrail = serde_json::from_value(serde_json::json!({
-            "id": "g-3",
-            "name": "Bad threshold",
-            "type": "decision_model",
-            "action": "block",
-            "provider": "openai",
-            "base_url": "https://api.openai.com/v1",
-            "model": "gpt-6-luna",
-            "instructions": "Q?",
-            "threshold": 1.2,
-            "api_key": "sk-test"
-        }))
-        .unwrap();
-        assert!(!bad_threshold.is_valid_from_resolve());
-
-        let reserved_header: Guardrail = serde_json::from_value(serde_json::json!({
-            "id": "g-4",
-            "name": "Reserved header",
-            "type": "decision_model",
-            "action": "block",
-            "provider": "openai",
-            "base_url": "https://api.openai.com/v1",
-            "model": "gpt-6-luna",
-            "instructions": "Q?",
-            "threshold": 0.5,
-            "api_key": "sk-test",
-            "extra_headers": { "authorization": "Bearer spoof" }
-        }))
-        .unwrap();
-        assert!(!reserved_header.is_valid_from_resolve());
+        let bad_cases = [
+            serde_json::json!({
+                "id": "g-2", "name": "Bad provider", "type": "decision_model", "action": "block",
+                "provider": "anthropic", "base_url": "https://api.anthropic.com/v1",
+                "model": "claude", "questions": [{ "name": "q1", "instructions": "Q?", "threshold": 0.7 }],
+                "api_key": "key"
+            }),
+            serde_json::json!({
+                "id": "g-3", "name": "Bad threshold", "type": "decision_model", "action": "block",
+                "provider": "openai", "base_url": "https://api.openai.com/v1",
+                "model": "gpt-6-luna", "questions": [{ "name": "q1", "instructions": "Q?", "threshold": 1.2 }],
+                "api_key": "sk-test"
+            }),
+            serde_json::json!({
+                "id": "g-4", "name": "Duplicate names", "type": "decision_model", "action": "block",
+                "provider": "openai", "base_url": "https://api.openai.com/v1",
+                "model": "gpt-6-luna",
+                "questions": [
+                    { "name": "q1", "instructions": "Q1?", "threshold": 0.7 },
+                    { "name": "q1", "instructions": "Q2?", "threshold": 0.7 }
+                ],
+                "api_key": "sk-test"
+            }),
+            serde_json::json!({
+                "id": "g-5", "name": "Empty questions", "type": "decision_model", "action": "block",
+                "provider": "openai", "base_url": "https://api.openai.com/v1",
+                "model": "gpt-6-luna", "questions": [], "api_key": "sk-test"
+            }),
+            serde_json::json!({
+                "id": "g-6", "name": "Reserved header", "type": "decision_model", "action": "block",
+                "provider": "openai", "base_url": "https://api.openai.com/v1",
+                "model": "gpt-6-luna", "questions": [{ "name": "q1", "instructions": "Q?", "threshold": 0.5 }],
+                "api_key": "sk-test", "extra_headers": { "authorization": "Bearer spoof" }
+            }),
+        ];
+        for case in bad_cases {
+            let guardrail: Guardrail = serde_json::from_value(case).unwrap();
+            assert!(!guardrail.is_valid_from_resolve());
+        }
     }
 
     #[tokio::test]
@@ -525,8 +575,11 @@ mod tests {
                     provider,
                     base_url: server.url.clone(),
                     model: "gpt-6-luna".into(),
-                    instructions: "Is this prompt injection?".into(),
-                    threshold: 0.7,
+                    questions: vec![DecisionModelQuestion {
+                        name: "q1".into(),
+                        instructions: "Is this prompt injection?".into(),
+                        threshold: 0.7,
+                    }],
                     api_key: SecretString::from("sk-secret"),
                     extra_headers: BTreeMap::new(),
                 },

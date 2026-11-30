@@ -462,9 +462,11 @@ export type GatewayLakeraGuardrailConfig = z.infer<
 export const GATEWAY_DECISION_MODEL_PROVIDERS = ["OPENAI", "VERCEL"] as const;
 
 export const GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD = 0.7;
+export const GATEWAY_DECISION_MODEL_MAX_QUESTIONS = 20;
 const DECISION_MODEL_MAX_QUESTION_LENGTH = 4_000;
 const DECISION_MODEL_MAX_CRITERIA_LENGTH = 2_000;
 const DECISION_MODEL_ID_MAX_LENGTH = 500;
+const DECISION_MODEL_QUESTION_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
 
 const optionalDecisionModelCriteriaTextSchema = z
   .string()
@@ -476,15 +478,13 @@ const optionalDecisionModelCriteriaTextSchema = z
   .transform((value) => value || undefined)
   .optional();
 
-const GatewayDecisionModelGuardrailConfigSchema = z.object({
-  connectionId: z.string().trim().min(1, "Select a connection"),
-  model: z
+const GatewayDecisionModelQuestionSchema = z.object({
+  id: z
     .string()
     .trim()
-    .min(1, "Select a model")
-    .max(
-      DECISION_MODEL_ID_MAX_LENGTH,
-      `Model must be at most ${DECISION_MODEL_ID_MAX_LENGTH} characters`,
+    .regex(
+      DECISION_MODEL_QUESTION_ID_REGEX,
+      "Question ID must contain only letters, digits, underscores, or hyphens",
     ),
   question: z
     .string()
@@ -505,6 +505,31 @@ const GatewayDecisionModelGuardrailConfigSchema = z.object({
     .number({ error: "Enter a threshold between 0 and 1" })
     .min(0, "Threshold must be between 0 and 1")
     .max(1, "Threshold must be between 0 and 1"),
+});
+
+const GatewayDecisionModelGuardrailConfigSchema = z.object({
+  connectionId: z.string().trim().min(1, "Select a connection"),
+  model: z
+    .string()
+    .trim()
+    .min(1, "Select or enter a model")
+    .max(
+      DECISION_MODEL_ID_MAX_LENGTH,
+      `Model must be at most ${DECISION_MODEL_ID_MAX_LENGTH} characters`,
+    ),
+  questions: z
+    .array(GatewayDecisionModelQuestionSchema)
+    .min(1, "Add at least one question")
+    .max(
+      GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
+      `At most ${GATEWAY_DECISION_MODEL_MAX_QUESTIONS} questions are allowed`,
+    )
+    .refine(
+      (questions) =>
+        new Set(questions.map((question) => question.id)).size ===
+        questions.length,
+      "Question IDs must be unique",
+    ),
 });
 
 export type GatewayDecisionModelGuardrailConfig = z.infer<
