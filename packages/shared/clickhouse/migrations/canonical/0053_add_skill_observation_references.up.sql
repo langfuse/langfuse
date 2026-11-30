@@ -23,7 +23,7 @@ ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
     skillName String,
     filePath String
   )) DEFAULT []
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core_mv {CLICKHOUSE_CLUSTER_CLAUSE} MODIFY QUERY
 SELECT
     project_id,
