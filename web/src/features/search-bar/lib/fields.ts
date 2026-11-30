@@ -158,6 +158,8 @@ export type FieldRegistry = {
   metadataNamespaces?: Readonly<Record<string, string>>;
   /** Keyed option roots (`topics.<facet>:<value>`) mapped to categoryOptions columns. */
   keyedOptionNamespaces?: Readonly<Record<string, string>>;
+  /** Promote observed keys under `keyedOptionNamespaces` into top-level field completions. */
+  promoteKeyedOptionKeys?: boolean;
   /** Per-column, per-key display/filter value bijections for keyed categoryOptions (e.g. topics.<facet>). */
   keyedOptionMaps?: Readonly<
     Record<string, Readonly<Record<string, KeyedFieldOptionMaps>>>
@@ -388,6 +390,7 @@ export function extendFieldRegistryWithColumns(
     metadata: registry.metadata,
     metadataNamespaces: registry.metadataNamespaces,
     keyedOptionNamespaces: registry.keyedOptionNamespaces,
+    promoteKeyedOptionKeys: registry.promoteKeyedOptionKeys,
     keyedOptionMaps: registry.keyedOptionMaps,
     scores: registry.scores,
     traceScores: registry.traceScores,
@@ -443,6 +446,7 @@ export function withFieldOptions(
     numericMetadata: registry.numericMetadata,
     metadataNamespaces: registry.metadataNamespaces,
     keyedOptionNamespaces: registry.keyedOptionNamespaces,
+    promoteKeyedOptionKeys: registry.promoteKeyedOptionKeys,
     keyedOptionMaps: registry.keyedOptionMaps,
     scores: registry.scores,
     traceScores: registry.traceScores,
@@ -650,6 +654,7 @@ export function createFieldRegistry({
   numericMetadata = false,
   metadataNamespaces,
   keyedOptionNamespaces,
+  promoteKeyedOptionKeys,
   keyedOptionMaps,
   scores,
   traceScores,
@@ -676,6 +681,7 @@ export function createFieldRegistry({
   numericMetadata?: boolean;
   metadataNamespaces?: Readonly<Record<string, string>>;
   keyedOptionNamespaces?: Readonly<Record<string, string>>;
+  promoteKeyedOptionKeys?: boolean;
   keyedOptionMaps?: Readonly<
     Record<string, Readonly<Record<string, KeyedFieldOptionMaps>>>
   >;
@@ -732,6 +738,7 @@ export function createFieldRegistry({
     numericMetadata,
     metadataNamespaces,
     keyedOptionNamespaces,
+    promoteKeyedOptionKeys,
     keyedOptionMaps,
     scores,
     traceScores,
