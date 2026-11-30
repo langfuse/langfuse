@@ -103,6 +103,45 @@ pub(crate) fn classify_role_message(item: &RawValue) -> Result<(TurnItem, Speake
     })
 }
 
+/// The `tool_result` content blocks of an Anthropic user message `raw`, which
+/// carry tool output under the `user` role. Messages that never mention the
+/// block type skip parsing; an unreadable message yields none, since reading its
+/// text fails anyway.
+fn tool_result_blocks(raw: &str) -> Vec<&str> {
+    #[derive(Deserialize)]
+    struct Message<'a> {
+        #[serde(borrow, default)]
+        content: Option<&'a RawValue>,
+    }
+    #[derive(Deserialize)]
+    struct Block<'a> {
+        #[serde(borrow, default, rename = "type")]
+        kind: Option<&'a RawValue>,
+    }
+    if !raw.contains("\"tool_result\"") {
+        return Vec::new();
+    }
+    let Some(content) = serde_json::from_str::<Message<'_>>(raw)
+        .ok()
+        .and_then(|message| message.content)
+    else {
+        return Vec::new();
+    };
+    serde_json::from_str::<Vec<&RawValue>>(content.get())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|block| {
+            object_item::<Block<'_>>(block)
+                .ok()
+                .and_then(|block| block.kind)
+                .and_then(string)
+                .as_deref()
+                == Some("tool_result")
+        })
+        .map(RawValue::get)
+        .collect()
+}
+
 /// A conversation item, which is an object. Serde would also read an array into
 /// the struct positionally, as text the spec trees never scan, so any other value
 /// is unreadable.
@@ -349,8 +388,22 @@ impl LastTurn {
                         let in_last_turn =
                             offset >= start && (offset >= tail || kind != TurnItem::Model);
                         if include_entire_input || in_last_turn {
+                            let tool_results = if speaker == Speaker::User {
+                                tool_result_blocks(item.get())
+                            } else {
+                                Vec::new()
+                            };
                             read_leaves(read, item.get(), &mut |leaf| {
                                 if keep_going {
+                                    let at = leaf.raw.as_ptr().addr();
+                                    let speaker = if tool_results.iter().any(|block| {
+                                        let begin = block.as_ptr().addr();
+                                        (begin..begin + block.len()).contains(&at)
+                                    }) {
+                                        Speaker::Tool
+                                    } else {
+                                        speaker
+                                    };
                                     keep_going = sink(leaf, in_last_turn, speaker);
                                 }
                             })?;

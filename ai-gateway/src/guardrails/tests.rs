@@ -487,6 +487,19 @@ fn external_blocks_keep_the_chat_role_of_their_text() {
             ("t".to_owned(), Speaker::Tool),
         ]
     );
+    // Anthropic tool results are blocks of a user message, screened as tool output.
+    assert_eq!(
+        blocks(
+            lakera(GuardrailScope::LastTurn),
+            ApiFormat::AnthropicMessages,
+            r#"{"messages":[{"role":"user","content":"find it"},{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"search","input":{}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"result"}]},{"type":"text","text":"and summarize"}]}]}"#,
+            &["messages", "system"],
+        ),
+        [
+            ("result".to_owned(), Speaker::Tool),
+            ("and summarize".to_owned(), Speaker::User),
+        ]
+    );
 }
 
 #[test]
