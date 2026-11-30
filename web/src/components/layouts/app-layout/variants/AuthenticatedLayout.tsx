@@ -32,8 +32,7 @@ import type { RouteGroup } from "@/src/components/layouts/routes";
 import dynamic from "next/dynamic";
 import { canOpenPersonalFeaturePreviews } from "@/src/features/feature-previews/canOpenPersonalFeaturePreviews";
 import { ControlledFeaturePreviewModal } from "@/src/features/feature-previews/components/ControlledFeaturePreviewModal";
-import { InAppAgentWindowHost } from "@/src/features/in-app-agent/components/InAppAgentWindowHost";
-import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { ConnectedInAppAgentWindowHost } from "@/src/features/in-app-agent/components/ConnectedInAppAgentWindowHost";
 import { useV4UpgradeUiFlag } from "@/src/features/v4-migration/useV4UpgradeUiEnabled";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
 import { findCurrentInstance } from "@/src/ee/features/ui-customization/instanceLinks";
@@ -128,7 +127,6 @@ export function AuthenticatedLayout({
   // project-scoped force-v3 suppression.
   const showV4Migration = useV4UpgradeUiFlag();
   const { organization: currentOrganization } = useQueryProjectOrOrganization();
-  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
 
   const regionMenuItems = getAvailableCloudRegionOptions(currentRegion).map(
     (region) => ({
@@ -266,8 +264,8 @@ export function AuthenticatedLayout({
       <CommandMenu mainNavigation={navigation.navigation} />
       {/* Assistant window host lives here (not in PageHeader with
             its launcher button) so the open window and its geometry
-            survive route changes. Mount only when the launcher is visible. */}
-      {isInAppAgentLauncherVisible ? <InAppAgentWindowHost /> : null}
+            survive route changes. */}
+      <ConnectedInAppAgentWindowHost />
     </>
   );
 
