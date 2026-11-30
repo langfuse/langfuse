@@ -1,14 +1,14 @@
 import { ZodError } from "zod";
 import {
-  createTraceBatchInputStorage,
+  createTraceTranscriptStorage,
   logger,
   recordIncrement,
   type TopicsTraceEventType,
-  type TraceBatchInputData,
+  type TraceTranscriptData,
 } from "@langfuse/shared/src/server";
 import {
   getEnabledTopicsModels,
-  isTopicsProjectEnabled,
+  readTopicExecutionSummary,
   isValidTopicSummary,
   listTopicFacets,
   listTopicRules,
@@ -23,7 +23,8 @@ import type {
 } from "@langfuse/shared/topics";
 import { ClickhouseWriter, TableName } from "../../services/ClickhouseWriter";
 import { topicAssignmentRows } from "./assignments";
-import { TopicInputTooLarge } from "./models";
+import { topicFailureOwner } from "./metrics";
+import { TopicInputTooLarge } from "./llm/models";
 import {
   isRejectedConnection,
   pauseForRejectedConnection,
@@ -35,7 +36,7 @@ import {
   type TopicsFailedStage,
 } from "./summarizeAssembledTrace";
 
-const inputStorage = createTraceBatchInputStorage();
+const inputStorage = createTraceTranscriptStorage();
 
 export type TopicsTraceOutcome =
   | { outcome: "disabled" | "stale" | "summarized" }
@@ -93,13 +94,38 @@ function matchedRules(
   return settings.rules.filter((rule) => ruleIds.has(rule.id));
 }
 
-/** Facets the matched rules select, in listing order; a retry restricts them to its unfinished facets. */
+/**
+ * Facets a snapshot selected whose current version is still the one it saved,
+ * since the snapshot counts and clusters that version; null when it no longer summarizes.
+ */
+async function snapshotFacetIds(
+  projectId: string,
+  executionId: string,
+  facets: TopicFacet[],
+): Promise<string[] | null> {
+  const execution = await readTopicExecutionSummary(projectId, executionId);
+  if (execution?.input.operation !== "update" || execution.status === "failed")
+    return null;
+  return execution.input.facets.flatMap(({ facetId, version }) =>
+    facets.some(
+      (facet) => facet.id === facetId && facet.versions[0]?.version === version,
+    )
+      ? [facetId]
+      : [],
+  );
+}
+
+/** Facets the matched rules or the snapshot select, in listing order; a retry restricts them to its unfinished facets. */
 function selectFacets(
   event: TopicsTraceEventType,
   rules: TopicRule[],
   settings: ProjectSettings,
+  snapshotFacets: string[] = [],
 ): TopicFacet[] {
-  const selected = new Set(rules.flatMap((rule) => rule.facetIds));
+  const selected = new Set([
+    ...rules.flatMap((rule) => rule.facetIds),
+    ...snapshotFacets,
+  ]);
   const pending = event.facetIds && new Set(event.facetIds);
   return settings.facets.filter(
     (facet) =>
@@ -118,13 +144,9 @@ function pendingFacetIds(facets: TopicFacet[], rows: TopicSummary[]): string[] {
 /** Unreadable objects are retried; a stored object that does not parse never will. */
 async function readInputs(
   event: TopicsTraceEventType,
-): Promise<TraceBatchInputData | null> {
+): Promise<TraceTranscriptData | null> {
   try {
-    return await inputStorage.legacyGet({
-      projectId: event.projectId,
-      traceId: event.traceId,
-      revision: event.revision,
-    });
+    return await inputStorage.get(event.transcriptS3Path);
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof ZodError) {
       logger.warn("Stored Topics trace input is invalid", {
@@ -148,9 +170,11 @@ function storeSummaries(rows: TopicSummary[]): TopicSummary[] {
     });
   for (const row of valid) {
     writer.addToQueue(TableName.TopicFacetSummaries, topicSummaryRecord(row));
+    // Only projects with Topics enabled emit this, so projectId stays a bounded tag.
     recordIncrement("langfuse.topics.facet_summaries", 1, {
       source: "trace_queue",
       state: row.state,
+      projectId: row.projectId,
     });
   }
   return valid;
@@ -167,7 +191,7 @@ async function assignSummaries(
   rules: TopicRule[],
 ): Promise<void> {
   const writer = ClickhouseWriter.getInstance();
-  const assignedAt = new Date().toISOString();
+  const createdAt = new Date().toISOString();
   for (const row of rows) {
     if (row.state !== "complete" || row.traceId === null) continue;
     const facet = { facetId: row.facetId, version: row.facetVersion };
@@ -191,8 +215,9 @@ async function assignSummaries(
           embeddingConfig,
           summaries: [row],
           run,
+          ruleId: rule.id,
           origin: "online",
-          assignedAt,
+          createdAt,
         }))
           writer.addToQueue(
             TableName.TopicAssignments,
@@ -227,12 +252,15 @@ async function processEvent(
   deps: TopicsTraceDeps,
 ): Promise<TopicsTraceOutcome> {
   const { projectId, traceId } = event;
-  if (!isTopicsProjectEnabled(projectId)) return { outcome: "disabled" };
   const settings = await projectSettings(projectId);
   const models = settings.models;
   if (!models) return { outcome: "disabled" };
   const rules = matchedRules(event, settings);
-  const facets = selectFacets(event, rules, settings);
+  const snapshotFacets = event.batchActionId
+    ? await snapshotFacetIds(projectId, event.batchActionId, settings.facets)
+    : [];
+  if (snapshotFacets === null) return { outcome: "stale" };
+  const facets = selectFacets(event, rules, settings, snapshotFacets);
   if (facets.length === 0) return { outcome: "stale" };
 
   const inputs = await readInputs(event);
@@ -252,7 +280,10 @@ async function processEvent(
       executionIssues: inputs.executionIssues,
       models,
       facets,
+      revision: event.revision,
       attempt: deps.attempt ? "retry" : "first",
+      rules,
+      executionId: event.batchActionId,
     });
     if (result.outcome === "disabled") return { outcome: "disabled" };
     rows = result.rows;
@@ -273,6 +304,9 @@ async function processEvent(
     traceId,
     reason,
     error: failure instanceof Error ? failure.message : String(failure),
+    ...(failure instanceof TopicInputTooLarge && {
+      characters: failure.characters,
+    }),
   });
   if (isRejectedConnection(failure)) {
     settingsCache.delete(projectId);
@@ -286,7 +320,9 @@ async function processEvent(
     if (retry === "scheduled")
       return { outcome: "retry_scheduled", failedStage };
     // Without a scheduled retry, BullMQ's attempts are the fallback.
-    if (retry === "queue_unavailable") throw failure;
+    if (retry === "queue_unavailable")
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrow stored facet failure for BullMQ
+      throw failure;
     return { outcome: "failed", reason, failedStage };
   }
   if (failure instanceof TopicsProviderUnavailable)
@@ -296,6 +332,7 @@ async function processEvent(
   // Output that fails the facet schema would fail again; retrying only repeats the paid call.
   if (failure instanceof ZodError)
     return { outcome: "failed", reason: "invalid_output", failedStage };
+  // eslint-disable-next-line @typescript-eslint/only-throw-error -- rethrow stored facet failure for BullMQ
   throw failure;
 }
 
@@ -313,7 +350,9 @@ export async function processTopicsTrace(
     source: "trace_queue",
     outcome: result.outcome,
     attempt: deps.attempt ? "retry" : "first",
-    ...(result.outcome === "failed" ? { reason: result.reason } : {}),
+    ...(result.outcome === "failed"
+      ? { reason: result.reason, owner: topicFailureOwner(result.reason) }
+      : {}),
     ...("failedStage" in result && result.failedStage
       ? { failed_stage: result.failedStage }
       : {}),

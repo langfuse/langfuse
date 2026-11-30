@@ -296,9 +296,7 @@ export default function ScoresTable({
     queryParams: ["observation", "display", "timestamp", "traceId"],
     tableName: scoresFilterConfig.tableName,
     isV4,
-    extractParamsValuesFromRow: (
-      row: ScoresTableRow,
-    ): Record<string, string> =>
+    extractParamsValuesFromRow: (row: ScoresTableRow): Record<string, string> =>
       row.observationId ? { observation: row.observationId } : {},
     expandConfig: {
       basePath: `/project/${projectId}/traces`,
@@ -931,15 +929,11 @@ export default function ScoresTable({
       defaultHidden: true,
       size: 150,
       variant: "avatar",
-      emptyValue: "",
       getUser: (author) => {
-        if (!author) return undefined;
+        if (!author?.userId) return undefined;
 
-        const { userId, name, image } = author;
-        return {
-          type: "user",
-          user: { id: userId, name, image },
-        };
+        const { name, image } = author;
+        return { type: "user", user: { name, image } };
       },
     }),
     createLinkTableColumn<ScoresTableRow>({
@@ -1183,10 +1177,12 @@ export default function ScoresTable({
       projectId={projectId}
       filterConfig={scoresFilterConfig}
       filterState={queryFilter.searchBarFilterState}
+      managedEnvironmentPolicy={queryFilter.managedEnvironmentPolicyConfig}
       setFilterState={setFiltersWrapper}
       filterOptions={newFilterOptions}
       isLoading={isSidebarFilterLoading}
       inset={insetToolbar}
+      spacing="page"
     />
   );
 
@@ -1207,7 +1203,8 @@ export default function ScoresTable({
           search={insetToolbar ? null : scoresSearchBar}
           toolbar={
             <DataTableToolbar
-              className={insetToolbar ? "px-4 py-2" : undefined}
+              className={insetToolbar ? "px-4 py-2" : "px-3"}
+              rowClassName={insetToolbar ? undefined : "mt-1 mb-4"}
               tableName={TableViewPresetTableName.Scores}
               leadingControls={
                 insetToolbar ? (

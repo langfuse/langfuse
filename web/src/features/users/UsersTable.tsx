@@ -425,7 +425,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The earliest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -435,7 +435,7 @@ export function UsersTable({
       headerTooltip: {
         description: "The latest trace recorded for this user.",
       },
-      size: 150,
+      size: 160,
       mapValue: (value) =>
         userMetrics.isSuccess ? (value ?? undefined) : { type: "loading" },
     }),
@@ -578,10 +578,14 @@ export function UsersTable({
         <StickySearchableTableFilterLayout
           search={
             <TableSearchBar
+              spacing="page"
               size={showControlsInPageHeader ? "large" : "default"}
               key={`${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`}
               isV4={isV4}
               filterState={queryFilter.searchBarFilterState}
+              managedEnvironmentPolicy={
+                queryFilter.managedEnvironmentPolicyConfig
+              }
               setFilterState={setFiltersWrapper}
               search={{ query: searchQuery, setQuery: handleSearchChange }}
               projectId={projectId}
@@ -596,6 +600,7 @@ export function UsersTable({
           }
           toolbar={
             <DataTableToolbar
+              className="px-3"
               tableName={usersFilterConfig.tableName}
               isV4={isV4}
               rowClassName="my-1"

@@ -8,10 +8,9 @@
  *     (`ArrayJoinNode` / `LimitByNode` / `WithFillNode`) onto the select node
  *     during query transformation; the ClickHouse compiler renders them.
  *   - `$call` helpers ({@link arrayJoin}, {@link limitBy}, {@link withFill},
- *     {@link useFinal}, {@link includeDeleted})
- *     that apply those plugins while extending the builder's output row type,
- *     so produced aliases are type-checked and misspelled references are
- *     compile errors.
+ *     {@link useFinal}) that apply those plugins while extending the builder's
+ *     output row type, so produced aliases are type-checked and misspelled
+ *     references are compile errors.
  *   - Typed expression helpers ({@link mapKeys}, {@link metadataValue},
  *     {@link medianExact}, …) that build ClickHouse aggregates, map/array
  *     function calls and `metadata[key]` subscripts as real, parameter-bound
@@ -177,9 +176,31 @@ export function mapValues<V>(
   return functionCall("mapValues", [map]);
 }
 
+/**
+ * ClickHouse `mapContains(map, key)`: the map has an entry for `key`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function mapContains(
+  map: Expression<Record<string, unknown>>,
+  key: Expression<string>,
+): ChExpression<SqlBool> {
+  return functionCall("mapContains", [map, key]);
+}
+
 /** ClickHouse `uniq(value)`, an approximate distinct count. */
 export function uniq(value: Expression<unknown>): ChExpression<number> {
   return aggregate("uniq", [value]);
+}
+
+/**
+ * ClickHouse `uniqCombined(value)`, an approximate distinct count with a
+ * fixed-size state, more accurate than `uniq` and exact for small counts.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
+  return aggregate("uniqCombined", [value]);
 }
 
 /** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
@@ -351,18 +372,12 @@ export function typedValue<T>(value: unknown, type: string): ChExpression<T> {
 /**
  * A constant inlined into the SQL text rather than bound, so code-defined
  * constants (`level = 'ERROR'`, `span_id != ''`) render as literals. Never
- * pass user input; bind it instead.
+ * pass user input; bind it instead. A string with a backslash throws when
+ * compiled, as ClickHouse would read it as an escape.
  */
 export function literal<T extends string | number | boolean | null>(
   value: T,
 ): ChExpression<T> {
-  // Kysely doubles single quotes but leaves backslashes, which ClickHouse
-  // reads as escapes.
-  if (typeof value === "string" && value.includes("\\")) {
-    throw new QueryCompileError(
-      `literal does not accept backslashes, got ${value}.`,
-    );
-  }
   return new ExpressionWrapper(ValueNode.createImmediate(value));
 }
 
@@ -402,6 +417,16 @@ export function nullIf<T>(
   return functionCall("nullIf", [value, other]);
 }
 
+/**
+ * ClickHouse `nullIf(value, '')`: an empty string reads as NULL. The `''` is
+ * inlined, as in the dashboard views' SQL strings.
+ */
+export function nullIfEmpty(
+  value: Expression<string | null>,
+): ChExpression<string | null> {
+  return nullIf(value, literal(""));
+}
+
 /** ClickHouse `ifNull(value, fallback)`. */
 export function ifNull<T>(
   value: Expression<T | null>,
@@ -410,8 +435,10 @@ export function ifNull<T>(
   return functionCall("ifNull", [value, fallback]);
 }
 
-/** ClickHouse `toBool(value)`. */
-export function toBool(value: Expression<SqlBool>): ChExpression<boolean> {
+/** ClickHouse `toBool(value)`: a condition, or a number (0 is false). */
+export function toBool(
+  value: Expression<SqlBool | number>,
+): ChExpression<boolean> {
   return functionCall("toBool", [value]);
 }
 
@@ -689,6 +716,18 @@ export function uniqIf(
   return aggregate("uniqIf", [value, condition]);
 }
 
+/**
+ * ClickHouse `uniqCombinedIf(value, condition)`, see {@link uniqCombined}.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function uniqCombinedIf(
+  value: Expression<unknown>,
+  condition: Expression<SqlBool>,
+): ChExpression<number> {
+  return aggregate("uniqCombinedIf", [value, condition]);
+}
+
 /** ClickHouse `avgIf(value, condition)`. */
 export function avgIf(
   value: Expression<number>,
@@ -697,9 +736,49 @@ export function avgIf(
   return aggregate("avgIf", [value, condition]);
 }
 
+/** ClickHouse `minIf(value, condition)`: the smallest value among the matching rows. */
+export function minIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("minIf", [value, condition]);
+}
+
+/** ClickHouse `maxIf(value, condition)`: the largest value among the matching rows. */
+export function maxIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("maxIf", [value, condition]);
+}
+
+/**
+ * ClickHouse `sumIf(value, condition)`: the sum over the matching rows, NULL
+ * for a `Nullable` `value` when no row matches.
+ */
+export function sumIf<T extends number | null>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T> {
+  return aggregate("sumIf", [value, condition]);
+}
+
+/** ClickHouse `sumMapIf(map, condition)`: per-key sums over the matching rows. */
+export function sumMapIf<V>(
+  map: Expression<Record<string, V>>,
+  condition: Expression<SqlBool>,
+): ChExpression<Record<string, V>> {
+  return aggregate("sumMapIf", [map, condition]);
+}
+
 /** ClickHouse `groupArray(value)`. */
 export function groupArray<T>(value: Expression<T>): ChExpression<T[]> {
   return aggregate("groupArray", [value]);
+}
+
+/** ClickHouse `flatten(arrays)`: the elements of every inner array, in order. */
+export function flatten<T>(arrays: Expression<T[][]>): ChExpression<T[]> {
+  return functionCall("flatten", [arrays]);
 }
 
 /** ClickHouse `groupUniqArray(value)`. */
@@ -872,6 +951,19 @@ export function byteLength(
 /** ClickHouse `xxHash32(expression)`. */
 export function xxHash32(expression: Expression<string>): ChExpression<number> {
   return functionCall("xxHash32", [expression]);
+}
+
+/**
+ * ClickHouse `cityHash64(first, ...rest)`: one UInt64 hash over all
+ * arguments, e.g. a seeded sampling order `cityHash64(trace_id, {seed})`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function cityHash64(
+  first: Expression<unknown>,
+  ...rest: Expression<unknown>[]
+): ChExpression<number> {
+  return functionCall("cityHash64", [first, ...rest]);
 }
 
 /** ClickHouse `toJSONString(expression)`. */
@@ -1050,6 +1142,11 @@ export function mapFromArrays<V>(
   values: Expression<V[]>,
 ): ChExpression<Record<string, V>> {
   return functionCall("mapFromArrays", [keys, values]);
+}
+
+/** ClickHouse `map()`: an empty map. */
+export function emptyMap<V>(): ChExpression<Record<string, V>> {
+  return functionCall("map", []);
 }
 
 /**
@@ -1502,49 +1599,4 @@ export function useFinal(tables: ReadonlyArray<keyof ClickHouseDatabase>) {
   return <DB, TB extends keyof DB, O>(
     qb: SelectQueryBuilder<DB, TB, O>,
   ): SelectQueryBuilder<DB, TB, O> => qb.withPlugin(new FinalPlugin(names));
-}
-
-/**
- * Read soft-deleted rows too: `qb.$call(includeDeleted())`. Applies to this
- * select's FROM/JOIN relations only; nested selects are still filtered. A
- * select that reads no soft-delete table fails to compile.
- */
-export function includeDeleted() {
-  return <DB, TB extends keyof DB, O>(
-    qb: SelectQueryBuilder<DB, TB, O>,
-  ): SelectQueryBuilder<DB, TB, O> =>
-    qb.withPlugin(new SoftDeleteMarkerPlugin("includeDeleted"));
-}
-
-/**
- * Drop soft-deleted rows after this select's ORDER BY / LIMIT / LIMIT BY
- * instead of before: `qb.$call(softDeleteAfterLimit())`. For a latest-version
- * pick, where a deletion is a newer version with the flag set; filtering
- * first would return the older live version. Compiles to
- * `select latest.<output>, … from (<this select, flag added>) as latest where
- * latest.<flag> = 0`. The select reads exactly one soft-delete table, has a
- * LIMIT or LIMIT BY, has no GROUP BY or set operation, names every output (no
- * `*`, unaliased expressions), and does not select the flag itself.
- */
-export function softDeleteAfterLimit() {
-  return <DB, TB extends keyof DB, O>(
-    qb: SelectQueryBuilder<DB, TB, O>,
-  ): SelectQueryBuilder<DB, TB, O> =>
-    qb.withPlugin(new SoftDeleteMarkerPlugin("softDeleteAfterLimit"));
-}
-
-/** Sets a soft-delete marker on the select; the soft-delete pass reads it. */
-class SoftDeleteMarkerPlugin implements KyselyPlugin {
-  constructor(
-    private readonly marker: "includeDeleted" | "softDeleteAfterLimit",
-  ) {}
-
-  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
-    if (args.node.kind !== "SelectQueryNode") return args.node;
-    return { ...args.node, [this.marker]: true } as RootOperationNode;
-  }
-
-  async transformResult(args: PluginTransformResultArgs) {
-    return args.result;
-  }
 }

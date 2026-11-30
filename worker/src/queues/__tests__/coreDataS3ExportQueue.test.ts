@@ -293,6 +293,7 @@ describe("coreDataTableExports", () => {
 
     const uploadedFiles: string[] = [];
     const s3Client = {
+      listFiles: vi.fn(async () => []),
       uploadFileBuffered: vi.fn(
         async ({ fileName, data }: { fileName: string; data: Readable }) => {
           uploadedFiles.push(fileName);
@@ -1001,6 +1002,7 @@ describe("names on Langfuse-owned rows", () => {
     expect(
       mapModelToCoreDataRow({
         id: "model-1",
+        scope: "LANGFUSE",
         projectId: null,
         modelName: "gpt-4o",
         _count: { Price: 3, pricingTiers: 1 },
@@ -1015,6 +1017,7 @@ describe("names on Langfuse-owned rows", () => {
     expect(
       mapModelToCoreDataRow({
         id: "model-2",
+        scope: "PROJECT",
         projectId: "project-1",
         modelName: "acme-internal-llm",
         _count: { Price: 1, pricingTiers: 1 },

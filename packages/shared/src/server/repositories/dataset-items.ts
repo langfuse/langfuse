@@ -703,19 +703,15 @@ export async function createManyDatasetItems(props: {
         failedCount++;
 
         // Validation failed - add errors with original index
-        if (result.cause?.inputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "input",
-            errors: result.cause.inputErrors,
-          });
-        }
-        if (result.cause?.expectedOutputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "expectedOutput",
-            errors: result.cause.expectedOutputErrors,
-          });
+        for (const field of ["input", "expectedOutput", "metadata"] as const) {
+          const errors = result.cause?.[`${field}Errors`];
+          if (errors) {
+            validationErrors.push({
+              itemIndex: item.originalIndex,
+              field,
+              errors,
+            });
+          }
         }
       } else {
         successCount++;
@@ -923,6 +919,7 @@ export type PayloadError = {
   cause?: {
     inputErrors?: FieldValidationError[];
     expectedOutputErrors?: FieldValidationError[];
+    metadataErrors?: FieldValidationError[];
   };
 };
 
@@ -955,8 +952,6 @@ export type CreateManyItemsInsert = {
  */
 export type CreateManyValidationError = {
   itemIndex: number;
-  // "metadata" only occurs for media-reference errors; schema validation
-  // reports input/expectedOutput.
   field: DatasetItemMediaField;
   errors: Array<{
     path: string;
@@ -1118,7 +1113,11 @@ function buildPrismaWhereFromFilterState(filterState: FilterState): any {
         break;
       case "status":
         if (filter.type === "stringOptions" && filter.value.length > 0) {
-          where.status = { in: filter.value.map((v) => v as DatasetStatus) };
+          const statuses = filter.value.map((v) => v as DatasetStatus);
+          where.status =
+            filter.operator === "none of"
+              ? { notIn: statuses }
+              : { in: statuses };
         }
         break;
       case "createdAt":
