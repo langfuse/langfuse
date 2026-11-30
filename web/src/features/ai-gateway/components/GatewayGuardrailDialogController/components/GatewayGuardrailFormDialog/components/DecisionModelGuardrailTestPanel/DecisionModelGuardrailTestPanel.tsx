@@ -117,8 +117,13 @@ function DecisionModelTestResultsList({
                 {result.question}
               </span>
               <span className="text-muted-foreground tabular-nums">
-                Score {Math.round(result.probability * 100)}% (threshold ≥{" "}
-                {Math.round(result.threshold * 100)}%)
+                Score{" "}
+                {formatScorePercent(
+                  result.probability,
+                  result.threshold,
+                  result.matched,
+                )}{" "}
+                (threshold ≥ {Math.round(result.threshold * 100)}%)
               </span>
             </div>
             <Badge
@@ -130,4 +135,29 @@ function DecisionModelTestResultsList({
       </ul>
     </div>
   );
+}
+
+/**
+ * Formats a probability as a whole percentage unless rounding would cross the
+ * displayed threshold and contradict the unrounded match verdict (e.g. 0.697
+ * against 0.70 renders as `69.7%`, never `70%` next to `Pass`).
+ */
+function formatScorePercent(
+  probability: number,
+  threshold: number,
+  matched: boolean,
+): string {
+  const roundedScore = Math.round(probability * 100);
+  const roundedThreshold = Math.round(threshold * 100);
+  if (!matched && roundedScore >= roundedThreshold) {
+    const belowThreshold = Math.min(
+      Math.floor(probability * 1000) / 10,
+      Math.max(0, roundedThreshold - 0.1),
+    );
+    return `${belowThreshold.toFixed(1)}%`;
+  }
+  if (matched && roundedScore < roundedThreshold) {
+    return `${Math.max(Math.ceil(probability * 1000) / 10, roundedThreshold).toFixed(1)}%`;
+  }
+  return `${roundedScore}%`;
 }

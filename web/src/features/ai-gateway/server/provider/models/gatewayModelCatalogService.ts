@@ -17,9 +17,8 @@ import {
 import type { Cluster, Redis } from "ioredis";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
-import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEmbeddingModel";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
+import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import {
@@ -578,45 +577,11 @@ function modelSupportsApiFormat(
   model: GatewayModelCatalogEntry,
   apiFormat: GatewayApiFormat,
 ): boolean {
-  const reported = model.apiFormats ?? inferApiFormats(model);
-  if (reported) return reported.includes(apiFormat);
-  // Decision models must be explicitly reported or inferred.
-  if (apiFormat === "openai.decisions") return false;
-  switch (model.provider) {
-    case "OPENAI":
-    case "XAI":
-      return (
-        apiFormat === "openai.responses" ||
-        apiFormat === "openai.chat-completions"
-      );
-    case "ANTHROPIC":
-      return apiFormat === "anthropic.messages";
-    case "OPENROUTER":
-    case "VERCEL":
-      return (
-        apiFormat === "openai.responses" ||
-        apiFormat === "openai.chat-completions" ||
-        apiFormat === "anthropic.messages"
-      );
-    case "AZURE":
-      return (
-        apiFormat === "openai.responses" ||
-        apiFormat === "openai.chat-completions" ||
-        apiFormat === "openai.embeddings" ||
-        apiFormat === "anthropic.messages"
-      );
-    case "GOOGLE_AI_STUDIO":
-      return (
-        apiFormat ===
-        (isGeminiEmbeddingModel(model.id)
-          ? "openai.embeddings"
-          : "openai.chat-completions")
-      );
-    case "VERTEX":
-      return apiFormat === "openai.chat-completions";
-    case "BEDROCK":
-      return getBedrockModelApiFormats(model.id).includes(apiFormat);
-  }
+  return resolveGatewayModelApiFormats(
+    model.provider,
+    model.id,
+    model.apiFormats ?? inferApiFormats(model),
+  ).includes(apiFormat);
 }
 
 // Entries written before the listing flag existed are bare model arrays.
