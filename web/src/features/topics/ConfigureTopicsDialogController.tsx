@@ -6,6 +6,7 @@ import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
 import { api } from "@/src/utils/api";
 import { getEvaluatorBlockMetadata } from "@langfuse/shared";
 import {
+  TOPICS_MODEL_SLOTS,
   topicsModelSettingsSchema,
   type TopicsModelSlotName,
 } from "@langfuse/shared/topics";
@@ -64,7 +65,7 @@ function ConfigureTopicsSettings({
   stored,
   traceIdleMs,
   connections,
-  ruleCount,
+  rules,
   save,
   closeDialog,
 }: ConfigureTopicsSettingsInput & {
@@ -80,15 +81,51 @@ function ConfigureTopicsSettings({
     clustering: stored.clustering ? { status: "ok" } : { status: "idle" },
   }));
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [processingError, setProcessingError] = useState<string | null>(null);
+  const [pendingRuleId, setPendingRuleId] = useState<string | null>(null);
   const test = api.topics.testModelSettings.useMutation();
   // Fetched on every open: the first summary can be embedded while the page
   // stays open. The server still rejects a change, so a failed read only hides
   // the warning.
   const hasEmbeddings = api.topics.hasCurrentEmbeddings.useQuery({ projectId });
   const utils = api.useUtils();
-  const turnOn = api.topics.setAutomaticProcessing.useMutation({
-    onSuccess: () => utils.topics.modelSettings.invalidate({ projectId }),
-  });
+  const setAutomaticProcessing =
+    api.topics.setAutomaticProcessing.useMutation();
+  const setRuleEnabled = api.topics.setRuleEnabled.useMutation();
+  const missingModel = TOPICS_MODEL_SLOTS.some((slot) => !stored[slot]?.model);
+
+  const onSetProcessingEnabled = async (enabled: boolean) => {
+    setProcessingError(null);
+    try {
+      await setAutomaticProcessing.mutateAsync({ projectId, enabled });
+      await Promise.all([
+        utils.topics.modelSettings.invalidate({ projectId }),
+        utils.topics.maps.invalidate({ projectId }),
+      ]);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Could not update Topics processing.";
+      setProcessingError(message);
+      throw error;
+    }
+  };
+
+  const onSetRuleEnabled = async (ruleId: string, enabled: boolean) => {
+    setProcessingError(null);
+    setPendingRuleId(ruleId);
+    try {
+      await setRuleEnabled.mutateAsync({ projectId, id: ruleId, enabled });
+      await utils.topics.maps.invalidate({ projectId });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Could not update rule.";
+      setProcessingError(message);
+    } finally {
+      setPendingRuleId((current) => (current === ruleId ? null : current));
+    }
+  };
   const providerGroups = connections.map<[string, string[]]>((connection) => [
     connection.provider,
     topicModelsFor(connection, "chat"),
@@ -256,11 +293,23 @@ function ConfigureTopicsSettings({
         );
       }}
       onSave={onSave}
-      automaticProcessingOff={
-        ruleCount > 0 && stored.enabled === false && canWrite
+      processingControl={
+        rules.length > 0 && stored.enabled !== null
           ? {
-              onTurnOn: () => turnOn.mutate({ projectId, enabled: true }),
-              pending: turnOn.isPending,
+              enabled: stored.enabled,
+              missingModel,
+              rules: rules.map((rule) => ({
+                id: rule.id,
+                name: rule.name,
+                enabled: rule.enabled !== false,
+                sampling: rule.sampling,
+                facetCount: rule.facetIds.length,
+              })),
+              pending: setAutomaticProcessing.isPending,
+              pendingRuleId,
+              error: processingError,
+              onSetEnabled: onSetProcessingEnabled,
+              onSetRuleEnabled,
             }
           : undefined
       }

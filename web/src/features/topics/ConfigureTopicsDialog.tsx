@@ -1,8 +1,10 @@
 import { useId, useState, type ReactNode } from "react";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Input } from "@/src/components/design-system/Input/Input";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { PopoverTrigger } from "@/src/components/ui/popover";
 import {
   JudgeModelPicker,
@@ -13,6 +15,27 @@ import {
   TOPICS_MAX_EMBEDDING_DIMENSIONS,
   TOPICS_MIN_EMBEDDING_DIMENSIONS,
 } from "@langfuse/shared/topics";
+import { samplingLabel } from "./topic-maps";
+
+export type TopicsProcessingRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  sampling: number;
+  facetCount: number;
+};
+
+type TopicsProcessingControl = {
+  enabled: boolean;
+  /** A missing stored model blocks turning Topics processing on. */
+  missingModel: boolean;
+  rules: TopicsProcessingRule[];
+  pending: boolean;
+  pendingRuleId: string | null;
+  error?: string | null;
+  onSetEnabled: (enabled: boolean) => void | Promise<void>;
+  onSetRuleEnabled: (ruleId: string, enabled: boolean) => void | Promise<void>;
+};
 
 export type TopicSlotCheck = {
   status: "idle" | "testing" | "ok" | "error";
@@ -63,8 +86,8 @@ type ConfigureTopicsDialogProps = {
   canWrite?: boolean;
   saving?: boolean;
   saveError?: string | null;
-  /** Shown only for projects whose automatic analysis is off. */
-  automaticProcessingOff?: { onTurnOn: () => void; pending: boolean };
+  /** Shown once the project has at least one Topics rule. */
+  processingControl?: TopicsProcessingControl;
 } & (
   | { notice: "none" }
   | {
@@ -107,7 +130,7 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
     saveError = null,
     saving = false,
     slotChecks,
-    automaticProcessingOff,
+    processingControl,
   } = props;
   const paused =
     props.notice === "paused"
@@ -197,24 +220,11 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
             Applies to every map in this project. Questions and filters live in
             Edit map.
           </Banner>
-          {automaticProcessingOff ? (
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex flex-col gap-1">
-                <h3 className="text-sm leading-none font-bold">
-                  Automatic analysis
-                </h3>
-                <p className="text-muted-foreground text-sm">
-                  Off for this project.
-                </p>
-              </div>
-              <Button
-                text="Turn on"
-                size="sm"
-                variant="outline"
-                loading={automaticProcessingOff.pending}
-                onClick={automaticProcessingOff.onTurnOn}
-              />
-            </div>
+          {processingControl ? (
+            <TopicsProcessingSection
+              control={processingControl}
+              canWrite={canWrite}
+            />
           ) : null}
           {paused ? (
             <PausedNotice
@@ -456,10 +466,177 @@ function PausedNotice({
       </div>
       <p className="mt-2">{message}</p>
       <p className="mt-1">
-        Saving here keeps automatic processing paused. Turn it back on from the
-        Topics page once the models work.
+        Saving here keeps automatic processing paused. Turn it back on once the
+        models work.
       </p>
     </Banner>
+  );
+}
+
+function processingStatusBadge(enabled: boolean, activeCount: number) {
+  if (!enabled) return <Badge text="OFF" size="sm" color="filled" />;
+  if (activeCount > 0) return <Badge text="ON" size="sm" color="success" />;
+  return <Badge text="ON · 0 ACTIVE" size="sm" color="warning" />;
+}
+
+function processingDescription(enabled: boolean, activeCount: number) {
+  if (!enabled)
+    return "Automatic analysis is off for this project. All rules are paused until you turn Topics back on and re-activate them.";
+  if (activeCount > 0)
+    return "Automatic analysis is on for this project. Turning it off pauses all active rules.";
+  return "Automatic analysis is on, but all rules are paused. Turn on the rules you want to run.";
+}
+
+function TopicsProcessingSection({
+  control,
+  canWrite,
+}: {
+  control: TopicsProcessingControl;
+  canWrite: boolean;
+}) {
+  const masterId = useId();
+  const activeRules = control.rules.filter((rule) => rule.enabled);
+  const activeCount = control.enabled ? activeRules.length : 0;
+  const activeNames = activeRules.map((rule) => rule.name).join(", ");
+  const confirmText =
+    activeRules.length === 1
+      ? `This pauses 1 active rule (${activeNames}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate it automatically.`
+      : `This pauses ${activeRules.length} active rules (${activeNames}) and stops new traces from being analyzed. Turning Topics back on later will not re-activate them automatically.`;
+  const confirmLabel =
+    activeRules.length === 1
+      ? "Pause 1 rule and turn off"
+      : `Pause ${activeRules.length} rules and turn off`;
+  const statusBadge = processingStatusBadge(control.enabled, activeCount);
+  const description = processingDescription(control.enabled, activeCount);
+
+  return (
+    <ConfirmationDialogController
+      title="Turn off Topics?"
+      text={confirmText}
+      confirmLabel={confirmLabel}
+      variant="destructive"
+      loading={control.pending}
+      error={control.error ?? undefined}
+      onConfirm={() => control.onSetEnabled(false)}
+    >
+      {({ isOpen: confirmOpen, openDialog: openConfirmOff }) => (
+        <section className="flex min-w-0 flex-col gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="flex items-center gap-2">
+                <label
+                  htmlFor={masterId}
+                  className="text-sm leading-none font-bold"
+                >
+                  Topics processing
+                </label>
+                {statusBadge}
+              </span>
+              <p className="text-muted-foreground text-sm">{description}</p>
+            </div>
+            <Switch
+              id={masterId}
+              color="green"
+              checked={control.enabled}
+              disabled={
+                !canWrite ||
+                control.pending ||
+                (!control.enabled && control.missingModel)
+              }
+              onCheckedChange={(next) => {
+                if (!next) {
+                  if (activeRules.length > 0) {
+                    openConfirmOff();
+                  } else {
+                    Promise.resolve(control.onSetEnabled(false)).catch(
+                      () => undefined,
+                    );
+                  }
+                  return;
+                }
+                Promise.resolve(control.onSetEnabled(true)).catch(
+                  () => undefined,
+                );
+              }}
+            />
+          </div>
+
+          {!control.enabled && control.missingModel ? (
+            <p className="text-muted-foreground text-xs">
+              Save all three models below before turning Topics on.
+            </p>
+          ) : null}
+
+          {control.error && !confirmOpen ? (
+            <Banner variant="error" title="Could not update Topics processing">
+              <p>{control.error}</p>
+            </Banner>
+          ) : null}
+
+          {control.enabled && control.rules.length > 0 && activeCount === 0 ? (
+            <Banner variant="warning" title="All rules remain paused">
+              <p>
+                Turning Topics on does not re-activate paused rules
+                automatically. Turn on the rules below that you want to run.
+              </p>
+            </Banner>
+          ) : null}
+
+          {control.rules.length > 0 ? (
+            <div className="divide-y rounded-md border">
+              {control.rules.map((rule) => {
+                const isLive = control.enabled && rule.enabled;
+                const ruleBusy =
+                  control.pending || control.pendingRuleId === rule.id;
+                return (
+                  <div
+                    key={rule.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2.5"
+                  >
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="flex items-center gap-2">
+                        <span
+                          title={rule.name}
+                          className={
+                            control.enabled
+                              ? "truncate text-sm font-medium"
+                              : "text-muted-foreground truncate text-sm font-medium"
+                          }
+                        >
+                          {rule.name}
+                        </span>
+                        {isLive ? (
+                          <Badge text="LIVE" size="sm" color="success" />
+                        ) : (
+                          <Badge text="PAUSED" size="sm" color="filled" />
+                        )}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {samplingLabel(rule.sampling)} sampled ·{" "}
+                        {rule.facetCount}{" "}
+                        {rule.facetCount === 1 ? "facet" : "facets"}
+                      </span>
+                    </div>
+                    <Switch
+                      size="sm"
+                      color="green"
+                      aria-label={`Toggle ${rule.name}`}
+                      checked={isLive}
+                      disabled={!canWrite || !control.enabled || ruleBusy}
+                      onCheckedChange={(next) => {
+                        Promise.resolve(
+                          control.onSetRuleEnabled(rule.id, next),
+                        ).catch(() => undefined);
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+      )}
+    </ConfirmationDialogController>
   );
 }
 

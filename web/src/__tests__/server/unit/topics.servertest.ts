@@ -1146,6 +1146,7 @@ describe("Topics automatic processing", () => {
     mocks.setTopicsAutomaticProcessing.mockResolvedValue({
       ruleBefore: { ...rule, sampling: 1 },
       ruleAfter: { ...rule, sampling: 0.25 },
+      pausedRules: [],
     });
 
     await expect(
@@ -1175,6 +1176,7 @@ describe("Topics automatic processing", () => {
     mocks.setTopicsAutomaticProcessing.mockResolvedValue({
       ruleBefore: { ...rule, sampling: 1 },
       ruleAfter: { ...rule, sampling: 1 },
+      pausedRules: [],
     });
 
     await expect(
@@ -1182,6 +1184,32 @@ describe("Topics automatic processing", () => {
     ).resolves.toEqual({ enabled: false, sampling: 1 });
     expect(mocks.auditLog).not.toHaveBeenCalledWith(
       expect.objectContaining({ resourceType: "job" }),
+    );
+  });
+
+  it("audit-logs rules paused when turning processing off", async () => {
+    mocks.setTopicsAutomaticProcessing.mockResolvedValue({
+      ruleBefore: null,
+      ruleAfter: null,
+      pausedRules: [
+        {
+          before: { ...rule, sampling: 1, enabled: true },
+          after: { ...rule, sampling: 1, enabled: false },
+        },
+      ],
+    });
+
+    await expect(
+      caller().setAutomaticProcessing({ projectId, enabled: false }),
+    ).resolves.toEqual({ enabled: false, sampling: null });
+    expect(mocks.auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resourceType: "job",
+        resourceId: "rule-a",
+        action: "update",
+        before: expect.objectContaining({ enabled: true }),
+        after: expect.objectContaining({ enabled: false }),
+      }),
     );
   });
 });

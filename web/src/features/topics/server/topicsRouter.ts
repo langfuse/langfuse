@@ -599,21 +599,38 @@ export const topicsRouter = createTRPCRouter({
   setAutomaticProcessing: topicsWriteProcedure
     .input(topicsAutomaticProcessingSchema.extend({ projectId: topicIdSchema }))
     .mutation(async ({ input: { projectId, ...input }, ctx }) => {
-      const { ruleBefore, ruleAfter } = await auditedTopicConfigSave(
-        ctx,
-        projectId,
-        () =>
-          setTopicsAutomaticProcessing(projectId, input, ctx.session.user.id),
+      const {
+        ruleBefore,
+        ruleAfter,
+        pausedRules = [],
+      } = await auditedTopicConfigSave(ctx, projectId, () =>
+        setTopicsAutomaticProcessing(projectId, input, ctx.session.user.id),
       );
-      if (ruleBefore && ruleAfter && ruleBefore.sampling !== ruleAfter.sampling)
-        await auditLog({
-          session: ctx.session,
-          resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
-          resourceId: ruleAfter.id,
-          action: "update",
+      const changedRules = new Map(
+        pausedRules.map((change) => [change.after.id, change]),
+      );
+      if (
+        ruleBefore &&
+        ruleAfter &&
+        ruleBefore.sampling !== ruleAfter.sampling
+      ) {
+        changedRules.set(ruleAfter.id, {
           before: ruleBefore,
           after: ruleAfter,
         });
+      }
+      await Promise.all(
+        [...changedRules.values()].map(({ before, after }) =>
+          auditLog({
+            session: ctx.session,
+            resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+            resourceId: after.id,
+            action: "update",
+            before,
+            after,
+          }),
+        ),
+      );
       return { enabled: input.enabled, sampling: ruleAfter?.sampling ?? null };
     }),
   executions: topicsProcedure

@@ -346,6 +346,53 @@ describe("setTopicsAutomaticProcessing", () => {
     });
   });
 
+  it("pauses every active rule when turned off and leaves them paused when turned back on", async () => {
+    modelsWork();
+    const { projectId } = await twoRuleProject();
+    await setTopicsAutomaticProcessing(projectId, { enabled: true });
+    expect(
+      (await listTopicRules(projectId)).map((rule) => rule.enabled),
+    ).toEqual([true, true]);
+
+    const processingCacheKey = `langfuse:topics:processing-active:${projectId}`;
+    const evalCacheKey = `langfuse:eval:no-trace-transcript-rules:${projectId}`;
+    await redis?.set(processingCacheKey, "1");
+    await redis?.set(evalCacheKey, "1");
+
+    const disabled = await setTopicsAutomaticProcessing(projectId, {
+      enabled: false,
+    });
+
+    expect(await storedConfig(projectId)).toMatchObject({
+      enabled: false,
+      ...clearedBlock,
+    });
+    expect(
+      (await listTopicRules(projectId)).map((rule) => rule.enabled),
+    ).toEqual([false, false]);
+    expect(disabled.pausedRules).toHaveLength(2);
+    expect(
+      disabled.pausedRules.every(
+        ({ before, after }) => before.enabled && !after.enabled,
+      ),
+    ).toBe(true);
+    expect(await redis?.get(processingCacheKey)).toBeNull();
+    expect(await redis?.get(evalCacheKey)).toBeNull();
+
+    const reenabled = await setTopicsAutomaticProcessing(projectId, {
+      enabled: true,
+    });
+
+    expect(await storedConfig(projectId)).toMatchObject({
+      enabled: true,
+      ...clearedBlock,
+    });
+    expect(
+      (await listTopicRules(projectId)).map((rule) => rule.enabled),
+    ).toEqual([false, false]);
+    expect(reenabled.pausedRules).toEqual([]);
+  });
+
   it("writes sampling only to the named rule", async () => {
     const { projectId } = await twoRuleProject();
     const before = await listTopicRules(projectId);
@@ -357,7 +404,9 @@ describe("setTopicsAutomaticProcessing", () => {
       }),
     ).rejects.toThrow("Choose the Topics rule");
     await setTopicsAutomaticProcessing(projectId, { enabled: false });
-    expect(await listTopicRules(projectId)).toEqual(before);
+    expect(
+      (await listTopicRules(projectId)).map((rule) => rule.sampling),
+    ).toEqual(before.map((rule) => rule.sampling));
 
     await setTopicsAutomaticProcessing(projectId, {
       enabled: false,
