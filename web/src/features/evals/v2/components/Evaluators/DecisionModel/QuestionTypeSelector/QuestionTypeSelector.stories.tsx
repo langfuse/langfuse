@@ -3,6 +3,7 @@ import { DecisionModelQuestionType } from "@langfuse/shared";
 import { expect, fn } from "storybook/test";
 
 import preview from "../../../../../../../../.storybook/preview";
+import { cn } from "@/src/utils/tailwind";
 import { QuestionTypeSelector } from "./QuestionTypeSelector";
 
 const meta = preview.meta({ component: QuestionTypeSelector });
@@ -63,15 +64,15 @@ export const ArrowKeysMoveFocusWithoutSelecting = meta.story({
   },
 });
 
-export const SwitchesToDropdownInNarrowSlot = meta.story({
-  name: "(Test) Switches to a dropdown in a narrow slot",
+export const SwitchesToDropdownInNarrowCard = meta.story({
+  name: "(Test) Switches to a dropdown in a narrow card",
   args: {
     value: DecisionModelQuestionType.SCORE,
     onValueChange: fn(),
   },
   decorators: [
     (Story) => (
-      <div className="w-40">
+      <div className="@container/fields w-40">
         <Story />
       </div>
     ),
@@ -89,8 +90,8 @@ export const SwitchesToDropdownInNarrowSlot = meta.story({
   },
 });
 
-export const ReturnsToTabsWhenItsRowWidens = meta.story({
-  name: "(Test) Returns to tabs when its row gets wide again",
+export const ReturnsToTabsWhenItsCardWidens = meta.story({
+  name: "(Test) Returns to tabs when its card gets wide again",
   args: {
     value: DecisionModelQuestionType.SCORE,
     onValueChange: fn(),
@@ -98,7 +99,7 @@ export const ReturnsToTabsWhenItsRowWidens = meta.story({
   render: (args) => {
     const [wide, setWide] = useState(false);
     return (
-      <div className={wide ? "w-96" : "w-40"}>
+      <div className={cn("@container/fields", wide ? "w-96" : "w-40")}>
         <button type="button" onClick={() => setWide(true)}>
           Widen
         </button>
