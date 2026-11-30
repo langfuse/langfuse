@@ -25,6 +25,7 @@ import {
   CommandGroup,
   CommandInput,
   CommandItem,
+  CommandList,
 } from "@/src/components/ui/command";
 import {
   Popover,
@@ -177,37 +178,39 @@ export default function ProtectedLabelsSettings({
                       </FormControl>
                     </PopoverTrigger>
                     <PopoverContent className="w-full p-0">
-                      <Command id={labelListId}>
+                      <Command>
                         <CommandInput
                           placeholder="Search or enter a new label..."
                           onValueChange={(value) => {
                             field.onChange(value);
                           }}
                         />
-                        <CommandEmpty>No label found</CommandEmpty>
-                        <CommandGroup>
-                          {availableLabels.map((label) => (
-                            <CommandItem
-                              value={label}
-                              key={label}
-                              onSelect={() => {
-                                field.onChange(label);
-                                setOpen(false);
-                              }}
-                            >
-                              <Check
-                                size="base"
-                                __rawClassName={cn(
-                                  "mr-2",
-                                  field.value === label
-                                    ? "opacity-100"
-                                    : "opacity-0",
-                                )}
-                              />
-                              {label}
-                            </CommandItem>
-                          ))}
-                        </CommandGroup>
+                        <CommandList id={labelListId}>
+                          <CommandEmpty>No label found</CommandEmpty>
+                          <CommandGroup>
+                            {availableLabels.map((label) => (
+                              <CommandItem
+                                value={label}
+                                key={label}
+                                onSelect={() => {
+                                  field.onChange(label);
+                                  setOpen(false);
+                                }}
+                              >
+                                <Check
+                                  size="base"
+                                  __rawClassName={cn(
+                                    "mr-2",
+                                    field.value === label
+                                      ? "opacity-100"
+                                      : "opacity-0",
+                                  )}
+                                />
+                                {label}
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
                       </Command>
                     </PopoverContent>
                   </Popover>
