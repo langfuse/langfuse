@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -22,6 +23,7 @@ const dialogContentVariants = cva(
         default: "sm:max-w-lg",
         md: "sm:max-w-2xl",
         lg: "sm:max-w-4xl",
+        xl: "sm:max-w-6xl",
         xxl: "sm:h-[90vh] sm:max-w-[95vw]",
       },
     },
@@ -190,7 +192,7 @@ function DialogRoot({
                     <ChevronLeft size="base" aria-hidden />
                   </button>
                 ) : null}
-                <DialogPrimitive.Title className="min-w-0 flex-1 text-lg leading-none font-bold tracking-tight">
+                <DialogPrimitive.Title className="min-w-0 flex-1 text-xl leading-none font-bold tracking-tight">
                   {title}
                 </DialogPrimitive.Title>
               </div>

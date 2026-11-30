@@ -97,6 +97,7 @@ export class GatewayGuardrailRepository {
         redactionLabel: true,
         config: true,
         encryptedCredential: true,
+        externalId: true,
       },
     });
   }
@@ -149,6 +150,20 @@ export class GatewayGuardrailRepository {
     });
   }
 
+  listDecisionModelConfigsByOrganization(params: {
+    organizationId: string;
+    excludeId?: string;
+  }) {
+    return this.prisma.gatewayGuardrail.findMany({
+      where: {
+        organizationId: params.organizationId,
+        type: "DECISION_MODEL",
+        ...(params.excludeId ? { id: { not: params.excludeId } } : {}),
+      },
+      select: { id: true, scope: true, config: true },
+    });
+  }
+
   listMatching(params: { organizationId: string; searchQuery?: string }) {
     return this.prisma.gatewayGuardrail.findMany({
       where: toGuardrailWhere(params),
@@ -168,7 +183,13 @@ export class GatewayGuardrailRepository {
   findCredentialById(params: { organizationId: string; id: string }) {
     return this.prisma.gatewayGuardrail.findFirst({
       where: { organizationId: params.organizationId, id: params.id },
-      select: { id: true, type: true, config: true, encryptedCredential: true },
+      select: {
+        id: true,
+        type: true,
+        config: true,
+        encryptedCredential: true,
+        externalId: true,
+      },
     });
   }
 
@@ -192,6 +213,7 @@ export class GatewayGuardrailRepository {
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string | null;
+    externalId?: string | null;
     assignments: GatewayGuardrailAssignmentInput[];
     createdBy: string;
   }) {
@@ -206,6 +228,9 @@ export class GatewayGuardrailRepository {
         config: params.config,
         ...(params.encryptedCredential !== undefined
           ? { encryptedCredential: params.encryptedCredential }
+          : {}),
+        ...(params.externalId !== undefined
+          ? { externalId: params.externalId }
           : {}),
         createdBy: params.createdBy,
         assignments: {
@@ -253,6 +278,7 @@ export class GatewayGuardrailRepository {
     redactionLabel?: string | null;
     config: Prisma.InputJsonValue;
     encryptedCredential?: string;
+    externalId?: string | null;
     assignments: GatewayGuardrailAssignmentInput[];
   }) {
     await this.prisma.gatewayGuardrailAssignment.deleteMany({
@@ -268,6 +294,9 @@ export class GatewayGuardrailRepository {
         config: params.config,
         ...(params.encryptedCredential !== undefined
           ? { encryptedCredential: params.encryptedCredential }
+          : {}),
+        ...(params.externalId !== undefined
+          ? { externalId: params.externalId }
           : {}),
         assignments: {
           create: params.assignments.map((assignment) =>

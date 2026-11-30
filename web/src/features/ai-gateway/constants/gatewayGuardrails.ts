@@ -35,6 +35,15 @@ export const GATEWAY_GUARDRAIL_MAX_ORG_BYTES =
 export const GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE = `This guardrail exceeds the ${GATEWAY_GUARDRAIL_MAX_RULE_KIB} KiB compiled size limit. Simplify the pattern, use an external guardrail provider, or contact support if you need more capacity.`;
 export const GATEWAY_GUARDRAIL_ORG_SIZE_LIMIT_ERROR_MESSAGE = `Your organization's guardrails exceed the ${GATEWAY_GUARDRAIL_MAX_ORG_KIB} KiB combined size limit. Simplify or remove an existing guardrail, use an external guardrail provider, or contact support if you need more capacity.`;
 
+const GATEWAY_DECISION_MODEL_MAX_RULE_KIB = 32;
+const GATEWAY_DECISION_MODEL_MAX_ORG_KIB = 64;
+export const GATEWAY_DECISION_MODEL_MAX_RULE_BYTES =
+  GATEWAY_DECISION_MODEL_MAX_RULE_KIB * BYTES_PER_KIB;
+export const GATEWAY_DECISION_MODEL_MAX_ORG_BYTES =
+  GATEWAY_DECISION_MODEL_MAX_ORG_KIB * BYTES_PER_KIB;
+export const GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE = `This guardrail's questions exceed the ${GATEWAY_DECISION_MODEL_MAX_RULE_KIB} KiB size limit. Shorten the questions or criteria.`;
+export const GATEWAY_DECISION_MODEL_ORG_SIZE_LIMIT_ERROR_MESSAGE = `Your organization's decision-model guardrails exceed the ${GATEWAY_DECISION_MODEL_MAX_ORG_KIB} KiB combined size limit. Shorten or remove an existing guardrail.`;
+
 export const GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE =
   "Look-ahead and look-behind are not supported in built-in regex guardrails. Rewrite the pattern without look-around, or use an external guardrail provider.";
 export const GATEWAY_GUARDRAIL_UNSUPPORTED_BACKREFERENCE_ERROR_MESSAGE =

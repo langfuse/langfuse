@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* oxlint-disable unicorn/throw-new-error -- baseline before rule enablement */
 import {
   throwIfNoOrganizationAccess,

@@ -1,4 +1,3 @@
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { GatewayAnalyticsPage } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/GatewayAnalyticsPage";
 import { GatewayNotDeployedNotice } from "@/src/features/ai-gateway/components/GatewayNotDeployedNotice/GatewayNotDeployedNotice";
 import { GatewayOverviewSetup } from "@/src/features/ai-gateway/components/GatewayOverviewPage/components/GatewayOverviewSetup";
@@ -27,7 +26,7 @@ export function GatewayOverviewPage({
     return <GatewayAnalyticsPage organizationId={organizationId} />;
   }
   if (access.isSetupStatusPending) {
-    return <Skeleton className="h-64 w-full" />;
+    return <div className="bg-skeleton h-64 w-full rounded-md" />;
   }
   if (!isSetupOpen) {
     return <GatewayAnalyticsPage organizationId={organizationId} />;

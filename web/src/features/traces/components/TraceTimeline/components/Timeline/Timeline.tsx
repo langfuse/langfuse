@@ -45,6 +45,7 @@
 import {
   type CSSProperties,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -587,18 +588,26 @@ export function Timeline({
   const rowCount = packing?.laneCount ?? prepared.rows.length;
   // Measured in the font the labels ACTUALLY render in, read off a probe span
   // that carries their own size — `10px ui-sans-serif` is a guess, and the
-  // canvas resolves it to a different face than the app's system stack, ~6px
+  // canvas resolves it to a different face than the app's sans stack, ~6px
   // narrow on a duration. layout() decides which side a label goes on, and that
   // decision is only as good as the font it measured.
-  const [labelFont, setLabelFont] = useState<string | null>(null);
+  const [labelFont, setLabelFont] = useState<{ font: string } | null>(null);
   const labelProbeRef = useCallback((element: HTMLSpanElement | null) => {
     if (!element) return;
     const style = getComputedStyle(element);
     const font = `${style.fontSize} ${style.fontFamily}`;
-    setLabelFont((previous) => (previous === font ? previous : font));
+    setLabelFont((previous) => (previous?.font === font ? previous : { font }));
+  }, []);
+  // Until the webfont loads, the canvas measures its fallback face. A fresh
+  // object on load rebuilds the measurer and with it the layout.
+  useEffect(() => {
+    const remeasure = () =>
+      setLabelFont((previous) => previous && { ...previous });
+    document.fonts?.addEventListener("loadingdone", remeasure);
+    return () => document.fonts?.removeEventListener("loadingdone", remeasure);
   }, []);
   const measurer = useMemo(
-    () => createTextMeasurer(labelFont ?? "10px ui-sans-serif"),
+    () => createTextMeasurer(labelFont?.font ?? "10px ui-sans-serif"),
     [labelFont],
   );
   // Resolved per theme, because three of these colours flip lightness between
@@ -2190,7 +2199,7 @@ export function Timeline({
         {focused && pointerPos && !dragging ? (
           <Layer name="tooltip">
             <div
-              className="border-border bg-background text-foreground pointer-events-none fixed flex flex-col rounded-md border text-xs shadow-md"
+              className="ph-no-capture border-border bg-background text-foreground pointer-events-none fixed flex flex-col rounded-md border text-xs shadow-md"
               style={tooltipStyle(
                 tooltipPlacement({
                   clientX: pointerPos.clientX,
@@ -2462,7 +2471,10 @@ function GutterContent({
           <span className="shrink-0">
             <ItemTypeIcon type={node.type as LangfuseItemType} size="sm" />
           </span>
-          <span className="text-foreground truncate text-xs" title={node.name}>
+          <span
+            className="ph-no-capture text-foreground truncate text-xs"
+            title={node.name}
+          >
             {node.name}
           </span>
         </div>
