@@ -157,7 +157,7 @@ user rather than via a shared static API key.
 MCP_AUTH_OIDC_ENABLED=true
 MCP_AUTH_OIDC_ISSUER=https://idp.example.com
 MCP_AUTH_OIDC_AUDIENCE=langfuse-mcp        # optional; if set, `aud` must match
-MCP_AUTH_OIDC_JWKS_URI=                    # optional; defaults to <issuer>/.well-known/jwks.json
+MCP_AUTH_OIDC_JWKS_URI=                    # optional; defaults to the jwks_uri from <issuer>/.well-known/openid-configuration
 MCP_AUTH_OIDC_USER_CLAIM=email             # `email` (default) or `sub`
 ```
 

@@ -18,7 +18,11 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { type NextApiRequest } from "next";
 import { prisma } from "@langfuse/shared/src/db";
-import { ForbiddenError, UnauthorizedError } from "@langfuse/shared";
+import {
+  ForbiddenError,
+  InternalServerError,
+  UnauthorizedError,
+} from "@langfuse/shared";
 import { env } from "@/src/env.mjs";
 import { logger } from "@langfuse/shared/src/server";
 import { type ServerContext } from "@/src/features/mcp/types";
@@ -46,6 +50,47 @@ function getJwks(issuer: string, jwksUri: string) {
   return jwks;
 }
 
+// Default JWKS location: the `jwks_uri` advertised by the issuer's OIDC
+// discovery document. IdPs don't share a JWKS path (Keycloak:
+// <issuer>/protocol/openid-connect/certs, Azure AD: .../discovery/v2.0/keys),
+// so it can't be derived from the issuer URL. Only successful lookups are
+// cached; MCP_AUTH_OIDC_JWKS_URI skips discovery.
+const DISCOVERY_TIMEOUT_MS = 5_000;
+let cachedDiscovery: { issuer: string; jwksUri: string } | null = null;
+
+async function resolveJwksUri(issuer: string): Promise<string> {
+  if (env.MCP_AUTH_OIDC_JWKS_URI) return env.MCP_AUTH_OIDC_JWKS_URI;
+  if (cachedDiscovery?.issuer === issuer) return cachedDiscovery.jwksUri;
+
+  // Relative path, so the issuer's own path (e.g. /realms/foo) is kept.
+  const discoveryUrl = new URL(
+    ".well-known/openid-configuration",
+    issuer.endsWith("/") ? issuer : `${issuer}/`,
+  );
+  let jwksUri: unknown;
+  try {
+    const res = await fetch(discoveryUrl, {
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    jwksUri = ((await res.json()) as { jwks_uri?: unknown }).jwks_uri;
+  } catch (err) {
+    logger.error("MCP OIDC auth: discovery request failed", {
+      discoveryUrl: discoveryUrl.toString(),
+      err: err instanceof Error ? err.message : String(err),
+    });
+    throw new InternalServerError("OIDC provider discovery failed");
+  }
+  if (typeof jwksUri !== "string" || jwksUri.length === 0) {
+    logger.error("MCP OIDC auth: discovery document has no jwks_uri", {
+      discoveryUrl: discoveryUrl.toString(),
+    });
+    throw new InternalServerError("OIDC provider discovery failed");
+  }
+  cachedDiscovery = { issuer, jwksUri };
+  return jwksUri;
+}
+
 export function isOidcEnabled(): boolean {
   return (
     env.MCP_AUTH_OIDC_ENABLED === "true" &&
@@ -69,12 +114,7 @@ export async function verifyOidcToken(token: string): Promise<JWTPayload> {
   }
 
   const issuer = env.MCP_AUTH_OIDC_ISSUER;
-  const jwksUri =
-    env.MCP_AUTH_OIDC_JWKS_URI ??
-    new URL(
-      "/.well-known/jwks.json",
-      issuer.endsWith("/") ? issuer : `${issuer}/`,
-    ).toString();
+  const jwksUri = await resolveJwksUri(issuer);
 
   const jwks = getJwks(issuer, jwksUri);
 
@@ -139,7 +179,8 @@ export async function resolveOidcContextFromRequest(
           select: { id: true },
         })
       : await prisma.user.findUnique({
-          where: { email: principal },
+          // Langfuse stores emails lowercased; IdPs may not.
+          where: { email: principal.toLowerCase() },
           select: { id: true },
         });
 
@@ -156,6 +197,7 @@ export async function resolveOidcContextFromRequest(
     where: { projectId_userId: { projectId, userId: user.id } },
     select: {
       role: true,
+      project: { select: { deletedAt: true } },
       organizationMembership: {
         select: {
           orgId: true,
@@ -167,10 +209,11 @@ export async function resolveOidcContextFromRequest(
     },
   });
 
-  if (!membership) {
+  // A soft-deleted project keeps its memberships; treat it like no membership.
+  if (!membership || membership.project.deletedAt !== null) {
     logger.info(
       "MCP OIDC auth: user has no membership for the requested project",
-      { userId: user.id, projectId },
+      { userId: user.id, projectId, projectDeleted: !!membership },
     );
     throw new ForbiddenError(OIDC_ACCESS_DENIED);
   }

@@ -4,8 +4,7 @@
  * These tests exercise the JWT verification + claim extraction logic in
  * isolation: they generate keys and sign tokens in-memory with `jose`, then
  * stub `createRemoteJWKSet` so the verifier resolves the local JWK without a
- * network round-trip. DB-backed user/membership resolution is covered by the
- * dispatcher integration test surface, not here.
+ * network round-trip. User and membership lookups use a mocked Prisma client.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,19 +14,32 @@ import type * as Jose from "jose";
 const ISSUER = "https://idp.example.com";
 const AUDIENCE = "langfuse-mcp";
 
-vi.mock("@/src/env.mjs", () => ({
-  env: {
-    MCP_AUTH_OIDC_ENABLED: "true",
-    MCP_AUTH_OIDC_ISSUER: ISSUER,
-    MCP_AUTH_OIDC_AUDIENCE: AUDIENCE,
-    MCP_AUTH_OIDC_JWKS_URI: `${ISSUER}/.well-known/jwks.json`,
-    MCP_AUTH_OIDC_USER_CLAIM: "email",
-  },
+const defaultEnv = {
+  MCP_AUTH_OIDC_ENABLED: "true",
+  MCP_AUTH_OIDC_ISSUER: ISSUER,
+  MCP_AUTH_OIDC_AUDIENCE: AUDIENCE,
+  MCP_AUTH_OIDC_JWKS_URI: `${ISSUER}/.well-known/jwks.json` as
+    | string
+    | undefined,
+  MCP_AUTH_OIDC_USER_CLAIM: "email",
+};
+const mockEnv = vi.hoisted(() => ({}) as Record<string, string | undefined>);
+
+vi.mock("@/src/env.mjs", () => ({ env: mockEnv }));
+
+const mockPrisma = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
+  projectMembership: { findUnique: vi.fn() },
 }));
 
-vi.mock("@langfuse/shared/src/db", () => ({
-  prisma: { user: { findUnique: vi.fn() } },
-}));
+vi.mock("@langfuse/shared/src/db", () => ({ prisma: mockPrisma }));
+
+beforeEach(() => {
+  for (const key of Object.keys(mockEnv)) delete mockEnv[key];
+  Object.assign(mockEnv, defaultEnv);
+  mockPrisma.user.findUnique.mockReset();
+  mockPrisma.projectMembership.findUnique.mockReset();
+});
 
 // Stub out the heavyweight server module so importing the OIDC module under
 // test does not trigger env validation for Clickhouse/S3 etc. The test
@@ -178,5 +190,163 @@ describe("MCP OIDC auth — bearer-token extraction & enablement", () => {
     const { isOidcEnabled } =
       await import("@/src/features/mcp/server/auth/oidc");
     expect(isOidcEnabled()).toBe(true);
+  });
+});
+
+describe("MCP OIDC auth — JWKS discovery", () => {
+  const PATH_ISSUER = "https://idp.example.com/realms/foo";
+  const JWKS_URI = `${PATH_ISSUER}/protocol/openid-connect/certs`;
+  let keys: Keys;
+
+  beforeEach(async () => {
+    keys = await makeKeys();
+    mockEnv.MCP_AUTH_OIDC_ISSUER = PATH_ISSUER;
+    mockEnv.MCP_AUTH_OIDC_JWKS_URI = undefined;
+    const jose = await import("jose");
+    const actual = await vi.importActual<typeof Jose>("jose");
+    vi.mocked(jose.createRemoteJWKSet).mockClear();
+    vi.mocked(jose.createRemoteJWKSet).mockReturnValue((async () =>
+      actual.importJWK(keys.publicJwk, "RS256")) as never);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it("uses the jwks_uri from the issuer's discovery document, keeping the issuer path", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ issuer: PATH_ISSUER, jwks_uri: JWKS_URI }),
+        {
+          status: 200,
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const jose = await import("jose");
+    const { verifyOidcToken } =
+      await import("@/src/features/mcp/server/auth/oidc");
+
+    const token = await signToken(
+      keys.privateKey,
+      { email: "u@x.com" },
+      { issuer: PATH_ISSUER },
+    );
+    await verifyOidcToken(token);
+    await verifyOidcToken(token);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      `${PATH_ISSUER}/.well-known/openid-configuration`,
+    );
+    expect(vi.mocked(jose.createRemoteJWKSet)).toHaveBeenCalledTimes(1);
+    expect(String(vi.mocked(jose.createRemoteJWKSet).mock.calls[0][0])).toBe(
+      JWKS_URI,
+    );
+  });
+
+  it("fails with a server error when discovery fails, and retries next time", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(new Response("not found", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { verifyOidcToken } =
+      await import("@/src/features/mcp/server/auth/oidc");
+
+    const token = await signToken(
+      keys.privateKey,
+      { email: "u@x.com" },
+      { issuer: PATH_ISSUER },
+    );
+    await expect(verifyOidcToken(token)).rejects.toThrow(
+      /OIDC provider discovery failed/,
+    );
+    await expect(verifyOidcToken(token)).rejects.toThrow(
+      /OIDC provider discovery failed/,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not call discovery when MCP_AUTH_OIDC_JWKS_URI is set", async () => {
+    mockEnv.MCP_AUTH_OIDC_JWKS_URI = JWKS_URI;
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { verifyOidcToken } =
+      await import("@/src/features/mcp/server/auth/oidc");
+
+    const token = await signToken(
+      keys.privateKey,
+      { email: "u@x.com" },
+      { issuer: PATH_ISSUER },
+    );
+    await verifyOidcToken(token);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("MCP OIDC auth — user and project resolution", () => {
+  const PROJECT_ID = "project-1";
+  let keys: Keys;
+
+  const membership = (deletedAt: Date | null) => ({
+    role: "VIEWER",
+    project: { deletedAt },
+    organizationMembership: {
+      orgId: "org-1",
+      organization: { cloudFreeTierUsageThresholdState: null },
+    },
+  });
+
+  const request = (token: string) =>
+    ({
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-langfuse-project-id": PROJECT_ID,
+      },
+    }) as never;
+
+  beforeEach(async () => {
+    keys = await makeKeys();
+    const jose = await import("jose");
+    const actual = await vi.importActual<typeof Jose>("jose");
+    vi.mocked(jose.createRemoteJWKSet).mockReturnValue((async () =>
+      actual.importJWK(keys.publicJwk, "RS256")) as never);
+  });
+
+  afterEach(() => {
+    vi.resetModules();
+  });
+
+  it("looks the user up by the lowercased email claim", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+    mockPrisma.projectMembership.findUnique.mockResolvedValue(membership(null));
+    const { resolveOidcContextFromRequest } =
+      await import("@/src/features/mcp/server/auth/oidc");
+
+    const token = await signToken(keys.privateKey, {
+      email: "First.Last@Example.COM",
+    });
+    const ctx = await resolveOidcContextFromRequest(request(token), token);
+
+    expect(mockPrisma.user.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { email: "first.last@example.com" } }),
+    );
+    expect(ctx.userId).toBe("user-1");
+    expect(ctx.projectId).toBe(PROJECT_ID);
+  });
+
+  it("denies access to a soft-deleted project", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ id: "user-1" });
+    mockPrisma.projectMembership.findUnique.mockResolvedValue(
+      membership(new Date()),
+    );
+    const { resolveOidcContextFromRequest } =
+      await import("@/src/features/mcp/server/auth/oidc");
+
+    const token = await signToken(keys.privateKey, { email: "u@x.com" });
+    await expect(
+      resolveOidcContextFromRequest(request(token), token),
+    ).rejects.toThrow(/OIDC authentication failed/);
   });
 });
