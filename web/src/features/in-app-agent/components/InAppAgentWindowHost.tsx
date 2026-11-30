@@ -10,7 +10,10 @@ import {
   InAppAgentWindowShell,
   useInAppAgentWindowShellPanelControl,
 } from "@/src/features/in-app-agent/components/InAppAgentWindowShell";
-import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import {
+  useInAppAiAgent,
+  useIsInAppAgentLauncherVisible,
+} from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { useWatchedPromiseCallback } from "@/src/hooks/useWatchedPromiseCallback";
 
 /**
@@ -20,6 +23,16 @@ import { useWatchedPromiseCallback } from "@/src/hooks/useWatchedPromiseCallback
  * window unmounts and its geometry resets on every navigation.
  */
 export function InAppAgentWindowHost() {
+  const isInAppAgentLauncherVisible = useIsInAppAgentLauncherVisible();
+
+  return (
+    <div className="contents">
+      {isInAppAgentLauncherVisible ? <InAppAgentWindowHostMounted /> : null}
+    </div>
+  );
+}
+
+function InAppAgentWindowHostMounted() {
   const { deleteConversation, open, setOpen, isExpanded, setIsExpanded } =
     useInAppAiAgent();
   const [deleteConversationWithLoading, isDeletingConversation] =
