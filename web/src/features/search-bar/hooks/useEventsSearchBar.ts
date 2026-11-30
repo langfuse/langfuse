@@ -343,6 +343,7 @@ export function useEventsSearchBar({
         filters,
         [...new Set([...skippedFiltersRef.current, ...extraHidden])],
         appliedStateRef.current.filters,
+        registryRef.current,
       ),
     [],
   );
@@ -570,31 +571,45 @@ function mergeSkippedFilters(
   filters: FilterState,
   skippedFilters: FilterState,
   previous: FilterState,
+  registry: FieldRegistry,
 ): FilterState {
   const hidden = new Set(skippedFilters);
-  const shown = groupByIdentity(previous.filter((f) => !hidden.has(f)));
-  const produced = groupByIdentity(filters);
+  const shown = groupByIdentity(
+    previous.filter((f) => !hidden.has(f)),
+    registry,
+  );
+  const produced = groupByIdentity(filters, registry);
   const preserved = skippedFilters.filter((f) => {
-    const identity = filterIdentity(f);
+    const identity = filterIdentity(f, registry);
     const next = produced.get(identity);
     return next === undefined || isEqual(next, shown.get(identity) ?? []);
   });
   return preserved.length > 0 ? [...filters, ...preserved] : filters;
 }
 
-function groupByIdentity(filters: FilterState): Map<string, FilterState> {
+function groupByIdentity(
+  filters: FilterState,
+  registry: FieldRegistry,
+): Map<string, FilterState> {
   const groups = new Map<string, FilterState>();
   for (const filter of filters) {
-    const identity = filterIdentity(filter);
-    groups.set(identity, [...(groups.get(identity) ?? []), filter]);
+    const identity = filterIdentity(filter, registry);
+    const canonical = {
+      ...filter,
+      column: registry.columnIdOf(filter.column) ?? filter.column,
+    };
+    groups.set(identity, [...(groups.get(identity) ?? []), canonical]);
   }
   return groups;
 }
 
-function filterIdentity(filter: FilterState[number]): string {
+function filterIdentity(
+  filter: FilterState[number],
+  registry: FieldRegistry,
+): string {
   return JSON.stringify([
     filter.target ?? null,
-    filter.column,
+    registry.columnIdOf(filter.column) ?? filter.column,
     "key" in filter ? filter.key : null,
   ]);
 }

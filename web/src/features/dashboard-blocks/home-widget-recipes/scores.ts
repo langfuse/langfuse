@@ -145,6 +145,7 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
       ),
     );
   }
+  const conversionTabIds = tabs.map((tab) => tab.id);
   tabs.push(totals);
   if (legacy)
     for (const chart of tabs)
@@ -154,6 +155,8 @@ export function scoreTable(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {
     "Counts score records by score timestamp, name, source and data type across attachment targets. A trace filter can narrow the score population.",
     tabs,
     limitations,
+    ctx.activeTab,
+    conversionTabIds,
   );
 }
 export function scoreAnalytics(ctx: HomeWidgetRecipeContext): HomeWidgetRecipe {

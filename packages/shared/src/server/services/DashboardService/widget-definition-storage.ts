@@ -56,6 +56,12 @@ export const SaveWidgetDefinitionInput = z
         code: "custom",
         message: "A conversion creates a new widget.",
       });
+    if (input.widgetId && input.beforePlacementId)
+      ctx.addIssue({
+        code: "custom",
+        path: ["beforePlacementId"],
+        message: "Insertion is only available when creating a widget.",
+      });
     if (
       input.managedSource &&
       (!input.replacePlacementId || input.replacePresetId)
@@ -162,6 +168,10 @@ function addPlacement(
   const before = beforeId
     ? layout.widgets.find((item) => item.id === beforeId)
     : undefined;
+  if (beforeId && !before)
+    throw new LangfuseConflictError(
+      "The insertion placement no longer exists. Reload the dashboard and try again.",
+    );
   let y =
     before?.y ??
     layout.widgets.reduce(

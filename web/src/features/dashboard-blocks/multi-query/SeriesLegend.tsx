@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useMediaQuery } from "react-responsive";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { Input } from "@/src/components/design-system/Input/Input";
@@ -27,7 +28,7 @@ export function SeriesLegend({
   const seriesCount = series.length;
 
   // Observe the fixed result area, not the legend's content-driven height.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = container.current;
     const measurement = measurementRow.current;
     const resultArea = root?.parentElement;
@@ -49,6 +50,7 @@ export function SeriesLegend({
         ),
       );
       const width = root.clientWidth;
+      if (width === 0 || rowHeight === 0) return;
       const fits = (widths: number[]) => {
         let rows = 1;
         let used = 0;
@@ -77,7 +79,7 @@ export function SeriesLegend({
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => flushSync(measure));
     observer.observe(resultArea);
     observer.observe(root);
     for (const child of measurement.children) observer.observe(child);

@@ -379,6 +379,71 @@ describe("dashboard widget minVersion", () => {
       expect(copiedWidget!.owner).toBe("PROJECT");
     });
 
+    it("rejects copying unreadable managed widgets without changing the dashboard or creating a copy", async () => {
+      const definition = {
+        version: 99,
+        kind: "future",
+        config: { content: "Preserve this" },
+      };
+      const source = await prisma.dashboardWidget.create({
+        data: { ...baseWidgetInput, projectId: null, definition, revision: 1 },
+      });
+      const layout = {
+        widgets: [
+          {
+            type: "widget" as const,
+            id: "managed-placement",
+            widgetId: source.id,
+            x: 0,
+            y: 0,
+            x_size: 6,
+            y_size: 4,
+          },
+        ],
+      };
+      const dashboard = await prisma.dashboard.create({
+        data: {
+          projectId,
+          name: "Unreadable managed widget",
+          description: "",
+          definition: layout,
+        },
+      });
+      try {
+        const count = await prisma.dashboardWidget.count({
+          where: { projectId },
+        });
+        await expect(
+          DashboardService.copyWidgetToProject({
+            sourceWidgetId: source.id,
+            projectId,
+            dashboardId: dashboard.id,
+            placementId: "managed-placement",
+          }),
+        ).rejects.toMatchObject({ name: "LangfuseConflictError" });
+        expect(
+          await prisma.dashboardWidget.count({ where: { projectId } }),
+        ).toBe(count);
+        expect(
+          (
+            await prisma.dashboard.findUniqueOrThrow({
+              where: { id: dashboard.id },
+            })
+          ).definition,
+        ).toEqual(layout);
+        expect(
+          (
+            await prisma.dashboardWidget.findUniqueOrThrow({
+              where: { id: source.id },
+            })
+          ).definition,
+        ).toEqual(definition);
+      } finally {
+        await prisma.dashboard.delete({ where: { id: dashboard.id } });
+        await prisma.dashboardWidget.delete({ where: { id: source.id } });
+      }
+    });
+
     it("should round-trip preset placements in the dashboard definition", async () => {
       const dashboard = await DashboardService.createDashboard(
         projectId,

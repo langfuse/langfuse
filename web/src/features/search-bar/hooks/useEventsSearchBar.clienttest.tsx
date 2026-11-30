@@ -7,6 +7,7 @@ import type { FilterState, TracingSearchType } from "@langfuse/shared";
 import { DEFAULT_SEARCH_TYPE } from "@/src/features/search-bar/lib/commit";
 import {
   createFieldRegistry,
+  fieldRegistryFromColumns,
   EVENTS_FIELD_REGISTRY,
   withKeyedFieldOptions,
 } from "@/src/features/search-bar/lib/fields";
@@ -365,6 +366,72 @@ describe("useEventsSearchBar.commit", () => {
     expect(setFilterState).toHaveBeenCalledWith(
       expect.arrayContaining([equality]),
     );
+  });
+
+  it("matches skipped filters by field identity across display names and IDs", () => {
+    const registry = createFieldRegistry({
+      ...fieldRegistryFromColumns(
+        [
+          {
+            id: "metadata",
+            name: "Metadata",
+            type: "stringObject",
+            internal: "internalValue",
+          },
+          {
+            id: "level",
+            name: "Level",
+            type: "stringOptions",
+            internal: "internalValue",
+            options: [{ value: "ERROR" }],
+          },
+        ],
+        { id: "observations", metadata: true },
+      ),
+      numericMetadata: true,
+    });
+    const equality: FilterState[number] = {
+      column: "Metadata",
+      type: "numberObject",
+      key: "attempt",
+      operator: "=",
+      value: 3,
+    };
+    const { result, setFilterState } = setup({
+      registry,
+      searchQuery: null,
+      filterState: [equality, { ...equality, operator: ">", value: 2 }],
+    });
+    act(() =>
+      result.current.store
+        .getState()
+        .actions.setDraft("metadata.attempt:>2 level:ERROR"),
+    );
+    act(() => result.current.commit("enter"));
+    expect(setFilterState).toHaveBeenLastCalledWith(
+      expect.arrayContaining([equality]),
+    );
+    act(() =>
+      result.current.store
+        .getState()
+        .actions.setDraft("metadata.attempt:>4 level:ERROR"),
+    );
+    act(() => result.current.commit("enter"));
+    expect(setFilterState).toHaveBeenLastCalledWith([
+      {
+        column: "metadata",
+        type: "numberObject",
+        key: "attempt",
+        operator: ">",
+        value: 4,
+      },
+      {
+        column: "level",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["ERROR"],
+      },
+    ]);
   });
 
   it("fully replaces hidden filters when a query preset is picked", () => {

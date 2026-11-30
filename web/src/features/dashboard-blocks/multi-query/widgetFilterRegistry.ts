@@ -17,6 +17,12 @@ export function widgetFilterRegistry(
   view: z.infer<typeof views>,
   version: ViewVersion,
 ) {
+  let searchPlaceholder = "Filter… e.g. name:quality, metadata.region:eu";
+  if (view === "billable-units") {
+    searchPlaceholder = "Filter… e.g. environment:production, unitType:…";
+  } else if (view === "observations") {
+    searchPlaceholder = "Filter… e.g. level:ERROR, model:…";
+  }
   let registry = fieldRegistryFromColumns(columns, {
     id: view === "observations" || view === "traces" ? view : "scores",
     allowFreeText: false,
@@ -24,10 +30,7 @@ export function widgetFilterRegistry(
     scores: false,
     traceScores: false,
     recentSearches: false,
-    searchPlaceholder:
-      view === "observations"
-        ? "Filter… e.g. level:ERROR, model:…"
-        : "Filter… e.g. name:quality, metadata.region:eu",
+    searchPlaceholder,
     fields: {
       environment: { aliases: ["env"] },
       observationName: { aliases: view === "observations" ? ["name"] : [] },

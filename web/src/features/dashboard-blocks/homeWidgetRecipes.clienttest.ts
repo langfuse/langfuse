@@ -166,7 +166,14 @@ describe.each(["v1", "v2"] as const)(
         }
       }
       expect(new Set(config.tabs.map((t) => t.label)).size).toBe(6);
-      const table = editable("home-scores-table", { version }).config;
+      const scoreRecipe = editable("home-scores-table", { version });
+      expect(scoreRecipe.conversionTabIds).toEqual(
+        version === "v1"
+          ? ["definitions", "categorical", "other"]
+          : ["definitions", "categorical"],
+      );
+      const table = scoreRecipe.config;
+      expect(table.tabs.some((tab) => tab.id === "total")).toBe(true);
       for (const [id, value] of [
         ["zeros", 0],
         ["ones", 1],

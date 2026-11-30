@@ -681,10 +681,11 @@ export class DashboardService {
         `Source widget ${sourceWidgetId} not found`,
       );
     }
-    const sourceWidgetDomain = WidgetDomainSchema.parse({
-      ...sourceWidget,
-      owner: "LANGFUSE",
-    });
+    const sourceWidgetDomain = readWidget(sourceWidget);
+    if (sourceWidgetDomain.invalid)
+      throw new LangfuseConflictError(
+        "This widget cannot be copied by this version of Langfuse.",
+      );
     const minVersion = resolveDashboardWidgetMinVersion(
       toWidgetQueryShape(sourceWidgetDomain),
       sourceWidgetDomain.minVersion,

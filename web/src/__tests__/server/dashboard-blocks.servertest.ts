@@ -214,6 +214,99 @@ describe("project dashboard blocks", () => {
     }
   });
 
+  it("rejects a missing insertion anchor without creating a widget or changing the dashboard", async () => {
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId,
+        name: "Removed anchor",
+        description: "",
+        definition: { widgets: [] },
+      },
+    });
+    const count = await prisma.dashboardWidget.count({ where: { projectId } });
+    await expect(
+      caller(projectId).dashboardWidgets.saveDefinition({
+        projectId,
+        dashboardId: dashboard.id,
+        beforePlacementId: "removed-placement",
+        definition: {
+          version: 1,
+          kind: "markdown",
+          config: { title: "Section", content: "Keep nearby" },
+        },
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
+      count,
+    );
+    expect(
+      (
+        await prisma.dashboard.findUniqueOrThrow({
+          where: { id: dashboard.id },
+        })
+      ).definition,
+    ).toEqual(dashboard.definition);
+  });
+
+  it("rejects insertion instructions on an existing widget save while allowing dashboard edit context", async () => {
+    const author = caller(projectId);
+    const definition = {
+      version: 2 as const,
+      kind: "multiQuery" as const,
+      config: multiQueryConfig,
+    };
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId,
+        name: "Edit context",
+        description: "",
+        definition: { widgets: [] },
+      },
+    });
+    const created = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      dashboardId: dashboard.id,
+      definition,
+    });
+    const layout = (
+      await prisma.dashboard.findUniqueOrThrow({ where: { id: dashboard.id } })
+    ).definition;
+    const changed = {
+      ...definition,
+      config: { ...multiQueryConfig, title: "Edited" },
+    };
+    const input = {
+      projectId,
+      dashboardId: dashboard.id,
+      widgetId: created.widget.id,
+      expectedRevision: created.widget.revision!,
+      definition: changed,
+    };
+    await expect(
+      author.dashboardWidgets.saveDefinition({
+        ...input,
+        beforePlacementId: created.placementId!,
+      }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(
+      (
+        await prisma.dashboardWidget.findUniqueOrThrow({
+          where: { id: created.widget.id },
+        })
+      ).definition,
+    ).toEqual(definition);
+    await expect(
+      author.dashboardWidgets.saveDefinition(input),
+    ).resolves.toMatchObject({ widget: { definition: changed } });
+    expect(
+      (
+        await prisma.dashboard.findUniqueOrThrow({
+          where: { id: dashboard.id },
+        })
+      ).definition,
+    ).toEqual(layout);
+  });
+
   it("converts a Home card atomically into rows below its neighbors and shifts later content", async () => {
     const placement = {
       id: "convert-usage",
