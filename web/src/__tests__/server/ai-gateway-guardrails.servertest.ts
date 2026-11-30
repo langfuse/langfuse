@@ -29,6 +29,7 @@ const originalEnv = {
   NODE_ENV: env.NODE_ENV,
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION,
   NEXT_PUBLIC_PREVIEW_PR_URL: env.NEXT_PUBLIC_PREVIEW_PR_URL,
+  NEXT_PUBLIC_DEMO_ORG_ID: env.NEXT_PUBLIC_DEMO_ORG_ID,
   LANGFUSE_AI_GATEWAY_ENABLED: env.LANGFUSE_AI_GATEWAY_ENABLED,
   LANGFUSE_AI_GATEWAY_DEPLOYED: env.LANGFUSE_AI_GATEWAY_DEPLOYED,
 };
@@ -267,6 +268,47 @@ describe("aiGateway guardrails tRPC", () => {
     });
     await expect(
       caller.aiGateway.guardrails.list({ orgId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("blocks an auto-granted demo organization VIEWER from reading guardrails", async () => {
+    const orgId = await createOrganization();
+    const owner = await createUser();
+    const viewer = await createUser();
+    const ownerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+    const viewerCaller = createCaller({
+      orgId,
+      userId: viewer.id,
+      role: Role.VIEWER,
+    });
+    Object.assign(env, {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "EU",
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+      NEXT_PUBLIC_DEMO_ORG_ID: orgId,
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+    });
+
+    await expect(
+      ownerCaller.aiGateway.guardrails.list({ orgId }),
+    ).resolves.toMatchObject({ rows: [] });
+    await expect(
+      viewerCaller.aiGateway.guardrails.list({ orgId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      viewerCaller.aiGateway.guardrails.listMatching({ orgId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      viewerCaller.aiGateway.guardrails.getFlaggedTimeSeries({
+        orgId,
+        fromTimestamp: new Date("2026-11-01T00:00:00.000Z"),
+        toTimestamp: new Date("2026-11-02T00:00:00.000Z"),
+        granularity: "day",
+      }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 

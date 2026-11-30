@@ -100,7 +100,7 @@ describe("useGatewayPages", () => {
     ]);
   });
 
-  it("hides Models for read-only access to the demo organization", () => {
+  it("hides gateway pages and skips setup status for read-only access to the demo organization", () => {
     vi.mocked(useQueryProjectOrOrganization).mockReturnValue({
       organization: { ...organization, id: "demo-org" },
       project: null,
@@ -110,7 +110,11 @@ describe("useGatewayPages", () => {
     Object.assign(env, { NEXT_PUBLIC_DEMO_ORG_ID: "demo-org" });
 
     try {
-      expect(visiblePages()).toEqual([["guardrails", false]]);
+      expect(visiblePages()).toEqual([]);
+      expect(getSetupStatusQuery).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ enabled: false }),
+      );
     } finally {
       Object.assign(env, { NEXT_PUBLIC_DEMO_ORG_ID: originalDemoOrgId });
     }

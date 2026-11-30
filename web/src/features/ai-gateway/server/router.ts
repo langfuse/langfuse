@@ -14,7 +14,6 @@ import {
   protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
-import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 import {
   GatewayConnectionStatus,
@@ -30,7 +29,6 @@ import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
 } from "./apiKey/gatewayApiKeyService";
-import { requireGatewayEnabledForOrganization } from "./availability";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import {
   MAX_MEMBER_SEARCH_LENGTH,
@@ -44,6 +42,7 @@ import {
   getGatewayUsageScope,
   requireGatewayAdmin,
   requireGatewayInvoke,
+  requireGatewayRead,
 } from "./gatewayAccess";
 import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
 import {
@@ -154,39 +153,6 @@ function requireBudgetScopeAccess(
     return;
   }
   requireGatewayInvoke({ session, orgId });
-}
-
-function requireGatewayRead(params: { session: Session; orgId: string }) {
-  requireGatewayEnabledForOrganization(params.orgId);
-  const canManageGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:manage",
-  });
-  const canReadGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
-  if (
-    !canReadGatewayModels({
-      organizationId: params.orgId,
-      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
-      canReadGateway,
-      canManageGateway,
-    })
-  ) {
-    throwIfNoOrganizationAccess({
-      session: params.session,
-      organizationId: params.orgId,
-      scope: "gateway:manage",
-    });
-  }
-  throwIfNoOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
 }
 
 export const aiGatewayRouter = createTRPCRouter({
