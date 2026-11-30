@@ -1094,10 +1094,11 @@ describe("aiGateway guardrails tRPC", () => {
       type: "OPENAI_MODERATION",
       name: "OpenAI moderation",
       action: "BLOCK",
-      openAiModeration: { region: "us", apiKey: "sk-moderation-secret-1" },
+      config: { region: "us" },
+      apiKey: "sk-moderation-secret-1",
       assignments: [{ scope: "ORGANIZATION" }],
     });
-    expect(created.openAiModeration).toEqual({ region: "us" });
+    expect(created.externalConfig).toEqual({ region: "us" });
 
     const stored = await prisma.gatewayGuardrail.findUniqueOrThrow({
       where: { id: created.id },
@@ -1124,7 +1125,8 @@ describe("aiGateway guardrails tRPC", () => {
       type: "OPENAI_MODERATION",
       name: "OpenAI moderation",
       action: "LOG",
-      openAiModeration: { region: "eu", apiKey: "sk-moderation-secret-2" },
+      config: { region: "eu" },
+      apiKey: "sk-moderation-secret-2",
       assignments: [{ scope: "ORGANIZATION" }],
     });
     const rotated = await prisma.gatewayGuardrail.findUniqueOrThrow({
