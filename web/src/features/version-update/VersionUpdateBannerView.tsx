@@ -60,7 +60,7 @@ export function VersionUpdateBannerView({
         onClick={onReload}
         size="sm"
         text="Reload"
-        variant="primary"
+        variant="ghost"
       />
       <IconButton
         icon={X}
