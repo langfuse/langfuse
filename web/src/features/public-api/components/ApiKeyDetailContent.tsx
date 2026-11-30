@@ -141,9 +141,11 @@ function UsagePanel(props: { tab: UsageTab; className?: string }) {
           />
         </div>
       )}
-      <GatewaySecretKeyContext value={{ value: tab.secret }}>
-        <StepCodeSection code={tab.code} language={tab.language} />
-      </GatewaySecretKeyContext>
+      {tab.code && (
+        <GatewaySecretKeyContext value={{ value: tab.secret }}>
+          <StepCodeSection code={tab.code} language={tab.language} />
+        </GatewaySecretKeyContext>
+      )}
     </div>
   );
 }
@@ -265,20 +267,28 @@ function toMcpUsageTab(command: McpHarnessCommand): UsageTab {
     icon: command.icon,
     description: mcpDescription(command),
     code: command.code,
-    language: command.language,
+    language: "sh",
     secret: command.secret,
     install: mcpInstallButton(command),
   };
 }
 
-/** mcpDescription tells the user where an MCP client's setup goes. */
-function mcpDescription(command: McpHarnessCommand): string {
+/** mcpDescription tells the user how to set up an MCP client. */
+function mcpDescription(command: McpHarnessCommand): ReactNode {
   if (command.install) {
-    return `Add Langfuse to ${command.product} with one click, or add this to ${command.install.configFile}.`;
+    return `Add Langfuse to ${command.product} with one click.`;
   }
   const run = `Run in your terminal to connect ${command.product} to Langfuse.`;
   if (command.envVar) {
-    return `${run} Also add the ${command.envVar} export to your shell profile, since ${command.product} reads the key from it on every start.`;
+    return (
+      <>
+        {run}
+        <br />
+        <strong>Note:</strong> You must add the{" "}
+        <code className="bg-muted rounded px-1 py-0.5">{command.envVar}</code>{" "}
+        export to your shell profile.
+      </>
+    );
   }
   return run;
 }
@@ -320,7 +330,6 @@ function buildMcpHarnessCommands(
         `--header "${header}"`,
         "--transport http",
       ),
-      language: "sh",
       secret: secretKey,
     },
     {
@@ -332,13 +341,13 @@ function buildMcpHarnessCommands(
       envVar: codexTokenEnvVar,
       code: [
         `export ${codexTokenEnvVar}="${GATEWAY_KEY_PLACEHOLDER}"`,
+        `echo "export ${codexTokenEnvVar}=\\"$${codexTokenEnvVar}\\"" >> ~/.zshrc`,
         shellCommand(
           `codex mcp add ${mcpServerName}`,
           `--url ${mcpUrl}`,
           `--bearer-token-env-var ${codexTokenEnvVar}`,
         ),
       ].join("\n"),
-      language: "sh",
       secret: secretKey,
     },
     {
@@ -346,19 +355,8 @@ function buildMcpHarnessCommands(
       label: "Cursor",
       product: "Cursor",
       icon: MousePointer2,
-      code: JSON.stringify(
-        {
-          mcpServers: {
-            [mcpServerName]: cursorServerConfig(GATEWAY_KEY_PLACEHOLDER),
-          },
-        },
-        null,
-        2,
-      ),
-      language: "json",
       secret: secretKey,
       install: {
-        configFile: "~/.cursor/mcp.json",
         // Cursor's install link takes the server's mcp.json entry, base64 encoded.
         link: () =>
           `cursor://anysphere.cursor-deeplink/mcp/install?name=${mcpServerName}&config=${encodeURIComponent(btoa(JSON.stringify(cursorServerConfig(secretKey))))}`,
@@ -374,7 +372,6 @@ function buildMcpHarnessCommands(
         `--url ${mcpUrl}`,
         `--header "Authorization=Bearer ${GATEWAY_KEY_PLACEHOLDER}"`,
       ),
-      language: "sh",
       secret: secretKey,
     },
     {
@@ -388,7 +385,6 @@ function buildMcpHarnessCommands(
         `--header "${header}"`,
         "--transport http",
       ),
-      language: "sh",
       secret: secretKey,
     },
     {
@@ -401,7 +397,6 @@ function buildMcpHarnessCommands(
         `--url ${mcpUrl}`,
         `--header "Authorization=Bearer ${GATEWAY_KEY_PLACEHOLDER}"`,
       ),
-      language: "sh",
       secret: secretKey,
     },
   ];
@@ -432,8 +427,8 @@ type UsageTab = {
   label: string;
   icon: IconComponent;
   description?: ReactNode;
-  /** Snippet with GATEWAY_KEY_PLACEHOLDER where `secret` goes. */
-  code: string;
+  /** Snippet with GATEWAY_KEY_PLACEHOLDER where `secret` goes; omitted when the install button is the whole setup. */
+  code?: string;
   language: "sh" | "json";
   secret: string;
   /** install opens a one-click install link for the tab's product. */
@@ -448,13 +443,11 @@ type McpHarnessCommand = {
   icon: IconComponent;
   /** Product name used in the tab's instruction. */
   product: string;
-  /** Command or config with GATEWAY_KEY_PLACEHOLDER where `secret` goes. */
-  code: string;
-  /** Highlighting language of `code`. */
-  language: "sh" | "json";
+  /** Terminal command with GATEWAY_KEY_PLACEHOLDER where `secret` goes; omitted for harnesses set up by `install`. */
+  code?: string;
   secret: string;
-  /** install is a one-click install link and the config file `code` belongs in, for harnesses without a terminal command. */
-  install?: { configFile: string; link: () => string };
+  /** install is a one-click install link, for harnesses without a terminal command. */
+  install?: { link: () => string };
   /** envVar is the environment variable the harness reads the key from at runtime. */
   envVar?: string;
 };
