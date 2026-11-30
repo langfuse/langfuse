@@ -56,8 +56,8 @@ import {
   expandRangeAcrossAtoms,
   sourceAtomAtOffset,
   sourceAtomForNode,
-} from "../internal/QueryInput/fns/queryInputDom";
-import { optionDomId } from "../internal/QueryInput/fns/optionDomId";
+} from "./fns/queryInputDom";
+import { optionDomId } from "./fns/optionDomId";
 
 type QueryToken = React.ComponentProps<typeof QueryTokens>["tokens"][number];
 

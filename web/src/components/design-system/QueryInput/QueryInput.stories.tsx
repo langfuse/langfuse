@@ -11,7 +11,7 @@ import { WORD_JOINER } from "../QueryTokens/QueryTokens.constants";
 import { Dialog } from "../Dialog/Dialog";
 import { DialogController } from "../DialogController/DialogController";
 import { Button } from "../Button/Button";
-import { selectionOffsets } from "../internal/QueryInput/fns/queryInputDom";
+import { selectionOffsets } from "./fns/queryInputDom";
 
 const meta = preview.meta({
   component: (

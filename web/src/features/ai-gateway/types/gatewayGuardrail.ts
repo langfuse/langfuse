@@ -64,7 +64,9 @@ export type GatewayGuardrailTemplateKind =
   | "prompt_injection"
   | "contains"
   | "custom_regex"
-  | "bedrock";
+  | "bedrock"
+  | "openai_moderation"
+  | "lakera";
 
 /**
  * Built-in rules a regex guardrail can use. Resolve sends the patterns, so the
@@ -357,15 +359,16 @@ export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
 /** Printable ASCII including spaces (0x20-0x7E). */
 export const PRINTABLE_ASCII_TEXT_REGEX = /^[\x20-\x7E]+$/;
 
+const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
+
 // Matches AWS Bedrock ApplyGuardrail URI parameter constraints and GatewayBedrockConfigSchema.
 const BEDROCK_GUARDRAIL_ID_MAX_LENGTH = 2048;
-const BEDROCK_API_KEY_MAX_LENGTH = 8192;
 const BEDROCK_GUARDRAIL_ID_REGEX =
   /^(?:[a-z0-9]+|arn:aws(?:-[a-z0-9-]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:guardrail\/[a-z0-9]+)$/;
 const BEDROCK_GUARDRAIL_VERSION_REGEX = /^(?:[1-9][0-9]{0,7}|DRAFT)$/;
 const BEDROCK_AWS_REGION_REGEX = /^[a-z]{2}(-[a-z]+)+-[0-9]+$/;
 
-export const GatewayBedrockGuardrailConfigSchema = z.object({
+const GatewayBedrockGuardrailConfigSchema = z.object({
   guardrailId: z
     .string()
     .trim()
@@ -397,28 +400,62 @@ export type GatewayBedrockGuardrailConfig = z.infer<
   typeof GatewayBedrockGuardrailConfigSchema
 >;
 
-export const GatewayBedrockGuardrailApiKeySchema = z
+/** API key of an external guardrail provider, sent as a bearer token. */
+export const GatewayExternalGuardrailApiKeySchema = z
   .string()
   .trim()
-  .min(1, "Enter a Bedrock API key")
+  .min(1, "Enter an API key")
   .max(
-    BEDROCK_API_KEY_MAX_LENGTH,
-    `Bedrock API key must be at most ${BEDROCK_API_KEY_MAX_LENGTH} characters`,
+    EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH,
+    `API key must be at most ${EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH} characters`,
   )
   .refine(
     (value) => PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(value),
-    "Bedrock API key must be printable ASCII with no whitespace",
+    "API key must be printable ASCII with no whitespace",
   );
 
-export const GatewayBedrockGuardrailCreateInputSchema =
-  GatewayBedrockGuardrailConfigSchema.extend({
-    apiKey: GatewayBedrockGuardrailApiKeySchema,
-  });
+/** OpenAI data-residency regions; the gateway maps each to its API host. */
+const GATEWAY_OPENAI_MODERATION_REGIONS = ["us", "eu"] as const;
 
-export const GatewayBedrockGuardrailUpdateInputSchema =
-  GatewayBedrockGuardrailConfigSchema.extend({
-    apiKey: GatewayBedrockGuardrailApiKeySchema.optional(),
-  });
+const GatewayOpenAiModerationGuardrailConfigSchema = z.object({
+  region: z.enum(GATEWAY_OPENAI_MODERATION_REGIONS),
+});
+
+export type GatewayOpenAiModerationGuardrailConfig = z.infer<
+  typeof GatewayOpenAiModerationGuardrailConfigSchema
+>;
+
+/** Lakera Guard SaaS regions; the gateway maps each to its `{region}.api.lakera.ai` host. */
+const GATEWAY_LAKERA_GUARDRAIL_REGIONS = [
+  "eu",
+  "us",
+  "ap-southeast-1",
+] as const;
+
+const LAKERA_PROJECT_ID_MAX_LENGTH = 256;
+
+const GatewayLakeraGuardrailConfigSchema = z.object({
+  region: z.enum(GATEWAY_LAKERA_GUARDRAIL_REGIONS),
+  // Without a project, Lakera screens with its default policy.
+  projectId: z
+    .string()
+    .trim()
+    .max(
+      LAKERA_PROJECT_ID_MAX_LENGTH,
+      `Project ID must be at most ${LAKERA_PROJECT_ID_MAX_LENGTH} characters`,
+    )
+    .refine(
+      (value) =>
+        value.length === 0 || PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(value),
+      "Project ID must be printable ASCII with no whitespace",
+    )
+    .transform((value) => value || undefined)
+    .optional(),
+});
+
+export type GatewayLakeraGuardrailConfig = z.infer<
+  typeof GatewayLakeraGuardrailConfigSchema
+>;
 
 const GatewayGuardrailSecretPrefixSchema = z
   .string()
@@ -470,6 +507,32 @@ export const GatewayGuardrailCustomRegexSchema = z
     `Regular expression must be at most ${GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH} characters`,
   );
 
+export type GatewayExternalGuardrailType = Exclude<
+  GatewayGuardrailType,
+  "REGEX"
+>;
+
+/** Stored `config` of each external guardrail type, also its write input. */
+export const GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS = {
+  BEDROCK: GatewayBedrockGuardrailConfigSchema,
+  OPENAI_MODERATION: GatewayOpenAiModerationGuardrailConfigSchema,
+  LAKERA: GatewayLakeraGuardrailConfigSchema,
+} as const satisfies Record<GatewayExternalGuardrailType, z.ZodType>;
+
+export type GatewayExternalGuardrailConfig = z.output<
+  (typeof GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS)[GatewayExternalGuardrailType]
+>;
+
+export const GATEWAY_EXTERNAL_GUARDRAIL_TYPES = Object.keys(
+  GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
+) as GatewayExternalGuardrailType[];
+
+export function isExternalGuardrailType(
+  type: GatewayGuardrailType,
+): type is GatewayExternalGuardrailType {
+  return type !== "REGEX";
+}
+
 type GuardrailTypeCapability = {
   readonly actions: readonly [
     GatewayGuardrailAction,
@@ -493,6 +556,17 @@ export const GATEWAY_GUARDRAIL_TYPE_CAPABILITIES = {
   BEDROCK: {
     actions: ["ENFORCE", "LOG"],
     defaultAction: "ENFORCE",
+    supportsRedactionLabel: false,
+  },
+  // Moderation returns verdicts without spans, so it cannot redact.
+  OPENAI_MODERATION: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
+    supportsRedactionLabel: false,
+  },
+  LAKERA: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
     supportsRedactionLabel: false,
   },
 } as const satisfies Record<GatewayGuardrailType, GuardrailTypeCapability>;

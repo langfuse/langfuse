@@ -162,6 +162,29 @@ export const GatewayCachedGuardrailsSchema = z.array(
         encrypted_credential: z.string(),
       })
       .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("openai_moderation"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        region: z.string(),
+        encrypted_credential: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("lakera"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayCachedGuardrailScopeSchema.optional(),
+        region: z.string(),
+        project_id: z.string().optional(),
+        encrypted_credential: z.string(),
+      })
+      .strict(),
   ]),
 );
 export type GatewayCachedGuardrails = z.infer<
@@ -185,6 +208,33 @@ const GatewayResolveGuardrailsSchema = z.array(
         guardrail_id: z.string(),
         guardrail_version: z.string(),
         region: z.string(),
+        api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("openai_moderation"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        region: z.string(),
+        api_key: z.string(),
+      })
+      .strict(),
+    z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        type: z.literal("lakera"),
+        action: GatewayResolveGuardrailActionSchema,
+        scope: GatewayResolveGuardrailScopeSchema.optional(),
+        // Sent empty so gateways predating external guardrails decode and skip it.
+        patterns: z.tuple([]),
+        region: z.string(),
+        project_id: z.string().optional(),
         api_key: z.string(),
       })
       .strict(),
