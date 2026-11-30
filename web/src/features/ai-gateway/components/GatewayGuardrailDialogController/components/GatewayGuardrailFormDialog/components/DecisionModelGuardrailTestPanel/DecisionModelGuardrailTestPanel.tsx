@@ -79,7 +79,7 @@ export function DecisionModelGuardrailTestPanel({
         className="ph-no-capture min-h-28 resize-y"
       />
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div>
         <Button
           type="button"
           variant="secondary"
@@ -88,11 +88,6 @@ export function DecisionModelGuardrailTestPanel({
           disabled={!canRun || isPending}
           onClick={onRunTest}
         />
-        {!canRun && !isPending ? (
-          <span className="text-muted-foreground text-xs">
-            Select a model, complete your questions, and enter sample text.
-          </span>
-        ) : null}
       </div>
 
       {outcome?.status === "error" ? (
