@@ -561,28 +561,36 @@ export class GatewayGuardrailService {
     if (params.type !== "REGEX") {
       const provider = EXTERNAL_GUARDRAIL_PROVIDERS[params.type];
       const existing = await this.findExternalCredential(params);
-      const effectiveCredential =
-        params.apiKey ??
-        decryptStoredApiKey(params.type, existing.encryptedCredential);
-      const parsedConfig = provider.requireConfig(params.config);
-      nextExternalId = provider.prepareExternalId({
-        organizationId: params.organizationId,
-        credential: effectiveCredential,
-        config: parsedConfig,
-        session: params.session,
-        externalIdNonce: params.bedrockExternalIdNonce,
-        storedExternalId: existing.externalId,
-        skipEntitlementCheck: !params.apiKey && Boolean(existing.externalId),
-      });
-      authSummary = provider.summarizeCredential(effectiveCredential);
-      if (
+      const needsValidation =
         params.apiKey !== undefined ||
-        !provider.isSameConfig(existing.config, params.config)
-      ) {
+        !provider.isSameConfig(existing.config, params.config);
+      if (needsValidation) {
+        const effectiveCredential =
+          params.apiKey ??
+          decryptStoredApiKey(params.type, existing.encryptedCredential);
+        const parsedConfig = provider.requireConfig(params.config);
+        nextExternalId = provider.prepareExternalId({
+          organizationId: params.organizationId,
+          credential: effectiveCredential,
+          config: parsedConfig,
+          session: params.session,
+          externalIdNonce: params.bedrockExternalIdNonce,
+          storedExternalId: existing.externalId,
+          skipEntitlementCheck: !params.apiKey && Boolean(existing.externalId),
+        });
+        authSummary = provider.summarizeCredential(effectiveCredential);
         await provider.validate(parsedConfig, effectiveCredential, {
           organizationId: params.organizationId,
           externalId: nextExternalId,
         });
+      } else if (existing.encryptedCredential) {
+        try {
+          authSummary = provider.summarizeCredential(
+            decrypt(existing.encryptedCredential),
+          );
+        } catch {
+          // Leave auth summary omitted if the stored secret cannot be decrypted.
+        }
       }
     }
 

@@ -15,7 +15,7 @@ import {
   type GatewayBedrockRoleScope,
   signGatewayBedrockRequest,
 } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
-import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
+import { isAccessDeniedError } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
 import { getCrossAccountRoleArn } from "@langfuse/shared/src/server/ee/storageRoleAuth/storageRoleCredentials";
 import { z } from "zod/v4";
 
@@ -302,25 +302,30 @@ export async function signGatewayBedrockRoleRequest(params: {
   });
 }
 
+/** True when STS explicitly rejected the customer's role, trust policy, or external ID. */
+export function isBedrockRoleDenialError(error: unknown): boolean {
+  return error instanceof InvalidRequestError || isAccessDeniedError(error);
+}
+
 /** Maps a Bedrock IAM role assumption error to a user-safe rejection or 503. */
 export function rethrowBedrockRoleValidationError(
   error: unknown,
   fallbackMessage = "AWS denied assuming the IAM role. Check the role ARN and trust policy.",
 ): never {
   if (error instanceof ProviderCredentialRejectedError) throw error;
-  if (error instanceof CrossAccountRoleError) {
-    throw new ServiceUnavailableError(
-      "IAM role authentication is temporarily unavailable, try again later",
-    );
-  }
   if (error instanceof InvalidRequestError) {
     throw new ProviderCredentialRejectedError(
       { status: null, body: error.message },
       error.message,
     );
   }
-  throw new ProviderCredentialRejectedError(
-    { status: null, body: fallbackMessage },
-    fallbackMessage,
+  if (isAccessDeniedError(error)) {
+    throw new ProviderCredentialRejectedError(
+      { status: null, body: fallbackMessage },
+      fallbackMessage,
+    );
+  }
+  throw new ServiceUnavailableError(
+    "IAM role authentication is temporarily unavailable, try again later",
   );
 }

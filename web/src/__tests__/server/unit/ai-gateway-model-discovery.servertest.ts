@@ -1091,4 +1091,35 @@ describe("AI Gateway model credential check", () => {
     );
     expect(headers.get("x-amz-security-token")).toBe("discovery-session-token");
   });
+
+  it("maps transient Bedrock STS errors to provider_error and AccessDenied to unauthorized", async () => {
+    const fetchCatalog = () =>
+      bedrockModelDiscoveryAdapter.fetchCatalog({
+        credential: JSON.stringify({
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+        }),
+        config: { region: "us-east-1" },
+        baseURL: null,
+        extraHeaders: {},
+        organizationId: "org-1",
+        externalId: "encrypted-external-id",
+        fetcher: vi.fn<typeof fetch>(),
+      });
+
+    const timeoutError = new Error("STS timed out");
+    timeoutError.name = "TimeoutError";
+    assumeGatewayBedrockRole.mockRejectedValueOnce(timeoutError);
+    await expect(fetchCatalog()).resolves.toEqual({
+      success: false,
+      error: "provider_error",
+    });
+
+    const deniedError = new Error("Not authorized to perform sts:AssumeRole");
+    deniedError.name = "AccessDenied";
+    assumeGatewayBedrockRole.mockRejectedValueOnce(deniedError);
+    await expect(fetchCatalog()).resolves.toEqual({
+      success: false,
+      error: "unauthorized",
+    });
+  });
 });

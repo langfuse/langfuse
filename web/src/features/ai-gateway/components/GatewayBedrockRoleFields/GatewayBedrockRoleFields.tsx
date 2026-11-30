@@ -1,6 +1,8 @@
-import { type ChangeEvent, type ReactNode, useId } from "react";
+import { type ChangeEvent, type ReactNode } from "react";
 import { Lock } from "@langfuse/icons";
 
+import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
+import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { Input } from "@/src/components/design-system/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { RoleAuthSetupInstructions } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupInstructions";
@@ -45,9 +47,6 @@ export function GatewayBedrockRoleFields({
   setupDescription,
   children,
 }: GatewayBedrockRoleFieldsProps) {
-  const roleArnId = useId();
-  const roleArnErrorId = useId();
-
   const handleMethodChange = (value: string) => {
     onAuthMethodChange(value as GatewayBedrockAuthMethod);
   };
@@ -58,10 +57,10 @@ export function GatewayBedrockRoleFields({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm leading-none font-bold">
-          Authentication method
-        </span>
+      <FormCompositeField
+        label="Authentication method"
+        description={iamRoleDisabledReason ?? undefined}
+      >
         <Tabs value={authMethod} onValueChange={handleMethodChange}>
           <Tabs.List variant="inset" layout="full" gap="sm" size="md">
             <Tabs.Trigger value="api_key" label="API key" />
@@ -77,45 +76,33 @@ export function GatewayBedrockRoleFields({
             />
           </Tabs.List>
         </Tabs>
-        {iamRoleDisabledReason ? (
-          <p className="text-muted-foreground text-xs">
-            {iamRoleDisabledReason}
-          </p>
-        ) : null}
-      </div>
+      </FormCompositeField>
 
       {authMethod === "api_key" ? (
         children
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="ph-no-capture flex flex-col gap-1.5">
-            <label
-              htmlFor={roleArnId}
-              className="text-sm leading-none font-bold"
+          <div className="ph-no-capture">
+            <FormField
+              label="Role ARN"
+              description="Langfuse assumes this role in your AWS account instead of storing credentials."
+              error={roleArnError ?? undefined}
             >
-              Role ARN
-            </label>
-            <p className="text-muted-foreground text-xs">
-              Langfuse assumes this role in your AWS account instead of storing
-              credentials.
-            </p>
-            <Input
-              id={roleArnId}
-              value={roleArn}
-              onChange={handleRoleArnChange}
-              onBlur={onRoleArnBlur}
-              placeholder="arn:aws:iam::123456789012:role/langfuse-bedrock"
-              autoComplete="off"
-              data-1p-ignore
-              aria-describedby={roleArnError ? roleArnErrorId : undefined}
-              aria-invalid={Boolean(roleArnError)}
-              error={Boolean(roleArnError)}
-            />
-            {roleArnError ? (
-              <p id={roleArnErrorId} className="text-destructive text-sm">
-                {roleArnError}
-              </p>
-            ) : null}
+              {({ id, inputDescribedById }) => (
+                <Input
+                  id={id}
+                  value={roleArn}
+                  onChange={handleRoleArnChange}
+                  onBlur={onRoleArnBlur}
+                  placeholder="arn:aws:iam::123456789012:role/langfuse-bedrock"
+                  autoComplete="off"
+                  data-1p-ignore
+                  aria-describedby={inputDescribedById}
+                  aria-invalid={Boolean(roleArnError)}
+                  error={Boolean(roleArnError)}
+                />
+              )}
+            </FormField>
           </div>
 
           {crossAccountRoleArn ? (

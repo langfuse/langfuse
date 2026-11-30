@@ -5,10 +5,10 @@ import {
   assumeGatewayBedrockRoleCredentials,
   bedrockControlPlaneOrigin,
   GatewayBedrockConfigSchema,
+  isBedrockRoleDenialError,
   parseGatewayBedrockCredential,
 } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { signGatewayBedrockRequest } from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
-import { CrossAccountRoleError } from "@langfuse/shared/src/server/ee/customerRoleAuth/customerRoleCredentials";
 import { requestJson, standardHttpError } from "./shared";
 import type {
   GatewayModelCatalogEntry,
@@ -96,10 +96,12 @@ export const bedrockModelDiscoveryAdapter: ModelDiscoveryAdapter = {
           scope: "discover",
         });
       } catch (error) {
-        if (error instanceof CrossAccountRoleError) {
-          return { success: false, error: "provider_error" };
-        }
-        return { success: false, error: "unauthorized" };
+        return {
+          success: false,
+          error: isBedrockRoleDenialError(error)
+            ? "unauthorized"
+            : "provider_error",
+        };
       }
       getHeaders = (url: URL) =>
         signGatewayBedrockRequest({

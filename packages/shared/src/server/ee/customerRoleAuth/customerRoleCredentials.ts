@@ -260,7 +260,7 @@ export function getCustomerRoleCredentialsProvider({
     );
 }
 
-function isAccessDeniedError(error: unknown): error is Error {
+export function isAccessDeniedError(error: unknown): error is Error {
   return (
     error instanceof Error &&
     (error.name === "AccessDenied" || error.name === "AccessDeniedException")
