@@ -1,3 +1,4 @@
+/* oxlint-disable no-template-curly-in-string -- schema tests include literal ${…} path patterns */
 import { describe, expect, it } from "vitest";
 
 import { externalMediaStorageFormSchema } from "@/src/ee/features/external-media-storage/types";

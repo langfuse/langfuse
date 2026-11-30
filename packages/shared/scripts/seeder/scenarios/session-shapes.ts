@@ -1,4 +1,5 @@
 /* eslint-disable no-nested-ternary */
+/* oxlint-disable no-template-curly-in-string -- seeded prompts use literal ${…} placeholder syntax */
 import { prisma } from "../../../src/db";
 import {
   createTrace,

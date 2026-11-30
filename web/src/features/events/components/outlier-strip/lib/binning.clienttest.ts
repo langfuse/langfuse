@@ -1,3 +1,4 @@
+/* oxlint-disable no-template-curly-in-string -- tests string-literal label placeholders, not interpolation */
 import { describe, it, expect } from "vitest";
 import {
   canReuseOutlierPlaceholder,

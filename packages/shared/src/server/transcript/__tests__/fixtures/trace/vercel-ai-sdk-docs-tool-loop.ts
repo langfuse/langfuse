@@ -1,3 +1,4 @@
+/* oxlint-disable no-template-curly-in-string -- fixture preserves exported trace strings verbatim */
 import type { TranscriptFixture } from "../fixture-types";
 
 /**
