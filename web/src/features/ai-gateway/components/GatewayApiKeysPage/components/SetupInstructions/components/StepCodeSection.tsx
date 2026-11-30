@@ -10,8 +10,6 @@ import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/age
 type StepCodeSectionProps = {
   code: string;
   language: string;
-  /** variant is the CodeSection surface; `plain` sits inside a container that draws its own border. */
-  variant?: "outline" | "plain";
   onAfterCopy?: () => void;
 };
 
@@ -19,7 +17,6 @@ type StepCodeSectionProps = {
 export function StepCodeSection({
   code,
   language,
-  variant = "outline",
   onAfterCopy,
 }: StepCodeSectionProps) {
   const secretKey = use(GatewaySecretKeyContext);
@@ -28,7 +25,7 @@ export function StepCodeSection({
   if (!secretKey || !code.includes(GATEWAY_KEY_PLACEHOLDER)) {
     return (
       <CodeSection
-        variant={variant}
+        variant="outline"
         content={code}
         language={language}
         shouldWrapLines={false}
@@ -53,7 +50,7 @@ export function StepCodeSection({
 
   return (
     <CodeSection
-      variant={variant}
+      variant="outline"
       content={code.replaceAll(GATEWAY_KEY_PLACEHOLDER, secretKey.value)}
       shouldWrapLines={false}
       actions={[

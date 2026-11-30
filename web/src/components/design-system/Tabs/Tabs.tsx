@@ -138,13 +138,7 @@ type TabsListProps = {
   gap?: "none" | "sm" | "lg";
   layout?: "default" | "full" | "packed";
 } & (
-  | {
-      variant: "inset";
-      size: TabsInsetSize;
-      overflow?: never;
-      divider?: never;
-      mobile?: never;
-    }
+  | { variant: "inset"; size: TabsInsetSize; overflow?: never; divider?: never }
   | {
       variant: "underline";
       /** Omit the list divider when its containing bar already draws one. */
@@ -157,8 +151,6 @@ type TabsListProps = {
        * list fills a flex row the caller owns, which sets height and divider.
        */
       overflow?: "menu";
-      /** mobile chooses what an `overflow="menu"` list shows on small screens: a select (default), or the tabs and overflow menu. */
-      mobile?: "select" | "menu";
     }
 );
 
@@ -174,7 +166,6 @@ function TabsList({
   gap,
   layout,
   overflow,
-  mobile = "select",
   divider,
   size,
   variant,
@@ -272,9 +263,7 @@ function TabsList({
 
   if (overflow === "menu" && inRoot) {
     return (
-      <TabsOverflowList aria-label={ariaLabel} mobile={mobile}>
-        {children}
-      </TabsOverflowList>
+      <TabsOverflowList aria-label={ariaLabel}>{children}</TabsOverflowList>
     );
   }
 
@@ -522,10 +511,7 @@ function labelText(label: string | undefined, count: number | undefined) {
 function TabsOverflowList({
   "aria-label": ariaLabel,
   children,
-  mobile,
-}: Pick<TabsListProps, "aria-label" | "children"> & {
-  mobile: "select" | "menu";
-}) {
+}: Pick<TabsListProps, "aria-label" | "children">) {
   const root = React.use(TabsRootContext);
   const triggers =
     React.Children.toArray(children).filter(isTabsTriggerElement);
@@ -566,47 +552,41 @@ function TabsOverflowList({
   return (
     <TabsListContext value={{ look: "underline" }}>
       <div className="flex h-full min-w-0 flex-1">
-        {mobile === "select" && (
-          <div className="w-full sm:hidden">
-            <SelectInput
-              aria-label={ariaLabel ?? "Tabs"}
-              placeholder="Select tab"
-              value={root?.value ?? ""}
-              onValueChange={(value) => root?.onValueChange?.(value)}
-              options={triggers.map(({ props }) => ({
-                value: props.value,
-                label:
-                  labelText(props.label, props.count) ??
-                  props.title ??
-                  props.value,
-                icon: props.icon,
-                badges: props.releaseStatus
-                  ? [RELEASE_STATUSES[props.releaseStatus]]
-                  : undefined,
-                ...(props.disabled
-                  ? {
-                      disabled: true as const,
-                      disabledReason:
-                        getDisabledReason(props.disabled) ??
-                        props.tooltip ??
-                        "Not available",
-                    }
-                  : { disabled: false as const }),
-              }))}
-            />
-          </div>
-        )}
+        <div className="w-full sm:hidden">
+          <SelectInput
+            aria-label={ariaLabel ?? "Tabs"}
+            placeholder="Select tab"
+            value={root?.value ?? ""}
+            onValueChange={(value) => root?.onValueChange?.(value)}
+            options={triggers.map(({ props }) => ({
+              value: props.value,
+              label:
+                labelText(props.label, props.count) ??
+                props.title ??
+                props.value,
+              icon: props.icon,
+              badges: props.releaseStatus
+                ? [RELEASE_STATUSES[props.releaseStatus]]
+                : undefined,
+              ...(props.disabled
+                ? {
+                    disabled: true as const,
+                    disabledReason:
+                      getDisabledReason(props.disabled) ??
+                      props.tooltip ??
+                      "Not available",
+                  }
+                : { disabled: false as const }),
+            }))}
+          />
+        </div>
         {/* A zero flex basis makes the list the space left over by the caller's
           controls, so the triggers never feed back into the width they are
           compared against. */}
         <TabsPrimitive.List
           ref={availableRef}
           aria-label={ariaLabel}
-          className={cn(
-            "relative h-full min-w-0 flex-1 items-center justify-start overflow-x-clip",
-            mobile === "select" && "hidden sm:flex",
-            mobile === "menu" && "flex",
-          )}
+          className="relative hidden h-full min-w-0 flex-1 items-center justify-start overflow-x-clip sm:flex"
         >
           {/* Non-interactive replicas keep every trigger measurable, including
             the hidden ones, without duplicating tab semantics. */}

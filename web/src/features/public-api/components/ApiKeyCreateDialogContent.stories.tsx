@@ -126,25 +126,16 @@ export const CreatedOrganizationKey = meta.story({
     );
     await expect(body.textContent).not.toContain("pk-lf-");
     await expect(
-      screen.getByRole("link", { name: "tracing quickstart" }),
+      screen.getByRole("link", { name: "follow the tracing quickstart" }),
     ).toHaveAttribute(
       "href",
       "https://langfuse.com/docs/observability/get-started",
     );
-
-    await userEvent.click(screen.getByRole("tab", { name: "API" }));
-    await expect(body.textContent).toContain("# lists all projects");
     await expect(body.textContent).toContain(
-      "# requires a project id in the header",
-    );
-    await expect(body.textContent).toContain(
-      "langfuse-project-id: <your-project-id>",
+      'npx skills add langfuse/skills --skill "langfuse"',
     );
 
-    await userEvent.click(screen.getByRole("tab", { name: "MCP" }));
-    await expect(
-      await screen.findByRole("tab", { name: "Claude", selected: true }),
-    ).toBeInTheDocument();
+    await selectMcpClient(screen, "Claude");
     await expect(body.textContent).toContain("Authorization: Bearer");
     await expect(body.textContent).not.toContain("Authorization: Basic");
 
