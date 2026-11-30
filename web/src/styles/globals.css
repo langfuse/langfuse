@@ -36,8 +36,8 @@
      Each role uses Tailwind's built-in name, so the `font-normal` and
      `font-bold` utilities ARE the roles; `--font-weight-bold` deliberately
      overrides the built-in 700. Bold follows the text size: 540 up to 14px,
-     500 above (the size classes set it in the base layer). font-medium /
-     font-semibold / raw numbers are drift. */
+     500 above (`--bold-weight-*`, set by the `text-*` size utilities).
+     font-medium / font-semibold / raw numbers are drift. */
   --font-weight-normal: 400;
   --font-weight-bold: 540;
 }
@@ -264,6 +264,22 @@
   --text-3xl: 1.5rem;
   --text-3xl--line-height: 1.25;
   --text-3xl--font-weight: var(--font-weight-normal);
+
+  /* Bold weight per text size: 540 up to 14px, 500 above. */
+  --bold-weight-2xs: 540;
+  --bold-weight-xs: 540;
+  --bold-weight-sm: 540;
+  --bold-weight-base: 540;
+  --bold-weight-lg: 500;
+  --bold-weight-xl: 500;
+  --bold-weight-2xl: 500;
+  --bold-weight-3xl: 500;
+  --bold-weight-4xl: 500;
+  --bold-weight-5xl: 500;
+  --bold-weight-6xl: 500;
+  --bold-weight-7xl: 500;
+  --bold-weight-8xl: 500;
+  --bold-weight-9xl: 500;
 
   --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -887,21 +903,6 @@
     font-weight: var(--font-weight-bold);
   }
 
-  /* Text above 14px takes the lighter bold. Smaller sizes reset it, so a small
-     label inside a large block stays at the default. */
-  .text-lg,
-  .text-xl,
-  .text-2xl,
-  .text-3xl {
-    --font-weight-bold: 500;
-  }
-  .text-2xs,
-  .text-xs,
-  .text-sm,
-  .text-base {
-    --font-weight-bold: 540;
-  }
-
   body {
     @apply bg-background text-foreground;
     font-weight: var(--font-weight-normal);
@@ -1004,6 +1005,13 @@
     border-right: 2px solid currentColor !important;
     border-bottom: 2px solid currentColor !important;
   }
+}
+
+/* Every size utility also sets the bold weight for its size, so `font-bold`
+   follows the text size, variants and `@apply` included. Small sizes set it
+   too, so a small label inside a large block gets its own weight. */
+@utility text-* {
+  --font-weight-bold: --value(--bold-weight-*);
 }
 
 /* A scrollport that says so. Overlay scrollbars — the platform default on

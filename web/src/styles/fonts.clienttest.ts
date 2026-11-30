@@ -238,9 +238,9 @@ it("declares the bold mono face at or below the lightest bold weight", () => {
   const faceWeight = Number(
     /IBMPlexMono-Bold\.woff2",\s*weight: "(\d+)"/.exec(fontsSource)?.[1],
   );
-  const boldWeights = [...theme.matchAll(/--font-weight-bold: (\d+);/g)].map(
-    (match) => Number(match[1]),
-  );
+  const boldWeights = [
+    ...theme.matchAll(/--(?:font-weight-bold|bold-weight-\w+): (\d+);/g),
+  ].map((match) => Number(match[1]));
   expect(boldWeights.length).toBeGreaterThan(0);
   expect(faceWeight).toBeGreaterThan(400);
   expect(faceWeight).toBeLessThanOrEqual(Math.min(...boldWeights));
