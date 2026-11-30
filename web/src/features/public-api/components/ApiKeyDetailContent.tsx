@@ -102,7 +102,7 @@ function sdkUsageTab(
 ): UsageTab {
   return {
     id: "sdk",
-    label: "SDK",
+    label: ".env",
     icon: FileCode,
     description: (
       <>

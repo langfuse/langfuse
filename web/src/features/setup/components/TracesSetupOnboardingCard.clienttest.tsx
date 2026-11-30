@@ -71,7 +71,7 @@ describe("TracesSetupOnboardingCard", () => {
       screen.queryByRole("button", { name: "Create new API key" }),
     ).not.toBeInTheDocument();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "SDK",
+      ".env",
     ]);
 
     rerender(<TracesSetupOnboardingCard projectId="project-b" />);
