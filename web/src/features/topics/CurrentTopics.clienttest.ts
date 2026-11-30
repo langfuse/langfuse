@@ -290,6 +290,47 @@ describe("Open in Tracing", () => {
       .map(Number);
     expect(until).toBe(to.getTime());
     expect(until + 1 - from).toBe(TOPICS_MAX_TIME_RANGE_MS);
+
+    const crossFacetUrl = new URL(
+      topicTracesHref("p1", [], true, {
+        facet,
+        filters: [
+          {
+            column: "topics",
+            type: "categoryOptions",
+            key: "Intent",
+            operator: "any of",
+            value: ["topic-billing"],
+          },
+          {
+            column: "topics",
+            type: "categoryOptions",
+            key: "Sentiment",
+            operator: "any of",
+            value: ["topic-negative"],
+          },
+        ],
+      })!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(crossFacetUrl.searchParams.get("filter")!),
+    ).toEqual([
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: ["topic-billing"],
+      },
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Sentiment",
+        operator: "any of",
+        value: ["topic-negative"],
+      },
+    ]);
   });
 });
 
