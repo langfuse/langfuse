@@ -199,7 +199,7 @@ export function MultiQueryResultView({
         type: "empty",
         message: "These series use different units",
         description:
-          "Move a series to its own tab in the editor, or choose a table to see the values together.",
+          "Use separate widgets for these units, or choose a table to see the values together.",
       };
     if (!visibleValues.some((row) => row.value !== null))
       return {

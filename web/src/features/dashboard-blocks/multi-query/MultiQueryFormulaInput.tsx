@@ -26,8 +26,8 @@ const syntaxHints = new Map([
   ],
   ["Missing closing parenthesis", "Add a closing parenthesis."],
   [
-    "Reference at least one metric from this tab",
-    "Include at least one metric from this tab.",
+    "Reference at least one metric from this chart",
+    "Include at least one metric from this chart.",
   ],
 ]);
 

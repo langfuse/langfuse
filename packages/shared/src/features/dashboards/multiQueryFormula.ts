@@ -90,6 +90,6 @@ export function compileMultiQueryFormula(expression: string) {
   const evaluate = parse(0, 0);
   if (position !== tokens.length) throw new Error("Unexpected formula token");
   if (!refs.size)
-    throw new Error("Reference at least one metric from this tab");
+    throw new Error("Reference at least one metric from this chart");
   return { references: [...refs], evaluate };
 }

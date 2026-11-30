@@ -113,7 +113,7 @@ function withDefinition(
 }
 
 describe("OpenAPI deprecations", () => {
-  it("publishes the numeric widget definition version at the root", () => {
+  it("publishes numeric versions at the root of each supported widget variant", () => {
     const { schemas } = parseSpec(
       fs.readFileSync(openApiPath, "utf8"),
     ).components;
@@ -121,14 +121,29 @@ describe("OpenAPI deprecations", () => {
       type: "integer",
       enum: [1],
     });
-    expect(schemas.unstableWidgetDefinition).toMatchObject({
-      required: ["version"],
-      properties: {
-        version: {
-          $ref: "#/components/schemas/unstableWidgetDefinitionVersion",
-        },
-      },
+    expect(schemas.unstableWidgetDefinitionVersion2).toMatchObject({
+      type: "integer",
+      enum: [2],
     });
+    expect(schemas.unstableWidgetDefinition).toMatchObject({
+      oneOf: [
+        { $ref: "#/components/schemas/unstableMultiQueryWidget" },
+        { $ref: "#/components/schemas/unstableLegacyMultiQueryWidget" },
+        { $ref: "#/components/schemas/unstableMarkdownWidget" },
+      ],
+    });
+    for (const [name, versionType] of [
+      ["unstableMultiQueryWidget", "unstableWidgetDefinitionVersion2"],
+      ["unstableLegacyMultiQueryWidget", "unstableWidgetDefinitionVersion"],
+      ["unstableMarkdownWidget", "unstableWidgetDefinitionVersion"],
+    ] as const) {
+      expect(schemas[name]).toMatchObject({
+        required: expect.arrayContaining(["version", "kind", "config"]),
+        properties: {
+          version: { $ref: `#/components/schemas/${versionType}` },
+        },
+      });
+    }
   });
   it("finds deprecated named-type and inline-request properties", () => {
     withDefinition(

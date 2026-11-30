@@ -196,7 +196,7 @@ function SingleQueryChart({
                   {
                     id: "csv",
                     type: "item",
-                    title: "Download active tab as CSV",
+                    title: "Download chart as CSV",
                     icon: DownloadIcon,
                     disabled: runtime.result.pending
                       ? { reason: "Chart data is still loading" }
