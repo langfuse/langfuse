@@ -62,14 +62,14 @@ export function DeveloperToolsSettings({ projectId }: { projectId: string }) {
             The Langfuse MCP server lets AI assistants and agents interact with
             your Langfuse data programmatically via the Model Context Protocol.
             It supports both read and write operations, and you can restrict it
-            to read-only access with an allowlist. Authenticate with this
-            project&apos;s ID and a secret key, encoded as Basic auth.
+            to read-only access with an allowlist. Authenticate with a secret
+            key as a bearer token.
           </p>
           <CodeBlock
             language="shell"
             value={`claude mcp add --transport http langfuse \\
   https://cloud.langfuse.com/api/public/mcp \\
-  --header "Authorization: Basic $(echo -n '${projectId}:sk-lf-...' | base64 | tr -d '\\n')"`}
+  --header "Authorization: Bearer sk-lf-..."`}
           />
           <div className="mt-4 flex items-center gap-2">
             <ManageApiKeysButton projectId={projectId} />
