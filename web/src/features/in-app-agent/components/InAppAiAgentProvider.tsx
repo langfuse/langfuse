@@ -1559,7 +1559,7 @@ function InAppAiAgentProviderInner({
           onDelivered={markDelivered}
           onOpenConversation={openConversationFromActivity}
         />
-        <InAppAiAgentDisabledDialog
+        <InAppAgentDisabledDialog
           open={enableDialogOpen}
           onOpenChange={setEnableDialogOpen}
           organizationId={organization?.id}
