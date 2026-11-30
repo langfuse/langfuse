@@ -6,6 +6,11 @@ import { truncateWithSuffix } from "@langfuse/shared";
 import type { CartesianPlot } from "@/src/components/design-system/internal/charts/CartesianLayout";
 import { CartesianLayout } from "./CartesianLayout";
 import { ChartContainer } from "./ChartContainer";
+import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth";
+import {
+  shouldHideXAxisLabels,
+  X_AXIS_LABEL_CHARACTER_WIDTH,
+} from "./fns/shouldHideXAxisLabels";
 
 function ChartGrid({
   yTicks,
@@ -52,8 +57,6 @@ function ChartGrid({
   );
 }
 
-const X_AXIS_LABEL_CHARACTER_WIDTH = 7;
-
 function ChartXAxis({
   ticks,
   activeTick,
@@ -69,15 +72,7 @@ function ChartXAxis({
   showCategoryTicks?: boolean;
   alignment?: AxisAlignment;
 }) {
-  const hideLabels =
-    ticks.length > 0 &&
-    ticks.every(
-      (tick) =>
-        tick.maxWidth !== undefined &&
-        Math.floor(tick.maxWidth / X_AXIS_LABEL_CHARACTER_WIDTH) <= 1 &&
-        Array.from(tick.label).length > 1,
-    );
-  const visibleLabels = hideLabels
+  const visibleLabels = shouldHideXAxisLabels(ticks)
     ? []
     : layoutXAxisLabels({ ticks, activeTick, width, alignment });
   return (
@@ -176,7 +171,7 @@ function layoutXAxisLabels({
 }
 
 /**
- * Estimates label bounds from the displayed code-point count and text anchor.
+ * Estimates label bounds from the displayed grapheme count and text anchor.
  * Keeps the full label width for use when the tick becomes active.
  */
 function measureTickLabels(ticks: AxisTick[], alignment: AxisAlignment) {
@@ -191,14 +186,14 @@ function measureTickLabels(ticks: AxisTick[], alignment: AxisAlignment) {
     const maxCharacters = tick.maxWidth
       ? Math.max(1, Math.floor(tick.maxWidth / X_AXIS_LABEL_CHARACTER_WIDTH))
       : Infinity;
-    const codePoints = Array.from(tick.label);
     const label = truncateWithSuffix(tick.label, maxCharacters, {
       suffix: "…",
       limitIncludesSuffix: true,
     });
-    const labelWidth =
-      (label === tick.label ? codePoints.length : Array.from(label).length) *
-      X_AXIS_LABEL_CHARACTER_WIDTH;
+    const labelWidth = estimateChartLabelWidth(
+      label,
+      X_AXIS_LABEL_CHARACTER_WIDTH,
+    );
     const x = tick.x;
     const leftByAnchor = {
       start: x,
@@ -212,7 +207,10 @@ function measureTickLabels(ticks: AxisTick[], alignment: AxisAlignment) {
       anchor,
       label,
       labelWidth,
-      fullLabelWidth: codePoints.length * X_AXIS_LABEL_CHARACTER_WIDTH,
+      fullLabelWidth:
+        label === tick.label
+          ? labelWidth
+          : estimateChartLabelWidth(tick.label, X_AXIS_LABEL_CHARACTER_WIDTH),
       x,
       left: leftByAnchor[anchor],
     };

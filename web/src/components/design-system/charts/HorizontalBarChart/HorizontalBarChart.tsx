@@ -11,6 +11,7 @@ import {
 import type { BarChartDatum } from "@/src/components/design-system/internal/charts/BarChartCore";
 import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/internal/charts/CartesianLayout";
 import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
+import { estimateChartLabelWidth } from "@/src/components/design-system/internal/charts/fns/estimateChartLabelWidth";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { cn } from "@/src/utils/tailwind";
 
@@ -32,9 +33,8 @@ function layoutHorizontalBarLabel({
 }): { placement: "inside" | "outside"; text: string } {
   const insideLabelRoom = Math.max(0, barWidth - 16);
   const outsideLabelRoom = Math.max(0, plotWidth - barWidth - 24);
-  const codePoints = Array.from(label);
   const placement =
-    insideLabelRoom < codePoints.length * characterWidth &&
+    insideLabelRoom < estimateChartLabelWidth(label, characterWidth) &&
     outsideLabelRoom > insideLabelRoom
       ? "outside"
       : "inside";

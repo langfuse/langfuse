@@ -60,10 +60,20 @@ export function stringifyValue(value: unknown) {
 }
 
 export function truncate(str: string, n = 16) {
-  return truncateWithSuffix(str, n, {
-    suffix: "...",
-    limitIncludesSuffix: false,
-  });
+  const codePoints = Array.from(str);
+  return codePoints.length > n ? codePoints.slice(0, n).join("") + "..." : str;
+}
+
+const graphemeSegmenter = new Intl.Segmenter(undefined, {
+  granularity: "grapheme",
+});
+
+function splitGraphemes(str: string): string[] {
+  return Array.from(graphemeSegmenter.segment(str), ({ segment }) => segment);
+}
+
+export function countGraphemes(str: string): number {
+  return splitGraphemes(str).length;
 }
 
 export function truncateWithSuffix(
@@ -74,22 +84,15 @@ export function truncateWithSuffix(
     limitIncludesSuffix,
   }: { suffix: string; limitIncludesSuffix: boolean },
 ) {
-  // Iterate by code point (Array.from) rather than UTF-16 code unit
-  // (String.prototype.substring) so that characters outside the Basic
-  // Multilingual Plane - emoji, CJK extension-B ideographs, mathematical
-  // alphanumerics, etc. - are never split mid-surrogate-pair. Cutting a
-  // surrogate pair in half leaves a lone surrogate that renders as the
-  // Unicode replacement character (U+FFFD). See issue #16172.
-  // Note: `n` counts code points, not UTF-16 code units.
-  const codePoints = Array.from(str);
-  if (codePoints.length > n) {
-    if (!limitIncludesSuffix) return codePoints.slice(0, n).join("") + suffix;
+  const graphemes = splitGraphemes(str);
+  if (graphemes.length > n) {
+    if (!limitIncludesSuffix) return graphemes.slice(0, n).join("") + suffix;
 
     const limit = Math.max(0, Math.floor(n));
-    const suffixCodePoints = Array.from(suffix).slice(0, limit);
+    const suffixGraphemes = splitGraphemes(suffix).slice(0, limit);
     return (
-      codePoints.slice(0, limit - suffixCodePoints.length).join("") +
-      suffixCodePoints.join("")
+      graphemes.slice(0, limit - suffixGraphemes.length).join("") +
+      suffixGraphemes.join("")
     );
   }
   return str;
