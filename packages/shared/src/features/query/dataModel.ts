@@ -1438,7 +1438,7 @@ export const eventsObservationsView: ViewDeclarationType = {
       alias: "skillsNamesLoaded",
       type: "arrayString",
       explodeArray: true,
-      description: "Names of skills made available.",
+      description: "Names of skills with loaded files.",
     },
     skillIdsAvailable: {
       sql: "arrayDistinct(events_observations.skills_available.langfuseSkillId)",
@@ -1463,6 +1463,21 @@ export const eventsObservationsView: ViewDeclarationType = {
       explodeArray: true,
       uiHidden: true,
       description: "Paths of loaded skill files.",
+    },
+    skillVersionsAvailable: {
+      sql: "arrayDistinct(arrayMap(skill -> concat(skill.skillName, ifNull(concat('@', toString(skill.skillVersion)), '')), events_observations.skills_available))",
+      alias: "skillVersionsAvailable",
+      type: "arrayString",
+      explodeArray: true,
+      description:
+        "Versions of skills made available, as name@version (the bare name for a skill without a Langfuse version).",
+    },
+    skillFilesLoaded: {
+      sql: "arrayDistinct(arrayMap(skill -> concat(skill.skillName, '/', skill.filePath), events_observations.skills_resource_loaded))",
+      alias: "skillFilesLoaded",
+      type: "arrayString",
+      explodeArray: true,
+      description: "Loaded skill files, as skillName/filePath.",
     },
     toolNames: {
       sql: "mapKeys(events_observations.tool_definitions)",

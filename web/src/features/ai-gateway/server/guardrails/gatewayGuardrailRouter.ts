@@ -10,7 +10,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
   requireGatewayAdmin,
-  requireGatewayGuardrailsRead,
+  requireGatewayRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
@@ -191,7 +191,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -216,7 +216,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       }),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
@@ -258,7 +258,7 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         ),
     )
     .query(async ({ input, ctx }) => {
-      requireGatewayGuardrailsRead({
+      requireGatewayRead({
         session: ctx.session,
         orgId: input.orgId,
       });
