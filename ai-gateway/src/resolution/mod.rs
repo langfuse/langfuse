@@ -4,11 +4,12 @@ mod contracts;
 pub(crate) mod signing;
 mod vertex;
 
-pub(crate) use contracts::SpendLimit;
+pub use crate::aws_sigv4::AwsSigV4Credentials;
 pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
+pub(crate) use contracts::{SpendLimit, string_enum, valid_extra_header};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},

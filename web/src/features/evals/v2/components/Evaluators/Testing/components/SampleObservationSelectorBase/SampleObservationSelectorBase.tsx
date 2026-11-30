@@ -26,7 +26,6 @@ import {
 } from "@/src/components/table/data-table-row-height-switch";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import {
@@ -607,7 +606,7 @@ export function SampleObservationSelectorBase(
           />
         )}
         {datasets.isPending ? (
-          <Skeleton className="h-10 w-full" />
+          <div className="bg-skeleton h-10 w-full rounded-md" />
         ) : filterMode === "query" ? (
           <EventsSearchBarRow
             projectId={projectId}
