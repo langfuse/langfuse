@@ -5,6 +5,31 @@
  * keys), and {@link defineAstView} runs the steps every such view shares, in
  * one order, so every view validates a query in the same order. Server-only:
  * the declarations the client reads stay in `dataModel.ts`.
+ *
+ * A view's plan is what it decides about a query before any SQL is built:
+ * the query's level (`single`: one select over the source rows; `two`: an
+ * inner select of one row per entity, then an outer select over those) and
+ * any choice its source reads, such as the pairExpand dimension the
+ * observations view ARRAY JOINs or the relations the score views join.
+ *
+ * One query through the driver (left: shared steps, right: the view's hooks):
+ *
+ *   query ── map dimensions, metrics, bucket; validate filters
+ *     │       └─ each filter ──────────────────────▶ lowerFilter ──▶ F
+ *     ▼
+ *   ViewQueryInput<F>   view, ctx, dimensions, metrics, bucket, filters
+ *     │  + relations (the output's, checked against the declaration)
+ *     ▼
+ *   PlanInput<F> ─────────────────────────────────▶ plan ──▶ P (level + view data)
+ *     │  validate ORDER BY; + plan, window
+ *     ▼
+ *   SourceInput<F, P> ────────────────────────────▶ source ──▶ FROM/JOIN/WHERE
+ *     │
+ *     ▼  level single: one select over the source
+ *        level two:    inner select per perEntity.keys, then outer select
+ *        each output column ──▶ dimension | measure | bucketValues
+ *     ▼
+ *   compile ──▶ { query, parameters }
  */
 import type {
   AliasableExpression,
