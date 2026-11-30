@@ -180,15 +180,15 @@ struct GuardrailTextBlock<'a> {
 #[derive(Deserialize)]
 struct ApplyGuardrailResponse {
     action: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     outputs: Vec<BedrockOutput>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     assessments: Vec<BedrockAssessment>,
 }
 
 #[derive(Deserialize)]
 struct BedrockOutput {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     text: String,
 }
 
@@ -208,30 +208,50 @@ struct BedrockAssessment {
 
 #[derive(Deserialize)]
 struct BedrockSensitiveInfoPolicy {
-    #[serde(rename = "piiEntities", default)]
+    #[serde(
+        rename = "piiEntities",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     pii_entities: Vec<BedrockPolicyItem>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     regexes: Vec<BedrockPolicyItem>,
 }
 
 #[derive(Deserialize)]
 struct BedrockWordPolicy {
-    #[serde(rename = "customWords", default)]
+    #[serde(
+        rename = "customWords",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     custom_words: Vec<BedrockPolicyItem>,
-    #[serde(rename = "managedWordLists", default)]
+    #[serde(
+        rename = "managedWordLists",
+        default,
+        deserialize_with = "deserialize_null_default"
+    )]
     managed_word_lists: Vec<BedrockPolicyItem>,
 }
 
 #[derive(Deserialize)]
 struct BedrockTopicPolicy {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     topics: Vec<BedrockPolicyItem>,
 }
 
 #[derive(Deserialize)]
 struct BedrockFilterPolicy {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     filters: Vec<BedrockPolicyItem>,
+}
+
+fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Deserialize)]
@@ -427,6 +447,24 @@ mod tests {
             }]
         }"#;
         let parsed: ApplyGuardrailResponse = serde_json::from_str(blocked_topic).unwrap();
+        assert_eq!(extract_external_outcome(parsed), ExternalOutcome::Blocked);
+
+        // AWS Bedrock returns explicit null for unused list fields inside assessments.
+        let blocked_word_with_nulls = r#"{
+            "action": "GUARDRAIL_INTERVENED",
+            "outputs": [{"text": "Sorry, I cannot help with that."}],
+            "assessments": [{
+                "wordPolicy": {
+                    "customWords": [{"match": "braintrust", "action": "BLOCKED", "detected": true}],
+                    "managedWordLists": null
+                },
+                "sensitiveInformationPolicy": {
+                    "piiEntities": null,
+                    "regexes": null
+                }
+            }]
+        }"#;
+        let parsed: ApplyGuardrailResponse = serde_json::from_str(blocked_word_with_nulls).unwrap();
         assert_eq!(extract_external_outcome(parsed), ExternalOutcome::Blocked);
     }
 
