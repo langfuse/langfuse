@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ArrowRight } from "@langfuse/icons";
+import { ArrowUpRight } from "@langfuse/icons";
 
 import { GatewayProviderMark } from "@/src/features/ai-gateway/components/GatewayProviderMark";
 import type { GatewayModelCount } from "@/src/features/ai-gateway/components/GatewayModelsPage/types/gatewayModelCount";
@@ -74,7 +74,7 @@ export function GatewayProviderCard({
         className="hover:bg-accent/50 hover:text-foreground focus-visible:ring-ring mt-auto flex min-h-11 items-center justify-between gap-2 rounded-b-lg border-t px-4 py-1.5 text-sm transition-colors focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset"
       >
         View models
-        <ArrowRight size="sm" aria-hidden />
+        <ArrowUpRight size="sm" aria-hidden />
       </Link>
     </article>
   );
