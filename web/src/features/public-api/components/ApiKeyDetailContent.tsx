@@ -276,7 +276,11 @@ function mcpDescription(command: McpHarnessCommand): string {
   if (command.install) {
     return `Add Langfuse to ${command.product} with one click, or add this to ${command.install.configFile}.`;
   }
-  return `Run in your terminal to connect ${command.product} to Langfuse.`;
+  const run = `Run in your terminal to connect ${command.product} to Langfuse.`;
+  if (command.envVar) {
+    return `${run} Also add the ${command.envVar} export to your shell profile, since ${command.product} reads the key from it on every start.`;
+  }
+  return run;
 }
 
 /** mcpInstallButton opens an MCP client's one-click install link, built on click so the key-bearing link never sits in the DOM. */
@@ -325,6 +329,7 @@ function buildMcpHarnessCommands(
       product: "Codex",
       icon: SiOpenai,
       // Codex sends HTTP MCP credentials only as a bearer token read from an environment variable.
+      envVar: codexTokenEnvVar,
       code: [
         `export ${codexTokenEnvVar}="${GATEWAY_KEY_PLACEHOLDER}"`,
         shellCommand(
@@ -450,4 +455,6 @@ type McpHarnessCommand = {
   secret: string;
   /** install is a one-click install link and the config file `code` belongs in, for harnesses without a terminal command. */
   install?: { configFile: string; link: () => string };
+  /** envVar is the environment variable the harness reads the key from at runtime. */
+  envVar?: string;
 };
