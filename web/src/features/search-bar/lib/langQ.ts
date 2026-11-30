@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 // Search-bar query language: tolerant hand-rolled lexer + recursive-descent
 // parser and the canonical serializer.
 //
@@ -243,7 +242,14 @@ export function parseGlob(
   if (leading) core = core.slice(1);
   if (trailing) core = core.slice(0, -1);
   if (core.length === 0) return null; // lone `*` / `**` → treat as literal
-  const op: CompareOp = leading && trailing ? "~" : trailing ? "^" : "$";
+  let op: CompareOp;
+  if (leading && trailing) {
+    op = "~";
+  } else if (trailing) {
+    op = "^";
+  } else {
+    op = "$";
+  }
   return { op, core };
 }
 
