@@ -43,6 +43,17 @@ describe("python code eval runner contract", () => {
     }
   });
 
+  it("exposes every displayed dataclass to evaluator code", () => {
+    const runnerSource = readRunnerSource();
+    const classNames = dataclassBlocksOf(TRACE_PYTHON_CODE_EVAL_CONTRACT).map(
+      (block) => block.match(/^class (\w+)/m)?.[1],
+    );
+
+    for (const className of classNames) {
+      expect(runnerSource).toContain(`"${className}": ${className},`);
+    }
+  });
+
   it("matches the runner for every dataclass block of the displayed observation contract", () => {
     const runnerSource = readRunnerSource();
     const dataclassBlocks = dataclassBlocksOf(PYTHON_CODE_EVAL_CONTRACT);
