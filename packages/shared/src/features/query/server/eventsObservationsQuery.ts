@@ -1,9 +1,20 @@
 /**
- * The v2 observations view's query on the query AST
- * ({@link eventsObservationsAstView}): its FROM, `scores` join, ARRAY JOIN and
- * WHERE, and its dimension and measure selections, read from the entries of
- * `eventsObservationsRegistry.ts`. The steps it shares with the other views
- * run in `defineAstView` (`astViewQuery.ts`).
+ * Dashboard charts over observations (spans, generations, events), read
+ * from the events table: the v2 `observations` view.
+ *
+ * - Data: one row per observation in the time range. A chart groups them
+ *   by observation and trace fields (name, type, model, level, user,
+ *   session, tags) and measures latency, tokens, cost, tool calls and
+ *   attached scores.
+ * - Array dimensions: tool, skill and file names give one row per name;
+ *   cost and usage by type give one row per type, with that type's value.
+ * - Single level: one select aggregates the observations when every
+ *   measure aggregates them directly, such as a count or the total cost
+ *   by model.
+ * - Two levels: otherwise an inner select builds one row per observation
+ *   (per name or type for an array dimension), and an outer select
+ *   aggregates those rows. The score count needs it: the scores join
+ *   repeats an observation once per score.
  */
 import { expressionBuilder, type AliasableExpression } from "kysely";
 import { eventsObservationsView } from "../dataModel";

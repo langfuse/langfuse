@@ -18,7 +18,7 @@
  *     │       └─ each filter ──────────────────────▶ lowerFilter ──▶ F
  *     ▼
  *   ViewQueryInput<F>   view, ctx, dimensions, metrics, bucket, filters
- *     │  + relations (the output's, checked against the declaration)
+ *     │  + relations, filterRelations (each checked against the declaration)
  *     ▼
  *   PlanInput<F> ─────────────────────────────────▶ plan ──▶ P (level + view data)
  *     │  validate ORDER BY; + plan, window
@@ -58,6 +58,7 @@ import {
   astOuterSelect,
   astSingleLevelMetrics,
   canUseSingleLevelQuery,
+  collectFilterRelationTables,
   collectRelationTables,
   compileWithOuterClauses,
   dimensionAlias,
@@ -99,9 +100,16 @@ export type ViewQueryInput<F> = {
   filters: F[];
 };
 
-/** What `plan` reads: {@link ViewQueryInput} and the relations of the output, each checked against the declaration. */
+/**
+ * What `plan` reads: {@link ViewQueryInput} and the relations the query
+ * reads, each checked against the declaration. The events views' filters
+ * name none: no events dimension declares a `relationTable`.
+ */
 export type PlanInput<F> = ViewQueryInput<F> & {
+  /** The relations of the dimensions, measures and entity bucket. */
   relations: ReadonlySet<string>;
+  /** The relations of the dimensions the filters name, in filter order. */
+  filterRelations: ReadonlySet<string>;
 };
 
 /** What `source` reads: {@link PlanInput}, the view's plan and the query's time window. */
@@ -216,21 +224,26 @@ export type AstViewBuilder = (
   ctx: BuildContext,
 ) => { query: string; parameters: Record<string, unknown> };
 
-/** An {@link AstView} as `QueryBuilder` dispatches to it. */
+/**
+ * One AST view, ready for dispatch: {@link astViewsByDeclaration} turns a
+ * list of these into the map `QueryBuilder` looks a declaration up in.
+ */
 type DefinedAstView = {
+  /** The declarations this view compiles: the map's keys. */
   serves: readonly ViewDeclarationType[];
+  /**
+   * The shared driver run with this view's hooks. It takes the declaration
+   * as its `view` argument, always one of `serves`, because one AST view can
+   * serve several (the score view serves four) and the declaration decides
+   * the query's dimensions, measures and segments.
+   */
   build: AstViewBuilder;
 };
 
 /**
- * `spec` as the declarations it serves and their builder, whose type hides
- * the spec's type parameters. The builder runs, in order: map dimensions and
- * metrics, apply the bucket, add required dimensions, validate and lower the
- * filters, check the relations, plan, validate ORDER BY, build the source and
- * the outer clauses, select, compile. A two-level query selects
- * `<keys>, <dimensions>, <bucket>, <measures>` from the source, grouped by
- * the keys and then by each exploded or pairExpand dimension, under
- * `perEntity.alias`.
+ * Binds `spec` to the shared driver ({@link buildAstViewQuery}). The result
+ * hides the spec's type parameters, so views of different types share one
+ * list.
  */
 export function defineAstView<
   DB,
@@ -265,7 +278,27 @@ export function astViewsByDeclaration(
   return byDeclaration;
 }
 
-/** The SQL and parameters of `query` on `view`, built with `spec` (the steps of {@link defineAstView}). */
+/**
+ * The SQL and parameters of `query` on `view`, built with `spec`. The
+ * steps, in order:
+ * 1. Map the query's dimensions and metrics, apply the bucket, add the
+ *    dimensions a metric requires.
+ * 2. Validate the filters and lower each with `lowerFilter`.
+ * 3. Collect the relations of the output and of the filters; throw for one
+ *    the declaration does not list.
+ * 4. `plan`: the level, and what the view decides.
+ * 5. Validate ORDER BY.
+ * 6. `source`: FROM, JOINs, WHERE.
+ * 7. Select at the plan's level, add the outer clauses, compile.
+ *
+ * At level `two`, the inner select is
+ *
+ *   select <perEntity.keys>, <dimensions>, <bucket>, <measures>
+ *   from <source>
+ *   group by <perEntity.keys>, <each exploded or pairExpand dimension>
+ *
+ * aliased `perEntity.alias`; the outer select aggregates its rows.
+ */
 function buildAstViewQuery<
   DB,
   Base extends keyof DB & string,
@@ -301,7 +334,12 @@ function buildAstViewQuery<
   };
   const relations = collectRelationTables(dimensions, metrics, bucket);
   assertKnownRelationTables(view, relations);
-  const plan = spec.plan({ ...input, relations });
+  const filterRelations = collectFilterRelationTables(
+    view,
+    query.filters.map((filter) => resolveFilterColumn(view, filter.column)),
+  );
+  assertKnownRelationTables(view, filterRelations);
+  const plan = spec.plan({ ...input, relations, filterRelations });
   const orderBy = validateAndProcessOrderBy(
     query.orderBy,
     dimensions,
@@ -315,7 +353,13 @@ function buildAstViewQuery<
     to: utcDateTime(to),
     durationMs: to.getTime() - from.getTime(),
   };
-  const source = spec.source({ ...input, relations, plan, window });
+  const source = spec.source({
+    ...input,
+    relations,
+    filterRelations,
+    plan,
+    window,
+  });
   const outerClauses = astOuterClauses(
     query,
     dimensions,

@@ -1,9 +1,17 @@
 /**
- * The v2 traces view's query on the query AST ({@link eventsTracesAstView}):
- * its FROM, `scores` join and WHERE, the root-event condition, and its
- * dimension and measure selections, read from the entries of
- * `eventsTracesRegistry.ts`. The steps it shares with the other views run in
- * `defineAstView` (`astViewQuery.ts`).
+ * Dashboard charts over traces, each built from its events: the v2
+ * `traces` view.
+ *
+ * - Data: one row per trace with an event in the time range; on a range up
+ *   to a configured length, only the traces whose root event starts in it.
+ *   A chart groups them by trace fields (name, user, session, tags,
+ *   release, environment) and measures trace, observation and score
+ *   counts, latency, tokens and cost.
+ * - Two levels: almost every query. An inner select folds each trace's
+ *   events into one row (its name, user and tags, its cost summed over its
+ *   observations), and an outer select aggregates those trace rows.
+ * - Single level: only a query with no measure that groups by trace id at
+ *   most, which needs no per-trace fold.
  */
 import {
   expressionBuilder,

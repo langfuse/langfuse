@@ -652,6 +652,20 @@ export function collectRelationTables(
   return relationTables;
 }
 
+/** The relations of the dimensions `columns` name, in order of first use. */
+export function collectFilterRelationTables(
+  view: ViewDeclarationType,
+  columns: readonly FilterColumn[],
+): Set<string> {
+  const relationTables = new Set<string>();
+  for (const column of columns) {
+    if (column.kind !== "dimension") continue;
+    const relationTable = view.dimensions[column.name].relationTable;
+    if (relationTable) relationTables.add(relationTable);
+  }
+  return relationTables;
+}
+
 export function canUseSingleLevelQuery(
   appliedDimensions: AppliedDimensionType[],
   appliedMetrics: AppliedMetricType[],

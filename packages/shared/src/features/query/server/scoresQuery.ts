@@ -1,7 +1,18 @@
 /**
- * The v2 score views' query on the query AST ({@link scoresAstView}): its
- * FROM, joins and WHERE, read from the score registry entries. The steps it
- * shares with the other views run in `defineAstView` (`astViewQuery.ts`).
+ * Dashboard charts over scores: the v2 `scores-numeric`, `scores-boolean`
+ * and `scores-categorical` views and the internal listable-count view.
+ *
+ * - Data: one row per score of the view's data types in the time range. A
+ *   chart groups them by score fields (name, source, data type, evaluator)
+ *   and by fields of the scored trace or observation, and measures the
+ *   score count and value.
+ * - Joins: a trace or observation field joins the events of the scored
+ *   trace or observation; a filter alone on a trace field narrows the
+ *   scores to the matching traces without a join.
+ * - Single level: one select aggregates the scores when no join is needed.
+ * - Two levels: with a join, an inner select builds one row per score, so
+ *   a score that matches several events counts once, and an outer select
+ *   aggregates those rows.
  */
 import type {
   AliasableExpression,
@@ -48,7 +59,6 @@ import {
   type AppliedMetricType,
   type FilterColumn,
   type TimeWindow,
-  assertKnownRelationTables,
   atLevel,
   canUseSingleLevelQuery,
 } from "./viewQuerySteps";
@@ -173,21 +183,15 @@ function lowerScoresFilter(
 
 /**
  * The relations the source joins, and the level. They are the output's
- * relations, then the filters' (each checked against the declaration); the
- * trace relation is semi-joined instead when only filters read it.
- * Single-level only without a join.
+ * relations, then the filters'; the trace relation is semi-joined instead
+ * when only filters read it. Single-level only without a join.
  */
 function planScoresJoins({
-  view,
   dimensions,
   metrics,
-  filters,
   relations: outputRelations,
+  filterRelations,
 }: PlanInput<ScoresFilter>): ScoresPlan {
-  const filterRelations = filters.flatMap((f) =>
-    f.relation ? [f.relation] : [],
-  );
-  assertKnownRelationTables(view, filterRelations);
   const relations = new Set([...outputRelations, ...filterRelations]);
   const semiJoinsTraces =
     relations.has(SCORE_TRACES) && !outputRelations.has(SCORE_TRACES);
