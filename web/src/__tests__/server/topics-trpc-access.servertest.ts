@@ -365,6 +365,14 @@ describe("Topics tRPC access", () => {
         expect(
           admin.setRuleEnabled({ projectId, id: b.ruleId, enabled: false }),
         ).rejects.toMatchObject(ruleNotInProject),
+      deleteRule: () =>
+        expect(
+          admin.deleteRule({ projectId, id: b.ruleId }),
+        ).rejects.toMatchObject(ruleNotInProject),
+      deleteAnalysis: () =>
+        expect(
+          admin.deleteAnalysis({ projectId, id: b.executionId }),
+        ).rejects.toMatchObject(notFound),
       saveSetup: () =>
         expect(
           admin.saveSetup({

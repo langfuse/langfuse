@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma, type Prisma } from "../../db";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { BatchActionStatus } from "../../features/batchAction/types";
 import {
   topicExecutionInputSchema,
@@ -338,6 +339,7 @@ export async function readTopicSnapshotSummarizing(
 }
 
 /** Saves a snapshot's seeded traces and settle clock beside its progress. */
+/** Saves a snapshot's seeded traces and settle clock beside its progress. */
 export async function writeTopicSnapshotSummarizing(
   projectId: string,
   executionId: string,
@@ -356,5 +358,28 @@ export async function writeTopicSnapshotSummarizing(
         } satisfies BatchMetadata),
       },
     });
+  });
+}
+
+export async function deleteTopicAnalysis(
+  projectId: string,
+  executionId: string,
+): Promise<{ id: string; label: string }> {
+  topicIdSchema.parse(projectId);
+  topicIdSchema.parse(executionId);
+  return prisma.$transaction(async (tx) => {
+    await lockExecution(tx, projectId, executionId);
+    const row = await storedExecution(projectId, executionId, tx);
+    const input = row ? storedInput(batchMetadata(row).inputSettings) : null;
+    if (!row || !input || input.operation !== "update" || !input.analysis)
+      throw new LangfuseNotFoundError(
+        "Topics snapshot not found in this project.",
+      );
+    await tx.batchAction.delete({ where: { projectId, id: executionId } });
+    // TopicClusteringRun has no FK on batchActionId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, batchActionId: executionId },
+    });
+    return { id: executionId, label: input.analysis.label };
   });
 }

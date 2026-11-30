@@ -4,7 +4,9 @@ import {
   Eye,
   History,
   Plus,
+  RefreshCw,
   Settings,
+  Trash2,
   type IconComponent,
 } from "@langfuse/icons";
 
@@ -15,7 +17,7 @@ export type AutomaticProcessingState =
   | { status: "paused"; shortLabel: string };
 
 type TopicAction = {
-  id: "new-map" | "new-snapshot" | "configure" | "history";
+  id: "new-map" | "new-snapshot" | "configure" | "history" | "refresh-map";
   label: string;
   icon: IconComponent;
   onSelect: () => void;
@@ -78,6 +80,8 @@ export function prepareTopicsActions({
   onNewSnapshot,
   mapDisabledReason,
   onEditRun,
+  onRefreshSelected,
+  onDeleteSelected,
   refreshMap,
   mapPickerShown,
   showUnassigned,
@@ -96,6 +100,10 @@ export function prepareTopicsActions({
   mapDisabledReason?: string;
   /** Opens the selected map's settings; absent for snapshots. */
   onEditRun?: () => void;
+  /** Refreshes the currently selected live map from the page header menu. */
+  onRefreshSelected?: { onSelect: () => void; disabledReason?: string };
+  /** Deletes the currently selected live map or snapshot from the page header menu. */
+  onDeleteSelected?: { label: string; onSelect: () => void };
   /** Refreshes a live map, e.g. the one the map picker previews. */
   refreshMap?: (rule: TopicRuleMap) => {
     onSelect: () => void;
@@ -126,6 +134,17 @@ export function prepareTopicsActions({
         : "Topics settings are still loading.",
       onSelect: onConfigure,
     },
+    ...(onRefreshSelected
+      ? [
+          {
+            id: "refresh-map" as const,
+            label: "Refresh map",
+            icon: RefreshCw,
+            disabledReason: onRefreshSelected.disabledReason,
+            onSelect: onRefreshSelected.onSelect,
+          },
+        ]
+      : []),
   ];
   const display = {
     id: "show-unassigned",
@@ -171,8 +190,18 @@ export function prepareTopicsActions({
   const editRun = onEditRun
     ? { onSelect: onEditRun, disabledReason: editDisabledReason }
     : null;
+  const deleteSelected = onDeleteSelected
+    ? {
+        id: "delete-selected" as const,
+        label: onDeleteSelected.label,
+        icon: Trash2,
+        onSelect: onDeleteSelected.onSelect,
+        disabledReason: editDisabledReason,
+      }
+    : null;
   return {
     editRun,
+    deleteSelected,
     newMap,
     newSnapshot,
     refreshMap: refreshMap ?? null,

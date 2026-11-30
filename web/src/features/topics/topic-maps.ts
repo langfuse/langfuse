@@ -12,7 +12,11 @@ export type TopicMapSelection =
   | { kind: "rule"; id: string }
   | { kind: "analysis"; id: string };
 
-/** Reads `?map=rule:<id>` or `?map=analysis:<executionId>`; unknown IDs fall back to the first rule. */
+export type TopicDeleteTarget =
+  | { kind: "rule"; id: string; name: string }
+  | { kind: "analysis"; id: string; name: string };
+
+/** Reads `?map=rule:<id>` or `?map=analysis:<executionId>`; unknown IDs fall back to the first rule, or first snapshot if no rules remain. */
 export function resolveTopicMapSelection(
   overview: TopicMapsOverview | undefined,
   map: string | undefined,
@@ -24,7 +28,9 @@ export function resolveTopicMapSelection(
   const rule =
     (kind === "rule" && overview.rules.find((item) => item.id === id)) ||
     overview.rules[0];
-  return rule ? { kind: "rule", id: rule.id } : null;
+  if (rule) return { kind: "rule", id: rule.id };
+  const analysis = overview.analyses[0];
+  return analysis ? { kind: "analysis", id: analysis.id } : null;
 }
 
 export function topicMapQuery(selection: TopicMapSelection) {

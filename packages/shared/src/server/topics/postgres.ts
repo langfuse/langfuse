@@ -27,6 +27,8 @@ import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { clearTopicRuleSetup } from "./rule-setup";
+import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
@@ -219,6 +221,33 @@ export async function setTopicRuleEnabled(
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
   await invalidateProjectEvalConfigCaches(projectId);
   return (await getTopicRule(projectId, id))!;
+}
+
+export async function deleteTopicRule(
+  projectId: string,
+  id: string,
+): Promise<TopicRule> {
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const existing = await tx.evaluationRule.findFirst({
+      where: { ...topicRuleWhere(projectId), id },
+      include: { assignments: true },
+    });
+    if (!existing)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, ruleId: existing.id },
+    });
+    return topicRule(existing);
+  });
+  await invalidateProjectEvalConfigCaches(projectId);
+  await Promise.allSettled([
+    clearTopicRuleSetup(projectId, id),
+    clearTopicRuleRefreshCooldown(projectId, id),
+  ]);
+  return deleted;
 }
 
 /** Latest finished refit per rule, for "Updated … · next refit in …". */

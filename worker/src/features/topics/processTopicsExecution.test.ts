@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   name: vi.fn(),
   sampleNaming: false,
   numeric: vi.fn(),
+  ruleDeleted: false,
 }));
 // Replayed refits fail their run with a conditional update on the run row.
 vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
@@ -101,8 +102,8 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
       sample: { seed: "seed", limit: 20_000 },
     }),
     getTopicTextResponseMetadata: () => undefined,
-    // A refit's rule selects every trace.
-    getTopicRule: async () => ({ filter: [] }),
+    // A refit's rule selects every trace unless the test marks it deleted.
+    getTopicRule: async () => (state.ruleDeleted ? null : { filter: [] }),
     getTopicsModels: async () => {
       const slot = (name: string, model: string) => ({
         slot: name,
@@ -1168,5 +1169,44 @@ describe("Topics execution", () => {
     });
     expect([...state.runs.values()].at(-1)?.status).toBe("completed");
     expect(state.numeric).toHaveBeenCalledTimes(2);
+  });
+
+  it("exits cleanly when a live map rule or snapshot was deleted before processing", async () => {
+    await expect(
+      processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "deleted-snapshot",
+      }),
+    ).resolves.toBeUndefined();
+
+    state.runs.set("refit-deleted-rule", {
+      ...pendingRun({
+        id: "refit-deleted-rule",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.ruleDeleted = true;
+    try {
+      await expect(
+        processTopicRuleRefit({
+          projectId: "project",
+          runId: "refit-deleted-rule",
+        }),
+      ).resolves.toBeUndefined();
+      expect(state.numeric).not.toHaveBeenCalled();
+    } finally {
+      state.ruleDeleted = false;
+    }
   });
 });

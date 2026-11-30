@@ -37,6 +37,7 @@ import {
   type TopicFacetVersion,
   type TopicSummary,
   type TopicRun,
+  type TopicRule,
   type TopicFacetProgress,
   type TopicDefinition,
   type TopicTimeRange,
@@ -857,7 +858,8 @@ export async function processTopicUpdateExecution({
   executionId: string;
 }): Promise<void> {
   const metadata = await readTopicExecutionSummary(projectId, executionId);
-  if (!metadata) throw new Error("Topics execution not found.");
+  // Snapshot may have been deleted while this job was queued.
+  if (!metadata) return;
   if (metadata.input.operation !== "update")
     throw new Error("Manual Topics runs can no longer be processed.");
   const execution: UpdateExecution = { ...metadata, input: metadata.input };
@@ -950,18 +952,17 @@ const refitLimits = () => ({
  */
 async function refitCohort({
   projectId,
-  ruleId,
+  filter,
   facet,
   embeddingConfig,
   scheduled,
 }: {
   projectId: string;
-  ruleId: string;
+  filter: TopicRule["filter"];
   facet: TopicFacetVersion;
   embeddingConfig: TopicEmbeddingConfig;
   scheduled: TopicTimeRange;
 }): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
-  const filter = (await getTopicRule(projectId, ruleId))?.filter ?? [];
   const { summaries, timeRange } = await getSampledTopicClusteringSummaries(
     projectId,
     facet,
@@ -1014,7 +1015,8 @@ export async function processTopicRuleRefit({
   runId: string;
 }): Promise<void> {
   const run = await getTopicRun(projectId, runId);
-  if (!run?.ruleId) throw new Error("Topics rule refit run not found.");
+  // Rule and its runs may have been deleted while this job was queued.
+  if (!run?.ruleId) return;
   if (run.status === "running") {
     // A replayed job would rename the saved topics; the next slot refits instead.
     // Only a run still running is failed and counted, never one that finished meanwhile.
@@ -1035,6 +1037,8 @@ export async function processTopicRuleRefit({
   }
   if (run.status !== "pending") return;
   const ruleId = run.ruleId;
+  const rule = await getTopicRule(projectId, ruleId);
+  if (!rule) return;
   const metrics = new TopicMetrics();
   const startedAt = performance.now();
   let failure: unknown;
@@ -1078,7 +1082,7 @@ export async function processTopicRuleRefit({
         if (!facet) throw new Error("Facet version not found in this project.");
         const { summaries, timeRange } = await refitCohort({
           projectId,
-          ruleId,
+          filter: rule.filter,
           facet,
           embeddingConfig,
           scheduled: topicTimeRangeSchema.parse(run.config.timeRange),
