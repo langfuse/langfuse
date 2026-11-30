@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useSession } from "next-auth/react";
 
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { formatLocalIsoDate } from "@/src/utils/dates";
@@ -131,5 +132,27 @@ export const useBillingInformation = (): UseBillingInformationResult => {
     hasValidPaymentMethod: subscriptionInfo?.hasValidPaymentMethod ?? false,
     billingProvider,
     currentProductId,
+  };
+};
+
+/**
+ * Re-reads the organization's billing state after the ClickHouse Billing
+ * webhook changed it behind the page. The session carries the plan and the
+ * attached-plan id the billing page gates on; the billing queries carry
+ * payment and period state and are refetched only once a plan is attached.
+ * Resolves to whether the organization now has an attached plan.
+ */
+export const useRefreshChbBillingState = (orgId: string | undefined) => {
+  const { update: updateSession } = useSession();
+  const utils = api.useUtils();
+
+  return async () => {
+    const session = await updateSession();
+    const hasAttachedPlan = Boolean(
+      session?.user?.organizations.find((org) => org.id === orgId)?.cloudConfig
+        ?.clickhouse?.attachedPlanId,
+    );
+    if (hasAttachedPlan) await utils.cloudBilling.invalidate();
+    return hasAttachedPlan;
   };
 };

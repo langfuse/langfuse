@@ -441,6 +441,19 @@ describe("chbBillingService", () => {
       expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
     });
 
+    it("answers a conflict for an org whose plan is already attached", async () => {
+      // The billing page still offers checkout while its session predates the
+      // webhook that attached the plan: a stale view, not a server fault.
+      withOrg(chbConfig());
+
+      expect(
+        await trpcCode(
+          service().createCheckoutSession(ORG_ID, productIdFor("LANGFUSE_PRO")),
+        ),
+      ).toBe("CONFLICT");
+      expect(clientMock.createCheckoutSession).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["a stripe customer", { customerId: "cus_1" }],
       ["an active stripe subscription", { activeSubscriptionId: "sub_1" }],
