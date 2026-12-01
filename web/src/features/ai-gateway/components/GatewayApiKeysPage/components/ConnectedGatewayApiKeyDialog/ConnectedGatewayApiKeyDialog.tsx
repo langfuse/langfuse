@@ -8,7 +8,7 @@ import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGat
 
 type ConnectedGatewayApiKeyDialogProps = Omit<
   ComponentProps<typeof GatewayApiKeyDialog>,
-  "enabledModels" | "spendBudgetUnavailableReason" | "unpricedModelsHref"
+  "enabledModels" | "spendBudgetUnavailableReason" | "modelsHref"
 > & {
   organizationId: string;
   /** The dialog controller keeps closed content mounted, so queries also wait for this. */
@@ -36,7 +36,7 @@ export function ConnectedGatewayApiKeyDialog({
       {...props}
       enabledModels={showModels ? enabledModels : undefined}
       spendBudgetUnavailableReason={spendBudgetUnavailableReason}
-      unpricedModelsHref={
+      modelsHref={
         canManageGateway
           ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
           : undefined

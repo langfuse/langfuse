@@ -57,8 +57,8 @@ type GatewaySpendBudgetFieldProps<T extends GatewaySpendBudgetFormValues> = {
   subject: keyof typeof requestsBySubject;
   /** Locks the budget and explains why, e.g. while spend is not recorded. */
   disabledReason?: string;
-  /** Links the "model has no price" callout to the organization's unpriced gateway models. */
-  unpricedModelsHref?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview, where each connection shows its unpriced models. */
+  modelsHref?: string;
 };
 
 /** The budget as one labelled group, for forms where it sits among other fields. */
@@ -68,14 +68,9 @@ export function GatewaySpendBudgetField<
   control,
   subject,
   disabledReason,
-  unpricedModelsHref,
+  modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
-  const budget = useSpendBudget(
-    control,
-    subject,
-    disabledReason,
-    unpricedModelsHref,
-  );
+  const budget = useSpendBudget(control, subject, disabledReason, modelsHref);
 
   return (
     <CustomTooltip
@@ -106,14 +101,9 @@ function GatewaySpendBudgetInputs<T extends GatewaySpendBudgetFormValues>({
   control,
   subject,
   disabledReason,
-  unpricedModelsHref,
+  modelsHref,
 }: GatewaySpendBudgetFieldProps<T>) {
-  const budget = useSpendBudget(
-    control,
-    subject,
-    disabledReason,
-    unpricedModelsHref,
-  );
+  const budget = useSpendBudget(control, subject, disabledReason, modelsHref);
 
   return (
     <SpendBudgetSections budget={budget} subject={subject} label="Budget" />
@@ -557,16 +547,16 @@ function useSpendBudget<T extends GatewaySpendBudgetFormValues>(
   formControl: Control<T>,
   subject: keyof typeof requestsBySubject,
   disabledReason: string | undefined,
-  unpricedModelsHref: string | undefined,
+  modelsHref: string | undefined,
 ) {
   // React Hook Form cannot narrow the paths of a generic form; every form here has `spendBudget`.
   const control =
     formControl as unknown as Control<GatewaySpendBudgetFormValues>;
   const requests = capitalize(requestsBySubject[subject]);
   const interval = useWatch({ control, name: "spendBudget.interval" });
-  const unpricedPhrase = unpricedModelsHref ? (
+  const unpricedPhrase = modelsHref ? (
     <Link
-      href={unpricedModelsHref}
+      href={modelsHref}
       className="text-foreground underline underline-offset-2 hover:opacity-80"
     >
       model has no price

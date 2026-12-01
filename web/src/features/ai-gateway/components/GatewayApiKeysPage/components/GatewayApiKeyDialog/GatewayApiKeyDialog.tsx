@@ -99,8 +99,8 @@ type GatewayApiKeyDialogProps = {
   enabledModels: GatewayEnabledModels | undefined;
   /** Why a spend budget cannot be set or changed; undefined when it can. */
   spendBudgetUnavailableReason?: string;
-  /** Links the "model has no price" callout to the organization's unpriced gateway models. */
-  unpricedModelsHref?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview. */
+  modelsHref?: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   onSubmit: (submission: GatewayApiKeySubmission) => void;
@@ -115,7 +115,7 @@ export function GatewayApiKeyDialog({
   canIssueServiceAccountKeys,
   enabledModels,
   spendBudgetUnavailableReason,
-  unpricedModelsHref,
+  modelsHref,
   errorMessage,
   isSubmitting,
   onSubmit,
@@ -217,7 +217,7 @@ export function GatewayApiKeyDialog({
             isSpendBudgetDisabled={disabledFields.includes("spendBudget")}
             spendBudgetLockedReason={spendBudgetLockedReason}
             spendBudgetUnavailableReason={spendBudgetUnavailableReason}
-            unpricedModelsHref={unpricedModelsHref}
+            modelsHref={modelsHref}
           />
           {errorMessage !== null ? (
             <Banner variant="error" title="Gateway key could not be saved">
@@ -285,7 +285,7 @@ function OptionalSections({
   isSpendBudgetDisabled,
   spendBudgetLockedReason,
   spendBudgetUnavailableReason,
-  unpricedModelsHref,
+  modelsHref,
 }: {
   form: UseFormReturn<GatewayApiKeyFormValues>;
   enabledModels: GatewayEnabledModels | undefined;
@@ -293,7 +293,7 @@ function OptionalSections({
   isSpendBudgetDisabled: boolean;
   spendBudgetLockedReason: string;
   spendBudgetUnavailableReason: string | undefined;
-  unpricedModelsHref?: string;
+  modelsHref?: string;
 }) {
   const isLocked = (section: GatewayApiKeySection) =>
     (section === "expiration" && isExpirationDisabled) ||
@@ -359,7 +359,7 @@ function OptionalSections({
             subject="key"
             control={form.control}
             disabledReason={spendBudgetDisabledReason}
-            unpricedModelsHref={unpricedModelsHref}
+            modelsHref={modelsHref}
           />
         );
       case "models":

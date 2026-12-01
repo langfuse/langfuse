@@ -60,7 +60,7 @@ export function GatewayOrganizationBudgetDialogController({
           saveLabel="Save budget"
           removeLabel={organizationBudget ? "Remove budget" : undefined}
           unavailableReason={spendBudgetUnavailableReason}
-          unpricedModelsHref={buildGatewayPagePath(
+          modelsHref={buildGatewayPagePath(
             organizationId,
             GATEWAY_PAGE_SLUGS.models,
           )}

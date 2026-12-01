@@ -52,7 +52,7 @@ export function GatewayAddBudgetDialogController({
 }: GatewayAddBudgetDialogControllerProps) {
   const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
-  const unpricedModelsHref = canManageGateway
+  const modelsHref = canManageGateway
     ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
     : undefined;
   const { addBudgets, mutation } = useAddGatewayBudgets(organizationId);
@@ -70,7 +70,7 @@ export function GatewayAddBudgetDialogController({
             .map((row) => toTargetOption(state.targetType, row))
             .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
-          unpricedModelsHref={unpricedModelsHref}
+          modelsHref={modelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }

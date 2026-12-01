@@ -63,8 +63,8 @@ type GatewayAddBudgetDialogProps = {
   initialTargets: GatewayAddBudgetFormValues["targets"];
   /** Why a budget cannot be added; undefined when it can. */
   unavailableReason?: string;
-  /** Links the "model has no price" callout to the organization's unpriced gateway models. */
-  unpricedModelsHref?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview. */
+  modelsHref?: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   onSubmit: (budget: {
@@ -79,7 +79,7 @@ export function GatewayAddBudgetDialog({
   targetPicker,
   initialTargets,
   unavailableReason,
-  unpricedModelsHref,
+  modelsHref,
   errorMessage,
   isSubmitting,
   onSubmit,
@@ -195,7 +195,7 @@ export function GatewayAddBudgetDialog({
             subject={GATEWAY_SPEND_TABS[targetType].subject}
             control={form.control}
             disabledReason={unavailableReason}
-            unpricedModelsHref={unpricedModelsHref}
+            modelsHref={modelsHref}
           />
           {errorMessage !== null ? (
             <Banner variant="error" title="Budgets could not be added">

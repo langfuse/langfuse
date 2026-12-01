@@ -47,7 +47,7 @@ export function GatewayEditBudgetDialogController({
 }: GatewayEditBudgetDialogControllerProps) {
   const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
-  const unpricedModelsHref = canManageGateway
+  const modelsHref = canManageGateway
     ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
     : undefined;
   const { setBudgets, mutation } = useSetGatewayBudgets(organizationId);
@@ -90,7 +90,7 @@ export function GatewayEditBudgetDialogController({
           saveLabel="Save changes"
           removeLabel={getRemoveLabel(state, Boolean(defaultBudget))}
           unavailableReason={spendBudgetUnavailableReason}
-          unpricedModelsHref={unpricedModelsHref}
+          modelsHref={modelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }

@@ -75,7 +75,7 @@ export function GatewayDefaultBudgetDialogController({
           saveLabel="Save default"
           removeLabel={defaultBudget ? "Remove default" : undefined}
           unavailableReason={spendBudgetUnavailableReason}
-          unpricedModelsHref={buildGatewayPagePath(
+          modelsHref={buildGatewayPagePath(
             organizationId,
             GATEWAY_PAGE_SLUGS.models,
           )}
