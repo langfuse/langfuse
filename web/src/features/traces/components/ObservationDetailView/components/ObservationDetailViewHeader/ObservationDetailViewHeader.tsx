@@ -413,10 +413,6 @@ export const ObservationDetailViewHeader = memo(
                       const workflowActions = isAnnotationMode
                         ? [addToAction, commentAction]
                         : [addToAction, annotateAction, commentAction];
-                      // Embeds keep only the options menu.
-                      const shownWorkflowActions = isEmbedded
-                        ? []
-                        : workflowActions;
                       return (
                         <ObservabilityEntityDetailHeader
                           variant="page"
@@ -431,7 +427,9 @@ export const ObservationDetailViewHeader = memo(
                               observation.id === preferredObservationId ? (
                                 <SampleBadge />
                               ) : undefined,
-                            actions: [...shownWorkflowActions, optionsAction],
+                            actions: isEmbedded
+                              ? [optionsAction]
+                              : [...workflowActions, optionsAction],
                           }}
                         />
                       );

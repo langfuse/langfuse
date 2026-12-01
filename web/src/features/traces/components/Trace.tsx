@@ -497,9 +497,6 @@ function TraceContent({
   const { isPlaceholderData, scope, projectId, trace } = useTraceData();
   const { presentation, isEmbedded } = useTracePresentation();
   const [traceView, setTraceView] = useQueryParam("traceView", StringParam);
-  const messagesOnly = isEmbedded && presentation === "messages";
-  // Embedders name the sample themselves.
-  const showHeader = !isEmbedded;
   const router = useRouter();
   const isSessionTracePeek = useIsSessionTracePeek();
   const tracePeek =
@@ -649,45 +646,46 @@ function TraceContent({
       }}
     />
   );
-  const tabbedBody =
-    showMessagesTab && !messagesOnly ? (
-      <Tabs
-        value={activeView}
-        onValueChange={(value) =>
-          setTraceView(value === "messages" ? "messages" : undefined, "pushIn")
-        }
-        layout="fill"
-      >
-        <TabBar
-          label="Trace views"
-          tabs={[
-            { value: "trace", label: "Trace" },
-            {
-              value: "messages",
-              label: "Messages",
-              disabled: messagesDisabled,
-            },
-          ]}
-        />
-        <Tabs.Content value="trace" layout="fill">
-          {sessionErrorBanner}
-          {panels}
-        </Tabs.Content>
-        <Tabs.Content value="messages" layout="fill">
-          {messagesView}
-        </Tabs.Content>
-      </Tabs>
-    ) : null;
+  const tabbedBody = showMessagesTab ? (
+    <Tabs
+      value={activeView}
+      onValueChange={(value) =>
+        setTraceView(value === "messages" ? "messages" : undefined, "pushIn")
+      }
+      layout="fill"
+    >
+      <TabBar
+        label="Trace views"
+        tabs={[
+          { value: "trace", label: "Trace" },
+          {
+            value: "messages",
+            label: "Messages",
+            disabled: messagesDisabled,
+          },
+        ]}
+      />
+      <Tabs.Content value="trace" layout="fill">
+        {sessionErrorBanner}
+        {panels}
+      </Tabs.Content>
+      <Tabs.Content value="messages" layout="fill">
+        {messagesView}
+      </Tabs.Content>
+    </Tabs>
+  ) : null;
   const plainBody = (
     <div className="flex min-h-0 flex-1 flex-col">
       {sessionErrorBanner}
       {panels}
     </div>
   );
-  const traceBody = messagesOnly ? messagesView : (tabbedBody ?? plainBody);
+  const traceBody =
+    presentation === "messages" ? messagesView : (tabbedBody ?? plainBody);
   const content = (
     <div className={traceContentClassName}>
-      {showHeader ? <TraceHeader header={header} /> : null}
+      {/* Embedders name the sample themselves. */}
+      {isEmbedded ? null : <TraceHeader header={header} />}
       <div
         inert={stale.inert}
         className={cn("flex min-h-0 flex-1 flex-col", stale.className)}
@@ -736,7 +734,7 @@ function TraceLoading({
   const isMobile = useIsMobile();
   const { presentation, isEmbedded } = useTracePresentation();
   // A messages-only embed loads as a transcript, at the transcript's padding.
-  if (isEmbedded && presentation === "messages") {
+  if (presentation === "messages") {
     return (
       <SkeletonGroup className={cn(traceContentClassName, "px-3 pt-2")}>
         <TraceMessagesView.Loading />

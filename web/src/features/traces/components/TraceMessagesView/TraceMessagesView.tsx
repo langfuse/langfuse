@@ -53,7 +53,7 @@ function SingleTraceMessagesView({
   const { selectNode } = useSelection();
   const [, setTraceView] = useQueryParam("traceView", StringParam);
   const router = useRouter();
-  const { presentation, isEmbedded } = useTracePresentation();
+  const { isEmbedded } = useTracePresentation();
   const { messageTrace, sessionNavigation } = useTraceMessagesNavigation();
   const { data, state } = useTraceMessagesTranscript(
     {
@@ -128,7 +128,7 @@ function SingleTraceMessagesView({
           className={cn(
             "flex min-h-0 flex-1 flex-col gap-3",
             // An embedded transcript keeps side padding and a little room on top.
-            presentation === "messages" ? "px-3 pt-2" : "p-4",
+            isEmbedded ? "px-3 pt-2" : "p-4",
           )}
         >
           {state.type === "transcript" && hiddenThreadCount > 0 && (
