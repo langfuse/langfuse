@@ -1,3 +1,4 @@
+/* eslint-disable eslint-js/no-restricted-syntax */
 // See: https://vercel.com/docs/observability/otel-overview
 export async function register() {
   // This variable is set in the .env file or environment variables

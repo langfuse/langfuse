@@ -857,6 +857,18 @@ export default defineConfig({
             message:
               "Use the notifications feature's typed toast helpers. Every toast must declare its static operation and errors/warnings must declare origin and category.",
           },
+          {
+            selector:
+              "ImportExpression[source.value=/^@langfuse\\/shared\\/src\\/server(\\/queries\\/clickhouse-sql)?$/]",
+            message:
+              "Dynamic imports of the ClickHouse query layer bypass the static import rule. Import statically, or read through the query AST.",
+          },
+          {
+            selector:
+              "CallExpression[callee.name='require'][arguments.0.value=/^@langfuse\\/shared\\/src\\/server(\\/queries\\/clickhouse-sql)?$/]",
+            message:
+              "Dynamic imports of the ClickHouse query layer bypass the static import rule. Import statically, or read through the query AST.",
+          },
         ],
       },
     },
@@ -880,6 +892,7 @@ export default defineConfig({
                   "queryClickhouseStream",
                   "queryClickhouseStreamRawText",
                   "queryClickhouseExecRaw",
+                  "queryClickhouseWithProgress",
                   "commandClickhouse",
                 ],
                 message:

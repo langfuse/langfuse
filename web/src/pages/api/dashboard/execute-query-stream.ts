@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-imports */
 import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
 import * as z from "zod/v4";
