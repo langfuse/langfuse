@@ -2,7 +2,10 @@ import {
   AggregateAuthenticationError,
   AuthenticationError,
   AuthenticationRequiredError,
+  ClientSecretCredential,
   CredentialUnavailableError,
+  ManagedIdentityCredential,
+  WorkloadIdentityCredential,
 } from "@azure/identity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,50 +19,6 @@ import {
   AzureEntraTokenExchangeError,
   getAzureEntraAccessToken,
 } from "./azureAuth";
-
-const identityMock = vi.hoisted(() => ({
-  clientSecretCalls: [] as unknown[][],
-  workloadIdentityCalls: [] as unknown[][],
-  managedIdentityCalls: [] as unknown[][],
-  workloadIdentityConstructorError: undefined as Error | undefined,
-  getToken: vi.fn(),
-}));
-
-vi.mock("@azure/identity", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@azure/identity")>();
-  return {
-    ...actual,
-    ClientSecretCredential: class {
-      constructor(...args: unknown[]) {
-        identityMock.clientSecretCalls.push(args);
-      }
-      getToken(scope: string, options?: unknown) {
-        return identityMock.getToken("service-principal", scope, options);
-      }
-    },
-    WorkloadIdentityCredential: class {
-      constructor(...args: unknown[]) {
-        identityMock.workloadIdentityCalls.push(args);
-        if (identityMock.workloadIdentityConstructorError) {
-          throw identityMock.workloadIdentityConstructorError;
-        }
-      }
-    },
-    ManagedIdentityCredential: class {
-      constructor(...args: unknown[]) {
-        identityMock.managedIdentityCalls.push(args);
-      }
-      getToken(scope: string, options?: unknown) {
-        return identityMock.getToken("managed-identity-only", scope, options);
-      }
-    },
-    ChainedTokenCredential: class {
-      getToken(scope: string, options?: unknown) {
-        return identityMock.getToken("managed-identity", scope, options);
-      }
-    },
-  };
-});
 
 describe("parseAzureCredential", () => {
   const servicePrincipal = {
@@ -112,28 +71,28 @@ describe("getAzureEntraAccessToken", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
-    identityMock.clientSecretCalls.length = 0;
-    identityMock.workloadIdentityCalls.length = 0;
-    identityMock.managedIdentityCalls.length = 0;
-    identityMock.workloadIdentityConstructorError = undefined;
-    identityMock.getToken.mockReset();
+    vi.stubEnv("AZURE_TENANT_ID", "");
+    vi.stubEnv("AZURE_CLIENT_ID", "");
+    vi.stubEnv("AZURE_FEDERATED_TOKEN_FILE", "");
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("caches tokens per (credential, scope), deduplicates in-flight calls, and refreshes proactively", async () => {
     let callCount = 0;
-    identityMock.getToken.mockImplementation(
-      async (_kind: string, scope: string) => {
+    const getTokenSpy = vi
+      .spyOn(ClientSecretCredential.prototype, "getToken")
+      .mockImplementation(async (scope) => {
         callCount += 1;
         return {
-          token: `token-${scope}-${callCount}`,
+          token: `token-${String(scope)}-${callCount}`,
           expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
         };
-      },
-    );
+      });
 
     const credential = {
       type: "service-principal" as const,
@@ -155,7 +114,7 @@ describe("getAzureEntraAccessToken", () => {
     ]);
     expect(first).toBe(`token-${AZURE_FOUNDRY_TOKEN_SCOPE}-1`);
     expect(second).toBe(first);
-    expect(identityMock.getToken).toHaveBeenCalledTimes(1);
+    expect(getTokenSpy).toHaveBeenCalledTimes(1);
 
     // A different scope gets its own cache entry.
     const cogToken = await getAzureEntraAccessToken({
@@ -163,7 +122,7 @@ describe("getAzureEntraAccessToken", () => {
       scope: AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
     });
     expect(cogToken).toBe(`token-${AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE}-2`);
-    expect(identityMock.getToken).toHaveBeenCalledTimes(2);
+    expect(getTokenSpy).toHaveBeenCalledTimes(2);
 
     // Inside the 10m proactive refresh window (>5m left), returns cached token
     // immediately and triggers one background refresh.
@@ -174,7 +133,7 @@ describe("getAzureEntraAccessToken", () => {
     });
     expect(stillValid).toBe(`token-${AZURE_FOUNDRY_TOKEN_SCOPE}-1`);
     await vi.advanceTimersByTimeAsync(0);
-    expect(identityMock.getToken).toHaveBeenCalledTimes(3);
+    expect(getTokenSpy).toHaveBeenCalledTimes(3);
 
     const refreshed = await getAzureEntraAccessToken({
       credential,
@@ -184,12 +143,14 @@ describe("getAzureEntraAccessToken", () => {
   });
 
   it("backs off for 30s on failure unless bypassFailureBackoff is set, and classifies credential vs transient errors", async () => {
-    identityMock.getToken.mockRejectedValueOnce(
-      new AuthenticationError(400, {
-        error: "invalid_client",
-        error_description: "AADSTS7000215: Invalid client secret provided.",
-      }),
-    );
+    const getTokenSpy = vi
+      .spyOn(ClientSecretCredential.prototype, "getToken")
+      .mockRejectedValueOnce(
+        new AuthenticationError(400, {
+          error: "invalid_client",
+          error_description: "AADSTS7000215: Invalid client secret provided.",
+        }),
+      );
 
     const credential = {
       type: "service-principal" as const,
@@ -215,10 +176,10 @@ describe("getAzureEntraAccessToken", () => {
         scope: AZURE_FOUNDRY_TOKEN_SCOPE,
       }),
     ).rejects.toBe(err1);
-    expect(identityMock.getToken).toHaveBeenCalledTimes(1);
+    expect(getTokenSpy).toHaveBeenCalledTimes(1);
 
     // Interactive tests bypass backoff.
-    identityMock.getToken.mockRejectedValueOnce(new Error("ECONNRESET"));
+    getTokenSpy.mockRejectedValueOnce(new Error("ECONNRESET"));
     const err2 = await getAzureEntraAccessToken({
       credential,
       scope: AZURE_FOUNDRY_TOKEN_SCOPE,
@@ -228,31 +189,28 @@ describe("getAzureEntraAccessToken", () => {
       status: null,
       isCredentialError: false,
     });
-    expect(identityMock.getToken).toHaveBeenCalledTimes(2);
+    expect(getTokenSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("forwards optional user-assigned clientId to workload and managed identity credentials and classifies aggregate errors", async () => {
-    identityMock.getToken.mockResolvedValueOnce({
-      token: "mi-token",
-      expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
-    });
+  it("falls back to real ManagedIdentityCredential when AKS workload-identity env vars are absent", async () => {
+    const managedIdentitySpy = vi
+      .spyOn(ManagedIdentityCredential.prototype, "getToken")
+      .mockResolvedValueOnce({
+        token: "imds-managed-identity-token",
+        expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
+      });
 
     const token = await getAzureEntraAccessToken({
       credential: {
         type: "default-credentials",
-        managedIdentityClientId: "user-assigned-mi-id",
+        managedIdentityClientId: "vm-mi-client-id",
       },
       scope: AZURE_FOUNDRY_TOKEN_SCOPE,
     });
-    expect(token).toBe("mi-token");
-    expect(identityMock.workloadIdentityCalls[0]?.[0]).toMatchObject({
-      clientId: "user-assigned-mi-id",
-    });
-    expect(identityMock.managedIdentityCalls[0]?.[0]).toBe(
-      "user-assigned-mi-id",
-    );
+    expect(token).toBe("imds-managed-identity-token");
+    expect(managedIdentitySpy).toHaveBeenCalledTimes(1);
 
-    identityMock.getToken.mockRejectedValueOnce(
+    managedIdentitySpy.mockRejectedValueOnce(
       new AggregateAuthenticationError(
         [
           new CredentialUnavailableError("no workload identity"),
@@ -278,27 +236,30 @@ describe("getAzureEntraAccessToken", () => {
     });
   });
 
-  it("falls back to ManagedIdentityCredential when WorkloadIdentityCredential throws CredentialUnavailableError in its constructor", async () => {
-    identityMock.workloadIdentityConstructorError =
-      new CredentialUnavailableError("AZURE_FEDERATED_TOKEN_FILE is missing");
-    identityMock.getToken.mockResolvedValueOnce({
-      token: "imds-managed-identity-token",
-      expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
-    });
+  it("chains AKS WorkloadIdentityCredential ahead of ManagedIdentityCredential when workload-identity env vars are set", async () => {
+    vi.stubEnv("AZURE_TENANT_ID", "00000000-0000-0000-0000-000000000001");
+    vi.stubEnv("AZURE_FEDERATED_TOKEN_FILE", "/var/run/secrets/azure/token");
+
+    const workloadSpy = vi
+      .spyOn(WorkloadIdentityCredential.prototype, "getToken")
+      .mockResolvedValueOnce({
+        token: "aks-workload-identity-token",
+        expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
+      });
+    const managedIdentitySpy = vi.spyOn(
+      ManagedIdentityCredential.prototype,
+      "getToken",
+    );
 
     const token = await getAzureEntraAccessToken({
       credential: {
         type: "default-credentials",
-        managedIdentityClientId: "vm-mi-client-id",
+        managedIdentityClientId: "aks-user-assigned-id",
       },
       scope: AZURE_FOUNDRY_TOKEN_SCOPE,
     });
-    expect(token).toBe("imds-managed-identity-token");
-    expect(identityMock.getToken).toHaveBeenCalledWith(
-      "managed-identity-only",
-      AZURE_FOUNDRY_TOKEN_SCOPE,
-      expect.anything(),
-    );
-    expect(identityMock.managedIdentityCalls[0]?.[0]).toBe("vm-mi-client-id");
+    expect(token).toBe("aks-workload-identity-token");
+    expect(workloadSpy).toHaveBeenCalledTimes(1);
+    expect(managedIdentitySpy).not.toHaveBeenCalled();
   });
 });

@@ -308,6 +308,10 @@ export function ProviderDialogController({
     if (update.isError) update.reset();
   };
 
+  const clearTestResult = () => {
+    if (!test.isPending && !test.isIdle) test.reset();
+  };
+
   const updateProvider = (value: GatewayProvider) => {
     setProvider(value);
     clearSaveError();
@@ -658,18 +662,22 @@ export function ProviderDialogController({
                   onTenantIdChange={(value) => {
                     setAzureTenantId(value);
                     clearSaveError();
+                    clearTestResult();
                   }}
                   onClientIdChange={(value) => {
                     setAzureClientId(value);
                     clearSaveError();
+                    clearTestResult();
                   }}
                   onClientSecretChange={(value) => {
                     setAzureClientSecret(value);
                     clearSaveError();
+                    clearTestResult();
                   }}
                   onManagedIdentityClientIdChange={(value) => {
                     setAzureManagedIdentityClientId(value);
                     clearSaveError();
+                    clearTestResult();
                   }}
                   onCredentialChange={setCredential}
                 />
