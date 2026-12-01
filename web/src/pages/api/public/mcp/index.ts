@@ -40,9 +40,6 @@ import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforce
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
 
-// Bootstrap MCP features - registers all tools at module load time
-import "@/src/features/mcp/server/bootstrap";
-
 /**
  * MCP API Route Handler
  *
@@ -185,6 +182,12 @@ export default async function handler(
       } else if (isUserInputError(error) || error instanceof ZodError) {
         // User-caused errors (invalid input, validation failures)
         status = 400;
+      }
+
+      // The MCP server has no OAuth discovery, so the challenge header is how
+      // a client learns that it must send Basic auth.
+      if (status === 401) {
+        res.setHeader("WWW-Authenticate", 'Basic realm="Langfuse MCP"');
       }
 
       res.status(status).json({

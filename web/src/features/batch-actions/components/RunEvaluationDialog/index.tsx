@@ -20,12 +20,11 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { ChevronLeft, ExternalLink, Plus } from "@langfuse/icons";
+import { ChevronLeft, SquareArrowOutUpRight, Plus } from "@langfuse/icons";
 import {
   EvaluatorSelectionStep,
   type BatchEvaluator,
@@ -364,7 +363,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
           }
         >
           {isExperiencePending ? (
-            <Skeleton className="h-20 w-full" />
+            <div className="bg-skeleton h-20 w-full rounded-md" />
           ) : step === "select-evaluator" ? (
             showMappingEditor ? (
               <EvaluatorMappingStep
@@ -488,7 +487,7 @@ function CreateEvaluatorButton({
       >
         <Plus size="base" aria-hidden="true" />
         Create new Evaluator
-        <ExternalLink size="base" aria-hidden="true" />
+        <SquareArrowOutUpRight size="base" aria-hidden="true" />
       </Link>
     </Button>
   );

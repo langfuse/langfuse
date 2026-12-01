@@ -1,6 +1,6 @@
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type UseFormReturn, useForm } from "react-hook-form";
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Input } from "@/src/components/ui/input";
 import { Button } from "@/src/components/ui/button";
 import {
@@ -67,7 +67,6 @@ import {
   EvalVersionCallout,
   getEvalVersionCalloutContent,
 } from "@/src/features/evals/components/EvalVersionCallout";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   Dialog,
   DialogBody,
@@ -76,11 +75,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import {
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import {
   BetweenHorizonalStart,
   CircleDot,
@@ -88,7 +83,7 @@ import {
   FlaskConical,
   InfoIcon,
   ListTree,
-  ExternalLink,
+  SquareArrowOutUpRight,
 } from "@langfuse/icons";
 import Link from "next/link";
 import {
@@ -159,7 +154,11 @@ const TracesPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {/* Match peek tables: preview state stays local and never touches the URL. */}
             <PeekTableStateProvider>
               <TracesTable
@@ -214,7 +213,11 @@ const ObservationsPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {showSdkUpgradeMessage ? (
               <div className="flex h-[30dvh] flex-col items-center justify-center gap-2 border-t p-4 text-center">
                 <AlertTriangle size="xl" __rawClassName="text-dark-yellow " />
@@ -302,7 +305,11 @@ function CodeEvalSourceLink({
         rel="noopener noreferrer"
       >
         Edit source code
-        <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+        <SquareArrowOutUpRight
+          size="base"
+          color="default"
+          __rawClassName="ml-1"
+        />
       </Link>
     </Button>
   ) : (
@@ -312,7 +319,11 @@ function CodeEvalSourceLink({
       title="Only user-managed templates can be edited"
     >
       Edit source code
-      <ExternalLink size="base" color="default" __rawClassName="ml-1" />
+      <SquareArrowOutUpRight
+        size="base"
+        color="default"
+        __rawClassName="ml-1"
+      />
     </Button>
   );
 
@@ -856,14 +867,11 @@ export const InnerEvaluatorForm = (props: {
       {!props.hideTargetSection && (
         <Card className="flex max-w-full flex-col gap-2 overflow-y-auto p-4">
           {hasInvalidTraceFilters && (
-            <Alert variant="destructive" icon={AlertTriangle}>
-              <Alert.Title>Unsupported filter detected</Alert.Title>
-              <Alert.Description>
-                This evaluator has a filter that is not supported for
-                trace-level evaluators. It is effectively paused. Please remove
-                all filters and re-add them from scratch to resume execution.
-              </Alert.Description>
-            </Alert>
+            <Banner variant="error" title="Unsupported filter detected">
+              This evaluator has a filter that is not supported for trace-level
+              evaluators. It is effectively paused. Please remove all filters
+              and re-add them from scratch to resume execution.
+            </Banner>
           )}
           <div className="flex flex-col gap-4">
             {!props.hideTargetSelection && (
@@ -875,16 +883,12 @@ export const InnerEvaluatorForm = (props: {
                     <FormLabel>
                       Run on{" "}
                       {props.mode === "edit" && (
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <InfoIcon size="sm" color="muted" />
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-[200px] p-2">
-                            <span className="leading-4">
-                              An evaluator&apos;s target data may only be
-                              configured at creation.
-                            </span>
-                          </TooltipContent>
+                        <Tooltip label="An evaluator's target data may only be configured at creation.">
+                          {({ getTriggerProps }) => (
+                            <button type="button" {...getTriggerProps()}>
+                              <InfoIcon size="sm" color="muted" />
+                            </button>
+                          )}
                         </Tooltip>
                       )}
                     </FormLabel>
@@ -1076,25 +1080,17 @@ export const InnerEvaluatorForm = (props: {
                               {field.value.includes("EXISTING") &&
                                 !props.disabled &&
                                 (props.mode === "edit" ? (
-                                  <Tooltip>
-                                    <TooltipTrigger>
-                                      <InfoIcon size="sm" color="muted" />
-                                    </TooltipTrigger>
-                                    <TooltipContent className="max-w-[300px] p-2">
-                                      <span className="leading-4">
-                                        This evaluator has already run on
-                                        existing{" "}
-                                        {getTargetDisplayName(
-                                          form.watch("target"),
-                                        )}{" "}
-                                        once. Set up a new evaluator to re-run
-                                        on existing{" "}
-                                        {getTargetDisplayName(
-                                          form.watch("target"),
-                                        )}
-                                        .
-                                      </span>
-                                    </TooltipContent>
+                                  <Tooltip
+                                    label={`This evaluator has already run on existing ${getTargetDisplayName(form.watch("target"))} once. Set up a new evaluator to re-run on existing ${getTargetDisplayName(form.watch("target"))}.`}
+                                  >
+                                    {({ getTriggerProps }) => (
+                                      <button
+                                        type="button"
+                                        {...getTriggerProps()}
+                                      >
+                                        <InfoIcon size="sm" color="muted" />
+                                      </button>
+                                    )}
                                   </Tooltip>
                                 ) : (
                                   <ExecutionCountTooltip

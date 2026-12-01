@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable @repo/component-file-structure, @typescript-eslint/no-use-before-define */
 /* eslint-disable @repo/no-style-props */
 "use client";
@@ -20,7 +21,6 @@ import {
   type CustomHeights,
   type RowHeight,
   MAX_CUSTOM_ROW_HEIGHT_PX,
-  RowHeightRenderingProvider,
   anchoredScrollTop,
   clampCustomRowHeightPx,
   getRowHeightTailwindClass,
@@ -29,8 +29,9 @@ import {
   resolveRowHeightRendering,
   rowHeightPresetForPx,
 } from "@/src/components/table/data-table-row-height-switch";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { RowHeightRenderingProvider } from "./RowHeightRenderingProvider";
 import {
+  type AsyncTableData,
   type DataTableCellBackground,
   type DataTableCellPadding,
   type LangfuseColumnDef,
@@ -166,13 +167,6 @@ interface DataTableProps<TData, TValue> {
   cellPadding?: DataTableCellPadding;
 }
 
-export interface AsyncTableData<T> {
-  isLoading: boolean;
-  isError: boolean;
-  data?: T;
-  error?: string;
-}
-
 function insertArrayAfterKey(array: string[], toInsert: Map<string, string[]>) {
   return array.reduce<string[]>((acc, key) => {
     if (toInsert.has(key)) {
@@ -267,8 +261,8 @@ const getCellPaddingClassName = (padding: DataTableCellPadding) => {
 };
 
 const cellBackgroundClassNames = {
-  gray: "bg-muted/50 [&_[data-slot=skeleton]]:bg-muted-foreground/20",
-  green: "bg-surface-section [&_[data-slot=skeleton]]:bg-muted-foreground/20",
+  gray: "bg-muted/50 [&_.bg-skeleton]:bg-muted-foreground/20",
+  green: "bg-surface-section [&_.bg-skeleton]:bg-muted-foreground/20",
 } satisfies Record<DataTableCellBackground, string>;
 
 const getCellBackgroundClassName = (background?: DataTableCellBackground) =>
@@ -1644,9 +1638,9 @@ function TableBodyComponent<TData>({
                         }
 
                         return (
-                          <Skeleton
+                          <div
                             className={cn(
-                              "h-4 w-1/2",
+                              "bg-skeleton rounded-md h-4 w-1/2",
                               "min-w-[3rem]",
                               (rowIndex + columnIndex) % 4 === 0 && "w-3/4",
                               (rowIndex + columnIndex) % 4 === 1 && "w-1/2",
