@@ -863,13 +863,12 @@ content-encoded or not a JSON object) is explained in generation metadata:
 `langfuse.gateway.request.body_bytes` is always present. If a generation with its input would
 exceed the telemetry record limit (capped at the retained buffer size) or the buffer
 is full, the input is dropped from that record and the generation is still uploaded,
-with `input_omitted` set to `record_limit` or `telemetry_buffer`. A refused
-request (guardrail block, fail-closed guardrail, or spend limit) where an active
-`REDACT` or `ENFORCE` request guardrail applies is recorded without its input
-and sets `input_omitted` to `guardrail`. Oversized output items
+with `input_omitted` set to `record_limit` or `telemetry_buffer`. Oversized output items
 are skipped and completeness is false. Malformed, truncated or compressed bodies
 do not interrupt the relay. Capture buffers are independent of forwarding, so
 these limits never cap the actual provider response. Media is not fetched/uploaded.
+
+A refused request (guardrail block, fail-closed guardrail, or spend limit) where an active `REDACT` or `ENFORCE` request guardrail applies is recorded without its input and sets `input_omitted` to `guardrail`.
 
 Provider credentials, the gateway credential and ingestion tokens are not part of
 the capture record; raw headers are not logged. Full captured content and resolved
