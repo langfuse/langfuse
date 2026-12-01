@@ -40,6 +40,11 @@ import {
   getGatewayUpstream,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import {
+  alibabaCloudModelsUrl,
+  GatewayAlibabaCloudConfigSchema,
+  isSuccessfulAlibabaCloudModelList,
+} from "@/src/features/ai-gateway/server/provider/alibabaCloud";
+import {
   encodeGatewayAzureCredential,
   getGatewayAzureAccessToken,
   rethrowAzureEntraValidationError,
@@ -554,10 +559,12 @@ export class GatewayProviderService {
     if (!connection) throw new LangfuseNotFoundError("Provider connection");
     const provider = connection.provider as GatewayProviderName;
     // Vercel's catalog says whether a model is a decision model, which serves
-    // only Decisions, and Azure's which formats a deployment serves, so only
-    // their test routes depend on the catalog.
+    // only Decisions, Azure's which formats a deployment serves, and Alibaba
+    // Cloud's whether a model is an embedding model.
     const catalog =
-      provider === "VERCEL" || provider === "AZURE"
+      provider === "VERCEL" ||
+      provider === "AZURE" ||
+      provider === "ALIBABA_CLOUD"
         ? await this.modelCatalogService.getModelCatalog({
             organizationId: params.organizationId,
             connectionId: connection.id,
@@ -703,6 +710,16 @@ function parseConnectionConfig(
     if (!parsed.success) {
       throw new InvalidRequestError(
         "Google Vertex AI connections need a location",
+      );
+    }
+    return parsed.data;
+  }
+  if (provider === "ALIBABA_CLOUD") {
+    const parsed = GatewayAlibabaCloudConfigSchema.safeParse(config);
+    if (!parsed.success) {
+      throw new InvalidRequestError(
+        parsed.error.issues[0]?.message ??
+          "Alibaba Cloud connections need a valid region",
       );
     }
     return parsed.data;
@@ -967,6 +984,22 @@ async function validateGatewayCredential(
       );
     }
     return { modelListingDenied: false };
+  }
+  // Listing one model proves the API key matches the selected region and
+  // workspace without depending on quota for a specific model.
+  if (params.provider === "ALIBABA_CLOUD") {
+    const url = alibabaCloudModelsUrl(
+      GatewayAlibabaCloudConfigSchema.parse(params.config),
+    );
+    url.searchParams.set("page_no", "1");
+    url.searchParams.set("page_size", "1");
+    return checkCredentialEndpoint({
+      url,
+      credential: params.credential,
+      baseURL: null,
+      extraHeaders: null,
+      usable: isSuccessfulAlibabaCloudModelList,
+    });
   }
 
   const definition = getGatewayProviderDefinition(params.provider);

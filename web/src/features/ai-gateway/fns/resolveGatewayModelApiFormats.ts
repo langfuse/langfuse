@@ -1,3 +1,4 @@
+import { isAlibabaEmbeddingModel } from "@/src/features/ai-gateway/fns/isAlibabaEmbeddingModel";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEmbeddingModel";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
@@ -53,5 +54,9 @@ export function resolveGatewayModelApiFormats(
       return ["openai.chat-completions"];
     case "BEDROCK":
       return getBedrockModelApiFormats(modelId);
+    case "ALIBABA_CLOUD":
+      return isAlibabaEmbeddingModel(modelId)
+        ? ["openai.embeddings"]
+        : MULTI_API_DEFAULT_FORMATS;
   }
 }
