@@ -14,14 +14,22 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
     `import { prisma } from "@langfuse/shared/src/db";`,
     `import { createTrace } from "@langfuse/shared/src/server";`,
     `import { compileClickhouseQuery } from "@langfuse/shared/src/server/query-ast";`,
-    `import Shared, * as ns from "@langfuse/shared/src/server";`,
+    `import Shared from "@langfuse/shared/src/server";`,
     `import { "queryClickhouse" as raw } from "@langfuse/shared/src/db";`,
+    `export const value = 1;`,
+    `export { createTrace } from "@langfuse/shared/src/server";`,
+    `export { prisma } from "@langfuse/shared/src/db";`,
+    `const { logger } = await import("@langfuse/shared/src/server");`,
+    `const { logger } = require("@langfuse/shared/src/server");`,
     `const mod = await import("./other");`,
     `const mod = await import(name);`,
     `const mod = require("./other");`,
     `const mod = require(name);`,
     `const mod = require();`,
     `load("@langfuse/shared/src/server");`,
+    `export * from "./other";`,
+    `import x = Foo.Bar;`,
+    `import y = require("./other");`,
   ],
   invalid: [
     {
@@ -33,6 +41,10 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       errors: [{ messageId: "rawSql" }],
     },
     {
+      code: `import { clickhouseClient } from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    {
       code: `import { FilterList } from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "builder" }],
     },
@@ -41,12 +53,76 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       errors: [{ messageId: "builder" }],
     },
     {
+      code: `import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    {
+      code: `import * as server from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "namespace" }],
+    },
+    {
+      code: `export { queryClickhouse } from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    {
+      code: `export { FilterList } from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `export { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    {
+      code: `export * from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "reexport" }],
+    },
+    {
+      code: `export * from "@langfuse/shared/src/server/queries/clickhouse-sql";`,
+      errors: [{ messageId: "reexport" }],
+    },
+    {
+      code: `foo(await import("@langfuse/shared/src/server"));`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
       code: `const mod = await import("@langfuse/shared/src/server");`,
       errors: [{ messageId: "dynamic" }],
     },
     {
-      code: `const mod = require("@langfuse/shared/src/server/queries/clickhouse-sql");`,
+      code: `const { queryClickhouse } = await import("@langfuse/shared/src/server");`,
       errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `const { ...rest } = await import("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `const { ["queryClickhouse"]: raw } = await import("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `const { "queryClickhouse": raw } = await import("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `const { queryClickhouse } = require("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `const raw = require("@langfuse/shared/src/server/queries/clickhouse-sql");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `const raw = await import("@langfuse/shared/src/server/clickhouse");`,
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
+      code: `import raw = require("@langfuse/shared/src/server");`,
+      errors: [{ messageId: "namespace" }],
+    },
+    {
+      code: `import raw = require("@langfuse/shared/src/server/clickhouse");`,
+      errors: [{ messageId: "rawSql" }],
     },
   ],
 });
