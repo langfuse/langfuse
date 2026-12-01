@@ -5,7 +5,6 @@ import { useStore } from "zustand";
 
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { BaselineStrut } from "@/src/features/evals/v2/components/Evaluators/FieldRow/BaselineStrut";
 import { EvaluatorTestResult } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestResult/EvaluatorTestResult";
 import {
   TestResultTraceActionsDropdownMenu,
@@ -69,32 +68,27 @@ export function EvaluatorTestStripView({
         />
       ) : null}
       <div className="flex h-11 shrink-0 items-center gap-3 px-4">
-        {/* The title and the button's label share a baseline. */}
-        <div className="flex items-baseline gap-3">
-          <TestToggle
-            hasResult={hasResult}
-            expanded={showResult}
-            onToggle={() => onOpenChange(!open)}
+        <TestToggle
+          hasResult={hasResult}
+          expanded={showResult}
+          onToggle={() => onOpenChange(!open)}
+        />
+        {isPending ? (
+          <Loader2
+            size="base"
+            color="muted"
+            aria-label="Running test"
+            __rawClassName="animate-spin"
           />
-          {isPending ? (
-            <span className="flex self-center">
-              <Loader2
-                size="base"
-                color="muted"
-                aria-label="Running test"
-                __rawClassName="animate-spin"
-              />
-            </span>
-          ) : (
-            <TestRunButton
-              isPending={false}
-              disabledReason={disabledReason}
-              onRun={onRunTest}
-              label="Run test"
-              showIcon={false}
-            />
-          )}
-        </div>
+        ) : (
+          <TestRunButton
+            isPending={false}
+            disabledReason={disabledReason}
+            onRun={onRunTest}
+            label="Run test"
+            showIcon={false}
+          />
+        )}
         {hasResult ? (
           <span className="ml-auto flex shrink-0 items-center gap-2">
             <label className="text-muted-foreground flex cursor-pointer items-center gap-1.5 text-xs">
@@ -228,10 +222,6 @@ function TestToggle({
 }) {
   const content = (
     <>
-      {/* Set like the label: the toggle's baseline is its text's, not the chevron's. */}
-      <span className="-mr-1.5 flex">
-        <BaselineStrut type="text" />
-      </span>
       {expanded ? (
         <ChevronDown size="sm" color="muted" />
       ) : (
