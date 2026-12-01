@@ -458,25 +458,15 @@ export const GatewayConnectionModelsTable = memo(
 
     const showPriceFilter =
       resolvedPrices !== undefined && onPriceFilterChange !== undefined;
-    const toolbarContent =
-      filters || showPriceFilter ? (
-        <>
-          {filters}
-          {showPriceFilter ? (
-            <PriceFilter
-              value={priceFilter}
-              unpricedCount={unpricedCount}
-              onChange={handlePriceFilterChange}
-            />
-          ) : null}
-        </>
-      ) : undefined;
-    const tableFilters: TableCardProps<GatewayConnectionModelRow>["filters"] =
-      apiFormatFilter.available.length > 1
+    const tableFilters: TableCardProps<GatewayConnectionModelRow>["filters"] = [
+      ...(filters
+        ? [{ id: "connection", type: "custom" as const, content: filters }]
+        : []),
+      ...(apiFormatFilter.available.length > 1
         ? [
             {
               id: "apiFormats",
-              type: "multi-select",
+              type: "multi-select" as const,
               label: "API formats",
               placeholder: "All API formats",
               options: apiFormatFilter.available.map((format) => ({
@@ -487,7 +477,23 @@ export const GatewayConnectionModelsTable = memo(
               onChange: handleApiFormatsChange,
             },
           ]
-        : undefined;
+        : []),
+      ...(showPriceFilter
+        ? [
+            {
+              id: "price",
+              type: "custom" as const,
+              content: (
+                <PriceFilter
+                  value={priceFilter}
+                  unpricedCount={unpricedCount}
+                  onChange={handlePriceFilterChange}
+                />
+              ),
+            },
+          ]
+        : []),
+    ];
 
     return (
       <>
@@ -501,13 +507,12 @@ export const GatewayConnectionModelsTable = memo(
             data={{ status: "success", data: rows }}
             orderBy={orderBy}
             setOrderBy={handleOrderByChange}
-            toolbarContent={toolbarContent}
             search={{
               value: search,
               placeholder: "Search models",
               onChange: handleSearchChange,
             }}
-            filters={tableFilters}
+            filters={tableFilters.length > 0 ? tableFilters : undefined}
             toolbarActions={toolbarActions}
             pagination={{
               mode: "offset",

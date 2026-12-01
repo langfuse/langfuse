@@ -156,12 +156,15 @@ export function GatewayConnectionModelsReadOnlyTable({
     setPagination((current) => ({ ...current, pageIndex: 0 }));
   };
 
-  const tableFilters: TableCardProps<ReadOnlyModelRow>["filters"] =
-    apiFormatFilter.available.length > 1
+  const tableFilters: TableCardProps<ReadOnlyModelRow>["filters"] = [
+    ...(filters
+      ? [{ id: "connection", type: "custom" as const, content: filters }]
+      : []),
+    ...(apiFormatFilter.available.length > 1
       ? [
           {
             id: "apiFormats",
-            type: "multi-select",
+            type: "multi-select" as const,
             label: "API formats",
             placeholder: "All API formats",
             options: apiFormatFilter.available.map((format) => ({
@@ -172,7 +175,8 @@ export function GatewayConnectionModelsReadOnlyTable({
             onChange: handleApiFormatsChange,
           },
         ]
-      : undefined;
+      : []),
+  ];
 
   return (
     <TableCard
@@ -181,13 +185,12 @@ export function GatewayConnectionModelsReadOnlyTable({
       data={{ status: "success", data: rows }}
       orderBy={orderBy}
       setOrderBy={handleOrderByChange}
-      toolbarContent={filters}
       search={{
         value: search,
         placeholder: "Search models",
         onChange: handleSearchChange,
       }}
-      filters={tableFilters}
+      filters={tableFilters.length > 0 ? tableFilters : undefined}
       pagination={{
         mode: "offset",
         totalCount: sortedModels.length,

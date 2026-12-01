@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { SkeletonGroup } from "@/src/components/ui/skeleton-group";
 
 /**
- * Mirrors the models TableCard: `filters` (live, so the connection select stays
- * usable), then the search field, then optional right-side actions, then the card.
+ * Mirrors the models TableCard: the search field, then `filters` (live, so the
+ * connection select stays usable), optional right-side actions, then the card.
  */
 export function ConnectionModelsSkeleton({
   filters,
@@ -16,16 +16,16 @@ export function ConnectionModelsSkeleton({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <span className="sr-only">Loading models</span>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-72 flex-1 items-center gap-2">
+          <SkeletonGroup className="w-full max-w-sm min-w-0">
+            <div className="bg-skeleton h-8 w-full rounded-md" />
+          </SkeletonGroup>
           {filters ?? (
             <SkeletonGroup className="flex shrink-0 items-center gap-2">
               <div className="bg-skeleton h-8 w-56 rounded-md" />
             </SkeletonGroup>
           )}
-          <SkeletonGroup className="w-full max-w-sm min-w-0">
-            <div className="bg-skeleton h-8 w-full rounded-md" />
-          </SkeletonGroup>
         </div>
         {actions ? (
           <div className="ml-auto flex items-center gap-2">{actions}</div>
