@@ -166,4 +166,46 @@ chmod +x "${STUB_BIN}/open"
   fi
 )
 
+# 5. Advancing main after preflight is allowed for non-migration commits, blocked if a new Prisma/ClickHouse migration lands or base ref is not an ancestor
+(
+  cd "$WORK_DIR"
+  git push origin main:refs/heads/production >/dev/null 2>&1
+  preflight_sha="$(git rev-parse HEAD)"
+
+  printf 'doc update\n' > README.md
+  git add README.md
+  git commit -m "docs: advance main without migration" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$preflight_sha" >/dev/null
+
+  mid_sha="$(git rev-parse HEAD)"
+  mkdir -p packages/shared/prisma/migrations/20261201_after_preflight
+  printf '%s\n' '-- prisma migration' > packages/shared/prisma/migrations/20261201_after_preflight/migration.sql
+  git add -A
+  git commit -m "feat: add prisma migration after preflight" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$mid_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject new Prisma migration"
+    exit 1
+  fi
+
+  after_prisma_sha="$(git rev-parse HEAD)"
+  printf '%s\n' '-- clickhouse migration' > packages/shared/clickhouse/migrations/unclustered/0002_after_preflight.up.sql
+  git add -A
+  git commit -m "feat: add clickhouse migration after preflight" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$after_prisma_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject new ClickHouse migration"
+    exit 1
+  fi
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "0000000000000000000000000000000000000000" HEAD' >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject unknown/non-ancestor base ref"
+    exit 1
+  fi
+)
+
 echo "PASS: release-preflight.sh and release.sh checks passed"

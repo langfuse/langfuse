@@ -81,10 +81,16 @@ fetch_production_branch() {
   fi
 }
 
-collect_prisma_migrations_not_in_production() {
-  git diff --name-only origin/production..HEAD -- packages/shared/prisma/migrations \
+collect_prisma_migrations_between_refs() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+  git diff --name-only "${base_ref}..${target_ref}" -- packages/shared/prisma/migrations \
     | awk -F/ 'NF >= 5 {print $5}' \
     | sort -u
+}
+
+collect_prisma_migrations_not_in_production() {
+  collect_prisma_migrations_between_refs "origin/production" "HEAD"
 }
 
 collect_clickhouse_migration_names_at_ref() {
@@ -94,15 +100,24 @@ collect_clickhouse_migration_names_at_ref() {
     | sort -u
 }
 
-collect_clickhouse_migrations_not_in_production() {
+collect_clickhouse_migrations_between_refs() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
   comm -23 \
-    <(collect_clickhouse_migration_names_at_ref HEAD) \
-    <(collect_clickhouse_migration_names_at_ref origin/production)
+    <(collect_clickhouse_migration_names_at_ref "$target_ref") \
+    <(collect_clickhouse_migration_names_at_ref "$base_ref")
+}
+
+collect_clickhouse_migrations_not_in_production() {
+  collect_clickhouse_migrations_between_refs "origin/production" "HEAD"
 }
 
 migration_authors() {
+  local base_ref="$1"
+  local target_ref="$2"
+  shift 2
   local authors
-  authors="$(git log --format='%aN' origin/production..HEAD -- "$@" \
+  authors="$(git log --format='%aN' "${base_ref}..${target_ref}" -- "$@" \
     | sort -u \
     | awk 'NR > 1 {printf ", "} {printf "%s", $0} END {print ""}')"
   printf '%s\n' "${authors:-unknown (check Git history)}"
@@ -111,6 +126,8 @@ migration_authors() {
 print_unpromoted_migrations() {
   local prisma_migrations="$1"
   local clickhouse_migrations="$2"
+  local base_ref="${3:-origin/production}"
+  local target_ref="${4:-HEAD}"
   local migration authors
 
   echo
@@ -121,7 +138,7 @@ print_unpromoted_migrations() {
     log "Postgres (Prisma) migrations not yet promoted:"
     while IFS= read -r migration; do
       [[ -n "$migration" ]] || continue
-      authors="$(migration_authors "packages/shared/prisma/migrations/$migration")"
+      authors="$(migration_authors "$base_ref" "$target_ref" "packages/shared/prisma/migrations/$migration")"
       echo "  - $migration (authors: $authors)"
     done <<< "$prisma_migrations"
   fi
@@ -130,9 +147,27 @@ print_unpromoted_migrations() {
     log "ClickHouse migrations not yet promoted:"
     while IFS= read -r migration; do
       [[ -n "$migration" ]] || continue
-      authors="$(migration_authors ":(glob)packages/shared/clickhouse/migrations/**/${migration}.*.sql")"
+      authors="$(migration_authors "$base_ref" "$target_ref" ":(glob)packages/shared/clickhouse/migrations/**/${migration}.*.sql")"
       echo "  - $migration (AUTHORS: $authors)"
     done <<< "$clickhouse_migrations"
+  fi
+}
+
+verify_no_new_migrations_since_ref() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+
+  if ! git merge-base --is-ancestor "$base_ref" "$target_ref" 2>/dev/null; then
+    fail "Base ref '${base_ref}' is not an ancestor of '${target_ref}'. Pull the latest branch and re-run 'pnpm run release'."
+  fi
+
+  local prisma_migrations clickhouse_migrations
+  prisma_migrations="$(collect_prisma_migrations_between_refs "$base_ref" "$target_ref")"
+  clickhouse_migrations="$(collect_clickhouse_migrations_between_refs "$base_ref" "$target_ref")"
+
+  if [[ -n "$prisma_migrations" || -n "$clickhouse_migrations" ]]; then
+    print_unpromoted_migrations "$prisma_migrations" "$clickhouse_migrations" "$base_ref" "$target_ref"
+    fail "New Postgres/ClickHouse migrations landed after preflight (${base_ref:0:10}..${target_ref}). Pull the branch, confirm they are applied in production, and re-run 'pnpm run release'."
   fi
 }
 
