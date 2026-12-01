@@ -20,11 +20,13 @@ export const useColumnFilterState = () => {
   );
 
   const updateColumnFilters = (columnId: string, filters: FilterState) => {
-    const newFilters = { ...columnFiltersState, [columnId]: filters };
-    if (filters.length === 0) {
-      delete newFilters[columnId]; // Clean up empty filters
-    }
-    setColumnFiltersState(newFilters);
+    setColumnFiltersState((current: Record<string, FilterState>) => {
+      const newFilters = { ...current, [columnId]: filters };
+      if (filters.length === 0) {
+        delete newFilters[columnId];
+      }
+      return newFilters;
+    }, "replaceIn");
   };
 
   const getFiltersForColumnById = (columnId: string): FilterState => {

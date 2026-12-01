@@ -10,7 +10,7 @@ vi.mock("next/router", () => {
     pathname: "/project/[projectId]",
     isReady: true,
     query: { projectId: "test", filter: "" },
-    push: vi.fn(),
+    replace: vi.fn(),
   };
   return { default: router };
 });
@@ -28,11 +28,11 @@ vi.mock("@/src/components/table/peek/contexts/PeekTableStateProvider", () => ({
 
 it("writes a revert after the earlier selection finishes", async () => {
   let finishSelection!: (success: boolean) => void;
-  const push = vi.mocked(Router.push);
-  push.mockImplementationOnce(
+  const replace = vi.mocked(Router.replace);
+  replace.mockImplementationOnce(
     () => new Promise((resolve) => (finishSelection = resolve)),
   );
-  push.mockResolvedValueOnce(true);
+  replace.mockResolvedValueOnce(true);
   const { result } = renderHook(() =>
     useQueryFilterState([], "dashboard", "test"),
   );
@@ -50,14 +50,14 @@ it("writes a revert after the earlier selection finishes", async () => {
   expect(result.current[0]).toHaveLength(1);
   act(() => result.current[1]([]));
   expect(result.current[0]).toEqual([]);
-  expect(push).toHaveBeenCalledTimes(1);
+  expect(replace).toHaveBeenCalledTimes(1);
 
   await act(async () => {
     Router.query.filter = "intermediate-selection";
     finishSelection(true);
   });
-  expect(push).toHaveBeenCalledTimes(2);
-  expect(push.mock.calls[1]?.[0]).toMatchObject({
+  expect(replace).toHaveBeenCalledTimes(2);
+  expect(replace.mock.calls[1]?.[0]).toMatchObject({
     query: { projectId: "test", filter: "" },
   });
   expect(result.current[0]).toEqual([]);

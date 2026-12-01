@@ -213,7 +213,7 @@ export const useQueryFilterState = (
   const setFilterStateWithSession = (newState: FilterState): void => {
     setSessionFilterState(newState);
     if (!router || path === undefined) {
-      setFilterState(newState);
+      setFilterState(newState, table === "dashboard" ? "replaceIn" : "pushIn");
       return;
     }
     if (!router.isReady) return;
@@ -238,7 +238,8 @@ export const useQueryFilterState = (
           if (next.filter == null) delete query.filter;
           else query.filter = next.filter;
           try {
-            await Router.push(
+            const method = table === "dashboard" ? "replace" : "push";
+            await Router[method](
               {
                 pathname: Router.pathname,
                 query,
