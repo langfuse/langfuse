@@ -15,7 +15,7 @@ import {
   type ChartLegendItem,
 } from "@/src/components/design-system/internal/charts/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
-import { createBarBandScale } from "@/src/components/design-system/internal/charts/fns/createBarBandScale";
+import { createBarBandScale } from "@/src/components/design-system/internal/charts/createBarBandScale";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
 
 export type BarChartDatum = {
