@@ -105,7 +105,7 @@
 # functions that read tables or server state. The allowlist data in
 # functions.ts stays open, so benign functions need no review.
 /packages/shared/src/server/query-ast/functionGuard.ts @niklassemmler @sumerman @Steffen911
-# Entry points, pass list and dialect compiler (refuses unstamped trees and raw SQL)
+# Entry points and pass list; the compiler refuses unstamped trees and raw SQL
 /packages/shared/src/server/query-ast/compile.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/compiler.ts @niklassemmler @sumerman @Steffen911
 # Golden SQL baselines: a changed expected SQL is a scope change, so it needs an owner
