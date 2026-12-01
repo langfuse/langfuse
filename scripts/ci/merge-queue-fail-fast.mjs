@@ -55,15 +55,25 @@ async function github(path, method = "GET") {
   return method === "GET" ? response.json() : null;
 }
 
+// The merge queue fails a group whose checks take longer than this, so
+// watching past it saves nothing. Keep the job's timeout-minutes above it.
+const watchLimitMs = 60 * 60_000;
+
 // Never fails the job: the gate decides the outcome, this only shortens it.
 export async function watch({
   api = github,
   run = `/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
   sleep = () => new Promise((done) => setTimeout(done, 10_000)),
+  now = Date.now,
 } = {}) {
+  const deadline = now() + watchLimitMs;
   let lookupErrors = 0;
   let cancelErrors = 0;
   for (; ; await sleep()) {
+    if (now() >= deadline) {
+      console.log("Merge-queue check timeout reached; stopping");
+      return;
+    }
     let jobs;
     try {
       ({ jobs } = await api(`${run}/jobs?filter=latest&per_page=100`));
