@@ -142,6 +142,9 @@ export const ClickOpensBeforeHoverDelay = meta.story({
             ? "Click default prevented"
             : "Click default intact"}
         </p>
+        <button type="button" className="mt-80">
+          Move away
+        </button>
       </>
     );
   },
@@ -158,6 +161,29 @@ export const ClickOpensBeforeHoverDelay = meta.story({
     await userEvent.click(trigger);
     await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
     await expect(canvas.getByText("2 trigger clicks")).toBeVisible();
+
+    // The open card marks the rest of the document inert, so pointer helpers
+    // will not move onto "Move away". These are the leave and move events
+    // the hover controller uses to close.
+    const away = canvas.getByRole("button", { name: "Move away" });
+    const awayRect = away.getBoundingClientRect();
+    const awayPoint = {
+      clientX: awayRect.left + awayRect.width / 2,
+      clientY: awayRect.top + awayRect.height / 2,
+    };
+    trigger.dispatchEvent(
+      new MouseEvent("mouseleave", {
+        bubbles: true,
+        relatedTarget: away,
+        ...awayPoint,
+      }),
+    );
+    canvasElement.ownerDocument.dispatchEvent(
+      new MouseEvent("mousemove", { bubbles: true, ...awayPoint }),
+    );
+    await waitFor(() =>
+      expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
 
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
