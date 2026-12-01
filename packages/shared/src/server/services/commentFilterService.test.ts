@@ -187,15 +187,45 @@ describe("applyCommentFilters", () => {
 
   it.each([
     {
-      type: "null" as const,
-      column: "commentCount",
-      operator: "is null" as const,
-      value: "" as const,
+      filter: {
+        type: "null" as const,
+        column: "commentCount",
+        operator: "is null" as const,
+        value: "" as const,
+      },
+      message: `Filter on "commentCount" does not support type "null". Supported types: number.`,
     },
-    { ...idFilter("any of", ["needs-review"]), column: "commentContent" },
-  ])("rejects an unsupported $type filter on $column", async (filter) => {
-    await expect(resolve([filter])).rejects.toThrow(InvalidRequestError);
-  });
+    {
+      filter: {
+        type: "datetime" as const,
+        column: "commentCount",
+        operator: ">=" as const,
+        value: new Date("2026-01-01T00:00:00Z"),
+      },
+      message: `Filter on "commentCount" does not support type "datetime". Supported types: number.`,
+    },
+    {
+      filter: {
+        ...idFilter("any of", ["needs-review"]),
+        column: "commentContent",
+      },
+      message: `Filter on "commentContent" does not support type "stringOptions". Supported types: string, null.`,
+    },
+    {
+      filter: {
+        ...idFilter("any of", ["needs-review"]),
+        column: "Comment Content",
+      },
+      message: `Filter on "Comment Content" does not support type "stringOptions". Supported types: string, null.`,
+    },
+  ])(
+    "rejects an unsupported $filter.type filter on $filter.column",
+    async ({ filter, message }) => {
+      const result = resolve([filter]);
+      await expect(result).rejects.toThrow(InvalidRequestError);
+      await expect(result).rejects.toThrow(message);
+    },
+  );
 
   it("validates the final content-filter intersection", async () => {
     const broadIds = Array.from(
