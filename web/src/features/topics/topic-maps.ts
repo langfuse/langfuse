@@ -40,41 +40,38 @@ export function topicMapQuery(selection: TopicMapSelection) {
 
 const RUN_SCOPED_TOPIC_PROCEDURES = new Set(["map", "mapMatches"]);
 
-/**
- * Skips queries tied to the deleted map or keyed by an immutable `runId`
- * (`topics.map`, `topics.mapMatches`), which cannot change on another map and
- * would otherwise 404 before React switches selection away from the deleted run.
- */
-function shouldInvalidateTopicQueryAfterDelete(
-  queryKey: readonly unknown[],
-  deletedId: string,
-): boolean {
+function isRunScopedTopicQuery(queryKey: readonly unknown[]): boolean {
   const path = queryKey[0];
-  if (
+  return (
     Array.isArray(path) &&
     path[0] === "topics" &&
     typeof path[1] === "string" &&
     RUN_SCOPED_TOPIC_PROCEDURES.has(path[1])
-  ) {
-    return false;
-  }
-  return !JSON.stringify(queryKey).includes(deletedId);
+  );
 }
 
 /**
- * Cancels and invalidates the same subset of Topics queries after a delete so
- * skipped `runId`-scoped fetches (`topics.map`, `topics.mapMatches`) for a
- * still-selected map are never aborted without being restarted.
+ * Cancels stale Topics fetches and invalidates surviving queries after a
+ * delete. Run-scoped queries (`topics.map`, `topics.mapMatches`) are skipped
+ * in both steps so a still-selected map's geometry/highlights never stall;
+ * queries referencing `deletedId` are cancelled (stopping in-flight polls that
+ * would 404) but not invalidated.
  */
 export async function refreshTopicQueriesAfterDelete(
   queryClient: Pick<QueryClient, "cancelQueries" | "invalidateQueries">,
   topicsRootKey: QueryKey,
   deletedId: string,
 ): Promise<void> {
-  const predicate = (query: { queryKey: QueryKey }) =>
-    shouldInvalidateTopicQueryAfterDelete(query.queryKey, deletedId);
-  await queryClient.cancelQueries({ queryKey: topicsRootKey, predicate });
-  await queryClient.invalidateQueries({ queryKey: topicsRootKey, predicate });
+  await queryClient.cancelQueries({
+    queryKey: topicsRootKey,
+    predicate: (query) => !isRunScopedTopicQuery(query.queryKey),
+  });
+  await queryClient.invalidateQueries({
+    queryKey: topicsRootKey,
+    predicate: (query) =>
+      !isRunScopedTopicQuery(query.queryKey) &&
+      !JSON.stringify(query.queryKey).includes(deletedId),
+  });
 }
 
 /**

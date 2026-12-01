@@ -57,7 +57,7 @@ describe("topicNextRefitLabel", () => {
 });
 
 describe("refreshTopicQueriesAfterDelete", () => {
-  it("leaves in-flight run-scoped map queries running while cancelling and invalidating remaining topics queries", async () => {
+  it("cancels deleted-id polls without invalidating them while keeping run-scoped map fetches alive", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -114,7 +114,17 @@ describe("refreshTopicQueriesAfterDelete", () => {
       })
       .catch(() => undefined);
 
-    queryClient.setQueryData(deletedRuleKey, { facets: [] });
+    let deletedRuleSignal: AbortSignal | undefined;
+    const deletedRuleFetch = queryClient
+      .fetchQuery({
+        queryKey: deletedRuleKey,
+        queryFn: ({ signal }) => {
+          deletedRuleSignal = signal;
+          return new Promise<string>(() => {});
+        },
+      })
+      .catch(() => undefined);
+
     queryClient.setQueryData(otherRuleKey, { facets: [] });
 
     await refreshTopicQueriesAfterDelete(
@@ -126,6 +136,7 @@ describe("refreshTopicQueriesAfterDelete", () => {
     expect(mapSignal?.aborted).toBe(false);
     expect(matchesSignal?.aborted).toBe(false);
     expect(mapsSignal?.aborted).toBe(true);
+    expect(deletedRuleSignal?.aborted).toBe(true);
     expect(queryClient.getQueryState(deletedRuleKey)?.isInvalidated).toBe(
       false,
     );
@@ -136,6 +147,7 @@ describe("refreshTopicQueriesAfterDelete", () => {
     await expect(mapFetch).resolves.toBe("geometry");
     await expect(matchesFetch).resolves.toBe("matches");
     await mapsFetch;
+    await deletedRuleFetch;
     queryClient.clear();
   });
 });

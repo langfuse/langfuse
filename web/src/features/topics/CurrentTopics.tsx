@@ -306,7 +306,7 @@ export function useCurrentTopics({
         : false;
     },
     enabled,
-    meta: { toastOperation: "topics.load" },
+    meta: { toastOperation: "topics.load", silentHttpCodes: [404] },
   });
 }
 
