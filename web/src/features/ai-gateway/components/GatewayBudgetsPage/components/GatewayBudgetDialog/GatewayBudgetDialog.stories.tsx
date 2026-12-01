@@ -16,6 +16,8 @@ const args = {
   spendLimit: { interval: "MONTHLY" as const, limitUsd: 10 },
   saveLabel: "Save changes",
   removeLabel: "Remove budget",
+  unpricedModelsHref:
+    "/organization/org-1/gateway/models?tab=models&price=unpriced",
   errorMessage: null,
   isSubmitting: false,
   onSubmit: fn(),

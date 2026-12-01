@@ -10,6 +10,7 @@ import {
 import { useAddGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useAddGatewayBudgets";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 const TARGET_OPTION_LIMIT = 50;
@@ -48,8 +49,13 @@ export function GatewayAddBudgetDialogController({
   organizationId,
   children,
 }: GatewayAddBudgetDialogControllerProps) {
-  const { spendBudgetUnavailableReason } =
+  const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
+  const unpricedModelsHref = canManageGateway
+    ? buildGatewayModelsUrl(organizationId, undefined, {
+        priceFilter: "unpriced",
+      })
+    : undefined;
   const { addBudgets, mutation } = useAddGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
 
@@ -65,6 +71,7 @@ export function GatewayAddBudgetDialogController({
             .map((row) => toTargetOption(state.targetType, row))
             .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
+          unpricedModelsHref={unpricedModelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }

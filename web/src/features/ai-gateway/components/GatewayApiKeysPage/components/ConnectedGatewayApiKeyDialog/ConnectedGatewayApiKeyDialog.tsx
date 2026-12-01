@@ -1,12 +1,13 @@
 import type { ComponentProps } from "react";
 
 import { GatewayApiKeyDialog } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/GatewayApiKeyDialog";
+import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 
 type ConnectedGatewayApiKeyDialogProps = Omit<
   ComponentProps<typeof GatewayApiKeyDialog>,
-  "enabledModels" | "spendBudgetUnavailableReason"
+  "enabledModels" | "spendBudgetUnavailableReason" | "unpricedModelsHref"
 > & {
   organizationId: string;
   /** The dialog controller keeps closed content mounted, so queries also wait for this. */
@@ -23,7 +24,7 @@ export function ConnectedGatewayApiKeyDialog({
   isOpen,
   ...props
 }: ConnectedGatewayApiKeyDialogProps) {
-  const { showModels, spendBudgetUnavailableReason } =
+  const { canManageGateway, showModels, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
   const enabledModels = useGatewayEnabledModels(organizationId, {
     enabled: showModels && isOpen,
@@ -34,6 +35,13 @@ export function ConnectedGatewayApiKeyDialog({
       {...props}
       enabledModels={showModels ? enabledModels : undefined}
       spendBudgetUnavailableReason={spendBudgetUnavailableReason}
+      unpricedModelsHref={
+        canManageGateway
+          ? buildGatewayModelsUrl(organizationId, undefined, {
+              priceFilter: "unpriced",
+            })
+          : undefined
+      }
     />
   );
 }

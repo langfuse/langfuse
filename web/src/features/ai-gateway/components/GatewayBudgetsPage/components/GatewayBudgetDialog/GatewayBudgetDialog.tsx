@@ -35,6 +35,8 @@ type GatewayBudgetDialogProps = {
   removeLabel?: string;
   /** Why the budget cannot be changed; undefined when it can. */
   unavailableReason?: string;
+  /** Links the "model has no price" callout to the organization's unpriced gateway models. */
+  unpricedModelsHref?: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   onSubmit: (spendLimit: GatewaySpendLimit) => void;
@@ -51,6 +53,7 @@ export function GatewayBudgetDialog({
   saveLabel,
   removeLabel,
   unavailableReason,
+  unpricedModelsHref,
   errorMessage,
   isSubmitting,
   onSubmit,
@@ -111,6 +114,7 @@ export function GatewayBudgetDialog({
             subject={subject}
             control={form.control}
             disabledReason={unavailableReason}
+            unpricedModelsHref={unpricedModelsHref}
           />
           {errorMessage !== null ? (
             <Banner variant="error" title="Budget could not be saved">
