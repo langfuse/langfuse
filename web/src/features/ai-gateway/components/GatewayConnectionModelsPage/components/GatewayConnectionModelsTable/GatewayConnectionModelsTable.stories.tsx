@@ -94,13 +94,40 @@ const pricedModelsSample = {
     "gpt-5",
   ],
   modelPrices: {
-    "gpt-4.1": { modelId: "m1", prices: { input: 0.000002, output: 0.000008 } },
+    "gpt-4.1": {
+      modelId: "m1",
+      prices: {
+        input: 0.000002,
+        output: 0.000008,
+        input_cache_read: 0.0000005,
+        input_cache_creation: 0.000002,
+      },
+    },
     "gpt-4.1-mini": {
       modelId: "m2",
-      prices: { input: 0.0000004, output: 0.0000016 },
+      prices: {
+        input: 0.0000004,
+        output: 0.0000016,
+        input_cache_read: 0.0000001,
+      },
     },
-    "gpt-4o": { modelId: "m3", prices: { input: 0.0000025, output: 0.00001 } },
-    "gpt-5": { modelId: "m4", prices: { input: 0.00000125, output: 0.00001 } },
+    "gpt-4o": {
+      modelId: "m3",
+      prices: {
+        input: 0.0000025,
+        output: 0.00001,
+        input_cache_read: 0.00000125,
+      },
+    },
+    "gpt-5": {
+      modelId: "m4",
+      prices: {
+        input: 0.00000125,
+        output: 0.00001,
+        input_cache_read: 0.000000125,
+        output_reasoning: 0.00001,
+      },
+    },
   },
   onPriceFilterChange: fn(),
   onSetModelPrice: fn(),

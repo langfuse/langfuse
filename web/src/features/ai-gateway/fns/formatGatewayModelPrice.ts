@@ -1,6 +1,5 @@
-import Decimal from "decimal.js";
+import { formatGatewayPricePerMillion } from "@/src/features/ai-gateway/fns/formatGatewayPricePerMillion";
 
-const PER_MILLION = 1_000_000;
 const INPUT_PRICE_KEYS = [
   "input",
   "input_tokens",
@@ -22,16 +21,16 @@ export function formatGatewayModelPrice(prices: Record<string, number>) {
   const outputPrice = findFirstPrice(prices, OUTPUT_PRICE_KEYS);
 
   if (inputPrice !== undefined && outputPrice !== undefined) {
-    return `${formatPerMillion(inputPrice)} / ${formatPerMillion(outputPrice)}`;
+    return `${formatGatewayPricePerMillion(inputPrice)} / ${formatGatewayPricePerMillion(outputPrice)}`;
   }
   if (inputPrice !== undefined) {
-    return `${formatPerMillion(inputPrice)} / —`;
+    return `${formatGatewayPricePerMillion(inputPrice)} / —`;
   }
   if (outputPrice !== undefined) {
-    return `— / ${formatPerMillion(outputPrice)}`;
+    return `— / ${formatGatewayPricePerMillion(outputPrice)}`;
   }
   if (Object.hasOwn(prices, "total") && prices.total !== undefined) {
-    return `${formatPerMillion(prices.total)} total`;
+    return `${formatGatewayPricePerMillion(prices.total)} total`;
   }
   return "Custom";
 }
@@ -46,15 +45,4 @@ function findFirstPrice(
     }
   }
   return undefined;
-}
-
-function formatPerMillion(perUnit: number) {
-  const perMillion = new Decimal(perUnit).mul(PER_MILLION);
-  if (perMillion.isZero()) return "$0.00";
-  const plain = perMillion.toFixed();
-  const decimalPart = plain.split(".")[1] ?? "";
-  if (decimalPart.length <= 2) return `$${perMillion.toFixed(2)}`;
-  const trimmed = plain.replace(/0+$/, "");
-  const trimmedDecimalPart = trimmed.split(".")[1] ?? "";
-  return `$${trimmedDecimalPart.length < 2 ? perMillion.toFixed(2) : trimmed}`;
 }

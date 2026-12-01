@@ -16,7 +16,6 @@ import { TableSelectionManager } from "@/src/features/table/components/TableSele
 import type { GatewayCustomModel } from "@/src/features/ai-gateway/fns/parseGatewayCustomModels";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
-import { formatGatewayModelPrice } from "@/src/features/ai-gateway/fns/formatGatewayModelPrice";
 import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import {
   type ApiFormat,
@@ -29,6 +28,7 @@ import type {
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { ApiFormatFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ApiFormatFilter/ApiFormatFilter";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
+import { ModelPriceTooltip } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ModelPriceTooltip/ModelPriceTooltip";
 import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/PriceFilter/PriceFilter";
 import { ProviderReportedPriceTag } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ProviderReportedPriceTag/ProviderReportedPriceTag";
 import { UnpricedModelsBanner } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/UnpricedModelsBanner/UnpricedModelsBanner";
@@ -118,11 +118,7 @@ function GatewayConnectionModelPriceCell({
 
   const matched = getGatewayModelPrice(modelPrices, modelId);
   if (matched !== undefined) {
-    return (
-      <span className="font-mono text-xs tabular-nums">
-        {formatGatewayModelPrice(matched.prices)}
-      </span>
-    );
+    return <ModelPriceTooltip prices={matched.prices} />;
   }
 
   function handleSetPrice() {
