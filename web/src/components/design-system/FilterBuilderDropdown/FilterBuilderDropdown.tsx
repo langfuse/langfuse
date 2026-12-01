@@ -18,7 +18,7 @@ export function FilterBuilderDropdown({
   onAnalyticsEvent,
   aiFilterGeneration,
   replacement,
-  onOpenChange: onVisibilityChange,
+  onAfterOpenChange,
   children,
   ...editorProps
 }: Pick<EditorProps, "columns"> & {
@@ -27,7 +27,7 @@ export function FilterBuilderDropdown({
   onChange: EditorProps["onFiltersChange"];
   aiFilterGeneration?: ComponentProps<typeof AiFilterPanel>;
   replacement?: { filters: FilterState; version: number };
-  onOpenChange?: (open: boolean) => void;
+  onAfterOpenChange?: (open: boolean) => void;
   onAnalyticsEvent?: (
     event:
       | EditorAnalyticsEvent
@@ -48,7 +48,7 @@ export function FilterBuilderDropdown({
 
   const onOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    onVisibilityChange?.(nextOpen);
+    onAfterOpenChange?.(nextOpen);
     onAnalyticsEvent?.(
       nextOpen
         ? { type: "opened" }

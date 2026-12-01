@@ -12,7 +12,7 @@ export function FilterInput({
   ...props
 }: Omit<
   ComponentProps<typeof FilterBuilderDropdown>,
-  "children" | "aiFilterGeneration" | "replacement" | "onOpenChange"
+  "children" | "aiFilterGeneration" | "replacement" | "onAfterOpenChange"
 > & {
   label?: string;
   summary?: readonly ComponentProps<typeof FilterPill>[];
@@ -29,7 +29,7 @@ export function FilterInput({
     <FilterBuilderDropdown
       {...props}
       replacement={replacement}
-      onOpenChange={(open) => {
+      onAfterOpenChange={(open) => {
         if (!open) setReplacement(undefined);
       }}
       aiFilterGeneration={
