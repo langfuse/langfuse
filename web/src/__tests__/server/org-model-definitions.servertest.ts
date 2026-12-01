@@ -796,33 +796,6 @@ describe("organization model definitions", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 
-    it("looks up organization-owned definitions by exact model name", async () => {
-      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
-      const callerB = createCaller(orgB.orgId, orgB.projectId, "OWNER");
-
-      expect(
-        (
-          await callerA.organizationModels.getByName({
-            orgId: orgA.orgId,
-            modelName: sharedName,
-          })
-        )?.id,
-      ).toBe(ids.orgAShared);
-      // Langfuse defaults and other organizations' definitions are omitted.
-      expect(
-        await callerB.organizationModels.getByName({
-          orgId: orgB.orgId,
-          modelName: sharedName,
-        }),
-      ).toBeNull();
-      expect(
-        await callerA.organizationModels.getByName({
-          orgId: orgA.orgId,
-          modelName: orgBName,
-        }),
-      ).toBeNull();
-    });
-
     it("caches org price lookups in Redis and invalidates on org model writes", async () => {
       const previousCacheFlag = sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED;
       sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = "true";

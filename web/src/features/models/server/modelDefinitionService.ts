@@ -134,22 +134,6 @@ export async function getModelDefinition(params: {
   return model;
 }
 
-/** Looks up an organization-owned definition by exact model name, or null when absent. */
-export async function getOrganizationModelDefinitionByName(params: {
-  organizationId: string;
-  modelName: string;
-}) {
-  const rows = await prisma.$queryRaw`
-    SELECT ${modelColumnsSql}
-    FROM models m
-    WHERE m.scope = 'ORGANIZATION'
-      AND m.organization_id = ${params.organizationId}
-      AND m.model_name = ${params.modelName}
-    LIMIT 1;
-  `;
-  return z.array(ModelDefinitionSchema).parse(rows)[0] ?? null;
-}
-
 /**
  * One row per scope and model name. `isOverridden` marks rows whose name is
  * also defined in a higher-precedence scope. It is a naming convention only:

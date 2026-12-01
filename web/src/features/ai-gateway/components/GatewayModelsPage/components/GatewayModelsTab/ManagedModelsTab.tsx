@@ -10,9 +10,9 @@ import { ConnectionModelsSkeleton } from "@/src/features/ai-gateway/components/G
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import { useCanEditModels } from "@/src/features/models/modelOwner";
+import { UpsertModelFormDialogContent } from "@/src/features/models/components/UpsertModelFormDialog/UpsertModelFormDialogContent";
 import { api } from "@/src/utils/api";
 import { ConnectionFilter } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/components/ConnectionFilter/ConnectionFilter";
-import { GatewayModelPriceDialogContent } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/components/GatewayModelPriceDialogContent";
 import { useAllGatewayConnections } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useAllGatewayConnections";
 import { useSelectGatewayConnection } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useSelectGatewayConnection";
 
@@ -89,9 +89,10 @@ export function ManagedModelsTab({
           <DialogController<string>
             onBeforeClose={handlePriceDialogBeforeClose}
             renderDialog={({ state: modelName, closeDialog }) => (
-              <GatewayModelPriceDialogContent
-                organizationId={organizationId}
-                modelName={modelName}
+              <UpsertModelFormDialogContent
+                owner={{ scope: "organization", organizationId }}
+                action="create"
+                prefilledModelData={{ modelName }}
                 onCreated={handlePriceCreated}
                 closeDialog={closeDialog}
                 closeGuardRef={priceDialogCloseGuard}
