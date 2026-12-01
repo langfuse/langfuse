@@ -7,7 +7,7 @@ const meta = preview.meta({ component: ConnectionConnectedSummary });
 
 export const ManyUnpricedModels = meta.story({
   args: {
-    enabledModelCount: 18,
+    totalModelCount: 18,
     unpricedModels: [
       "chat-latest",
       "chatgpt-image-latest",
@@ -22,26 +22,32 @@ export const ManyUnpricedModels = meta.story({
       "sora-2",
       "ft:gpt-4o-mini:acme::abc123",
     ],
+    disableUnpriced: true,
+    onToggleDisableUnpriced: fn(),
     onSetPrices: fn(),
   },
 });
 
-export const FewUnpricedModels = meta.story({
+export const UnpricedEnabled = meta.story({
   args: {
-    enabledModelCount: 18,
+    totalModelCount: 18,
     unpricedModels: [
       "chat-latest",
       "chatgpt-image-latest",
       "codex-auto-review",
     ],
+    disableUnpriced: false,
+    onToggleDisableUnpriced: fn(),
     onSetPrices: fn(),
   },
 });
 
 export const SingleUnpricedModel = meta.story({
   args: {
-    enabledModelCount: 6,
+    totalModelCount: 6,
     unpricedModels: ["claude-experimental-1"],
+    disableUnpriced: true,
+    onToggleDisableUnpriced: fn(),
     onSetPrices: fn(),
   },
 });

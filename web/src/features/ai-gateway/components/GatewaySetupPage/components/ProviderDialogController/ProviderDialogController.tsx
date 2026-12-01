@@ -176,10 +176,11 @@ export function ProviderDialogController({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-providers"),
   });
+  const updateModels = api.aiGateway.updateConnectionModels.useMutation();
   const isSaving = create.isPending || update.isPending || isCheckingPrices;
   /** Stays true until reset, while the dialog awaits the list refetch before closing. */
   const isSaved = create.isSuccess || update.isSuccess;
-  const isPending = test.isPending || isSaving;
+  const isPending = test.isPending || isSaving || updateModels.isPending;
   const saveError = create.error ?? update.error;
   const serverNameError =
     saveError && isGatewayConnectionNameError(saveError.message)
@@ -281,6 +282,7 @@ export function ProviderDialogController({
     test.reset();
     create.reset();
     update.reset();
+    updateModels.reset();
   };
 
   const reset = () => {
@@ -362,6 +364,7 @@ export function ProviderDialogController({
     id: string;
     name: string;
     provider: GatewayProvider;
+    updatedAt: Date;
   }): Promise<ConnectedConnectionSummary | null> => {
     setIsCheckingPrices(true);
     try {
@@ -394,22 +397,82 @@ export function ProviderDialogController({
       const prices = Object.fromEntries(
         priceChunks.flatMap((chunk) => Object.entries(chunk)),
       );
-      const unpricedModels = modelsResult.models.filter(
-        (model) => getGatewayModelPrice(prices, model) === undefined,
-      );
+      const pricedModels: string[] = [];
+      const unpricedModels: string[] = [];
+      for (const model of modelsResult.models) {
+        if (getGatewayModelPrice(prices, model) === undefined) {
+          unpricedModels.push(model);
+        } else {
+          pricedModels.push(model);
+        }
+      }
       if (unpricedModels.length === 0) return null;
+
+      let connectionUpdatedAt = saved.updatedAt;
+      let disableUnpriced = false;
+      try {
+        const updated =
+          await utils.client.aiGateway.updateConnectionModels.mutate({
+            orgId: organizationId,
+            id: saved.id,
+            allowedModels: pricedModels,
+            expectedUpdatedAt: saved.updatedAt,
+          });
+        connectionUpdatedAt = updated.updatedAt;
+        disableUnpriced = true;
+      } catch {
+        // Keep the summary open with the switch reflecting that models are still enabled.
+      }
+
       return {
         connectionId: saved.id,
         connectionName: saved.name,
         provider: saved.provider,
-        enabledModelCount: modelsResult.models.length,
+        totalModelCount: modelsResult.models.length,
+        pricedModels,
         unpricedModels,
+        connectionUpdatedAt,
+        disableUnpriced,
       };
     } catch {
       // Price checks must not surface as a save failure once the connection is created.
       return null;
     } finally {
       setIsCheckingPrices(false);
+    }
+  };
+
+  const handleToggleDisableUnpriced = async (nextDisabled: boolean) => {
+    if (!connectedSummary || updateModels.isPending) return;
+    const targetConnectionId = connectedSummary.connectionId;
+    try {
+      const updated = await updateModels.mutateAsync({
+        orgId: organizationId,
+        id: targetConnectionId,
+        allowedModels: nextDisabled ? connectedSummary.pricedModels : null,
+        expectedUpdatedAt: connectedSummary.connectionUpdatedAt,
+      });
+      setConnectedSummary((current) =>
+        current && current.connectionId === targetConnectionId
+          ? {
+              ...current,
+              connectionUpdatedAt: updated.updatedAt,
+              disableUnpriced: nextDisabled,
+            }
+          : current,
+      );
+      await Promise.all([
+        utils.aiGateway.listConnections.invalidate({ orgId: organizationId }),
+        utils.aiGateway.listModelConnections.invalidate({
+          orgId: organizationId,
+        }),
+        utils.aiGateway.getConnection.invalidate({
+          orgId: organizationId,
+          id: targetConnectionId,
+        }),
+      ]);
+    } catch (error) {
+      reportNonTrpcError(error, "ai-gateway-providers");
     }
   };
 
@@ -490,6 +553,14 @@ export function ProviderDialogController({
           orgId: organizationId,
         }),
         utils.aiGateway.refreshModels.invalidate({ orgId: organizationId }),
+        ...(summary
+          ? [
+              utils.aiGateway.getConnection.invalidate({
+                orgId: organizationId,
+                id: summary.connectionId,
+              }),
+            ]
+          : []),
       ]);
       if (summary) {
         setConnectedSummary(summary);
@@ -539,16 +610,28 @@ export function ProviderDialogController({
               </DialogHeader>
               <DialogBody>
                 <ConnectionConnectedSummary
-                  enabledModelCount={connectedSummary.enabledModelCount}
+                  totalModelCount={connectedSummary.totalModelCount}
                   unpricedModels={connectedSummary.unpricedModels}
+                  disableUnpriced={connectedSummary.disableUnpriced}
+                  isUpdatingDisableUnpriced={updateModels.isPending}
+                  onToggleDisableUnpriced={handleToggleDisableUnpriced}
                   onSetPrices={handleSetPrices}
                 />
               </DialogBody>
               <DialogFooter>
-                <Button variant="outline" onClick={closeDialog}>
+                <Button
+                  variant="outline"
+                  disabled={updateModels.isPending}
+                  onClick={closeDialog}
+                >
                   Later
                 </Button>
-                <Button onClick={handleSetPrices}>{setPricesLabel}</Button>
+                <Button
+                  disabled={updateModels.isPending}
+                  onClick={handleSetPrices}
+                >
+                  {setPricesLabel}
+                </Button>
               </DialogFooter>
             </>
           );
@@ -951,6 +1034,9 @@ type ConnectedConnectionSummary = {
   connectionId: string;
   connectionName: string;
   provider: GatewayProvider;
-  enabledModelCount: number;
+  totalModelCount: number;
+  pricedModels: string[];
   unpricedModels: string[];
+  connectionUpdatedAt: Date;
+  disableUnpriced: boolean;
 };
