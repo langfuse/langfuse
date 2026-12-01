@@ -160,6 +160,33 @@ describe("buildEventsStreamQuery", () => {
 
     expect(Object.values(params)).toContain("quality");
   });
+
+  it("ignores a positionInTrace filter, which only the observations list applies", () => {
+    // Each build draws a random parameter prefix; mask it to compare shapes.
+    const build = (filter: FilterCondition[]) =>
+      JSON.stringify(
+        buildEventsStreamQuery({
+          projectId,
+          cutoffCreatedAt,
+          filter,
+          rowLimit: 7,
+        })
+          .queryBuilder.selectFieldSet("eval")
+          .buildWithParams(),
+      ).replace(/pred[A-Za-z0-9]+_/g, "pred_");
+
+    expect(
+      build([
+        nativeFilter,
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ]),
+    ).toEqual(build([nativeFilter]));
+  });
 });
 
 describe("buildEventsBlobExportStreamQuery", () => {

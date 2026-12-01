@@ -77,37 +77,34 @@ type EventsBlobExportStreamQuery = {
   startTimeFrom: string | null;
 };
 
-/** Appends the cutoff as `startTime <` in place, so pass a fresh list. */
+/** `filterConditions` and, when set, the cutoff as `startTime <`. */
 const withCutoff = (
   filterConditions: FilterCondition[],
   cutoffCreatedAt: Date | undefined,
-): FilterCondition[] => {
-  if (cutoffCreatedAt) {
-    filterConditions.push({
-      column: "startTime",
-      operator: "<",
-      value: cutoffCreatedAt,
-      type: "datetime",
-    });
-  }
-  return filterConditions;
-};
+): FilterCondition[] =>
+  cutoffCreatedAt
+    ? [
+        ...filterConditions,
+        {
+          column: "startTime",
+          operator: "<",
+          value: cutoffCreatedAt,
+          type: "datetime",
+        },
+      ]
+    : filterConditions;
 
 /**
- * `filter` as a list, or `InvalidRequestError` when it holds a
- * `positionInTrace` leaf: the export reads rows without the trace window
- * that leaf needs, so applying the rest would export more rows than the
- * filter selects.
+ * Throws `InvalidRequestError` when `filter` holds a `positionInTrace` leaf:
+ * the export reads rows without the trace window that leaf needs, so
+ * applying the rest would export more rows than the filter selects.
  */
-const rejectPositionInTrace = (
-  filter: FilterCondition[] | null,
-): FilterCondition[] => {
-  if (filter?.some((leaf) => leaf.type === "positionInTrace")) {
+const assertNoPositionInTrace = (filter: FilterCondition[]): void => {
+  if (filter.some((leaf) => leaf.type === "positionInTrace")) {
     throw new InvalidRequestError(
       "The 'Position in trace' filter is not supported for exports. Remove it and export again.",
     );
   }
-  return [...(filter ?? [])];
 };
 
 /**
@@ -161,8 +158,9 @@ export const buildEventsStreamQuery = ({
  * joined and read every score name, since the export projects them all.
  *
  * Errors: `InvalidRequestError` for a `positionInTrace` filter, a search
- * without a search type, or a score filter of the wrong type or operator; `QueryCompileError` for an
- * unresolved comment filter or a filter the events predicate cannot lower.
+ * without a search type, or a score filter of the wrong type or operator;
+ * `QueryCompileError` for an unresolved comment filter or a filter the
+ * events predicate cannot lower.
  */
 export const buildEventsBlobExportStreamQuery = ({
   projectId,
@@ -172,8 +170,10 @@ export const buildEventsBlobExportStreamQuery = ({
   searchType,
   rowLimit,
 }: EventsStreamQueryInput): EventsBlobExportStreamQuery => {
+  const filterConditions = filter ?? [];
+  assertNoPositionInTrace(filterConditions);
   const filterGroups = groupEventsObservationFilters(
-    withCutoff(rejectPositionInTrace(filter), cutoffCreatedAt),
+    withCutoff(filterConditions, cutoffCreatedAt),
   );
   assertEventsRowSelectionLowerable(filterGroups, searchQuery, searchType);
   const { predicate, search } = fromFilterState({
