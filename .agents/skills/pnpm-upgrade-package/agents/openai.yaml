@@ -1,0 +1,4 @@
+interface:
+  display_name: "Upgrade a pnpm package"
+  short_description: "Upgrade workspace packages or the pnpm toolchain"
+  default_prompt: "Use $pnpm-upgrade-package to upgrade this dependency or the workspace pnpm pin and verify the result."

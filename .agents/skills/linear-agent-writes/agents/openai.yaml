@@ -1,0 +1,4 @@
+interface:
+  display_name: "Linear Agent Writes"
+  short_description: "Requested tracker writes without handover prompts"
+  default_prompt: "Use $linear-agent-writes to carry out a requested Linear action briefly, within scope, and with clear agent attribution."
