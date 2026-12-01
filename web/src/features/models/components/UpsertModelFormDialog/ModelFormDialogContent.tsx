@@ -62,8 +62,9 @@ export function ModelFormDialogContent({
   // Read `isDirty` during render so React Hook Form's Proxy tracks dirty changes.
   const { isDirty } = form.formState;
   useImperativeHandle(closeGuardRef, () => () => {
+    if (allowCloseRef.current) return true;
     if (isSubmitting) return false;
-    if (allowCloseRef.current || !isDirty || !onDiscard) {
+    if (!isDirty || !onDiscard) {
       return true;
     }
     setShowDiscardDialog(true);
@@ -98,6 +99,7 @@ export function ModelFormDialogContent({
       }
 
       form.reset(submitted);
+      allowCloseRef.current = true;
       onCreated(saved.id);
     } catch (error) {
       setFormError(error instanceof Error ? error.message : String(error));
