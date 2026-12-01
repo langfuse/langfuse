@@ -59,6 +59,11 @@ import {
   readTopicCostEstimate,
   startTopicCostEstimate,
   topicCostEstimateKey,
+  applyTopicFacetUpdates,
+  isTopicFacetBackfillActive,
+  listTopicFacetUpdates,
+  listTopicRules,
+  readTopicFacetBackfill,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
@@ -547,6 +552,53 @@ export const topicsRouter = createTRPCRouter({
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
     }),
+  /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
+  facetUpdates: topicsProcedure.query(async ({ input }) => {
+    const [updates, record, rules] = await Promise.all([
+      listTopicFacetUpdates(input.projectId),
+      readTopicFacetBackfill(input.projectId),
+      listTopicRules(input.projectId, { activeOnly: true }),
+    ]);
+    const running =
+      record && isTopicFacetBackfillActive(record) ? record.ruleIds : [];
+    return {
+      updates,
+      rules: rules
+        .filter(
+          (rule) =>
+            running.includes(rule.id) ||
+            updates.some(({ facetId }) => rule.facetIds.includes(facetId)),
+        )
+        .map(({ id, name, filter, facetIds }) => ({
+          id,
+          name,
+          filter,
+          facetIds,
+        })),
+      backfill: record && {
+        status: record.status,
+        total: record.total,
+        done: record.done,
+        startedAt: record.startedAt,
+        deadlineAt: record.deadlineAt,
+        facetIds: record.facetIds,
+        ruleIds: record.ruleIds,
+        error: record.error,
+      },
+    };
+  }),
+  /** Updates built-in facets going forward, or also re-summarizes recent traces of their live maps. */
+  applyFacetUpdates: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetIds: z.array(topicIdSchema).min(1),
+        mode: z.enum(["going_forward", "backfill"]),
+        backfillTraces: z
+          .union([z.literal(500), z.literal(1000), z.literal(2000)])
+          .optional(),
+      }),
+    )
+    .mutation(({ input }) => applyTopicFacetUpdates(input)),
   saveRule: topicsWriteProcedure
     .input(
       topicRuleConfigSchema.extend({
