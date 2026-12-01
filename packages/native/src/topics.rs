@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::time::Instant;
 
 use hdbscan_rs::{ClusterSelectionMethod, Hdbscan, HdbscanParams, Metric as ClusterMetric};
 use holomap::{Holomap, Init, Metric, NeighborGraph};
@@ -85,9 +86,12 @@ pub fn cluster_topic_embeddings(
     let neighbors = (layout_count - 1).min(15).min((layout_count / 3).max(3));
     let reduced_dimensions = 10.min(layout_count - 2).min(dimensions);
     // The neighbour graph ignores output size and min_dist, so both reductions share it.
+    let started = Instant::now();
     let graph = reducer(reduced_dimensions, neighbors, 0.0)
         .neighbor_graph(&vectors, dimensions)
         .map_err(|error| failure(error.to_string()))?;
+    report_step("neighbor_graph", started);
+    let started = Instant::now();
     let reduced = reduce(
         &vectors,
         dimensions,
@@ -96,6 +100,8 @@ pub fn cluster_topic_embeddings(
         0.0,
         &graph,
     )?;
+    report_step("layout_10d", started);
+    let started = Instant::now();
     let data = Array2::from_shape_vec(
         (count, reduced_dimensions),
         stack(&reduced, reduced_dimensions, &twin),
@@ -113,11 +119,14 @@ pub fn cluster_topic_embeddings(
     let labels = clusterer
         .fit_predict(&data.view())
         .map_err(|error| failure(error.to_string()))?;
+    report_step("hdbscan", started);
+    let started = Instant::now();
     let layout = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?;
     let coordinates = twin
         .iter()
         .map(|&row| vec![f64::from(layout[row * 2]), f64::from(layout[row * 2 + 1])])
         .collect();
+    report_step("layout_2d", started);
 
     Ok(TopicClusteringResult {
         status: if labels.iter().any(|label| *label >= 0) {
@@ -222,6 +231,11 @@ fn stack(layout: &[f32], dimensions: usize, twin: &[usize]) -> Vec<f64> {
         }
     }
     points
+}
+
+/// Progress line on stderr, so the worker keeps step timings even when it kills the fit.
+fn report_step(step: &str, started: Instant) {
+    eprintln!("topics-step {step} {}", started.elapsed().as_millis());
 }
 
 fn invalid(message: impl Into<String>) -> Error {
