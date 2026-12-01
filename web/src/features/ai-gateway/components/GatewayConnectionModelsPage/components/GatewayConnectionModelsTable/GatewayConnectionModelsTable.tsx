@@ -442,15 +442,8 @@ export const GatewayConnectionModelsTable = memo(
       setPagination((current) => ({ ...current, pageIndex: 0 }));
       selectionActions.clearSelection();
     };
-    const handleShowUnpricedModels = () => {
-      handlePriceFilterChange("unpriced");
-    };
     const showUnpricedBanner =
       resolvedPrices !== undefined && unpricedCount > 0;
-    const bannerShowUnpricedAction =
-      priceFilter !== "unpriced" && onPriceFilterChange
-        ? handleShowUnpricedModels
-        : undefined;
     const handlePaginationChange = (nextState: PaginationBarState) => {
       setPagination(nextState);
     };
@@ -496,10 +489,7 @@ export const GatewayConnectionModelsTable = memo(
       <>
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           {showUnpricedBanner ? (
-            <UnpricedModelsBanner
-              unpricedCount={unpricedCount}
-              onShowUnpriced={bannerShowUnpricedAction}
-            />
+            <UnpricedModelsBanner unpricedCount={unpricedCount} />
           ) : null}
           <TableCard
             tableName="gateway-connection-models"
