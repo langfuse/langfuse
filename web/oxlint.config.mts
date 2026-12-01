@@ -860,5 +860,66 @@ export default defineConfig({
         ],
       },
     },
+    {
+      // The barrel re-exports the builders, so the rule matches named imports
+      // from the barrel as well as the module path.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+      ],
+      jsPlugins: [
+        { name: "eslint-js", specifier: "@repo/oxlint-config/eslint-rules" },
+      ],
+      rules: {
+        "eslint-js/no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                regex: "^@langfuse/shared/src/server$",
+                importNames: [
+                  "queryClickhouse",
+                  "queryClickhouseStream",
+                  "queryClickhouseStreamRawText",
+                  "queryClickhouseExecRaw",
+                  "commandClickhouse",
+                ],
+                message:
+                  "Raw ClickHouse SQL is not allowed in new code. Read through the query AST (compileClickhouseQuery) or an existing repository function.",
+              },
+              {
+                regex: "^@langfuse/shared/src/server$",
+                importNames: [
+                  "FilterList",
+                  "StringFilter",
+                  "DateTimeFilter",
+                  "StringOptionsFilter",
+                  "CategoryOptionsFilter",
+                  "NumberFilter",
+                  "ArrayOptionsFilter",
+                  "BooleanFilter",
+                  "NumberObjectFilter",
+                  "StringObjectFilter",
+                  "NullFilter",
+                  "createFilterFromFilterState",
+                  "orderByToClickhouseSql",
+                  "orderByToEntries",
+                  "clickhouseSearchCondition",
+                ],
+                message:
+                  "The legacy ClickHouse filter builders are not allowed in new code. Use the query AST (compileClickhouseQuery) instead.",
+              },
+              {
+                regex:
+                  "^@langfuse/shared/src/server/queries/clickhouse-sql(/|$)",
+                message:
+                  "The legacy ClickHouse query builders are not allowed in new code. Use the query AST (compileClickhouseQuery) instead.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
 });
