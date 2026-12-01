@@ -248,7 +248,7 @@ function getProjectId(
   req: NextApiRequest,
 ): ResolvedProject | ErrorResult<ForbiddenError | InvalidRequestError> {
   const boundProjectId = getBoundProjectId(context);
-  const headerProjectIds = [getHeaderBasicAuthProjectId(context, req)];
+  const headerProjectIds = [getHeaderBasicAuthProjectId(req)];
   if (!boundProjectId) {
     headerProjectIds.push(getHeaderLangfuseProjectId(req)); // a bound key ignores the header
   }
@@ -282,7 +282,7 @@ function logIncorrectProjectIds(
 ): void {
   const sources = {
     api_key: getBoundProjectId(context),
-    auth_header: getHeaderBasicAuthProjectId(context, req),
+    auth_header: getHeaderBasicAuthProjectId(req),
     project_header: getHeaderLangfuseProjectId(req),
     url_path: getUrlPathProjectId(req),
     url_query: getUrlQueryProjectId(req),
@@ -410,25 +410,16 @@ function getHeaderLangfuseProjectId(req: NextApiRequest): string | undefined {
 }
 
 /** getHeaderBasicAuthProjectId returns the Basic auth username as the target project unless it is a key. */
-function getHeaderBasicAuthProjectId(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-): string | undefined {
+function getHeaderBasicAuthProjectId(req: NextApiRequest): string | undefined {
   const credential = parseAuthorizationHeader(req.headers.authorization);
   if (credential.kind !== "basic") return undefined;
   if (isApiKey(credential.publicKey)) return undefined;
-  if (isOwnPublicKey(context, credential.publicKey)) return undefined;
   return credential.publicKey;
 }
 
 /** isApiKey reports whether a Basic auth username is a key rather than a project id, so a secret is never echoed back as one. */
 const isApiKey = (username: string) =>
   username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix);
-
-/** isOwnPublicKey reports whether a Basic auth username is the key's own public key, which may predate the pk-lf- prefix. */
-const isOwnPublicKey = (context: AuthorizationContext, username: string) =>
-  context.principal.kind === "apiKey" &&
-  context.principal.publicKey === username;
 
 /** getUrlProjectId returns the target project from the URL param. */
 function getUrlProjectId(req: NextApiRequest): string | undefined {

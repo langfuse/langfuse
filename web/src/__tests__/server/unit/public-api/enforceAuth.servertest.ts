@@ -64,14 +64,13 @@ const apiKey = (
   apiKeyId: string,
   boundResource: BoundResource,
   accessAuditLogEnabled = false,
-  publicKey = "pk-lf-1",
 ): AuthorizationContext => ({
   principal: {
     kind: "apiKey",
     apiKeyId,
     userId: null,
     isInAppAgentKey: false,
-    publicKey,
+    publicKey: "pk-lf-1",
     scope: boundResource.projectId ? "PROJECT" : "ORGANIZATION",
     presentation: "privateKey",
     organizations: [
@@ -299,27 +298,6 @@ describe.each(["x-langfuse-project-id", "langfuse-project-id"])(
         success: true,
         projectId: PRJ,
       });
-    });
-    it("ignores a bound key's own unprefixed public key as the Basic auth username", () => {
-      const legacyKey = apiKey(
-        "key_2",
-        { orgId: ORG, projectId: PRJ },
-        false,
-        "pk-1234567890",
-      );
-      expect(getProjectId(legacyKey, req({}, basic("pk-1234567890")))).toEqual({
-        success: true,
-        projectId: PRJ,
-      });
-    });
-    it("ignores an unbound key's own unprefixed public key as the Basic auth username", () => {
-      const legacyKey = apiKey("key_1", { orgId: ORG }, false, "pk-1234567890");
-      expect(
-        getProjectId(
-          legacyKey,
-          req({}, { ...basic("pk-1234567890"), [projectIdHeader]: PRJ }),
-        ),
-      ).toEqual({ success: true, projectId: PRJ });
     });
     it("resolves a Basic auth username agreeing with the bound project", () => {
       expect(getProjectId(projectKey(), req({}, basic(PRJ)))).toEqual({
