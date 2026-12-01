@@ -225,7 +225,8 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   // routes the outer events read to events_full; the root-event subquery
   // reads no truncated column and stays on events_core
   ["metadata contains", METADATA_FULL],
-  // toFloat64OrNull parses the truncated value, so it stays on events_core
+  // toFloat64OrNull parses the truncated value, so it stays on events_core;
+  // a value over 200 code points compares on its cut (accepted approximation)
   [
     "metadata numberObject >",
     {

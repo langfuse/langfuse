@@ -694,6 +694,8 @@ function checkMetadataKeyCondition(
  * A value that does not parse (NULL) matches neither the comparison nor its
  * `not`. `'inf'` and `'1e400'` parse to `inf` and compare as infinity;
  * `'nan'` parses to `nan`, which no comparison matches but `not` does.
+ * Reads events_core, whose metadata values are cut at 200 code points, so a
+ * longer value parses from its cut. This is an accepted approximation.
  */
 function lowerNumericMetadata(
   eb: EventsExpressionBuilder,
