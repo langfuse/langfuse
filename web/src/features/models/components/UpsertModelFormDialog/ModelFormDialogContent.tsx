@@ -1,20 +1,11 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
-/* eslint @repo/no-style-props: "off" */
 import cloneDeep from "lodash/cloneDeep";
 import isEqual from "lodash/isEqual";
-import { useImperativeHandle, useState, type Ref } from "react";
+import { useId, useImperativeHandle, useState, type Ref } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
-import { Button } from "@/src/components/ui/button";
-import {
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogBody,
-} from "@/src/components/ui/dialog";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import {
   Form,
   FormControl,
@@ -50,7 +41,6 @@ export function ModelFormDialogContent({
   isSubmitting,
   onSubmit,
   onCreated,
-  onCancel,
   closeGuardRef,
 }: {
   source: ModelFormSource;
@@ -59,9 +49,9 @@ export function ModelFormDialogContent({
   isSubmitting: boolean;
   onSubmit: (values: FormUpsertModel) => Promise<{ id: string }>;
   onCreated: (modelId: string) => void;
-  onCancel: () => void;
   closeGuardRef?: Ref<() => boolean>;
 }) {
+  const formId = useId();
   const [formError, setFormError] = useState<string | null>(null);
   const form = useForm({
     resolver: zodResolver(FormUpsertModelSchema),
@@ -102,19 +92,28 @@ export function ModelFormDialogContent({
   };
 
   return (
-    <DialogContent size="lg">
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
+    <Dialog
+      title={title}
+      size="lg"
+      actions={[
+        {
+          type: "submit",
+          form: formId,
+          label: source.action === "edit" ? "Save" : "Submit",
+          loading: isSubmitting,
+        },
+      ]}
+    >
+      <Dialog.Body separators="both">
         {description ? (
-          <DialogDescription>{description}</DialogDescription>
+          <p className="text-muted-foreground">{description}</p>
         ) : null}
-      </DialogHeader>
-      <Form {...form}>
-        <form
-          onSubmit={form.handleSubmit(handleSubmit)}
-          className="flex flex-1 flex-col overflow-hidden"
-        >
-          <DialogBody className="space-y-6">
+        <Form {...form}>
+          <form
+            id={formId}
+            onSubmit={form.handleSubmit(handleSubmit)}
+            className="flex flex-col gap-6"
+          >
             <FormField
               control={form.control}
               name="modelName"
@@ -178,24 +177,14 @@ export function ModelFormDialogContent({
             />
 
             <PricingSection form={form} />
-          </DialogBody>
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onCancel}>
-              Cancel
-            </Button>
-
-            <Button type="submit" loading={isSubmitting}>
-              {source.action === "edit" ? "Save" : "Submit"}
-            </Button>
-          </DialogFooter>
-        </form>
+          </form>
+        </Form>
         {formError ? (
-          <p className="text-destructive my-2 text-center text-sm font-bold">
-            <span className="font-bold">Error:</span> {formError}
-          </p>
+          <Banner variant="error" title="Error">
+            {formError}
+          </Banner>
         ) : null}
-      </Form>
-    </DialogContent>
+      </Dialog.Body>
+    </Dialog>
   );
 }

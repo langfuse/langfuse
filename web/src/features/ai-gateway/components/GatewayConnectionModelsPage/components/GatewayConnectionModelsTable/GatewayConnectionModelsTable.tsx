@@ -1,10 +1,11 @@
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { Plus, Trash2, TriangleAlert } from "@langfuse/icons";
+import { Trash2, TriangleAlert } from "@langfuse/icons";
 import type { OrderByState } from "@langfuse/shared";
 import type { OnChangeFn, PaginationState } from "@tanstack/react-table";
 import { useStore } from "zustand";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
@@ -127,23 +128,19 @@ function GatewayConnectionModelPriceCell({
 
   if (onSetPrice) {
     return (
-      <button
-        type="button"
-        onClick={handleSetPrice}
-        className="border-dark-yellow/40 bg-light-yellow/60 text-dark-yellow hover:bg-light-yellow focus-visible:ring-ring inline-flex h-7 items-center gap-1 rounded-md border border-dashed px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-      >
-        <Plus size="sm" color="inherit" aria-hidden />
-        Add price
-      </button>
+      <div className="flex items-center gap-2">
+        <Badge color="warning" leadingIcon={TriangleAlert} text="No price" />
+        <Button
+          variant="outline"
+          size="sm"
+          text="Set price"
+          onClick={handleSetPrice}
+        />
+      </div>
     );
   }
 
-  return (
-    <span className="text-dark-yellow inline-flex items-center gap-1.5 text-xs">
-      <TriangleAlert size="sm" color="inherit" aria-hidden />
-      No price
-    </span>
-  );
+  return <Badge color="warning" leadingIcon={TriangleAlert} text="No price" />;
 }
 
 function GatewayConnectionModelEnabledCell({
@@ -245,8 +242,8 @@ function createGatewayConnectionModelsColumns({
                 isProviderReported={modelPrices === "provider-reported"}
               />
             ),
-            size: 200,
-            minSize: 160,
+            size: 210,
+            minSize: 185,
             enableSorting: false,
             cell: ({ row }) => (
               <GatewayConnectionModelPriceCell
