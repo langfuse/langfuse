@@ -1,12 +1,10 @@
-import { useState, type ComponentProps } from "react";
+import { useLayoutEffect, useState, type ComponentProps } from "react";
 import { singleFilter, type FilterState } from "@langfuse/shared";
 import { isEqual } from "lodash";
 import { type ControlledFilterBuilderEditor } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 
 type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
 type Draft = EditorProps["draft"];
-
-const closedPicker = { status: "closed" } as const;
 
 export function useFilterEditorSession({
   initialFilters,
@@ -30,17 +28,34 @@ export function useFilterEditorSession({
     rows: { index: number; filter: Draft[number] }[];
     applied: FilterState;
   }>();
-  const [picker, setPicker] = useState<{
-    state: EditorProps["pickerState"];
-    applied: FilterState | undefined;
+  const [pickerState, setPickerState] = useState<EditorProps["pickerState"]>({
+    status: "closed",
+  });
+  const [pendingEdit, setPendingEdit] = useState<{
+    previousFilters: FilterState[];
+    latestFilters: FilterState;
+    draft: Draft;
   }>();
+  const awaitingAppliedFilters =
+    pendingEdit !== undefined &&
+    !isEqual(pendingEdit.latestFilters, appliedFilters) &&
+    pendingEdit.previousFilters.some((filters) =>
+      isEqual(filters, appliedFilters),
+    );
+
+  useLayoutEffect(() => {
+    if (pendingEdit && !awaitingAppliedFilters) setPendingEdit(undefined);
+  }, [pendingEdit, awaitingAppliedFilters]);
 
   let filters = editorFilters ?? uncontrolledFilters;
   if (replacement && isEqual(replacement.replaces, editorFilters)) {
     filters = replacement.filters;
   }
-  const draft: Draft[number][] = [...filters];
+  const draft: Draft[number][] = awaitingAppliedFilters
+    ? [...pendingEdit.draft]
+    : [...filters];
   if (
+    !awaitingAppliedFilters &&
     incompleteEdits &&
     (appliedFilters === undefined ||
       preserveIncompleteEdits ||
@@ -53,16 +68,8 @@ export function useFilterEditorSession({
 
   return {
     draft: draft.length > 0 ? draft : [{}],
-    pickerState:
-      picker && isEqual(picker.applied, appliedFilters)
-        ? picker.state
-        : closedPicker,
-    setPickerState: (state: EditorProps["pickerState"]) =>
-      setPicker(
-        state.status === "closed"
-          ? undefined
-          : { state, applied: appliedFilters },
-      ),
+    pickerState,
+    setPickerState,
     editDraft: (next: Draft, validFilters: FilterState) => {
       const rows = next.flatMap((filter, index) =>
         singleFilter.safeParse(filter).success ? [] : [{ index, filter }],
@@ -71,15 +78,19 @@ export function useFilterEditorSession({
         rows.length > 0 ? { rows, applied: validFilters } : undefined,
       );
       setReplacement(undefined);
-      if (appliedFilters === undefined) setUncontrolledFilters(validFilters);
-      setPicker((current) =>
-        current && isEqual(current.applied, appliedFilters)
-          ? {
-              ...current,
-              applied: appliedFilters === undefined ? undefined : validFilters,
-            }
-          : undefined,
-      );
+      if (appliedFilters === undefined) {
+        setUncontrolledFilters(validFilters);
+      } else {
+        // A URL update for an earlier click can arrive while a newer edit is pending.
+        setPendingEdit((current) => {
+          if (isEqual(appliedFilters, validFilters)) return undefined;
+          const previousFilters =
+            current && awaitingAppliedFilters
+              ? [...current.previousFilters, current.latestFilters]
+              : [appliedFilters];
+          return { previousFilters, latestFilters: validFilters, draft: next };
+        });
+      }
     },
   };
 }

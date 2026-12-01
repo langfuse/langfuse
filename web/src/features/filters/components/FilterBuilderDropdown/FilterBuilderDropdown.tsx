@@ -72,7 +72,7 @@ export function FilterBuilderDropdown({
       renderContent={(props) => (
         <div
           {...props}
-          className="ph-no-capture bg-popover text-popover-foreground grid w-max max-w-[min(38rem,calc(100vw-2rem))] gap-2 overflow-auto rounded-lg border p-3 shadow-md"
+          className="ph-no-capture bg-popover text-popover-foreground grid w-[38rem] max-w-[calc(100vw-2rem)] gap-2 overflow-auto rounded-lg border p-3 shadow-md"
         >
           {open && aiFilterGeneration && (
             <AiFilterPanel

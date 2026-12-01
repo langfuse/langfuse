@@ -339,6 +339,15 @@ export function ControlledMultiSelectTagInput<V extends string>({
                 <InputDropdown.List>
                   <CommandPrimitive.List
                     id={listId}
+                    onMouseDown={(event) => {
+                      // Selecting a tag should leave focus in the popover's search input.
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest('[role="option"]')
+                      ) {
+                        event.preventDefault();
+                      }
+                    }}
                     aria-busy={Boolean(loading)}
                   >
                     <CommandPrimitive.Group className="text-foreground overflow-hidden">

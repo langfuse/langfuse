@@ -180,7 +180,7 @@ export function ControlledFilterBuilderEditor({
   return (
     <fieldset
       disabled={disabled}
-      className="ph-no-capture grid min-w-0 grid-cols-[fit-content(12rem)_fit-content(10rem)_fit-content(12rem)_minmax(0,1fr)_2rem] gap-y-2"
+      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[fit-content(25%)_fit-content(20%)_fit-content(20%)_minmax(0,1fr)_2rem] gap-y-2"
     >
       <PopoverLayerProvider container={optionLayer}>
         {draft.map((filter, index) => (
@@ -231,13 +231,12 @@ export function ControlledFilterBuilderEditor({
 }
 
 const filterRowFieldWidths = {
-  column: "col-start-1 min-w-0 pr-2",
-  key: "col-start-2 min-w-0 pr-2",
-  operator: "col-start-3 min-w-0 pr-2",
-  // The zero-height item gives the popup a preferred width without fixing the field width.
-  value: "col-start-4 min-w-0 pr-2 before:block before:w-40 before:max-w-full",
-  categorical:
-    "col-start-4 min-w-0 pr-2 before:block before:w-64 before:max-w-full",
+  column: "col-start-1 row-start-1 min-w-0 @min-[32rem]/filter-editor:pr-2",
+  key: "col-span-2 col-start-1 min-w-0 @min-[32rem]/filter-editor:col-span-1 @min-[32rem]/filter-editor:col-start-2 @min-[32rem]/filter-editor:row-start-1 @min-[32rem]/filter-editor:pr-2",
+  operator:
+    "col-start-2 row-start-1 min-w-0 @min-[32rem]/filter-editor:col-start-3 @min-[32rem]/filter-editor:pr-2",
+  value:
+    "col-span-2 col-start-1 min-w-0 @min-[32rem]/filter-editor:col-span-1 @min-[32rem]/filter-editor:col-start-4 @min-[32rem]/filter-editor:row-start-1 @min-[32rem]/filter-editor:pr-2",
 };
 
 function FilterRowField({
@@ -391,7 +390,7 @@ function FilterRow({
 
   return (
     <>
-      <div className="col-span-full grid grid-cols-subgrid items-center">
+      <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0">
         <FilterRowField>
           <ControlledSelectInput
             aria-label="Column"
@@ -534,7 +533,7 @@ function FilterRow({
         <button
           type="button"
           aria-label={`Remove filter ${index + 1}`}
-          className="hover:bg-accent focus-visible:ring-ring col-start-5 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
+          className="hover:bg-accent focus-visible:ring-ring col-start-3 row-start-1 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 @min-[32rem]/filter-editor:col-start-5"
           onClick={onRemove}
         >
           <X size="base" color="default" />
@@ -752,7 +751,7 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {valueOptions && (
-        <FilterRowField width="categorical">
+        <FilterRowField width="value">
           <ControlledMultiSelectTagInput
             dropdownWidth="wide"
             openState={picker.openState}

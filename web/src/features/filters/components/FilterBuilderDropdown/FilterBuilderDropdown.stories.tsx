@@ -10,8 +10,10 @@ const meta = preview.meta({
   args: { onAnalyticsEvent: fn() },
   render: function Render({
     initialValue,
+    deferApply,
   }: {
     initialValue?: FilterState;
+    deferApply?: boolean;
     onAnalyticsEvent: NonNullable<
       ComponentProps<typeof FilterBuilderDropdown>["onAnalyticsEvent"]
     >;
@@ -21,7 +23,13 @@ const meta = preview.meta({
     return (
       <FilterBuilderDropdown
         value={value}
-        onChange={setValue}
+        onChange={(next) => {
+          if (deferApply) {
+            setTimeout(() => setValue(next), 500);
+          } else {
+            setValue(next);
+          }
+        }}
         columns={[
           {
             id: "tokens",
@@ -66,7 +74,11 @@ const meta = preview.meta({
             type: "arrayOptions",
             internal: "tags",
             allowCustomValues: true,
-            options: [{ value: "chat" }, { value: "evaluation" }],
+            options: [
+              { value: "chat" },
+              { value: "evaluation" },
+              { value: "testing" },
+            ],
           },
           {
             id: "custom-score",
@@ -228,6 +240,40 @@ export const ArrayOptions = meta.story({
         value: ["chat", "evaluation"],
       },
     ],
+  },
+});
+
+export const KeepValuesOpen = meta.story({
+  name: "(Test) Keep the value picker open while selecting tags",
+  args: { deferApply: true },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    await userEvent.click(canvas.getByRole("button", { name: /^Filter runs/ }));
+    await userEvent.click(await page.findByLabelText("Column"));
+    await userEvent.click(await page.findByRole("option", { name: "Tags" }));
+    const trigger = await page.findByRole("combobox", { name: "Values" });
+    await userEvent.click(trigger);
+    const search = await page.findByPlaceholderText("Search values");
+
+    await userEvent.click(await page.findByRole("option", { name: "chat" }));
+    const evaluation = page.getByRole("option", { name: "evaluation" });
+    await userEvent.click(evaluation);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(search).toHaveFocus();
+    await canvas.findByRole("button", { name: "Filter runs (1 applied)" });
+    await expect(evaluation).toHaveAttribute("aria-checked", "true");
+    await expect(search).toHaveFocus();
+    const testing = page.getByRole("option", { name: "testing" });
+    await userEvent.click(testing);
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(search).toHaveFocus();
+    await expect(page.getByRole("option", { name: "chat" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(evaluation).toHaveAttribute("aria-checked", "true");
+    await expect(testing).toHaveAttribute("aria-checked", "true");
   },
 });
 
@@ -419,10 +465,10 @@ export const Default = meta.story({
     await userEvent.click(await page.findByLabelText("Column"));
     await userEvent.click(await page.findByRole("option", { name: "Name" }));
     await expect(args.onAnalyticsEvent).toHaveBeenCalledTimes(1);
-    await userEvent.type(
-      await page.findByRole("textbox", { name: "Value" }),
-      "chat",
-    );
+    const valueInput = await page.findByRole("textbox", { name: "Value" });
+    await userEvent.type(valueInput, "chat");
+    await expect(valueInput).toHaveValue("chat");
+    await expect(valueInput).toHaveFocus();
     await expect(
       canvas.getByRole("button", { name: "Filters (1)" }),
     ).toBeInTheDocument();
@@ -442,6 +488,7 @@ export const Default = meta.story({
       column: "Name",
       filterType: "string",
       operator: "=",
+      hasKey: false,
       valueCount: 1,
       conditionCount: 1,
       columnConditionCount: 1,
