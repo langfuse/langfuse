@@ -30,7 +30,7 @@ const state = vi.hoisted(() => ({
   resultsDataAvailable: true,
   mobileHeader: false,
   resultFacets: [] as Array<{ facetId: string; name: string }>,
-  resultsPlaceholder: false,
+  resultsFetchedForRuleId: undefined as string | undefined,
   replace: vi.fn(),
   openAutomaticProcessing: vi.fn(),
   push: vi.fn(),
@@ -161,10 +161,10 @@ vi.mock("./CurrentTopics", () => ({
         ? {
             hasStoredSummaries: state.hasStoredSummaries,
             facets: state.resultFacets,
+            fetchedForRuleId: state.resultsFetchedForRuleId,
           }
         : undefined,
       isLoading: false,
-      isPlaceholderData: state.resultsPlaceholder,
     };
   },
   CurrentTopics: ({
@@ -365,7 +365,7 @@ beforeEach(() => {
   state.resultsDataAvailable = true;
   state.mobileHeader = false;
   state.resultFacets = [];
-  state.resultsPlaceholder = false;
+  state.resultsFetchedForRuleId = undefined;
   state.hasStoredSummaries = true;
   state.status = "failed";
   state.executionUpdatedAt = 110;
@@ -426,13 +426,13 @@ it("keeps the question picker reachable with the mobile header", () => {
 it("names the shown facet in the URL only from the selected map's own results", () => {
   state.rules = [{ facetIds: ["intent"] }];
   state.resultFacets = [{ facetId: "intent", name: "Intent" }];
-  state.resultsPlaceholder = true;
+  state.resultsFetchedForRuleId = "other-rule";
   const view = renderTopicsPage();
   const query = () => state.replace.mock.lastCall?.[0].query;
   expect(query()).toMatchObject({ map: "rule:rule-0" });
   expect(query()).not.toHaveProperty("topicFacet");
 
-  state.resultsPlaceholder = false;
+  state.resultsFetchedForRuleId = "rule-0";
   view.rerender(<TopicsPage />);
   expect(query()).toMatchObject({ map: "rule:rule-0", topicFacet: "intent" });
 });
