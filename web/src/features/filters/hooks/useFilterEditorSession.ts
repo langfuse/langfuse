@@ -12,13 +12,11 @@ export function useFilterEditorSession({
   editorFilters = appliedFilters,
 }: {
   initialFilters: FilterState;
-  appliedFilters?: FilterState;
+  appliedFilters: FilterState;
   editorFilters?: FilterState;
 }) {
-  const [uncontrolledFilters, setUncontrolledFilters] =
-    useState(initialFilters);
   const [replacement, setReplacement] = useState(() => {
-    if (editorFilters && !isEqual(initialFilters, editorFilters)) {
+    if (!isEqual(initialFilters, editorFilters)) {
       return { filters: initialFilters, replaces: editorFilters };
     }
   });
@@ -31,7 +29,6 @@ export function useFilterEditorSession({
   });
   const replacedAppliedFilters =
     incompleteEdits !== undefined &&
-    appliedFilters !== undefined &&
     !isEqual(incompleteEdits.applied, appliedFilters);
 
   useLayoutEffect(() => {
@@ -41,7 +38,7 @@ export function useFilterEditorSession({
     }
   }, [replacedAppliedFilters]);
 
-  let filters = editorFilters ?? uncontrolledFilters;
+  let filters = editorFilters;
   if (replacement && isEqual(replacement.replaces, editorFilters)) {
     filters = replacement.filters;
   }
@@ -64,9 +61,6 @@ export function useFilterEditorSession({
         rows.length > 0 ? { rows, applied: validFilters } : undefined,
       );
       setReplacement(undefined);
-      if (appliedFilters === undefined) {
-        setUncontrolledFilters(validFilters);
-      }
     },
   };
 }

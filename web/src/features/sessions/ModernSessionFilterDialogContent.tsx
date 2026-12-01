@@ -53,6 +53,7 @@ export function ModernSessionFilterDialogContent({
         <FilterBuilderEditor
           columns={filterColumns}
           initialFilters={initialFilters}
+          appliedFilters={filters}
           onFiltersChange={setFilters}
         />
       </DialogBody>

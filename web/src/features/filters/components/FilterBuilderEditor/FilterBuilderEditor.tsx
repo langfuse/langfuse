@@ -19,8 +19,8 @@ export function FilterBuilderEditor({
   onFiltersChange: (filters: FilterState) => void;
   /** Seed for this editing session. Remount to reset an in-progress draft. */
   initialFilters: FilterState;
-  /** Follow external updates while the local draft has no incomplete edits. */
-  appliedFilters?: FilterState;
+  /** Current applied filters. External replacements discard incomplete edits. */
+  appliedFilters: FilterState;
 }) {
   const editor = useFilterEditorSession({
     initialFilters,

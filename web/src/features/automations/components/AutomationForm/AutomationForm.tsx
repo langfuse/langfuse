@@ -274,9 +274,9 @@ function VersionTriggerFields({
   optionsLoading: boolean;
   onOptionsOpen: () => void;
 }) {
-  const filters = useWatch({ control, name: "filter" });
+  const filters = useWatch({ control, name: "filter" }) ?? [];
   const editor = useFilterEditorSession({
-    initialFilters: filters ?? [],
+    initialFilters: filters,
     appliedFilters: filters,
   });
   const { pickerState, setPickerState } = editor;

@@ -17,10 +17,26 @@ const defaultArgs = {
     },
   ],
   initialFilters: [],
+  appliedFilters: [],
   onFiltersChange: fn(),
 } satisfies ComponentProps<typeof FilterBuilderEditor>;
 
-const meta = preview.meta({ component: FilterBuilderEditor });
+const meta = preview.meta({
+  component: FilterBuilderEditor,
+  render: function Render(args) {
+    const [appliedFilters, setAppliedFilters] = useState(args.initialFilters);
+    return (
+      <FilterBuilderEditor
+        {...args}
+        appliedFilters={appliedFilters}
+        onFiltersChange={(filters) => {
+          setAppliedFilters(filters);
+          args.onFiltersChange(filters);
+        }}
+      />
+    );
+  },
+});
 
 export const Default = meta.story({ args: defaultArgs });
 

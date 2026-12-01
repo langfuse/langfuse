@@ -22,7 +22,7 @@ export function FilterBuilderDropdown({
   children,
   ...editorProps
 }: Pick<EditorProps, "columns"> & {
-  /** Applied filters. Incomplete edits survive external value updates. */
+  /** Current applied filters. */
   value: FilterState;
   onChange: EditorProps["onFiltersChange"];
   aiFilterGeneration?: ComponentProps<typeof AiFilterPanel>;
