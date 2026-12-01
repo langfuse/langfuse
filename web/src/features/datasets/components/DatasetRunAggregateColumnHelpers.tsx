@@ -105,12 +105,14 @@ function BaselineToggle({ runId }: { runId: string }) {
 function RenderRunAggregateHeader({
   column,
 }: HeaderContext<DatasetCompareRunRowData, unknown>) {
-  const meta = column.columnDef.meta as
-    | { runAggregateHeader: RunAggregateHeaderProps }
-    | undefined;
-  const props = meta?.runAggregateHeader;
-  return props ? <RunAggregateHeader {...props} /> : null;
+  // TanStack's header context loses the metadata type set alongside this renderer.
+  const meta = column.columnDef.meta as RunAggregateColumnMeta;
+  return <RunAggregateHeader {...meta.runAggregateHeader} />;
 }
+
+type RunAggregateColumnMeta = {
+  runAggregateHeader: RunAggregateHeaderProps;
+};
 
 type RunAggregateHeaderProps = {
   runId: string;
@@ -241,7 +243,7 @@ export const constructDatasetRunAggregateColumns = ({
           updateRunFilters,
           getFiltersForRun,
         },
-      },
+      } satisfies RunAggregateColumnMeta,
       size: 250,
       cell: ({ row }: { row: Row<DatasetCompareRunRowData> }) => {
         const runData: Record<string, EnrichedDatasetRunItem> =
