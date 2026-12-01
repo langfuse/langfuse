@@ -331,7 +331,7 @@ export async function findOrganizationModelPrices(p: {
   ];
   if (uniqueModels.length === 0) return {};
 
-  const result: Record<string, OrganizationModelPriceMatch> = {};
+  const result = new Map<string, OrganizationModelPriceMatch>();
   // Resolved before Postgres so a fill that races a clear lands in the retired epoch.
   const epochs =
     env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "true"
@@ -346,14 +346,14 @@ export async function findOrganizationModelPrices(p: {
       epochs,
     });
     if (cached) {
-      for (const [modelName, match] of Object.entries(cached.hits)) {
-        defineOwnProperty(result, modelName, match);
+      for (const [modelName, match] of cached.hits) {
+        result.set(modelName, match);
       }
       missedModels = cached.misses;
     }
   }
 
-  if (missedModels.length === 0) return result;
+  if (missedModels.length === 0) return Object.fromEntries(result);
 
   const db = p.prismaClient ?? prisma;
   // Drive the lateral join from visible_models so Postgres compiles each
@@ -419,19 +419,22 @@ export async function findOrganizationModelPrices(p: {
     FROM matched
   `);
 
-  const postgresHits: Record<string, OrganizationModelPriceMatch> = {};
+  const postgresHits = new Map<string, OrganizationModelPriceMatch>();
   for (const row of rows) {
     if (!row.hasAnyPrice) continue;
-    const prices: Record<string, number> = {};
+    const priceEntries: [string, number][] = [];
     for (const [usageType, value] of Object.entries(row.prices ?? {})) {
       const numeric = Number(value);
       if (Number.isFinite(numeric)) {
-        defineOwnProperty(prices, usageType, numeric);
+        priceEntries.push([usageType, numeric]);
       }
     }
-    const match = { modelId: row.modelId, prices };
-    defineOwnProperty(postgresHits, row.requestedModel, match);
-    defineOwnProperty(result, row.requestedModel, match);
+    const match: OrganizationModelPriceMatch = {
+      modelId: row.modelId,
+      prices: Object.fromEntries(priceEntries),
+    };
+    postgresHits.set(row.requestedModel, match);
+    result.set(row.requestedModel, match);
   }
 
   if (epochs) {
@@ -443,20 +446,7 @@ export async function findOrganizationModelPrices(p: {
     });
   }
 
-  return result;
-}
-
-function defineOwnProperty<T>(
-  target: Record<string, T>,
-  key: string,
-  value: T,
-): void {
-  Object.defineProperty(target, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true,
-  });
+  return Object.fromEntries(result);
 }
 
 async function matchVisibleModel(
@@ -630,13 +620,16 @@ const parseCachedOrganizationModelPrice = (
     ) {
       return null;
     }
-    const prices: Record<string, number> = {};
+    const priceEntries: [string, number][] = [];
     for (const [usageType, value] of Object.entries(parsed.prices)) {
       const numeric = Number(value);
       if (!Number.isFinite(numeric)) return null;
-      defineOwnProperty(prices, usageType, numeric);
+      priceEntries.push([usageType, numeric]);
     }
-    return { modelId: parsed.modelId, prices };
+    return {
+      modelId: parsed.modelId,
+      prices: Object.fromEntries(priceEntries),
+    };
   } catch {
     return null;
   }
@@ -647,13 +640,13 @@ const getOrganizationModelPricesFromRedis = async (params: {
   models: readonly string[];
   epochs: ModelMatchEpochs;
 }): Promise<{
-  hits: Record<string, OrganizationModelPriceMatch>;
+  hits: Map<string, OrganizationModelPriceMatch>;
   misses: string[];
 } | null> => {
   if (!redis) return null;
 
   try {
-    const hits: Record<string, OrganizationModelPriceMatch> = {};
+    const hits = new Map<string, OrganizationModelPriceMatch>();
     const misses: string[] = [];
     for (
       let offset = 0;
@@ -682,7 +675,7 @@ const getOrganizationModelPricesFromRedis = async (params: {
         if (value === NOT_FOUND_TOKEN) continue;
         const parsed = parseCachedOrganizationModelPrice(value);
         if (parsed) {
-          defineOwnProperty(hits, model, parsed);
+          hits.set(model, parsed);
         } else {
           misses.push(model);
         }
@@ -701,7 +694,7 @@ const getOrganizationModelPricesFromRedis = async (params: {
 const setOrganizationModelPricesInRedis = async (params: {
   organizationId: string;
   models: readonly string[];
-  hits: Record<string, OrganizationModelPriceMatch>;
+  hits: ReadonlyMap<string, OrganizationModelPriceMatch>;
   epochs: ModelMatchEpochs;
 }): Promise<void> => {
   if (!redis || params.models.length === 0) return;
@@ -716,9 +709,8 @@ const setOrganizationModelPricesInRedis = async (params: {
         model,
         params.epochs,
       );
-      const payload = Object.hasOwn(params.hits, model)
-        ? JSON.stringify(params.hits[model])
-        : NOT_FOUND_TOKEN;
+      const hit = params.hits.get(model);
+      const payload = hit ? JSON.stringify(hit) : NOT_FOUND_TOKEN;
       pipeline.set(key, payload, "EX", ttl);
     }
     const results = await pipeline.exec();

@@ -64,19 +64,12 @@ export function useGatewayModelPrices({
     if (!canQuery) return undefined;
     if (modelChunks.length === 0) return {};
     if (isPending || isError) return undefined;
-    const merged: GatewayModelPrices = {};
+    const entries: [string, GatewayModelPrices[string]][] = [];
     for (const query of queries) {
       if (!query.data) return undefined;
-      for (const [modelName, price] of Object.entries(query.data)) {
-        Object.defineProperty(merged, modelName, {
-          value: price,
-          enumerable: true,
-          configurable: true,
-          writable: true,
-        });
-      }
+      entries.push(...Object.entries(query.data));
     }
-    return merged;
+    return Object.fromEntries(entries);
   }, [canQuery, isError, isPending, modelChunks.length, queries]);
 
   const refetch = useCallback(

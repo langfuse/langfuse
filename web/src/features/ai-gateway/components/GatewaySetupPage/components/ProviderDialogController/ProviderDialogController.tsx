@@ -391,17 +391,9 @@ export function ProviderDialogController({
           ),
         ),
       );
-      const prices: Record<string, (typeof priceChunks)[number][string]> = {};
-      for (const chunk of priceChunks) {
-        for (const [modelName, price] of Object.entries(chunk)) {
-          Object.defineProperty(prices, modelName, {
-            value: price,
-            enumerable: true,
-            configurable: true,
-            writable: true,
-          });
-        }
-      }
+      const prices = Object.fromEntries(
+        priceChunks.flatMap((chunk) => Object.entries(chunk)),
+      );
       const unpricedModels = modelsResult.models.filter(
         (model) => getGatewayModelPrice(prices, model) === undefined,
       );
