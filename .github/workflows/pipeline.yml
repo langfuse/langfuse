@@ -1023,7 +1023,7 @@ jobs:
         # Before the runtime `.env` replaces the build's, which the background
         # migrations read.
         run: |
-          timeout 420 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
+          timeout 600 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
             || { echo "Timed out waiting for background infra setup"; cat /tmp/infra-setup.log; exit 1; }
           cat /tmp/infra-setup.log
           docker compose --env-file .env.runtime -f docker-compose.dev${{ matrix.deploy-mode }}.yml ps
@@ -1561,7 +1561,7 @@ jobs:
         run: |
           cp .env.dev.example .env
           cp .env.dev.example web/.env
-      # The next three downloads/startups have no dependency on the build, so
+      # The next two downloads/startups have no dependency on the build, so
       # they run in the background and the build overlaps them. Later steps
       # wait on their marker files.
       - name: Restore golang-migrate cache
@@ -1571,27 +1571,19 @@ jobs:
         with:
           path: ~/.cache/golang-migrate/${{ env.GOLANG_MIGRATE_VERSION }}
           key: golang-migrate-${{ env.GOLANG_MIGRATE_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Install golang-migrate for Clickhouse migrations in background
-        env:
-          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
-        run: |
-          (
-            set -e
-            bash scripts/ci/install-golang-migrate.sh
-            touch /tmp/migrate-installed
-          ) > /tmp/migrate-install.log 2>&1 &
       - name: Start dev containers and migrations in background
         # `prisma migrate deploy` skips `prisma generate`, so it does not race
         # the build's `@langfuse/shared#db:generate`. The seed waits for the
         # build because the build regenerates the client the seed loads.
+        env:
+          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
         run: |
           (
             set +e
             (
               set -euo pipefail
+              bash scripts/ci/install-golang-migrate.sh
               docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
-              timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
-                || { cat /tmp/migrate-install.log; exit 1; }
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
               bash scripts/ci/wait-for-clickhouse-native.sh -f docker-compose.dev.yml
               pnpm --filter=shared run ch:up
@@ -1620,7 +1612,7 @@ jobs:
         run: node scripts/scan-client-bundle.mjs web/.next/static
       - name: Wait for dev containers and migrations
         run: |
-          timeout 420 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
+          timeout 600 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
             || { echo "Timed out waiting for background infra setup"; cat /tmp/infra-setup.log; exit 1; }
           cat /tmp/infra-setup.log
           docker compose ps
@@ -1712,9 +1704,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nextjs-e2e-${{ hashFiles('pnpm-lock.yaml') }}-
             ${{ runner.os }}-nextjs-e2e-
-      # The next two downloads/startups have no dependency on the build, so
-      # they run in the background and the build overlaps them. Later steps
-      # wait on their marker files.
+      # Container startup and migrations have no dependency on the build, so
+      # they run in the background and the build overlaps them. A later step
+      # waits on their marker file.
       - name: Restore golang-migrate cache
         id: migrate-cache
         if: env.CI_CACHE_ALLOWED == 'true'
@@ -1722,27 +1714,19 @@ jobs:
         with:
           path: ~/.cache/golang-migrate/${{ env.GOLANG_MIGRATE_VERSION }}
           key: golang-migrate-${{ env.GOLANG_MIGRATE_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Install golang-migrate for Clickhouse migrations in background
-        env:
-          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
-        run: |
-          (
-            set -e
-            bash scripts/ci/install-golang-migrate.sh
-            touch /tmp/migrate-installed
-          ) > /tmp/migrate-install.log 2>&1 &
       - name: Start dev containers and migrations in background
         # `prisma migrate deploy` skips `prisma generate`, so it does not race
         # the build's `@langfuse/shared#db:generate`. The seed waits for the
         # build because the build regenerates the client the seed loads.
+        env:
+          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
         run: |
           (
             set +e
             (
               set -euo pipefail
+              bash scripts/ci/install-golang-migrate.sh
               docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
-              timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
-                || { cat /tmp/migrate-install.log; exit 1; }
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
               bash scripts/ci/wait-for-clickhouse-native.sh -f docker-compose.dev.yml
               pnpm --filter=shared run ch:up
@@ -1758,7 +1742,7 @@ jobs:
           NEXT_IGNORE_BUILD_ERRORS: "true"
       - name: Wait for dev containers and migrations
         run: |
-          timeout 420 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
+          timeout 600 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
             || { echo "Timed out waiting for background infra setup"; cat /tmp/infra-setup.log; exit 1; }
           cat /tmp/infra-setup.log
           docker compose ps

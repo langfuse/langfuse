@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compares a database migrated with `prisma migrate deploy` against
-# packages/shared/prisma/schema.prisma, so a schema change without a matching
-# migration (or a migration the schema does not reflect) is reported.
+# schema.prisma, so a schema change without a matching migration (or a
+# migration the schema does not reflect) is reported.
 #
 # Drift is reported as a GitHub warning annotation rather than a failure:
 # exit 0 on no drift or drift, non-zero only when the diff itself errors.
