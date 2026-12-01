@@ -106,6 +106,9 @@
 # functions.ts stays open, so benign functions need no review.
 /packages/shared/src/server/query-ast/functionGuard.ts @niklassemmler @sumerman @Steffen911
 # Entry points and pass list; the compiler refuses unstamped trees and raw SQL
+# Schema and dialect: table scopes and the ClickHouse dialect the SQL is rendered with
+/packages/shared/src/server/query-ast/schemaReferences.ts @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/query-ast/dialect.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/compile.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/compiler.ts @niklassemmler @sumerman @Steffen911
 # Golden SQL baselines: a changed expected SQL is a scope change, so it needs an owner
