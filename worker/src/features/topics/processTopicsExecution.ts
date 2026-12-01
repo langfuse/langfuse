@@ -43,6 +43,7 @@ import {
   reportedTopicSummaryState,
   sameTopicGeometry,
   topicTimeRangeSchema,
+  TOPICS_SLICE_MAX_TRACES,
 } from "@langfuse/shared/topics";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -272,9 +273,8 @@ async function clusterFacet(
   // Persist the attempt and selected cohort before any terminal result or inference.
   await scope.save("clustering");
   if (summaries.length < numericConfig.minimumCount) {
-    progress.outcome = summaries.length
-      ? "insufficient_data"
-      : "no_applicable_summaries";
+    progress.outcome =
+      summaries.length > 0 ? "insufficient_data" : "no_applicable_summaries";
     await saveTopicRun({
       ...run,
       status: "skipped",
@@ -336,7 +336,7 @@ async function clusterFacet(
               }),
             ),
           );
-    if (!prototypes.length) {
+    if (prototypes.length === 0) {
       metrics.result("clustering", "no_topics");
       await assignSummaries(
         metrics,
@@ -747,9 +747,8 @@ async function updateTopics(
             ).length;
             progress.counts.outlier =
               assignments.length - progress.counts.assigned;
-            progress.outcome = accepted.topics.length
-              ? "published"
-              : "no_topics";
+            progress.outcome =
+              accepted.topics.length > 0 ? "published" : "no_topics";
             await saveProgress(metrics, execution, "processing");
             return;
           }
@@ -774,7 +773,12 @@ async function updateTopics(
                 timeRange: execution.input.timeRange,
                 seed: analysis.seed,
               })
-            : undefined;
+            : {
+                sample: {
+                  seed: "topics-snapshot",
+                  limit: TOPICS_SLICE_MAX_TRACES,
+                },
+              };
           const summaries = await getTopicClusteringSummaries(
             execution.projectId,
             facet.facetId,
@@ -935,12 +939,8 @@ async function scheduledModels(
   return models;
 }
 
-// Fits leave a fifth of the clustering capacity as headroom.
 const refitLimits = () => ({
-  maxRows: Math.max(
-    topicClusterSettings(false).minimumCount,
-    Math.floor(MAX_CLUSTERING_ROWS * 0.8),
-  ),
+  maxRows: TOPICS_SLICE_MAX_TRACES,
   maxBytes: Math.max(1, Math.floor(MAX_CLUSTERING_BYTES * 0.8)),
 });
 
@@ -968,7 +968,7 @@ async function refitCohort({
     embeddingConfig,
     scheduled,
     refitLimits(),
-    filter.length
+    filter.length > 0
       ? (window) =>
           summarizedTopicMatchesQuery(
             { projectId, facet, filter, ...window },

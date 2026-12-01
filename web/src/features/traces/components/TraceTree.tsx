@@ -82,6 +82,7 @@ function LoadedTraceTree() {
   } = useSelection();
   const { handleHover } = useHandlePrefetchObservation();
   const handleSelectNode = useSelectTraceNode("tree");
+  const { isEmbedded } = useTracePresentation();
   const scope = traceScope.type;
   const previousScope = useRef(scope);
   const selectedTreeNodeId = resolveTreeNodeId(
@@ -117,6 +118,7 @@ function LoadedTraceTree() {
       isScrollReady={isNavigationReady}
       onToggleCollapse={toggleCollapsed}
       onSelectNode={handleSelectNode}
+      paddingStart={isEmbedded ? 0 : undefined}
       renderNode={({ node, ...row }) => {
         const typedNode = node as TreeNode;
         return (
@@ -172,7 +174,7 @@ function TraceTreeRow({
       isSelected={isSelected}
       onSelect={onSelect}
       surfaceClassName={
-        isSelectedObservation ? "bg-light-violet text-foreground" : undefined
+        isSelectedObservation ? "bg-light-blue text-foreground" : undefined
       }
     >
       <SpanContent

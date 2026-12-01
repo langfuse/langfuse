@@ -2,12 +2,14 @@ import { default as noTailwindOverflowScroll } from "./rules/no-tailwind-overflo
 import { default as componentFileStructure } from "./rules/component-file-structure.js";
 import { default as noArbitraryColors } from "./rules/no-arbitrary-colors.js";
 import { default as noAbstractedOverlayTrigger } from "./rules/no-abstracted-overlay-trigger.js";
+import { default as noEmptyChildrenRenderProp } from "./rules/no-empty-children-render-prop.js";
 import { default as noInSourceVitest } from "./rules/no-in-source-vitest.js";
 import { default as noRestrictedPrismaWrites } from "./rules/no-restricted-prisma-writes.js";
 import { default as noExoticOperators } from "./rules/no-exotic-operators.js";
 import { default as noUnescapedPrismaLikePattern } from "./rules/no-unescaped-prisma-like-pattern.js";
 import { default as noMarginOnRootElements } from "./rules/no-margin-on-root-elements.js";
 import { default as noNullRender } from "./rules/no-null-render.js";
+import { default as noLengthAsBoolean } from "./rules/no-length-as-boolean.js";
 import { default as noLetAssignInReact } from "./rules/no-let-assign-in-react.js";
 import { default as noLocationNavigation } from "./rules/no-location-navigation.js";
 import { default as noNodeSlotProps } from "./rules/no-node-slot-props.js";
@@ -30,6 +32,7 @@ const plugin = {
     "export-rules": exportRules,
     "component-file-structure": componentFileStructure,
     "no-abstracted-overlay-trigger": noAbstractedOverlayTrigger,
+    "no-empty-children-render-prop": noEmptyChildrenRenderProp,
     "no-arbitrary-colors": noArbitraryColors,
     "no-exotic-operators": noExoticOperators,
     "no-in-source-vitest": noInSourceVitest,
@@ -37,6 +40,7 @@ const plugin = {
       storybookPlayNoImplementationDetailAssertions,
     "no-margin-on-root-elements": noMarginOnRootElements,
     "no-null-render": noNullRender,
+    "no-length-as-boolean": noLengthAsBoolean,
     "no-let-assign-in-react": noLetAssignInReact,
     "no-location-navigation": noLocationNavigation,
     "no-node-slot-props": noNodeSlotProps,

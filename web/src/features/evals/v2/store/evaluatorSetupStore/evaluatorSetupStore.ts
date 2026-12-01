@@ -105,6 +105,9 @@ export type EvaluatorTargetObject =
   | typeof EvalTargetObject.EVENT
   | typeof TopicsTargetObject;
 
+/** A height the user gave the expanded test strip, and the default height it returns to. */
+type TestResultSize = { height: number; defaultHeight: number };
+
 type EvaluatorSetupStoreActions = {
   setType: (type: EditableEvaluatorType) => void;
   setQuestion: (question: DecisionModelQuestionDraft) => void;
@@ -142,6 +145,8 @@ type EvaluatorSetupStoreActions = {
   setTraceSampleFilter: (traceSampleFilter: FilterState) => void;
   setPromptPreviewEnabled: (promptPreviewEnabled: boolean) => void;
   setTestPanelOpen: (testPanelOpen: boolean) => void;
+  setRawResultOpen: (rawResultOpen: boolean) => void;
+  setTestResultSize: (testResultSize: TestResultSize | null) => void;
   applyDefinition: (definition: NormalizedEvaluatorDefinition) => void;
 };
 
@@ -175,6 +180,9 @@ export type EvaluatorSetupStoreState = {
   traceSampleFilter: FilterState;
   promptPreviewEnabled: boolean;
   testPanelOpen: boolean;
+  rawResultOpen: boolean;
+  /** Null while the test strip keeps its default height. */
+  testResultSize: TestResultSize | null;
   actions: EvaluatorSetupStoreActions;
 };
 
@@ -238,6 +246,24 @@ const targetChange = (
   };
 };
 
+// An unedited starter of a new code evaluator follows the test target.
+function starterForTarget(
+  state: Pick<EvaluatorSetupStoreState, "initialDefinition">,
+  sourceCodeLanguage: EvalTemplateSourceCodeLanguage,
+  sourceCode: string | undefined,
+  targetObject: EvaluatorTargetObject,
+) {
+  const isUneditedStarter =
+    state.initialDefinition?.type !== EvalTemplateTypeEnum.CODE &&
+    (sourceCode === undefined ||
+      sourceCode === getDefaultCodeEvalSource(sourceCodeLanguage) ||
+      sourceCode ===
+        getDefaultCodeEvalSource(sourceCodeLanguage, TopicsTargetObject));
+  return isUneditedStarter
+    ? getDefaultCodeEvalSource(sourceCodeLanguage, targetObject)
+    : (sourceCode ?? getDefaultCodeEvalSource(sourceCodeLanguage));
+}
+
 export function createEvaluatorSetupStore({
   initialEvaluator,
   initialSampleFilter,
@@ -261,10 +287,6 @@ export function createEvaluatorSetupStore({
     initialDefinition?.type === "CODE"
       ? initialDefinition.sourceCodeLanguage
       : "TYPESCRIPT";
-  const initialSourceCode =
-    initialDefinition?.type === "CODE"
-      ? initialDefinition.sourceCode
-      : getDefaultCodeEvalSource(initialSourceCodeLanguage);
 
   const initialPromptMessages =
     initialDefinition?.type === "LLM_AS_JUDGE"
@@ -281,6 +303,10 @@ export function createEvaluatorSetupStore({
     isTraceTranscriptEvalType(type)
       ? TopicsTargetObject
       : EvalTargetObject.EVENT;
+  const initialSourceCode =
+    initialDefinition?.type === "CODE"
+      ? initialDefinition.sourceCode
+      : getDefaultCodeEvalSource(initialSourceCodeLanguage, targetObject);
 
   return createStore<EvaluatorSetupStoreState>((set) => ({
     initialDefinition,
@@ -328,6 +354,8 @@ export function createEvaluatorSetupStore({
     traceSampleFilter: [],
     promptPreviewEnabled: false,
     testPanelOpen: true,
+    rawResultOpen: false,
+    testResultSize: null,
     actions: {
       setType: (type) =>
         set((state) => {
@@ -363,7 +391,20 @@ export function createEvaluatorSetupStore({
               modelParams: null,
             };
           }
-          return { ...target, type };
+          return {
+            ...target,
+            type,
+            ...(type === EvalTemplateTypeEnum.CODE
+              ? {
+                  sourceCode: starterForTarget(
+                    state,
+                    state.sourceCodeLanguage,
+                    state.sourceCode,
+                    state.targetObject,
+                  ),
+                }
+              : {}),
+          };
         }),
       setQuestion: (question) =>
         set((state) => ({
@@ -534,9 +575,12 @@ export function createEvaluatorSetupStore({
 
           return {
             sourceCodeLanguage,
-            sourceCode:
-              sourceCodeDrafts[sourceCodeLanguage] ??
-              getDefaultCodeEvalSource(sourceCodeLanguage),
+            sourceCode: starterForTarget(
+              state,
+              sourceCodeLanguage,
+              sourceCodeDrafts[sourceCodeLanguage],
+              state.targetObject,
+            ),
             sourceCodeDrafts,
           };
         }),
@@ -579,12 +623,22 @@ export function createEvaluatorSetupStore({
         set((state) =>
           state.targetObject === targetObject
             ? state
-            : targetChange(state, targetObject),
+            : {
+                ...targetChange(state, targetObject),
+                sourceCode: starterForTarget(
+                  state,
+                  state.sourceCodeLanguage,
+                  state.sourceCode,
+                  targetObject,
+                ),
+              },
         ),
       setTraceSampleFilter: (traceSampleFilter) => set({ traceSampleFilter }),
       setPromptPreviewEnabled: (promptPreviewEnabled) =>
         set({ promptPreviewEnabled }),
       setTestPanelOpen: (testPanelOpen) => set({ testPanelOpen }),
+      setRawResultOpen: (rawResultOpen) => set({ rawResultOpen }),
+      setTestResultSize: (testResultSize) => set({ testResultSize }),
       applyDefinition: (definition) =>
         set((state) => {
           if (definition.type === EvalTemplateTypeEnum.CODE) {

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import {
   NumericConfigFields,
   SCORE_CONFIG_NAME_MAX_LENGTH,

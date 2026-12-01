@@ -35,7 +35,7 @@ export function orderByFacetIds<T extends { facetId: string }>(
   );
 }
 
-/** Tracing filter column: key is the facet name, values are topic names. */
+/** Topic filter column: key is the facet name, values are stable topic IDs (with name fallback for legacy URLs). */
 const TOPIC_FILTER_COLUMN = "topics";
 
 export function isTopicFilter<T extends { type: string; column: string }>(
@@ -44,6 +44,55 @@ export function isTopicFilter<T extends { type: string; column: string }>(
   return (
     filter.type === "categoryOptions" && filter.column === TOPIC_FILTER_COLUMN
   );
+}
+
+/**
+ * Builds labeled topic filter options keyed by stable topic ID. Unique names
+ * display as-is; duplicate names append `(<qualifier>)` when provided (e.g. a
+ * rule name across multi-rule maps) and fall back to `(<id>)` only when a
+ * collision still remains, so filter display labels stay 1:1 with topic IDs.
+ */
+export function buildTopicFilterOptions(
+  topics: readonly { id: string; name: string; qualifier?: string }[],
+): { value: string; displayValue: string }[] {
+  const unique: { id: string; name: string; qualifier?: string }[] = [];
+  const seenIds = new Set<string>();
+  for (const topic of topics) {
+    if (seenIds.has(topic.id)) continue;
+    seenIds.add(topic.id);
+    unique.push(topic);
+  }
+  const nameCounts = new Map<string, number>();
+  for (const topic of unique) {
+    nameCounts.set(topic.name, (nameCounts.get(topic.name) ?? 0) + 1);
+  }
+  const candidates = unique.map((topic) => {
+    if ((nameCounts.get(topic.name) ?? 0) === 1) return topic.name;
+    return topic.qualifier ? `${topic.name} (${topic.qualifier})` : null;
+  });
+  const candidateCounts = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (candidate !== null) {
+      candidateCounts.set(candidate, (candidateCounts.get(candidate) ?? 0) + 1);
+    }
+  }
+  const taken = new Set(
+    candidates.filter(
+      (candidate): candidate is string =>
+        candidate !== null && candidateCounts.get(candidate) === 1,
+    ),
+  );
+  return unique.map((topic, index) => {
+    const candidate = candidates[index];
+    if (candidate !== null && candidateCounts.get(candidate) === 1) {
+      return { value: topic.id, displayValue: candidate };
+    }
+    const base = candidate ?? topic.name;
+    let displayValue = `${base} (${topic.id})`;
+    while (taken.has(displayValue)) displayValue += ` (${topic.id})`;
+    taken.add(displayValue);
+    return { value: topic.id, displayValue };
+  });
 }
 
 /** Batch jobs read without topic membership, so they must not drop a topic filter silently. */
@@ -55,6 +104,12 @@ export const topicIdSchema = z
   .min(1)
   .max(128)
   .regex(/^[a-zA-Z0-9_-]+$/);
+export const crossFacetTopicFilterSchema = z.object({
+  facetId: topicIdSchema,
+  operator: z.enum(["any of", "none of"]),
+  topicIds: z.array(z.string().min(1)).min(1).max(200),
+});
+export type CrossFacetTopicFilter = z.infer<typeof crossFacetTopicFilterSchema>;
 /** The longest time range any Topics read or update accepts. */
 export const TOPICS_MAX_TIME_RANGE_MS = 93 * 86_400_000;
 /** One-off runs select traces from at most 30 days; larger windows get slow on high-volume projects. */
@@ -169,8 +224,8 @@ export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
 export const TOPICS_MAX_RULES = 5;
 /** Name of the map the first Topics setup creates. */
 export const DEFAULT_TOPIC_RULE_NAME = "Default";
-/** Largest random cohort a one-off analysis selects. */
-export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 10_000;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -456,7 +511,7 @@ export function sameTopicGeometry(
     Math.abs(a - b) <=
       8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
   if (
-    !left.centroid.length ||
+    left.centroid.length === 0 ||
     left.centroid.length !== right.centroid.length ||
     !sameNumber(left.radius, right.radius)
   )

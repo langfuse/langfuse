@@ -923,4 +923,121 @@ describe("AI gateway provider registry", () => {
       models: ["codex-auto-review", "gpt-5", "ft:gpt-4o:acme::abc"],
     });
   });
+
+  it("filters connections and discovered models server-side by apiFormat", async () => {
+    const redis = {
+      get: vi.fn().mockImplementation(async (key: string) => {
+        if (key.endsWith(":conn-openai")) {
+          return JSON.stringify([
+            {
+              id: "gpt-5-mini",
+              provider: "OPENAI",
+              canonicalSlug: "gpt-5-mini",
+              displayName: "gpt-5-mini",
+              createdAt: "2026-01-01T00:00:00.000Z",
+            },
+            {
+              id: "gpt-6-luna",
+              provider: "OPENAI",
+              canonicalSlug: "gpt-6-luna",
+              displayName: "gpt-6-luna",
+              createdAt: "2026-01-01T00:00:00.000Z",
+            },
+          ]);
+        }
+        if (key.endsWith(":conn-vercel")) {
+          return JSON.stringify([
+            {
+              id: "openai/gpt-5-mini",
+              provider: "VERCEL",
+              canonicalSlug: "openai/gpt-5-mini",
+              displayName: "gpt-5-mini",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              apiFormats: ["openai.responses", "openai.chat-completions"],
+            },
+            {
+              id: "typesafe-ai/jev",
+              provider: "VERCEL",
+              canonicalSlug: "typesafe-ai/jev",
+              displayName: "jev",
+              createdAt: "2026-01-01T00:00:00.000Z",
+              apiFormats: ["openai.decisions"],
+            },
+          ]);
+        }
+        return null;
+      }),
+      ttl: vi.fn().mockResolvedValue(120),
+      set: vi.fn().mockResolvedValue("OK"),
+      setex: vi.fn().mockResolvedValue("OK"),
+    } as unknown as Redis;
+    const prisma = {
+      gatewayAiConnection: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: "conn-openai",
+            name: "Production OpenAI",
+            provider: "OPENAI",
+            allowedModels: null,
+            customModels: [],
+          },
+          {
+            id: "conn-anthropic",
+            name: "Anthropic",
+            provider: "ANTHROPIC",
+            allowedModels: null,
+            customModels: [],
+          },
+          {
+            id: "conn-vercel",
+            name: "Vercel AI Gateway",
+            provider: "VERCEL",
+            allowedModels: null,
+            customModels: [],
+          },
+        ]),
+      },
+    } as unknown as PrismaClient;
+
+    const service = new GatewayModelCatalogService(prisma, redis);
+
+    await expect(
+      service.listModelConnections("org-1", { apiFormat: "openai.decisions" }),
+    ).resolves.toEqual([
+      {
+        id: "conn-openai",
+        name: "Production OpenAI",
+        provider: "OPENAI",
+        allowedModels: null,
+      },
+      {
+        id: "conn-vercel",
+        name: "Vercel AI Gateway",
+        provider: "VERCEL",
+        allowedModels: null,
+      },
+    ]);
+
+    await expect(
+      service.refreshAllModels("org-1", false, {
+        apiFormat: "openai.decisions",
+      }),
+    ).resolves.toEqual([
+      {
+        connectionId: "conn-openai",
+        success: true,
+        models: ["gpt-6-luna"],
+        modelApiFormats: { "gpt-6-luna": ["openai.decisions"] },
+      },
+      {
+        connectionId: "conn-vercel",
+        success: true,
+        models: ["typesafe-ai/jev"],
+        modelApiFormats: { "typesafe-ai/jev": ["openai.decisions"] },
+      },
+    ]);
+    expect(redis.get).not.toHaveBeenCalledWith(
+      expect.stringContaining("conn-anthropic"),
+    );
+  });
 });

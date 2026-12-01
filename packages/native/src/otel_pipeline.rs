@@ -13,6 +13,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -38,6 +39,7 @@ pub struct OtelProcessingContext {
     pub file_key: String,
     pub now: String,
     pub is_langfuse_internal: bool,
+    pub shadow_timings: Option<bool>,
 }
 impl OtelProcessingContext {
     fn into_configs(self) -> (EventBuildConfig, StorageContext) {
@@ -173,6 +175,7 @@ impl Pipeline {
 
 #[napi]
 pub struct RustOtelBatch {
+    shadow_timings: bool,
     state: Arc<Mutex<Option<Pipeline>>>,
     evaluation_rows: Arc<Mutex<EvaluationRows>>,
 }
@@ -310,6 +313,28 @@ pub struct OtelCompletion {
     pub overflow_requests: Vec<OtelOverflowRequest>,
 }
 
+fn pipeline_task<T: Send + ToNapiValue + TypeName + 'static>(
+    shadow_stage: Option<&'static str>,
+    work: impl FnOnce() -> NativeResult<T> + Send + 'static,
+) -> AsyncTask<OwnedTask<T>> {
+    AsyncTask::new(OwnedTask::new(move || {
+        let Some(stage) = shadow_stage else {
+            return work();
+        };
+        let started = Instant::now();
+        let result = work();
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        if result.is_ok() {
+            metrics::histogram!(
+                "langfuse.shadow.ingestion.otel.stage_duration_ms",
+                "stage" => stage, "scope" => "native"
+            )
+            .record(elapsed_ms);
+        }
+        result
+    }))
+}
+
 #[napi]
 impl EarlyOtelBatch {
     /// Parse the compact document and return media and lookup requests for Node.
@@ -321,7 +346,9 @@ impl EarlyOtelBatch {
     ) -> napi::Result<AsyncTask<OwnedTask<PreparedOtelBatch>>> {
         let pipeline_memory = Arc::new(NativeMemory::new(&env, 0)?);
         let source = self.take_data().map_err(|error| to_js_error(env, error))?;
-        Ok(AsyncTask::new(OwnedTask::new(move || {
+        let shadow_timings = context.shadow_timings.unwrap_or(false);
+        let stage = shadow_timings.then_some("process");
+        Ok(pipeline_task(stage, move || {
             let (build_config, storage_context) = context.into_configs();
             let mut events = parse_events(&source, &build_config)?;
             media::restore_lookup_fields(&mut events, &source.media)?;
@@ -332,6 +359,7 @@ impl EarlyOtelBatch {
             pipeline.lookups = lookups;
             pipeline.refresh_memory();
             let batch = RustOtelBatch {
+                shadow_timings,
                 state: Arc::new(Mutex::new(Some(pipeline))),
                 evaluation_rows: Arc::default(),
             };
@@ -341,7 +369,7 @@ impl EarlyOtelBatch {
                 lookup_requests,
                 trace_ids,
             })
-        })))
+        }))
     }
 }
 
@@ -352,10 +380,11 @@ impl RustOtelBatch {
 
     fn run<T: Send + ToNapiValue + TypeName + 'static>(
         &self,
+        shadow_stage: Option<&'static str>,
         work: impl FnOnce(&mut Pipeline) -> NativeResult<T> + Send + 'static,
     ) -> AsyncTask<OwnedTask<T>> {
         let state = Arc::clone(&self.state);
-        AsyncTask::new(OwnedTask::new(move || {
+        pipeline_task(shadow_stage, move || {
             let mut guard = state
                 .lock()
                 .map_err(|_| failure("OTEL processing lock poisoned"))?;
@@ -372,7 +401,7 @@ impl RustOtelBatch {
                 guard.take();
             }
             result
-        }))
+        })
     }
 }
 
@@ -432,7 +461,7 @@ impl RustOtelBatch {
 
     #[napi(ts_return_type = "Promise<Buffer>")]
     pub fn media_body(&self, index: u32) -> AsyncTask<OwnedTask<Buffer>> {
-        self.run(move |state| {
+        self.run(None, move |state| {
             media::media_entry(state, index)?
                 .decode()
                 .map(Buffer::from)
@@ -463,7 +492,7 @@ impl RustOtelBatch {
             numbers: lookups.numbers.to_vec(),
         };
         let evaluation = self.evaluation_request(evaluation_filter_columns);
-        self.run(move |state| {
+        self.run(self.shadow_timings.then_some("complete"), move |state| {
             let lookups = lookups::decode(&lookups)?;
             validate_completion(state, &media_results, lookups.len(), overflow_limit_bytes)?;
             media::resolve_media_inner(state, media_results)?;
@@ -479,7 +508,7 @@ impl RustOtelBatch {
 
     #[napi(ts_return_type = "Promise<Buffer>")]
     pub fn overflow_body(&self, index: u32) -> AsyncTask<OwnedTask<Buffer>> {
-        self.run(move |state| {
+        self.run(None, move |state| {
             let request = state
                 .overflow_requests
                 .get(index as usize)
@@ -499,7 +528,9 @@ impl RustOtelBatch {
         trace_activity_ids: Option<Vec<String>>,
     ) -> AsyncTask<OwnedTask<FinalizedOtelBatch>> {
         let evaluation = self.evaluation_request(evaluation_filter_columns);
-        self.run(move |state| rows::finalize_inner(state, overflow, evaluation, trace_activity_ids))
+        self.run(None, move |state| {
+            rows::finalize_inner(state, overflow, evaluation, trace_activity_ids)
+        })
     }
 }
 
