@@ -466,11 +466,15 @@ export const Empty = meta.story({
     options: [],
     emptyMessage: "No models available.",
     onValueChange: fn(),
+    clearAction: { label: "Clear model", onClear: fn() },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
 
+    await expect(
+      canvas.queryByRole("button", { name: "Clear model" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("combobox"));
     await waitFor(() =>
       expect(body.getByText("No models available.")).toBeVisible(),

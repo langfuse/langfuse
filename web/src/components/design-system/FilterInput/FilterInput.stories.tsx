@@ -27,7 +27,6 @@ const meta = preview.meta({
 export const Default = meta.story({
   args: {
     onChange: fn(),
-    aiFilterGeneration: false,
     columns: [
       { id: "name", name: "Name", type: "string", internal: "name" },
       { id: "tokens", name: "Tokens", type: "number", internal: "tokens" },

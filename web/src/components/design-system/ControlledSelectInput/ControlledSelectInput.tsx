@@ -86,6 +86,7 @@ export function ControlledSelectInput<V extends string>({
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const container = useLayerContainer("popover");
+  const commandRef = React.useRef<HTMLDivElement>(null);
   const { open } = openState;
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && search) search.onValueChange("");
@@ -229,11 +230,18 @@ export function ControlledSelectInput<V extends string>({
             align={align}
             sideOffset={4}
             collisionPadding={dropdownWidth === "wide" ? 8 : undefined}
+            onOpenAutoFocus={(event) => {
+              if (search !== false || !commandRef.current) return;
+              event.preventDefault();
+              commandRef.current.focus();
+            }}
             onWheel={stopScrollPropagation()}
             onTouchMove={stopScrollPropagation()}
           >
             <InputDropdown.Root>
               <Command
+                ref={commandRef}
+                tabIndex={search === false ? -1 : undefined}
                 shouldFilter={false}
                 value={activeValue}
                 onValueChange={setActiveValue}

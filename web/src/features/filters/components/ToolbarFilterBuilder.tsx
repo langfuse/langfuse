@@ -1,13 +1,8 @@
 import { FilterInput } from "@/src/components/design-system/FilterInput/FilterInput";
-import { useMemo, type ComponentProps } from "react";
-import { singleFilter } from "@langfuse/shared";
+import { type ComponentProps } from "react";
 import { type FilterBuilderColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
-import { openAIFeaturesSettings } from "@/src/features/organizations/components/AIFeaturesDisabledNotice";
-import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
-import { useQueryProject } from "@/src/features/projects/hooks";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
-import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
-import { api, reportNonTrpcError } from "@/src/utils/api";
+import { useToolbarAiFilterGeneration } from "@/src/features/filters/hooks/useToolbarAiFilterGeneration";
 import { getFilterSummaryTokens } from "./FilterSummary";
 
 type ToolbarColumn = FilterBuilderColumn & {
@@ -27,53 +22,7 @@ export function ToolbarFilterBuilder({
   filterWithAI?: boolean;
 }) {
   const onAnalyticsEvent = useFilterBuilderAnalytics(tableName, isV4);
-  const { isLangfuseCloud } = useLangfuseCloudRegion();
-
-  const projectId = useProjectIdFromURL();
-  const { organization } = useQueryProject();
-  const { mutateAsync } =
-    api.naturalLanguageFilters.createCompletion.useMutation();
-
-  const aiFilterGeneration = useMemo<
-    ComponentProps<typeof FilterInput>["aiFilterGeneration"]
-  >(() => {
-    if (!filterWithAI || !isLangfuseCloud) return false;
-    if (organization?.aiFeaturesEnabled) {
-      return {
-        status: "enabled",
-        disabled: !projectId,
-        generate: async (prompt) => {
-          if (!projectId) return [];
-          try {
-            const result = await mutateAsync({ projectId, prompt });
-            return Array.isArray(result?.filters)
-              ? result.filters.flatMap((filter) => {
-                  const parsed = singleFilter.safeParse(filter);
-                  return parsed.success ? [parsed.data] : [];
-                })
-              : [];
-          } catch (error) {
-            reportNonTrpcError(error, "ai-filters");
-            throw error;
-          }
-        },
-      };
-    }
-    const organizationId = organization?.id;
-    return {
-      status: "disabled",
-      onOpenSettings: organizationId
-        ? () => openAIFeaturesSettings(organizationId)
-        : undefined,
-    };
-  }, [
-    filterWithAI,
-    isLangfuseCloud,
-    organization?.aiFeaturesEnabled,
-    organization?.id,
-    projectId,
-    mutateAsync,
-  ]);
+  const aiFilterGeneration = useToolbarAiFilterGeneration(filterWithAI);
 
   return (
     <FilterInput
@@ -82,10 +31,8 @@ export function ToolbarFilterBuilder({
         ...column,
         notice: alert ?? column.notice,
       }))}
-
       onAnalyticsEvent={onAnalyticsEvent}
       aiFilterGeneration={aiFilterGeneration}
-
       summary={getFilterSummaryTokens(props.value)}
       responsiveSummary
     />

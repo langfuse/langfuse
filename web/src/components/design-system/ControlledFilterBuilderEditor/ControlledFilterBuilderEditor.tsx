@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { useState, type ReactNode } from "react";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { Plus, X } from "@langfuse/icons";
 import {
   filterOperators,
@@ -12,6 +13,37 @@ import { Banner } from "../Banner/Banner";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
 import { ControlledMultiSelectInput } from "../ControlledMultiSelectInput/ControlledMultiSelectInput";
+
+// Numeric and text operators share a picker, so their equality values must differ.
+const NUMERIC_OPTION_PREFIX = "number:";
+
+const operatorSelectValue = (numeric: boolean, operator: string): string =>
+  numeric ? `${NUMERIC_OPTION_PREFIX}${operator}` : operator;
+
+const parseOperatorSelectValue = (
+  value: string,
+): { numeric: boolean; operator: string } =>
+  value.startsWith(NUMERIC_OPTION_PREFIX)
+    ? { numeric: true, operator: value.slice(NUMERIC_OPTION_PREFIX.length) }
+    : { numeric: false, operator: value };
+
+type OperatorOption<T extends string> = { value: T; label: string };
+
+// Unquoted values cannot distinguish 2 from "2". Offer numeric equality only
+// when the current filter already uses it.
+const textAndNumericOperatorOptions = <T extends string>(
+  textOptions: readonly OperatorOption<T>[],
+  numericOptions: readonly OperatorOption<string>[],
+  keepNumericEquals: boolean,
+): OperatorOption<string>[] => [
+  ...textOptions,
+  ...numericOptions
+    .filter((option) => option.value !== "=" || keepNumericEquals)
+    .map((option) => ({
+      value: operatorSelectValue(true, option.value),
+      label: option.value === "=" ? `${option.label} (number)` : option.label,
+    })),
+];
 
 type Option = { value: string; label: string; secondaryLabel?: string };
 
@@ -78,7 +110,7 @@ export type FilterBuilderColumn = ColumnDefinition & {
   hiddenUnlessSelected?: boolean;
   optionsLoading?: boolean;
   notice?: { severity: "info" | "warning" | "error"; message: string };
-  /** Allow entering values beyond the suggestions for option columns. */
+  /** Offer suggestions and allow values outside the supplied options. */
   allowCustomValues?: boolean;
 };
 
@@ -105,6 +137,8 @@ export function ControlledFilterBuilderEditor({
   onAnalyticsEvent,
 }: {
   draft: readonly FilterDraft[];
+  pickerState: FilterPickerState;
+  onPickerStateChange: (state: FilterPickerState) => void;
   onDraftChange: (
     draft: FilterDraft[],
     result: { validFilters: FilterState },
@@ -113,18 +147,9 @@ export function ControlledFilterBuilderEditor({
   operators?: Partial<Record<keyof typeof filterOperators, readonly string[]>>;
   disabled?: boolean;
   onAnalyticsEvent?: (event: FilterBuilderAnalyticsEvent) => void;
-} & (
-  | {
-      pickerState: FilterPickerState;
-      onPickerStateChange: (state: FilterPickerState) => void;
-    }
-  | { pickerState?: never; onPickerStateChange?: never }
-)) {
-  const [internalPickerState, setInternalPickerState] =
-    useState<FilterPickerState>({ status: "closed" });
-  const state = pickerState ?? internalPickerState;
-  const setPickerState = onPickerStateChange ?? setInternalPickerState;
-  const picker = state.status === "open" ? state : null;
+}) {
+  const [optionLayer, setOptionLayer] = useState<HTMLDivElement | null>(null);
+  const picker = pickerState.status === "open" ? pickerState : null;
   const findColumn = (identifier: string | undefined) =>
     columns.find((column) => column.name === identifier) ??
     columns.find(
@@ -134,15 +159,25 @@ export function ControlledFilterBuilderEditor({
     );
 
   const getOperators = (type: keyof typeof filterOperators) =>
-    filterOperators[type].filter(
-      (operator) => operatorOverrides?.[type]?.includes(operator) ?? true,
-    );
+    filterOperators[type].filter((operator) => {
+      if (!operatorOverrides) return true;
+      return operatorOverrides[type]?.includes(operator) ?? false;
+    });
 
   const parseFilter = (filter: FilterDraft) => {
     const parsed = singleFilter.safeParse(filter);
     if (!parsed.success) return undefined;
     const column = findColumn(parsed.data.column);
-    if (column?.type !== parsed.data.type) return undefined;
+    if (
+      column?.type !== parsed.data.type &&
+      !(
+        column?.type === "stringObject" &&
+        column.numericValues &&
+        parsed.data.type === "numberObject"
+      )
+    ) {
+      return undefined;
+    }
     return parsed.data;
   };
 
@@ -181,470 +216,549 @@ export function ControlledFilterBuilderEditor({
 
   return (
     <fieldset disabled={disabled} className="ph-no-capture grid min-w-0 gap-2">
-      {draft.map((filter, index) => {
-        const column = findColumn(filter.column);
-        const pickerState = (field: NonNullable<typeof picker>["field"]) => {
-          const active =
-            picker?.rowIndex === index && picker.field === field
-              ? picker
-              : null;
-          return {
-            openState: {
-              open: active !== null,
-              onOpenChange: (open: boolean) => {
-                if (open && !active) {
-                  const next = {
-                    status: "open" as const,
-                    rowIndex: index,
-                    search: "",
-                  };
-                  if (field === "value") {
-                    if (column)
-                      setPickerState({ ...next, field, columnId: column.id });
-                  } else {
-                    setPickerState({ ...next, field });
-                  }
-                } else if (!open && active) {
-                  setPickerState({ status: "closed" });
-                }
-              },
-            },
-            searchState: {
-              value: active?.search ?? "",
-              onValueChange: (search: string) => {
-                if (active && search !== active.search) {
-                  setPickerState({ ...active, search });
-                }
-              },
-            },
-          };
-        };
-        const columnPicker = pickerState("column");
-        const operators = column ? getOperators(column.type) : [];
-        const position = normalizeLegacySessionPositionInTraceKey(filter.key);
-        const needsOrdinal =
-          position === "nthFromStart" || position === "nthFromEnd";
-        const numberColumn = column?.type === "number" ? column : undefined;
-        const date =
-          filter.type === "datetime" && filter.value instanceof Date
-            ? filter.value
-            : undefined;
-        const objectColumn =
-          column?.type === "numberObject" ||
-          column?.type === "booleanObject" ||
-          column?.type === "stringObject"
-            ? column
-            : undefined;
-        const notice = column?.notice;
-        const keyLabel = column?.type === "stringObject" ? "Key" : "Score";
-        const keyOptions = objectColumn?.keyOptions?.filter(Boolean) ?? [];
-        const suggestedValues =
-          column?.type === "stringObject"
-            ? column.valueSuggestionsByKey
-            : undefined;
-        const suggestStringObject = suggestedValues !== undefined;
-        const metadataKey = filter.key ?? "";
-        const valueSuggestions =
-          suggestedValues && Object.hasOwn(suggestedValues, metadataKey)
-            ? suggestedValues[metadataKey]
-            : [];
-        const customOption = ({ query }: { query: string }) =>
-          query
-            ? { value: query, label: query, secondaryLabel: "Use custom value" }
-            : undefined;
-        const categoryColumn =
-          column?.type === "categoryOptions" ? column : undefined;
-        let valueOptions;
-        if (categoryColumn) {
-          valueOptions = (
-            categoryColumn.options.find(({ label }) => label === filter.key)
-              ?.values ?? []
-          ).map((value) => ({ value, label: value }));
-        } else if (
-          column?.type === "arrayOptions" ||
-          column?.type === "stringOptions"
-        ) {
-          valueOptions = column.options.map(({ value, displayValue }) => ({
-            value,
-            label: displayValue ?? value,
-          }));
-        }
-        const valueSearch = pickerState("value").searchState.value.trim();
-        const selectedValues = Array.isArray(filter.value) ? filter.value : [];
-        const allowsCustomValues =
-          (column?.type === "stringOptions" ||
-            column?.type === "arrayOptions") &&
-          column.allowCustomValues;
-        const multiOptions = valueOptions ?? [];
-        const availableOptions = allowsCustomValues
-          ? [
-              ...multiOptions,
-              ...selectedValues
+      <PopoverLayerProvider container={optionLayer}>
+        {draft.map((filter, index) => (
+          <FilterRow
+            key={index}
+            index={index}
+            filter={filter}
+            column={findColumn(filter.column)}
+            columns={columns}
+            getOperators={getOperators}
+            picker={picker?.rowIndex === index ? picker : null}
+            setPickerState={onPickerStateChange}
+            updateRow={(next) =>
+              updateDraft(
+                draft.map((row, rowIndex) => (rowIndex === index ? next : row)),
+                { type: "edit", index },
+              )
+            }
+            onRemove={() => {
+              if (picker) onPickerStateChange({ status: "closed" });
+              updateDraft(
+                draft.filter((_, rowIndex) => rowIndex !== index),
+                { type: "remove" },
+              );
+            }}
+          />
+        ))}
+        <div className="border-t pt-2">
+          <button
+            type="button"
+            className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
+            onClick={() => updateDraft([...draft, {}], { type: "add" })}
+          >
+            <Plus size="base" color="default" />
+            Add filter
+          </button>
+        </div>
+      </PopoverLayerProvider>
+      <div ref={setOptionLayer} className="contents" />
+    </fieldset>
+  );
+}
+
+function FilterRowField({ children }: { children: ReactNode }) {
+  return <div className="min-w-0 flex-[1_1_7rem]">{children}</div>;
+}
+
+function operatorNeedsNoValue(operator: FilterDraft["operator"]) {
+  return (
+    operator === "is not empty" ||
+    operator === "is set" ||
+    operator === "is not set"
+  );
+}
+
+function FilterRow({
+  index,
+  filter,
+  column,
+  columns,
+  getOperators,
+  picker,
+  setPickerState,
+  updateRow,
+  onRemove,
+}: {
+  index: number;
+  filter: FilterDraft;
+  column: FilterBuilderColumn | undefined;
+  columns: readonly FilterBuilderColumn[];
+  getOperators: (
+    type: keyof typeof filterOperators,
+  ) => readonly NonNullable<FilterDraft["operator"]>[];
+  picker: Extract<FilterPickerState, { status: "open" }> | null;
+  setPickerState: (state: FilterPickerState) => void;
+  updateRow: (filter: FilterDraft) => void;
+  onRemove: () => void;
+}) {
+  const pickerState = (field: NonNullable<typeof picker>["field"]) => {
+    const active = picker?.field === field ? picker : null;
+    const onOpenChange = (open: boolean) => {
+      if (!open) {
+        if (active) setPickerState({ status: "closed" });
+        return;
+      }
+      if (active) return;
+      const next = { status: "open" as const, rowIndex: index, search: "" };
+      if (field === "value") {
+        if (column) setPickerState({ ...next, field, columnId: column.id });
+        return;
+      }
+      setPickerState({ ...next, field });
+    };
+    return {
+      openState: { open: active !== null, onOpenChange },
+      searchState: {
+        value: active?.search ?? "",
+        onValueChange: (search: string) => {
+          if (active && search !== active.search) {
+            setPickerState({ ...active, search });
+          }
+        },
+      },
+    };
+  };
+  const columnPicker = pickerState("column");
+  const numericObjectValues =
+    column?.type === "stringObject" && column.numericValues;
+  const operators = column
+    ? getOperators(column.type).map((operator) => ({
+        value: operator,
+        label: operator,
+      }))
+    : [];
+  const operatorOptions = numericObjectValues
+    ? textAndNumericOperatorOptions(
+        operators,
+        getOperators("numberObject").map((operator) => ({
+          value: operator,
+          label: operator,
+        })),
+        filter.type === "numberObject" && filter.operator === "=",
+      )
+    : operators;
+  const position = normalizeLegacySessionPositionInTraceKey(filter.key);
+  const objectColumn =
+    column?.type === "numberObject" ||
+    column?.type === "booleanObject" ||
+    column?.type === "stringObject"
+      ? column
+      : undefined;
+  const notice = column?.notice;
+  const keyLabel = column?.type === "stringObject" ? "Key" : "Score";
+  const keyOptions = objectColumn?.keyOptions?.filter(Boolean) ?? [];
+  const suggestedValues =
+    column?.type === "stringObject" ? column.valueSuggestionsByKey : undefined;
+  const suggestStringObject = suggestedValues !== undefined;
+  const categoryColumn =
+    column?.type === "categoryOptions" ? column : undefined;
+
+  const changeColumn = ({ value: name }: Option) => {
+    const selected = columns.find((column) => column.name === name);
+    if (!selected) return;
+    const operator = getOperators(selected.type)[0];
+    if (!operator) return;
+    let value: FilterDraft["value"];
+    if (selected.type === "null" || operatorNeedsNoValue(operator)) {
+      value = "";
+    } else if (
+      selected.type === "booleanObject" ||
+      selected.type === "boolean"
+    ) {
+      value = true;
+    }
+    updateRow({
+      column: name,
+      type: selected.type,
+      operator,
+      key: selected.type === "positionInTrace" ? "last" : undefined,
+      value,
+    });
+  };
+
+  const changeOperator = ({ value }: Option) => {
+    if (!operatorOptions.some((option) => option.value === value)) return;
+    const { numeric, operator: selectedOperator } =
+      parseOperatorSelectValue(value);
+    let type = filter.type;
+    if (numericObjectValues) {
+      type = numeric ? "numberObject" : "stringObject";
+    }
+    const operatorType = type ?? column?.type;
+    if (!operatorType) return;
+    const operator = getOperators(operatorType).find(
+      (operator) => operator === selectedOperator,
+    );
+    if (!operator) return;
+    const previousValue = type === filter.type ? filter.value : undefined;
+    updateRow({
+      ...filter,
+      type,
+      operator,
+      value: operatorNeedsNoValue(operator) ? "" : previousValue,
+    });
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterRowField>
+          <ControlledSelectInput
+            aria-label="Column"
+            placeholder="Column"
+            {...searchableOptions(
+              columns
                 .filter(
-                  (value) =>
-                    !multiOptions.some((option) => option.value === value),
+                  ({ name, hiddenUnlessSelected }) =>
+                    column?.name === name || !hiddenUnlessSelected,
                 )
-                .map((value) => ({ value, label: value })),
-            ]
-          : multiOptions;
-        const additionalValue =
-          allowsCustomValues &&
-          valueSearch !== "" &&
-          !availableOptions.some((option) => option.value === valueSearch)
-            ? {
-                value: valueSearch,
-                label: valueSearch,
-                secondaryLabel: "Add value",
-              }
-            : undefined;
-        const updateRow = (next: FilterDraft) =>
-          updateDraft(
-            draft.map((row, rowIndex) => (rowIndex === index ? next : row)),
-            { type: "edit", index },
-          );
-
-        return (
-          <Fragment key={index}>
-            <div className="flex flex-wrap items-center gap-2 [&>*:not(:last-child)]:w-auto [&>*:not(:last-child)]:min-w-0 [&>*:not(:last-child)]:flex-[1_1_7rem]">
-              <ControlledSelectInput
-                aria-label="Column"
-                placeholder="Column"
-                {...searchableOptions(
-                  columns
-                    .filter(
-                      ({ name, hiddenUnlessSelected }) =>
-                        column?.name === name || !hiddenUnlessSelected,
-                    )
-                    .map(({ name }) => ({ value: name, label: name })),
-                  column?.name ?? "",
-                  columnPicker.searchState.value,
-                )}
-                openState={columnPicker.openState}
-                search={{
-                  placeholder: "Search columns",
-                  ...columnPicker.searchState,
-                }}
-                noCapture
-                onValueChange={({ value: name }) => {
-                  const selected = columns.find(
-                    (column) => column.name === name,
-                  );
-                  if (!selected) return;
-                  const operator = getOperators(selected.type)[0];
-                  if (!operator) return;
-                  let value: FilterDraft["value"];
-                  if (
-                    selected.type === "null" ||
-                    operator === "is not empty" ||
-                    operator === "is set" ||
-                    operator === "is not set"
-                  ) {
-                    value = "";
-                  } else if (
-                    selected.type === "booleanObject" ||
-                    selected.type === "boolean"
-                  ) {
-                    value = true;
-                  }
-                  updateRow({
-                    column: name,
-                    type: selected.type,
-                    operator,
-                    key:
-                      selected.type === "positionInTrace" ? "last" : undefined,
-                    value,
-                  });
-                }}
-              />
-              {suggestStringObject && (
-                <ControlledSelectInput
-                  aria-label="Key"
-                  placeholder="Key"
-                  {...searchableOptions(
-                    keyOptions.map((key) => ({
-                      value: key,
-                      label: key,
-                    })),
-                    filter.key ?? "",
-                    pickerState("key").searchState.value,
-                    customOption({
-                      query: pickerState("key").searchState.value.trim(),
-                    }),
-                  )}
-                  openState={pickerState("key").openState}
-                  search={{
-                    placeholder: "Search keys",
-                    ...pickerState("key").searchState,
-                  }}
-
-                  noCapture
-                  onValueChange={({ value: key }) =>
-                    updateRow({ ...filter, key })
-                  }
-                />
-              )}
-              {!suggestStringObject &&
-                (categoryColumn || keyOptions.length > 0) && (
-                  <ControlledSelectInput
-                    search={false}
-                    aria-label={keyLabel}
-                    openState={pickerState("key").openState}
-                    placeholder={keyLabel}
-                    {...fixedOptions(
-                      (categoryColumn
-                        ? categoryColumn.options.map(({ label }) => label)
-                        : keyOptions
-                      ).map((key) => ({ value: key, label: key })),
-                      filter.key ?? "",
-                    )}
-                    noCapture
-                    onValueChange={({ value: key }) =>
-                      updateRow({
-                        ...filter,
-                        key,
-                        value: categoryColumn ? undefined : filter.value,
-                      })
-                    }
-                  />
-                )}
-              {!suggestStringObject &&
-                objectColumn &&
-                keyOptions.length === 0 && (
-                  <Input
-                    aria-label={keyLabel}
-                    placeholder={keyLabel}
-                    value={filter.key ?? ""}
-                    noCapture
-                    onChange={(event) =>
-                      updateRow({ ...filter, key: event.target.value })
-                    }
-                  />
-                )}
-              {filter.type === "positionInTrace" && (
-                <ControlledSelectInput
-                  search={false}
-                  aria-label="Position"
-                  openState={pickerState("position").openState}
-                  placeholder="Position"
-                  {...fixedOptions(
-                    [
-                      { value: "first", label: "First" },
-                      { value: "last", label: "Last" },
-                      { value: "nthFromStart", label: "Nth from start" },
-                      { value: "nthFromEnd", label: "Nth from end" },
-                    ],
-                    position ?? "last",
-                  )}
-                  onValueChange={({ value: key }) => {
-                    const ordinal =
-                      typeof filter.value === "number" ? filter.value : 1;
-                    const needsOrdinal =
-                      key === "nthFromStart" || key === "nthFromEnd";
-                    updateRow({
-                      ...filter,
-                      key,
-                      value: needsOrdinal ? ordinal : undefined,
-                    });
-                  }}
-                />
-              )}
-              <ControlledSelectInput
-                search={false}
-                aria-label="Operator"
-                openState={pickerState("operator").openState}
-                placeholder="Operator"
-                {...fixedOptions(
-                  operators.map((operator) => ({
-                    value: operator,
-                    label: operator,
-                  })),
-                  filter.operator ?? "",
-                )}
-                disabled={!column}
-                onValueChange={({ value: operator }) => {
-                  const selected = operators.find(
-                    (option) => option === operator,
-                  );
-                  if (!column || !selected) return;
-                  const needsNoValue =
-                    operator === "is not empty" ||
-                    operator === "is set" ||
-                    operator === "is not set";
-                  updateRow({
-                    ...filter,
-                    operator: selected,
-                    value: needsNoValue ? "" : filter.value,
-                  });
-                }}
-              />
-              {(filter.type === "string" || filter.type === "stringObject") &&
-                filter.operator !== "is not empty" &&
-                filter.operator !== "is set" &&
-                filter.operator !== "is not set" &&
-                (suggestStringObject ? (
-                  <ControlledSelectInput
-                    aria-label="Value"
-                    placeholder="Value"
-                    {...searchableOptions(
-                      valueSuggestions.map(({ value, displayValue }) => ({
-                        value,
-                        label: displayValue ?? value,
-                      })),
-                      typeof filter.value === "string" ? filter.value : "",
-                      pickerState("value").searchState.value,
-                      customOption({
-                        query: pickerState("value").searchState.value.trim(),
-                      }),
-                    )}
-                    openState={pickerState("value").openState}
-                    search={{
-                      placeholder: "Search values",
-                      ...pickerState("value").searchState,
-                    }}
-
-                    noCapture
-                    onValueChange={({ value: value }) =>
-                      updateRow({ ...filter, value })
-                    }
-                  />
-                ) : (
-                  <Input
-                    aria-label="Value"
-                    placeholder="Value"
-                    value={typeof filter.value === "string" ? filter.value : ""}
-                    noCapture
-                    onChange={(event) =>
-                      updateRow({ ...filter, value: event.target.value })
-                    }
-                  />
-                ))}
-              {(filter.type === "number" ||
-                filter.type === "numberObject" ||
-                (filter.type === "positionInTrace" && needsOrdinal)) && (
-                <Input
-                  aria-label="Value"
-                  placeholder="Value"
-                  type="number"
-                  min={
-                    filter.type === "positionInTrace" ? 1 : numberColumn?.min
-                  }
-                  step={
-                    filter.type === "positionInTrace"
-                      ? 1
-                      : (numberColumn?.step ?? "any")
-                  }
-                  value={typeof filter.value === "number" ? filter.value : ""}
-                  noCapture
-                  onChange={(event) => {
-                    const value = event.target.valueAsNumber;
-                    const valid =
-                      filter.type === "positionInTrace"
-                        ? Number.isInteger(value) && value >= 1
-                        : Number.isFinite(value);
-                    updateRow({
-                      ...filter,
-                      value: valid ? value : undefined,
-                    });
-                  }}
-                />
-              )}
-              {filter.type === "datetime" && (
-                <Input
-                  aria-label="Date and time"
-                  type="datetime-local"
-                  step={1}
-                  noCapture
-                  value={
-                    date && Number.isFinite(date.getTime())
-                      ? new Date(
-                          date.getTime() - date.getTimezoneOffset() * 60_000,
-                        )
-                          .toISOString()
-                          .slice(0, 19)
-                      : ""
-                  }
-                  onChange={(event) => {
-                    const input = event.target.value;
-                    updateRow({
-                      ...filter,
-                      value: input ? new Date(input) : undefined,
-                    });
-                  }}
-                />
-              )}
-              {(filter.type === "booleanObject" ||
-                filter.type === "boolean") && (
-                <ControlledSelectInput
-                  search={false}
-                  aria-label="Value"
-                  placeholder="Value"
-                  openState={pickerState("value").openState}
-                  {...fixedOptions(
-                    [
-                      { value: "true", label: "true" },
-                      { value: "false", label: "false" },
-                    ],
-                    typeof filter.value === "boolean"
-                      ? String(filter.value)
-                      : "",
-                  )}
-                  noCapture
-                  onValueChange={({ value: value }) =>
-                    updateRow({ ...filter, value: value === "true" })
-                  }
-                />
-              )}
-              {valueOptions && (
-                <ControlledMultiSelectInput
-                  {...pickerState("value")}
-                  aria-label="Values"
-                  placeholder="Value"
-                  searchPlaceholder="Search values"
-                  emptyMessage={
-                    column?.optionsLoading
-                      ? "Loading values…"
-                      : "No values found."
-                  }
-                  options={matchingOptions(availableOptions, valueSearch)}
-                  additionalOption={additionalValue}
-                  value={Array.isArray(filter.value) ? filter.value : []}
-                  selectedLabel={
-                    Array.isArray(filter.value) ? filter.value.join(", ") : ""
-                  }
-                  onValueChange={(value) => updateRow({ ...filter, value })}
-                />
-              )}
-              <button
-                type="button"
-                aria-label={`Remove filter ${index + 1}`}
-                className="hover:bg-accent focus-visible:ring-ring grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
-                onClick={() => {
-                  if (picker) setPickerState({ status: "closed" });
-                  updateDraft(
-                    draft.filter((_, rowIndex) => rowIndex !== index),
-                    { type: "remove" },
-                  );
-                }}
-              >
-                <X size="base" color="default" />
-              </button>
-            </div>
-            {notice && (
-              <Banner variant={notice.severity}>{notice.message}</Banner>
+                .map(({ name }) => ({ value: name, label: name })),
+              column?.name ?? "",
+              columnPicker.searchState.value,
             )}
-          </Fragment>
-        );
-      })}
-      <div className="border-t pt-2">
+            openState={columnPicker.openState}
+            search={{
+              placeholder: "Search columns",
+              ...columnPicker.searchState,
+            }}
+            noCapture
+            onValueChange={changeColumn}
+          />
+        </FilterRowField>
+        {suggestStringObject && (
+          <FilterRowField>
+            <ControlledSelectInput
+              aria-label="Key"
+              placeholder="Key"
+              {...searchableOptions(
+                keyOptions.map((key) => ({
+                  value: key,
+                  label: key,
+                })),
+                filter.key ?? "",
+                pickerState("key").searchState.value,
+                customOption(pickerState("key").searchState.value.trim()),
+              )}
+              openState={pickerState("key").openState}
+              search={{
+                placeholder: "Search keys",
+                ...pickerState("key").searchState,
+              }}
+
+              noCapture
+              onValueChange={({ value: key }) => updateRow({ ...filter, key })}
+            />
+          </FilterRowField>
+        )}
+        {!suggestStringObject && (categoryColumn || keyOptions.length > 0) && (
+          <FilterRowField>
+            <ControlledSelectInput
+              search={false}
+              aria-label={keyLabel}
+              openState={pickerState("key").openState}
+              placeholder={keyLabel}
+              {...fixedOptions(
+                (categoryColumn
+                  ? categoryColumn.options.map(({ label }) => label)
+                  : keyOptions
+                ).map((key) => ({ value: key, label: key })),
+                filter.key ?? "",
+              )}
+              noCapture
+              onValueChange={({ value: key }) =>
+                updateRow({
+                  ...filter,
+                  key,
+                  value: categoryColumn ? undefined : filter.value,
+                })
+              }
+            />
+          </FilterRowField>
+        )}
+        {!suggestStringObject && objectColumn && keyOptions.length === 0 && (
+          <FilterRowField>
+            <Input
+              aria-label={keyLabel}
+              placeholder={keyLabel}
+              value={filter.key ?? ""}
+              noCapture
+              onChange={(event) =>
+                updateRow({ ...filter, key: event.target.value })
+              }
+            />
+          </FilterRowField>
+        )}
+        {filter.type === "positionInTrace" && (
+          <FilterRowField>
+            <ControlledSelectInput
+              search={false}
+              aria-label="Position"
+              openState={pickerState("position").openState}
+              placeholder="Position"
+              {...fixedOptions(
+                [
+                  { value: "first", label: "First" },
+                  { value: "last", label: "Last" },
+                  { value: "nthFromStart", label: "Nth from start" },
+                  { value: "nthFromEnd", label: "Nth from end" },
+                ],
+                position ?? "last",
+              )}
+              onValueChange={({ value: key }) => {
+                const ordinal =
+                  typeof filter.value === "number" ? filter.value : 1;
+                const needsOrdinal =
+                  key === "nthFromStart" || key === "nthFromEnd";
+                updateRow({
+                  ...filter,
+                  key,
+                  value: needsOrdinal ? ordinal : undefined,
+                });
+              }}
+            />
+          </FilterRowField>
+        )}
+        <FilterRowField>
+          <ControlledSelectInput
+            search={false}
+            aria-label="Operator"
+            openState={pickerState("operator").openState}
+            placeholder="Operator"
+            {...fixedOptions(
+              operatorOptions,
+              operatorSelectValue(
+                !!numericObjectValues && filter.type === "numberObject",
+                filter.operator ?? "",
+              ),
+            )}
+            disabled={!column || operatorOptions.length === 0}
+            onValueChange={changeOperator}
+          />
+        </FilterRowField>
+        <FilterValueFields
+          filter={filter}
+          column={column}
+          picker={pickerState("value")}
+          onValueChange={(value) => updateRow({ ...filter, value })}
+        />
         <button
           type="button"
-          className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
-          onClick={() => updateDraft([...draft, {}], { type: "add" })}
+          aria-label={`Remove filter ${index + 1}`}
+          className="hover:bg-accent focus-visible:ring-ring grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
+          onClick={onRemove}
         >
-          <Plus size="base" color="default" />
-          Add filter
+          <X size="base" color="default" />
         </button>
       </div>
-    </fieldset>
+      {notice && <Banner variant={notice.severity}>{notice.message}</Banner>}
+    </>
+  );
+}
+
+function customOption(query: string) {
+  return query
+    ? { value: query, label: query, secondaryLabel: "Use custom value" }
+    : undefined;
+}
+
+function FilterValueFields({
+  filter,
+  column,
+  picker,
+  onValueChange,
+}: {
+  filter: FilterDraft;
+  column: FilterBuilderColumn | undefined;
+  picker: Pick<
+    React.ComponentProps<typeof ControlledMultiSelectInput>,
+    "openState" | "searchState"
+  >;
+  onValueChange: (value: FilterDraft["value"]) => void;
+}) {
+  const position = normalizeLegacySessionPositionInTraceKey(filter.key);
+  const needsOrdinal = position === "nthFromStart" || position === "nthFromEnd";
+  const numberColumn = column?.type === "number" ? column : undefined;
+  const date = filter.value instanceof Date ? filter.value : undefined;
+  const suggestedValues =
+    column?.type === "stringObject" ? column.valueSuggestionsByKey : undefined;
+  const metadataKey = filter.key ?? "";
+  const metadataSuggestions =
+    suggestedValues && Object.hasOwn(suggestedValues, metadataKey)
+      ? suggestedValues[metadataKey]
+      : undefined;
+  const stringSuggestions =
+    column?.type === "string" && column.allowCustomValues
+      ? column.options
+      : undefined;
+  const valueSuggestions = stringSuggestions ?? metadataSuggestions ?? [];
+  const suggestStringValue =
+    suggestedValues !== undefined || !!stringSuggestions;
+  const valueOptions = (() => {
+    if (column?.type === "categoryOptions") {
+      return (
+        column.options.find(({ label }) => label === filter.key)?.values ?? []
+      ).map((value) => ({ value, label: value }));
+    }
+    if (column?.type === "arrayOptions" || column?.type === "stringOptions") {
+      return column.options.map(({ value, displayValue }) => ({
+        value,
+        label: displayValue ?? value,
+      }));
+    }
+    return undefined;
+  })();
+  const valueSearch = picker.searchState.value.trim();
+  const selectedValues = Array.isArray(filter.value) ? filter.value : [];
+  const allowsCustomValues =
+    (column?.type === "stringOptions" || column?.type === "arrayOptions") &&
+    column.allowCustomValues;
+  const multiOptions = valueOptions ?? [];
+  const availableOptions = allowsCustomValues
+    ? [
+        ...multiOptions,
+        ...selectedValues
+          .filter(
+            (value) => !multiOptions.some((option) => option.value === value),
+          )
+          .map((value) => ({ value, label: value })),
+      ]
+    : multiOptions;
+  const additionalValue =
+    allowsCustomValues &&
+    valueSearch !== "" &&
+    !availableOptions.some((option) => option.value === valueSearch)
+      ? { value: valueSearch, label: valueSearch, secondaryLabel: "Add value" }
+      : undefined;
+
+  return (
+    <>
+      {(filter.type === "string" || filter.type === "stringObject") &&
+        !operatorNeedsNoValue(filter.operator) && (
+          <FilterRowField>
+            {suggestStringValue ? (
+              <ControlledSelectInput
+                aria-label="Value"
+                placeholder="Value"
+                {...searchableOptions(
+                  valueSuggestions.map(({ value, displayValue }) => ({
+                    value,
+                    label: displayValue ?? value,
+                    secondaryLabel:
+                      column?.id === "evaluatorId" && displayValue
+                        ? value
+                        : undefined,
+                  })),
+                  typeof filter.value === "string" ? filter.value : "",
+                  picker.searchState.value,
+                  customOption(valueSearch),
+                )}
+                openState={picker.openState}
+                search={{
+                  placeholder: "Search values",
+                  ...picker.searchState,
+                }}
+
+                noCapture
+                onValueChange={({ value }) => onValueChange(value)}
+              />
+            ) : (
+              <Input
+                aria-label="Value"
+                placeholder="Value"
+                value={typeof filter.value === "string" ? filter.value : ""}
+                noCapture
+                onChange={(event) => onValueChange(event.target.value)}
+              />
+            )}
+          </FilterRowField>
+        )}
+      {(filter.type === "number" ||
+        filter.type === "numberObject" ||
+        (filter.type === "positionInTrace" && needsOrdinal)) && (
+        <FilterRowField>
+          <Input
+            aria-label="Value"
+            placeholder="Value"
+            type="number"
+            min={filter.type === "positionInTrace" ? 1 : numberColumn?.min}
+            step={
+              filter.type === "positionInTrace"
+                ? 1
+                : (numberColumn?.step ?? "any")
+            }
+            value={typeof filter.value === "number" ? filter.value : ""}
+            noCapture
+            onChange={(event) => {
+              const value = event.target.valueAsNumber;
+              const valid =
+                filter.type === "positionInTrace"
+                  ? Number.isInteger(value) && value >= 1
+                  : Number.isFinite(value);
+              onValueChange(valid ? value : undefined);
+            }}
+          />
+        </FilterRowField>
+      )}
+      {filter.type === "datetime" && (
+        <FilterRowField>
+          <Input
+            aria-label="Date and time"
+            type="datetime-local"
+            step={1}
+            noCapture
+            value={
+              date && Number.isFinite(date.getTime())
+                ? new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
+                    .toISOString()
+                    .slice(0, 19)
+                : ""
+            }
+            onChange={(event) => {
+              const input = event.target.value;
+              onValueChange(input ? new Date(input) : undefined);
+            }}
+          />
+        </FilterRowField>
+      )}
+      {(filter.type === "booleanObject" || filter.type === "boolean") && (
+        <FilterRowField>
+          <ControlledSelectInput
+            search={false}
+            aria-label="Value"
+            placeholder="Value"
+            openState={picker.openState}
+            {...fixedOptions(
+              [
+                { value: "true", label: "true" },
+                { value: "false", label: "false" },
+              ],
+              typeof filter.value === "boolean" ? String(filter.value) : "",
+            )}
+            noCapture
+            onValueChange={({ value }) => onValueChange(value === "true")}
+          />
+        </FilterRowField>
+      )}
+      {valueOptions && (
+        <FilterRowField>
+          <ControlledMultiSelectInput
+            {...picker}
+            aria-label="Values"
+            placeholder="Value"
+            searchPlaceholder="Search values"
+            emptyMessage={
+              column?.optionsLoading ? "Loading values…" : "No values found."
+            }
+            options={matchingOptions(availableOptions, valueSearch)}
+            additionalOption={additionalValue}
+            value={selectedValues}
+            selectedLabel={selectedValues.join(", ")}
+            onValueChange={onValueChange}
+          />
+        </FilterRowField>
+      )}
+    </>
   );
 }

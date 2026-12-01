@@ -107,7 +107,6 @@ function StandardControls() {
     <Row name="standard">
       <Field name="filter" label="FilterInput">
         <FilterInput
-          aiFilterGeneration={false}
           columns={[
             { id: "name", name: "Name", type: "string", internal: "name" },
           ]}

@@ -137,7 +137,6 @@ function RunAggregateHeader({
       </span>
       <div className="flex w-fit shrink-0 gap-1">
         <FilterBuilderDropdown
-          aiFilterGeneration={false}
           columns={scoreColumns}
           value={filters}
           onChange={(nextFilters) => updateRunFilters(runId, nextFilters)}

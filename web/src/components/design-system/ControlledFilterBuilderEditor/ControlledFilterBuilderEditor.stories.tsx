@@ -6,6 +6,8 @@ import { ControlledFilterBuilderEditor } from "./ControlledFilterBuilderEditor";
 const defaultArgs = {
   columns: [{ id: "name", name: "Name", type: "string", internal: "name" }],
   draft: [{}],
+  pickerState: { status: "closed" },
+  onPickerStateChange: fn(),
   onDraftChange: fn(),
 } satisfies ComponentProps<typeof ControlledFilterBuilderEditor>;
 
@@ -19,12 +21,17 @@ export const ExternalDraft = meta.story({
       ComponentProps<typeof ControlledFilterBuilderEditor>["draft"]
     >(args.draft);
     const [editorVersion, setEditorVersion] = useState(0);
+    const [pickerState, setPickerState] = useState<
+      ComponentProps<typeof ControlledFilterBuilderEditor>["pickerState"]
+    >(args.pickerState);
 
     return (
       <>
         <ControlledFilterBuilderEditor
           {...args}
           draft={draft}
+          pickerState={pickerState}
+          onPickerStateChange={setPickerState}
           key={editorVersion}
           onDraftChange={(next, result) => {
             setDraft(next);
@@ -36,6 +43,7 @@ export const ExternalDraft = meta.story({
           onClick={() => {
             setEditorVersion(editorVersion + 1);
             setDraft([{}]);
+            setPickerState({ status: "closed" });
           }}
         >
           Reset draft

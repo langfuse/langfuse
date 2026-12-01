@@ -1,6 +1,6 @@
-import { useState, type ComponentProps } from "react";
+import { type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
-import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 import { ControlledFilterBuilderEditor } from "../ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 
 type ControlledEditorProps = ComponentProps<
@@ -9,6 +9,7 @@ type ControlledEditorProps = ComponentProps<
 
 export function FilterBuilderEditor({
   initialFilters,
+  appliedFilters,
   onFiltersChange,
   ...props
 }: Pick<
@@ -18,25 +19,26 @@ export function FilterBuilderEditor({
   onFiltersChange: (filters: FilterState) => void;
   /** Seed for this editing session. Remount to reset an in-progress draft. */
   initialFilters: FilterState;
+  /** Follow external updates while the local draft has no incomplete edits. */
+  appliedFilters?: FilterState;
 }) {
-  const [draft, setDraft] = useState<ControlledEditorProps["draft"]>(
-    initialFilters.length > 0 ? initialFilters : [{}],
-  );
-  const [optionLayer, setOptionLayer] = useState<HTMLDivElement | null>(null);
+  const editor = useFilterEditorSession({
+    initialFilters,
+    appliedFilters,
+    preserveIncompleteEdits: true,
+  });
 
   return (
-    <div className="ph-no-capture contents">
-      <PopoverLayerProvider container={optionLayer}>
-        <ControlledFilterBuilderEditor
-          {...props}
-          draft={draft}
-          onDraftChange={(next, { validFilters }) => {
-            setDraft(next);
-            onFiltersChange(validFilters);
-          }}
-        />
-      </PopoverLayerProvider>
-      <div ref={setOptionLayer} className="contents" />
-    </div>
+    <ControlledFilterBuilderEditor
+      key={editor.version}
+      {...props}
+      draft={editor.draft}
+      pickerState={editor.pickerState}
+      onPickerStateChange={editor.setPickerState}
+      onDraftChange={(draft, { validFilters }) => {
+        editor.editDraft(draft, validFilters);
+        onFiltersChange(validFilters);
+      }}
+    />
   );
 }

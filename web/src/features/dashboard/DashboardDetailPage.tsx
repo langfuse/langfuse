@@ -1309,7 +1309,6 @@ function DashboardDetailView({ readPath }: { readPath: ResolvedReadPath }) {
                           className="my-0 w-auto overflow-hidden"
                         />
                         <FilterInput
-                          aiFilterGeneration={false}
                           columns={filterColumns}
                           value={currentFilters}
                           onChange={setCurrentFilters}

@@ -25,7 +25,9 @@ function formatValue(filter: FilterCondition) {
       return String(filter.value);
     case "null":
       return "";
-    default:
+    case "string":
+    case "stringObject":
+    case "categoryOptions":
       return `"${filter.value}"`;
   }
 }

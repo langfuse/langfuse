@@ -3,6 +3,9 @@
 import * as React from "react";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
+import { SelectDropdown } from "../SelectDropdown/SelectDropdown";
+import { SelectControl } from "../internal/SelectControl/SelectControl";
+import { cn } from "@/src/utils/tailwind";
 
 type ControlledProps<V extends string> = React.ComponentProps<
   typeof ControlledSelectInput<V>
@@ -83,6 +86,50 @@ export function SelectInput<V extends string>({
     additionalOption,
     selectedAdditionalOption,
   ].find((option) => option?.value === value);
+  const clear = value ? clearAction : undefined;
+
+  if (!search) {
+    const SelectedIcon = selectedOption?.icon;
+    const label =
+      selectedOption?.label ??
+      (getAdditionalOption && value ? value : undefined);
+    return (
+      <SelectDropdown
+        {...triggerProps}
+        ref={ref}
+        value={value}
+        options={options}
+        customOption={additionalOption}
+        openState={openState}
+        onValueChange={onValueChange}
+        emptyMessage={emptyMessage}
+        noCapture={noCapture}
+      >
+        {({ getTriggerProps }) => (
+          <SelectControl
+            error={error}
+            disabled={triggerProps.disabled}
+            prefix={prefix}
+            clear={clear}
+          >
+            <button {...getTriggerProps()}>
+              {SelectedIcon && <SelectedIcon size="base" aria-hidden />}
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-left",
+                  muted && "text-muted-foreground",
+                )}
+                title={label}
+              >
+                {label ?? placeholder}
+              </span>
+            </button>
+          </SelectControl>
+        )}
+      </SelectDropdown>
+    );
+  }
+
   // cmdk exports this function, but types it as its optional `filter` prop.
   const rank = (option: (typeof flatOptions)[number]) =>
     defaultFilter!(option.value.trim(), searchValue.trim(), [
@@ -135,19 +182,15 @@ export function SelectInput<V extends string>({
       emptyMessage={emptyMessage}
       align={align}
       dropdownWidth={dropdownWidth}
-      search={
-        search
-          ? {
-              placeholder: search.placeholder,
-              value: searchValue,
-              onValueChange: setSearchValue,
-            }
-          : false
-      }
+      search={{
+        placeholder: search.placeholder,
+        value: searchValue,
+        onValueChange: setSearchValue,
+      }}
       error={error}
       muted={muted}
       prefix={prefix}
-      clearAction={clearAction}
+      clearAction={clear}
     />
   );
 }

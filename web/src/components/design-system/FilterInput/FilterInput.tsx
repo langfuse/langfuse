@@ -1,5 +1,6 @@
-import { type ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { FilterBuilderDropdown } from "../FilterBuilderDropdown/FilterBuilderDropdown";
+import { type AiFilterGenerationConfig } from "../AiFilterPanel/AiFilterPanel";
 import { FilterPill } from "../FilterPill/FilterPill";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
@@ -7,16 +8,41 @@ export function FilterInput({
   label = "Filters",
   summary = [],
   responsiveSummary = false,
+  aiFilterGeneration,
   ...props
-}: Omit<ComponentProps<typeof FilterBuilderDropdown>, "children"> & {
+}: Omit<
+  ComponentProps<typeof FilterBuilderDropdown>,
+  "children" | "aiFilterGeneration" | "replacement" | "onOpenChange"
+> & {
   label?: string;
   summary?: readonly ComponentProps<typeof FilterPill>[];
   responsiveSummary?: boolean;
+  aiFilterGeneration?: AiFilterGenerationConfig;
 }) {
+  const [replacement, setReplacement] =
+    useState<ComponentProps<typeof FilterBuilderDropdown>["replacement"]>();
   const count = props.value.length;
   const showSummary = count > 0 && count < 3 && summary.length > 0;
   return (
-    <FilterBuilderDropdown {...props}>
+    <FilterBuilderDropdown
+      {...props}
+      replacement={replacement}
+      onOpenChange={(open) => {
+        if (!open) setReplacement(undefined);
+      }}
+      aiFilterGeneration={
+        aiFilterGeneration && {
+          config: aiFilterGeneration,
+          onGenerated: (filters) => {
+            setReplacement((previous) => ({
+              filters,
+              version: (previous?.version ?? 0) + 1,
+            }));
+            props.onChange(filters);
+          },
+        }
+      }
+    >
       {({ getTriggerProps, clear, open }) => (
         <SelectControl
           focused={open}
@@ -33,7 +59,7 @@ export function FilterInput({
             className="min-w-0 cursor-pointer"
           >
             <span
-              className="min-w-0 truncate"
+              className="ph-no-capture min-w-0 truncate"
               title={[
                 label,
                 ...summary.map(({ column, operator, value }) =>

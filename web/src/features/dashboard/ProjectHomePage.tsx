@@ -384,7 +384,6 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 className="my-0 w-auto overflow-hidden"
               />
               <FilterInput
-                aiFilterGeneration={false}
                 value={userFilterState}
                 onChange={setUserFilterState}
                 onAnalyticsEvent={onFilterAnalyticsEvent}
@@ -529,15 +528,12 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                   options={environmentOptions.map((env) => ({ value: env }))}
                   className="my-0 w-full overflow-hidden"
                 />
-                <div className="[&>div>button:first-child]:flex-1">
-                  <FilterInput
-                    aiFilterGeneration={false}
-                    value={userFilterState}
-                    onChange={setUserFilterState}
-                    onAnalyticsEvent={onFilterAnalyticsEvent}
-                    columns={filterColumns}
-                  />
-                </div>
+                <FilterInput
+                  value={userFilterState}
+                  onChange={setUserFilterState}
+                  onAnalyticsEvent={onFilterAnalyticsEvent}
+                  columns={filterColumns}
+                />
               </div>
             </>
           ),

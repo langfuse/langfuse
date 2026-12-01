@@ -20,7 +20,6 @@ const meta = preview.meta({
 
     return (
       <FilterBuilderDropdown
-        aiFilterGeneration={false}
         value={value}
         onChange={setValue}
         columns={[
@@ -297,7 +296,6 @@ export const Summary = meta.story({
 
     return (
       <FilterInput
-        aiFilterGeneration={false}
         value={value}
         onChange={setValue}
         columns={[
@@ -352,7 +350,7 @@ export const ReplaceOpenDraft = meta.story({
               column: "Name",
               type: "string",
               operator: "=",
-              value: "generated",
+              value: "replacement",
             },
           ],
         }}
@@ -378,9 +376,9 @@ export const ReplaceOpenDraft = meta.story({
     await userEvent.click(
       page.getByRole("button", { name: "Generate filters" }),
     );
-    await expect(page.getByRole("textbox", { name: "Value" })).toHaveValue(
-      "generated",
-    );
+    await expect(
+      await page.findByRole("textbox", { name: "Value" }),
+    ).toHaveValue("replacement");
     await expect(page.getByText("Column notice")).toBeVisible();
     await expect(page.getAllByLabelText("Column")).toHaveLength(1);
     await expect(
@@ -401,7 +399,6 @@ export const Default = meta.story({
     return (
       <div className="w-fit">
         <FilterInput
-          aiFilterGeneration={false}
           value={value}
           onChange={setValue}
           onAnalyticsEvent={onAnalyticsEvent}

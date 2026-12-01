@@ -14,11 +14,6 @@ import {
   numericRowText,
   parseNumericEntryValue,
 } from "@/src/features/filters/lib/sidebar-filter-actions";
-import {
-  operatorSelectValue,
-  parseOperatorSelectValue,
-  textAndNumericOperatorOptions,
-} from "@/src/features/filters/lib/numeric-operator-select";
 import { Plus, X } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 import type {
@@ -78,6 +73,37 @@ type KeyedFilterEntry =
   | StringKeyValueFilterEntry;
 
 // Map operators to human-readable labels
+// Numeric and text operators share a picker, so their equality values must differ.
+const NUMERIC_OPTION_PREFIX = "number:";
+
+const operatorSelectValue = (numeric: boolean, operator: string): string =>
+  numeric ? `${NUMERIC_OPTION_PREFIX}${operator}` : operator;
+
+const parseOperatorSelectValue = (
+  value: string,
+): { numeric: boolean; operator: string } =>
+  value.startsWith(NUMERIC_OPTION_PREFIX)
+    ? { numeric: true, operator: value.slice(NUMERIC_OPTION_PREFIX.length) }
+    : { numeric: false, operator: value };
+
+type OperatorOption<T extends string> = { value: T; label: string };
+
+// Unquoted values cannot distinguish 2 from "2". Offer numeric equality only
+// when the current filter already uses it.
+const textAndNumericOperatorOptions = <T extends string>(
+  textOptions: readonly OperatorOption<T>[],
+  numericOptions: readonly OperatorOption<string>[],
+  keepNumericEquals: boolean,
+): OperatorOption<string>[] => [
+  ...textOptions,
+  ...numericOptions
+    .filter((option) => option.value !== "=" || keepNumericEquals)
+    .map((option) => ({
+      value: operatorSelectValue(true, option.value),
+      label: option.value === "=" ? `${option.label} (number)` : option.label,
+    })),
+];
+
 const NUMERIC_OPERATOR_LABELS = {
   "=": "equals",
   ">": "greater than",

@@ -2086,7 +2086,6 @@ const LoadedSessionEventsPage: React.FC<{
                 so (LFE-10520). */}
                           {!isModernSessionEnabled ? (
                             <FilterInput
-                              aiFilterGeneration={false}
                               key={viewControllers.filterEditorResetKey}
                               columns={filterColumns.filter(
                                 (

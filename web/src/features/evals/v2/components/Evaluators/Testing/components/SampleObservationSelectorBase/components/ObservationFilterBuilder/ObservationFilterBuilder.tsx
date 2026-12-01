@@ -1,7 +1,7 @@
 import type { ColumnDefinition, FilterState } from "@langfuse/shared";
-import { useState, type ComponentProps } from "react";
-import { isEqual } from "lodash";
-import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { type ComponentProps } from "react";
+import { ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 
 export function ObservationFilterBuilder({
   columns,
@@ -14,18 +14,8 @@ export function ObservationFilterBuilder({
   filterState: FilterState;
   onChange: (filters: FilterState) => void;
   queryOnlyColumnIds: string[];
-  operators?: ComponentProps<typeof FilterBuilderEditor>["operators"];
+  operators?: ComponentProps<typeof ControlledFilterBuilderEditor>["operators"];
 }) {
-  const [previousFilters, setPreviousFilters] = useState(filterState);
-  const [lastEmitted, setLastEmitted] = useState<FilterState>();
-  const [session, setSession] = useState(0);
-
-  if (!isEqual(previousFilters, filterState)) {
-    setPreviousFilters(filterState);
-    if (!isEqual(lastEmitted, filterState)) setSession(session + 1);
-    setLastEmitted(undefined);
-  }
-
   const unsupported = filterState.filter(
     (filter) =>
       !columns.some(
@@ -36,10 +26,18 @@ export function ObservationFilterBuilder({
             aliases?.includes(filter.column)),
       ),
   );
+  const editorFilters = filterState.filter(
+    (filter) => !unsupported.includes(filter),
+  );
+  const editor = useFilterEditorSession({
+    initialFilters: editorFilters,
+    editorFilters,
+    appliedFilters: filterState,
+  });
 
   return (
-    <FilterBuilderEditor
-      key={session}
+    <ControlledFilterBuilderEditor
+      key={editor.version}
       columns={columns.map((column) => ({
         ...column,
         hiddenUnlessSelected:
@@ -52,18 +50,18 @@ export function ObservationFilterBuilder({
           "calledToolNames",
         ].includes(column.id),
       }))}
-      initialFilters={filterState.filter(
-        (filter) => !unsupported.includes(filter),
-      )}
-      onFiltersChange={(filters) => {
-        const next = filters.map((filter) => ({
+      draft={editor.draft}
+      pickerState={editor.pickerState}
+      onPickerStateChange={editor.setPickerState}
+      onDraftChange={(draft, { validFilters }) => {
+        const next = validFilters.map((filter) => ({
           ...filter,
           column:
             columns.find(({ name }) => name === filter.column)?.id ??
             filter.column,
         }));
         next.push(...unsupported);
-        setLastEmitted(next);
+        editor.editDraft(draft, next);
         onChange(next);
       }}
       operators={operators}

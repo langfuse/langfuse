@@ -715,6 +715,7 @@ export function DataTableToolbar<TData, TValue>({
                       <FilterBuilderEditor
                         columns={filterBuilderColumns}
                         initialFilters={filterState}
+                        appliedFilters={filterState}
                         onFiltersChange={setFilterState}
                       />
                     </div>

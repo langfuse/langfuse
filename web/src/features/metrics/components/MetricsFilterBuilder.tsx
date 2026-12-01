@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
-import { isEqual, startCase } from "lodash";
-import { useState, type ComponentProps } from "react";
+import { startCase } from "lodash";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 
 import {
   type ColumnDefinition,
@@ -58,20 +58,12 @@ function MetricsFilterEditor({
   const renderable = editorFilters.filter((filter) =>
     resolvesToColumn(filter, columns),
   );
-  type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
-  const [draft, setDraft] = useState<EditorProps["draft"]>(() =>
-    renderable.length > 0 ? renderable : [{}],
-  );
-  const [editorVersion, setEditorVersion] = useState(0);
-  const [previousRenderable, setPreviousRenderable] = useState(renderable);
-  const [lastEmitted, setLastEmitted] = useState<FilterState>();
-  if (!isEqual(previousRenderable, renderable)) {
-    setPreviousRenderable(renderable);
-    if (!isEqual(lastEmitted, filters)) {
-      setDraft(renderable.length > 0 ? renderable : [{}]);
-      setEditorVersion(editorVersion + 1);
-    }
-  }
+  const editor = useFilterEditorSession({
+    initialFilters: renderable,
+    editorFilters: renderable,
+    appliedFilters: filters,
+    resetOnAppliedFiltersChange: false,
+  });
   const unsupportedColumns = Array.from(
     new Set(
       hiddenEditorFilters(view, filters, columns).map(unsupportedFilterLabel),
@@ -106,21 +98,22 @@ function MetricsFilterEditor({
             ? { valueSuggestionsByKey: stringObjectValueOptions ?? {} }
             : {}),
         }))}
-        draft={draft}
-        key={editorVersion}
+        draft={editor.draft}
+        pickerState={editor.pickerState}
+        onPickerStateChange={editor.setPickerState}
+        key={editor.version}
         onDraftChange={(next, { validFilters }) => {
-          setDraft(next);
           const merged = applyEditorChange(
             view,
             columns,
             filters,
             validFilters,
           );
-          setLastEmitted(merged);
+          editor.editDraft(next, merged);
           onChange(merged);
-          if (onStringObjectKeyChange && next.length === draft.length) {
+          if (onStringObjectKeyChange && next.length === editor.draft.length) {
             next.forEach((row, index) => {
-              const previous = draft[index];
+              const previous = editor.draft[index];
               if (
                 row.type === "stringObject" &&
                 row.key &&

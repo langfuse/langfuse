@@ -96,6 +96,7 @@ export function ControlledMultiSelectInput<V extends string>({
       <PopoverPrimitive.Portal container={container}>
         <InputDropdown.Content width="popover-trigger">
           <PopoverPrimitive.Content
+            className="ph-no-capture"
             align="start"
             sideOffset={4}
             onWheel={stopScrollPropagation()}
