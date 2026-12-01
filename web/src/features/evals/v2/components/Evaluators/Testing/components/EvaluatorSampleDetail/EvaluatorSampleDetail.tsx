@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { TopicsTargetObject } from "@langfuse/shared";
 import { StringParam, useQueryParam } from "use-query-params";
 
-import { Callout } from "@/src/components/design-system/Callout/Callout";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
 import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
@@ -14,6 +15,10 @@ import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailDa
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
+
+// Placeholder until the trace evaluation docs page is published.
+const TRACE_EVALUATION_DOCS_HREF =
+  "https://langfuse.com/docs/evaluation/overview";
 
 function SampleHeader({
   title,
@@ -52,6 +57,36 @@ function SampleHeader({
 
 const SAMPLE_CARD_CLASS_NAME =
   "bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border";
+
+/** Trace evaluations can't run on a trace without messages. */
+function NoMessagesEmptyState() {
+  return (
+    <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
+      <EmptyState size="sm">
+        <EmptyState.Illustration
+          drawing="sessions"
+          motion="subtle"
+          backdrop="grid"
+          accent="none"
+        />
+        <EmptyState.Title level="h4">
+          This trace cannot be evaluated
+        </EmptyState.Title>
+        <EmptyState.Description>
+          Evaluations only run on traces that produce messages. Check the docs
+          to see why this trace produced none.
+        </EmptyState.Description>
+        <EmptyState.Actions>
+          <Button
+            text="Open docs"
+            variant="secondary"
+            href={TRACE_EVALUATION_DOCS_HREF}
+          />
+        </EmptyState.Actions>
+      </EmptyState>
+    </div>
+  );
+}
 
 /** One sample in the trace view, under a title row with the match count and prev/next arrows. */
 export function EvaluatorSampleDetail({
@@ -102,9 +137,6 @@ export function EvaluatorSampleDetail({
     sample: selected,
     enabled: isTraceTarget,
   });
-  const [dismissedNoMessagesFor, setDismissedNoMessagesFor] = useState<
-    string | null
-  >(null);
   const traceName =
     detail.data?.name || selected?.traceName || selected?.name || "Sample";
 
@@ -150,10 +182,6 @@ export function EvaluatorSampleDetail({
         observationId: selected.id,
       } as const);
   const viewIntent = `${view.presentation}:${view.observationId ?? sampleTraceId}`;
-  const showNoMessages =
-    isTraceTarget &&
-    transcript.hasNoMessages &&
-    dismissedNoMessagesFor !== sampleTraceId;
   const startTime = buildLocalIsoDatePresentation({
     date: new Date(selected.startTime),
   });
@@ -206,42 +234,31 @@ export function EvaluatorSampleDetail({
     >
       {sampleNavigation}
       <div className={SAMPLE_CARD_CLASS_NAME}>
-        {showNoMessages ? (
-          <div className="shrink-0 px-3 pt-2">
-            <Callout
-              variant="warning"
-              align="top"
-              actions={[]}
-              onDismiss={() => setDismissedNoMessagesFor(sampleTraceId)}
+        {isTraceTarget && transcript.hasNoMessages ? (
+          <NoMessagesEmptyState />
+        ) : (
+          <div className="min-h-0 flex-1">
+            <TracePresentationProvider
+              presentation={view.presentation}
+              preferredObservationId={view.observationId}
             >
-              <p>
-                This trace has no messages to evaluate. Messages are probably
-                missing from your instrumentation. Try another trace.
-              </p>
-            </Callout>
+              <TraceDetailBody
+                trace={detail.data}
+                context="peek"
+                truncatedAtObservations={detail.truncatedAtObservations}
+                isPlaceholderData={detail.isPlaceholderData}
+                keySuffix={sampleTraceId}
+                header={{
+                  variant: "page",
+                  headerProps: {
+                    title: traceName,
+                    itemType: "TRACE",
+                  },
+                }}
+              />
+            </TracePresentationProvider>
           </div>
-        ) : null}
-        <div className="min-h-0 flex-1">
-          <TracePresentationProvider
-            presentation={view.presentation}
-            preferredObservationId={view.observationId}
-          >
-            <TraceDetailBody
-              trace={detail.data}
-              context="peek"
-              truncatedAtObservations={detail.truncatedAtObservations}
-              isPlaceholderData={detail.isPlaceholderData}
-              keySuffix={sampleTraceId}
-              header={{
-                variant: "page",
-                headerProps: {
-                  title: traceName,
-                  itemType: "TRACE",
-                },
-              }}
-            />
-          </TracePresentationProvider>
-        </div>
+        )}
       </div>
     </div>
   );
