@@ -21,9 +21,8 @@ import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
 
-// Placeholder until the trace evaluation docs page is published.
 const TRACE_EVALUATION_DOCS_HREF =
-  "https://langfuse.com/docs/evaluation/overview";
+  "https://langfuse.com/faq/all/trace-has-no-messages";
 
 function SampleHeader({
   title,

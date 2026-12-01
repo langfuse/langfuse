@@ -38,7 +38,7 @@ export function RuleActiveSwitchCell({
   const isLegacy = isLegacyEvalTarget(rule.targetObject);
   const legacyDisabledReason =
     isLegacy && !rule.enabled
-      ? "Legacy rules cannot be re-enabled because trace- and dataset-level evaluations are deprecated. Create an observation-based rule instead."
+      ? "Legacy rules cannot be re-enabled because legacy trace and dataset evaluators are deprecated. Create a new rule instead."
       : null;
 
   const switchControl = (
