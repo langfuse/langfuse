@@ -1,4 +1,4 @@
-/* eslint-disable eslint-js/no-restricted-imports */
+/* eslint-disable no-restricted-imports */
 import { z } from "zod";
 
 import { queryClickhouse } from "@langfuse/shared/src/server";

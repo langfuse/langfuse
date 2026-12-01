@@ -1,4 +1,4 @@
-/* eslint-disable eslint-js/no-restricted-imports */
+/* eslint-disable no-restricted-imports */
 import {
   generateObservationsForPublicApi as _generateObservationsForPublicApi,
   getObservationsCountForPublicApi as _getObservationsCountForPublicApi,

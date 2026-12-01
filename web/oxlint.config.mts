@@ -868,11 +868,8 @@ export default defineConfig({
         "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
         "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
       ],
-      jsPlugins: [
-        { name: "eslint-js", specifier: "@repo/oxlint-config/eslint-rules" },
-      ],
       rules: {
-        "eslint-js/no-restricted-imports": [
+        "no-restricted-imports": [
           "error",
           {
             patterns: [
@@ -906,6 +903,13 @@ export default defineConfig({
                   "orderByToClickhouseSql",
                   "orderByToEntries",
                   "clickhouseSearchCondition",
+                  "CTEQueryBuilder",
+                  "EventsAggQueryBuilder",
+                  "EventsAggregationQueryBuilder",
+                  "EventsSessionAggregationQueryBuilder",
+                  "EventsQueryBuilder",
+                  "ExperimentsAggregationQueryBuilder",
+                  "SplitQueryBuilder",
                 ],
                 message:
                   "The legacy ClickHouse filter builders are not allowed in new code. Use the query AST (compileClickhouseQuery) instead.",

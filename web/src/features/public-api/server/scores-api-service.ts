@@ -1,4 +1,4 @@
-/* eslint-disable eslint-js/no-restricted-imports */
+/* eslint-disable no-restricted-imports */
 import { randomUUID } from "crypto";
 
 import {
