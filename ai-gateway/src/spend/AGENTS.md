@@ -1,0 +1,1 @@
+Total counters expire 30 days after their last read or add and are then restored from Web's recorded spend (`restore.rs`), but a younger counter is never restored, so the gateway's Redis must never evict (README "Budgets").
