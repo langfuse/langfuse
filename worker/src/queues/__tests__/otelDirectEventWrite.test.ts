@@ -13,7 +13,7 @@ import {
   type QueueName,
   type TQueueJobTypes,
 } from "@langfuse/shared/src/server";
-import { env } from "../../env";
+import { env, validateOtelDirectImplementationConfig } from "../../env";
 import * as otelPreparation from "../../features/otel-ingestion/prepareOtelBatch";
 import * as mediaRestoration from "../../features/otel-media/resolveExtractedMedia";
 import { IngestionService } from "../../services/IngestionService";
@@ -39,6 +39,7 @@ import {
 } from "../../features/evaluation/observationEval/__tests__/fixtures";
 import { prepareOtelBatch } from "../../features/otel-ingestion/prepareOtelBatch";
 import { processRustOtelEvents } from "../../features/otel-ingestion/processRustOtelEvents";
+import { admitOtelShadowBatch } from "../../features/otel-ingestion/shadow/run";
 import { productionRustOtelWrites } from "../../features/otel-ingestion/otelWrites";
 import { productionEvalWrites } from "../../features/evaluation/scheduleEvals";
 import { encodeOtelLookups } from "../../features/otel-ingestion/encodeOtelLookups";
@@ -903,6 +904,72 @@ describe("trace-rule recording at the evaluation stage", () => {
       }
     },
   );
+});
+
+describe("Rust writer project selection", () => {
+  const settings = (overrides: Partial<typeof env>): typeof env => ({
+    ...env,
+    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
+    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["demo"],
+    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "ts",
+    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: ["demo"],
+    ...overrides,
+  });
+
+  it.each([
+    {
+      reason: "early media extraction is off",
+      overrides: { LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false" },
+      message: "requires early media extraction",
+    },
+    {
+      reason: "the list holds *",
+      overrides: {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["*"],
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: ["*"],
+      },
+      message: "takes project IDs",
+    },
+    {
+      reason: "a listed project is not selected for early media",
+      overrides: {
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: [
+          "demo",
+          "missing",
+        ],
+      },
+      message: "missing",
+    },
+  ] as const)("refuses to start when $reason", ({ overrides, message }) => {
+    expect(() =>
+      validateOtelDirectImplementationConfig(settings({})),
+    ).not.toThrow();
+    expect(() =>
+      validateOtelDirectImplementationConfig(settings(overrides)),
+    ).toThrow(message);
+  });
+
+  it("never shadows a project that Rust writes", () => {
+    const original = {
+      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
+        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
+      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS:
+        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS,
+      LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE:
+        env.LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE,
+    };
+    Object.assign(env, {
+      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "ts",
+      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: ["demo"],
+      LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE: 1,
+    });
+    try {
+      expect(admitOtelShadowBatch("demo", "batch.json")).toBe(false);
+      expect(admitOtelShadowBatch("other", "batch.json")).toBe(true);
+    } finally {
+      Object.assign(env, original);
+    }
+  });
 });
 
 describe("early media extraction rollout", () => {

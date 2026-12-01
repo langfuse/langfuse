@@ -864,7 +864,9 @@ export const v4ForceDirectOtelWrite = (envValue: ParsedEnv): boolean =>
 const v4AllowPreviewOptIn = (envValue: ParsedEnv): boolean =>
   envValue.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true";
 
-const validateOtelDirectImplementationConfig = (parsed: ParsedEnv): void => {
+export const validateOtelDirectImplementationConfig = (
+  parsed: ParsedEnv,
+): void => {
   const usesRust =
     parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" ||
     parsed.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS.length > 0;
