@@ -3,7 +3,6 @@ import * as React from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
-import { ControlledHoverCard } from "../ControlledHoverCard/ControlledHoverCard";
 import { HoverCard } from "./HoverCard";
 
 const meta = preview.meta({
@@ -105,126 +104,6 @@ export const Delayed = meta.story({
     await expect(
       await body.findByRole("dialog", {}, { timeout: 2000 }),
     ).toHaveTextContent("Preview details");
-  },
-});
-
-export const ClickOpensBeforeHoverDelay = meta.story({
-  name: "(Test) Click opens before the hover delay",
-  args: { openDelay: 2000, closeDelay: 100 },
-  render: function LinkTriggerExample(args) {
-    const [activation, setActivation] = React.useState({
-      count: 0,
-      defaultPrevented: false,
-    });
-
-    return (
-      <>
-        <HoverCard {...args}>
-          {({ getTriggerProps }) => (
-            <button
-              type="button"
-              {...getTriggerProps({
-                onClick: (event) => {
-                  setActivation((current) => ({
-                    count: current.count + 1,
-                    defaultPrevented: event.defaultPrevented,
-                  }));
-                },
-              })}
-            >
-              Show preview
-            </button>
-          )}
-        </HoverCard>
-        <p>{activation.count} trigger clicks</p>
-        <p>
-          {activation.defaultPrevented
-            ? "Click default prevented"
-            : "Click default intact"}
-        </p>
-        <button type="button" className="mt-80">
-          Move away
-        </button>
-      </>
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("button", { name: "Show preview" });
-
-    await userEvent.click(trigger);
-    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
-    await expect(canvas.getByText("1 trigger clicks")).toBeVisible();
-    await expect(canvas.getByText("Click default intact")).toBeVisible();
-
-    await userEvent.click(trigger);
-    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
-    await expect(canvas.getByText("2 trigger clicks")).toBeVisible();
-
-    // The open card marks the rest of the document inert, so pointer helpers
-    // will not move onto "Move away". These are the leave and move events
-    // the hover controller uses to close.
-    const away = canvas.getByRole("button", { name: "Move away" });
-    const awayRect = away.getBoundingClientRect();
-    const awayPoint = {
-      clientX: awayRect.left + awayRect.width / 2,
-      clientY: awayRect.top + awayRect.height / 2,
-    };
-    trigger.dispatchEvent(
-      new MouseEvent("mouseleave", {
-        bubbles: true,
-        relatedTarget: away,
-        ...awayPoint,
-      }),
-    );
-    canvasElement.ownerDocument.dispatchEvent(
-      new MouseEvent("mousemove", { bubbles: true, ...awayPoint }),
-    );
-    await waitFor(() =>
-      expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-
-    await userEvent.keyboard("{Escape}");
-    await waitFor(() =>
-      expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
-  },
-});
-
-export const CallerOwnedClick = meta.story({
-  name: "(Test) Caller-owned click is not reopened",
-  args: { openDelay: 2000, closeDelay: 100 },
-  render: function CallerOwnedClickExample(args) {
-    const [open, setOpen] = React.useState(true);
-    return (
-      <ControlledHoverCard {...args} open={open} onOpenChange={setOpen}>
-        {({ getTriggerProps }) => (
-          <button
-            type="button"
-            {...getTriggerProps({
-              onClick: (event) => {
-                event.preventDefault();
-                setOpen(false);
-              },
-            })}
-          >
-            Toggle preview
-          </button>
-        )}
-      </ControlledHoverCard>
-    );
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("button", { name: "Toggle preview" });
-
-    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
-    await userEvent.click(trigger);
-    await waitFor(() =>
-      expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
-    );
   },
 });
 

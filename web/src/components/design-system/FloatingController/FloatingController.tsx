@@ -133,42 +133,6 @@ function getContentProps({
 
 const DEFAULT_OPEN_DELAY_MS = 200;
 
-function callMergedClickHandler(
-  handler: unknown,
-  event: React.MouseEvent<HTMLElement>,
-) {
-  if (typeof handler === "function") handler(event);
-}
-
-function isPlainPrimaryClick(event: React.MouseEvent<HTMLElement>) {
-  return (
-    event.button === 0 &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.altKey &&
-    !event.shiftKey
-  );
-}
-
-// Hover cards open on click without `useClick`. That hook records a click
-// open event, and `useHover` then skips pointer-leave closing, including the
-// safe polygon that lets the pointer reach the card.
-function shouldOpenHoverCardOnClick(
-  event: React.MouseEvent<HTMLElement>,
-  options: {
-    enabled: boolean;
-    interaction: "hover" | "click";
-    role: "tooltip" | "dialog";
-  },
-) {
-  return (
-    options.enabled &&
-    options.interaction === "hover" &&
-    options.role === "dialog" &&
-    isPlainPrimaryClick(event)
-  );
-}
-
 function FloatingController({
   children,
   renderContent,
@@ -271,39 +235,10 @@ function FloatingController({
   return (
     <>
       {children({
-        getTriggerProps: (triggerProps) => {
-          const referenceProps = getReferenceProps(triggerProps);
-          const triggerPropsWithRef = {
-            ...referenceProps,
-            ref: getTriggerRef(triggerProps?.ref),
-          };
-          // Tooltips must not own click. Callers often set onClick beside
-          // getTriggerProps, and an extra handler here replaces that action.
-          if (!enabled || interaction !== "hover" || overlayRole !== "dialog") {
-            return triggerPropsWithRef;
-          }
-          return {
-            ...triggerPropsWithRef,
-            onClick: (event: React.MouseEvent<HTMLElement>) => {
-              callMergedClickHandler(referenceProps.onClick, event);
-              // A handler that cancels the click already owns it, including a
-              // toggle that just closed the card.
-              if (
-                event.defaultPrevented ||
-                !shouldOpenHoverCardOnClick(event, {
-                  enabled,
-                  interaction,
-                  role: overlayRole,
-                })
-              ) {
-                return;
-              }
-              // A mouse-enter open event keeps pointer-leave closing on the
-              // hover path. A click event would make useHover ignore leave.
-              context.onOpenChange(true, new MouseEvent("mouseenter"), "hover");
-            },
-          };
-        },
+        getTriggerProps: (triggerProps) => ({
+          ...getReferenceProps(triggerProps),
+          ref: getTriggerRef(triggerProps?.ref),
+        }),
       })}
       {isOpen ? (
         <FloatingPortal root={layerContainer}>
