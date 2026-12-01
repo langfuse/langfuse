@@ -19,7 +19,8 @@ import {
   uniqCombined,
   uniqCombinedIf,
 } from "./extensions";
-import { FunctionAllowlistPlugin } from "./functions";
+import { DENIED_FUNCTIONS } from "./functionDenylist";
+import { ALLOWED_FUNCTIONS, FunctionAllowlistPlugin } from "./functions";
 import { ParametricAggregateNode, asOperationNode } from "./nodes";
 import type { ClickHouseDatabase } from "./schema";
 
@@ -34,15 +35,25 @@ const check = (query: { toOperationNode(): unknown }) => () =>
 describe("function allowlist", () => {
   // Each reads a table, stalls the server, or leaks server state.
   it.each(["joinGet", "dictGet", "file", "sleep", "currentUser", "getSetting"])(
-    "rejects %s",
+    "denies %s",
     (fn) => {
       const query = db
         .selectFrom("traces as t")
         .select((eb) => eb.fn(fn, [eb.ref("t.id")]).as("x"));
       expect(check(query)).toThrow(QueryCompileError);
-      expect(check(query)).toThrow(`Function "${fn}" is not on the allowlist`);
+      expect(check(query)).toThrow(
+        `Function "${fn}" reads a table or server state`,
+      );
     },
   );
+
+  // Guards against a denied name being added to the open allowlist.
+  it("keeps the allowlist and the denylist disjoint", () => {
+    const overlap = [...DENIED_FUNCTIONS].filter((fn) =>
+      ALLOWED_FUNCTIONS.has(fn),
+    );
+    expect(overlap).toEqual([]);
+  });
 
   it("rejects an aggregate and a parametric aggregate outside the allowlist", () => {
     const aggregate = db
@@ -126,7 +137,7 @@ describe("function allowlist", () => {
       .selectFrom("traces as t")
       .select((eb) => eb.fn("joinGet", [eb.ref("t.id")]).as("x"));
     expect(() => compileClickhouseQuery(query, "proj-1")).toThrow(
-      'Function "joinGet" is not on the allowlist',
+      'Function "joinGet" reads a table or server state',
     );
   });
 

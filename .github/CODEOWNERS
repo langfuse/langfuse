@@ -100,12 +100,14 @@
 /packages/shared/src/server/query-ast/nodes.ts @niklassemmler @sumerman @Steffen911
 # Passes that keep relation names unambiguous for the tenancy pass
 /packages/shared/src/server/query-ast/ctes.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/schemaReferences.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/shadowing.ts @niklassemmler @sumerman @Steffen911
-# Function allowlist: some ClickHouse functions read tables (dictGet, url, file)
-/packages/shared/src/server/query-ast/functions.ts @niklassemmler @sumerman @Steffen911
+# Function denylist: ClickHouse functions that read tables or server state.
+# The allowlist in functions.ts stays open, so benign functions need no review.
+/packages/shared/src/server/query-ast/functionDenylist.ts @niklassemmler @sumerman @Steffen911
 # Entry points, pass list and dialect compiler (refuses unstamped trees and raw SQL)
 /packages/shared/src/server/query-ast/compile.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/compiler.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/dialect.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/DECISIONS.md @niklassemmler @sumerman @Steffen911
+# Golden SQL baselines: a changed expected SQL is a scope change, so it needs an owner
+/packages/shared/src/server/query-ast/tenancy.golden.test.ts @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/repositories/events.golden.test.ts @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/repositories/__snapshots__/events.golden.test.ts.snap @niklassemmler @sumerman @Steffen911

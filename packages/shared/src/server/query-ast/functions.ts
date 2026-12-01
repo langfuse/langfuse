@@ -17,17 +17,17 @@ import {
 } from "kysely";
 
 import { QueryCompileError, UnscopedRelationError } from "./errors";
+import { DENIED_FUNCTIONS } from "./functionDenylist";
 import { ParametricAggregateNode, walkNodes } from "./nodes";
 
 /**
  * Every function a query may call, case as ClickHouse is called. Anything
- * else is rejected: ClickHouse functions can read tables (`joinGet`,
- * `dictGet`, `file`, `url`), stall the server (`sleep`) or leak server state
- * (`currentUser`, `getSetting`). The helpers in `extensions.ts` and Kysely's
+ * else is rejected, and so is anything in {@link DENIED_FUNCTIONS}: those
+ * read tables or server state. The helpers in `extensions.ts` and Kysely's
  * `eb.fn.*` aggregates call only these; add a name here when a helper needs
  * a new one, after checking it reads no relation.
  */
-const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
+export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   // Scalar functions.
   "CAST",
   "arrayConcat",
@@ -159,6 +159,11 @@ export class FunctionAllowlistPlugin implements KyselyPlugin {
 export function assertAllowedCalls(root: OperationNode): void {
   walkNodes(root, (node) => {
     const name = functionName(node);
+    if (name !== undefined && DENIED_FUNCTIONS.has(name)) {
+      throw new QueryCompileError(
+        `Function "${name}" reads a table or server state the tenancy pass cannot scope, and is denied in functionDenylist.ts. Use a helper from extensions.ts instead.`,
+      );
+    }
     if (name !== undefined && !ALLOWED_FUNCTIONS.has(name)) {
       throw new QueryCompileError(
         `Function "${name}" is not on the allowlist in functions.ts: a ClickHouse function can read a table or server state the tenancy pass cannot scope. Use a helper from extensions.ts, or add the name there once you checked it reads no relation.`,
