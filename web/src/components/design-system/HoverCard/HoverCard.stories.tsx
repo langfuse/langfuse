@@ -94,7 +94,7 @@ export const KeyboardNavigation = meta.story({
 
 export const Delayed = meta.story({
   name: "(Test) Delayed",
-  args: { openDelay: 700, closeDelay: 300 },
+  args: { openDelay: 200, closeDelay: 300 },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
@@ -104,6 +104,65 @@ export const Delayed = meta.story({
     await expect(
       await body.findByRole("dialog", {}, { timeout: 2000 }),
     ).toHaveTextContent("Preview details");
+  },
+});
+
+export const ClickOpensBeforeHoverDelay = meta.story({
+  name: "(Test) Click opens before the hover delay",
+  args: { openDelay: 2000, closeDelay: 100 },
+  render: function LinkTriggerExample(args) {
+    const [activation, setActivation] = React.useState({
+      count: 0,
+      defaultPrevented: false,
+    });
+
+    return (
+      <>
+        <HoverCard {...args}>
+          {({ getTriggerProps }) => (
+            <a
+              href="#preview"
+              {...getTriggerProps({
+                onClick: (event) => {
+                  setActivation((current) => ({
+                    count: current.count + 1,
+                    defaultPrevented: event.defaultPrevented,
+                  }));
+                  event.preventDefault();
+                },
+              })}
+            >
+              Show preview
+            </a>
+          )}
+        </HoverCard>
+        <p>{activation.count} trigger clicks</p>
+        <p>
+          {activation.defaultPrevented
+            ? "Click default prevented"
+            : "Click default intact"}
+        </p>
+      </>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("link", { name: "Show preview" });
+
+    await userEvent.click(trigger);
+    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
+    await expect(canvas.getByText("1 trigger clicks")).toBeVisible();
+    await expect(canvas.getByText("Click default intact")).toBeVisible();
+
+    await userEvent.click(trigger);
+    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
+    await expect(canvas.getByText("2 trigger clicks")).toBeVisible();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
   },
 });
 
@@ -210,6 +269,7 @@ export const Disabled = meta.story({
     await userEvent.hover(trigger);
     await userEvent.tab();
     await expect(trigger).toHaveFocus();
+    await userEvent.click(trigger);
     await expect(args.onOpenChange).not.toHaveBeenCalled();
     await expect(body.queryByRole("dialog")).not.toBeInTheDocument();
   },
