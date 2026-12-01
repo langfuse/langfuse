@@ -545,32 +545,43 @@ fn parse_events(
     // with the full batch. The compact JSON can be released once its events are owned.
     source.consume_json(|json| {
         let decode = || process_to_events(json.as_bytes(), config).map_err(failure);
-        let Some(file_key) = shadow_file else {
-            return decode();
-        };
-        let start = Instant::now();
-        let cpu_start = thread_cpu_time();
-        let result = decode();
-        let cpu_end = thread_cpu_time();
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let cpu_ms = cpu_end
-            .zip(cpu_start)
-            .and_then(|(end, start)| end.checked_sub(start))
-            .map(|d| d.as_secs_f64() * 1000.0);
+        match shadow_file {
+            Some(file_key) => measure_shadow_decode(file_key, json.len(), decode),
+            None => decode(),
+        }
+    })
+}
+
+fn measure_shadow_decode<T>(
+    file_key: &str,
+    input_bytes: usize,
+    decode: impl FnOnce() -> NativeResult<T>,
+) -> NativeResult<T> {
+    let start = Instant::now();
+    let cpu_start = thread_cpu_time();
+    let result = decode();
+    let cpu_end = thread_cpu_time();
+    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let cpu_ms = cpu_end
+        .zip(cpu_start)
+        .and_then(|(end, start)| end.checked_sub(start))
+        .map(|d| d.as_secs_f64() * 1000.0);
+    if result.is_ok() {
         metrics::histogram!("langfuse.shadow.ingestion.otel.stage_duration_ms", "stage" => "decode_assemble", "scope" => "native")
             .record(elapsed_ms);
         if let Some(ms) = cpu_ms {
             metrics::histogram!("langfuse.shadow.ingestion.otel.decode_thread_cpu_ms").record(ms);
         }
-        tracing::info!(
-            fileKey = file_key,
-            decode_input_bytes = json.len(),
-            elapsed_ms,
-            thread_cpu_ms = cpu_ms,
-            "OTEL shadow decode and event assembly"
-        );
-        result
-    })
+    }
+    tracing::info!(
+        fileKey = file_key,
+        decode_input_bytes = input_bytes,
+        elapsed_ms,
+        thread_cpu_ms = cpu_ms,
+        outcome = if result.is_ok() { "success" } else { "error" },
+        "OTEL shadow decode and event assembly"
+    );
+    result
 }
 
 fn thread_cpu_time() -> Option<Duration> {
