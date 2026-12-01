@@ -60,7 +60,7 @@ const DENIED_NAMES: ReadonlySet<string> = new Set([
   "shardnum",
   "uptime",
   "in",
-  "notin",
+  "notin", // codespell:ignore
   "globalin",
   "globalnotin",
   "nullin",
