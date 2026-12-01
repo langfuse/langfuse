@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useMemo, useState } from "react";
-import { Trash2, TriangleAlert } from "@langfuse/icons";
+import { Plus, Trash2, TriangleAlert } from "@langfuse/icons";
 import type { OrderByState } from "@langfuse/shared";
 import type { OnChangeFn, PaginationState } from "@tanstack/react-table";
 import { useStore } from "zustand";
@@ -128,15 +128,13 @@ function GatewayConnectionModelPriceCell({
 
   if (onSetPrice) {
     return (
-      <div className="flex items-center gap-2">
-        <Badge color="warning" leadingIcon={TriangleAlert} text="No price" />
-        <Button
-          variant="outline"
-          size="sm"
-          text="Set price"
-          onClick={handleSetPrice}
-        />
-      </div>
+      <Button
+        variant="outline"
+        size="sm"
+        icon={Plus}
+        text="Add price"
+        onClick={handleSetPrice}
+      />
     );
   }
 
