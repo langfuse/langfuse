@@ -1,6 +1,7 @@
 import type { Expression, ExpressionBuilder, QueryCreator } from "kysely";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { POSITION_IN_TRACE_EXPORT_MESSAGE } from "../../../features/batchExport/types";
 import type { TracingSearchType } from "../../../interfaces/search";
 import {
   conditionFromFilter,
@@ -101,9 +102,7 @@ const withCutoff = (
  */
 const assertNoPositionInTrace = (filter: FilterCondition[]): void => {
   if (filter.some((leaf) => leaf.type === "positionInTrace")) {
-    throw new InvalidRequestError(
-      "The 'Position in trace' filter is not supported for exports. Remove it and export again.",
-    );
+    throw new InvalidRequestError(POSITION_IN_TRACE_EXPORT_MESSAGE);
   }
 };
 
