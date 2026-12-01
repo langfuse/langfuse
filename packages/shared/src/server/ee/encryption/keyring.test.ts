@@ -1,48 +1,11 @@
 import { describe, expect, it } from "vitest";
+import {
+  memoryKeyring as keyringFor,
+  memoryKeyStore as memoryStore,
+} from "./__tests__/memoryKeyring";
 import { DecryptionError, EncryptionKeyUnavailableError } from "./errors";
-import { Keyring } from "./keyring";
-import { type EncryptionKeyStore, type StoredEncryptionKey } from "./keyStore";
-import { createEnvKeyProvider } from "./providers/envKey";
-import { INSTANCE_SCOPE, scopeLabel } from "./providers/types";
+import { INSTANCE_SCOPE } from "./providers/types";
 import { decryptValue, encryptInstanceValue } from "./values";
-
-const ENCRYPTION_KEY = "ab".repeat(32);
-
-/** Mirrors the Postgres store: one row per scope and version, first insert wins. */
-function memoryStore(): EncryptionKeyStore & {
-  rows: Map<string, StoredEncryptionKey>;
-  failNext?: boolean;
-} {
-  const rows = new Map<string, StoredEncryptionKey>();
-  const store = {
-    rows,
-    failNext: false as boolean | undefined,
-    async findActive(scope) {
-      if (store.failNext) {
-        store.failNext = false;
-        throw new Error("connection refused");
-      }
-      const versions = [...rows.entries()]
-        .filter(([key]) => key.startsWith(`${scopeLabel(scope)}/`))
-        .map(([, row]) => row)
-        .sort((a, b) => b.version - a.version);
-      return versions[0] ?? null;
-    },
-    async findVersion(scope, version) {
-      return rows.get(`${scopeLabel(scope)}/${version}`) ?? null;
-    },
-    async insertIfAbsent(scope, key) {
-      const rowKey = `${scopeLabel(scope)}/${key.version}`;
-      if (!rows.has(rowKey)) rows.set(rowKey, key);
-    },
-  } satisfies EncryptionKeyStore & { rows: unknown; failNext?: boolean };
-  return store;
-}
-
-const keyringFor = (
-  store: EncryptionKeyStore,
-  encryptionKey = ENCRYPTION_KEY,
-) => new Keyring({ store, providers: [createEnvKeyProvider(encryptionKey)] });
 
 describe("Keyring", () => {
   it("creates one instance key that every pod shares, stored only wrapped", async () => {
@@ -97,6 +60,24 @@ describe("Keyring", () => {
     await expect(
       decryptValue({ value: envelope, context }, keyringFor(store)),
     ).rejects.toThrow(DecryptionError);
+  });
+
+  it("adds the next key version once the active one is retired, and still reads the old one", async () => {
+    const store = memoryStore();
+    const context = "project-a/trace/t/e.json";
+    const written = await encryptInstanceValue(
+      { plaintext: Buffer.from("old"), context, compress: false },
+      keyringFor(store),
+    );
+    store.rows.get("instance/1")!.status = "DECRYPT_ONLY";
+
+    const keyring = keyringFor(store);
+    await expect(keyring.getActiveKey(INSTANCE_SCOPE)).resolves.toMatchObject({
+      version: 2,
+    });
+    expect(
+      Buffer.from(await decryptValue({ value: written, context }, keyring)),
+    ).toEqual(Buffer.from("old"));
   });
 
   it("does not cache a failed key load", async () => {

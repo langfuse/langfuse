@@ -5,6 +5,8 @@ import { scopeLabel, type KeyProvider, type KeyScope } from "./providers/types";
 
 const DATA_KEY_BYTES = 32;
 const DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000;
+// encryption_keys.version is a Postgres INTEGER; LFE1 headers allow any uint32.
+const MAX_STORED_KEY_VERSION = 2_147_483_647;
 
 export type DataKey = { version: number; key: Buffer };
 
@@ -54,6 +56,19 @@ export class Keyring {
 
   /** The key a stored value names by version, active or decrypt-only. */
   getKey(scope: KeyScope, version: number): Promise<Buffer> {
+    // The version comes from an unauthenticated header. One the table cannot
+    // hold is a bad value, not a store outage.
+    if (
+      !Number.isInteger(version) ||
+      version < 1 ||
+      version > MAX_STORED_KEY_VERSION
+    ) {
+      return Promise.reject(
+        new DecryptionError(
+          `No ${scopeLabel(scope)} data key v${version} can exist`,
+        ),
+      );
+    }
     return this.cached(
       this.versionKeys,
       `${scopeLabel(scope)}/v${version}`,
@@ -73,39 +88,50 @@ export class Keyring {
   }
 
   private async loadActiveKey(scope: KeyScope): Promise<DataKey> {
-    let stored = await this.query(() => this.store.findActive(scope), scope);
-    if (!stored) {
-      const provider = this.providers[0];
-      const version = 1;
-      const wrappedKey = await provider.wrap(randomBytes(DATA_KEY_BYTES), {
-        scope,
-        version,
-      });
-      await this.query(
-        () =>
-          this.store.insertIfAbsent(scope, {
-            version,
-            wrappedKey,
-            provider: provider.id,
-            kekRef: provider.kekRef,
-          }),
-        scope,
-      );
-      // Read back instead of using the generated key: another pod may have
-      // inserted first, and its key is the one every pod must use.
-      stored = await this.query(() => this.store.findActive(scope), scope);
-      if (!stored) {
-        throw new EncryptionKeyUnavailableError(
-          `Created the ${scopeLabel(scope)} data key, but cannot read it back`,
-        );
-      }
-    }
+    const stored =
+      (await this.query(() => this.store.findActive(scope), scope)) ??
+      (await this.createActiveKey(scope));
     const key = await this.unwrap(scope, stored);
     this.versionKeys.set(`${scopeLabel(scope)}/v${stored.version}`, {
       expiresAt: this.now() + this.cacheTtlMs,
       value: Promise.resolve(key),
     });
     return { version: stored.version, key };
+  }
+
+  /**
+   * Adds the scope's next key version, after any decrypt-only ones, and reads
+   * the active key back: another pod may have inserted first, and its key is
+   * the one every pod must use.
+   */
+  private async createActiveKey(scope: KeyScope): Promise<StoredEncryptionKey> {
+    const latest = await this.query(
+      () => this.store.findLatestVersion(scope),
+      scope,
+    );
+    const version = (latest ?? 0) + 1;
+    const provider = this.providers[0];
+    const wrappedKey = await provider.wrap(randomBytes(DATA_KEY_BYTES), {
+      scope,
+      version,
+    });
+    await this.query(
+      () =>
+        this.store.insertIfAbsent(scope, {
+          version,
+          wrappedKey,
+          provider: provider.id,
+          kekRef: provider.kekRef,
+        }),
+      scope,
+    );
+    const stored = await this.query(() => this.store.findActive(scope), scope);
+    if (!stored) {
+      throw new EncryptionKeyUnavailableError(
+        `Created the ${scopeLabel(scope)} data key v${version}, but cannot read it back`,
+      );
+    }
+    return stored;
   }
 
   private async unwrap(
@@ -145,17 +171,24 @@ export class Keyring {
     }
   }
 
-  /** Shares one in-flight load per key and forgets failures immediately. */
+  /**
+   * Shares one in-flight load per key, forgets failures immediately, and
+   * drops expired entries so unwrapped keys leave memory after the TTL.
+   */
   private cached<T>(
     cache: Map<string, CacheEntry<T>>,
     cacheKey: string,
     load: () => Promise<T>,
   ): Promise<T> {
+    const now = this.now();
+    for (const [key, entry] of cache) {
+      if (entry.expiresAt <= now) cache.delete(key);
+    }
     const hit = cache.get(cacheKey);
-    if (hit && hit.expiresAt > this.now()) return hit.value;
+    if (hit) return hit.value;
 
     const value = load();
-    cache.set(cacheKey, { expiresAt: this.now() + this.cacheTtlMs, value });
+    cache.set(cacheKey, { expiresAt: now + this.cacheTtlMs, value });
     value.catch(() => {
       if (cache.get(cacheKey)?.value === value) cache.delete(cacheKey);
     });

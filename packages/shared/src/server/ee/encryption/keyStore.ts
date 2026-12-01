@@ -17,6 +17,8 @@ export interface EncryptionKeyStore {
     scope: KeyScope,
     version: number,
   ): Promise<StoredEncryptionKey | null>;
+  /** The highest version of a scope whatever its status, or null. */
+  findLatestVersion(scope: KeyScope): Promise<number | null>;
   /** Inserts the key unless the scope already has that version. */
   insertIfAbsent(scope: KeyScope, key: StoredEncryptionKey): Promise<void>;
 }
@@ -48,6 +50,14 @@ export function createPrismaEncryptionKeyStore(
         where: { ...scopeWhere(scope), version },
         select,
       }),
+
+    async findLatestVersion(scope) {
+      const { _max } = await prisma.encryptionKey.aggregate({
+        where: scopeWhere(scope),
+        _max: { version: true },
+      });
+      return _max.version;
+    },
 
     async insertIfAbsent(scope, key) {
       // ON CONFLICT DO NOTHING against the partial unique indexes, so

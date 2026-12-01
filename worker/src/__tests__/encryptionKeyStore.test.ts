@@ -50,4 +50,16 @@ describe("Postgres encryption key store", () => {
     expect(rows[0]).toMatchObject({ scope: "PROJECT", version: 1 });
     for (const key of keys) expect(key).toEqual(keys[0]);
   });
+
+  it("fails a key version the table cannot hold as a bad value, not an outage", async () => {
+    const keyring = new Keyring({
+      store: createPrismaEncryptionKeyStore(prisma),
+      providers: [createEnvKeyProvider("ab".repeat(32))],
+    });
+
+    // LFE1 headers carry a uint32; encryption_keys.version is an INTEGER.
+    await expect(
+      keyring.getKey({ type: "project", projectId }, 2 ** 31),
+    ).rejects.toMatchObject({ name: "DecryptionError" });
+  });
 });
