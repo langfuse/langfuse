@@ -1421,6 +1421,8 @@ model EvaluatorVersion {
   sourceCode         String?                      @map("source_code") @db.VarChar(262144)
   sourceCodeLanguage EvaluatorSourceCodeLanguage? @map("source_code_language")
   questions          Json?
+  // Catalog version a built-in Topics facet version was created from; null for custom facets and older rows.
+  builtInVersion     Int?                         @map("built_in_version")
 
   topicClusteringRuns TopicClusteringRun[]
 

@@ -111,6 +111,28 @@ export async function enqueueTopicCostEstimate(
   );
 }
 
+/** Idempotent per backfill: the job ID derives from its ID. */
+export async function enqueueTopicFacetBackfill(
+  projectId: string,
+  facetBackfillId: string,
+): Promise<void> {
+  const queue = TopicsSetupQueue.getInstance();
+  if (!queue) throw new Error("Topics backfills require Redis.");
+  const id = createHash("sha256")
+    .update(JSON.stringify([projectId, facetBackfillId, "facet-backfill"]))
+    .digest("hex");
+  await queue.add(
+    QueueJobs.TopicsSetup,
+    {
+      id,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsSetup,
+      payload: { projectId, facetBackfillId },
+    },
+    { jobId: id },
+  );
+}
+
 const snapshotSetupJobId = (projectId: string, executionId: string) =>
   createHash("sha256")
     .update(JSON.stringify([projectId, executionId, "snapshot-setup"]))
