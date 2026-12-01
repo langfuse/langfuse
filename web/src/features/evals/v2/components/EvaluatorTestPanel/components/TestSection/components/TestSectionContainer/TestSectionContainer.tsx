@@ -10,6 +10,7 @@ import { TestRerunAction } from "@/src/features/evals/v2/components/EvaluatorTes
 import { TestResultActions } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestResultActions/TestResultActions";
 import { TestRunCard } from "@/src/features/evals/v2/components/EvaluatorTestPanel/components/TestSection/components/TestRunCard/TestRunCard";
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
+import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 
 const RESULT_TITLES: Record<
@@ -27,22 +28,18 @@ export function TestSectionContainer({
   hasValidModel,
   testResult,
   testPending,
-  rawResultOpen,
-  onRawResultOpenChange,
   onRunTest,
-  onOpenExecutionTrace,
 }: {
   projectId: string;
   store: EvaluatorSetupStore;
   hasValidModel: boolean;
   testResult: unknown;
   testPending: boolean;
-  rawResultOpen: boolean;
-  onRawResultOpenChange: (open: boolean) => void;
   onRunTest: () => void;
-  onOpenExecutionTrace: (traceId: string) => void;
 }) {
   const type = useStore(store, (state) => state.type);
+  const rawResultOpen = useStore(store, (state) => state.rawResultOpen);
+  const { openPeek } = useSampleTracePeekNavigation(projectId);
   const executionTraceId =
     testResult &&
     typeof testResult === "object" &&
@@ -75,12 +72,12 @@ export function TestSectionContainer({
             estimatedCostUsd={estimatedCostUsd}
             rawOutput={testResult}
             rawOpen={rawResultOpen}
-            onRawOpenChange={onRawResultOpenChange}
+            onRawOpenChange={store.getState().actions.setRawResultOpen}
             traceActions={
               executionTraceId ? (
                 <TestResultActions
                   executionTraceId={executionTraceId}
-                  onOpenExecutionTrace={onOpenExecutionTrace}
+                  onOpenExecutionTrace={openPeek}
                 />
               ) : undefined
             }
