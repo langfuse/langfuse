@@ -102,21 +102,20 @@ fn predicted_content(decoded: &str) -> Option<String> {
     Some(predicted)
 }
 
-fn is_wrapped_base64(value: &str, start: usize) -> bool {
-    let bytes = value.as_bytes();
-    let mut cursor = start;
-    while matches!(bytes.get(cursor), Some(b'\r' | b'\n')) {
-        cursor += 1;
+fn is_wrapped_base64(value: &str, uri_end: usize) -> bool {
+    let next_line = value[uri_end..].trim_ascii_start().as_bytes();
+    if !value[..uri_end].ends_with('=') {
+        // With no terminal padding, even a short final line can supply more media bytes.
+        return next_line
+            .first()
+            .is_some_and(|&byte| super::encoding::is_base64_character(byte));
     }
-    if cursor == start {
-        return false;
-    }
-    let base64_start = cursor;
-    while matches!(bytes.get(cursor), Some(byte) if byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
-    {
-        cursor += 1;
-    }
-    cursor - base64_start >= 20
+    // A long base64-looking line stays ambiguous even after terminal padding.
+    next_line.first_chunk::<20>().is_some_and(|prefix| {
+        prefix
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+    })
 }
 
 fn raw_offset(input: &str, raw: &RawValue) -> Option<usize> {
@@ -144,5 +143,19 @@ mod tests {
             input_mismatch_rule(ts, &rust.replace("hello", "changed")),
             None
         );
+    }
+
+    #[test]
+    fn does_not_explain_short_wrapped_base64_as_a_truncated_reference() {
+        let ts = r#"{"messages":[{"content":"see data:image/png;base64,QUJD\nREVG"}]}"#;
+        let rust = r#"{"messages":[{"content":"see @@@langfuseMedia:type=image/png|id=tdQEXD9Gb6kf4sxqvnkjKh|source=base64_data_uri@@@\nREVG"}]}"#;
+
+        for tail in ["REVG", "RA==", "RA", "  RA=="] {
+            assert_eq!(
+                input_mismatch_rule(&ts.replace("REVG", tail), &rust.replace("REVG", tail)),
+                None,
+                "{tail}"
+            );
+        }
     }
 }

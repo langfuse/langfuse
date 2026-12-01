@@ -220,7 +220,12 @@ pub fn hello(source: String) {
 
 /// Explain a TypeScript/Rust stored-input mismatch when Rust replaced only
 /// small inline media immediately before a message newline.
-#[napi]
-pub fn shadow_input_mismatch_rule(ts: String, rust: String) -> Option<String> {
-    otel_media::input_mismatch_rule(&ts, &rust).map(str::to_owned)
+#[napi(ts_return_type = "Promise<string | null>")]
+pub fn shadow_input_mismatch_rule(
+    ts: String,
+    rust: String,
+) -> AsyncTask<native_task::OwnedTask<Option<String>>> {
+    AsyncTask::new(native_task::OwnedTask::new(move || {
+        Ok(otel_media::input_mismatch_rule(&ts, &rust).map(str::to_owned))
+    }))
 }

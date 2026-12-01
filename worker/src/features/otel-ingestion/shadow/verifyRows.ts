@@ -390,16 +390,46 @@ function queryRows<T>({ idFields, fileKeys }: Read, sql: string) {
   });
 }
 
-// A second, batched read fetches only differing inputs. Bound both the number
-// and size of values sent to the worker. Unexamined differences stay visible.
-async function explainInputDifferences(files: StoredComparison[]) {
-  const candidates = files
+function selectInputCandidates(files: StoredComparison[]) {
+  return files
     .flatMap(({ file, differences }) =>
       differences
         .filter(([, columns]) => columns.includes("input"))
         .map((difference) => ({ file, difference })),
     )
     .slice(0, MAX_RULE_INPUTS);
+}
+
+// Bound the number and size of inputs returned to the worker in a single read.
+async function readCandidateInputs(read: Read, candidateCount: number) {
+  const bytesPerInput = Math.floor(RULE_READ_BYTES / (2 * candidateCount));
+  const select = (side: "ts" | "rust", table: string) => `
+    SELECT '${side}' AS side, blob_storage_file_path AS file, ${storedRowId} AS id,
+      argMax((toString(sipHash64(tuple(input))),
+              if(length(input) <= ${bytesPerInput}, input, NULL)), event_ts) AS stored
+    FROM ${table}
+    WHERE ${inWantedGranules} AND ${isWantedRow}
+    GROUP BY blob_storage_file_path, project_id, trace_id, span_id, start_time`;
+  const inputs = await queryRows<{
+    file: string;
+    id: RowId;
+    side: string;
+    stored: [string, string | null];
+  }>(
+    read,
+    `WITH ${wantedIds(read.idFields.length)}
+        ${select("ts", "events_full")} UNION ALL ${select("rust", "events_native_test")}`,
+  );
+  return new Map<string, string | null>(
+    inputs.map(({ file, id, side, stored: [hash, value] }) => [
+      inputKey(file, id, side, hash),
+      value,
+    ]),
+  );
+}
+
+async function explainInputDifferences(files: StoredComparison[]) {
+  const candidates = selectInputCandidates(files);
   const [read] = packRowsIntoReads(
     candidates.map(({ file, difference: [id] }) => ({
       fileKey: file,
@@ -409,37 +439,14 @@ async function explainInputDifferences(files: StoredComparison[]) {
   const explained = new Map<StoredDifference, string>();
   if (!read) return explained;
 
-  const bytesPerInput = Math.floor(RULE_READ_BYTES / (2 * candidates.length));
-  const select = (side: "ts" | "rust", table: string) => `
-    SELECT '${side}' AS side, blob_storage_file_path AS file, ${storedRowId} AS id,
-      argMax((toString(sipHash64(tuple(input))),
-              if(length(input) <= ${bytesPerInput}, input, NULL)), event_ts) AS stored
-    FROM ${table}
-    WHERE ${inWantedGranules} AND ${isWantedRow}
-    GROUP BY blob_storage_file_path, project_id, trace_id, span_id, start_time`;
   try {
-    const inputs = await queryRows<{
-      file: string;
-      id: RowId;
-      side: string;
-      stored: [string, string | null];
-    }>(
-      read,
-      `WITH ${wantedIds(read.idFields.length)}
-        ${select("ts", "events_full")} UNION ALL ${select("rust", "events_native_test")}`,
-    );
-    const values = new Map<string, string | null>(
-      inputs.map(({ file, id, side, stored: [hash, value] }) => [
-        inputKey(file, id, side, hash),
-        value,
-      ]),
-    );
+    const values = await readCandidateInputs(read, candidates.length);
     for (const { file, difference } of candidates) {
       const [id, , tsHash, rustHash] = difference;
       const ts = values.get(inputKey(file, id, "ts", tsHash));
       const rust = values.get(inputKey(file, id, "rust", rustHash));
       if (ts && rust) {
-        const rule = shadowInputMismatchRule(ts, rust);
+        const rule = await shadowInputMismatchRule(ts, rust);
         if (rule) explained.set(difference, rule);
       }
     }
@@ -451,6 +458,38 @@ async function explainInputDifferences(files: StoredComparison[]) {
   return explained;
 }
 
+function summarizeComparison(
+  { differences, ...counts }: StoredComparison,
+  explained: Map<StoredDifference, string>,
+): Comparison {
+  const summary: Comparison = {
+    ...counts,
+    different: 0,
+    changedColumns: [],
+  };
+  const rules: Record<string, number> = {};
+  for (const difference of differences) {
+    const [id, columns] = difference;
+    const rule = explained.get(difference);
+    if (rule) rules[rule] = (rules[rule] ?? 0) + 1;
+    const remaining = rule
+      ? columns.filter((name) => name !== "input")
+      : columns;
+    if (remaining.length > 0) {
+      summary.different++;
+      summary.changedColumns.push(...remaining);
+      if (summary.exampleSpanIds.length < 3) summary.exampleSpanIds.push(id[2]);
+    }
+  }
+  if (Object.keys(rules).length > 0) {
+    logger.info("OTEL shadow input differences explained", {
+      fileKey: summary.file,
+      rules,
+    });
+  }
+  return summary;
+}
+
 async function compare(read: Read): Promise<Comparison[]> {
   try {
     const files = await queryRows<StoredComparison>(
@@ -458,35 +497,7 @@ async function compare(read: Read): Promise<Comparison[]> {
       query(read.idFields.length),
     );
     const explained = await explainInputDifferences(files);
-    return files.map(({ differences, ...counts }) => {
-      const summary: Comparison = {
-        ...counts,
-        different: 0,
-        changedColumns: [],
-      };
-      const rules: Record<string, number> = {};
-      for (const difference of differences) {
-        const [id, columns] = difference;
-        const rule = explained.get(difference);
-        if (rule) rules[rule] = (rules[rule] ?? 0) + 1;
-        const remaining = rule
-          ? columns.filter((name) => name !== "input")
-          : columns;
-        if (remaining.length > 0) {
-          summary.different++;
-          summary.changedColumns.push(...remaining);
-          if (summary.exampleSpanIds.length < 3)
-            summary.exampleSpanIds.push(id[2]);
-        }
-      }
-      if (Object.keys(rules).length > 0) {
-        logger.info("OTEL shadow input differences explained", {
-          fileKey: summary.file,
-          rules,
-        });
-      }
-      return summary;
-    });
+    return files.map((file) => summarizeComparison(file, explained));
   } catch (error) {
     const readError = classifyJobFailure(error);
     return read.fileKeys.map((file) => ({ ...nothingFound(file), readError }));

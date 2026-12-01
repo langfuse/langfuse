@@ -273,7 +273,7 @@ export declare function prepareOtelJson(bytes: Buffer, extractMedia: boolean): P
  * Explain a TypeScript/Rust stored-input mismatch when Rust replaced only
  * small inline media immediately before a message newline.
  */
-export declare function shadowInputMismatchRule(ts: string, rust: string): string | null
+export declare function shadowInputMismatchRule(ts: string, rust: string): Promise<string | null>
 
 /**
  * Overrides for [`init_telemetry`]. Everything left unset comes from the
