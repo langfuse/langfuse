@@ -270,14 +270,12 @@ describe("UpsertModelFormDialogController price editor", () => {
   });
 
   it("saving is a checkpoint: saved values are clean, an in-flight edit is not", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-
     // Saved values become the new baseline: closing needs no confirmation.
     openEditDialog([defaultTier]);
     retype(priceInputs()[0], "0.000009");
     await act(async () => submit());
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByText("Discard unsaved changes?")).toBeNull();
     expect(document.querySelector('div[role="dialog"]')).toBeNull();
 
     cleanup();
@@ -301,20 +299,21 @@ describe("UpsertModelFormDialogController price editor", () => {
 
     expect(priceInputs()[0].value).toBe("0.000011");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Discard unsaved changes?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByText("Discard unsaved changes?")).toBeNull();
     expect(document.querySelector('div[role="dialog"]')).not.toBeNull();
-    confirm.mockRestore();
   });
 
   it("reopens with the original values after discarding an edit", () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     openEditDialog([defaultTier]);
     retype(priceInputs()[0], "0.000009");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Discard unsaved changes?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Open editor" }));
     expect(priceInputs()[0].value).toBe("0.000004");
-    confirm.mockRestore();
   });
 
   it("shows inline errors instead of silently refusing to submit", async () => {

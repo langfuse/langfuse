@@ -87,6 +87,7 @@ export function UpsertModelFormDialogContent({
         }
         router.push(modelDetailHref(owner, modelId));
       }}
+      onDiscard={closeDialog}
       closeGuardRef={closeGuardRef}
     />
   );
