@@ -22,6 +22,9 @@ const { navigationContext } = vi.hoisted(() => ({
 vi.mock("./TraceLayoutDesktop", () => ({
   useDesktopLayoutContext: () => navigationContext,
 }));
+vi.mock("@/src/features/traces/contexts/TraceDataProvider", () => ({
+  useTraceData: () => ({ hiddenObservationsCount: 0 }),
+}));
 vi.mock("./TracePanelNavigationHeader/TracePanelNavigationHeader", () => ({
   TracePanelNavigationHeader: () => <div />,
 }));

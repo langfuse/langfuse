@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-null-render */
 /**
  * HiddenObservationsNotice - Shows notification when observations are filtered by minimum level
  *
@@ -23,11 +22,6 @@ export function TracePanelNavigationHiddenNotice() {
   const handleShowAll = () => {
     setMinObservationLevel(ObservationLevel.DEBUG);
   };
-
-  // Only show when observations are hidden
-  if (hiddenObservationsCount === 0) {
-    return null;
-  }
 
   return (
     <div className="flex shrink-0 items-center justify-end gap-1 border-b px-4 py-1">
