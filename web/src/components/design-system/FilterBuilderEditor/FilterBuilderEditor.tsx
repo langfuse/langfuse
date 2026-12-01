@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
-import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
+import { useFilterEditorSession } from "./useFilterEditorSession";
 import { ControlledFilterBuilderEditor } from "../ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 
 type ControlledEditorProps = ComponentProps<

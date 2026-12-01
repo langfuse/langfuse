@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { startCase } from "lodash";
-import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
+import { useFilterEditorSession } from "@/src/components/design-system/FilterBuilderEditor/useFilterEditorSession";
 
 import {
   type ColumnDefinition,
