@@ -84,7 +84,11 @@ jobs:
       checks: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A failed checkout must not fail pre-job: the gate would then fail on
+      # pushes whose tests all pass. The skip check runs CI instead.
+      - id: checkout
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: scripts/ci
@@ -95,7 +99,14 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           COMMIT_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
         run: |
+          if [[ "$CHECKOUT_OUTCOME" != "success" ]]; then
+            echo "::warning::Checkout failed; running CI"
+            echo "should_skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if ! CURRENT_TREE=$(timeout 10s gh api "repos/$REPOSITORY/git/commits/$COMMIT_SHA" --jq '.tree.sha // empty') \
             || [[ ! "$CURRENT_TREE" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::warning::Cannot verify the current tree; running CI"
@@ -113,7 +124,7 @@ jobs:
             if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
               # The queue merges once all-ci-passed is green, while non-gating
               # jobs can keep its run open, so key on the gate check run of a
-              # merge_group run for this commit (scripts/ci/main-duplicate-run.mjs).
+              # merge_group run for this commit.
               if timeout 10s gh api "repos/$REPOSITORY/actions/workflows/pipeline.yml/runs?head_sha=$COMMIT_SHA&event=merge_group&per_page=100" \
                   -H "Cache-Control: no-cache" > "$RUNNER_TEMP/runs.json" \
                 && timeout 10s gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/check-runs?check_name=all-ci-passed&per_page=100" \

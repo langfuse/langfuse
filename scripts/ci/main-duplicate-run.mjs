@@ -10,32 +10,42 @@ export const gateCheckName = "all-ci-passed";
 // tree, or null when no run qualifies or the gate result is not clean.
 export function findMainDuplicate({ runs, checkRuns, runId, sha, tree }) {
   if (!Array.isArray(runs) || !Array.isArray(checkRuns)) return null;
-  const gateBySuite = new Map();
-  for (const check of checkRuns) {
-    if (check?.name !== gateCheckName || check.head_sha !== sha) continue;
-    const suiteId = check.check_suite?.id;
-    if (suiteId == null) continue;
-    const checks = gateBySuite.get(suiteId) ?? [];
-    checks.push(check);
-    gateBySuite.set(suiteId, checks);
-  }
-  const match = runs.find((run) => {
-    if (
-      run?.id === runId ||
-      run.event !== "merge_group" ||
-      run.head_sha !== sha ||
-      run.head_commit?.tree_id !== tree
-    )
-      return false;
-    const gates = gateBySuite.get(run.check_suite_id) ?? [];
-    return (
-      gates.length > 0 &&
-      gates.every(
-        (gate) => gate.status === "completed" && gate.conclusion === "success",
-      )
-    );
-  });
+  const gatesBySuite = groupGatesBySuite(checkRuns, sha);
+  const match = runs.find(
+    (run) =>
+      isQueueRunFor(run, { runId, sha, tree }) &&
+      gatesPassed(gatesBySuite.get(run.check_suite_id)),
+  );
   return match?.id ?? null;
+}
+
+function groupGatesBySuite(checkRuns, sha) {
+  const gatesBySuite = new Map();
+  for (const check of checkRuns) {
+    const suiteId = check?.check_suite?.id;
+    if (check?.name !== gateCheckName || check.head_sha !== sha) continue;
+    if (suiteId == null) continue;
+    gatesBySuite.set(suiteId, [...(gatesBySuite.get(suiteId) ?? []), check]);
+  }
+  return gatesBySuite;
+}
+
+function isQueueRunFor(run, { runId, sha, tree }) {
+  return (
+    run?.id !== runId &&
+    run?.event === "merge_group" &&
+    run.head_sha === sha &&
+    run.head_commit?.tree_id === tree
+  );
+}
+
+function gatesPassed(gates = []) {
+  return (
+    gates.length > 0 &&
+    gates.every(
+      (gate) => gate.status === "completed" && gate.conclusion === "success",
+    )
+  );
 }
 
 function isMainModule() {
