@@ -69,7 +69,10 @@ export function MultiQueryEditor({
   const active = singleChart(config);
   const context = { projectId, dateRange, filterState, readPath };
   const activeFiltersComplete = !invalidFilters.size;
-  const schema = multiQueryConfigSaveSchema.safeParse(config);
+  const schema = multiQueryConfigSaveSchema.safeParse({
+    ...config,
+    title: config.title.trim() || "Untitled chart",
+  });
   const formulaErrors = new Map<MultiQueryFormula, string>();
   for (const issue of schema.error?.issues ?? []) {
     const [formulas, formulaIndex, field] = issue.path;
@@ -114,9 +117,7 @@ export function MultiQueryEditor({
     }
   })();
   const schemaMessage =
-    !config.title.trim() ||
-    (schemaIssue?.path[0] === "formulas" &&
-      schemaIssue.path[2] === "expression")
+    schemaIssue?.path[0] === "formulas" && schemaIssue.path[2] === "expression"
       ? undefined
       : schemaIssue?.message;
   const error =
@@ -304,7 +305,7 @@ export function MultiQueryEditor({
           <InlineNameField
             size="lg"
             label="Widget name"
-            placeholder="Widget name"
+            placeholder="Widget name (optional)"
             value={config.title}
             autoFocus={!initial}
             onChange={(title) => setValue("title", title)}
