@@ -7,6 +7,7 @@ type EvaluatorsEmptyStateViewProps = {
   docsHref: string;
   onSelectTemplate: (template: GalleryTemplate) => void;
   onBrowseLibrary: () => void;
+  traceEvalsAvailable?: boolean;
 };
 
 export function EvaluatorsEmptyStateView({
@@ -14,6 +15,7 @@ export function EvaluatorsEmptyStateView({
   docsHref,
   onSelectTemplate,
   onBrowseLibrary,
+  traceEvalsAvailable = false,
 }: EvaluatorsEmptyStateViewProps) {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center px-8 pt-24 pb-8">
@@ -42,6 +44,7 @@ export function EvaluatorsEmptyStateView({
               key={template.key}
               template={template}
               onSelect={onSelectTemplate}
+              traceEvalsAvailable={traceEvalsAvailable}
             />
           ))}
         </EvaluatorRecommendedCards>

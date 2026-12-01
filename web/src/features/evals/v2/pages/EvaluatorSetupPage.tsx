@@ -37,6 +37,7 @@ import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/Evaluato
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
+import { managedTemplateDefaultsToTraces } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateDefaultsToTraces";
 import {
   type RuleNeedingOverride,
   rulesNeedingOverride,
@@ -188,26 +189,12 @@ export function getInitialEvaluatorTargetObject(
   if (params.mode === "edit") return params.initialTargetObject;
   if (!params.traceEvalsAvailable) return undefined;
   const definition = params.initialDraft?.definition;
-  // Only single-variable judge and decision-model templates bind cleanly to a
-  // trace transcript without collapsing distinct fields (such as expected
-  // output or context) onto the same threads column; managed code templates
-  // read ctx.observation.
   if (
     params.creationSource.type === "managed" &&
     definition !== undefined &&
-    definition.type !== "CODE" &&
-    definition.vars.length === 1
+    managedTemplateDefaultsToTraces(definition)
   ) {
-    const { defaultVariableMapping } = prepareModernRuleVariableMapping(
-      definition.variableMapping,
-      definition.type,
-    );
-    const usesExperimentColumn = defaultVariableMapping.some(
-      ({ selectedColumnId }) =>
-        selectedColumnId === "experimentItemExpectedOutput" ||
-        selectedColumnId === "experimentItemMetadata",
-    );
-    if (!usesExperimentColumn) return TopicsTargetObject;
+    return TopicsTargetObject;
   }
   return undefined;
 }

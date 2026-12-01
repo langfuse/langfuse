@@ -1,5 +1,8 @@
+import { ListTree } from "@langfuse/icons";
+
 import { EvaluatorGalleryMethodBadge } from "@/src/features/evals/v2/components/EvaluatorGalleryMethodBadge/EvaluatorGalleryMethodBadge";
 import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
+import { managedTemplateDefaultsToTraces } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateDefaultsToTraces";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
 import { cn } from "@/src/utils/tailwind";
 
@@ -9,13 +12,17 @@ import styles from "./EvaluatorRecommendedCard.module.css";
 type EvaluatorRecommendedCardProps = {
   template: Extract<GalleryTemplate, { source: "managed" }>;
   onSelect: (template: GalleryTemplate) => void;
+  traceEvalsAvailable?: boolean;
 };
 
 export function EvaluatorRecommendedCard({
   template,
   onSelect,
+  traceEvalsAvailable = false,
 }: EvaluatorRecommendedCardProps) {
   const { description, type } = getGalleryTemplatePresentation(template);
+  const showTraceScope =
+    traceEvalsAvailable && managedTemplateDefaultsToTraces(template);
   const handleSelect = () => onSelect(template);
 
   return (
@@ -50,8 +57,17 @@ export function EvaluatorRecommendedCard({
             {description}
           </p>
         </div>
-        <div className="flex items-center px-3 pb-3">
+        <div className="flex items-center justify-between gap-2 px-3 pb-3">
           <EvaluatorGalleryMethodBadge type={type} />
+          {showTraceScope ? (
+            <span
+              className="text-muted-foreground inline-flex shrink-0 items-center gap-1.5 text-xs whitespace-nowrap"
+              title="Evaluates all messages in a trace"
+            >
+              <ListTree size="sm" aria-hidden="true" />
+              Trace
+            </span>
+          ) : null}
         </div>
       </div>
     </button>

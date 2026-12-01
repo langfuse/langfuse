@@ -23,6 +23,7 @@ type EvaluatorGallerySectionProps = {
   expanded: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   onSelectTemplate: (template: GalleryTemplate, sectionKey: string) => void;
+  traceEvalsAvailable?: boolean;
 };
 
 type ManagedGalleryTemplate = Extract<GalleryTemplate, { source: "managed" }>;
@@ -32,6 +33,7 @@ export function EvaluatorGallerySection({
   expanded,
   onExpandedChange,
   onSelectTemplate,
+  traceEvalsAvailable = false,
 }: EvaluatorGallerySectionProps) {
   const isRecommended =
     section.key === EVALUATOR_GALLERY_RECOMMENDED_SECTION_KEY;
@@ -59,6 +61,7 @@ export function EvaluatorGallerySection({
               key={template.key}
               template={template}
               onSelect={selectTemplate}
+              traceEvalsAvailable={traceEvalsAvailable}
             />
           ))}
         </EvaluatorRecommendedCards>
@@ -68,6 +71,7 @@ export function EvaluatorGallerySection({
           templates={shownTemplates}
           managedTemplates={shownManagedTemplates}
           onSelectTemplate={selectTemplate}
+          traceEvalsAvailable={traceEvalsAvailable}
         />
       )}
       {canToggle ? (
@@ -114,6 +118,7 @@ type GalleryCategoryBlockProps = {
   templates: GalleryTemplate[];
   managedTemplates: ManagedGalleryTemplate[];
   onSelectTemplate: (template: GalleryTemplate) => void;
+  traceEvalsAvailable: boolean;
 };
 
 /** A non-recommended section: project templates as rows, catalog ones as cards. */
@@ -122,6 +127,7 @@ function GalleryCategoryBlock({
   templates,
   managedTemplates,
   onSelectTemplate,
+  traceEvalsAvailable,
 }: GalleryCategoryBlockProps) {
   const isSafety = section.key === EVALUATOR_GALLERY_SAFETY_SECTION_KEY;
   const isProject = section.key === EVALUATOR_GALLERY_PROJECT_SECTION_KEY;
@@ -152,6 +158,7 @@ function GalleryCategoryBlock({
               key={template.key}
               template={template}
               onSelect={onSelectTemplate}
+              traceEvalsAvailable={traceEvalsAvailable}
             />
           ))}
         </div>

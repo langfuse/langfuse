@@ -44,5 +44,14 @@ export const SelectsTemplate = meta.story({
       canvas.getByRole("button", { name: /Classify chat intent/ }),
     );
     await expect(args.onSelect).toHaveBeenCalledWith(template);
+    await expect(canvas.queryByText("Trace")).not.toBeInTheDocument();
+  },
+});
+
+export const TraceScope = meta.story({
+  name: "(Test) Shows trace scope when trace evals are enabled",
+  args: { template, onSelect: fn(), traceEvalsAvailable: true },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Trace")).toBeInTheDocument();
   },
 });
