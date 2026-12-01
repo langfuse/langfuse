@@ -61,7 +61,7 @@ const SAMPLE_CARD_CLASS_NAME =
 /** Trace evaluations can't run on a trace without messages. */
 function NoMessagesEmptyState() {
   return (
-    <div className="flex min-h-0 flex-1 items-center justify-center">
+    <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
       <EmptyState size="sm">
         <EmptyState.Illustration
           drawing="sessions"
