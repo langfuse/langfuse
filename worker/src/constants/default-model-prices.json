@@ -10745,6 +10745,7 @@
         "priority": 0,
         "conditions": [],
         "prices": {
+          "input": 4e-6,
           "input_text_tokens": 4e-6,
           "input_cached_text_tokens": 0.4e-6,
           "input_audio_tokens": 32e-6,
@@ -10753,6 +10754,7 @@
           "input_image_tokens": 5e-6,
           "input_image": 5e-6,
           "input_cached_image_tokens": 0.5e-6,
+          "output": 24e-6,
           "output_text_tokens": 24e-6,
           "output_audio_tokens": 64e-6,
           "output_audio": 64e-6,
@@ -10783,6 +10785,7 @@
         "priority": 0,
         "conditions": [],
         "prices": {
+          "input": 0.6e-6,
           "input_text_tokens": 0.6e-6,
           "input_cached_text_tokens": 0.06e-6,
           "input_audio_tokens": 10e-6,
@@ -10791,6 +10794,7 @@
           "input_image_tokens": 0.8e-6,
           "input_image": 0.8e-6,
           "input_cached_image_tokens": 0.08e-6,
+          "output": 2.4e-6,
           "output_text_tokens": 2.4e-6,
           "output_audio_tokens": 20e-6,
           "output_audio": 20e-6,
@@ -10821,6 +10825,7 @@
         "priority": 0,
         "conditions": [],
         "prices": {
+          "input": 4e-6,
           "input_text_tokens": 4e-6,
           "input_cached_text_tokens": 0.4e-6,
           "input_audio_tokens": 32e-6,
@@ -10829,6 +10834,7 @@
           "input_image_tokens": 5e-6,
           "input_image": 5e-6,
           "input_cached_image_tokens": 0.5e-6,
+          "output": 24e-6,
           "output_text_tokens": 24e-6,
           "output_audio_tokens": 64e-6,
           "output_audio": 64e-6,
@@ -10859,6 +10865,7 @@
         "priority": 0,
         "conditions": [],
         "prices": {
+          "input": 4e-6,
           "input_text_tokens": 4e-6,
           "input_cached_text_tokens": 0.4e-6,
           "input_audio_tokens": 32e-6,
@@ -10867,6 +10874,7 @@
           "input_image_tokens": 5e-6,
           "input_image": 5e-6,
           "input_cached_image_tokens": 0.5e-6,
+          "output": 16e-6,
           "output_text_tokens": 16e-6,
           "output_audio_tokens": 64e-6,
           "output_audio": 64e-6
@@ -10894,6 +10902,7 @@
         "priority": 0,
         "conditions": [],
         "prices": {
+          "input": 4e-6,
           "input_text_tokens": 4e-6,
           "input_cached_text_tokens": 0.4e-6,
           "input_audio_tokens": 32e-6,
@@ -10902,6 +10911,7 @@
           "input_image_tokens": 5e-6,
           "input_image": 5e-6,
           "input_cached_image_tokens": 0.5e-6,
+          "output": 16e-6,
           "output_text_tokens": 16e-6,
           "output_audio_tokens": 64e-6,
           "output_audio": 64e-6
@@ -10929,6 +10939,7 @@
         "priority": 0,
         "conditions": [],
         "prices": {
+          "input": 0.6e-6,
           "input_text_tokens": 0.6e-6,
           "input_cached_text_tokens": 0.06e-6,
           "input_audio_tokens": 10e-6,
@@ -10937,6 +10948,7 @@
           "input_image_tokens": 0.8e-6,
           "input_image": 0.8e-6,
           "input_cached_image_tokens": 0.08e-6,
+          "output": 2.4e-6,
           "output_text_tokens": 2.4e-6,
           "output_audio_tokens": 20e-6,
           "output_audio": 20e-6
