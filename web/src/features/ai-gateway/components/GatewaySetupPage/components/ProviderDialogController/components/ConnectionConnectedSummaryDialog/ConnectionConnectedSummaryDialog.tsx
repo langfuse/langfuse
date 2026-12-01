@@ -1,6 +1,4 @@
-import { Check, TriangleAlert } from "@langfuse/icons";
-
-import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 
 const MAX_VISIBLE_MODEL_CHIPS = 4;
@@ -28,10 +26,9 @@ export function ConnectionConnectedSummaryDialog({
       : `${enabledModelCount} models enabled`;
   const unpricedLabel =
     unpricedCount === 1
-      ? "1 model has no price"
-      : `${unpricedCount} models have no price`;
-  const setPricesLabel =
-    unpricedCount === 1 ? "Set 1 price" : `Set ${unpricedCount} prices`;
+      ? "1 has no price yet"
+      : `${unpricedCount} have no price yet`;
+  const setPricesLabel = unpricedCount === 1 ? "Set price" : "Set prices";
 
   return (
     <Dialog
@@ -43,31 +40,20 @@ export function ConnectionConnectedSummaryDialog({
     >
       <Dialog.Body separators="both">
         <div className="flex flex-col gap-3">
-          <div className="text-muted-foreground flex items-center gap-2">
-            <Check size="sm" color="inherit" aria-hidden />
-            <span>{enabledLabel}</span>
-          </div>
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center gap-2">
-              <span className="text-dark-yellow inline-flex shrink-0 items-center">
-                <TriangleAlert size="sm" color="inherit" aria-hidden />
-              </span>
-              <p className="min-w-0">
-                <span className="font-bold">{unpricedLabel}</span>
-                <span className="text-muted-foreground">
-                  {" "}
-                  · Cost isn&apos;t tracked
-                </span>
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-1.5 pl-6">
-              {visibleModels.map((modelId) => (
-                <Badge key={modelId} color="outline" text={modelId} />
-              ))}
-              {hiddenCount > 0 ? (
-                <Badge color="filled" text={`+${hiddenCount} more`} />
-              ) : null}
-            </div>
+          <p className="text-muted-foreground">
+            {enabledLabel}. {unpricedLabel}:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {visibleModels.map((modelId) => (
+              <Badge key={modelId} color="outline" text={modelId} />
+            ))}
+            {hiddenCount > 0 ? (
+              <BadgeShell asChild color="filled" interactive>
+                <button type="button" onClick={onSetPrices}>
+                  +{hiddenCount} more
+                </button>
+              </BadgeShell>
+            ) : null}
           </div>
         </div>
       </Dialog.Body>

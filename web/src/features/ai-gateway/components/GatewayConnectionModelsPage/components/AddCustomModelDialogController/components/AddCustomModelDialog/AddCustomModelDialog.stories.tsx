@@ -97,9 +97,9 @@ export const AlreadyListed = meta.story({
   play: async ({ canvasElement }) => {
     const dialog = within(canvasElement.ownerDocument.body);
     await userEvent.type(dialog.getByLabelText("Model ID"), "gpt-4o");
-    await expect(
-      dialog.getByText("This model is already listed."),
-    ).toBeVisible();
+    await waitFor(() =>
+      expect(dialog.getByText("This model is already listed.")).toBeVisible(),
+    );
     // The disabled button ignores the pointer; its tooltip wrapper receives the hover.
     const addButtonWrapper = dialog.getByRole("button", {
       name: "Add model",
