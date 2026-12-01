@@ -40,18 +40,19 @@ export function EvaluatorTestStrip({
     typeof testResult.executionTraceId === "string"
       ? testResult.executionTraceId
       : null;
+  const panelState = toTestResultPanelState({
+    type,
+    // A re-run keeps the previous result on screen until the new one lands.
+    isPending: testPending && !testResult,
+    result: testResult,
+  });
 
   return (
     <EvaluatorTestStripView
       store={store}
       open={open}
       onOpenChange={setOpen}
-      state={toTestResultPanelState({
-        type,
-        // A re-run keeps the previous result on screen until the new one lands.
-        isPending: testPending && !testResult,
-        result: testResult,
-      })}
+      state={panelState}
       testResult={testResult}
       isPending={testPending}
       disabledReason={disabledReason}
