@@ -388,14 +388,7 @@ function lowerMapMetadataCondition(
   const hasKey = mapContains(map, ops.val(keyed.field.key));
   const entry = mapValue(map, keyed.field.key);
   if (keyed.type === "numberObject") {
-    return [
-      hasKey,
-      ops(
-        toFloat64OrNull(entry),
-        keyed.op,
-        typedValue<number>(keyed.value, "Float64"),
-      ),
-    ];
+    return numericEntryConditions(hasKey, entry, keyed.op, keyed.value);
   }
   if (keyed.op === FTS_MATCH_OPERATOR) {
     throw new QueryCompileError(
@@ -709,9 +702,22 @@ function lowerNumericMetadata(
   const names = eb.ref("e.metadata_names");
   const key = eb.val(field.key);
   const entry = firstMetadataValue(names, eb.ref("e.metadata_values"), key);
+  return numericEntryConditions(has(names, key), entry, op, value);
+}
+
+/**
+ * `presence AND toFloat64OrNull(entry) <op> value`, the numeric comparison of
+ * one metadata entry guarded by the presence of its key.
+ */
+function numericEntryConditions(
+  presence: Condition,
+  entry: Expression<string>,
+  op: ConditionOf<"numberObject">["op"],
+  value: number,
+): Condition[] {
   return [
-    has(names, key),
-    eb(toFloat64OrNull(entry), op, typedValue<number>(value, "Float64")),
+    presence,
+    ops(toFloat64OrNull(entry), op, typedValue<number>(value, "Float64")),
   ];
 }
 
