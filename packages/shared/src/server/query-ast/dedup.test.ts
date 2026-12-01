@@ -7,7 +7,6 @@ import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
 import { ClickHouseQueryCompiler } from "./compiler";
 import { DedupLoweringPlugin } from "./dedup";
 import { getClickhouseKysely } from "./dialect";
-import { QueryCompileError } from "./errors";
 import { limitBy, useFinal } from "./extensions";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
@@ -229,13 +228,24 @@ describe("per-table dedup lowering", () => {
   });
 
   it("does not stamp a tree the tenancy pass did not stamp", () => {
-    const lowered = applyPassOnly(
-      getClickhouseKysely().selectFrom("traces").select("id"),
-      new DedupLoweringPlugin(),
-    );
-    expect(() =>
-      new ClickHouseQueryCompiler().compileQuery(lowered, createQueryId()),
-    ).toThrow(QueryCompileError);
+    DEDUP_SPECS.traces = {
+      strategy: "limitBy",
+      key: ["id"],
+      version: "event_ts",
+    };
+    try {
+      const lowered = applyPassOnly(
+        getClickhouseKysely().selectFrom("traces as t").select("t.id"),
+        new DedupLoweringPlugin(),
+      );
+      expect(() =>
+        new ClickHouseQueryCompiler().compileQuery(lowered, createQueryId()),
+      ).toThrow(/tenancy injection pass was not applied/);
+      // The pass did rewrite the tree it left unstamped.
+      expect(renderPassOutput(lowered).sql).toContain("limit 1 by t.id");
+    } finally {
+      delete DEDUP_SPECS.traces;
+    }
   });
 
   it("does not rewrite undeclared tables", () => {
