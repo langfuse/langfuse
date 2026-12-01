@@ -27,7 +27,7 @@ import { findInCauseChain } from "../features/batchExport/findInCauseChain";
 const USER_BUSY_RETRY_DELAY_MS = 30_000;
 
 export const BATCH_EXPORT_STORAGE_UNAVAILABLE_MESSAGE =
-  "The export storage is temporarily unavailable. Please retry the export.";
+  "The export storage is temporarily unavailable.";
 
 /**
  * Server-side kills of this query alone: TIMEOUT_EXCEEDED and the per-query
