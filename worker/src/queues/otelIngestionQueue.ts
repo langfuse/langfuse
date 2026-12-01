@@ -561,6 +561,7 @@ export const otelIngestionQueueProcessorBuilder = (
     let inputPreparationDurationMs: number | undefined;
     // The downloaded input, kept only for batches the Rust shadow also processes.
     let shadowInput: Buffer | undefined;
+    let shadowParseMs: number | undefined;
     const span = getCurrentSpan();
     try {
       const projectId = job.data.payload.authCheck.scope.projectId;
@@ -656,8 +657,13 @@ export const otelIngestionQueueProcessorBuilder = (
           inputByteLength,
           { skippedS3List: "true", otel: "true" },
         );
+        const input = Buffer.from(
+          bytes.buffer,
+          bytes.byteOffset,
+          bytes.byteLength,
+        );
         const prepared = await prepareOtelBatch({
-          bytes: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+          bytes: input,
           projectId,
           orgId: job.data.payload.authCheck.scope.orgId,
           propagatedHeaders: job.data.payload.propagatedHeaders,
@@ -675,11 +681,7 @@ export const otelIngestionQueueProcessorBuilder = (
           return;
         }
         if (admitOtelShadowBatch(projectId, fileKey)) {
-          shadowInput = Buffer.from(
-            bytes.buffer,
-            bytes.byteOffset,
-            bytes.byteLength,
-          );
+          shadowInput = input;
         }
         if (retainNativeBatch) {
           earlyBatch = prepared.batch;
@@ -696,8 +698,15 @@ export const otelIngestionQueueProcessorBuilder = (
         } else {
           // Parse the prepared JSON, or reuse unchanged download bytes, for
           // TypeScript processing.
-          ({ batch: earlyBatch, resourceSpans: parsedSpans } =
-            await parsePreparedOtelBatch(prepared, bytes));
+          ({
+            batch: earlyBatch,
+            resourceSpans: parsedSpans,
+            parseMs: shadowParseMs,
+          } = await parsePreparedOtelBatch(
+            prepared,
+            bytes,
+            shadowInput !== undefined,
+          ));
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       } else {
@@ -998,6 +1007,7 @@ export const otelIngestionQueueProcessorBuilder = (
             ? await withOtelShadow(
                 {
                   input: shadowInput,
+                  parseMs: shadowParseMs,
                   context: nativeContext,
                   fallbackTime,
                   extractMedia,
