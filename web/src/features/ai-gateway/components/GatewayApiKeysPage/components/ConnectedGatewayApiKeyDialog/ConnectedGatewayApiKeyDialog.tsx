@@ -1,7 +1,8 @@
 import type { ComponentProps } from "react";
 
 import { GatewayApiKeyDialog } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/GatewayApiKeyDialog";
-import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 
@@ -37,9 +38,7 @@ export function ConnectedGatewayApiKeyDialog({
       spendBudgetUnavailableReason={spendBudgetUnavailableReason}
       unpricedModelsHref={
         canManageGateway
-          ? buildGatewayModelsUrl(organizationId, undefined, {
-              priceFilter: "unpriced",
-            })
+          ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
           : undefined
       }
     />

@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 
-import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
+import { chunkGatewayModelNames } from "@/src/features/ai-gateway/fns/chunkGatewayModelNames";
 import type { GatewayModelPrices } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { api, sendAsPostOption } from "@/src/utils/api";
@@ -26,22 +26,7 @@ export function useGatewayModelPrices({
     organizationId,
     scope: "organizationModels:read",
   });
-  const modelChunks = useMemo(() => {
-    const uniqueModels = [
-      ...new Set(models.filter((model) => model.length > 0)),
-    ].toSorted();
-    const chunks: string[][] = [];
-    for (
-      let offset = 0;
-      offset < uniqueModels.length;
-      offset += GATEWAY_MODEL_PRICES_BATCH_LIMIT
-    ) {
-      chunks.push(
-        uniqueModels.slice(offset, offset + GATEWAY_MODEL_PRICES_BATCH_LIMIT),
-      );
-    }
-    return chunks;
-  }, [models]);
+  const modelChunks = useMemo(() => chunkGatewayModelNames(models), [models]);
   const canQuery = enabled && canReadOrganizationModels;
   const queries = api.useQueries((t) =>
     canQuery

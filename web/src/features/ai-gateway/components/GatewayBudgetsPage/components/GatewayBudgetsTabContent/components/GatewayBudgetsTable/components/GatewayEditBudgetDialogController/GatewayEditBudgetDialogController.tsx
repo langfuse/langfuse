@@ -13,7 +13,8 @@ import {
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewayDefaultBudget } from "@/src/features/ai-gateway/hooks/useGatewayDefaultBudget";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
-import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 
 export type GatewayEditedBudgets = {
@@ -47,9 +48,7 @@ export function GatewayEditBudgetDialogController({
   const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
   const unpricedModelsHref = canManageGateway
-    ? buildGatewayModelsUrl(organizationId, undefined, {
-        priceFilter: "unpriced",
-      })
+    ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
     : undefined;
   const { setBudgets, mutation } = useSetGatewayBudgets(organizationId);
   const defaultBudget = useGatewayDefaultBudget(organizationId, subject);

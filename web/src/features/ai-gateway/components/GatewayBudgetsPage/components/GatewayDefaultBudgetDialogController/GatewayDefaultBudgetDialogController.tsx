@@ -6,7 +6,8 @@ import { useGatewayDefaultBudget } from "@/src/features/ai-gateway/hooks/useGate
 import { useSetGatewayDefaultBudget } from "@/src/features/ai-gateway/hooks/useSetGatewayDefaultBudget";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
-import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { GatewayBudgetDialog } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetDialog/GatewayBudgetDialog";
 
 const copyBySubject = {
@@ -74,9 +75,10 @@ export function GatewayDefaultBudgetDialogController({
           saveLabel="Save default"
           removeLabel={defaultBudget ? "Remove default" : undefined}
           unavailableReason={spendBudgetUnavailableReason}
-          unpricedModelsHref={buildGatewayModelsUrl(organizationId, undefined, {
-            priceFilter: "unpriced",
-          })}
+          unpricedModelsHref={buildGatewayPagePath(
+            organizationId,
+            GATEWAY_PAGE_SLUGS.models,
+          )}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }

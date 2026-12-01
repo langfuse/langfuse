@@ -41,7 +41,6 @@ import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPa
 import { ProviderSelect } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ProviderSelect";
 import { SecretKeyField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/SecretKeyField/SecretKeyField";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
-import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
@@ -55,7 +54,6 @@ import {
   isAzureResourceName,
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
-import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
@@ -73,12 +71,15 @@ import {
   api,
   reportNonTrpcError,
   reportTrpcErrorWithoutToast,
-  sendAsPostOption,
   type RouterOutputs,
 } from "@/src/utils/api";
 import type { GatewayCredentialSurface } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { getLiveConnectionNameError } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/fns/getLiveConnectionNameError";
+import {
+  useConnectedConnectionPriceSummary,
+  type ConnectedConnectionSummary,
+} from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/hooks/useConnectedConnectionPriceSummary";
 import { useExistingConnectionNames } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/hooks/useExistingConnectionNames";
 
 const EMPTY_AZURE_RESOURCE: AzureResourceFieldValue = { name: "", project: "" };
@@ -144,9 +145,16 @@ export function ProviderDialogController({
   const [azureResource, setAzureResource] =
     useState<AzureResourceFieldValue>(EMPTY_AZURE_RESOURCE);
   const [extraHeaders, setExtraHeaders] = useState<ExtraHeaderRow[]>([]);
-  const [isCheckingPrices, setIsCheckingPrices] = useState(false);
-  const [connectedSummary, setConnectedSummary] =
-    useState<ConnectedConnectionSummary | null>(null);
+  const priceSummary = useConnectedConnectionPriceSummary(organizationId);
+  const {
+    summary: connectedSummary,
+    setSummary: setConnectedSummary,
+    isCheckingPrices,
+    isUpdatingDisableUnpriced,
+    loadSummary: loadUnpricedConnectionSummary,
+    toggleDisableUnpriced: handleToggleDisableUnpriced,
+    resetMutation: resetUpdateModelsMutation,
+  } = priceSummary;
   const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
@@ -176,11 +184,10 @@ export function ProviderDialogController({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-providers"),
   });
-  const updateModels = api.aiGateway.updateConnectionModels.useMutation();
   const isSaving = create.isPending || update.isPending || isCheckingPrices;
   /** Stays true until reset, while the dialog awaits the list refetch before closing. */
   const isSaved = create.isSuccess || update.isSuccess;
-  const isPending = test.isPending || isSaving || updateModels.isPending;
+  const isPending = test.isPending || isSaving || isUpdatingDisableUnpriced;
   const saveError = create.error ?? update.error;
   const serverNameError =
     saveError && isGatewayConnectionNameError(saveError.message)
@@ -282,7 +289,7 @@ export function ProviderDialogController({
     test.reset();
     create.reset();
     update.reset();
-    updateModels.reset();
+    resetUpdateModelsMutation();
   };
 
   const reset = () => {
@@ -355,122 +362,6 @@ export function ProviderDialogController({
         config: getConfig(selectedConnection),
         ...getEndpoint(selectedConnection),
       });
-    } catch (error) {
-      reportNonTrpcError(error, "ai-gateway-providers");
-    }
-  };
-
-  const loadUnpricedConnectionSummary = async (saved: {
-    id: string;
-    name: string;
-    provider: GatewayProvider;
-    updatedAt: Date;
-  }): Promise<ConnectedConnectionSummary | null> => {
-    setIsCheckingPrices(true);
-    try {
-      const modelsResult = await utils.aiGateway.getConnectionModels.fetch(
-        { orgId: organizationId, id: saved.id },
-        { meta: { silentAllErrors: true } },
-      );
-      if (!modelsResult.success || modelsResult.models.length === 0) {
-        return null;
-      }
-      const uniqueModels = [...new Set(modelsResult.models)].toSorted();
-      const chunks: string[][] = [];
-      for (
-        let offset = 0;
-        offset < uniqueModels.length;
-        offset += GATEWAY_MODEL_PRICES_BATCH_LIMIT
-      ) {
-        chunks.push(
-          uniqueModels.slice(offset, offset + GATEWAY_MODEL_PRICES_BATCH_LIMIT),
-        );
-      }
-      const priceChunks = await Promise.all(
-        chunks.map((chunk) =>
-          utils.aiGateway.getModelPrices.fetch(
-            { orgId: organizationId, models: chunk },
-            { ...sendAsPostOption, meta: { silentAllErrors: true } },
-          ),
-        ),
-      );
-      const prices = Object.fromEntries(
-        priceChunks.flatMap((chunk) => Object.entries(chunk)),
-      );
-      const pricedModels: string[] = [];
-      const unpricedModels: string[] = [];
-      for (const model of modelsResult.models) {
-        if (getGatewayModelPrice(prices, model) === undefined) {
-          unpricedModels.push(model);
-        } else {
-          pricedModels.push(model);
-        }
-      }
-      if (unpricedModels.length === 0) return null;
-
-      let connectionUpdatedAt = saved.updatedAt;
-      let disableUnpriced = false;
-      try {
-        const updated =
-          await utils.client.aiGateway.updateConnectionModels.mutate({
-            orgId: organizationId,
-            id: saved.id,
-            allowedModels: pricedModels,
-            expectedUpdatedAt: saved.updatedAt,
-          });
-        connectionUpdatedAt = updated.updatedAt;
-        disableUnpriced = true;
-      } catch {
-        // Keep the summary open with the switch reflecting that models are still enabled.
-      }
-
-      return {
-        connectionId: saved.id,
-        connectionName: saved.name,
-        provider: saved.provider,
-        totalModelCount: modelsResult.models.length,
-        pricedModels,
-        unpricedModels,
-        connectionUpdatedAt,
-        disableUnpriced,
-      };
-    } catch {
-      // Price checks must not surface as a save failure once the connection is created.
-      return null;
-    } finally {
-      setIsCheckingPrices(false);
-    }
-  };
-
-  const handleToggleDisableUnpriced = async (nextDisabled: boolean) => {
-    if (!connectedSummary || updateModels.isPending) return;
-    const targetConnectionId = connectedSummary.connectionId;
-    try {
-      const updated = await updateModels.mutateAsync({
-        orgId: organizationId,
-        id: targetConnectionId,
-        allowedModels: nextDisabled ? connectedSummary.pricedModels : null,
-        expectedUpdatedAt: connectedSummary.connectionUpdatedAt,
-      });
-      setConnectedSummary((current) =>
-        current && current.connectionId === targetConnectionId
-          ? {
-              ...current,
-              connectionUpdatedAt: updated.updatedAt,
-              disableUnpriced: nextDisabled,
-            }
-          : current,
-      );
-      await Promise.all([
-        utils.aiGateway.listConnections.invalidate({ orgId: organizationId }),
-        utils.aiGateway.listModelConnections.invalidate({
-          orgId: organizationId,
-        }),
-        utils.aiGateway.getConnection.invalidate({
-          orgId: organizationId,
-          id: targetConnectionId,
-        }),
-      ]);
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-providers");
     }
@@ -613,7 +504,7 @@ export function ProviderDialogController({
                   totalModelCount={connectedSummary.totalModelCount}
                   unpricedModels={connectedSummary.unpricedModels}
                   disableUnpriced={connectedSummary.disableUnpriced}
-                  isUpdatingDisableUnpriced={updateModels.isPending}
+                  isUpdatingDisableUnpriced={isUpdatingDisableUnpriced}
                   onToggleDisableUnpriced={handleToggleDisableUnpriced}
                   onSetPrices={handleSetPrices}
                 />
@@ -621,13 +512,13 @@ export function ProviderDialogController({
               <DialogFooter>
                 <Button
                   variant="outline"
-                  disabled={updateModels.isPending}
+                  disabled={isUpdatingDisableUnpriced}
                   onClick={closeDialog}
                 >
                   Later
                 </Button>
                 <Button
-                  disabled={updateModels.isPending}
+                  disabled={isUpdatingDisableUnpriced}
                   onClick={handleSetPrices}
                 >
                   {setPricesLabel}
@@ -1028,15 +919,4 @@ type TestConnectionResult = RouterOutputs["aiGateway"]["testConnection"];
 type TestOutcome = {
   status: Exclude<MutationStatus, "idle">;
   failure?: ConnectionTestFailure;
-};
-
-type ConnectedConnectionSummary = {
-  connectionId: string;
-  connectionName: string;
-  provider: GatewayProvider;
-  totalModelCount: number;
-  pricedModels: string[];
-  unpricedModels: string[];
-  connectionUpdatedAt: Date;
-  disableUnpriced: boolean;
 };
