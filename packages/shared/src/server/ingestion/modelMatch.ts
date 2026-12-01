@@ -378,10 +378,20 @@ export async function findOrganizationModelPrices(p: {
     for (const [usageType, value] of Object.entries(row.prices ?? {})) {
       const numeric = Number(value);
       if (Number.isFinite(numeric)) {
-        prices[usageType] = numeric;
+        Object.defineProperty(prices, usageType, {
+          value: numeric,
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        });
       }
     }
-    result[row.requestedModel] = { modelId: row.modelId, prices };
+    Object.defineProperty(result, row.requestedModel, {
+      value: { modelId: row.modelId, prices },
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return result;
 }

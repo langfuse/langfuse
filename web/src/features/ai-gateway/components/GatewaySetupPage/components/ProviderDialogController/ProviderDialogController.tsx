@@ -54,6 +54,7 @@ import {
   isAzureResourceName,
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
 import { isGatewayConnectionNameError } from "@/src/features/ai-gateway/fns/isGatewayConnectionNameError";
@@ -372,7 +373,7 @@ export function ProviderDialogController({
         sendAsPostOption,
       );
       const unpricedModels = modelsResult.models.filter(
-        (model) => prices[model] === undefined,
+        (model) => getGatewayModelPrice(prices, model) === undefined,
       );
       if (unpricedModels.length === 0) return null;
       return {

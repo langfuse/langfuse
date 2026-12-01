@@ -17,6 +17,7 @@ import type { GatewayCustomModel } from "@/src/features/ai-gateway/fns/parseGate
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
 import { formatGatewayModelPrice } from "@/src/features/ai-gateway/fns/formatGatewayModelPrice";
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import {
   type ApiFormat,
   getGatewayModelApiFormats,
@@ -103,7 +104,7 @@ function GatewayConnectionModelPriceCell({
     return <SkeletonText length={12} />;
   }
 
-  const matched = modelPrices[modelId];
+  const matched = getGatewayModelPrice(modelPrices, modelId);
   if (matched !== undefined) {
     return (
       <span className="font-mono text-xs tabular-nums">
@@ -367,13 +368,15 @@ export const GatewayConnectionModelsTable = memo(
         : undefined;
     const unpricedCount = resolvedPrices
       ? apiFormatFilter.models.filter(
-          (model) => resolvedPrices[model.id] === undefined,
+          (model) =>
+            getGatewayModelPrice(resolvedPrices, model.id) === undefined,
         ).length
       : 0;
     const priceFilteredModels =
       priceFilter === "unpriced" && resolvedPrices
         ? apiFormatFilter.models.filter(
-            (model) => resolvedPrices[model.id] === undefined,
+            (model) =>
+              getGatewayModelPrice(resolvedPrices, model.id) === undefined,
           )
         : apiFormatFilter.models;
     const filteredModels = priceFilteredModels.filter((model) =>

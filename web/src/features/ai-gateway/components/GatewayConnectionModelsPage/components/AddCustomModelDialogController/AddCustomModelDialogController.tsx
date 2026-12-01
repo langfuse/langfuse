@@ -8,6 +8,7 @@ import {
 import { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
 import { useAllGatewayConnections } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useAllGatewayConnections";
 import { useSelectGatewayConnection } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useSelectGatewayConnection";
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import type { GatewayModelPrices } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import { useDebounce } from "@/src/hooks/useDebounce";
@@ -140,7 +141,7 @@ function getCustomModelPriceStatus(params: {
   ) {
     return "unknown";
   }
-  return params.prices[params.trimmedModel] !== undefined
+  return getGatewayModelPrice(params.prices, params.trimmedModel) !== undefined
     ? "priced"
     : "missing";
 }

@@ -30,7 +30,7 @@ export function formatGatewayModelPrice(prices: Record<string, number>) {
   if (outputPrice !== undefined) {
     return `— / ${formatPerMillion(outputPrice)}`;
   }
-  if (prices.total !== undefined) {
+  if (Object.hasOwn(prices, "total") && prices.total !== undefined) {
     return `${formatPerMillion(prices.total)} total`;
   }
   return "Custom";
@@ -41,7 +41,9 @@ function findFirstPrice(
   keys: readonly string[],
 ) {
   for (const key of keys) {
-    if (prices[key] !== undefined) return prices[key];
+    if (Object.hasOwn(prices, key) && prices[key] !== undefined) {
+      return prices[key];
+    }
   }
   return undefined;
 }

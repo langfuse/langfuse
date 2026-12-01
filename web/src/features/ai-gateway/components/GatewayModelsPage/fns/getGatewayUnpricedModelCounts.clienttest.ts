@@ -10,7 +10,13 @@ describe("getGatewayUnpricedModelCounts", () => {
           {
             connectionId: "all-enabled",
             success: true,
-            models: ["gpt-4o", "chat-latest", "codex-auto-review"],
+            models: [
+              "gpt-4o",
+              "chat-latest",
+              "codex-auto-review",
+              "constructor",
+              "toString",
+            ],
           },
           {
             connectionId: "restricted",
@@ -43,7 +49,7 @@ describe("getGatewayUnpricedModelCounts", () => {
         },
       ),
     ).toEqual({
-      "all-enabled": 2,
+      "all-enabled": 4,
       restricted: 1,
     });
   });

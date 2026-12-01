@@ -1,3 +1,4 @@
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import type { GatewayModelPrices } from "@/src/features/ai-gateway/types/gatewayModelPrice";
@@ -23,7 +24,7 @@ export function getGatewayUnpricedModelCounts(
       const unpricedCount = result.models.filter(
         (model) =>
           isGatewayModelAllowed(allowedModels, model) &&
-          modelPrices[model] === undefined,
+          getGatewayModelPrice(modelPrices, model) === undefined,
       ).length;
       return [[result.connectionId, unpricedCount]];
     }),
