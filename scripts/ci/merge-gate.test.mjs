@@ -265,3 +265,21 @@ test("merge-queue fail-fast stops when cancel requests keep failing", async () =
     assert.ok(cancels <= 5, `${gateStatus}: ${cancels} cancels`);
   }
 });
+
+test("merge-queue fail-fast stops on its own before the job timeout", async () => {
+  let clock = 0;
+  let polls = 0;
+  const api = async () => {
+    if (++polls > 1000) throw new Error("watcher did not stop");
+    return { jobs: [{ name: "e2e-tests", status: "in_progress" }] };
+  };
+  await watch({
+    api,
+    run: "/runs/1",
+    now: () => clock,
+    sleep: async () => {
+      clock += 10_000;
+    },
+  });
+  assert.equal(clock, 60 * 60_000);
+});
