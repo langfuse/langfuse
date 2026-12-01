@@ -104,6 +104,11 @@ describe("getBedrockReasoningProviderOptions", () => {
 });
 
 describe("Bedrock wire model id", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
   it("keeps the application inference profile ARN as the invoked model", async () => {
     // The capability hint only drives prompt-cache and reasoning detection;
     // the ARN stays the model on the wire so per-application cost
@@ -123,6 +128,75 @@ describe("Bedrock wire model id", () => {
       "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
     );
     expect(String(model.provider)).toBe("amazon-bedrock");
+  });
+
+  it("sends cachePoint, thinking, and effort on the ARN Converse wire request", async () => {
+    // Helper-only checks stay green when the SDK drops cachePoint or
+    // additionalModelRequestFields while building the Converse request for
+    // an opaque ARN, so capture the real request. Stubbed env credentials
+    // keep SigV4 signing off the network and away from ~/.aws.
+    const arn =
+      "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
+    const config = {
+      provider: "bedrock" as const,
+      modelId: arn,
+      titleModelId: arn,
+      region: "us-east-1",
+      capabilityModelId: "us.anthropic.claude-opus-5",
+    };
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "test-access-key");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "test-secret-key");
+    // A developer machine may point AWS at a local endpoint; pin the host.
+    vi.stubEnv("AWS_ENDPOINT_URL", undefined);
+    vi.stubEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", undefined);
+
+    const { calls, fetch } = createCaptureFetch({
+      output: { message: { role: "assistant", content: [{ text: "ok" }] } },
+      stopReason: "end_turn",
+      usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const model = await createInAppAgentLanguageModel({ config });
+    await model.doGenerate(
+      applyPromptCacheToCall({
+        provider: String(model.provider),
+        modelId: model.modelId,
+        capabilityModelId: config.capabilityModelId,
+        options: {
+          prompt: [
+            {
+              role: "system" as const,
+              content: "You are the Langfuse assistant.",
+            },
+            {
+              role: "user" as const,
+              content: [{ type: "text" as const, text: "hello" }],
+            },
+          ],
+          providerOptions: getInAppAgentReasoningProviderOptions(config),
+        },
+      }),
+    );
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe(
+      `https://bedrock-runtime.us-east-1.amazonaws.com/model/${encodeURIComponent(arn)}/converse`,
+    );
+    expect(calls[0]?.body.additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "medium" },
+    });
+    expect(calls[0]?.body.system).toEqual([
+      { text: "You are the Langfuse assistant." },
+      { cachePoint: { type: "default" } },
+    ]);
+    expect(calls[0]?.body.messages).toEqual([
+      {
+        role: "user",
+        content: [{ text: "hello" }, { cachePoint: { type: "default" } }],
+      },
+    ]);
   });
 });
 
