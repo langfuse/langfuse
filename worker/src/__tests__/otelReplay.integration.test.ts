@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import "./helpers/otelReplaySetup";
 
-import { createHash, randomInt } from "node:crypto";
+import { createHash } from "node:crypto";
 import { Decimal } from "decimal.js";
 import fc from "fast-check";
 import {
@@ -40,6 +40,7 @@ import {
   configureDefaultOtelReplayMocks,
   otelReplayMocks,
 } from "./helpers/otelReplaySetup";
+import { propertySeed } from "./helpers/propertySeed";
 
 // The shared upload pool reads this setting when the module is first imported.
 vi.hoisted(() => vi.stubEnv("LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY", "5"));
@@ -779,8 +780,7 @@ describe(
     });
 
     it("matches pricing boundaries, tier ordering and supplied-cost precedence", async () => {
-      const seed = randomInt(2 ** 31);
-      process.stderr.write(`OTEL pricing replay seed=${seed}\n`);
+      const seed = propertySeed("OTEL pricing replay", 1_327_690_541);
       const pricingCase = fc.record({
         threshold: fc.integer({ min: 1, max: 100 }),
         delta: fc.constantFrom(-1, 0, 1),
@@ -1125,8 +1125,7 @@ describe(
     });
 
     it("keeps partial provider usage aligned with TypeScript", async () => {
-      const seed = randomInt(2 ** 31);
-      process.stderr.write(`OTEL usage parity replay seed=${seed}\n`);
+      const seed = propertySeed("OTEL usage parity replay", 284_915_736);
       const count = fc.oneof(
         fc.constant(undefined),
         fc.constant(0),
