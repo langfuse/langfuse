@@ -52,6 +52,7 @@ import {
   parsePreparedOtelBatch,
   prepareOtelBatch,
 } from "../features/otel-ingestion/prepareOtelBatch";
+import { otelDirectImplementation } from "../features/otel-ingestion/directImplementation";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
 import { productionRustOtelWrites } from "../features/otel-ingestion/otelWrites";
 import {
@@ -634,7 +635,7 @@ export const otelIngestionQueueProcessorBuilder = (
       );
       const retainNativeBatch =
         earlyMediaEnabled &&
-        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "rust" &&
+        otelDirectImplementation(projectId) === "rust" &&
         v4WritesToEventsTable(env);
       const writesToLegacyTables = v4WritesToLegacyTables(env);
       // Priority 0: deployment-level override.
@@ -965,6 +966,16 @@ export const otelIngestionQueueProcessorBuilder = (
         ingestionSdkName: attribution.ingestionSdkName,
         ingestionSdkVersion: attribution.ingestionSdkVersion,
       };
+      if (shouldWriteToEventsTable) {
+        const implementation = retainNativeBatch && earlyBatch ? "rust" : "ts";
+        span?.setAttribute(
+          "langfuse.ingestion.otel.direct_implementation",
+          implementation,
+        );
+        recordIncrement("langfuse.ingestion.otel.direct_implementation", 1, {
+          implementation,
+        });
+      }
       if (retainNativeBatch && earlyBatch && shouldWriteToEventsTable) {
         const directMediaPresence = await processRustOtelEvents({
           batch: earlyBatch,

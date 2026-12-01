@@ -19,6 +19,7 @@ import {
 } from "../../../services/ClickhouseWriter";
 import { getDeterministicSamplingValue } from "../../evaluation/deterministicSampling";
 import type { EvalWrites } from "../../evaluation/scheduleEvals";
+import { otelDirectImplementation } from "../directImplementation";
 import type { RustOtelWrites } from "../otelWrites";
 import { prepareOtelBatch } from "../prepareOtelBatch";
 import { processOtelEvents } from "../processOtelEvents";
@@ -105,7 +106,7 @@ export function admitOtelShadowBatch(
   const rate = env.LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE;
   const selected =
     rate > 0 &&
-    env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "ts" &&
+    otelDirectImplementation(projectId) === "ts" &&
     // The Rust run would send the batch to the masking callback a second time.
     !isIngestionMaskingEnabled() &&
     getDeterministicSamplingValue(

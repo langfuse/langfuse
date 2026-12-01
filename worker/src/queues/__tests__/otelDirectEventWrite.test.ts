@@ -108,99 +108,123 @@ vi.mock("../../features/otel-ingestion/processRustOtelEvents", () => ({
 }));
 
 describe("Rust OTEL events-only queue path", () => {
-  it("skips legacy TypeScript conversion and sends the prepared batch to Rust", async () => {
-    const original = {
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
-        env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
-        env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
-        env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
-      LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED:
-        env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED,
-      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
-      LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
-      LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR:
-        env.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR,
-    };
-    Object.assign(env, {
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
-      LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["project"],
-      LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "rust",
-      LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: "true",
-      LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "media-bucket",
-      LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
-      LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR: "direct",
-    });
+  it.each([
+    {
+      selection: "the deployment default is Rust",
+      implementation: "rust",
+      listed: [],
+    },
+    {
+      selection: "the project is listed and the default is TypeScript",
+      implementation: "ts",
+      listed: ["project"],
+    },
+  ])(
+    "skips legacy TypeScript conversion and sends the prepared batch to Rust when $selection",
+    async ({ implementation, listed }) => {
+      const original = {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS:
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
+          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION,
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS:
+          env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS,
+        LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED:
+          env.LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED,
+        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: env.LANGFUSE_S3_MEDIA_UPLOAD_BUCKET,
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+        LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR:
+          env.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR,
+      };
+      Object.assign(env, {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["project"],
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: implementation,
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: listed,
+        LANGFUSE_OTEL_MEDIA_UPLOAD_ENABLED: "true",
+        LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: "media-bucket",
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only",
+        LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR: "direct",
+      });
 
-    const batch = {
-      copyJsonBuffer: vi.fn(async () => Buffer.from("[]")),
-      media: [],
-      dispose: vi.fn(),
-    };
-    const processToIngestionEvents = vi
-      .spyOn(OtelIngestionProcessor.prototype, "processToIngestionEvents")
-      .mockResolvedValue([]);
-    const processRust = vi
-      .mocked(processRustOtelEvents)
-      .mockResolvedValue(undefined);
+      const batch = {
+        copyJsonBuffer: vi.fn(async () => Buffer.from("[]")),
+        media: [],
+        dispose: vi.fn(),
+      };
+      const processToIngestionEvents = vi
+        .spyOn(OtelIngestionProcessor.prototype, "processToIngestionEvents")
+        .mockResolvedValue([]);
+      const processRust = vi
+        .mocked(processRustOtelEvents)
+        .mockResolvedValue(undefined);
 
-    try {
-      vi.mocked(getS3EventStorageClient).mockReturnValue({
-        downloadBytes: vi.fn().mockResolvedValue(Uint8Array.from([91, 93])),
-      } as unknown as ReturnType<typeof getS3EventStorageClient>);
-      vi.mocked(prepareOtelBatch).mockResolvedValue({ batch: batch as never });
-      vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
-        {} as ClickhouseWriter,
-      );
+      try {
+        vi.mocked(getS3EventStorageClient).mockReturnValue({
+          downloadBytes: vi.fn().mockResolvedValue(Uint8Array.from([91, 93])),
+        } as unknown as ReturnType<typeof getS3EventStorageClient>);
+        vi.mocked(prepareOtelBatch).mockResolvedValue({
+          batch: batch as never,
+        });
+        vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
+          {} as ClickhouseWriter,
+        );
 
-      const processor = otelIngestionQueueProcessorBuilder(false);
-      await processor(
-        {
-          data: {
-            id: "ingestion",
-            timestamp: new Date(),
-            name: QueueJobs.OtelIngestionJob,
-            payload: {
-              data: { fileKey: "synthetic.json" },
-              authCheck: {
-                validKey: true,
-                scope: {
-                  projectId: "project",
-                  orgId: "org",
-                  accessLevel: "project",
+        const processor = otelIngestionQueueProcessorBuilder(false);
+        await processor(
+          {
+            data: {
+              id: "ingestion",
+              timestamp: new Date(),
+              name: QueueJobs.OtelIngestionJob,
+              payload: {
+                data: { fileKey: "synthetic.json" },
+                authCheck: {
+                  validKey: true,
+                  scope: {
+                    projectId: "project",
+                    orgId: "org",
+                    accessLevel: "project",
+                  },
                 },
               },
             },
-          },
-        } as Job<TQueueJobTypes[QueueName.OtelIngestionQueue]>,
-        undefined,
-      );
+          } as Job<TQueueJobTypes[QueueName.OtelIngestionQueue]>,
+          undefined,
+        );
 
-      expect(processToIngestionEvents).not.toHaveBeenCalled();
-      expect(batch.copyJsonBuffer).not.toHaveBeenCalled();
-      expect(prepareOtelBatch).toHaveBeenCalledWith(
-        expect.objectContaining({ retainNativeBatch: true }),
-      );
-      expect(processRust).toHaveBeenCalledOnce();
-      expect(processRust).toHaveBeenCalledWith(
-        expect.objectContaining({ batch }),
-      );
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.ingestion.otel.write_path",
-        1,
-        { path: "direct_env" },
-      );
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.ingestion.otel.skipped_legacy_writes",
-        1,
-      );
-    } finally {
-      Object.assign(env, original);
-      vi.restoreAllMocks();
-      vi.clearAllMocks();
-    }
-  });
+        expect(processToIngestionEvents).not.toHaveBeenCalled();
+        expect(batch.copyJsonBuffer).not.toHaveBeenCalled();
+        expect(prepareOtelBatch).toHaveBeenCalledWith(
+          expect.objectContaining({ retainNativeBatch: true }),
+        );
+        expect(processRust).toHaveBeenCalledOnce();
+        expect(processRust).toHaveBeenCalledWith(
+          expect.objectContaining({ batch }),
+        );
+        expect(recordIncrement).toHaveBeenCalledWith(
+          "langfuse.ingestion.otel.write_path",
+          1,
+          { path: "direct_env" },
+        );
+        expect(recordIncrement).toHaveBeenCalledWith(
+          "langfuse.ingestion.otel.direct_implementation",
+          1,
+          { implementation: "rust" },
+        );
+        expect(recordIncrement).toHaveBeenCalledWith(
+          "langfuse.ingestion.otel.skipped_legacy_writes",
+          1,
+        );
+      } finally {
+        Object.assign(env, original);
+        vi.restoreAllMocks();
+        vi.clearAllMocks();
+      }
+    },
+  );
 });
 
 describe("native Rust trace activity", () => {
