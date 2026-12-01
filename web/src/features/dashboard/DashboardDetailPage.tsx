@@ -1,4 +1,4 @@
-import { FilterInput } from "@/src/components/design-system/FilterInput/FilterInput";
+import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";

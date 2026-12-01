@@ -1,4 +1,4 @@
-import { FilterInput } from "@/src/components/design-system/FilterInput/FilterInput";
+import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { ObservabilityEntityDetailHeader } from "@/src/components/ObservabilityEntityDetailHeader/ObservabilityEntityDetailHeader";
 import { ConnectedSessionDetailHeader } from "./components/ConnectedSessionDetailHeader/ConnectedSessionDetailHeader";

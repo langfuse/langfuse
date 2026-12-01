@@ -1,5 +1,5 @@
 import { type ComponentProps } from "react";
-import { type FilterBuilderDropdown } from "@/src/components/design-system/FilterBuilderDropdown/FilterBuilderDropdown";
+import { type FilterBuilderDropdown } from "@/src/features/filters/components/FilterBuilderDropdown/FilterBuilderDropdown";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 export function useFilterBuilderAnalytics(tableName: string, isV4: boolean) {

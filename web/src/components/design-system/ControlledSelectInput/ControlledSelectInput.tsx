@@ -12,7 +12,7 @@ import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { cn } from "@/src/utils/tailwind";
 import { assertUnreachable } from "@/src/utils/types";
-import { SelectControl } from "../internal/SelectControl/SelectControl";
+import { SelectControl } from "../SelectControl/SelectControl";
 
 type SelectedOption<V extends string> = Pick<
   Extract<

@@ -1,6 +1,6 @@
 import { singleFilter } from "@langfuse/shared";
 import { type ComponentProps } from "react";
-import { type FilterInput } from "@/src/components/design-system/FilterInput/FilterInput";
+import { type FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
 import { openAIFeaturesSettings } from "@/src/features/organizations/components/AIFeaturesDisabledNotice";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useQueryProject } from "@/src/features/projects/hooks";

@@ -1,8 +1,6 @@
-import {
-  operatorSelectValue,
-  parseOperatorSelectValue,
-  textAndNumericOperatorOptions,
-} from "@/src/utils/filter-editor/numeric-operator-select";
+import { operatorSelectValue } from "@/src/features/filters/fns/operatorSelectValue";
+import { parseOperatorSelectValue } from "@/src/features/filters/fns/parseOperatorSelectValue";
+import { textAndNumericOperatorOptions } from "@/src/features/filters/fns/textAndNumericOperatorOptions";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/design-system/Input/Input";

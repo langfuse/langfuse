@@ -4,7 +4,7 @@ import * as React from "react";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
 import { SelectDropdown } from "../SelectDropdown/SelectDropdown";
-import { SelectControl } from "../internal/SelectControl/SelectControl";
+import { SelectControl } from "../SelectControl/SelectControl";
 import { cn } from "@/src/utils/tailwind";
 
 type ControlledProps<V extends string> = React.ComponentProps<

@@ -15,7 +15,7 @@ import {
 } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { FilterToggleButton } from "@/src/components/table/FilterToggleButton";
 import { ToolbarFilterBuilder } from "@/src/features/filters/components/ToolbarFilterBuilder";
-import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
+import { FilterBuilderEditor } from "@/src/features/filters/components/FilterBuilderEditor/FilterBuilderEditor";
 import {
   type FilterState,
   type ColumnDefinition,

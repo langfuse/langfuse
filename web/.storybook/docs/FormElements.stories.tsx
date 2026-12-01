@@ -8,7 +8,7 @@ import { Button } from "../../src/components/design-system/Button/Button";
 import { Checkbox } from "../../src/components/design-system/Checkbox/Checkbox";
 import { CopyInput } from "../../src/components/design-system/CopyInput/CopyInput";
 import { DateRangeInput } from "../../src/components/design-system/DateRangeInput/DateRangeInput";
-import { FilterInput } from "../../src/components/design-system/FilterInput/FilterInput";
+import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
 import { IconButton } from "../../src/components/design-system/IconButton/IconButton";
 import { Input } from "../../src/components/design-system/Input/Input";
 import { ControlledSelectInput } from "../../src/components/design-system/ControlledSelectInput/ControlledSelectInput";

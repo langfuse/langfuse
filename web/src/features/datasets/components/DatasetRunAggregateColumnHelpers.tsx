@@ -2,7 +2,7 @@ import { FilterIcon, X } from "@langfuse/icons";
 import { type LangfuseColumnDef } from "@/src/components/table/types";
 import { DatasetAggregateTableCell } from "@/src/features/datasets/components/DatasetAggregateTableCell";
 import { type DatasetCompareRunRowData } from "@/src/features/datasets/components/DatasetCompareRunsTable";
-import { FilterBuilderDropdown } from "@/src/components/design-system/FilterBuilderDropdown/FilterBuilderDropdown";
+import { FilterBuilderDropdown } from "@/src/features/filters/components/FilterBuilderDropdown/FilterBuilderDropdown";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
 import { type EnrichedDatasetRunItem } from "@langfuse/shared/src/server";

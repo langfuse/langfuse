@@ -1,8 +1,6 @@
-import {
-  operatorSelectValue,
-  parseOperatorSelectValue,
-  textAndNumericOperatorOptions,
-} from "@/src/utils/filter-editor/numeric-operator-select";
+import { operatorSelectValue } from "@/src/features/filters/fns/operatorSelectValue";
+import { parseOperatorSelectValue } from "@/src/features/filters/fns/parseOperatorSelectValue";
+import { textAndNumericOperatorOptions } from "@/src/features/filters/fns/textAndNumericOperatorOptions";
 import { useState, type ReactNode } from "react";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { Plus, X } from "@langfuse/icons";
@@ -13,11 +11,11 @@ import {
   type ColumnDefinition,
   type FilterState,
 } from "@langfuse/shared";
-import { Input } from "../Input/Input";
-import { Banner } from "../Banner/Banner";
+import { Input } from "@/src/components/design-system/Input/Input";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { defaultFilter } from "cmdk";
-import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
-import { ControlledMultiSelectTagInput } from "../ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
+import { ControlledSelectInput } from "@/src/components/design-system/ControlledSelectInput/ControlledSelectInput";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
 type Option = { value: string; label: string; secondaryLabel?: string };
 

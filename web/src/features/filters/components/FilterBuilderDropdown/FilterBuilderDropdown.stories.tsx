@@ -1,4 +1,4 @@
-import { FilterInput } from "@/src/components/design-system/FilterInput/FilterInput";
+import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
 import { FilterIcon } from "@langfuse/icons";
 import { useState, type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";

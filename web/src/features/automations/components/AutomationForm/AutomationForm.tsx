@@ -17,7 +17,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import {
   ControlledFilterBuilderEditor,
   type FilterPickerState,
-} from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+} from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
 import { actionTypeLabel } from "@/src/features/automations/actionTypeLabels";
 import type { FormValues } from "../ConnectedAutomationForm";

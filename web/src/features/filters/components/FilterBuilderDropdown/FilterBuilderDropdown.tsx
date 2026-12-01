@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { WandSparkles } from "@langfuse/icons";
-import { Banner } from "../Banner/Banner";
-import { Button } from "../Button/Button";
-import { InputControl } from "../internal/InputControl/InputControl";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { Textarea } from "@/src/components/design-system/Textarea/Textarea";
 import { type FilterState } from "@langfuse/shared";
 import { FilterBuilderEditor } from "../FilterBuilderEditor/FilterBuilderEditor";
-import { FloatingController } from "../FloatingController/FloatingController";
+import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
 
 type EditorProps = ComponentProps<typeof FilterBuilderEditor>;
 type EditorAnalyticsEvent = Parameters<
@@ -183,25 +183,22 @@ function AiFilterPanel({
       />
       {expanded && (
         <>
-          <InputControl contentLayout="text" height="auto" disabled={pending}>
-            <textarea
-              className="ph-no-capture placeholder:text-muted-foreground min-h-20 disabled:cursor-not-allowed"
-              aria-label="Describe the filters you want to apply"
-              placeholder="Describe the filters you want to apply..."
-              value={prompt}
-              disabled={pending}
-              onChange={(event) => {
-                setPrompt(event.target.value);
-                setError(undefined);
-              }}
-              onKeyDown={async (event) => {
-                if (event.key === "Enter" && event.ctrlKey) {
-                  event.preventDefault();
-                  await generate();
-                }
-              }}
-            />
-          </InputControl>
+          <Textarea
+            aria-label="Describe the filters you want to apply"
+            placeholder="Describe the filters you want to apply..."
+            value={prompt}
+            disabled={pending}
+            onChange={(event) => {
+              setPrompt(event.target.value);
+              setError(undefined);
+            }}
+            onKeyDown={async (event) => {
+              if (event.key === "Enter" && event.ctrlKey) {
+                event.preventDefault();
+                await generate();
+              }
+            }}
+          />
           <Button
             type="button"
             disabled={!canGenerate}

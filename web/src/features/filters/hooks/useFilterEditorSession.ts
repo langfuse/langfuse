@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { singleFilter, type FilterState } from "@langfuse/shared";
 import { isEqual } from "lodash";
-import { type ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { type ControlledFilterBuilderEditor } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 
 type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
 

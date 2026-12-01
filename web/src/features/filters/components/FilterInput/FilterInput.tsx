@@ -1,8 +1,8 @@
 import { useState, type ComponentProps } from "react";
-import { Badge } from "../Badge/Badge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { FilterBuilderDropdown } from "../FilterBuilderDropdown/FilterBuilderDropdown";
-import { FilterPill } from "../FilterPill/FilterPill";
-import { SelectControl } from "../internal/SelectControl/SelectControl";
+import { FilterPill } from "@/src/components/design-system/FilterPill/FilterPill";
+import { SelectControl } from "@/src/components/design-system/SelectControl/SelectControl";
 
 export function FilterInput({
   label = "Filters",
