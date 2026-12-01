@@ -43,6 +43,9 @@ sha2 = { version = "0.10", features = ["asm"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
 

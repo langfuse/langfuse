@@ -12,20 +12,18 @@ export function TestRunButton({
   onRun,
   disabledReason,
   label = "Run test on this sample",
-  variant = "outline",
   showIcon = true,
 }: {
   isPending: boolean;
   onRun: () => void;
   disabledReason: string | null;
   label?: string;
-  variant?: "outline" | "default";
   showIcon?: boolean;
 }) {
   const button = (
     <Button
       type="button"
-      variant={variant === "default" ? "primary" : "outline"}
+      variant="outline"
       size="sm"
       loading={isPending}
       disabled={Boolean(disabledReason)}
