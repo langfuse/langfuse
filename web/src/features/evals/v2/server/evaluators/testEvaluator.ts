@@ -30,10 +30,7 @@ import {
   type ExtractedVariable,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
-import {
-  isTraceTranscriptTooLarge,
-  loadTraceTranscript,
-} from "@/src/features/events/server/loadTraceTranscript";
+import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
 import type { NormalizedEvaluatorDefinition } from "./evaluatorTypes";
 import {
   assertCompleteEvaluatorVariableMapping,
@@ -117,11 +114,12 @@ export async function testEvaluatorOnTrace(params: {
     excludeInputOutput: true,
     excludeMetadata: true,
   });
-  const { transcript, cutoff } = await loadTraceTranscript({
+  const { transcript, cutoff, tooLarge } = await loadTraceTranscript({
     projectId: params.projectId,
     traceId: params.traceId,
     timestamp: trace?.timestamp ?? params.timestamp,
     context: "other",
+    checkSizeLimit: { trace },
   });
   if (!transcript) {
     return {
@@ -144,13 +142,7 @@ export async function testEvaluatorOnTrace(params: {
   }
   // Measure the stored envelope with the same serializer the scheduled path
   // uses, so the test rejects exactly what the rule would skip as too large.
-  if (
-    isTraceTranscriptTooLarge({
-      transcript,
-      trace,
-      fallbackTimestamp: params.timestamp,
-    })
-  ) {
+  if (tooLarge) {
     return {
       success: false as const,
       error: "This trace transcript is too large to evaluate.",

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { TopicsTargetObject } from "@langfuse/shared";
+import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,6 +50,7 @@ describe("useEvaluatorTestAvailability", () => {
       error: null,
     });
     act(() => {
+      store.getState().actions.setTargetObject(EvalTargetObject.EVENT);
       store.getState().actions.setType("LLM_AS_JUDGE");
       store.getState().actions.setModelMode("default");
       store.getState().actions.setDefaultModel(null);

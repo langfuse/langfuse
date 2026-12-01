@@ -147,7 +147,6 @@ describe("events transcript access", () => {
     await expect(result).resolves.toEqual({
       transcript: null,
       cutoff: false,
-      tooLarge: false,
     });
     expect(mocks.getObservationsForTraceFromEventsTable).toHaveBeenCalledTimes(
       2,
@@ -187,12 +186,11 @@ describe("events transcript access", () => {
       await expect(result).resolves.toEqual({
         transcript: null,
         cutoff: false,
-        tooLarge: false,
       });
     },
   );
 
-  it("transcriptByTraceId marks transcripts exceeding TRACE_TRANSCRIPT_MAX_CHARACTERS as tooLarge", async () => {
+  it("transcriptByTraceId checks TRACE_TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
     const startTime = new Date("2026-01-01T00:00:00.000Z");
     const makeGeneration = (content: string) => ({
       id: "generation-1",
@@ -218,10 +216,19 @@ describe("events transcript access", () => {
       observations: [smallGeneration] as never,
       totalCount: 1,
     });
+    const uncheckedResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+    });
+    expect("tooLarge" in uncheckedResult).toBe(false);
+    expect(uncheckedResult.transcript).not.toBeNull();
+
     const smallResult = await caller.events.transcriptByTraceId({
       context: "other",
       projectId: "listed-project-id",
       traceId: "trace-id",
+      checkSizeLimit: true,
     });
     expect(smallResult.tooLarge).toBe(false);
     expect(smallResult.transcript).not.toBeNull();
@@ -237,9 +244,39 @@ describe("events transcript access", () => {
       context: "other",
       projectId: "listed-project-id",
       traceId: "trace-id",
+      checkSizeLimit: true,
     });
     expect(oversizedResult.tooLarge).toBe(true);
-    expect(oversizedResult.transcript).not.toBeNull();
+    expect(oversizedResult.transcript).toBeNull();
+
+    // Worker truncates observation statusMessage to 1,000 chars in executionIssues
+    // and does not attach statusMessage onto transcript messages.
+    const longWarningTool = {
+      id: "tool-1",
+      traceId: "trace-id",
+      parentObservationId: null,
+      type: "TOOL" as const,
+      name: "search",
+      startTime,
+      endTime: startTime,
+      level: "WARNING" as const,
+      statusMessage: "w".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      input: { query: "status" },
+      output: { ok: true },
+      metadata: {},
+    };
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [smallGeneration, longWarningTool] as never,
+      totalCount: 2,
+    });
+    const toolWarningResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(toolWarningResult.tooLarge).toBe(false);
+    expect(toolWarningResult.transcript).not.toBeNull();
   });
 
   it.each([

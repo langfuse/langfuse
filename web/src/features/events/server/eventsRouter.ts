@@ -48,10 +48,7 @@ import {
   getEventBatchIO,
   EVENT_FILTER_OPTIONS_COLUMNS,
 } from "./eventsService";
-import {
-  isTraceTranscriptTooLarge,
-  loadTraceTranscript,
-} from "./loadTraceTranscript";
+import { loadTraceTranscript } from "./loadTraceTranscript";
 import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
@@ -534,6 +531,7 @@ export const eventsRouter = createTRPCRouter({
             zodSchema.object({
               context: zodSchema.literal("other"),
               filter: zodSchema.never().optional(),
+              checkSizeLimit: zodSchema.boolean().optional(),
             }),
           ]),
         ),
@@ -593,25 +591,40 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const transcript = await loadTraceTranscript({
-            ...input,
-            timestamp,
-          });
+          const loaded = await loadTraceTranscript(
+            input.context === "other"
+              ? {
+                  projectId: input.projectId,
+                  traceId: input.traceId,
+                  timestamp,
+                  fallbackToRootIO: input.fallbackToRootIO,
+                  context: "other",
+                  ...(input.checkSizeLimit
+                    ? { checkSizeLimit: { trace: ctx.trace } }
+                    : {}),
+                }
+              : {
+                  projectId: input.projectId,
+                  traceId: input.traceId,
+                  timestamp,
+                  fallbackToRootIO: input.fallbackToRootIO,
+                  context: "session",
+                  filter: input.filter,
+                },
+          );
           audit.refs(
-            (transcript.transcript?.threads ?? []).flatMap((thread) =>
+            (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
                 refsIf("observation", message.observationId),
               ),
             ),
           );
-          const tooLarge = isTraceTranscriptTooLarge({
-            transcript: transcript.transcript,
-            trace: ctx.trace,
-            fallbackTimestamp: timestamp,
-          });
           return {
-            ...transcript,
-            tooLarge,
+            transcript: loaded.tooLarge ? null : loaded.transcript,
+            cutoff: loaded.cutoff,
+            ...(loaded.tooLarge !== undefined
+              ? { tooLarge: loaded.tooLarge }
+              : {}),
           };
         },
       );

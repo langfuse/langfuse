@@ -27,20 +27,21 @@ export function useTraceSampleTranscript({
       traceId: sample?.traceId ?? "",
       timestamp: sample?.startTime,
       context: "other",
+      checkSizeLimit: true,
     },
     { enabled: enabled && Boolean(sample?.traceId) },
   );
-  const tooLarge = query.isSuccess && query.data.tooLarge;
+  const tooLarge = query.isSuccess && query.data.tooLarge === true;
   const sourceObject = useMemo(
     () =>
-      query.data?.transcript && !query.data.tooLarge
+      query.data?.transcript && !tooLarge
         ? {
             [TRACE_TRANSCRIPT_EVAL_COLUMN]: toEvalVariables(
               query.data.transcript.threads,
             ),
           }
         : null,
-    [query.data],
+    [query.data, tooLarge],
   );
   const hasMessages = (query.data?.transcript?.threads ?? []).some(
     (thread) =>
