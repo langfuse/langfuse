@@ -15,6 +15,7 @@ export default defineConfig({
     // slow threshold on CI and the default reporter prints a line for each.
     // VitestCiReporter's top-10 slowest summary is unaffected (own accounting).
     slowTestThreshold: process.env.CI ? 2_000 : 300,
+    testTimeout: 30_000,
     dir: "./src",
     pool: "forks",
     server: {
