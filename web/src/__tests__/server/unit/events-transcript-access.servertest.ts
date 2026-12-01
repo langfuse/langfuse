@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
 import { appRouter } from "@/src/server/api/root";
@@ -146,6 +147,7 @@ describe("events transcript access", () => {
     await expect(result).resolves.toEqual({
       transcript: null,
       cutoff: false,
+      tooLarge: false,
     });
     expect(mocks.getObservationsForTraceFromEventsTable).toHaveBeenCalledTimes(
       2,
@@ -185,9 +187,60 @@ describe("events transcript access", () => {
       await expect(result).resolves.toEqual({
         transcript: null,
         cutoff: false,
+        tooLarge: false,
       });
     },
   );
+
+  it("transcriptByTraceId marks transcripts exceeding TRACE_TRANSCRIPT_MAX_CHARACTERS as tooLarge", async () => {
+    const startTime = new Date("2026-01-01T00:00:00.000Z");
+    const makeGeneration = (content: string) => ({
+      id: "generation-1",
+      traceId: "trace-id",
+      parentObservationId: null,
+      type: "GENERATION" as const,
+      name: "chat",
+      startTime,
+      endTime: startTime,
+      input: [{ role: "user", content: "Summarize" }],
+      output: [{ role: "assistant", content }],
+      metadata: {},
+    });
+
+    const caller = createCaller({
+      email: "user@example.com",
+      flags: ["traceTranscriptEvals"],
+      defaults: [],
+    });
+
+    const smallGeneration = makeGeneration("short answer");
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [smallGeneration] as never,
+      totalCount: 1,
+    });
+    const smallResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+    });
+    expect(smallResult.tooLarge).toBe(false);
+    expect(smallResult.transcript).not.toBeNull();
+
+    const oversizedGeneration = makeGeneration(
+      "x".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+    );
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [oversizedGeneration] as never,
+      totalCount: 1,
+    });
+    const oversizedResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+    });
+    expect(oversizedResult.tooLarge).toBe(true);
+    expect(oversizedResult.transcript).not.toBeNull();
+  });
 
   it.each([
     {

@@ -5,6 +5,7 @@ import {
   MAX_OBSERVATIONS_PER_TRACE,
   orderObservations,
   normalizeIO,
+  serializeTraceTranscriptInputs,
   type Transcript,
 } from "@langfuse/shared/src/server";
 import { sessionTraceFilterSchema, type FilterState } from "@langfuse/shared";
@@ -38,6 +39,35 @@ type SessionTranscript = Omit<Transcript, "threads"> & {
     }
   >;
 };
+
+/** Measure the stored V1 transcript envelope against the shared character limit. */
+export function isTraceTranscriptTooLarge(params: {
+  transcript: Transcript | null;
+  trace:
+    | {
+        sessionId?: string | null;
+        timestamp?: Date;
+        environment?: string | null;
+        name?: string | null;
+      }
+    | null
+    | undefined;
+  fallbackTimestamp: Date;
+}): boolean {
+  if (!params.transcript) return false;
+  return serializeTraceTranscriptInputs({
+    transcript: params.transcript,
+    executionIssues: [],
+    traceContext: {
+      sessionId: params.trace?.sessionId ?? null,
+      traceTimestamp: (
+        params.trace?.timestamp ?? params.fallbackTimestamp
+      ).toISOString(),
+      environment: params.trace?.environment ?? "default",
+      traceName: params.trace?.name ?? null,
+    },
+  }).tooLarge;
+}
 
 /** Load observations in trace tree order and assemble their transcript. */
 export async function loadTraceTranscript(

@@ -52,7 +52,10 @@ export function useEvaluatorTestAvailability(projectId: string) {
   }
   if (isTraceTarget) {
     if (!selectedObservation) return "Select a sample trace first.";
-    if (traceSample.hasNoMessages) {
+    if (traceSample.unavailableReason === "too_large") {
+      return "This trace transcript is too large to evaluate.";
+    }
+    if (traceSample.unavailableReason === "no_messages") {
       return "This trace has no messages to evaluate.";
     }
     if (traceSample.error) {

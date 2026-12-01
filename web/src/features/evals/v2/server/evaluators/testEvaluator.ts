@@ -25,13 +25,15 @@ import {
   matchPricingTier,
   resolveConfiguredCodeEvalDispatcher,
   runCodeBasedEvaluationDispatch,
-  serializeTraceTranscriptInputs,
   unsupportedDecisionModelMessage,
   type DecisionModelRequest,
   type ExtractedVariable,
 } from "@langfuse/shared/src/server";
 import { getObservationForEvalById } from "@/src/features/evals/server/getObservationForEvalById";
-import { loadTraceTranscript } from "@/src/features/events/server/loadTraceTranscript";
+import {
+  isTraceTranscriptTooLarge,
+  loadTraceTranscript,
+} from "@/src/features/events/server/loadTraceTranscript";
 import type { NormalizedEvaluatorDefinition } from "./evaluatorTypes";
 import {
   assertCompleteEvaluatorVariableMapping,
@@ -142,17 +144,13 @@ export async function testEvaluatorOnTrace(params: {
   }
   // Measure the stored envelope with the same serializer the scheduled path
   // uses, so the test rejects exactly what the rule would skip as too large.
-  const { tooLarge } = serializeTraceTranscriptInputs({
-    transcript,
-    executionIssues: [],
-    traceContext: {
-      sessionId: trace?.sessionId ?? null,
-      traceTimestamp: (trace?.timestamp ?? params.timestamp).toISOString(),
-      environment: trace?.environment ?? "default",
-      traceName: trace?.name ?? null,
-    },
-  });
-  if (tooLarge) {
+  if (
+    isTraceTranscriptTooLarge({
+      transcript,
+      trace,
+      fallbackTimestamp: params.timestamp,
+    })
+  ) {
     return {
       success: false as const,
       error: "This trace transcript is too large to evaluate.",

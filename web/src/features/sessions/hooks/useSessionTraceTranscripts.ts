@@ -8,7 +8,10 @@ import { type EventSessionTrace } from "@/src/features/sessions/sessionDetailPag
 export type SessionTraceTranscriptState =
   | { state: "loading" }
   | { state: "error" }
-  | ({ state: "loaded" } & RouterOutputs["events"]["transcriptByTraceId"]);
+  | ({ state: "loaded" } & Pick<
+      RouterOutputs["events"]["transcriptByTraceId"],
+      "transcript" | "cutoff"
+    >);
 
 export function useSessionTraceTranscripts({
   projectId,

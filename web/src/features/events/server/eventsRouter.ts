@@ -48,7 +48,10 @@ import {
   getEventBatchIO,
   EVENT_FILTER_OPTIONS_COLUMNS,
 } from "./eventsService";
-import { loadTraceTranscript } from "./loadTraceTranscript";
+import {
+  isTraceTranscriptTooLarge,
+  loadTraceTranscript,
+} from "./loadTraceTranscript";
 import { isTopicFilter } from "@langfuse/shared/topics";
 import {
   loadTopicTranscript,
@@ -601,7 +604,15 @@ export const eventsRouter = createTRPCRouter({
               ),
             ),
           );
-          return transcript;
+          const tooLarge = isTraceTranscriptTooLarge({
+            transcript: transcript.transcript,
+            trace: ctx.trace,
+            fallbackTimestamp: timestamp,
+          });
+          return {
+            ...transcript,
+            tooLarge,
+          };
         },
       );
     },
