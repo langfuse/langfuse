@@ -6,7 +6,10 @@ import { prisma } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME } from "@langfuse/shared/in-app-agent";
-import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
+import {
+  IN_APP_AGENT_HEARTBEAT_INTERVAL_MS,
+  IN_APP_AGENT_RUN_MAX_DURATION_MS,
+} from "@langfuse/shared/in-app-agent/server/tunables";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   OrganizationId,
@@ -772,6 +775,27 @@ describe("executeInAppAgentRun", () => {
     expect(fenced.errorCode).toBe("worker_lost");
     expect(fenced.errorMessage).toBe("The run was interrupted.");
     expect(await getInAppAgentApiKeys(projectId)).toHaveLength(0);
+  });
+
+  it("does not fence itself when heartbeats tick after it recorded its own outcome", async () => {
+    const { projectId, run } = await seedBackgroundRun();
+    let abortReasonAfterComplete: unknown = null;
+
+    scenarioRef.current = async ({ signal, options }) => {
+      await options.onEvent(textChunk("done"));
+      await options.onComplete();
+      // Several heartbeat ticks see the SUCCEEDED row before onFinish ends.
+      await new Promise((resolve) =>
+        setTimeout(resolve, IN_APP_AGENT_HEARTBEAT_INTERVAL_MS * 5),
+      );
+      abortReasonAfterComplete = signal.aborted ? signal.reason : null;
+      await options.onFinish();
+    };
+
+    await executeInAppAgentRun({ projectId, runId: run.id });
+
+    expect(abortReasonAfterComplete).toBeNull();
+    expect((await getRun(projectId, run.id)).status).toBe("SUCCEEDED");
   });
 
   it("finishes an approved continuation without a persisted tool result as FAILED (outcome_unknown)", async () => {
