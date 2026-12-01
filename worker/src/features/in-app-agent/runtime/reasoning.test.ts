@@ -200,6 +200,38 @@ describe("Bedrock wire model id", () => {
   });
 });
 
+describe("Bedrock ARN model family on the wire", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("sends Anthropic-only response field paths for an ARN with a Claude capability hint", async () => {
+    // modelFamily is what the AI SDK keys its Anthropic detection on, and an
+    // ARN hides the model, so without the hint-driven modelFamily the SDK
+    // never sends this Anthropic-only request field (and the response loses
+    // its stop_sequence delta).
+    const call = await captureArnConverseCall("us.anthropic.claude-opus-5");
+
+    expect(call.body.additionalModelResponseFieldPaths).toEqual([
+      "/delta/stop_sequence",
+    ]);
+  });
+
+  it("keeps an ARN without a Claude hint off the Anthropic-only response field paths", async () => {
+    // Non-Claude models reject Anthropic request features, so an unhinted
+    // ARN and a non-Claude hint must both stay unnamed.
+    for (const capabilityModelId of [
+      undefined,
+      "meta.llama3-70b-instruct-v1:0",
+    ]) {
+      const call = await captureArnConverseCall(capabilityModelId);
+
+      expect(call.body).not.toHaveProperty("additionalModelResponseFieldPaths");
+    }
+  });
+});
+
 describe("OpenAI Chat Completions request shape", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -631,6 +663,58 @@ describe("Vertex Claude request shape", () => {
     expect(calls[0]?.body.model).toBeUndefined();
   });
 });
+
+// Generates once against an opaque application inference profile ARN and
+// returns the real Converse request the SDK built. Stubbed env credentials
+// keep SigV4 signing off the network and away from ~/.aws.
+async function captureArnConverseCall(capabilityModelId?: string) {
+  const arn =
+    "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
+  const config = {
+    provider: "bedrock" as const,
+    modelId: arn,
+    titleModelId: arn,
+    region: "us-east-1",
+    ...(capabilityModelId ? { capabilityModelId } : {}),
+  };
+  vi.stubEnv("AWS_ACCESS_KEY_ID", "test-access-key");
+  vi.stubEnv("AWS_SECRET_ACCESS_KEY", "test-secret-key");
+  // A developer machine may point AWS at a local endpoint; pin the host.
+  vi.stubEnv("AWS_ENDPOINT_URL", undefined);
+  vi.stubEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", undefined);
+
+  const { calls, fetch } = createCaptureFetch({
+    output: { message: { role: "assistant", content: [{ text: "ok" }] } },
+    stopReason: "end_turn",
+    usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+  });
+  vi.stubGlobal("fetch", fetch);
+
+  const model = await createInAppAgentLanguageModel({ config });
+  await model.doGenerate(
+    applyPromptCacheToCall({
+      provider: String(model.provider),
+      modelId: model.modelId,
+      capabilityModelId: config.capabilityModelId,
+      options: {
+        prompt: [
+          {
+            role: "system" as const,
+            content: "You are the Langfuse assistant.",
+          },
+          {
+            role: "user" as const,
+            content: [{ type: "text" as const, text: "hello" }],
+          },
+        ],
+        providerOptions: getInAppAgentReasoningProviderOptions(config),
+      },
+    }),
+  );
+
+  expect(calls).toHaveLength(1);
+  return calls[0]!;
+}
 
 function createCaptureFetch(response: unknown) {
   const calls: Array<{

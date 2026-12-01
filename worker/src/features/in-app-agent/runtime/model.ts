@@ -67,7 +67,18 @@ export async function createInAppAgentLanguageModel(params: {
         ),
       });
 
-      return bedrock(params.config.modelId as Parameters<typeof bedrock>[0]);
+      // modelFamily marks models whose id does not reveal an Anthropic model,
+      // such as application inference profile ARNs, so the AI SDK uses
+      // Anthropic request features for them. The capability hint supplies
+      // what the ARN hides; non-Claude ARNs without a hint stay unnamed.
+      return isBedrockClaudeModelId(
+        params.config.modelId,
+        params.config.capabilityModelId,
+      )
+        ? bedrock(params.config.modelId as Parameters<typeof bedrock>[0], {
+            modelFamily: "anthropic",
+          })
+        : bedrock(params.config.modelId as Parameters<typeof bedrock>[0]);
     }
     default: {
       const _exhaustive: never = params.config;
