@@ -413,8 +413,14 @@ describe("enforceAuth incorrect project ids", () => {
   });
 
   it.each([
-    ["project_header", req({}, { "langfuse-project-id": "prj_2" })],
-    ["project_header", req({}, { "x-langfuse-project-id": "prj_2" })],
+    [
+      "project_header",
+      req({}, { "langfuse-project-id": "prj_2" }, "/api/public/traces"),
+    ],
+    [
+      "project_header",
+      req({}, { "x-langfuse-project-id": "prj_2" }, "/api/public/traces"),
+    ],
     [
       "url_query",
       req({ projectId: "prj_2" }, {}, "/api/public/traces?projectId=prj_2"),
@@ -445,7 +451,7 @@ describe("enforceAuth incorrect project ids", () => {
           [source]: "prj_2",
           matches: false,
           public_key: "pk-lf-1",
-          url: request.url,
+          path: "/api/public/traces",
         }),
       );
     },

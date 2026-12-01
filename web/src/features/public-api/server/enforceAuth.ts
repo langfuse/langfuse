@@ -298,7 +298,7 @@ function recordProjectIds(
     ...sources,
     matches,
     public_key: getPublicKey(context),
-    url: req.url,
+    path: getUrlPath(req),
   });
 }
 
@@ -409,6 +409,11 @@ function getBoundProjectId(context: AuthorizationContext): string | undefined {
 function getPublicKey(context: AuthorizationContext): string | undefined {
   if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.publicKey;
+}
+
+/** getUrlPath returns the request URL without its query string. */
+function getUrlPath(req: NextApiRequest): string | undefined {
+  return req.url?.split("?")[0];
 }
 
 /** getHeaderLangfuseProjectId returns the project the Langfuse project header names. */
