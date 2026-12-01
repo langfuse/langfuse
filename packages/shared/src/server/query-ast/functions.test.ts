@@ -48,6 +48,7 @@ describe("function allowlist", () => {
     "user",
     "dictIsIn",
     "hostName",
+    "urlCluster",
   ])("denies %s", (fn) => {
     const query = db
       .selectFrom("traces as t")

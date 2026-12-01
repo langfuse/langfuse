@@ -59,6 +59,8 @@ const DENIED_NAMES: ReadonlySet<string> = new Set([
   "shardcount",
   "shardnum",
   "uptime",
+  "url",
+  "urlcluster",
   "user",
   "version",
 ]);
