@@ -15,7 +15,7 @@ pub struct TopicClusteringSettings {
     pub min_samples: u32,
 }
 
-/// Below this many distinct rows the layout runs on every row, as before.
+/// Below this many distinct rows the layout runs on every row instead of distinct rows only.
 const MIN_DISTINCT_LAYOUT_ROWS: usize = 20;
 
 #[napi(object)]
@@ -163,23 +163,49 @@ fn reduce(
 /// Distinct rows of `vectors`, and for every input row the index of its distinct row.
 /// Falls back to every row when too few are distinct to lay out.
 fn distinct_rows(vectors: Vec<f32>, dimensions: usize) -> (Vec<f32>, Vec<usize>) {
-    let mut index: HashMap<Vec<u32>, usize> = HashMap::new();
-    let mut distinct = Vec::new();
-    let twin: Vec<usize> = vectors
-        .chunks(dimensions)
-        .map(|row| {
-            let key = row.iter().map(|value| value.to_bits()).collect();
-            *index.entry(key).or_insert_with(|| {
-                distinct.extend_from_slice(row);
-                distinct.len() / dimensions - 1
+    let (distinct, twin) = {
+        let mut index: HashMap<RowKey<'_>, usize> = HashMap::new();
+        let mut distinct = Vec::new();
+        let twin: Vec<usize> = vectors
+            .chunks(dimensions)
+            .map(|row| {
+                *index.entry(RowKey(row)).or_insert_with(|| {
+                    distinct.extend_from_slice(row);
+                    distinct.len() / dimensions - 1
+                })
             })
-        })
-        .collect();
-    if index.len() < MIN_DISTINCT_LAYOUT_ROWS {
+            .collect();
+        (distinct, twin)
+    };
+    if distinct.len() / dimensions < MIN_DISTINCT_LAYOUT_ROWS {
         let rows = twin.len();
         return (vectors, (0..rows).collect());
     }
     (distinct, twin)
+}
+
+/// A row borrowed from the embedding matrix, compared bit for bit.
+struct RowKey<'a>(&'a [f32]);
+
+impl PartialEq for RowKey<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.len() == other.0.len()
+            && self
+                .0
+                .iter()
+                .zip(other.0)
+                .all(|(left, right)| left.to_bits() == right.to_bits())
+    }
+}
+
+impl Eq for RowKey<'_> {}
+
+impl std::hash::Hash for RowKey<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        for value in self.0 {
+            value.to_bits().hash(state);
+        }
+    }
 }
 
 /// Every row's layout position, taken from its distinct row, offset slightly per copy so
