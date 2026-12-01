@@ -140,7 +140,8 @@ overrides:
   # @sentry/nextjs 11.11 declares glob ^14.0.3. Storybook's docgen plugin
   # still declares ^13; 0.9.x drops glob but rejects TypeScript 7.0, which
   # this repo uses. Its only call is globSync with absolute/cwd/ignore/nodir.
-  "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.3
+  # CVE-2026-137196: ignore patterns skip braceExpandMax, fixed in 14.0.6.
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.6
   qs: 6.17.0
   # ReDoS only affects the 8.x line (CVE-2026-4926/-4923, >=8.0.0 <8.4.0).
   path-to-regexp@8.3.0: 8.4.0
