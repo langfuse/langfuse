@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   mobileHeader: false,
   resultFacets: [] as Array<{ facetId: string; name: string }>,
   push: vi.fn(),
+  replace: vi.fn(),
   openConfigure: vi.fn(),
   canWrite: true,
   facets: [] as TopicFacet[],
@@ -80,12 +81,14 @@ vi.mock("@/src/components/layouts/page-header-controls-slot", () => ({
 }));
 vi.mock("next/router", () => ({
   useRouter: () => ({
+    pathname: "/project/[projectId]/topics",
     query: {
       projectId: "project",
       executionId: state.executionId,
       map: state.map,
     },
     push: state.push,
+    replace: state.replace,
   }),
 }));
 vi.mock("@/src/components/layouts/Page", () => ({
@@ -170,6 +173,7 @@ vi.mock("./CurrentTopics", () => ({
 vi.mock("@/src/utils/api", () => ({
   api: {
     topics: {
+      _def: () => ({ path: ["topics"] }),
       executionCostBreakdown: {
         _def: () => ({ path: ["topics", "executionCostBreakdown"] }),
       },
@@ -276,6 +280,22 @@ vi.mock("@/src/utils/api", () => ({
         useMutation: () => ({
           isPending: false,
           mutate: vi.fn(),
+          mutateAsync: vi.fn(),
+        }),
+      },
+      deleteRule: {
+        useMutation: () => ({
+          isPending: false,
+          error: null,
+          reset: vi.fn(),
+          mutateAsync: vi.fn(),
+        }),
+      },
+      deleteAnalysis: {
+        useMutation: () => ({
+          isPending: false,
+          error: null,
+          reset: vi.fn(),
           mutateAsync: vi.fn(),
         }),
       },
@@ -583,7 +603,7 @@ it.each([
   },
 );
 
-it("leaves creating and refreshing maps to the map picker, not the menu", async () => {
+it("shows Refresh map and Delete live map in the header menu while leaving creation to the map picker", async () => {
   withSummaries();
   renderTopicsPage();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
@@ -591,6 +611,8 @@ it("leaves creating and refreshing maps to the map picker, not the menu", async 
   expect(items.map((item) => item.textContent)).toEqual([
     "History",
     "Settings",
+    "Refresh mapTurn on Topics in Settings to refresh this map.",
+    "Delete live map",
   ]);
 });
 
@@ -649,7 +671,7 @@ it.each([
   { access: "with topics:CUD", canWrite: true },
   { access: "without topics:CUD", canWrite: false },
 ])(
-  "offers refreshing and creating maps in the map picker $access",
+  "offers map actions and creating maps in the map picker $access",
   async ({ canWrite }) => {
     withSummaries();
     state.canWrite = canWrite;
@@ -668,16 +690,18 @@ it.each([
         entry.textContent?.includes("You need permission to edit Topics."),
       ).toBe(!canWrite);
     }
-    // The preview card's Refresh, at its top right.
-    expect(picker.getByRole("button", { name: "Refresh" })).toHaveProperty(
-      "disabled",
+    // The preview card's actions menu at its top right carries Edit map, Refresh and Delete live map.
+    fireEvent.click(picker.getByRole("button", { name: "Actions for Rule" }));
+    const refreshItem = await screen.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    expect(refreshItem.getAttribute("aria-disabled") === "true").toBe(
       !canWrite,
     );
-    expect(
-      picker
-        .queryAllByText("You need permission to edit Topics.")
-        .some((element) => element.tagName === "P"),
-    ).toBe(!canWrite);
+    const deleteItem = screen.getByRole("menuitem", {
+      name: /^Delete live map/,
+    });
+    expect(deleteItem.getAttribute("aria-disabled") === "true").toBe(!canWrite);
   },
 );
 

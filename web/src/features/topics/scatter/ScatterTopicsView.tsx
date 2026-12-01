@@ -537,7 +537,11 @@ function useMapMatches(
       filter: traceFilters,
       otherFacetTopics: hasOtherFacets ? otherFacetTopics : undefined,
     },
-    { enabled, placeholderData: keepPreviousData },
+    {
+      enabled,
+      placeholderData: keepPreviousData,
+      meta: { silentHttpCodes: [404] },
+    },
   );
   const traceIds = enabled ? matches.data?.traceIds : undefined;
   const failed = enabled && matches.isError;
