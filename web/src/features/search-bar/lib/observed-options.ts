@@ -24,11 +24,13 @@ type ObservedValue = {
 };
 export type ObservedOptions = Record<string, ObservedValue[]>;
 
-type RawOption = string | { value: string; count?: number };
+type RawOption =
+  | string
+  | { value: string; displayValue?: string; count?: number };
 
 type RawFilterOptions = Record<
   string,
-  RawOption[] | Record<string, string[]> | undefined
+  RawOption[] | Record<string, RawOption[]> | undefined
 >;
 
 function toObservedValues(options: RawOption[]): ObservedValue[] {
@@ -77,14 +79,17 @@ function normalizeScoreTypes(out: ObservedOptions): void {
 
 /**
  * Flatten the sidebar filter-options shape into observed-value lists keyed
- * the way the completion planner looks them up. Returns undefined while the
- * source is still loading so value stages can show a loading row.
+ * the way the completion planner looks them up. Returns undefined only while
+ * the source is still loading, so value stages can show a loading row. A
+ * settled source with no payload (the request errored) is an empty map: a
+ * bare word must not keep spinning after the request has ended.
  */
 export function toObservedOptions(
   raw: RawFilterOptions | undefined,
   loading: boolean,
 ): ObservedOptions | undefined {
-  if (loading || raw === undefined) return undefined;
+  if (loading) return undefined;
+  if (raw === undefined) return {};
 
   const out: ObservedOptions = {};
   for (const [column, options] of Object.entries(raw)) {
@@ -93,12 +98,10 @@ export function toObservedOptions(
       out[column] = toObservedValues(options);
       continue;
     }
-    // Keyed columns (score_categories & friends): Record<name, values[]>.
+    // Keyed columns (score_categories, topics & friends): Record<name, values[]>.
     out[column] = Object.keys(options).map((name) => ({ value: name }));
     for (const [name, values] of Object.entries(options)) {
-      out[`${column}.${name}`] = values
-        .filter((v) => v.length > 0)
-        .map((v) => ({ value: v }));
+      out[`${column}.${name}`] = toObservedValues(values);
     }
   }
   normalizeScoreTypes(out);

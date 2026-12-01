@@ -1,4 +1,3 @@
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { useHasExternalMediaStorageAccess } from "@/src/ee/features/external-media-storage/hooks/useHasExternalMediaStorageAccess";
 import type { MediaContentType } from "@/src/features/media/validation";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -41,7 +40,7 @@ function EnabledExternalMediaView({ descriptor }: ExternalMediaViewProps) {
   }
 
   if (status === "loading" || !url) {
-    return <Skeleton className="h-24 w-24 max-w-full" />;
+    return <div className="bg-skeleton h-24 w-24 max-w-full rounded-md" />;
   }
 
   return (

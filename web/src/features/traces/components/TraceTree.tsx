@@ -8,6 +8,7 @@ import { SpanContent } from "./SpanContent";
 import { useTraceData } from "@/src/features/traces/contexts/TraceDataProvider";
 import { useSelection } from "@/src/features/traces/contexts/SelectionProvider";
 import { useHandlePrefetchObservation } from "@/src/features/traces/hooks/useHandlePrefetchObservation";
+import { useTracePresentation } from "@/src/features/traces/contexts/TracePresentationProvider";
 import { useSelectTraceNode } from "@/src/features/traces/hooks/useSelectTraceNode";
 import { type TreeNode } from "../types/treeNode";
 import { resolveTreeNodeId } from "../fns/resolveTreeNodeId";
@@ -67,21 +68,27 @@ function LoadedTraceTree() {
     roots,
     comments,
     metricEmphasis,
-    sessionTraces,
+    scope: traceScope,
     nodeMap,
     trace,
     isNavigationReady,
   } = useTraceData();
-  const { selectedNodeId, collapsedNodes, toggleCollapsed, collapseAll } =
-    useSelection();
+  const {
+    selectedNodeId,
+    selectionLocked,
+    collapsedNodes,
+    toggleCollapsed,
+    collapseAll,
+  } = useSelection();
   const { handleHover } = useHandlePrefetchObservation();
   const handleSelectNode = useSelectTraceNode("tree");
-  const scope = sessionTraces ? "session" : "trace";
+  const { isEmbedded } = useTracePresentation();
+  const scope = traceScope.type;
   const previousScope = useRef(scope);
   const selectedTreeNodeId = resolveTreeNodeId(
     nodeMap,
     selectedNodeId,
-    trace.id,
+    trace?.id ?? "",
   );
 
   useLayoutEffect(() => {
@@ -111,11 +118,13 @@ function LoadedTraceTree() {
       isScrollReady={isNavigationReady}
       onToggleCollapse={toggleCollapsed}
       onSelectNode={handleSelectNode}
+      paddingStart={isEmbedded ? 0 : undefined}
       renderNode={({ node, ...row }) => {
         const typedNode = node as TreeNode;
         return (
           <TraceTreeRow
             {...row}
+            onSelect={selectionLocked ? undefined : row.onSelect}
             node={typedNode}
             emphasis={metricEmphasisFor(typedNode, metricEmphasis)}
             commentCount={comments.get(typedNode.id)}
@@ -144,11 +153,26 @@ function TraceTreeRow({
   isSelected: boolean;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
-  onSelect: () => void;
+  onSelect: (() => void) | undefined;
   emphasis: MetricEmphasisContext | undefined;
   commentCount: number | undefined;
   onHover: () => void;
 }) {
+  const { isEmbedded, preferredObservationId, matchingObservationIds } =
+    useTracePresentation();
+  const isSelectedObservation =
+    isEmbedded &&
+    preferredObservationId != null &&
+    node.type !== "TRACE" &&
+    (node.observationId ?? node.id) === preferredObservationId;
+  const isMatchingObservation = matchingObservationIds?.has(node.id) === true;
+  const matchSurfaceClassName = isMatchingObservation
+    ? "bg-light-blue/50 text-foreground"
+    : undefined;
+  const isDimmed =
+    matchingObservationIds != null &&
+    !isSelectedObservation &&
+    !isMatchingObservation;
   return (
     <VirtualizedTreeNodeWrapper
       metadata={treeMetadata}
@@ -158,9 +182,16 @@ function TraceTreeRow({
       onToggleCollapse={onToggleCollapse}
       isSelected={isSelected}
       onSelect={onSelect}
+      surfaceClassName={
+        isSelectedObservation
+          ? "bg-light-blue text-foreground"
+          : matchSurfaceClassName
+      }
+      className={isDimmed ? "opacity-50" : undefined}
     >
       <SpanContent
         node={node}
+        isSelectedObservation={isSelectedObservation}
         emphasis={emphasis}
         commentCount={commentCount}
         onSelect={onSelect}

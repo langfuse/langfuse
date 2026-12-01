@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useState, type ComponentProps } from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
@@ -13,7 +12,18 @@ import { filterTopicTraces } from "./topic-trace-filters";
 import { useTopicTraceFilters } from "./useTopicTraceFilters";
 
 const facetPersistenceProject = "storybook-topics-toolbar-facet-persistence";
-const facets = [{ facetId: "intent" }, { facetId: "sentiment" }];
+const intentTopics = [
+  { id: "billing", name: "Billing questions" },
+  { id: "setup", name: "Project setup" },
+];
+const sentimentTopics = [
+  { id: "positive", name: "Positive" },
+  { id: "negative", name: "Negative" },
+];
+const facets = [
+  { facetId: "intent", name: "Intent", topics: intentTopics },
+  { facetId: "sentiment", name: "Sentiment", topics: sentimentTopics },
+];
 
 const MemoryQueryAdapter: QueryParamAdapterComponent = ({ children }) => {
   const [location, setLocation] = useState({ search: "" });
@@ -21,7 +31,10 @@ const MemoryQueryAdapter: QueryParamAdapterComponent = ({ children }) => {
 };
 
 function FacetToolbarExample() {
-  const state = useTopicTraceFilters(facetPersistenceProject, facets);
+  const state = useTopicTraceFilters(facetPersistenceProject, facets, null);
+  const activeFacet =
+    facets.find((facet) => facet.facetId === state.selectedFacetId) ??
+    facets[0];
   return (
     <div className="flex max-w-2xl flex-col gap-2">
       <Tabs
@@ -34,7 +47,10 @@ function FacetToolbarExample() {
         </Tabs.List>
       </Tabs>
       <TopicsTraceToolbar
-        topics={topics}
+        facetName={activeFacet.name}
+        activeFacetId={activeFacet.facetId}
+        topics={activeFacet.topics}
+        allFacets={facets}
         filters={state.filters}
         searchQuery={state.searchQuery}
         onFiltersChange={state.setFilters}
@@ -44,10 +60,7 @@ function FacetToolbarExample() {
   );
 }
 
-const topics = [
-  { id: "billing", name: "Billing questions" },
-  { id: "setup", name: "Project setup" },
-];
+const topics = intentTopics;
 const rows = [
   {
     traceId: "trace-1",
@@ -83,7 +96,10 @@ function ToolbarExample(args: ComponentProps<typeof TopicsTraceToolbar>) {
   const [filters, setFilters] = useState(args.filters);
   const [searchQuery, setSearchQuery] = useState(args.searchQuery);
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 20 });
-  const matches = filterTopicTraces(rows, filters, searchQuery);
+  const matches = filterTopicTraces(rows, filters, searchQuery, {
+    name: args.facetName,
+    topics: args.topics,
+  });
   return (
     <div className="flex max-w-2xl flex-col gap-2">
       <TopicsTraceToolbar
@@ -124,6 +140,7 @@ function ToolbarExample(args: ComponentProps<typeof TopicsTraceToolbar>) {
 const meta = preview.meta({
   component: TopicsTraceToolbar,
   args: {
+    facetName: "Intent",
     topics,
     filters: [],
     searchQuery: null,
@@ -167,7 +184,7 @@ export const SearchAndClear = meta.story({
     );
     await replaceQuery(
       search,
-      'topic:("Billing questions" OR "Project setup") assignment:Outlier billing',
+      'topics.Intent:("Billing questions" OR "Project setup") assignment:Outlier billing',
     );
     await waitFor(() =>
       expect(canvas.getByRole("status")).toHaveTextContent("0 of 4 traces"),
@@ -179,8 +196,9 @@ export const SearchAndClear = meta.story({
     await expect(search).not.toHaveTextContent("in:");
     await expect(args.onFiltersChange).toHaveBeenLastCalledWith([
       {
-        column: "topicId",
-        type: "stringOptions",
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
         operator: "any of",
         value: ["billing", "setup"],
       },
@@ -216,7 +234,9 @@ export const Exclusions = meta.story({
     await expect(canvas.getByRole("status")).toHaveTextContent("2 of 4 traces");
     await userEvent.hover(canvas.getByTestId("search-bar-token"));
     await userEvent.click(
-      await canvas.findByRole("button", { name: /Remove -assignment/ }),
+      await canvas.findByRole("button", {
+        name: "Remove Assignment state none of 2 values",
+      }),
     );
     await waitFor(() =>
       expect(canvas.getByRole("status")).toHaveTextContent("4 of 4 traces"),
@@ -225,13 +245,16 @@ export const Exclusions = meta.story({
 });
 
 export const TopicAutocomplete = meta.story({
-  name: "(Test) Topic Autocomplete Uses Stable IDs",
+  name: "(Test) Topic Autocomplete Uses topics.<Facet>",
+  args: {
+    topics: [...topics, { id: "support", name: "Technical support" }],
+  },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
     const search = canvas.getByRole("combobox", { name: "Search" });
     await userEvent.click(search);
-    await userEvent.type(search, "topic:");
+    await userEvent.type(search, "topics.Intent:");
     const option = await body.findByRole("option", {
       name: /Billing questions/,
     });
@@ -246,22 +269,48 @@ export const TopicAutocomplete = meta.story({
     );
     await expect(args.onFiltersChange).toHaveBeenLastCalledWith([
       {
-        column: "topicId",
-        type: "stringOptions",
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
         operator: "any of",
         value: ["billing"],
       },
     ]);
     await expect(canvas.getByTestId("search-bar-token")).toHaveTextContent(
-      'topic:"Billing questions"',
+      'topics.Intent:"Billing questions"',
     );
+    await replaceQuery(
+      search,
+      'topics.Intent:("Billing questions" OR "Project setup")',
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Edit.*2 values/ }),
+    );
+    const dialog = await body.findByRole("dialog", {
+      name: "Edit filter values",
+    });
+    const unselectedTopic = within(dialog).getByRole("checkbox", {
+      name: "Technical support",
+    });
+    await expect(unselectedTopic).not.toBeChecked();
+    await userEvent.click(unselectedTopic);
+    await expect(unselectedTopic).toBeChecked();
+    await expect(args.onFiltersChange).toHaveBeenLastCalledWith([
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: ["billing", "setup", "support"],
+      },
+    ]);
   },
 });
 
 export const UnsupportedRestoredFilter = meta.story({
   name: "(Test) Unsupported Restored Filter Can Be Cleared",
   args: {
-    filters: [{ column: "topicId", type: "number", operator: "=", value: 1 }],
+    filters: [{ column: "topics", type: "number", operator: "=", value: 1 }],
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -274,15 +323,13 @@ export const UnsupportedRestoredFilter = meta.story({
 });
 
 export const FacetFiltersPersist = meta.story({
-  name: "(Test) Facets Remember Their Filters",
+  name: "(Test) Map Filters Stay Across Facets",
   beforeEach: () => {
-    const storageKey = "topics-trace-filters-v1";
+    const storageKey = "topics-trace-filters-v3";
     const snapshots = JSON.parse(
       localStorage.getItem(storageKey) ?? "{}",
     ) as Record<string, unknown>;
-    for (const { facetId } of facets) {
-      delete snapshots[JSON.stringify([facetPersistenceProject, facetId])];
-    }
+    delete snapshots[JSON.stringify([facetPersistenceProject])];
     localStorage.setItem(storageKey, JSON.stringify(snapshots));
   },
   render: () => (
@@ -296,26 +343,24 @@ export const FacetFiltersPersist = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const search = canvas.getByRole("combobox", { name: "Search" });
-    await replaceQuery(search, 'topic:"Billing questions" invoice');
+    await replaceQuery(search, 'topics.Intent:"Billing questions" invoice');
     await waitFor(() => expect(search).toHaveTextContent("invoice"));
     await userEvent.click(canvas.getByRole("tab", { name: "Sentiment" }));
     await waitFor(() => {
-      expect(search).not.toHaveTextContent("invoice");
-      expect(canvas.queryByTestId("search-bar-token")).not.toBeInTheDocument();
+      expect(search).toHaveTextContent("invoice");
+      expect(search).toHaveTextContent('topics.Intent:"Billing questions"');
     });
-    await replaceQuery(search, "assignment:Outlier subscription");
-    await waitFor(() => expect(search).toHaveTextContent("subscription"));
+    await replaceQuery(
+      search,
+      'topics.Intent:"Billing questions" topics.Sentiment:Negative',
+    );
+    await waitFor(() =>
+      expect(search).toHaveTextContent("topics.Sentiment:Negative"),
+    );
     await userEvent.click(canvas.getByRole("tab", { name: "Intent" }));
     await waitFor(() => {
-      expect(search).toHaveTextContent("invoice");
-      expect(search).toHaveTextContent('topic:"Billing questions"');
-      expect(search).not.toHaveTextContent("subscription");
-    });
-    await userEvent.click(canvas.getByRole("tab", { name: "Sentiment" }));
-    await waitFor(() => {
-      expect(search).toHaveTextContent("subscription");
-      expect(search).toHaveTextContent("assignment:Outlier");
-      expect(search).not.toHaveTextContent("invoice");
+      expect(search).toHaveTextContent('topics.Intent:"Billing questions"');
+      expect(search).toHaveTextContent("topics.Sentiment:Negative");
     });
   },
 });

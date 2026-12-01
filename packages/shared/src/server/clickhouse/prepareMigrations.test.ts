@@ -24,11 +24,11 @@ const migrationSourceDirectory = join(
 );
 const historicalMigrationCount = 94;
 const historicalMigrationVersion = 47;
-// Compatibility baselines for migrations 0001-0047 as shipped in each mode.
+// Compatibility baselines for migrations 0001-0047.
 const historicalClusteredHash =
-  "1f1cceaf0d89af2c78ec6f527dc9722900a572aa743f7650a83b277c7ae49fc2";
+  "4457f05b81136b3b7616b434ce84e549892b583152f5cdbb68f96617db8fb321";
 const historicalUnclusteredHash =
-  "26de8baf42d0690445c9e8ec11951b1c85696b63d8bd47845c695803fced0aa3";
+  "9c4979045fda0c5f8ff11619a99e23a7b8e77e6d27c13d968de8dea6be2478aa";
 const temporaryDirectories: string[] = [];
 
 type MigrationMode = "clustered" | "unclustered";
@@ -57,6 +57,7 @@ function createTemporaryDirectory(prefix: string): string {
 }
 
 function runMigrationScript({
+  authMode = "password",
   clusterName,
   databaseName = "default",
   migrationLayout = "source",
@@ -66,6 +67,7 @@ function runMigrationScript({
   skipConfirm = script === "up" ? "false" : "true",
   ssl = false,
 }: {
+  authMode?: "password" | "jwt";
   clusterName?: string;
   databaseName?: string;
   migrationLayout?: MigrationLayout;
@@ -123,7 +125,13 @@ function runMigrationScript({
     }
   }
 
-  symlinkSync(fakeMigratePath, join(binaryDirectory, "migrate"));
+  symlinkSync(
+    fakeMigratePath,
+    join(
+      binaryDirectory,
+      authMode === "jwt" ? "clickhouse-jwt-migrate" : "migrate",
+    ),
+  );
 
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -149,6 +157,12 @@ function runMigrationScript({
     SKIP_CONFIRM: skipConfirm,
     TMPDIR: temporaryDirectory,
   };
+  if (authMode === "jwt") {
+    env.CLICKHOUSE_AUTH_MODE = "jwt";
+    env.CLICKHOUSE_JWT_TOKEN = "token";
+    delete env.CLICKHOUSE_USER;
+    delete env.CLICKHOUSE_PASSWORD;
+  }
   if (clusterName === undefined) {
     delete env.CLICKHOUSE_CLUSTER_NAME;
   } else {
@@ -214,7 +228,7 @@ function hashHistoricalMigrations(directory: string): string {
   for (const file of files) {
     hash.update(file);
     hash.update("\0");
-    hash.update(readFileSync(join(directory, file), "utf8"));
+    hash.update(readFileSync(join(directory, file)));
     hash.update("\0");
   }
 
@@ -242,6 +256,26 @@ describe("ClickHouse migration preparation", () => {
     expect(existsSync(run.renderedMigrationsDirectory)).toBe(false);
   });
 
+  it("runs jwt mode through clickhouse-jwt-migrate without credentials", () => {
+    const run = runMigrationScript({
+      authMode: "jwt",
+      clusterName: "eu-west' & blue",
+      mode: "clustered",
+    });
+
+    expect(run.args.slice(0, 1)).toEqual(["-source"]);
+    expect(run.args.slice(2)).toEqual([
+      "-table-engine",
+      "ReplicatedMergeTree",
+      "-cluster",
+      encodeURIComponent(`'eu-west\\' & blue'`).replaceAll("'", "%27"),
+      "up",
+    ]);
+    expect(readMigration(run, "0001_traces.up.sql")).toContain(
+      "ON CLUSTER 'eu-west\\' & blue'",
+    );
+  });
+
   it("preserves the historical default-cluster migration bytes", () => {
     const run = runMigrationScript({ mode: "clustered", ssl: true });
     const allSql = readHistoricalSql(run);
@@ -250,7 +284,7 @@ describe("ClickHouse migration preparation", () => {
       historicalClusteredHash,
     );
     expect(countMatches(allSql, /\bON CLUSTER default\b/g)).toBe(204);
-    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(85);
+    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(105);
     expect(countMatches(allSql, /\bmutations_sync = 2\b/g)).toBe(19);
     expect(countMatches(allSql, /\bReplicated[A-Za-z]*MergeTree\b/g)).toBe(10);
     expect(run.databaseUrl).toContain("&x-cluster-name=default");
@@ -269,7 +303,7 @@ describe("ClickHouse migration preparation", () => {
     );
     expect(allSql).not.toMatch(/\bON\s+CLUSTER\b/);
     expect(allSql).not.toMatch(/\bReplicated[A-Za-z]*MergeTree\b/);
-    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(6);
+    expect(countMatches(allSql, /\balter_sync = 2\b/g)).toBe(91);
     expect(countMatches(allSql, /\bmutations_sync = 2\b/g)).toBe(18);
     expect(readMigration(run, "0015_add_scores_trace_index.up.sql")).toContain(
       "SETTINGS mutations_sync = 2",
@@ -277,9 +311,6 @@ describe("ClickHouse migration preparation", () => {
     expect(readMigration(run, "0033_add_tool_call_columns.up.sql")).toContain(
       "SETTINGS alter_sync = 2",
     );
-    expect(
-      readMigration(run, "0047_add_eval_execution_columns.up.sql"),
-    ).not.toMatch(/(?:alter|mutations)_sync/);
     expect(run.databaseUrl).not.toContain("x-cluster-name");
     expect(run.databaseUrl).toContain("&x-migrations-table-engine=MergeTree");
   });

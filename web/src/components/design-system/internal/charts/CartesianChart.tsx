@@ -1,10 +1,14 @@
 "use client";
 
 import type { ReactNode, ComponentProps } from "react";
+import { truncateWithSuffix } from "@langfuse/shared";
 
 import type { CartesianPlot } from "@/src/components/design-system/internal/charts/CartesianLayout";
 import { CartesianLayout } from "./CartesianLayout";
 import { ChartContainer } from "./ChartContainer";
+import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
+import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth";
+import { shouldHideXAxisLabels } from "./fns/shouldHideXAxisLabels";
 
 function ChartGrid({
   yTicks,
@@ -57,109 +61,18 @@ function ChartXAxis({
   y,
   width,
   showCategoryTicks = false,
-  alignment = "endpoints",
+  alignment,
 }: {
-  ticks: {
-    key: string;
-    x: number;
-    label: string;
-    maxWidth?: number;
-    textAnchor?: "end";
-  }[];
+  ticks: AxisTick[];
   activeTick?: { key: string; x: number; label: string };
   y: number;
   width: number;
   showCategoryTicks?: boolean;
-  alignment?: "endpoints" | "center";
+  alignment?: AxisAlignment;
 }) {
-  const characterWidth = 7;
-  const hideLabels =
-    ticks.length > 0 &&
-    ticks.every(
-      (tick) =>
-        tick.maxWidth !== undefined &&
-        Math.floor(tick.maxWidth / characterWidth) <= 1 &&
-        tick.label.length > 1,
-    );
-  const axisTicks: typeof ticks = activeTick
-    ? [...ticks.filter((tick) => tick.key !== activeTick.key), activeTick].sort(
-        (left, right) => left.x - right.x,
-      )
-    : ticks;
-  const labels = axisTicks.map((tick, index) => {
-    let textAnchor: "start" | "middle" | "end" = "middle";
-    if (alignment === "endpoints" && axisTicks.length > 1) {
-      if (index === 0) textAnchor = "start";
-      else if (index === axisTicks.length - 1) textAnchor = "end";
-    }
-    const anchor = tick.textAnchor ?? textAnchor;
-    const maxCharacters = tick.maxWidth
-      ? Math.max(1, Math.floor(tick.maxWidth / characterWidth))
-      : undefined;
-    const label =
-      maxCharacters && tick.label.length > maxCharacters
-        ? `${tick.label.slice(0, Math.max(0, maxCharacters - 1))}…`
-        : tick.label;
-    const labelWidth = label.length * characterWidth;
-    const x = tick.x;
-    let left = x;
-    if (anchor === "middle") left = x - labelWidth / 2;
-    else if (anchor === "end") left = x - labelWidth;
-    return { tick, index, active: false, anchor, label, labelWidth, x, left };
-  });
-  const active = labels.find(({ tick }) => tick.key === activeTick?.key);
-  const activeLabelWidth = active
-    ? Math.min(width - 32, active.tick.label.length * characterWidth)
-    : 0;
-  const activeX = active
-    ? Math.max(
-        16 + activeLabelWidth / 2,
-        Math.min(width - 16 - activeLabelWidth / 2, active.x),
-      )
-    : 0;
-  const activeLabel = active
-    ? {
-        ...active,
-        active: true,
-        label: active.tick.label,
-        labelWidth: activeLabelWidth,
-        x: activeX,
-        left: activeX - activeLabelWidth / 2,
-      }
-    : undefined;
-  const baseLabels = labels
-    .sort((left, right) => {
-      const leftEndpoint =
-        left.index === 0 || left.index === axisTicks.length - 1;
-      const rightEndpoint =
-        right.index === 0 || right.index === axisTicks.length - 1;
-      return Number(rightEndpoint) - Number(leftEndpoint);
-    })
-    .reduce<typeof labels>((visible, label) => {
-      if (
-        visible.some(
-          (other) =>
-            label.left < other.left + other.labelWidth + 8 &&
-            label.left + label.labelWidth + 8 > other.left,
-        )
-      ) {
-        return visible;
-      }
-      visible.push(label);
-      return visible;
-    }, []);
-  // Keep the resting tick selection stable while hovering: only remove labels
-  // that actually overlap the active label, without filling vacated slots.
-  const visibleLabels = [
-    ...baseLabels.filter(
-      (label) =>
-        !activeLabel ||
-        (label.tick.key !== activeLabel.tick.key &&
-          (label.left >= activeLabel.left + activeLabel.labelWidth + 8 ||
-            label.left + label.labelWidth + 8 <= activeLabel.left)),
-    ),
-    ...(activeLabel ? [activeLabel] : []),
-  ].sort((left, right) => left.index - right.index);
+  const visibleLabels = shouldHideXAxisLabels(ticks)
+    ? []
+    : layoutXAxisLabels({ ticks, activeTick, width, alignment });
   return (
     <g>
       {showCategoryTicks
@@ -176,35 +89,194 @@ function ChartXAxis({
             />
           ))
         : null}
-      {!hideLabels &&
-        visibleLabels.map(({ tick, active, anchor, label, x, labelWidth }) => (
-          <g key={tick.key}>
-            <text
-              data-x-axis-label=""
-              data-active-x-axis-label={active ? "" : undefined}
-              x={x}
-              y={y + 16}
-              textAnchor={active ? "middle" : anchor}
-              textLength={
-                active && tick.label.length * characterWidth > labelWidth
-                  ? labelWidth
-                  : undefined
-              }
-              lengthAdjust="spacingAndGlyphs"
-              fill={
-                active
-                  ? "hsl(var(--foreground))"
-                  : "hsl(var(--muted-foreground))"
-              }
-              fontSize={12}
-              fontWeight={active ? 700 : undefined}
-            >
-              {label}
-            </text>
-          </g>
-        ))}
+      {visibleLabels.map(({ tick, active, anchor, label, x, textLength }) => (
+        <g key={tick.key}>
+          <text
+            data-x-axis-label=""
+            data-active-x-axis-label={active ? "" : undefined}
+            x={x}
+            y={y + 16}
+            textAnchor={active ? "middle" : anchor}
+            textLength={textLength}
+            lengthAdjust="spacingAndGlyphs"
+            fill={
+              active ? "hsl(var(--foreground))" : "hsl(var(--muted-foreground))"
+            }
+            fontSize={12}
+            fontWeight={active ? 700 : undefined}
+          >
+            {label}
+          </text>
+        </g>
+      ))}
     </g>
   );
+}
+
+const LABEL_GAP = 8;
+
+type AxisTick = {
+  key: string;
+  x: number;
+  label: string;
+  maxWidth?: number;
+  textAnchor?: "end";
+};
+
+type AxisAlignment = "endpoints" | "center";
+
+/**
+ * Lays out x-axis labels for SVG rendering and returns them in axis order.
+ */
+function layoutXAxisLabels({
+  ticks,
+  activeTick,
+  width,
+  alignment = "endpoints",
+}: {
+  ticks: AxisTick[];
+  activeTick?: { key: string; x: number; label: string };
+  width: number;
+  alignment?: AxisAlignment;
+}) {
+  if (ticks.length === 0 && !activeTick) return [];
+
+  const axisTicks: typeof ticks = activeTick
+    ? [...ticks.filter((tick) => tick.key !== activeTick.key), activeTick].sort(
+        (left, right) => left.x - right.x,
+      )
+    : ticks;
+  const measuredLabels = measureTickLabels(axisTicks, alignment);
+  const baseLabels = selectNonOverlappingLabels(measuredLabels);
+  const active = activeTick
+    ? measuredLabels.find(({ tick }) => tick.key === activeTick.key)
+    : undefined;
+  const visibleLabels = active
+    ? placeActiveLabel(baseLabels, active, width)
+    : baseLabels;
+
+  return visibleLabels
+    .sort((left, right) => left.index - right.index)
+    .map(({ tick, active, anchor, label, x, fullLabelWidth, labelWidth }) => ({
+      tick,
+      active,
+      anchor,
+      label,
+      x,
+      textLength:
+        active && fullLabelWidth > labelWidth ? labelWidth : undefined,
+    }));
+}
+
+/**
+ * Estimates label bounds from the displayed grapheme count and text anchor.
+ * Keeps the full label width for use when the tick becomes active.
+ */
+function measureTickLabels(ticks: AxisTick[], alignment: AxisAlignment) {
+  return ticks.map((tick, index) => {
+    const anchor = ((): "start" | "middle" | "end" => {
+      if (tick.textAnchor) return tick.textAnchor;
+      if (alignment !== "endpoints" || ticks.length <= 1) return "middle";
+      if (index === 0) return "start";
+      if (index === ticks.length - 1) return "end";
+      return "middle";
+    })();
+    const maxCharacters = tick.maxWidth
+      ? Math.max(1, Math.floor(tick.maxWidth / X_AXIS_LABEL_CHARACTER_WIDTH))
+      : Infinity;
+    const label = truncateWithSuffix(tick.label, maxCharacters, {
+      suffix: "…",
+      limitIncludesSuffix: true,
+    });
+    const labelWidth = estimateChartLabelWidth(
+      label,
+      X_AXIS_LABEL_CHARACTER_WIDTH,
+    );
+    const x = tick.x;
+    const leftByAnchor = {
+      start: x,
+      middle: x - labelWidth / 2,
+      end: x - labelWidth,
+    };
+    return {
+      tick,
+      index,
+      active: false,
+      anchor,
+      label,
+      labelWidth,
+      fullLabelWidth:
+        label === tick.label
+          ? labelWidth
+          : estimateChartLabelWidth(tick.label, X_AXIS_LABEL_CHARACTER_WIDTH),
+      x,
+      left: leftByAnchor[anchor],
+    };
+  });
+}
+
+type MeasuredLabel = ReturnType<typeof measureTickLabels>[number];
+
+/**
+ * Greedily keeps labels that clear the minimum gap, giving endpoints priority
+ * and considering interior ticks in axis order.
+ */
+function selectNonOverlappingLabels(labels: MeasuredLabel[]) {
+  const lastIndex = labels.length - 1;
+  const prioritizedLabels = [...labels].sort((left, right) => {
+    const leftEndpoint = left.index === 0 || left.index === lastIndex;
+    const rightEndpoint = right.index === 0 || right.index === lastIndex;
+    return Number(rightEndpoint) - Number(leftEndpoint);
+  });
+
+  const baseLabels: MeasuredLabel[] = [];
+  for (const label of prioritizedLabels) {
+    const overlaps = baseLabels.some(
+      (other) =>
+        label.left < other.left + other.labelWidth + LABEL_GAP &&
+        label.left + label.labelWidth + LABEL_GAP > other.left,
+    );
+    if (!overlaps) baseLabels.push(label);
+  }
+
+  return baseLabels;
+}
+
+/**
+ * Centers the full active label as close to its tick as the side insets allow.
+ * Removes overlapping labels without filling the vacated slots.
+ */
+function placeActiveLabel(
+  baseLabels: MeasuredLabel[],
+  active: MeasuredLabel,
+  width: number,
+) {
+  const edgeInset = 16;
+  const labelWidth = Math.min(width - edgeInset * 2, active.fullLabelWidth);
+  const halfLabelWidth = labelWidth / 2;
+  const x = Math.max(
+    edgeInset + halfLabelWidth,
+    Math.min(width - edgeInset - halfLabelWidth, active.x),
+  );
+  const activeLabel = {
+    ...active,
+    active: true,
+    label: active.tick.label,
+    labelWidth,
+    x,
+    left: x - halfLabelWidth,
+  };
+
+  return [
+    ...baseLabels.filter((label) => {
+      if (label.tick.key === activeLabel.tick.key) return false;
+      return (
+        label.left >= activeLabel.left + labelWidth + LABEL_GAP ||
+        label.left + label.labelWidth + LABEL_GAP <= activeLabel.left
+      );
+    }),
+    activeLabel,
+  ];
 }
 
 function ChartYAxis({

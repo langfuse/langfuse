@@ -1,6 +1,7 @@
 /* eslint-disable no-nested-ternary */
 import { Check, ChevronDown, TriangleAlert, Unlink } from "@langfuse/icons";
 import {
+  TopicsTargetObject,
   type EvalTemplateType,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
@@ -15,6 +16,7 @@ import {
 } from "@/src/components/ui/collapsible";
 import { VariableMapping } from "@/src/features/evals/v2/components/VariableMapping/VariableMapping";
 import { extractVariableMappingValue } from "@/src/features/evals/v2/fns/variableMapping/extractVariableMappingValue";
+import { traceTranscriptMapping } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { useVariableMappingController } from "@/src/features/evals/v2/hooks/useVariableMappingController";
 import type { VariableFieldState } from "@/src/features/evals/v2/types/variableMapping";
 import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
@@ -58,9 +60,18 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
     store,
     (state) => state.actions.detachEvaluator,
   );
+  const isTraceTranscript = useStore(
+    store,
+    (state) => state.targetObject === TopicsTargetObject,
+  );
   const variableMapping = useVariableMappingController();
   const isCodeEvaluator = evaluatorType === "CODE";
-  const mapping = variableMappingOverride ?? defaultVariableMapping;
+  const codeEvaluatorMessage = isTraceTranscript
+    ? "The trace transcript is available directly in code evaluators, so no variable mapping is required."
+    : "Observation data is available directly in code evaluators, so no variable mapping is required.";
+  const mapping = isTraceTranscript
+    ? traceTranscriptMapping(variableMappingOverride ?? defaultVariableMapping)
+    : (variableMappingOverride ?? defaultVariableMapping);
   const mappings = mapping.map((entry) => ({
     variable: entry.templateVariable,
     fieldState: {
@@ -165,8 +176,7 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
         <CollapsibleContent className="border-t p-3">
           {isCodeEvaluator ? (
             <p className="text-muted-foreground text-sm">
-              Observation data is available directly in code evaluators, so no
-              variable mapping is required.
+              {codeEvaluatorMessage}
             </p>
           ) : mapping.length === 0 ? (
             <p className="text-muted-foreground text-sm">

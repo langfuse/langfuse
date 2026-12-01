@@ -41,12 +41,13 @@ import {
 import { recordRecentSearch } from "@/src/features/search-bar/lib/recent-searches";
 import {
   createSearchBarStore,
+  draftsSemanticallyEqual,
   type SearchBarStore,
 } from "@/src/features/search-bar/store/searchBarStore";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 /** How a search-bar commit was triggered — the `trigger` analytics dimension. */
-type SearchCommitTrigger = "enter" | "blur" | "pick";
+type SearchCommitTrigger = "enter" | "blur" | "pick" | "facet";
 type SearchCommitOptions = { replaceHidden?: boolean };
 export type SearchCommit = (
   trigger?: SearchCommitTrigger,
@@ -236,12 +237,64 @@ export function useEventsSearchBar({
   const skippedFiltersRef = useRef(derived.skippedFilters);
   skippedFiltersRef.current = derived.skippedFilters;
 
+  const lastBaselineRef = useRef<{
+    appliedState: AppliedSearchState;
+    committedText: string;
+    registry: FieldRegistry;
+  } | null>(null);
+
   // The one external→local sync: seed the draft whenever the committed
   // baseline changes (a commit echo, a sidebar edit, a saved view, or
   // navigation). resetTo is a no-op when the draft already matches, so a
   // commit's own echo settles immediately without clobbering the caret.
+  // When only the registry's display labels changed (e.g. topic names loaded
+  // after mount) and the user already started editing an unfinished draft,
+  // keep their draft intact instead of overwriting it.
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      lastBaselineRef.current = null;
+      return;
+    }
+    const prev = lastBaselineRef.current;
+    const currentApplied = appliedStateRef.current;
+    const currentRegistry = registryRef.current;
+    const labelOnlyChange =
+      prev !== null &&
+      prev.registry !== currentRegistry &&
+      restingDraft(
+        filterStateToQueryText(
+          prev.appliedState.filters,
+          {
+            searchQuery: prev.appliedState.query,
+            searchType: prev.appliedState.scopes,
+          },
+          currentRegistry,
+        ).text,
+      ) === committedText;
+
+    lastBaselineRef.current = {
+      appliedState: currentApplied,
+      committedText,
+      registry: currentRegistry,
+    };
+
+    if (labelOnlyChange) {
+      const draft = store.getState().draft;
+      const scoreTypes = scoreTypeContextFromObserved(observedRef.current);
+      const draftUntouched =
+        draft === prev.committedText ||
+        draftsSemanticallyEqual(
+          prev.committedText,
+          draft,
+          scoreTypes,
+          prev.registry,
+        );
+      if (draftUntouched) {
+        store.getState().actions.resetTo(committedText);
+      }
+      return;
+    }
+
     const cachedDraft = draftCache?.current;
     store.getState().actions.resetTo(committedText);
     // Only restore a draft that belongs to the same applied search state.
@@ -377,6 +430,7 @@ export function useEventsSearchBar({
       trigger: SearchCommitTrigger = "enter",
       options: SearchCommitOptions = {},
     ): string | null => {
+      const previousCommittedText = committedTextRef.current;
       const draftText = store.getState().draft;
       const result = planCommit(
         draftText,
@@ -419,7 +473,7 @@ export function useEventsSearchBar({
         if (options.replaceHidden) return result.filters;
         // Unchanged text must not rewrite legacy filters into a different shape
         // and make a saved view look edited.
-        if (draftText.trim() === committedTextRef.current.trim()) {
+        if (draftText.trim() === previousCommittedText.trim()) {
           return (
             pendingCommitRef.current?.next.filters ??
             appliedStateRef.current.filters
@@ -434,18 +488,24 @@ export function useEventsSearchBar({
         query: result.searchQuery,
         scopes: result.searchType,
       });
+      const changed = committed !== previousCommittedText;
       setFilterState(committedFilters);
       setSearchQuery(result.searchQuery);
       // Commit the scope alongside the query, without redundant URL writes.
       if (!sameScopes(result.searchType, searchTypeRef.current)) {
         setSearchType(result.searchType);
       }
-      if (projectId && result.canonical.length > 0) {
+      if (
+        projectId &&
+        trigger !== "facet" &&
+        (trigger !== "blur" || changed) &&
+        result.canonical.length > 0
+      ) {
         recordRecentSearch(projectId, result.canonical);
       }
       // Report query shape and length, never text. An unchanged blur is a
       // no-op; an explicit submission counts even for the same query.
-      if (trigger !== "blur" || committed !== committedTextRef.current) {
+      if (trigger !== "blur" || changed) {
         capture("filters:search_submitted", {
           tableName,
           filterCount: committedFilters.length,

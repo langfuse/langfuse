@@ -1,7 +1,6 @@
-/* eslint-disable boundaries/dependencies */
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Avatar } from "@/src/components/design-system/Avatar/Avatar";
 import { EMPTY_VALUE_PLACEHOLDER } from "@/src/components/design-system/table/constants";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 export type UserTableColumnValue = {
   name?: string | null;
@@ -32,12 +31,12 @@ export function UserTableCell({
       avatarSize?: never;
     }) {
   if (variant === "loading") {
-    if (presentation === "text") return <Skeleton className="h-4 w-1/2" />;
+    if (presentation === "text") return <SkeletonText length={14} />;
 
     return (
       <div className="flex w-full min-w-0 items-center space-x-2">
-        <Skeleton className="h-7 w-7 shrink-0 rounded-full" />
-        <Skeleton className="h-4 max-w-24 min-w-12 flex-1" />
+        <div className="bg-skeleton h-7 w-7 shrink-0 rounded-full" />
+        <SkeletonText length={14} />
       </div>
     );
   }

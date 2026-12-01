@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import {
   type ComponentProps,
   useCallback,
@@ -13,7 +14,7 @@ import { useShallow } from "zustand/react/shallow";
 import {
   Download,
   ChevronDown,
-  ExternalLink,
+  SquareArrowOutUpRight,
   Loader2,
   Pencil,
   Sparkles,
@@ -485,7 +486,7 @@ export function SkillEditor({
               type: "item",
               id: "api",
               title: "API",
-              icon: ExternalLink,
+              icon: SquareArrowOutUpRight,
               href: "https://api.reference.langfuse.com/#tag/skills",
               linkTarget: "_blank",
             },

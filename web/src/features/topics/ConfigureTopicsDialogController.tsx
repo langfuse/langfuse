@@ -3,12 +3,8 @@ import { formatDistanceToNow } from "date-fns";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { env } from "@/src/env.mjs";
 import { type JudgeModel } from "@/src/features/evals/v2/judgeModel";
-import { api, type RouterOutputs } from "@/src/utils/api";
-import {
-  getEvaluatorBlockMetadata,
-  LLMAdapter,
-  supportedModels,
-} from "@langfuse/shared";
+import { api } from "@/src/utils/api";
+import { getEvaluatorBlockMetadata } from "@langfuse/shared";
 import {
   topicsModelSettingsSchema,
   type TopicsModelSlotName,
@@ -20,9 +16,7 @@ import {
 } from "./ConfigureTopicsDialog";
 import { type ConfigureTopicsSettingsInput } from "./useTopicSettings";
 import { topicsSetupPayload } from "./topics-setup";
-import { resolveTopicModelSlot } from "./topic-setup-flow";
-
-type Connection = RouterOutputs["llmApiKey"]["effective"]["data"][number];
+import { resolveTopicModelSlot, topicModelsFor } from "./topic-setup-flow";
 
 type ConfigureTopicsDialogControllerProps = {
   projectId: string;
@@ -33,7 +27,7 @@ type ConfigureTopicsDialogControllerProps = {
 /**
  * Owns the Topics Settings dialog. Wrap the shared parent and pass
  * `openDialog` to every opener, e.g. the header button and the setup screen.
- * Openers stay disabled until `settings` has loaded. The save request outlives
+ * Openers stay disabled until `settings` has loaded. Every Save write outlives
  * a close, so a reopened dialog cannot start an overlapping save.
  */
 export function ConfigureTopicsDialogController({
@@ -41,14 +35,14 @@ export function ConfigureTopicsDialogController({
   settings,
   children,
 }: ConfigureTopicsDialogControllerProps) {
-  const save = useSaveTopicsSetup(projectId);
+  const writes = useSettingsWrites(projectId);
   return (
     <DialogController
       renderDialog={({ closeDialog }) =>
         settings ? (
           <ConfigureTopicsSettings
             {...settings}
-            save={save}
+            writes={writes}
             closeDialog={closeDialog}
           />
         ) : null
@@ -70,11 +64,11 @@ function ConfigureTopicsSettings({
   stored,
   traceIdleMs,
   connections,
-  ruleCount,
-  save,
+  rules,
+  writes: { save, setAutomaticProcessing, setRuleEnabled },
   closeDialog,
 }: ConfigureTopicsSettingsInput & {
-  save: ReturnType<typeof useSaveTopicsSetup>;
+  writes: ReturnType<typeof useSettingsWrites>;
   closeDialog: () => void;
 }) {
   const requests = useRef({ summary: 0, embedding: 0, clustering: 0 });
@@ -87,31 +81,34 @@ function ConfigureTopicsSettings({
   }));
   const [saveError, setSaveError] = useState<string | null>(null);
   const test = api.topics.testModelSettings.useMutation();
+  // Fetched on every open: the first summary can be embedded while the page
+  // stays open. The server still rejects a change, so a failed read only hides
+  // the warning.
+  const hasEmbeddings = api.topics.hasCurrentEmbeddings.useQuery({ projectId });
   const utils = api.useUtils();
-  const turnOn = api.topics.setAutomaticProcessing.useMutation({
-    onSuccess: () => utils.topics.modelSettings.invalidate({ projectId }),
-  });
   const providerGroups = connections.map<[string, string[]]>((connection) => [
     connection.provider,
-    modelsFor(connection, "chat"),
+    topicModelsFor(connection, "chat"),
   ]);
-  const embeddingGroups = connections.map<[string, string[]]>((connection) => [
-    connection.provider,
-    modelsFor(
-      connection,
-      "embedding",
-      stored.embedding?.provider === connection.provider
-        ? stored.embedding.model
-        : null,
-    ),
-  ]);
+  const embeddingGroups = connections
+    .map<[string, string[]]>((connection) => [
+      connection.provider,
+      topicModelsFor(
+        connection,
+        "embedding",
+        stored.embedding?.provider === connection.provider
+          ? stored.embedding.model
+          : null,
+      ),
+    ])
+    .filter(([, models]) => models.length > 0);
   const draft = {
     summary: stored.summary,
     embedding: stored.embedding,
     embeddingDimensions: String(stored.embeddingDimensions),
     clustering: stored.clustering,
     idleSeconds: String((traceIdleMs ?? 600_000) / 1000),
-    embeddingLocked: false,
+    hasEmbeddings: hasEmbeddings.data ?? false,
     automaticProcessing: stored.enabled ?? false,
   };
   const paused = stored.blockMessage
@@ -217,9 +214,23 @@ function ConfigureTopicsSettings({
       connections,
       "chat",
     );
-    if (stored.enabled && (!summary || !embedding || !clustering))
+    const { processing } = value;
+    const turnOn = Boolean(processing?.enabled && !stored.enabled);
+    const turnOff = Boolean(
+      processing && !processing.enabled && stored.enabled,
+    );
+    if (
+      (processing?.enabled ?? stored.enabled) &&
+      (!summary || !embedding || !clustering)
+    )
       throw new Error("Choose a model from a connection in this project.");
+    let processingWritten = false;
     try {
+      // Off before the models, so saving them doesn't re-test every model.
+      if (turnOff) {
+        await setAutomaticProcessing.mutateAsync({ projectId, enabled: false });
+        processingWritten = true;
+      }
       await save.mutateAsync({
         projectId,
         ...topicsSetupPayload(value, {
@@ -229,11 +240,27 @@ function ConfigureTopicsSettings({
           clustering,
         }),
       });
+      // Map changes land before Topics turns on, so no map runs that the user paused.
+      for (const change of processing?.ruleChanges ?? []) {
+        await setRuleEnabled.mutateAsync({ projectId, ...change });
+        processingWritten = true;
+      }
+      if (turnOn) {
+        await setAutomaticProcessing.mutateAsync({ projectId, enabled: true });
+        processingWritten = true;
+      }
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Could not save Topics.";
       setSaveError(message);
       throw error;
+    } finally {
+      // A later step can fail after earlier writes landed; refresh either way.
+      if (processingWritten)
+        await Promise.all([
+          utils.topics.modelSettings.invalidate({ projectId }),
+          utils.topics.maps.invalidate({ projectId }),
+        ]);
     }
   };
 
@@ -244,7 +271,11 @@ function ConfigureTopicsSettings({
       draft={draft}
       closeDialog={closeDialog}
       canWrite={canWrite}
-      saving={save.isPending}
+      saving={
+        save.isPending ||
+        setAutomaticProcessing.isPending ||
+        setRuleEnabled.isPending
+      }
       saveError={saveError}
       slotChecks={checks}
       onSlotCommit={commitSlot}
@@ -256,11 +287,17 @@ function ConfigureTopicsSettings({
         );
       }}
       onSave={onSave}
-      automaticProcessingOff={
-        ruleCount > 0 && stored.enabled === false && canWrite
+      processingControl={
+        rules.length > 0 && stored.enabled !== null
           ? {
-              onTurnOn: () => turnOn.mutate({ projectId, enabled: true }),
-              pending: turnOn.isPending,
+              enabled: stored.enabled,
+              rules: rules.map((rule) => ({
+                id: rule.id,
+                name: rule.name,
+                enabled: rule.enabled !== false,
+                sampling: rule.sampling,
+                facetCount: rule.facetIds.length,
+              })),
             }
           : undefined
       }
@@ -271,54 +308,17 @@ function ConfigureTopicsSettings({
   );
 }
 
-function useSaveTopicsSetup(projectId: string) {
+function useSettingsWrites(projectId: string) {
   const utils = api.useUtils();
-  return api.topics.saveSetup.useMutation({
-    onSuccess: () => {
-      utils.topics.modelSettings.invalidate({ projectId });
-      utils.topics.facets.invalidate({ projectId });
-      utils.topics.tracingReadinessSettings.invalidate({ projectId });
-    },
-  });
-}
-
-const OPENAI_EMBEDDING_MODELS = [
-  "text-embedding-3-small",
-  "text-embedding-3-large",
-  "text-embedding-ada-002",
-];
-
-const GOOGLE_EMBEDDING_MODELS = [
-  "textembedding-gecko",
-  "textembedding-gecko-multilingual",
-];
-
-function embeddingModelsFor(adapter: string) {
-  if (adapter === LLMAdapter.OpenAI || adapter === LLMAdapter.Azure)
-    return OPENAI_EMBEDDING_MODELS;
-  if (adapter === LLMAdapter.GoogleAIStudio || adapter === LLMAdapter.VertexAI)
-    return GOOGLE_EMBEDDING_MODELS;
-  return [];
-}
-
-function modelsFor(
-  connection: Connection,
-  kind: "chat" | "embedding",
-  savedModel?: string | null,
-) {
-  const chat = connection.withDefaultModels
-    ? (supportedModels[connection.adapter as keyof typeof supportedModels] ??
-      [])
-    : [];
-  const embedding =
-    kind === "embedding" && connection.withDefaultModels
-      ? embeddingModelsFor(connection.adapter)
-      : [];
-  return Array.from(
-    new Set(
-      [savedModel, ...embedding, ...connection.customModels, ...chat].filter(
-        (model): model is string => Boolean(model),
-      ),
-    ),
-  );
+  return {
+    save: api.topics.saveSetup.useMutation({
+      onSuccess: () => {
+        utils.topics.modelSettings.invalidate({ projectId });
+        utils.topics.facets.invalidate({ projectId });
+        utils.topics.tracingReadinessSettings.invalidate({ projectId });
+      },
+    }),
+    setAutomaticProcessing: api.topics.setAutomaticProcessing.useMutation(),
+    setRuleEnabled: api.topics.setRuleEnabled.useMutation(),
+  };
 }

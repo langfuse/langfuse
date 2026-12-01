@@ -1,3 +1,5 @@
+// Pins that the AST registry and eventsObservationsView SQL strings agree.
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,7 +11,7 @@ import { QueryCompileError } from "../../../server/query-ast/errors";
 import {
   clickhouseLocalAvailable,
   executeClickhouseLocal,
-} from "../../../server/repositories/goldenHarness";
+} from "../../../server/repositories/__tests__/goldenHarness";
 import { arrayJoin, literal } from "../../../server/query-ast/extensions";
 import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
 import { eventsObservationsView } from "../dataModel";
@@ -65,7 +67,7 @@ const LEGACY_ALIAS = "events_observations";
 /** Columns the view's measure strings read without a relation alias. */
 const LEGACY_BARE_COLUMNS = ["usage_details", "cost_details", "total_cost"];
 
-/** The legacy `@@AGGn@@` substitution of `queryBuilder.ts`, per query level. */
+/** The legacy `@@AGGn@@` substitution of `sqlTextQuery.ts`, per query level. */
 function legacyMeasureSql(
   sql: string,
   aggs: Record<string, string>,
@@ -349,6 +351,32 @@ describeWithClickhouse("v2 observations registry SQL", () => {
           `${c.key}\nlegacy:   ${c.legacy}\nregistry: ${rendered[c.key]}`,
         ).toEqual(normalizeTree(legacyTrees[i], caseInsensitive));
       });
+    },
+  );
+
+  // One observation: a repeated skill, a skill without a version, and the
+  // same path loaded from two skills.
+  it(
+    "labels skill versions and loaded files once per observation",
+    { timeout: 30_000 },
+    () => {
+      const eb: QueryBuilder = expressionBuilder(baseQuery());
+      const sqlOf = (name: "skillVersionsAvailable" | "skillFilesLoaded") =>
+        renderClickhouseExpression(
+          EVENTS_OBSERVATIONS_DIMENSIONS[name].expression(eb),
+        );
+      const observation = `SELECT
+        CAST([(NULL, 3, 'refund'), (NULL, NULL, 'notes'), (NULL, 3, 'refund')],
+          'Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String))') AS skills_available,
+        CAST([(NULL, NULL, 'refund', 'SKILL.md'), (NULL, NULL, 'notes', 'SKILL.md'), (NULL, NULL, 'refund', 'SKILL.md')],
+          'Array(Tuple(langfuseSkillId Nullable(String), skillVersion Nullable(UInt32), skillName String, filePath String))') AS skills_resource_loaded`;
+      const row = executeClickhouseLocal(
+        `SELECT ${sqlOf("skillVersionsAvailable")}, ${sqlOf("skillFilesLoaded")} FROM (${observation}) AS e FORMAT JSONCompactEachRow`,
+      );
+      expect(JSON.parse(row)).toEqual([
+        ["refund@3", "notes"],
+        ["refund/SKILL.md", "notes/SKILL.md"],
+      ]);
     },
   );
 });

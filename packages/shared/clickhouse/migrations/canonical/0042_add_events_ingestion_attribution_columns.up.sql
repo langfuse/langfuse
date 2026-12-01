@@ -1,32 +1,32 @@
 ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_api_key String DEFAULT ''
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_sdk_name LowCardinality(String) DEFAULT 'unknown'
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE observations_batch_staging {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_sdk_version LowCardinality(String) DEFAULT 'unknown'
   SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
 
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_api_key String DEFAULT ''
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_sdk_name LowCardinality(String) DEFAULT 'unknown'
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_sdk_version LowCardinality(String) DEFAULT 'unknown'
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_api_key String DEFAULT ''
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_sdk_name LowCardinality(String) DEFAULT 'unknown'
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 ALTER TABLE events_core {CLICKHOUSE_CLUSTER_CLAUSE}
   ADD COLUMN IF NOT EXISTS ingestion_sdk_version LowCardinality(String) DEFAULT 'unknown'
-  SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+  SETTINGS enable_full_text_index = 1, alter_sync = 2;
 
 ALTER TABLE events_core_mv {CLICKHOUSE_CLUSTER_CLAUSE} MODIFY QUERY
 SELECT
