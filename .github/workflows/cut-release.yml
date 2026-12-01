@@ -70,36 +70,32 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify preflight base commit is on branch
+      - name: Verify preflight base commit and no duplicate release
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BASE_REF: ${{ inputs.expected_sha || github.sha }}
           TARGET_BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          head_sha="$(git rev-parse HEAD)"
+          LOG_PREFIX="cut-release"
+          source ./scripts/release-preflight.sh
 
-          if [[ -n "${EXPECTED_SHA}" ]]; then
-            if ! git merge-base --is-ancestor "${EXPECTED_SHA}" HEAD 2>/dev/null; then
-              echo "::error::Preflight commit (${EXPECTED_SHA}) is not an ancestor of '${TARGET_BRANCH}' HEAD (${head_sha}). Pull '${TARGET_BRANCH}' and re-run 'pnpm run release'."
-              exit 1
-            fi
-            if [[ "${head_sha}" != "${EXPECTED_SHA}" ]]; then
-              echo "::notice::Branch '${TARGET_BRANCH}' advanced after preflight (${EXPECTED_SHA:0:10} -> ${head_sha:0:10}); continuing from latest HEAD."
-            fi
+          head_sha="$(git rev-parse HEAD)"
+          verify_no_release_since_ref "${BASE_REF}" HEAD
+
+          if [[ "${head_sha}" != "${BASE_REF}" ]]; then
+            echo "::notice::Branch '${TARGET_BRANCH}' advanced after preflight/dispatch (${BASE_REF:0:10} -> ${head_sha:0:10}); continuing from latest HEAD."
           fi
 
       - name: Verify unpromoted production migrations
         if: github.ref_name == 'main'
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BASE_REF: ${{ inputs.expected_sha || github.sha }}
           CONFIRM_MIGRATIONS: ${{ inputs.confirm_migrations }}
         run: |
           set -euo pipefail
           LOG_PREFIX="cut-release"
           source ./scripts/release-preflight.sh
-          if [[ -n "${EXPECTED_SHA}" ]]; then
-            verify_no_new_migrations_since_ref "${EXPECTED_SHA}" HEAD
-          fi
+          verify_no_new_migrations_since_ref "${BASE_REF}" HEAD
           fetch_production_branch
           verify_migrations_confirmed_non_interactive "${CONFIRM_MIGRATIONS}"
 

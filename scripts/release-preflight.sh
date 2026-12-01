@@ -155,6 +155,30 @@ print_unpromoted_migrations() {
   fi
 }
 
+verify_no_release_since_ref() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+
+  if ! git merge-base --is-ancestor "$base_ref" "$target_ref" 2>/dev/null; then
+    fail "Base ref '${base_ref}' is not an ancestor of '${target_ref}'. Pull the latest branch and re-run 'pnpm run release'."
+  fi
+
+  local base_version target_version new_tags
+  base_version="$(git show "${base_ref}:package.json" | sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  target_version="$(git show "${target_ref}:package.json" | sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  if [[ -z "$base_version" || -z "$target_version" ]]; then
+    fail "Could not read package.json version at '${base_ref}' or '${target_ref}'."
+  fi
+  if [[ "$base_version" != "$target_version" ]]; then
+    fail "A release already bumped package.json (${base_version} -> ${target_version}) since ${base_ref:0:10}. Do not re-run an already-released workflow; pull the latest branch and run 'pnpm run release' if you intend to cut another release."
+  fi
+
+  new_tags="$(git tag --merged "$target_ref" --no-merged "$base_ref" 'v*')"
+  if [[ -n "$new_tags" ]]; then
+    fail "A release tag already landed since ${base_ref:0:10}: ${new_tags}. Do not re-run an already-released workflow; pull the latest branch and run 'pnpm run release' if you intend to cut another release."
+  fi
+}
+
 verify_no_new_migrations_since_ref() {
   local base_ref="$1"
   local target_ref="${2:-HEAD}"
@@ -198,6 +222,7 @@ push_release_with_rebase_retry() {
 
     log "'origin/${target_branch}' advanced (${base_sha:0:10} -> ${remote_sha:0:10}) during release; checking migrations and rebasing release commit (attempt ${attempt}/${max_attempts})."
 
+    verify_no_release_since_ref "${base_sha}" "origin/${target_branch}"
     if [[ "${target_branch}" == "main" ]]; then
       verify_no_new_migrations_since_ref "${base_sha}" "origin/${target_branch}"
     fi

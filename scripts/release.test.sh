@@ -177,7 +177,18 @@ chmod +x "${STUB_BIN}/open"
   git commit -m "docs: advance main without migration" >/dev/null
   git push origin main >/dev/null 2>&1
 
-  bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$preflight_sha" >/dev/null
+  bash -c 'source ./scripts/release-preflight.sh && verify_no_release_since_ref "$1" HEAD && verify_no_new_migrations_since_ref "$1" HEAD' _ "$preflight_sha" >/dev/null
+
+  before_bump_sha="$(git rev-parse HEAD)"
+  printf '{\n  "name": "langfuse",\n  "version": "4.89.0"\n}\n' > package.json
+  git add package.json
+  git commit -m "chore: release v4.89.0" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_release_since_ref "$1" HEAD' _ "$before_bump_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_release_since_ref to reject already-bumped package.json"
+    exit 1
+  fi
 
   mid_sha="$(git rev-parse HEAD)"
   mkdir -p packages/shared/prisma/migrations/20261201_after_preflight
