@@ -3600,16 +3600,20 @@ export class OtelIngestionProcessor {
     return {};
   }
 
-  /** Keeps finite numbers and non-blank numeric strings (as numbers); drops other entries such as currency. */
+  /**
+   * Keeps finite numbers and non-blank numeric strings (as numbers); drops
+   * other entries such as currency. Keys are own data properties, including
+   * `__proto__`.
+   */
   private toNumericEntries(
     details: Record<string, unknown>,
   ): Record<string, number> {
-    const result: Record<string, number> = {};
+    const entries: [string, number][] = [];
     for (const [key, value] of Object.entries(details)) {
       const numeric = this.toFiniteNumber(value);
-      if (Number.isFinite(numeric)) result[key] = numeric;
+      if (Number.isFinite(numeric)) entries.push([key, numeric]);
     }
-    return result;
+    return Object.fromEntries(entries);
   }
 
   private toFiniteNumber(value: unknown): number {
