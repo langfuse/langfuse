@@ -111,6 +111,26 @@ function commentContentNullAsCount(
     : { type: "number", column: "commentCount", operator: ">=", value: 1 };
 }
 
+const SUPPORTED_COMMENT_FILTER_TYPES = new Map<string, readonly string[]>([
+  ["commentCount", ["number", "datetime"]],
+  ["commentContent", ["string", "null"]],
+]);
+
+/**
+ * Rejects comment filters of a type this service cannot resolve, so they
+ * never reach the query layer as an unresolved comment column.
+ */
+function assertSupportedCommentFilter(
+  filter: z.infer<typeof singleFilter>,
+): void {
+  const supportedTypes = SUPPORTED_COMMENT_FILTER_TYPES.get(filter.column);
+  if (supportedTypes && !supportedTypes.includes(filter.type)) {
+    throw new InvalidRequestError(
+      `Filter on "${filter.column}" does not support type "${filter.type}". Supported types: ${supportedTypes.join(", ")}.`,
+    );
+  }
+}
+
 export async function applyCommentFilters({
   filterState: rawFilterState,
   prisma,
@@ -128,6 +148,7 @@ export async function applyCommentFilters({
   hasNoMatches: boolean;
   matchingIds: string[] | null;
 }> {
+  rawFilterState.forEach(assertSupportedCommentFilter);
   const filterState = rawFilterState.map(commentContentNullAsCount);
   // Extract comment filters from filterState
   const commentCountFilters = filterState.filter(

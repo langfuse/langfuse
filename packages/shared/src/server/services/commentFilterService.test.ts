@@ -185,6 +185,18 @@ describe("applyCommentFilters", () => {
     expect(contentLookup).toHaveBeenCalledTimes(contentResults.length);
   });
 
+  it.each([
+    {
+      type: "null" as const,
+      column: "commentCount",
+      operator: "is null" as const,
+      value: "" as const,
+    },
+    { ...idFilter("any of", ["needs-review"]), column: "commentContent" },
+  ])("rejects an unsupported $type filter on $column", async (filter) => {
+    await expect(resolve([filter])).rejects.toThrow(InvalidRequestError);
+  });
+
   it("validates the final content-filter intersection", async () => {
     const broadIds = Array.from(
       { length: COMMENT_FILTER_THRESHOLD + 1 },
