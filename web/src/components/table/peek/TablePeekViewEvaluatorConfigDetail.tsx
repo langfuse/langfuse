@@ -11,7 +11,7 @@ import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { UserCircle2Icon } from "@langfuse/icons";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 import { DeleteEvalConfigButton } from "@/src/components/deleteButton";
-import { DeactivateEvalConfig } from "@/src/features/evals/components/DeactivateEvalConfig";
+import { DeactivateEvalConfigDialogController } from "@/src/features/evals/components/DeactivateEvalConfigDialogController";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { useState } from "react";
@@ -96,13 +96,25 @@ const PeekViewEvaluatorConfigDetail = ({
             <div className="flex items-center gap-2">
               <StatusBadge type={displayStatus.toLowerCase()} isLive />
               {!readOnly ? (
-                <DeactivateEvalConfig
+                <DeactivateEvalConfigDialogController
                   projectId={projectId}
                   evalConfig={evalConfig}
                   // Status changes remount the form below; drop edit mode so
                   // in-progress form state cannot fight the new status.
                   onStatusChange={() => setIsEditMode(false)}
-                />
+                >
+                  {({ checked, disabled, onClick, switchTitle }) => (
+                    <div className="flex items-center">
+                      <Switch
+                        disabled={disabled}
+                        checked={checked}
+                        color="green"
+                        onClick={onClick}
+                        {...(switchTitle ? { title: switchTitle } : {})}
+                      />
+                    </div>
+                  )}
+                </DeactivateEvalConfigDialogController>
               ) : null}
             </div>
           </div>
