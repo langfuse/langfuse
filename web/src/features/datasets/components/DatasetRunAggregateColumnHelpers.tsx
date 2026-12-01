@@ -6,7 +6,7 @@ import { FilterBuilderDropdown } from "@/src/features/filters/components/FilterB
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import { type ColumnDefinition, type FilterState } from "@langfuse/shared";
 import { type EnrichedDatasetRunItem } from "@langfuse/shared/src/server";
-import { type Row } from "@tanstack/react-table";
+import { type HeaderContext, type Row } from "@tanstack/react-table";
 import React, { useEffect, useRef, useState } from "react";
 import type { ScoreColumn } from "@/src/features/scores/types";
 import { Toggle } from "@/src/components/design-system/Toggle/Toggle";
@@ -102,19 +102,31 @@ function BaselineToggle({ runId }: { runId: string }) {
   );
 }
 
+function RenderRunAggregateHeader({
+  column,
+}: HeaderContext<DatasetCompareRunRowData, unknown>) {
+  const meta = column.columnDef.meta as
+    | { runAggregateHeader: RunAggregateHeaderProps }
+    | undefined;
+  const props = meta?.runAggregateHeader;
+  return props ? <RunAggregateHeader {...props} /> : null;
+}
+
+type RunAggregateHeaderProps = {
+  runId: string;
+  runName: string;
+  columns: ColumnDefinition[];
+  updateRunFilters: (runId: string, filters: FilterState) => void;
+  getFiltersForRun: (runId: string) => FilterState;
+};
+
 function RunAggregateHeader({
   runId,
   runName,
   columns,
   updateRunFilters,
   getFiltersForRun,
-}: {
-  runId: string;
-  runName: string;
-  columns: ColumnDefinition[];
-  updateRunFilters: (runId: string, filters: FilterState) => void;
-  getFiltersForRun: (runId: string) => FilterState;
-}) {
+}: RunAggregateHeaderProps) {
   const filters = getFiltersForRun(runId);
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics(
     "dataset-runs-compare",
@@ -220,15 +232,16 @@ export const constructDatasetRunAggregateColumns = ({
     return {
       id,
       accessorKey: id,
-      header: () => (
-        <RunAggregateHeader
-          runId={id}
-          runName={name}
-          columns={datasetColumns}
-          updateRunFilters={updateRunFilters}
-          getFiltersForRun={getFiltersForRun}
-        />
-      ),
+      header: RenderRunAggregateHeader,
+      meta: {
+        runAggregateHeader: {
+          runId: id,
+          runName: name,
+          columns: datasetColumns,
+          updateRunFilters,
+          getFiltersForRun,
+        },
+      },
       size: 250,
       cell: ({ row }: { row: Row<DatasetCompareRunRowData> }) => {
         const runData: Record<string, EnrichedDatasetRunItem> =
