@@ -119,6 +119,20 @@ const keyCopy = {
     ),
     placeholder: "Paste service account key JSON",
   },
+  ALIBABA_CLOUD: {
+    label: "Alibaba Cloud API key",
+    description: (
+      <>
+        Create one under{" "}
+        <DocsLink href="https://www.alibabacloud.com/help/en/model-studio/get-api-key">
+          API keys
+        </DocsLink>{" "}
+        in Alibaba Cloud Model Studio. The key must belong to the selected
+        region.
+      </>
+    ),
+    placeholder: "Enter Alibaba Cloud API key",
+  },
 } satisfies Record<
   GatewayProvider,
   { label: string; description: ReactNode; placeholder: string }

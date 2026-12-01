@@ -33,28 +33,33 @@ describe("/models API Endpoints", () => {
     const limit = 100;
     const pending = new Set(modelIds);
     const found = new Map<string, PublicModel>();
-    let page = 1;
-    let totalPages = 1;
 
-    while (page <= totalPages && pending.size > 0) {
-      const models = await makeZodVerifiedAPICall(
-        GetModelsV1Response,
-        "GET",
-        `/api/public/models?page=${page}&limit=${limit}`,
-        undefined,
-        authHeader,
-      );
+    // Offset pagination shares the models table with parallel test files, so a
+    // concurrent insert/delete can shift a row across a page boundary.
+    for (let attempt = 0; attempt < 2 && pending.size > 0; attempt += 1) {
+      let page = 1;
+      let totalPages = 1;
 
-      totalPages = models.body.meta.totalPages;
+      while (page <= totalPages && pending.size > 0) {
+        const models = await makeZodVerifiedAPICall(
+          GetModelsV1Response,
+          "GET",
+          `/api/public/models?page=${page}&limit=${limit}`,
+          undefined,
+          authHeader,
+        );
 
-      for (const model of models.body.data) {
-        if (pending.has(model.id)) {
-          found.set(model.id, model);
-          pending.delete(model.id);
+        totalPages = models.body.meta.totalPages;
+
+        for (const model of models.body.data) {
+          if (pending.has(model.id)) {
+            found.set(model.id, model);
+            pending.delete(model.id);
+          }
         }
-      }
 
-      page += 1;
+        page += 1;
+      }
     }
 
     return found;
@@ -68,7 +73,9 @@ describe("/models API Endpoints", () => {
     projectId = newProjectId;
     modelOneId = v4();
     modelTwoId = v4();
-    fixtureModelName = `gpt-3.5-turbo-${v4()}`;
+    // Prefix with "000-" so fixture rows sort on page 1 instead of near a
+    // pagination boundary as default-model-prices.json grows.
+    fixtureModelName = `000-gpt-3.5-turbo-${v4()}`;
 
     // create some default models that do not belong to a project
     await prisma.model.create({

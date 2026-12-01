@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import type { Span } from "@opentelemetry/api";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
@@ -68,6 +69,8 @@ import {
 import { topicAssignmentRows } from "./assignments";
 import {
   runTopicClustering,
+  TopicsFitTimeout,
+  type TopicFitProfile,
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
@@ -225,6 +228,32 @@ async function assignSummaries(
   );
 }
 
+/** Where a fit spent its time, on its span and the step-duration metric. */
+function recordFitProfile(
+  span: Span,
+  metrics: TopicMetrics,
+  profile: TopicFitProfile,
+  outcome: "success" | "timeout",
+) {
+  metrics.clusteringSteps(profile.steps, outcome);
+  span.setAttributes({
+    ...Object.fromEntries(
+      Object.entries(profile.steps).map(([step, durationMs]) => [
+        `langfuse.topics.clustering.step.${step}_ms`,
+        durationMs,
+      ]),
+    ),
+    "langfuse.topics.clustering.wall_ms": Math.round(profile.wallMs),
+    ...(profile.cpuMs !== null
+      ? { "langfuse.topics.clustering.cpu_ms": profile.cpuMs }
+      : {}),
+    ...(profile.cpuModel
+      ? { "langfuse.topics.clustering.cpu_model": profile.cpuModel }
+      : {}),
+    "langfuse.topics.clustering.cores": profile.cores,
+  });
+}
+
 async function clusterFacet(
   metrics: TopicMetrics,
   models: TopicsModels,
@@ -305,17 +334,24 @@ async function clusterFacet(
           "langfuse.topics.clustering.dimensions":
             scope.embeddingConfig.embeddingDimensions,
         });
-        const result = await metrics.measure(
-          "clustering",
-          () =>
-            runTopicClustering(
-              summaries.map((row) => row.embedding),
-              numericConfig,
-            ),
-          "numerical",
-        );
-        span.setAttribute("langfuse.topics.clustering.status", result.status);
-        return result;
+        try {
+          const result = await metrics.measure(
+            "clustering",
+            () =>
+              runTopicClustering(
+                summaries.map((row) => row.embedding),
+                numericConfig,
+              ),
+            "numerical",
+          );
+          recordFitProfile(span, metrics, result.profile, "success");
+          span.setAttribute("langfuse.topics.clustering.status", result.status);
+          return result;
+        } catch (error) {
+          if (error instanceof TopicsFitTimeout)
+            recordFitProfile(span, metrics, error.profile, "timeout");
+          throw error;
+        }
       },
     );
     const coordinates = new Map(
