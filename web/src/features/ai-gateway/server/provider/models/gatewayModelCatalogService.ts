@@ -223,7 +223,10 @@ export class GatewayModelCatalogService {
     organizationId: string;
     models: readonly string[];
   }) {
-    return findOrganizationModelPrices(params);
+    return findOrganizationModelPrices({
+      ...params,
+      prismaClient: this.prisma,
+    });
   }
 
   async clearModelCache(organizationId: string, connectionId: string) {

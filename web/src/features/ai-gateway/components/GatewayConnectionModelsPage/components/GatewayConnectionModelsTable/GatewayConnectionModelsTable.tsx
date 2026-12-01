@@ -419,6 +419,12 @@ export const GatewayConnectionModelsTable = memo(
     const handleShowUnpricedModels = () => {
       handlePriceFilterChange("unpriced");
     };
+    const showUnpricedBanner =
+      resolvedPrices !== undefined && unpricedCount > 0;
+    const bannerShowUnpricedAction =
+      priceFilter !== "unpriced" && onPriceFilterChange
+        ? handleShowUnpricedModels
+        : undefined;
     const handlePaginationChange: OnChangeFn<PaginationState> = (updater) => {
       const currentState = {
         ...pagination,
@@ -435,15 +441,11 @@ export const GatewayConnectionModelsTable = memo(
     return (
       <>
         <div className="flex min-h-0 flex-1 flex-col">
-          {resolvedPrices !== undefined && unpricedCount > 0 ? (
+          {showUnpricedBanner ? (
             <div className="mb-4">
               <UnpricedModelsBanner
                 unpricedCount={unpricedCount}
-                onShowUnpriced={
-                  priceFilter !== "unpriced" && onPriceFilterChange
-                    ? handleShowUnpricedModels
-                    : undefined
-                }
+                onShowUnpriced={bannerShowUnpricedAction}
               />
             </div>
           ) : null}

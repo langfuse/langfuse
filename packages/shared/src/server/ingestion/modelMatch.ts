@@ -5,7 +5,7 @@ import { instrumentAsync, logger, recordIncrement, redis } from "../";
 import { LocalCache } from "../cache/localCache";
 import { env } from "../../env";
 import { Decimal } from "decimal.js";
-import { prisma } from "../../db";
+import { prisma, type PrismaClient } from "../../db";
 import type { PricingTierWithPrices } from "../pricing-tiers/types";
 import {
   modelScopeRankSql,
@@ -316,64 +316,80 @@ export async function findModelForOrganization(p: {
 export async function findOrganizationModelPrices(p: {
   organizationId: string;
   models: readonly string[];
+  prismaClient?: PrismaClient;
 }): Promise<Record<string, OrganizationModelPriceMatch>> {
   const uniqueModels = [
     ...new Set(p.models.filter((model) => model.length > 0)),
   ];
   if (uniqueModels.length === 0) return {};
 
-  const rows = await prisma.$queryRaw<
+  const db = p.prismaClient ?? prisma;
+  // Drive the lateral join from visible_models so Postgres compiles each
+  // match_pattern once per model definition instead of once per requested name.
+  const rows = await db.$queryRaw<
     Array<{
       requestedModel: string;
-      modelId: string | null;
+      modelId: string;
       prices: Record<string, unknown> | null;
-      hasAnyPrice: boolean | null;
+      hasAnyPrice: boolean;
     }>
   >(Prisma.sql`
-    SELECT
-      requested.model_name AS "requestedModel",
-      matched.id AS "modelId",
-      matched.default_tier_prices AS "prices",
-      matched.has_any_price AS "hasAnyPrice"
-    FROM unnest(${uniqueModels}::text[]) AS requested(model_name)
-    LEFT JOIN LATERAL (
+    WITH visible_models AS MATERIALIZED (
       SELECT
         m.id,
-        COALESCE(
-          (
-            SELECT JSONB_OBJECT_AGG(p.usage_type, p.price)
-            FROM prices p
-            WHERE p.pricing_tier_id = (
-              SELECT pt.id
-              FROM pricing_tiers pt
-              WHERE pt.model_id = m.id
-              ORDER BY pt.is_default DESC, pt.priority ASC
-              LIMIT 1
-            )
-          ),
-          '{}'::jsonb
-        ) AS default_tier_prices,
-        EXISTS (
-          SELECT 1
-          FROM pricing_tiers pt
-          INNER JOIN prices p ON p.pricing_tier_id = pt.id
-          WHERE pt.model_id = m.id
-        ) AS has_any_price
+        m.match_pattern,
+        ${modelScopeRankSql("m")} AS scope_rank,
+        m.start_date,
+        m.updated_at
       FROM models m
       WHERE ${organizationModelsSql(p.organizationId, "m")}
-        AND requested.model_name ~ m.match_pattern
+    ),
+    matched AS (
+      SELECT DISTINCT ON (r.model_name)
+        r.model_name AS "requestedModel",
+        vm.id AS "modelId"
+      FROM visible_models vm
+      JOIN LATERAL (
+        SELECT u.model_name
+        FROM unnest(${uniqueModels}::text[]) AS u(model_name)
+        WHERE u.model_name ~ vm.match_pattern
+      ) r ON true
       ORDER BY
-        ${modelScopeRankSql("m")},
-        m.start_date DESC NULLS LAST,
-        m.updated_at DESC,
-        m.id
-      LIMIT 1
-    ) AS matched ON true
+        r.model_name,
+        vm.scope_rank,
+        vm.start_date DESC NULLS LAST,
+        vm.updated_at DESC,
+        vm.id
+    )
+    SELECT
+      matched."requestedModel",
+      matched."modelId",
+      COALESCE(
+        (
+          SELECT JSONB_OBJECT_AGG(p.usage_type, p.price)
+          FROM prices p
+          WHERE p.pricing_tier_id = (
+            SELECT pt.id
+            FROM pricing_tiers pt
+            WHERE pt.model_id = matched."modelId"
+            ORDER BY pt.is_default DESC, pt.priority ASC
+            LIMIT 1
+          )
+        ),
+        '{}'::jsonb
+      ) AS "prices",
+      EXISTS (
+        SELECT 1
+        FROM pricing_tiers pt
+        INNER JOIN prices p ON p.pricing_tier_id = pt.id
+        WHERE pt.model_id = matched."modelId"
+      ) AS "hasAnyPrice"
+    FROM matched
   `);
 
   const result: Record<string, OrganizationModelPriceMatch> = {};
   for (const row of rows) {
-    if (!row.modelId || !row.hasAnyPrice) continue;
+    if (!row.hasAnyPrice) continue;
     const prices: Record<string, number> = {};
     for (const [usageType, value] of Object.entries(row.prices ?? {})) {
       const numeric = Number(value);

@@ -60,6 +60,9 @@ export function AddCustomModelDialog({
   const showNoPriceWarning =
     model.length > 0 && !isDuplicate && modelPriceStatus === "missing";
   const shouldSetPriceAfterAdd = showNoPriceWarning && canSetPrice;
+  const noPriceHint = canSetPrice
+    ? "You can set one in the next step, or later from the model list."
+    : "Cost won't be tracked until an organization price is configured.";
   // A result only applies to the connection and model ID it was sent for.
   const testResult =
     test?.connectionId === connectionId && test.model === model
@@ -164,9 +167,7 @@ export function AddCustomModelDialog({
         {showNoPriceWarning ? (
           <Banner variant="warning">
             <span className="font-bold">No price found for this model.</span>{" "}
-            {canSetPrice
-              ? "You can set one in the next step, or later from the model list."
-              : "Cost won't be tracked until an organization price is configured."}
+            {noPriceHint}
           </Banner>
         ) : null}
       </Dialog.Body>

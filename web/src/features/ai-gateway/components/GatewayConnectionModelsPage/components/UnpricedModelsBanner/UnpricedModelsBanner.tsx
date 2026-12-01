@@ -26,8 +26,9 @@ export function UnpricedModelsBanner({
           : undefined
       }
     >
-      Set prices on these models to enable cost tracking and budget enforcement.
-      Requests to unpriced models are rejected when a budget applies.
+      Set prices on these listed models to enable cost tracking and budget
+      enforcement. Requests to enabled unpriced models are rejected when a
+      budget applies.
     </Banner>
   );
 }
