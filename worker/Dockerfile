@@ -21,10 +21,16 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
+# TODO(#21205): pin the last published nodejs:24 RPMs (24.22.1). On x86_64
+# the stream metadata names 24.22.3, whose files are not on the CDN, so a
+# repo install cannot resolve nodejs. Remove this pin once it can.
+COPY scripts/docker/pin-ubi-nodejs.sh /usr/local/bin/pin-ubi-nodejs.sh
 RUN dnf -y upgrade && \
-    dnf -y module enable nodejs:24 && \
-    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
-    dnf clean all
+    bash /usr/local/bin/pin-ubi-nodejs.sh /tmp/nodejs-rpms --npm && \
+    dnf -y install --setopt=install_weak_deps=0 --setopt=localpkg_gpgcheck=1 \
+        /tmp/nodejs-rpms/*.rpm && \
+    dnf clean all && \
+    rm -rf /tmp/nodejs-rpms
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
@@ -49,19 +55,21 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
-    --disableexcludes=all \
-    module enable nodejs:24 && \
+# TODO(#21205): same 24.22.1 pin as the base stage. Install the downloaded
+# RPMs in this transaction so the runtime root skips the broken stream.
+RUN bash /usr/local/bin/pin-ubi-nodejs.sh /tmp/nodejs-rpms && \
     dnf -y --installroot /mnt/rootfs --releasever 9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+    --setopt=localpkg_gpgcheck=1 \
     --disableexcludes=all \
-    install nodejs nodejs-full-i18n bash coreutils-single sed \
+    install /tmp/nodejs-rpms/*.rpm bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     dnf --installroot /mnt/rootfs clean all && \
-    rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
+    rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf* /tmp/nodejs-rpms
 
-# The nodejs RPM drags npm in as a dependency; the runtime image must carry
-# no package manager, so remove it from the rootfs (rpmdb stays consistent).
+# The runtime image must carry no package manager. nodejs only recommends
+# npm and this transaction does not install it; remove it if present so the
+# rpmdb stays consistent.
 RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
     rpm --root /mnt/rootfs -e --nodeps npm; \
     fi
