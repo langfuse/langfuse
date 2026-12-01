@@ -1629,7 +1629,12 @@ async fn alibaba_cloud_connections_route_legacy_and_workspace_hosts_per_format()
         assert_eq!(context.connection().base_url(), base_url);
         assert!(!context.connection().has_custom_base_url());
     }
+}
 
+#[tokio::test]
+async fn alibaba_cloud_connections_reject_invalid_formats_hosts_and_auth() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
     for (api_format, base_url, auth) in [
         (
             ApiFormat::OpenAiDecisions,
