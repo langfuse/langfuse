@@ -267,6 +267,14 @@ export class DashboardService {
         });
         if (!source)
           throw new LangfuseNotFoundError("Source dashboard not found");
+        const cloneDefinition = DashboardDefinitionSchema.safeParse(
+          definition ?? source.definition,
+        );
+        if (!cloneDefinition.success) {
+          throw new InvalidRequestError(
+            "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+          );
+        }
         const names = await tx.dashboard.findMany({
           where: {
             projectId,
@@ -285,9 +293,7 @@ export class DashboardService {
             projectId,
             createdBy: userId,
             updatedBy: userId,
-            definition: DashboardDefinitionSchema.parse(
-              definition ?? source.definition,
-            ),
+            definition: cloneDefinition.data,
           },
         });
         if (setAsHome) {

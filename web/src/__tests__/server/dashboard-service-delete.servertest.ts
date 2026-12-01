@@ -7,6 +7,7 @@ import {
 import {
   LangfuseNotFoundError,
   LangfuseConflictError,
+  InvalidRequestError,
   type OrderByState,
 } from "@langfuse/shared";
 import { DashboardWidgetViews, prisma } from "@langfuse/shared/src/db";
@@ -108,6 +109,18 @@ describe("dashboard.allDashboards", () => {
       message:
         "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
     });
+    await expect(
+      DashboardService.cloneDashboard({
+        projectId,
+        dashboardId: unsupported.id,
+        userId: uuidv4(),
+      }),
+    ).rejects.toThrow(
+      new InvalidRequestError(
+        "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+      ),
+    );
+    expect(await prisma.dashboard.count({ where: { projectId } })).toBe(2);
     expect(
       (
         await prisma.dashboard.findUniqueOrThrow({
