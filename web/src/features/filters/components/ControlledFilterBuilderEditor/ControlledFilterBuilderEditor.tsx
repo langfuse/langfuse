@@ -571,12 +571,12 @@ function FilterValueFields({
   const position = normalizeLegacySessionPositionInTraceKey(filter.key);
   const needsOrdinal = position === "nthFromStart" || position === "nthFromEnd";
   const numberColumn = column?.type === "number" ? column : undefined;
-  const date =
-    filter.type === "datetime" && typeof filter.value === "string"
-      ? new Date(filter.value)
-      : filter.value instanceof Date
-        ? filter.value
-        : undefined;
+  const date = (() => {
+    if (filter.type !== "datetime") return undefined;
+    if (typeof filter.value === "string") return new Date(filter.value);
+    if (filter.value instanceof Date) return filter.value;
+    return undefined;
+  })();
   const suggestedValues =
     column?.type === "stringObject" ? column.valueSuggestionsByKey : undefined;
   const metadataKey = filter.key ?? "";
