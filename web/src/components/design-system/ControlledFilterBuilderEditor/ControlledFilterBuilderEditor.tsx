@@ -417,7 +417,7 @@ function FilterRow({
   return (
     <>
       <div className="col-span-full grid grid-cols-subgrid items-center">
-        <FilterRowField width="key">
+        <FilterRowField>
           <ControlledSelectInput
             aria-label="Column"
             placeholder="Column"
@@ -504,7 +504,7 @@ function FilterRow({
           </FilterRowField>
         )}
         {filter.type === "positionInTrace" && (
-          <FilterRowField>
+          <FilterRowField width="key">
             <ControlledSelectInput
               search={false}
               aria-label="Position"
