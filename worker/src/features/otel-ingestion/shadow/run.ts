@@ -321,7 +321,11 @@ async function runRust(sample: Sample): Promise<RustRun> {
                 batch,
                 // Rust gives spans without a start and end time this time,
                 // so they get the start time TypeScript gave them.
-                context: { ...sample.context, now: sample.fallbackTime },
+                context: {
+                  ...sample.context,
+                  now: sample.fallbackTime,
+                  shadowTimings: true,
+                },
                 writes,
               });
             } finally {
