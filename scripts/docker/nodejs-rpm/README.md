@@ -6,7 +6,9 @@ Red Hat lags behind a Node security release, this directory rebuilds Red Hat's
 signed source RPM with the upstream fixes, and the images install the result
 until Red Hat ships its own errata.
 
-It is currently disabled: Red Hat's `nodejs:24` passes every check in `test-node-security-fixes.js`. Image builds temporarily pin the last published nodejs 24.22.1 RPMs (`pin-ubi-nodejs.sh`) until the UBI `nodejs:24` stream resolves from the repo again (#21205).
+It is currently disabled: Red Hat's `nodejs:24` passes every check in
+`test-node-security-fixes.js`, and the images install it straight from the UBI
+repos.
 
 | File                          | Role                                                                                                              |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |

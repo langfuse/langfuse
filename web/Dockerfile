@@ -21,16 +21,17 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
-# TODO(#21205): pin the last published nodejs:24 RPMs (24.22.1). On x86_64
-# the stream metadata names 24.22.3, whose files are not on the CDN, so a
-# repo install cannot resolve nodejs. Remove this pin once it can.
-COPY scripts/docker/pin-ubi-nodejs.sh /usr/local/bin/pin-ubi-nodejs.sh
-RUN dnf -y upgrade && \
-    bash /usr/local/bin/pin-ubi-nodejs.sh /tmp/nodejs-rpms --npm && \
-    dnf -y install --setopt=install_weak_deps=0 --setopt=localpkg_gpgcheck=1 \
-        /tmp/nodejs-rpms/*.rpm && \
-    dnf clean all && \
-    rm -rf /tmp/nodejs-rpms
+# TODO(#21205): remove this pin once nodejs:24 installs from the UBI repo again.
+RUN arch=$(uname -m) && rel=24.22.1-5.module+el9.8.0+25292+33251f3b && \
+    b=https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$arch/appstream/os/Packages/n && \
+    mkdir -p /opt/nodejs-pin && cd /opt/nodejs-pin && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-libs-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-full-i18n-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/npm-11.19.1-1.24.22.1.5.module+el9.8.0+25292+33251f3b.noarch.rpm && \
+    dnf -y upgrade && \
+    dnf -y install --setopt=install_weak_deps=0 --setopt=localpkg_gpgcheck=1 ./*.rpm && \
+    dnf clean all && rm -f npm-*.rpm
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
@@ -55,21 +56,18 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-# TODO(#21205): same 24.22.1 pin as the base stage. Install the downloaded
-# RPMs in this transaction so the runtime root skips the broken stream.
-RUN bash /usr/local/bin/pin-ubi-nodejs.sh /tmp/nodejs-rpms && \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
+# TODO(#21205): same pin as the base stage.
+RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
     --setopt=localpkg_gpgcheck=1 \
     --disableexcludes=all \
-    install /tmp/nodejs-rpms/*.rpm bash coreutils-single sed \
+    install /opt/nodejs-pin/nodejs-*.rpm bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     dnf --installroot /mnt/rootfs clean all && \
-    rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf* /tmp/nodejs-rpms
+    rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
 
-# The runtime image must carry no package manager. nodejs only recommends
-# npm and this transaction does not install it; remove it if present so the
-# rpmdb stays consistent.
+# The nodejs RPM drags npm in as a dependency; the runtime image must carry
+# no package manager, so remove it from the rootfs (rpmdb stays consistent).
 RUN if rpm --root /mnt/rootfs -q npm >/dev/null 2>&1; then \
     rpm --root /mnt/rootfs -e --nodeps npm; \
     fi
