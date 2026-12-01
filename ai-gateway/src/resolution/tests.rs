@@ -1564,8 +1564,7 @@ fn alibaba_cloud_success(api_format: &str, base_url: &str, auth: &Value) -> Valu
 #[tokio::test]
 async fn alibaba_cloud_connections_route_legacy_and_workspace_hosts_per_format() {
     let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
-    let x_api_key =
-        json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
     for (api_format, base_url, auth) in [
         (
             ApiFormat::OpenAiResponses,
