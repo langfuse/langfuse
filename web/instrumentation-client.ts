@@ -24,27 +24,8 @@ const sensitiveFieldNames = [
   "email",
 ];
 
-// Blank or non-numeric build args keep the fallback. "0" is a real rate.
-function readSampleRate(value: string | undefined, fallback: number): number {
-  if (value == null || value.trim() === "") return fallback;
-  const rate = Number(value);
-  return Number.isFinite(rate) ? rate : fallback;
-}
-
-// Performance traces, random session replays, and error replays are separate
-// build-time rates. A blank session rate uses the tracing rate. A blank error
-// rate records every session that reports an error.
-const tracesSampleRate = readSampleRate(
-  process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE,
-  0,
-);
-const replaysSessionSampleRate = readSampleRate(
-  process.env.NEXT_PUBLIC_LANGFUSE_REPLAY_SESSION_SAMPLE_RATE,
-  tracesSampleRate,
-);
-const replaysOnErrorSampleRate = readSampleRate(
-  process.env.NEXT_PUBLIC_LANGFUSE_REPLAY_ON_ERROR_SAMPLE_RATE,
-  1,
+const tracesSampleRate = Number(
+  process.env.NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE ?? 0,
 );
 
 // Isolation-scope tags are copied onto the pageload transaction at start.
@@ -178,8 +159,8 @@ Sentry.init({
   ],
 
   tracesSampleRate,
-  replaysSessionSampleRate,
-  replaysOnErrorSampleRate,
+  replaysSessionSampleRate: tracesSampleRate,
+  replaysOnErrorSampleRate: 1,
   debug: false,
 
   // Profile half of browser sessions while a sampled trace is active.

@@ -74,8 +74,6 @@ describe("Sentry browser privacy settings", () => {
     "protects browser telemetry in region %j (%s)",
     async (region) => {
       vi.stubEnv("NEXT_PUBLIC_LANGFUSE_TRACING_SAMPLE_RATE", "0.1");
-      vi.stubEnv("NEXT_PUBLIC_LANGFUSE_REPLAY_SESSION_SAMPLE_RATE", "1");
-      vi.stubEnv("NEXT_PUBLIC_LANGFUSE_REPLAY_ON_ERROR_SAMPLE_RATE", "1");
       const options = await loadSentryOptions(region);
 
       if (region === "HIPAA") {
