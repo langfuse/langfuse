@@ -84,17 +84,12 @@ RUN sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-po
     /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
     grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
 
-# dumb-init is not packaged in UBI; install the pinned, checksum-verified
-# static release binary (preserves the semver-covered ENTRYPOINT contract).
-RUN set -eux; \
-    case "${TARGETARCH:-amd64}" in \
-    amd64) di_arch=x86_64; di_sha256=e874b55f3279ca41415d290c512a7ba9d08f98041b28ae7c2acb19a545f1c4df ;; \
-    arm64) di_arch=aarch64; di_sha256=b7d648f97154a99c539b63c55979cd29f005f88430fb383007fe3458340b795e ;; \
-    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /mnt/rootfs/usr/bin/dumb-init "https://github.com/Yelp/dumb-init/releases/download/v1.2.5/dumb-init_1.2.5_${di_arch}"; \
-    echo "${di_sha256}  /mnt/rootfs/usr/bin/dumb-init" | sha256sum -c -; \
-    chmod 0755 /mnt/rootfs/usr/bin/dumb-init
+# Both images ship the same pinned upstream dumb-init binaries as PID 1.
+RUN --mount=type=bind,source=scripts/docker/dumb-init,target=/tmp/dumb-init \
+    cd /tmp/dumb-init && sha256sum --check SHA256SUMS && \
+    install -m 0755 "dumb-init-${TARGETARCH:-amd64}" /mnt/rootfs/usr/bin/dumb-init && \
+    install -d /mnt/rootfs/usr/share/licenses/dumb-init && \
+    install -m 0644 LICENSE-* /mnt/rootfs/usr/share/licenses/dumb-init/
 
 # The UBI EULA requires every image derived from UBI to include it unmodified.
 # The magic-byte check rejects an HTML error page served in its place.

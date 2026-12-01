@@ -30,6 +30,13 @@ export type TopicRuleRefreshStatus = {
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
 
+export async function clearTopicRuleRefreshCooldown(
+  projectId: string,
+  ruleId: string,
+): Promise<void> {
+  await redis?.del(cooldownKey(projectId, ruleId));
+}
+
 /** The refresh status of each rule, in order; setup's fits are not refreshes. */
 export async function getTopicRuleRefreshStatuses(
   projectId: string,

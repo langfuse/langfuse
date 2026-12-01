@@ -13,7 +13,7 @@ import {
   useEvalVariableSourceColumns,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
-import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import type {
   RuleEvaluatorOption,
   RuleSetupStore,
@@ -45,7 +45,11 @@ export function RuleEvaluatorsStep({
     (state) => state.targetObject === TopicsTargetObject,
   );
   const sourceColumns = useEvalVariableSourceColumns();
-  const traceSample = useEvaluatorTraceSample({ projectId, store });
+  const traceSample = useTraceSampleTranscript({
+    projectId,
+    sample: selectedObservation,
+    enabled: isTraceTranscript,
+  });
   const selectedObservationDetails = api.events.experimentBatchIO.useQuery(
     {
       projectId,
