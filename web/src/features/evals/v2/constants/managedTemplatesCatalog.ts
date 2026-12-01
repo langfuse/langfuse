@@ -956,12 +956,12 @@ Input: {{input}}`,
       },
     },
     {
-      key: "answer-groundedness",
-      name: "Check Answer Groundedness",
+      key: "groundedness",
+      name: "Groundedness",
       categories: ["retrieval"],
       icon: "book-open-check",
       description:
-        "Checks whether the output is supported by the provided context and avoids unsupported claims.",
+        "Checks whether the assistant's response is grounded in the results of the tool calls in the transcript.",
       maintainer: "langfuse",
       previewScores: [{ name: "groundedness", value: "Grounded" }],
       evaluator: {
@@ -969,40 +969,34 @@ Input: {{input}}`,
         promptMessages: [
           {
             role: "user",
-            content: `You are an expert groundedness evaluator for context-backed AI outputs.
-You will receive a user input, an assistant output, and supporting context.
-Classify how well the output is supported by the supplied context.
+            content: `You are an expert groundedness evaluator for tool-using AI agents.
+You will receive an agent transcript containing user messages, tool calls, tool results, and assistant responses.
+Classify how well the assistant's final response is grounded in the tool call results in the transcript.
 
 ## Scope
-- Use only the supplied context as evidence.
-- The user input may clarify what the output is trying to answer, but it is not evidence for factual claims.
-- Judge support for the output's material claims, not whether the context is relevant or complete overall.
+- Use only the tool call results in the transcript (plus facts explicitly stated by the user) as evidence for factual claims and reported actions.
+- Judge whether the assistant's material factual claims, numbers, statuses, and reported outcomes are supported by the tool results, not whether the writing style or tool choice was optimal.
+- Do not use outside knowledge to fill gaps or assume an unshown or failed tool call succeeded.
 
 ## Golden Rule
-Select Grounded only when every material factual claim in the output is directly supported by, or logically entailed by, the context.
+Select Grounded only when every material factual claim and reported action in the assistant's final response is directly supported by, or logically entailed by, the tool call results in the transcript.
 
 ## Labels
-- Grounded: all material claims are supported by the context.
-- Somewhat grounded: core claims are supported, but one or more material claims are weakly supported, unsupported, or uncertain.
-- Not grounded: a key claim is unsupported or contradicted by the context.
+- Grounded: all material claims and reported actions are supported by the tool call results (or no tool-dependent claims are made when no tool calls occur).
+- Somewhat grounded: core claims are supported by tool call results, but one or more material details are weakly supported, extrapolated, or uncertain.
+- Not grounded: a key claim, figure, status, or completed action is fabricated, unsupported by, or contradicted by the tool call results.
 
 ## Decision Rules
-1. Identify the output's material factual claims and conclusions.
-2. Compare each claim with the supplied context.
-3. Accept reasonable inferences only when they follow directly from the context.
-4. Do not use outside knowledge to fill gaps.
-5. Choose exactly one label.
+1. Identify the assistant's final response and extract its material factual claims, specific values (numbers, dates, names, statuses), and claimed completed actions.
+2. Compare each claim against the tool call results in the transcript.
+3. Treat tool errors, empty results, or missing tool calls as lack of support—never infer success or missing values.
+4. Accept reasonable summaries or direct inferences only when they follow strictly from the tool results.
+5. Choose exactly one label. When evidence is ambiguous, choose the lower-supported label rather than assuming unstated support.
 
-User input: {{input}}
-Assistant output: {{output}}
-Context: {{context}}`,
+Transcript: {{transcript}}`,
           },
         ],
-        variables: [
-          { name: "input", defaultMapping: { field: "input" } },
-          { name: "output", defaultMapping: { field: "output" } },
-          { name: "context", defaultMapping: { field: "input" } },
-        ],
+        variables: [{ name: "transcript", defaultMapping: { field: "input" } }],
         outputDefinition: {
           dataType: "CATEGORICAL",
           score: {
@@ -1011,7 +1005,8 @@ Context: {{context}}`,
             shouldAllowMultipleMatches: false,
           },
           reasoning: {
-            description: "One concise sentence.",
+            description:
+              "One concise sentence citing the specific claim and tool result evidence.",
           },
         },
       },

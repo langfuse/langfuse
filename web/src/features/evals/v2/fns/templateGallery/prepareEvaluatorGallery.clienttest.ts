@@ -108,7 +108,7 @@ describe("prepareEvaluatorGallery", () => {
         ),
       })),
     ).toEqual([
-      { key: "retrieval", templates: ["answer-groundedness"] },
+      { key: "retrieval", templates: ["groundedness"] },
       { key: "custom", templates: [] },
     ]);
   });
