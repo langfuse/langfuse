@@ -59,15 +59,7 @@ export function QuestionInstructionsField({
         Question
         <InfoTooltip
           label="About questions"
-          content={
-            <>
-              Ask for one snap judgment a knowledgeable person makes in a
-              second. Name the state field the question is about in backticks,
-              for example “Does `question` request a refund?”. The model reads
-              the state as a JSON object, so the question does not repeat the
-              data.
-            </>
-          }
+          content="Ask for one snap judgment a knowledgeable person makes in a second. Name the state field the question is about in backticks, for example “Does `question` request a refund?”. The model reads the state as a JSON object, so the question does not repeat the data."
         />
       </Label>
       <Textarea

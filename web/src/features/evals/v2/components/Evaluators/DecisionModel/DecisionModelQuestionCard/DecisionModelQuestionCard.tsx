@@ -147,14 +147,7 @@ export function DecisionModelQuestionCard({
             Type
             <InfoTooltip
               label="About question types"
-              content={
-                <>
-                  Choice picks one of a fixed set of labels. Score rates along
-                  ordered levels you describe. Yes/no returns the probability
-                  that a statement is true. Pick the one your code can act on
-                  directly.
-                </>
-              }
+              content="Choice picks one of a fixed set of labels. Score rates along ordered levels you describe. Yes/no returns the probability that a statement is true. Pick the one your code can act on directly."
             />
           </Label>
           <QuestionTypeSelector
@@ -195,12 +188,7 @@ export function DecisionModelQuestionCard({
             Score name
             <InfoTooltip
               label="About score names"
-              content={
-                <>
-                  Each question writes its own score under this name. Keep it
-                  stable: renaming starts a new score series.
-                </>
-              }
+              content="Each question writes its own score under this name. Keep it stable: renaming starts a new score series."
             />
           </Label>
           <div className="flex flex-wrap items-center gap-3">

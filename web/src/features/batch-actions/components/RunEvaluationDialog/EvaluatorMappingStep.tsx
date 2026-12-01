@@ -125,9 +125,7 @@ function EvaluatorMappingStepWithCosts({
               </p>
               <InfoTooltip
                 label="About total estimated LLM costs"
-                content={
-                  <>Sum of the available LLM cost estimates for this run.</>
-                }
+                content="Sum of the available LLM cost estimates for this run."
               />
             </div>
             <p className="text-muted-foreground text-xs whitespace-nowrap">

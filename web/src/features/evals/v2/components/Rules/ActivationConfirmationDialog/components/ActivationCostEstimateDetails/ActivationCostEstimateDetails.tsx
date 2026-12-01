@@ -67,13 +67,7 @@ export function ActivationCostEstimateDetails({
               <p className="text-sm font-bold">Sampling rate</p>
               <InfoTooltip
                 label="About sampling rate"
-                content={
-                  <>
-                    The percentage of matching observations that will be
-                    evaluated. Lower sampling rates reduce evaluation volume and
-                    cost.
-                  </>
-                }
+                content="The percentage of matching observations that will be evaluated. Lower sampling rates reduce evaluation volume and cost."
               />
             </div>
             <Slider

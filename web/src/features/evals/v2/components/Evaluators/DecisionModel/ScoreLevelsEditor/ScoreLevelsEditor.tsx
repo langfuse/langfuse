@@ -47,15 +47,7 @@ export function ScoreLevelsEditor({
         <span className="inline-flex self-center">
           <InfoTooltip
             label="About levels"
-            content={
-              <>
-                Each level is one point on the scale. The model judges every
-                level on its own against the state and returns a position
-                between them, so describe situations (“broken, but a workaround
-                exists”), not degrees (“moderately severe”). Two to ten levels;
-                drag to reorder.
-              </>
-            }
+            content="Each level is one point on the scale. The model judges every level on its own against the state and returns a position between them, so describe situations (“broken, but a workaround exists”), not degrees (“moderately severe”). Two to ten levels; drag to reorder."
           />
         </span>
         <span className="text-muted-foreground text-xs leading-none font-normal">
@@ -109,13 +101,7 @@ export function ScoreLevelsEditor({
         />
         <InfoTooltip
           label="About the score"
-          content={
-            <>
-              The score is the probability-weighted average of the level
-              numbers, so it can be a decimal from 0 to{" "}
-              {Math.max(levels.length - 1, 0)}.
-            </>
-          }
+          content={`The score is the probability-weighted average of the level numbers, so it can be a decimal from 0 to ${Math.max(levels.length - 1, 0)}.`}
         />
       </div>
       {error ? <p className="text-destructive text-xs">{error}</p> : null}

@@ -48,12 +48,7 @@ export function NameStep({
             {variant === "default" ? (
               <InfoTooltip
                 label="About evaluator names"
-                content={
-                  <>
-                    The evaluator name is also used as the score name for the
-                    scores it produces.
-                  </>
-                }
+                content="The evaluator name is also used as the score name for the scores it produces."
               />
             ) : null}
           </Label>

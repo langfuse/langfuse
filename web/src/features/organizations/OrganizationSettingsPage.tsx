@@ -240,13 +240,7 @@ const getOrganizationSettingsPages = ({
               <Header title="Organization LLM Connections" className="mb-0!" />
               <InfoTooltip
                 label="About organization connections"
-                content={
-                  <>
-                    Connections are available to all current and future
-                    projects. Project connections with the same provider take
-                    precedence.
-                  </>
-                }
+                content="Connections are available to all current and future projects. Project connections with the same provider take precedence."
               />
             </div>
           }

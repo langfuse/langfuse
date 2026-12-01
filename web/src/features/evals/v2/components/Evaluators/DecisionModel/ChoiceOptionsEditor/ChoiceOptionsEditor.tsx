@@ -42,13 +42,7 @@ export function ChoiceOptionsEditor({
         <span className="inline-flex self-center">
           <InfoTooltip
             label="About options"
-            content={
-              <>
-                One label per option. A short description sharpens the boundary
-                between options; add an “other” option when the list may not
-                cover every input.
-              </>
-            }
+            content="One label per option. A short description sharpens the boundary between options; add an “other” option when the list may not cover every input."
           />
         </span>
         {options.length >= 240 ? (

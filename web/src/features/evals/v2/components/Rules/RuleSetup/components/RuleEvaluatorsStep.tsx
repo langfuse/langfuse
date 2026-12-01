@@ -114,12 +114,7 @@ export function RuleEvaluatorsStep({
               </p>
               <InfoTooltip
                 label="About total estimated LLM costs"
-                content={
-                  <>
-                    Sum of the available weekly LLM cost estimates for attached
-                    evaluators.
-                  </>
-                }
+                content="Sum of the available weekly LLM cost estimates for attached evaluators."
               />
             </div>
             <p className="text-muted-foreground text-xs whitespace-nowrap">

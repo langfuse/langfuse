@@ -80,13 +80,7 @@ export function LlmApiKeyList(props: {
               <Header title="Organization connections" className="mb-0!" />
               <InfoTooltip
                 label="About organization connections"
-                content={
-                  <>
-                    Organization connections are inherited by this project.
-                    Project connections with the same provider name take
-                    precedence.
-                  </>
-                }
+                content="Organization connections are inherited by this project. Project connections with the same provider name take precedence."
               />
             </div>
           }

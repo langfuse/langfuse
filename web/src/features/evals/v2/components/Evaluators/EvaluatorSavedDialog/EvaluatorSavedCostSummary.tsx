@@ -76,12 +76,7 @@ export function EvaluatorSavedCostSummary({
           {!onSamplingChange ? (
             <InfoTooltip
               label="Sampling is set by the selected rule"
-              content={
-                <>
-                  The sampling rate is inherited from the selected rule. You can
-                  edit it directly in the rule.
-                </>
-              }
+              content="The sampling rate is inherited from the selected rule. You can edit it directly in the rule."
             />
           ) : null}
         </div>
