@@ -62,6 +62,8 @@ export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
 
 const PAGE_SIZE = 25;
+// Detail mode has no scroller to load more pages; 100 is listCursor's maximum.
+const DETAIL_PAGE_SIZE = 100;
 
 const EXAMPLES = [
   {
@@ -352,7 +354,7 @@ export function SampleObservationSelectorBase(
       filter: effectiveFilters,
       searchQuery,
       searchType,
-      limit: PAGE_SIZE,
+      limit: showTraceDetail ? DETAIL_PAGE_SIZE : PAGE_SIZE,
     },
     {
       enabled: listMatches,
