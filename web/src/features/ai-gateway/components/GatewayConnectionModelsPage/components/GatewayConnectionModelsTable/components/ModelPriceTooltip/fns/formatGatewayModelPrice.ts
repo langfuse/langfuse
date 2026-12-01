@@ -1,4 +1,4 @@
-import { formatGatewayPricePerMillion } from "@/src/features/ai-gateway/fns/formatGatewayPricePerMillion";
+import { formatGatewayPricePerMillion } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ModelPriceTooltip/fns/formatGatewayPricePerMillion";
 
 const INPUT_PRICE_KEYS = [
   "input",

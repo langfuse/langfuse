@@ -11,10 +11,10 @@ import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import { useCanEditModels } from "@/src/features/models/modelOwner";
 import { api } from "@/src/utils/api";
-import { ConnectionFilter } from "./components/ConnectionFilter/ConnectionFilter";
-import { GatewayModelPriceDialogContent } from "./components/GatewayModelPriceDialogContent";
-import { useAllGatewayConnections } from "./hooks/useAllGatewayConnections";
-import { useSelectGatewayConnection } from "./hooks/useSelectGatewayConnection";
+import { ConnectionFilter } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/components/ConnectionFilter/ConnectionFilter";
+import { GatewayModelPriceDialogContent } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/components/GatewayModelPriceDialogContent";
+import { useAllGatewayConnections } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useAllGatewayConnections";
+import { useSelectGatewayConnection } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useSelectGatewayConnection";
 
 export type ManagedModelsTabProps = {
   organizationId: string;

@@ -1,6 +1,6 @@
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { buildGatewayModelPriceBreakdown } from "@/src/features/ai-gateway/fns/buildGatewayModelPriceBreakdown";
-import { formatGatewayModelPrice } from "@/src/features/ai-gateway/fns/formatGatewayModelPrice";
+import { buildGatewayModelPriceBreakdown } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ModelPriceTooltip/fns/buildGatewayModelPriceBreakdown";
+import { formatGatewayModelPrice } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ModelPriceTooltip/fns/formatGatewayModelPrice";
 
 export type ModelPriceTooltipProps = {
   prices: Record<string, number>;

@@ -179,12 +179,14 @@ export function ModelFormDialogContent({
             <PricingSection form={form} />
           </form>
         </Form>
-        {formError ? (
+      </Dialog.Body>
+      {formError ? (
+        <div className="shrink-0 px-4 pt-3">
           <Banner variant="error" title="Error">
             {formError}
           </Banner>
-        ) : null}
-      </Dialog.Body>
+        </div>
+      ) : null}
     </Dialog>
   );
 }

@@ -5,7 +5,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { Button } from "@/src/components/ui/button";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { getGatewayModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/getGatewayModelCounts";
-import { getGatewayUnpricedModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/fns/getGatewayUnpricedModelCounts";
+import { getGatewayUnpricedModelCounts } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayProvidersTab/fns/getGatewayUnpricedModelCounts";
 import { GatewayNoProvidersEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersEmptyState";
 import { ProviderDialogController } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/ProviderDialogController";
 import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetupPage/constants/gatewaySetup";

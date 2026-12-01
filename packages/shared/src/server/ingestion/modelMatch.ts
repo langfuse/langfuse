@@ -39,11 +39,10 @@ export type OrganizationModelPriceMatch = {
  * existed stay hits. Reads therefore never create epochs, and an epoch must
  * outlive every entry written before it existed.
  */
-type ModelMatchEpochs = { global: string | null; project: string | null };
-type OrganizationModelMatchEpochs = {
-  global: string | null;
-  org: string | null;
-};
+type ModelMatchEpochs = { global: string | null; scope: string | null };
+type ModelMatchEpochScope =
+  | { type: "project"; id: string }
+  | { type: "org"; id: string };
 const ORG_PRICE_CACHE_MGET_CHUNK_SIZE = 500;
 
 const PROJECT_EPOCH_TTL_SECONDS = Math.max(
@@ -98,7 +97,10 @@ export async function findModel(p: ModelMatchProps): Promise<ModelWithPrices> {
           // into the namespace the clear has just retired.
           const epochs =
             env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "true"
-              ? await getModelMatchEpochs(p.projectId)
+              ? await getModelMatchEpochs({
+                  type: "project",
+                  id: p.projectId,
+                })
               : null;
           const redisKey = epochs ? buildRedisModelKey(p, epochs) : null;
           const cachedResult = redisKey
@@ -333,7 +335,7 @@ export async function findOrganizationModelPrices(p: {
   // Resolved before Postgres so a fill that races a clear lands in the retired epoch.
   const epochs =
     env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "true"
-      ? await getOrganizationModelMatchEpochs(p.organizationId)
+      ? await getModelMatchEpochs({ type: "org", id: p.organizationId })
       : null;
 
   let missedModels = uniqueModels;
@@ -551,57 +553,60 @@ const addModelWithPricingTiersToRedis = async (
   }
 };
 
-const NO_EPOCHS: ModelMatchEpochs = { global: null, project: null };
+const NO_EPOCHS: ModelMatchEpochs = { global: null, scope: null };
+
+const formatEpochSegment = (epochs: ModelMatchEpochs) =>
+  `${epochs.global ?? "-"}.${epochs.scope ?? "-"}`;
 
 const buildRedisModelKey = (p: ModelMatchProps, epochs: ModelMatchEpochs) => {
   // Encoded model names contain no ":", so the namespace segment is unambiguous.
   const uriEncodedModel = encodeURIComponent(p.model);
   const projectKey = `${getModelMatchKeyPrefix()}:${p.projectId}`;
-  if (epochs.global === null && epochs.project === null) {
+  if (epochs.global === null && epochs.scope === null) {
     return `${projectKey}:${uriEncodedModel}`;
   }
-  return `${projectKey}:${epochs.global ?? "-"}.${epochs.project ?? "-"}:${uriEncodedModel}`;
+  return `${projectKey}:${formatEpochSegment(epochs)}:${uriEncodedModel}`;
 };
+
+const buildRedisOrganizationPriceKey = (
+  organizationId: string,
+  model: string,
+  epochs: ModelMatchEpochs,
+) =>
+  `${getModelMatchKeyPrefix()}:org:${organizationId}:${formatEpochSegment(epochs)}:${encodeURIComponent(model)}`;
 
 /** Redis key under which a match for `p` is currently cached. */
 export const getRedisModelKey = async (p: ModelMatchProps) => {
-  const epochs = await getModelMatchEpochs(p.projectId);
+  const epochs = await getModelMatchEpochs({
+    type: "project",
+    id: p.projectId,
+  });
   return epochs ? buildRedisModelKey(p, epochs) : null;
 };
 
 const getGlobalEpochKey = () => `${getModelMatchKeyPrefix()}:epoch:global`;
 
-const getProjectEpochKey = (projectId: string) =>
-  `${getModelMatchKeyPrefix()}:epoch:project:${projectId}`;
-
-const getOrganizationEpochKey = (organizationId: string) =>
-  `${getModelMatchKeyPrefix()}:epoch:org:${organizationId}`;
-
-const buildRedisOrganizationPriceKey = (
-  organizationId: string,
-  model: string,
-  epochs: OrganizationModelMatchEpochs,
-) =>
-  `${getModelMatchKeyPrefix()}:org:${organizationId}:${epochs.global ?? "-"}.${epochs.org ?? "-"}:${encodeURIComponent(model)}`;
+const getScopeEpochKey = (scope: ModelMatchEpochScope) =>
+  `${getModelMatchKeyPrefix()}:epoch:${scope.type}:${scope.id}`;
 
 const newEpochToken = () => randomBytes(6).toString("base64url");
 
 /** Returns null when Redis is unavailable, so callers skip the cache. */
-const getOrganizationModelMatchEpochs = async (
-  organizationId: string,
-): Promise<OrganizationModelMatchEpochs | null> => {
+const getModelMatchEpochs = async (
+  scope: ModelMatchEpochScope,
+): Promise<ModelMatchEpochs | null> => {
   if (!redis) return null;
 
   try {
     // Both keys share the prefix hash tag, so MGET is valid on a cluster.
-    const [global, org] = await redis.mget(
+    const [global, scopeEpoch] = await redis.mget(
       getGlobalEpochKey(),
-      getOrganizationEpochKey(organizationId),
+      getScopeEpochKey(scope),
     );
-    return { global: global ?? null, org: org ?? null };
+    return { global: global ?? null, scope: scopeEpoch ?? null };
   } catch (error) {
     logger.error(
-      `Error reading organization model cache epochs for ${organizationId}`,
+      `Error reading ${scope.type} model cache epochs for ${scope.id}`,
       error,
     );
     return null;
@@ -640,7 +645,7 @@ const parseCachedOrganizationModelPrice = (
 const getOrganizationModelPricesFromRedis = async (params: {
   organizationId: string;
   models: readonly string[];
-  epochs: OrganizationModelMatchEpochs;
+  epochs: ModelMatchEpochs;
 }): Promise<{
   hits: Record<string, OrganizationModelPriceMatch>;
   misses: string[];
@@ -697,7 +702,7 @@ const setOrganizationModelPricesInRedis = async (params: {
   organizationId: string;
   models: readonly string[];
   hits: Record<string, OrganizationModelPriceMatch>;
-  epochs: OrganizationModelMatchEpochs;
+  epochs: ModelMatchEpochs;
 }): Promise<void> => {
   if (!redis || params.models.length === 0) return;
 
@@ -724,25 +729,6 @@ const setOrganizationModelPricesInRedis = async (params: {
       `Error caching organization model prices in Redis for ${params.organizationId}`,
       error,
     );
-  }
-};
-
-/** Returns null when Redis is unavailable, so callers skip the cache. */
-const getModelMatchEpochs = async (
-  projectId: string,
-): Promise<ModelMatchEpochs | null> => {
-  if (!redis) return null;
-
-  try {
-    // Both keys share the prefix hash tag, so MGET is valid on a cluster.
-    const [global, project] = await redis.mget(
-      getGlobalEpochKey(),
-      getProjectEpochKey(projectId),
-    );
-    return { global: global ?? null, project: project ?? null };
-  } catch (error) {
-    logger.error(`Error reading model cache epochs for ${projectId}`, error);
-    return null;
   }
 };
 
@@ -805,7 +791,7 @@ export async function clearModelCacheForProject(
 
   try {
     await redis.set(
-      getProjectEpochKey(projectId),
+      getScopeEpochKey({ type: "project", id: projectId }),
       newEpochToken(),
       "EX",
       PROJECT_EPOCH_TTL_SECONDS,
@@ -838,14 +824,14 @@ export async function clearModelCacheForOrganization(
     // Epoch keys share the prefix hash tag, so one pipeline is valid on a cluster.
     const pipeline = redis.pipeline();
     pipeline.set(
-      getOrganizationEpochKey(orgId),
+      getScopeEpochKey({ type: "org", id: orgId }),
       newEpochToken(),
       "EX",
       PROJECT_EPOCH_TTL_SECONDS,
     );
     for (const { id } of projects) {
       pipeline.set(
-        getProjectEpochKey(id),
+        getScopeEpochKey({ type: "project", id }),
         newEpochToken(),
         "EX",
         PROJECT_EPOCH_TTL_SECONDS,
