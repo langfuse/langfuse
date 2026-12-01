@@ -75,8 +75,8 @@ import {
 } from "./topic-run-labels";
 import {
   nextQueryAfterTopicMapDelete,
+  refreshTopicQueriesAfterDelete,
   resolveTopicMapSelection,
-  shouldInvalidateTopicQueryAfterDelete,
   topicMapQuery,
   type TopicAnalysisMap,
   type TopicDeleteTarget,
@@ -229,13 +229,11 @@ function TopicsWorkspaceView({
         { shallow: true },
       );
     }
-    const topicsRootKey = getQueryKey(api.topics);
-    await queryClient.cancelQueries({ queryKey: topicsRootKey });
-    await queryClient.invalidateQueries({
-      queryKey: topicsRootKey,
-      predicate: (query) =>
-        shouldInvalidateTopicQueryAfterDelete(query.queryKey, target.id),
-    });
+    await refreshTopicQueriesAfterDelete(
+      queryClient,
+      getQueryKey(api.topics),
+      target.id,
+    );
   }
   return (
     <ConfigureTopicsDialogController
@@ -339,6 +337,7 @@ function TopicsWorkspaceContent({
     { projectId, executionId: executionId ?? "", includeCosts: false },
     {
       enabled: executionId !== null,
+      meta: { silentHttpCodes: [404] },
       // The list already has this run, so the panel renders without a loading flash.
       placeholderData: () =>
         executions.data?.find((execution) => execution.id === executionId),

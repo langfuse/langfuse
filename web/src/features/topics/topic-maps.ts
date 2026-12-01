@@ -1,3 +1,4 @@
+import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicFacet, TopicFacetRef } from "@langfuse/shared/topics";
 import type { RouterOutputs } from "@/src/utils/api";
@@ -44,7 +45,7 @@ const RUN_SCOPED_TOPIC_PROCEDURES = new Set(["map", "mapMatches"]);
  * (`topics.map`, `topics.mapMatches`), which cannot change on another map and
  * would otherwise 404 before React switches selection away from the deleted run.
  */
-export function shouldInvalidateTopicQueryAfterDelete(
+function shouldInvalidateTopicQueryAfterDelete(
   queryKey: readonly unknown[],
   deletedId: string,
 ): boolean {
@@ -58,6 +59,22 @@ export function shouldInvalidateTopicQueryAfterDelete(
     return false;
   }
   return !JSON.stringify(queryKey).includes(deletedId);
+}
+
+/**
+ * Cancels and invalidates the same subset of Topics queries after a delete so
+ * skipped `runId`-scoped fetches (`topics.map`, `topics.mapMatches`) for a
+ * still-selected map are never aborted without being restarted.
+ */
+export async function refreshTopicQueriesAfterDelete(
+  queryClient: Pick<QueryClient, "cancelQueries" | "invalidateQueries">,
+  topicsRootKey: QueryKey,
+  deletedId: string,
+): Promise<void> {
+  const predicate = (query: { queryKey: QueryKey }) =>
+    shouldInvalidateTopicQueryAfterDelete(query.queryKey, deletedId);
+  await queryClient.cancelQueries({ queryKey: topicsRootKey, predicate });
+  await queryClient.invalidateQueries({ queryKey: topicsRootKey, predicate });
 }
 
 /**

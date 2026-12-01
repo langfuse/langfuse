@@ -1,8 +1,9 @@
+import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import {
   nextQueryAfterTopicMapDelete,
+  refreshTopicQueriesAfterDelete,
   resolveTopicMapSelection,
-  shouldInvalidateTopicQueryAfterDelete,
   topicNextRefitLabel,
   type TopicMapsOverview,
 } from "./topic-maps";
@@ -55,47 +56,87 @@ describe("topicNextRefitLabel", () => {
   });
 });
 
-describe("shouldInvalidateTopicQueryAfterDelete", () => {
-  it("skips run-scoped map queries and queries referencing the deleted id", () => {
-    expect(
-      shouldInvalidateTopicQueryAfterDelete(
-        [["topics", "map"], { input: { projectId: "p", runId: "run-1" } }],
-        "rule-1",
-      ),
-    ).toBe(false);
-    expect(
-      shouldInvalidateTopicQueryAfterDelete(
-        [
-          ["topics", "mapMatches"],
-          { input: { projectId: "p", runId: "run-1" } },
-        ],
-        "rule-1",
-      ),
-    ).toBe(false);
-    expect(
-      shouldInvalidateTopicQueryAfterDelete(
-        [
-          ["topics", "currentResults"],
-          { input: { projectId: "p", ruleId: "rule-1" } },
-        ],
-        "rule-1",
-      ),
-    ).toBe(false);
-    expect(
-      shouldInvalidateTopicQueryAfterDelete(
-        [["topics", "maps"], { input: { projectId: "p" } }],
-        "rule-1",
-      ),
-    ).toBe(true);
-    expect(
-      shouldInvalidateTopicQueryAfterDelete(
-        [
-          ["topics", "currentResults"],
-          { input: { projectId: "p", ruleId: "rule-2" } },
-        ],
-        "rule-1",
-      ),
-    ).toBe(true);
+describe("refreshTopicQueriesAfterDelete", () => {
+  it("leaves in-flight run-scoped map queries running while cancelling and invalidating remaining topics queries", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const mapKey = [
+      ["topics", "map"],
+      { input: { projectId: "p", runId: "run-keep" } },
+    ];
+    const matchesKey = [
+      ["topics", "mapMatches"],
+      { input: { projectId: "p", runId: "run-keep" } },
+    ];
+    const mapsKey = [["topics", "maps"], { input: { projectId: "p" } }];
+    const deletedRuleKey = [
+      ["topics", "currentResults"],
+      { input: { projectId: "p", ruleId: "rule-deleted" } },
+    ];
+    const otherRuleKey = [
+      ["topics", "currentResults"],
+      { input: { projectId: "p", ruleId: "rule-keep" } },
+    ];
+
+    let mapSignal: AbortSignal | undefined;
+    let resolveMap!: (value: string) => void;
+    const mapFetch = queryClient.fetchQuery({
+      queryKey: mapKey,
+      queryFn: ({ signal }) => {
+        mapSignal = signal;
+        return new Promise<string>((resolve) => {
+          resolveMap = resolve;
+        });
+      },
+    });
+
+    let matchesSignal: AbortSignal | undefined;
+    let resolveMatches!: (value: string) => void;
+    const matchesFetch = queryClient.fetchQuery({
+      queryKey: matchesKey,
+      queryFn: ({ signal }) => {
+        matchesSignal = signal;
+        return new Promise<string>((resolve) => {
+          resolveMatches = resolve;
+        });
+      },
+    });
+
+    let mapsSignal: AbortSignal | undefined;
+    const mapsFetch = queryClient
+      .fetchQuery({
+        queryKey: mapsKey,
+        queryFn: ({ signal }) => {
+          mapsSignal = signal;
+          return new Promise<string>(() => {});
+        },
+      })
+      .catch(() => undefined);
+
+    queryClient.setQueryData(deletedRuleKey, { facets: [] });
+    queryClient.setQueryData(otherRuleKey, { facets: [] });
+
+    await refreshTopicQueriesAfterDelete(
+      queryClient,
+      [["topics"]],
+      "rule-deleted",
+    );
+
+    expect(mapSignal?.aborted).toBe(false);
+    expect(matchesSignal?.aborted).toBe(false);
+    expect(mapsSignal?.aborted).toBe(true);
+    expect(queryClient.getQueryState(deletedRuleKey)?.isInvalidated).toBe(
+      false,
+    );
+    expect(queryClient.getQueryState(otherRuleKey)?.isInvalidated).toBe(true);
+
+    resolveMap("geometry");
+    resolveMatches("matches");
+    await expect(mapFetch).resolves.toBe("geometry");
+    await expect(matchesFetch).resolves.toBe("matches");
+    await mapsFetch;
+    queryClient.clear();
   });
 });
 
