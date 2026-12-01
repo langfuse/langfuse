@@ -232,6 +232,21 @@ function starterPromptForTarget(
   ];
 }
 
+function referencesStateKey(
+  question: DecisionModelQuestionDraft,
+  stateKeys: string[],
+) {
+  return [
+    question.instructions,
+    question.criteria.true,
+    question.criteria.false,
+    ...question.options.map((option) => option.description),
+    ...question.levels.map((level) => level.description),
+  ]
+    .flatMap((text) => extractReferencedStateKeys(text))
+    .some((key) => stateKeys.includes(key));
+}
+
 /** Untouched starter state keys of a new decision model follow the test target. */
 function starterStateKeysForTarget(
   state: Pick<
@@ -245,9 +260,7 @@ function starterStateKeysForTarget(
     (isEqual(state.stateKeys, DEFAULT_STATE_KEYS) ||
       isEqual(state.stateKeys, DEFAULT_TRACE_STATE_KEYS)) &&
     !state.questions.some((question) =>
-      extractReferencedStateKeys(question.instructions).some((key) =>
-        state.stateKeys.includes(key),
-      ),
+      referencesStateKey(question, state.stateKeys),
     );
   if (!isUntouchedStarter) return state.stateKeys;
   return targetObject === TopicsTargetObject

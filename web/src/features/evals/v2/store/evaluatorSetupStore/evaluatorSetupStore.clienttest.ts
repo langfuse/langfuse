@@ -1,4 +1,5 @@
 import {
+  DecisionModelQuestionType,
   EvalTargetObject,
   TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
@@ -148,15 +149,26 @@ describe("createEvaluatorSetupStore", () => {
     });
   });
 
-  it("keeps edited or referenced decision model state keys when the test target changes", () => {
+  it("swaps only untouched decision model state keys when the test target changes", () => {
+    const untouched = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+    untouched.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(untouched.getState().stateKeys).toEqual(["messages"]);
+    untouched.getState().actions.setTargetObject(EvalTargetObject.EVENT);
+    expect(untouched.getState().stateKeys).toEqual(["input", "output"]);
+
     const referenced = createEvaluatorSetupStore({
       initialEvaluator: null,
       initialType: "DECISION_MODEL",
       mode: "create",
     });
     referenced.getState().actions.addQuestion({
-      ...createEmptyQuestion(),
-      instructions: "Is `output` ready to send?",
+      ...createEmptyQuestion(DecisionModelQuestionType.NOUL),
+      instructions: "Is the answer acceptable?",
+      criteria: { true: "`output` answers `input`", false: "" },
     });
     referenced.getState().actions.setTargetObject(TopicsTargetObject);
     expect(referenced.getState().stateKeys).toEqual(["input", "output"]);
