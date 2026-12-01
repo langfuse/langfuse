@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type UseFormReturn, useForm } from "react-hook-form";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
