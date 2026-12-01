@@ -43,5 +43,7 @@ export function useGatewayModelPrices({
     canReadOrganizationModels,
     prices: getPrices(),
     isPending: canQuery && uniqueModels.length > 0 && query.isPending,
+    isError: canQuery && uniqueModels.length > 0 && query.isError,
+    refetch: query.refetch,
   };
 }

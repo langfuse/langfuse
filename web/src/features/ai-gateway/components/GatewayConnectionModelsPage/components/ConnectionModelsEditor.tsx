@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo } from "react";
 import { Plus } from "@langfuse/icons";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { AddCustomModelDialogController } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/AddCustomModelDialogController/AddCustomModelDialogController";
 import { RefreshModelsButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/RefreshModelsButton/RefreshModelsButton";
@@ -83,32 +84,50 @@ export function ConnectionModelsEditor({
     ],
   );
 
+  function handleRetryModelPrices() {
+    modelPrices.refetch();
+  }
+
   return (
-    <GatewayConnectionModelsTable
-      connectionName={connection.name}
-      provider={connection.provider}
-      models={models}
-      modelApiFormats={modelApiFormats}
-      modelPrices={tableModelPrices}
-      priceFilter={priceFilter}
-      onPriceFilterChange={onPriceFilterChange}
-      onSetModelPrice={onSetModelPrice}
-      customModels={connection.customModels}
-      modelAccessStore={modelAccess.store}
-      isSaving={isSaving}
-      filters={filters}
-      toolbarActions={toolbarActions}
-      onToggleModel={modelAccess.toggleModel}
-      onRemoveCustomModel={removeCustomModel}
-      onSetModelsEnabled={setModelsEnabled}
-    />
+    <>
+      {modelPrices.isError ? (
+        <Banner
+          variant="error"
+          title="Model prices could not be loaded"
+          actions={[{ text: "Retry", onClick: handleRetryModelPrices }]}
+        >
+          Model prices could not be loaded for this connection. Retry to see
+          prices and filter unpriced models.
+        </Banner>
+      ) : null}
+      <GatewayConnectionModelsTable
+        connectionName={connection.name}
+        provider={connection.provider}
+        models={models}
+        modelApiFormats={modelApiFormats}
+        modelPrices={tableModelPrices}
+        priceFilter={priceFilter}
+        onPriceFilterChange={onPriceFilterChange}
+        onSetModelPrice={onSetModelPrice}
+        customModels={connection.customModels}
+        modelAccessStore={modelAccess.store}
+        isSaving={isSaving}
+        filters={filters}
+        toolbarActions={toolbarActions}
+        onToggleModel={modelAccess.toggleModel}
+        onRemoveCustomModel={removeCustomModel}
+        onSetModelsEnabled={setModelsEnabled}
+      />
+    </>
   );
 }
 
 function getTableModelPrices(
   modelPrices: ReturnType<typeof useGatewayModelPrices>,
 ) {
-  if (!modelPrices.canReadOrganizationModels) return undefined;
+  if (!modelPrices.canReadOrganizationModels || modelPrices.isError) {
+    return undefined;
+  }
   if (modelPrices.isPending || modelPrices.prices === undefined) {
     return "loading" as const;
   }
