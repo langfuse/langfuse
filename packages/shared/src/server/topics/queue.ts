@@ -111,6 +111,26 @@ export async function enqueueTopicCostEstimate(
   );
 }
 
+/** Idempotent per test run: the job ID is the run ID. */
+export async function enqueueTopicFacetTest(
+  projectId: string,
+  facetTestId: string,
+  runId: string,
+): Promise<void> {
+  const queue = TopicsSetupQueue.getInstance();
+  if (!queue) throw new Error("Topics facet tests require Redis.");
+  await queue.add(
+    QueueJobs.TopicsSetup,
+    {
+      id: runId,
+      timestamp: new Date(),
+      name: QueueJobs.TopicsSetup,
+      payload: { projectId, facetTestId },
+    },
+    { jobId: runId },
+  );
+}
+
 const snapshotSetupJobId = (projectId: string, executionId: string) =>
   createHash("sha256")
     .update(JSON.stringify([projectId, executionId, "snapshot-setup"]))

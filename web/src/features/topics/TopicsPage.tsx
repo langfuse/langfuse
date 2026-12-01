@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useState } from "react";
-import { ChevronLeft, Plus } from "@langfuse/icons";
+import { ChevronLeft, Eye, Pencil, Plus } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -32,6 +32,12 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { TopicCategoryFilter } from "./TopicCategoryFilter";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
+import { defaultVisibleTopicLabels } from "./prepare-topic-display";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
 import { Spinner } from "@/src/components/layouts/Spinner";
@@ -302,6 +308,10 @@ function TopicsWorkspaceContent({
   openSetup,
   openDeleteDialog,
 }: TopicsWorkspaceContentProps) {
+  // Categories picked per facet; the header filter and the results share them.
+  const [visibleLabelsByFacet, setVisibleLabelsByFacet] = useState<
+    Record<string, string[]>
+  >({});
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
   const [resultsView, setResultsView] = useTopicsResultsView();
@@ -575,6 +585,8 @@ function TopicsWorkspaceContent({
       : undefined;
   const hasStoredSummaries = Boolean(results.data?.hasStoredSummaries);
   const shownFacets = shownResults.data?.facets ?? [];
+  const setVisibleLabels = (facetId: string, labels: string[]) =>
+    setVisibleLabelsByFacet((prev) => ({ ...prev, [facetId]: labels }));
   const showLanding =
     !analysisId &&
     results.data !== undefined &&
@@ -636,10 +648,30 @@ function TopicsWorkspaceContent({
         selectMap({ kind: "analysis", id: executionId })
       }
       onRuleCreated={(ruleId) => selectMap({ kind: "rule", id: ruleId })}
-      onFacetCreated={(facetId) => traceFilters.selectFacet(facetId)}
     >
       {({ openSliceDialog }) => {
         const headerFacetId = resolveTopicFacetId(shownFacets, selectedFacetId);
+        const storedFacet = facets.data?.find(
+          (facet) => facet.id === headerFacetId,
+        );
+        const headerFacetDetails = storedFacet
+          ? { id: storedFacet.id, builtIn: storedFacet.isBuiltIn }
+          : null;
+        const headerFacet = shownFacets.find(
+          (facet) => facet.facetId === headerFacetId,
+        );
+        const headerCategories =
+          !isHandheld &&
+          headerFacet?.labelDefinition &&
+          headerFacet.labelDefinition.categories.length > 0
+            ? {
+                facetId: headerFacet.facetId,
+                categories: headerFacet.labelDefinition.categories,
+                defaultHidden: headerFacet.labelDefinition.defaultHidden,
+                defaultVisible: defaultVisibleTopicLabels(headerFacet),
+                labelCounts: headerFacet.labelCounts,
+              }
+            : null;
         const hasStrip =
           (!showOnboarding && selectedRule !== undefined) ||
           selectedAnalysis !== undefined;
@@ -664,6 +696,23 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
+                {headerFacetDetails && (
+                  <IconButton
+                    icon={headerFacetDetails.builtIn ? Eye : Pencil}
+                    label={
+                      headerFacetDetails.builtIn
+                        ? "View facet prompt"
+                        : "Edit facet"
+                    }
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      router.push(
+                        topicFacetHref(projectId, headerFacetDetails.id),
+                      )
+                    }
+                  />
+                )}
                 {canWrite && (
                   <Button
                     text="New facet"
@@ -671,14 +720,27 @@ function TopicsWorkspaceContent({
                     variant="ghost"
                     size="sm"
                     onClick={() =>
-                      openSliceDialog({
-                        kind: "facet",
-                        rule: selectedRule,
-                      })
+                      router.push(
+                        `${topicFacetHref(projectId, NEW_TOPIC_FACET_ID)}${selectedRule ? `?rule=${selectedRule.id}` : ""}`,
+                      )
                     }
                   />
                 )}
               </span>
+            )}
+            {headerCategories && (
+              <TopicCategoryFilter
+                categories={headerCategories.categories}
+                defaultHidden={headerCategories.defaultHidden}
+                visibleLabels={
+                  visibleLabelsByFacet[headerCategories.facetId] ??
+                  headerCategories.defaultVisible
+                }
+                labelCounts={headerCategories.labelCounts}
+                onChange={(labels) =>
+                  setVisibleLabels(headerCategories.facetId, labels)
+                }
+              />
             )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}
             {!isHandheld && (
@@ -1014,6 +1076,8 @@ function TopicsWorkspaceContent({
                           tracePanelRef={setTracePanel}
                           showUnassigned={showUnassigned}
                           mapActions={actions}
+                          visibleLabelsByFacet={visibleLabelsByFacet}
+                          onVisibleLabelsChange={setVisibleLabels}
                         />
                       </div>
                     )}

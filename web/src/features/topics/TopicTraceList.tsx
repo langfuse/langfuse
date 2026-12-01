@@ -52,6 +52,9 @@ const LOAD_MORE_THRESHOLD_PX = 400;
 const FIRST_CELL = "block pr-3 pl-2";
 const TRACE_ID_MIN_WIDTH = 96;
 const TOPIC_MIN_WIDTH = 120;
+/** The category column fits its longest label within these bounds; longer labels truncate. */
+const CATEGORY_MIN_WIDTH = 88;
+const CATEGORY_MAX_WIDTH = 160;
 /**
  * The table's 8px right padding plus a classic vertical scrollbar (up to 17px).
  * Where scrollbars overlay the rows, the fixed table layout spreads the spare
@@ -121,7 +124,24 @@ export function TopicTraceList({
   const topicWidth = topicColors
     ? Math.max(TOPIC_MIN_WIDTH, Math.floor(columnsWidth * 0.3))
     : 0;
-  const summaryWidth = columnsWidth - traceIdWidth - topicWidth;
+  const traceSource = useContext(FacetTraceSource);
+  const labelCategories = traceSource?.categories;
+  const categoryNames =
+    labelCategories && labelCategories.length > 0
+      ? labelCategories
+      : rows.flatMap((row) => primaryTopicLabel(row.labels) ?? []);
+  // Badge text is ~7px per character plus padding and the cell gutter.
+  const categoryWidth =
+    categoryNames.length > 0
+      ? Math.min(
+          CATEGORY_MAX_WIDTH,
+          Math.max(
+            CATEGORY_MIN_WIDTH,
+            Math.max(...categoryNames.map((name) => name.length)) * 7 + 48,
+          ),
+        )
+      : 0;
+  const summaryWidth = columnsWidth - traceIdWidth - topicWidth - categoryWidth;
   // Taller rows wrap the summary and topic, since the list is the only place to read them.
   const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     rowHeightKey,
@@ -153,9 +173,7 @@ export function TopicTraceList({
   const descriptionTooltip = useTruncatedTitle(description ?? "", "line-clamp");
   const { isV4 } = useReadPath();
   // Analysis snapshots have their own topics, which the tracing filter can't match.
-  const traceSource = useContext(FacetTraceSource);
   const isAnalysis = Boolean(traceSource?.analysisId);
-  const labelCategories = traceSource?.categories;
   const tracingHref = topicTracesHref(
     projectId,
     isV4,
@@ -232,6 +250,39 @@ export function TopicTraceList({
           } satisfies LangfuseColumnDef<FacetRow>,
         ]
       : []),
+    ...(categoryWidth > 0
+      ? [
+          {
+            accessorKey: "labels",
+            header: () => <span className={CELL}>Category</span>,
+            size: categoryWidth,
+            minSize: CATEGORY_MIN_WIDTH,
+            cell: ({ row }) => {
+              const label = primaryTopicLabel(row.original.labels);
+              return (
+                <span
+                  className={cn(
+                    CELL,
+                    "flex min-w-0",
+                    wrapsSummary ? "items-start" : "items-center",
+                  )}
+                  title={label ?? undefined}
+                >
+                  {label && (
+                    <span className="flex max-w-full min-w-0">
+                      <Badge
+                        text={label}
+                        size="sm"
+                        color={topicLabelBadgeColor(label, labelCategories)}
+                      />
+                    </span>
+                  )}
+                </span>
+              );
+            },
+          } satisfies LangfuseColumnDef<FacetRow>,
+        ]
+      : []),
     {
       accessorKey: "summary",
       header: () => <span className={CELL}>Summary</span>,
@@ -239,7 +290,6 @@ export function TopicTraceList({
       size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
-        const label = primaryTopicLabel(row.original.labels);
         const cleanSummary = row.original.summary
           ? stripLeadingTopicLabel(row.original.summary, row.original.labels)
           : "No applicable summary.";
@@ -247,19 +297,10 @@ export function TopicTraceList({
           <div
             className={cn(
               CELL,
-              "flex min-w-0 gap-2",
+              "flex min-w-0",
               wrapsSummary ? "items-start" : "items-center",
             )}
           >
-            {label && (
-              <span className={cn("shrink-0", wrapsSummary && "mt-0.5")}>
-                <Badge
-                  text={label}
-                  size="sm"
-                  color={topicLabelBadgeColor(label, labelCategories)}
-                />
-              </span>
-            )}
             <p
               className={cn(
                 "min-w-0 flex-1",

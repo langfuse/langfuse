@@ -1,4 +1,4 @@
-import { type ComponentProps, useMemo, useRef, useState } from "react";
+import { type ComponentProps, useMemo, useRef } from "react";
 import { CircleAlert, EyeOff } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { TopicsCenteredState } from "./TopicsCenteredState";
@@ -30,7 +30,7 @@ import {
   mapWithoutUnassigned,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
-import { TopicLabelFilterPills } from "./TopicLabelFilterPills";
+import { TopicCategoryFilter } from "./TopicCategoryFilter";
 import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
 import {
   FacetTraceSource,
@@ -48,6 +48,8 @@ export function CurrentTopics({
   traceFilters,
   showUnassigned,
   mapActions,
+  visibleLabelsByFacet,
+  onVisibleLabelsChange,
 }: CurrentTopicsProps) {
   const selectedFacet = result.data?.facets.find(
     (facet) => facet.facetId === selectedFacetId,
@@ -103,6 +105,8 @@ export function CurrentTopics({
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
           mapActions={mapActions}
+          visibleLabelsByFacet={visibleLabelsByFacet}
+          onVisibleLabelsChange={onVisibleLabelsChange}
         />
       )}
     </section>
@@ -119,17 +123,15 @@ function CurrentFacet({
   traceFilters,
   showUnassigned,
   mapActions,
+  visibleLabelsByFacet,
+  onVisibleLabelsChange,
 }: CurrentFacetProps) {
   const isHandheld = useIsHandheld();
   const mobileVisualization = useMobileTopicsVisualization();
-  const [visibleLabelsByFacet, setVisibleLabelsByFacet] = useState<
-    Record<string, string[]>
-  >({});
   const categories = useMemo(
     () => resultFacet.labelDefinition?.categories ?? [],
     [resultFacet.labelDefinition?.categories],
   );
-  const defaultHidden = resultFacet.labelDefinition?.defaultHidden ?? [];
   const hasCategories = categories.length > 0;
   const visibleLabels = hasCategories
     ? (visibleLabelsByFacet[resultFacet.facetId] ??
@@ -142,30 +144,8 @@ function CurrentFacet({
       categories.every((category) => visibleLabels.includes(category)));
   const activeLabelsFilter =
     hasCategories && !allCategoriesVisible ? visibleLabels : undefined;
-
-  const toggleLabel = (label: string) => {
-    const current = visibleLabels ?? defaultVisibleTopicLabels(resultFacet);
-    const next = current.includes(label)
-      ? current.filter((item) => item !== label)
-      : [...current, label];
-    setVisibleLabelsByFacet((prev) => ({
-      ...prev,
-      [resultFacet.facetId]: next,
-    }));
-  };
-  const showAllLabels = () => {
-    setVisibleLabelsByFacet((prev) => ({
-      ...prev,
-      [resultFacet.facetId]: [...categories],
-    }));
-  };
-  const resetDefaultLabels = () => {
-    setVisibleLabelsByFacet((prev) => {
-      const next = { ...prev };
-      delete next[resultFacet.facetId];
-      return next;
-    });
-  };
+  const showAllLabels = () =>
+    onVisibleLabelsChange(resultFacet.facetId, [...categories]);
 
   // Only the Map view needs the run's projection.
   const mapQuery = useCurrentTopicMap(
@@ -216,22 +196,24 @@ function CurrentFacet({
     hasCategories && resultFacet.topics.length > 0 && facet.topics.length === 0;
   return (
     <FacetTraceSource.Provider value={traceSource}>
-      {hasCategories && visibleLabels && (
-        <TopicLabelFilterPills
-          categories={categories}
-          defaultHidden={defaultHidden}
-          visibleLabels={visibleLabels}
-          labelCounts={resultFacet.labelCounts}
-          onToggleLabel={toggleLabel}
-          onShowAll={showAllLabels}
-          onResetDefaults={resetDefaultLabels}
-        />
+      {isHandheld && hasCategories && visibleLabels && (
+        <div className="flex shrink-0 px-4 py-2">
+          <TopicCategoryFilter
+            categories={categories}
+            defaultHidden={resultFacet.labelDefinition?.defaultHidden}
+            visibleLabels={visibleLabels}
+            labelCounts={resultFacet.labelCounts}
+            onChange={(labels) =>
+              onVisibleLabelsChange(resultFacet.facetId, labels)
+            }
+          />
+        </div>
       )}
       {hiddenByCategoryFilter ? (
         <TopicsCenteredState
           icon={<EyeOff size="lg" color="muted" aria-hidden />}
           title="No categories selected"
-          body="Toggle one or more categories above to view their topics and traces."
+          body="Pick one or more categories to view their topics and traces."
         >
           <Button
             text="Show all categories"
@@ -418,6 +400,9 @@ type CurrentTopicsProps = {
   showUnassigned: boolean;
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
+  /** Categories picked per facet; facets without an entry show their defaults. */
+  visibleLabelsByFacet: Readonly<Record<string, string[]>>;
+  onVisibleLabelsChange: (facetId: string, labels: string[]) => void;
 };
 
 type CurrentFacetProps = {
@@ -431,6 +416,9 @@ type CurrentFacetProps = {
   showUnassigned: boolean;
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
+  /** Categories picked per facet; facets without an entry show their defaults. */
+  visibleLabelsByFacet: Readonly<Record<string, string[]>>;
+  onVisibleLabelsChange: (facetId: string, labels: string[]) => void;
 };
 
 type Facet = RouterOutputs["topics"]["currentResults"]["facets"][number];

@@ -650,3 +650,4 @@ export type TopicExecutionSummary = Omit<TopicExecution, "input"> & {
 };
 
 export * from "./cost-estimate";
+export * from "./facet-test";

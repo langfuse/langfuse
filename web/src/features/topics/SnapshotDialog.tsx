@@ -5,7 +5,10 @@ import type { FilterState } from "@langfuse/shared";
 import { topicRuleFilterError, type TopicFacet } from "@langfuse/shared/topics";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { api } from "@/src/utils/api";
-import { CreateTopicFacetDialog } from "./CreateTopicFacetDialog";
+import {
+  NEW_TOPIC_FACET_ID,
+  topicFacetHref,
+} from "./facet-page/TopicFacetPage";
 import { dayWindow, latestFacetRefs } from "./topic-maps";
 import { TopicTraceFilterSection } from "./TopicTraceFilterSection";
 import { useTopicTraceFilter } from "./useTopicTraceFilter";
@@ -144,63 +147,53 @@ export function SnapshotDialog({
     source: "snapshot",
   });
 
-  const [createFacetOpen, setCreateFacetOpen] = useState(false);
-
   return (
-    <>
-      <SnapshotDialogView
-        name={name}
-        onNameChange={(next) => form.setValue("name", next)}
-        filterField={
-          <TopicTraceFilterSection
-            projectId={projectId}
-            filters={filter}
-            onFiltersChange={setFilter}
-            kind="snapshot"
-            model={traceFilter}
-            days={windowDays}
-            onDaysChange={(next) => {
-              form.setValue("windowDays", next);
-              schedulePreview(previewFields());
-            }}
-          />
-        }
-        facets={facets}
-        facetIds={facetIds}
-        onFacetIdsChange={(next) => {
-          form.setValue("facetIds", next);
-          schedulePreview(previewFields());
-        }}
-        onCreateFacet={() => setCreateFacetOpen(true)}
-        preview={preview}
-        summarize={summarize}
-        onSummarizeChange={(next) => form.setValue("summarize", next)}
-        costEstimate={forecastReady ? forecast : null}
-        canStart={canGroup && name.trim().length > 0 && !counts.isFetching}
-        starting={start.isPending}
-        errors={[
-          filterError && filter.length > 0 ? filterError : null,
-          counts.error?.message ?? null,
-          start.error?.message ?? null,
-        ].flatMap((message) => (message ? [message] : []))}
-        onStart={() => {
-          form
-            .handleSubmit(submit)()
-            .catch(() => undefined);
-        }}
-      />
-      <CreateTopicFacetDialog.Nested
-        open={createFacetOpen}
-        onOpenChange={setCreateFacetOpen}
-        projectId={projectId}
-        onCreated={(createdId) => {
-          const current = form.getValues("facetIds");
-          if (!current.includes(createdId)) {
-            form.setValue("facetIds", [...current, createdId]);
+    <SnapshotDialogView
+      name={name}
+      onNameChange={(next) => form.setValue("name", next)}
+      filterField={
+        <TopicTraceFilterSection
+          projectId={projectId}
+          filters={filter}
+          onFiltersChange={setFilter}
+          kind="snapshot"
+          model={traceFilter}
+          days={windowDays}
+          onDaysChange={(next) => {
+            form.setValue("windowDays", next);
             schedulePreview(previewFields());
-          }
-        }}
-      />
-    </>
+          }}
+        />
+      }
+      facets={facets}
+      facetIds={facetIds}
+      onFacetIdsChange={(next) => {
+        form.setValue("facetIds", next);
+        schedulePreview(previewFields());
+      }}
+      onCreateFacet={() =>
+        window.open(
+          topicFacetHref(projectId, NEW_TOPIC_FACET_ID),
+          "_blank",
+          "noopener",
+        )
+      }
+      preview={preview}
+      summarize={summarize}
+      onSummarizeChange={(next) => form.setValue("summarize", next)}
+      costEstimate={forecastReady ? forecast : null}
+      canStart={canGroup && name.trim().length > 0 && !counts.isFetching}
+      starting={start.isPending}
+      errors={[
+        filterError && filter.length > 0 ? filterError : null,
+        counts.error?.message ?? null,
+        start.error?.message ?? null,
+      ].flatMap((message) => (message ? [message] : []))}
+      onStart={() => {
+        form
+          .handleSubmit(submit)()
+          .catch(() => undefined);
+      }}
+    />
   );
 }

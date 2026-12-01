@@ -1,7 +1,6 @@
 import { type ReactNode } from "react";
 import type { TopicFacet, TopicRule } from "@langfuse/shared/topics";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { CreateTopicFacetDialog } from "./CreateTopicFacetDialog";
 import { NewMapDialog } from "./NewMapDialog";
 import { SnapshotDialog } from "./SnapshotDialog";
 import { TopicRefreshMapDialog } from "./TopicRefreshMapDialog";
@@ -12,12 +11,11 @@ export type TopicSliceDialog =
   | { kind: "map" }
   | { kind: "snapshot" }
   | { kind: "rule"; rule: TopicRule }
-  | { kind: "refresh"; rule: TopicRuleMap }
-  | { kind: "facet"; rule?: TopicRule };
+  | { kind: "refresh"; rule: TopicRuleMap };
 
 /**
- * Owns the New map, New snapshot, Edit map, Refresh map and New facet dialogs,
- * which open from the map picker, the actions menu, facet tabs and empty states.
+ * Owns the New map, New snapshot, Edit map and Refresh map dialogs, which open
+ * from the map picker, the actions menu and empty states.
  */
 export function TopicSliceDialogController({
   projectId,
@@ -25,7 +23,6 @@ export function TopicSliceDialogController({
   mapDisabledReason,
   onAnalysisStarted,
   onRuleCreated,
-  onFacetCreated,
   children,
 }: {
   projectId: string;
@@ -34,7 +31,6 @@ export function TopicSliceDialogController({
   mapDisabledReason?: string;
   onAnalysisStarted: (executionId: string) => void;
   onRuleCreated: (ruleId: string) => void;
-  onFacetCreated?: (facetId: string) => void;
   children: (control: {
     openSliceDialog: (dialog: TopicSliceDialog) => void;
   }) => ReactNode;
@@ -42,15 +38,6 @@ export function TopicSliceDialogController({
   return (
     <DialogController<TopicSliceDialog>
       renderDialog={({ state, closeDialog }) => {
-        if (state.kind === "facet")
-          return (
-            <CreateTopicFacetDialog
-              projectId={projectId}
-              activeRule={state.rule}
-              onCreated={onFacetCreated}
-              closeDialog={closeDialog}
-            />
-          );
         if (state.kind === "map")
           return (
             <NewMapDialog

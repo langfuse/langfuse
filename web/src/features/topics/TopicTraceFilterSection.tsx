@@ -78,6 +78,8 @@ type TopicTraceFilterSectionProps = {
   /** Makes the window an inline choice in the match line. */
   onDaysChange?: (days: number) => void;
   dayOptions?: number[];
+  /** Hides the Preview traces toggle when the caller lists the traces itself. */
+  showPreview?: boolean;
 };
 
 /** A map's trace filter (setup, New map, New snapshot, Edit map), with the traces it matches. */
@@ -92,6 +94,7 @@ export function TopicTraceFilterSection({
   days = 7,
   onDaysChange,
   dayOptions = [7, 14],
+  showPreview = true,
 }: TopicTraceFilterSectionProps) {
   // The count is enough to judge a filter; the rows show on request.
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -170,21 +173,25 @@ export function TopicTraceFilterSection({
               )
             }
           />
-          <span aria-hidden className="text-muted-foreground text-sm">
-            ·
-          </span>
-          <ExpandToggle
-            expanded={previewOpen}
-            onExpandedChange={setPreviewOpen}
-            label="Preview traces"
-            expandedLabel="Hide traces"
-            variant="icon"
-            iconPosition="right"
-            size="sm"
-            controls={previewId}
-          />
+          {showPreview && (
+            <>
+              <span aria-hidden className="text-muted-foreground text-sm">
+                ·
+              </span>
+              <ExpandToggle
+                expanded={previewOpen}
+                onExpandedChange={setPreviewOpen}
+                label="Preview traces"
+                expandedLabel="Hide traces"
+                variant="icon"
+                iconPosition="right"
+                size="sm"
+                controls={previewId}
+              />
+            </>
+          )}
         </div>
-        {previewOpen ? (
+        {showPreview && previewOpen ? (
           <div
             id={previewId}
             className="flex max-h-48 min-h-0 min-w-0 flex-col overflow-hidden rounded-md border"
