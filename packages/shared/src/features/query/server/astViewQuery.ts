@@ -147,12 +147,6 @@ export type AstView<
    */
   serves: readonly ViewDeclarationType[];
   /**
-   * A per-view choice to accept `numberObject` metadata filters in
-   * `validateFilters`: only the observations view sets it, the traces view
-   * deliberately does not.
-   */
-  numericMetadata?: true;
-  /**
    * One dashboard filter's condition, on the column
    * {@link resolveFilterColumn} resolved. Filters on the time dimension
    * arrive here too, besides the `window` the source applies. The view lowers
@@ -314,9 +308,7 @@ function buildAstViewQuery<
   const metrics = mapMetrics(query.metrics, view);
   const bucket = applyBucketingDimension(query, view, ctx.version);
   const dimensions = withRequiredDimensions(requestedDimensions, metrics, view);
-  validateFilters(query.filters, view, {
-    numericMetadata: spec.numericMetadata,
-  });
+  validateFilters(query.filters, view);
   const filters = query.filters.map((filter) =>
     spec.lowerFilter(
       resolveFilterColumn(view, filter.column),

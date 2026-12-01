@@ -105,7 +105,7 @@ function mapFilters(
   view: ViewDeclarationType,
 ): Filter[] {
   // Validate all filters before processing
-  validateFilters(filters, view);
+  validateFilters(filters, view, { numericMetadata: false });
 
   const actualTableName = baseTableName(view);
 

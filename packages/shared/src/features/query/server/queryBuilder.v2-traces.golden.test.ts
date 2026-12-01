@@ -225,6 +225,17 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   // routes the outer events read to events_full; the root-event subquery
   // reads no truncated column and stays on events_core
   ["metadata contains", METADATA_FULL],
+  // toFloat64OrNull parses the truncated value, so it stays on events_core
+  [
+    "metadata numberObject >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
+    },
+  ],
   // presence only: `not(has(names, k))`, stays on events_core
   [
     "metadata is not set",
@@ -276,17 +287,6 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
 
 // Rejected before SQL is built.
 const REJECTED_FILTERS: ReadonlyArray<[string, Filter]> = [
-  // no numeric metadata lowering on traces
-  [
-    "metadata numberObject",
-    {
-      column: "metadata",
-      type: "numberObject",
-      key: "latency_ms",
-      operator: ">",
-      value: 200,
-    },
-  ],
   [
     "metadata contains empty-value",
     {

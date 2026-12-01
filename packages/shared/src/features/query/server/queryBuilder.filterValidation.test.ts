@@ -635,6 +635,44 @@ describe("queryBuilder DateTime64 parameter encoding", () => {
   });
 });
 
+describe("numeric metadata filters", () => {
+  const numericMetadataFilter = {
+    column: "metadata",
+    type: "numberObject",
+    key: "latency_ms",
+    operator: ">",
+    value: 200,
+  } as FilterCondition;
+
+  it.each([
+    "observations",
+    "traces",
+    "scores-numeric",
+    "scores-categorical",
+    "scores-boolean",
+  ] as const)(
+    "compiles a numeric metadata filter on the v2 %s view",
+    async (view) => {
+      const { query } = await buildQueryWithFilter(
+        numericMetadataFilter,
+        { view },
+        "v2",
+      );
+
+      expect(query).toMatch(/toFloat64OrNull\(/);
+    },
+  );
+
+  it.each(["observations", "scores-numeric"] as const)(
+    "rejects a numeric metadata filter on the v1 %s view, which builds SQL text",
+    async (view) => {
+      await expect(
+        buildQueryWithFilter(numericMetadataFilter, { view }, "v1"),
+      ).rejects.toThrow("Metadata filters require type 'stringObject'");
+    },
+  );
+});
+
 describe("toolCallInvocations measure", () => {
   it("auto-includes distinct calledToolNames in a two-level query", async () => {
     const { query: compiledQuery } = await new QueryBuilder(
