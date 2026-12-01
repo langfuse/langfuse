@@ -36,4 +36,5 @@ jobs:
           # patches/ holds pnpm-patch diffs of vendored (often minified)
           # package code, whose identifiers are not prose. The guardrail-rules
           # pkg/ is generated bindings with the wasm module embedded as base64.
-          skip: "./.git,./patches,./packages/ai-gateway-guardrail-rules/pkg"
+          # The dumb-init license files are third-party notices kept verbatim.
+          skip: "./.git,./patches,./packages/ai-gateway-guardrail-rules/pkg,./scripts/docker/dumb-init/LICENSE-*"
