@@ -1,10 +1,14 @@
+import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
+import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
+import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { getEvaluatorNameStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/evaluatorSetupSteps";
 import {
   applyEvaluatorSuggestion,
   getEvaluatorVersionDefinition,
+  getInitialEvaluatorTargetObject,
   restoreEvaluatorVersion,
   shouldOfferRuleAttachment,
 } from "./EvaluatorSetupPage";
@@ -123,5 +127,78 @@ describe("applyEvaluatorSuggestion", () => {
 
     expect(applyEvaluatorSuggestion("Quality judge", setSuggestion)).toBe(true);
     expect(setSuggestion).toHaveBeenCalledWith("Quality judge");
+  });
+});
+
+describe("getInitialEvaluatorTargetObject", () => {
+  const managedDraft = (key: string) => {
+    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
+      (candidate) => candidate.key === key,
+    );
+    expect(template).toBeDefined();
+    return managedTemplateToEvaluatorSetupDraft(template!);
+  };
+
+  it("defaults managed LLM-as-a-judge and decision-model templates to traces when trace evals are available", () => {
+    for (const key of [
+      "agent-execution-quality",
+      "groundedness",
+      "chat-intent",
+    ]) {
+      const target = getInitialEvaluatorTargetObject({
+        mode: "create",
+        creationSource: { type: "managed", templateKey: key },
+        initialDraft: managedDraft(key),
+        traceEvalsAvailable: true,
+      });
+
+      expect(target).toBe(TopicsTargetObject);
+      expect(
+        createEvaluatorSetupStore({
+          initialEvaluator: managedDraft(key),
+          initialTargetObject: target,
+          mode: "create",
+        }).getState().targetObject,
+      ).toBe(TopicsTargetObject);
+    }
+  });
+
+  it("keeps observations for managed templates when trace evals are unavailable, for observation code templates, and for scratch creation", () => {
+    expect(
+      getInitialEvaluatorTargetObject({
+        mode: "create",
+        creationSource: {
+          type: "managed",
+          templateKey: "agent-execution-quality",
+        },
+        initialDraft: managedDraft("agent-execution-quality"),
+        traceEvalsAvailable: false,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      getInitialEvaluatorTargetObject({
+        mode: "create",
+        creationSource: { type: "managed", templateKey: "all-caps" },
+        initialDraft: managedDraft("all-caps"),
+        traceEvalsAvailable: true,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      getInitialEvaluatorTargetObject({
+        mode: "create",
+        creationSource: { type: "scratch" },
+        initialDraft: null,
+        traceEvalsAvailable: true,
+      }),
+    ).toBeUndefined();
+
+    expect(
+      getInitialEvaluatorTargetObject({
+        mode: "edit",
+        initialTargetObject: EvalTargetObject.EVENT,
+      }),
+    ).toBe(EvalTargetObject.EVENT);
   });
 });

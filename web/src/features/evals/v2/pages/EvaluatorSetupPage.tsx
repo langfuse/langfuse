@@ -172,6 +172,34 @@ export function getEvaluatorVersionDefinition(
 }
 
 /** @internal */
+export function getInitialEvaluatorTargetObject(
+  params:
+    | {
+        mode: "edit";
+        initialTargetObject?: EvaluatorTargetObject;
+      }
+    | {
+        mode: "create";
+        creationSource: EvaluatorCreationSource;
+        initialDraft: EvaluatorSetupDraft | null;
+        traceEvalsAvailable: boolean;
+      },
+): EvaluatorTargetObject | undefined {
+  if (params.mode === "edit") return params.initialTargetObject;
+  if (!params.traceEvalsAvailable) return undefined;
+  // Managed code templates read ctx.observation, so only judge and decision
+  // model templates default to trace transcripts.
+  if (
+    params.creationSource.type === "managed" &&
+    params.initialDraft !== null &&
+    params.initialDraft.definition.type !== "CODE"
+  ) {
+    return TopicsTargetObject;
+  }
+  return undefined;
+}
+
+/** @internal */
 export function restoreEvaluatorVersion({
   store,
   version,
@@ -259,7 +287,17 @@ export function EvaluatorSetupPage(
       initialSampleFilter: initialEvaluator?.sampleFilter,
       initialType: props.mode === "create" ? props.initialType : undefined,
       initialTargetObject:
-        props.mode === "edit" ? props.initialTargetObject : undefined,
+        props.mode === "edit"
+          ? getInitialEvaluatorTargetObject({
+              mode: "edit",
+              initialTargetObject: props.initialTargetObject,
+            })
+          : getInitialEvaluatorTargetObject({
+              mode: "create",
+              creationSource: props.creationSource,
+              initialDraft: props.initialDraft,
+              traceEvalsAvailable,
+            }),
       defaultModel: projectDefaultModel.defaultModel,
       mode: props.mode,
     }),
