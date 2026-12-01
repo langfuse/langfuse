@@ -177,14 +177,27 @@ function createTokenCredential(
 
   // Chain AKS workload identity before IMDS/App Service managed identity without
   // spawning local developer CLI subprocesses on server request paths.
+  // WorkloadIdentityCredential throws CredentialUnavailableError in its
+  // constructor when AKS env vars are absent, so fall back to managed identity.
   const clientId = credential.managedIdentityClientId;
-  const workloadIdentity = new WorkloadIdentityCredential(
-    clientId ? { clientId, retryOptions } : { retryOptions },
+  const credentials: TokenCredential[] = [];
+  try {
+    credentials.push(
+      new WorkloadIdentityCredential(
+        clientId ? { clientId, retryOptions } : { retryOptions },
+      ),
+    );
+  } catch (error) {
+    if (!(error instanceof CredentialUnavailableError)) throw error;
+  }
+  credentials.push(
+    clientId
+      ? new ManagedIdentityCredential(clientId, { retryOptions })
+      : new ManagedIdentityCredential({ retryOptions }),
   );
-  const managedIdentity = clientId
-    ? new ManagedIdentityCredential(clientId, { retryOptions })
-    : new ManagedIdentityCredential({ retryOptions });
-  return new ChainedTokenCredential(workloadIdentity, managedIdentity);
+  return credentials.length === 1
+    ? credentials[0]!
+    : new ChainedTokenCredential(...credentials);
 }
 
 async function fetchEntraToken(

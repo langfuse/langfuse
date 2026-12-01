@@ -21,6 +21,7 @@ const identityMock = vi.hoisted(() => ({
   clientSecretCalls: [] as unknown[][],
   workloadIdentityCalls: [] as unknown[][],
   managedIdentityCalls: [] as unknown[][],
+  workloadIdentityConstructorError: undefined as Error | undefined,
   getToken: vi.fn(),
 }));
 
@@ -39,11 +40,17 @@ vi.mock("@azure/identity", async (importOriginal) => {
     WorkloadIdentityCredential: class {
       constructor(...args: unknown[]) {
         identityMock.workloadIdentityCalls.push(args);
+        if (identityMock.workloadIdentityConstructorError) {
+          throw identityMock.workloadIdentityConstructorError;
+        }
       }
     },
     ManagedIdentityCredential: class {
       constructor(...args: unknown[]) {
         identityMock.managedIdentityCalls.push(args);
+      }
+      getToken(scope: string, options?: unknown) {
+        return identityMock.getToken("managed-identity-only", scope, options);
       }
     },
     ChainedTokenCredential: class {
@@ -108,6 +115,7 @@ describe("getAzureEntraAccessToken", () => {
     identityMock.clientSecretCalls.length = 0;
     identityMock.workloadIdentityCalls.length = 0;
     identityMock.managedIdentityCalls.length = 0;
+    identityMock.workloadIdentityConstructorError = undefined;
     identityMock.getToken.mockReset();
   });
 
@@ -268,5 +276,29 @@ describe("getAzureEntraAccessToken", () => {
       status: 401,
       isCredentialError: true,
     });
+  });
+
+  it("falls back to ManagedIdentityCredential when WorkloadIdentityCredential throws CredentialUnavailableError in its constructor", async () => {
+    identityMock.workloadIdentityConstructorError =
+      new CredentialUnavailableError("AZURE_FEDERATED_TOKEN_FILE is missing");
+    identityMock.getToken.mockResolvedValueOnce({
+      token: "imds-managed-identity-token",
+      expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
+    });
+
+    const token = await getAzureEntraAccessToken({
+      credential: {
+        type: "default-credentials",
+        managedIdentityClientId: "vm-mi-client-id",
+      },
+      scope: AZURE_FOUNDRY_TOKEN_SCOPE,
+    });
+    expect(token).toBe("imds-managed-identity-token");
+    expect(identityMock.getToken).toHaveBeenCalledWith(
+      "managed-identity-only",
+      AZURE_FOUNDRY_TOKEN_SCOPE,
+      expect.anything(),
+    );
+    expect(identityMock.managedIdentityCalls[0]?.[0]).toBe("vm-mi-client-id");
   });
 });
