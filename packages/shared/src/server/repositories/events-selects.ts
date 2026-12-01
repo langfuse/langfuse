@@ -685,16 +685,24 @@ function pickSelects<M extends Record<string, EventsSelection>>(
 }
 
 /**
- * The expression builder of a query that reads a full events row as `e`,
- * alone or beside other relations (`events as e left join scores_agg as s`).
- * Anything else resolves to `never`: no `e` in scope (`traces as t`, a CTE
- * named `e` that the FROM does not read), no FROM (`selectNoFrom`), or an `e`
- * missing an events column (`observations as e`, a narrower subquery, a
- * left-joined `e` whose columns turn nullable). `ExpressionBuilder` alone
- * would accept the narrower `e`, because it is contravariant in `DB`. Joins
- * need no type check: the helpers write every column `e.…`, and the compiler
- * rejects an unqualified column in a select that reads several relations
- * (`compiler.ts`, README "Qualify every column…").
+ * The expression builder of a query that reads a full events row as `e`.
+ *
+ * Accepted, `e` alone or beside other relations:
+ * - `events as e`
+ * - `events as e left join scores_agg as s`
+ *
+ * Anything else resolves to `never`:
+ * - no `e` in scope: `traces as t`, or a CTE named `e` the FROM does not read;
+ * - no FROM: `selectNoFrom`;
+ * - an `e` missing an events column: `observations as e`, a narrower
+ *   subquery, a left-joined `e` (its columns turn nullable).
+ *
+ * The `[DB] extends [EventsDb]` check rejects the narrower `e`, which
+ * `ExpressionBuilder<DB, TB>` accepts since it is contravariant in `DB`.
+ *
+ * Joins need no type check: the helpers write every column `e.…`, and the
+ * compiler rejects an unqualified column in a select that reads several
+ * relations (`compiler.ts`, README "Qualify every column…").
  */
 type ReadsEvents<DB, TB extends keyof DB> = ExpressionBuilder<DB, TB> &
   ([DB] extends [EventsDb] ? (["e"] extends [TB] ? unknown : never) : never);
