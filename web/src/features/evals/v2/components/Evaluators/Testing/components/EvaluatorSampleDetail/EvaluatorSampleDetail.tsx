@@ -70,15 +70,15 @@ function NoMessagesEmptyState() {
           accent="none"
         />
         <EmptyState.Title level="h4">
-          No messages found in this trace
+          This trace cannot be evaluated
         </EmptyState.Title>
         <EmptyState.Description>
-          For now, trace evaluations only run on traces that produce messages.
-          Try another trace, or read the docs to learn more.
+          Evaluations only run on traces that produce messages. Check the docs
+          to see why this trace produced none.
         </EmptyState.Description>
         <EmptyState.Actions>
           <Button
-            text="Read the docs"
+            text="Open docs"
             variant="secondary"
             href={TRACE_EVALUATION_DOCS_HREF}
           />
