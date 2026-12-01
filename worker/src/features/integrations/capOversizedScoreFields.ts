@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import type { AnalyticsScoreEvent } from "@langfuse/shared/src/server";
 
 // PostHog capture JSON-encodes the event a second time into a Kafka message
