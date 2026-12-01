@@ -22,7 +22,11 @@ import {
   type StorageService,
 } from "@langfuse/shared/src/server";
 import { metricAggregations, viewDeclarations } from "@langfuse/shared/query";
-import { prisma } from "@langfuse/shared/src/db";
+import {
+  prisma,
+  Prisma,
+  withPostgresConnectionRetry,
+} from "@langfuse/shared/src/db";
 import { env } from "../env";
 import { exportMediaUsageHourly } from "./coreDataMediaUsageExport";
 
@@ -278,16 +282,64 @@ export const mapProjectToCoreDataRow = ({
   hasDefaultName: project.name === DEFAULT_STARTER_PROJECT_NAME,
 });
 
-type PromptCoreDataInput = { labels: string[] } & Record<string, unknown>;
+type PromptCoreDataPageRow = {
+  id: string;
+  name: string;
+  projectId: string;
+  version: number;
+  createdBy: string;
+  type: string;
+  labelCount: number;
+  hasProductionLabel: boolean;
+  tagCount: number;
+  hasCommitMessage: boolean;
+  commitMessageChars: number | null;
+  configChars: number;
+  storedPromptBytes: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
 
+/**
+ * Reads one keyset page of prompts with counts computed in Postgres, so label
+ * and tag values, config values and commit messages never leave the database.
+ * configChars is the length of the stored json text, which needs no parsing
+ * because the column is json rather than jsonb. storedPromptBytes is the
+ * stored, possibly compressed, size of the prompt for text and chat prompts;
+ * Postgres reads it from the value header without loading the body. Counts
+ * are cast to int because bigint cannot be serialized to JSON. The
+ * connection-retry extension skips raw queries, so this read-only page is
+ * retried explicitly as a findMany.
+ */
 /** @internal */
-export const mapPromptToCoreDataRow = ({
-  labels,
-  ...prompt
-}: PromptCoreDataInput) => ({
-  ...prompt,
-  ...countLabels(labels, PRODUCTION_LABEL),
-});
+export const fetchPromptCoreDataPage = ({
+  lastRow,
+  take,
+}: TablePageArgs<{ id: string }>) =>
+  withPostgresConnectionRetry({ model: "Prompt", operation: "findMany" }, () =>
+    prisma.$queryRaw<PromptCoreDataPageRow[]>(Prisma.sql`
+    SELECT
+      p.id,
+      p.name,
+      p.project_id AS "projectId",
+      p.version,
+      p.created_by AS "createdBy",
+      p.type,
+      coalesce(cardinality(p.labels), 0)::int AS "labelCount",
+      coalesce(${PRODUCTION_LABEL} = ANY(p.labels), false) AS "hasProductionLabel",
+      coalesce(cardinality(p.tags), 0)::int AS "tagCount",
+      (p.commit_message IS NOT NULL) AS "hasCommitMessage",
+      length(p.commit_message) AS "commitMessageChars",
+      length(p.config::text) AS "configChars",
+      pg_column_size(p.prompt) AS "storedPromptBytes",
+      p.created_at AS "createdAt",
+      p.updated_at AS "updatedAt"
+    FROM prompts p
+    ${lastRow ? Prisma.sql`WHERE p.id > ${lastRow.id}` : Prisma.empty}
+    ORDER BY p.id ASC
+    LIMIT ${take}
+  `),
+  );
 
 type SkillCoreDataInput = {
   labels: string[];
@@ -972,23 +1024,7 @@ export const coreDataTableExports: Array<
     uploadTableCoreDataJsonl({
       ...args,
       tableName: "prompts",
-      fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
-        prisma.prompt.findMany({
-          take,
-          ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
-          orderBy: { id: "asc" },
-          select: {
-            id: true,
-            name: true,
-            projectId: true,
-            version: true,
-            createdBy: true,
-            labels: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        }),
-      mapRow: mapPromptToCoreDataRow,
+      fetchPage: fetchPromptCoreDataPage,
     }),
   (args) =>
     uploadTableCoreDataJsonl({

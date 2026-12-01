@@ -26,6 +26,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled = false,
   error,
   loading: externalLoading = false,
+  noCapture = false,
   onAfterDismiss,
   onConfirm,
   text,
@@ -41,6 +42,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled?: boolean;
   error?: string;
   loading?: boolean;
+  noCapture?: boolean;
   onAfterDismiss?: () => void;
   onConfirm: ConfirmationDialogValueCallback<TValue, void | Promise<void>>;
   text: ConfirmationDialogContent<TValue>;
@@ -82,6 +84,7 @@ function ConfirmationDialogController<TValue = undefined>({
       renderDialog={({ closeDialog }) => (
         <Dialog
           title={resolvedTitle}
+          noCapture={noCapture}
           actions={[
             {
               disabled:

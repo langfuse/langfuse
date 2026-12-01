@@ -218,6 +218,7 @@ pub(crate) struct ExecutionCapture {
     parse_growth: Option<ResponseParseGrowth>,
     parse_reservation: Option<Box<dyn Send + Sync>>,
     rejection: Option<GatewayRejection>,
+    suppress_input: bool,
     suppress_output: bool,
 }
 
@@ -245,6 +246,7 @@ impl ExecutionCapture {
             parse_growth: None,
             parse_reservation: None,
             rejection: None,
+            suppress_input: false,
             suppress_output: false,
         }
     }
@@ -315,6 +317,7 @@ impl ExecutionCapture {
             parse_growth: None,
             parse_reservation: None,
             rejection: None,
+            suppress_input: false,
             suppress_output: false,
         }
     }
@@ -386,6 +389,13 @@ impl ExecutionCapture {
     /// guardrail block) so `finish` still records upstream usage and charges spend.
     pub(crate) fn record_rejection(&mut self, rejection: GatewayRejection) {
         self.rejection = Some(rejection);
+    }
+
+    /// Drops captured request input while preserving requested model, parameters,
+    /// and request metadata so refused requests on keys with `REDACT`/`ENFORCE`
+    /// guardrails do not persist unredacted input in FULL ingestion.
+    pub(crate) fn suppress_input(&mut self) {
+        self.suppress_input = true;
     }
 
     /// Drops captured model output while preserving usage, model, and status
@@ -469,6 +479,15 @@ impl ExecutionCapture {
 
     fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
         let (api_format, mut inference) = self.protocol.take()?.into_facts();
+        // Only replace a captured input so USAGE mode and existing omissions
+        // (size_limit, content_encoding) stay unchanged.
+        if self.suppress_input && inference.input.take().is_some() {
+            inference.input_complete = false;
+            inference.input_omission = Some(InputOmission {
+                reason: InputOmissionReason::Guardrail,
+                body_bytes: self.request_body_bytes,
+            });
+        }
         if self.suppress_output {
             inference.output = None;
             inference.output_complete = false;

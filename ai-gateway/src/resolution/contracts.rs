@@ -1,4 +1,4 @@
-use super::{ResolutionError, bedrock, valid_token, vertex};
+use super::{ResolutionError, alibaba_cloud, bedrock, valid_token, vertex};
 use crate::aws_sigv4::{AwsSigV4Auth, AwsSigV4Credentials};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use secrecy::{ExposeSecret, SecretString};
@@ -57,6 +57,8 @@ pub enum Provider {
     #[serde(rename = "google_ai_studio")]
     GoogleAiStudio,
     Vertex,
+    #[serde(rename = "alibaba_cloud")]
+    AlibabaCloud,
 }
 
 impl Provider {
@@ -72,18 +74,21 @@ impl Provider {
             Self::Vercel => "vercel",
             Self::GoogleAiStudio => "google_ai_studio",
             Self::Vertex => "vertex",
+            Self::AlibabaCloud => "alibaba_cloud",
         }
     }
 
-    /// Vercel serves every API format. `OpenRouter` and Azure serve every format
-    /// but Decisions, each under its own path, and Bedrock neither Decisions nor
-    /// Embeddings. xAI serves only the `OpenAI` Responses and Chat Completions formats,
-    /// Google AI Studio only Chat Completions and Embeddings, and Vertex AI only its
-    /// OpenAI-compatible Chat Completions endpoint.
+    /// Vercel serves every API format. `OpenRouter`, Azure and Alibaba Cloud serve
+    /// every format but Decisions, each under its own path, and Bedrock neither
+    /// Decisions nor Embeddings. xAI serves only the `OpenAI` Responses and Chat
+    /// Completions formats, Google AI Studio only Chat Completions and Embeddings,
+    /// and Vertex AI only its OpenAI-compatible Chat Completions endpoint.
     pub(crate) fn supports(self, api_format: ApiFormat) -> bool {
         match self {
             Self::OpenAi | Self::Anthropic => api_format.provider() == self,
-            Self::OpenRouter | Self::Azure => api_format != ApiFormat::OpenAiDecisions,
+            Self::OpenRouter | Self::Azure | Self::AlibabaCloud => {
+                api_format != ApiFormat::OpenAiDecisions
+            }
             Self::Xai => matches!(
                 api_format,
                 ApiFormat::OpenAiResponses | ApiFormat::OpenAiChatCompletions
@@ -101,7 +106,9 @@ impl Provider {
         }
     }
 
-    /// The credential scheme follows the API format, so Azure and Bedrock take both.
+    /// The credential scheme follows the API format, so Bedrock takes both.
+    /// Azure takes a Bearer key/token on `OpenAI` formats and either `x-api-key`
+    /// (API key) or `Bearer` (Microsoft Entra ID) on Anthropic Messages.
     /// Bedrock also accepts AWS `SigV4` credentials on every format it supports.
     /// `OpenRouter` and Vercel take a Bearer key on every format, including Anthropic Messages,
     /// and Vertex AI a Google OAuth access token.
@@ -111,6 +118,9 @@ impl Provider {
         }
         if matches!(self, Self::OpenRouter | Self::Vercel | Self::Vertex) {
             return matches!(credential, ProviderCredential::Bearer(_));
+        }
+        if self == Self::Azure && matches!(credential, ProviderCredential::Bearer(_)) {
+            return true;
         }
         matches!(
             (api_format.provider(), credential),
@@ -144,11 +154,12 @@ impl Provider {
             Self::Vercel => base_url == VERCEL_BASE_URL,
             Self::GoogleAiStudio => base_url == GOOGLE_AI_STUDIO_BASE_URL,
             Self::Vertex => vertex::allows_openai_compatible_base_url(base_url),
+            Self::AlibabaCloud => alibaba_cloud::allows_base_url(api_format, base_url),
         }
     }
 
-    /// Bedrock's and Vertex AI's regional hosts and the official origins are fixed, so only a
-    /// user-entered base URL goes through the outbound policy.
+    /// Bedrock's, Vertex AI's and Alibaba Cloud's regional hosts and the official origins
+    /// are fixed, so only a user-entered base URL goes through the outbound policy.
     pub(crate) fn has_custom_base_url(self, base_url: &str) -> bool {
         let official = match self {
             Self::OpenAi => OPENAI_BASE_URL,
@@ -158,7 +169,7 @@ impl Provider {
             Self::Vercel => VERCEL_BASE_URL,
             Self::GoogleAiStudio => GOOGLE_AI_STUDIO_BASE_URL,
             Self::Azure => return true,
-            Self::Bedrock | Self::Vertex => return false,
+            Self::Bedrock | Self::Vertex | Self::AlibabaCloud => return false,
         };
         base_url.trim_end_matches('/') != official
     }
