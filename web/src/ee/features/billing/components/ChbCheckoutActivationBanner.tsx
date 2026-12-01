@@ -4,22 +4,23 @@ import { useRouter } from "next/router";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CHB_CHECKOUT_RETURN_QUERY } from "@/src/ee/features/billing/constants";
+import {
+  CHB_ACTIVATION_MAX_POLLS,
+  CHB_ACTIVATION_POLL_INTERVAL_MS,
+  type ChbCheckoutActivationState,
+  isChbPlanActive,
+  resolveChbCheckoutActivationState,
+} from "@/src/ee/features/billing/utils/chbCheckoutActivation";
 
 import {
   useBillingInformation,
   useRefreshChbBillingState,
 } from "./useBillingInformation";
 
-const POLL_INTERVAL_MS = 3_000;
-// The webhook usually attaches the plan 20-30s after the user is back, so
-// 90s of polling covers it with margin before the banner hands over to the
-// user.
-const MAX_POLLS = 30;
-
-type ActivationPoll = { hasAttachedPlan: boolean; polls: number };
+type ActivationPoll = { isPlanActive: boolean; polls: number };
 
 type ChbCheckoutActivation = {
-  state: "activating" | "activated" | "unconfirmed";
+  state: ChbCheckoutActivationState;
   planLabel: string;
   isChecking: boolean;
   checkAgain: () => void;
@@ -29,8 +30,9 @@ type ChbCheckoutActivation = {
 /**
  * Covers the gap between returning from ClickHouse Billing checkout and the
  * webhook that attaches the plan. Until it lands the session still reads the
- * previous plan, so this re-reads the billing state until the plan arrives.
- * Null when the page was not reached from a CHB checkout.
+ * previous plan, so this re-reads the billing state until the plan is attached
+ * and paid. Null when the page was not reached from a CHB checkout, or when
+ * the plan was already active before this visit waited for it.
  *
  * CHB returns to the same URL whether or not the user paid, so "unconfirmed"
  * after the polling window is not a failure: it is also what an abandoned
@@ -48,23 +50,23 @@ export const useChbCheckoutActivation = (): ChbCheckoutActivation | null => {
   const isActivating =
     returnedFromCheckout &&
     Boolean(chb?.organizationId) &&
-    !chb?.attachedPlanId;
+    !isChbPlanActive(chb);
 
   const activation = useQuery({
     queryKey: ["billing", "chbCheckoutActivation", organization?.id],
     queryFn: async ({ client, queryKey }): Promise<ActivationPoll> => {
       const previous = client.getQueryData<ActivationPoll>(queryKey);
       return {
-        hasAttachedPlan: await refreshChbBillingState(),
+        isPlanActive: isChbPlanActive(await refreshChbBillingState()),
         polls: (previous?.polls ?? 0) + 1,
       };
     },
     enabled: isActivating,
     refetchInterval: (query) =>
-      query.state.data?.hasAttachedPlan ||
-      (query.state.data?.polls ?? 0) >= MAX_POLLS
+      query.state.data?.isPlanActive ||
+      (query.state.data?.polls ?? 0) >= CHB_ACTIVATION_MAX_POLLS
         ? false
-        : POLL_INTERVAL_MS,
+        : CHB_ACTIVATION_POLL_INTERVAL_MS,
     refetchOnWindowFocus: false,
     retry: false,
     gcTime: 0,
@@ -73,9 +75,12 @@ export const useChbCheckoutActivation = (): ChbCheckoutActivation | null => {
 
   if (!returnedFromCheckout || !chb?.organizationId) return null;
 
-  let state: ChbCheckoutActivation["state"] = "activating";
-  if (chb.attachedPlanId) state = "activated";
-  else if ((activation.data?.polls ?? 0) >= MAX_POLLS) state = "unconfirmed";
+  const state = resolveChbCheckoutActivationState({
+    chb,
+    polls: activation.data?.polls ?? 0,
+    isPolling: activation.isFetching,
+  });
+  if (!state) return null;
 
   return {
     state,
@@ -124,7 +129,8 @@ export const ChbCheckoutActivationBanner = ({
         ]}
       >
         If you completed checkout, your plan should be active within a few
-        minutes. Check again shortly, or contact support if it does not appear.
+        minutes. Check again shortly, or contact support if it is still not
+        active.
       </Banner>
     );
   }
