@@ -8,23 +8,18 @@ type ControlledEditorProps = ComponentProps<
 >;
 
 export function FilterBuilderEditor({
-  initialFilters,
-  appliedFilters,
-  onFiltersChange,
+  value,
+  onChange,
   ...props
 }: Pick<
   ControlledEditorProps,
   "columns" | "operators" | "disabled" | "onAnalyticsEvent"
 > & {
-  onFiltersChange: (filters: FilterState) => void;
-  /** Seed for this editing session. Remount to reset an in-progress draft. */
-  initialFilters: FilterState;
-  /** Current applied filters. External replacements discard incomplete edits. */
-  appliedFilters: FilterState;
+  value: FilterState;
+  onChange: (filters: FilterState) => void;
 }) {
   const editor = useFilterEditorSession({
-    initialFilters,
-    appliedFilters,
+    appliedFilters: value,
   });
 
   return (
@@ -35,7 +30,7 @@ export function FilterBuilderEditor({
       onPickerStateChange={editor.setPickerState}
       onDraftChange={(draft, { validFilters }) => {
         editor.editDraft(draft, validFilters);
-        onFiltersChange(validFilters);
+        onChange(validFilters);
       }}
     />
   );

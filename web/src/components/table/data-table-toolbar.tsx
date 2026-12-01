@@ -714,9 +714,8 @@ export function DataTableToolbar<TData, TValue>({
                     <div className="min-h-0 flex-1 overflow-y-auto p-4">
                       <FilterBuilderEditor
                         columns={filterBuilderColumns}
-                        initialFilters={filterState}
-                        appliedFilters={filterState}
-                        onFiltersChange={setFilterState}
+                        value={filterState}
+                        onChange={setFilterState}
                       />
                     </div>
                   </SheetContent>

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { isEqual } from "lodash";
 import { WandSparkles } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -24,7 +25,7 @@ export function FilterBuilderDropdown({
 }: Pick<EditorProps, "columns"> & {
   /** Current applied filters. */
   value: FilterState;
-  onChange: EditorProps["onFiltersChange"];
+  onChange: EditorProps["onChange"];
   aiFilterGeneration?: ComponentProps<typeof AiFilterPanel>;
   replacement?: { filters: FilterState; version: number };
   onAfterOpenChange?: (open: boolean) => void;
@@ -80,12 +81,12 @@ export function FilterBuilderDropdown({
               {...aiFilterGeneration}
             />
           )}
-          <FilterBuilderEditor
+          <DropdownFilterEditor
             key={replacement?.version ?? 0}
             {...editorProps}
-            onFiltersChange={onChange}
-            initialFilters={replacement?.filters ?? value}
-            appliedFilters={value}
+            onChange={onChange}
+            replacement={replacement?.filters}
+            value={value}
             onAnalyticsEvent={onAnalyticsEvent}
           />
         </div>
@@ -93,6 +94,34 @@ export function FilterBuilderDropdown({
     >
       {(controls) => children({ ...controls, open, clear })}
     </FloatingController>
+  );
+}
+
+function DropdownFilterEditor({
+  replacement,
+  value,
+  onChange,
+  ...props
+}: EditorProps & { replacement?: FilterState }) {
+  const [pendingReplacement, setPendingReplacement] = useState(() => {
+    if (replacement && !isEqual(replacement, value)) {
+      return { filters: replacement, previousValue: value };
+    }
+  });
+
+  return (
+    <FilterBuilderEditor
+      {...props}
+      value={
+        pendingReplacement && isEqual(pendingReplacement.previousValue, value)
+          ? pendingReplacement.filters
+          : value
+      }
+      onChange={(filters) => {
+        setPendingReplacement(undefined);
+        onChange(filters);
+      }}
+    />
   );
 }
 

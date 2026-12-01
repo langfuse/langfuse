@@ -16,22 +16,21 @@ const defaultArgs = {
       options: [{ value: "production" }, { value: "staging" }],
     },
   ],
-  initialFilters: [],
-  appliedFilters: [],
-  onFiltersChange: fn(),
+  value: [],
+  onChange: fn(),
 } satisfies ComponentProps<typeof FilterBuilderEditor>;
 
 const meta = preview.meta({
   component: FilterBuilderEditor,
   render: function Render(args) {
-    const [appliedFilters, setAppliedFilters] = useState(args.initialFilters);
+    const [value, setValue] = useState(args.value);
     return (
       <FilterBuilderEditor
         {...args}
-        appliedFilters={appliedFilters}
-        onFiltersChange={(filters) => {
-          setAppliedFilters(filters);
-          args.onFiltersChange(filters);
+        value={value}
+        onChange={(filters) => {
+          setValue(filters);
+          args.onChange(filters);
         }}
       />
     );
@@ -54,7 +53,7 @@ export const NumericMetadata = meta.story({
         numericValues: true,
       },
     ],
-    initialFilters: [
+    value: [
       {
         column: "Metadata",
         type: "numberObject",
@@ -64,7 +63,7 @@ export const NumericMetadata = meta.story({
       },
       { column: "Name", type: "string", operator: "=", value: "old" },
     ],
-    onFiltersChange: fn(),
+    onChange: fn(),
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
@@ -72,8 +71,8 @@ export const NumericMetadata = meta.story({
       ">",
     );
     await userEvent.type(canvas.getByRole("textbox", { name: "Value" }), "!");
-    await expect(args.onFiltersChange).toHaveBeenLastCalledWith([
-      args.initialFilters[0],
+    await expect(args.onChange).toHaveBeenLastCalledWith([
+      args.value[0],
       { column: "Name", type: "string", operator: "=", value: "old!" },
     ]);
   },
@@ -85,7 +84,7 @@ const initialFilters: FilterState = [
 
 export const KeyboardOperatorSelection = meta.story({
   name: "(Test) Select an operator with the keyboard",
-  args: { ...defaultArgs, initialFilters, onFiltersChange: fn() },
+  args: { ...defaultArgs, value: initialFilters, onChange: fn() },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const page = within(canvasElement.ownerDocument.body);
@@ -97,7 +96,7 @@ export const KeyboardOperatorSelection = meta.story({
     ).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{ArrowDown}{Enter}");
     await expect(operator).toHaveTextContent("contains");
-    await expect(args.onFiltersChange).toHaveBeenLastCalledWith([
+    await expect(args.onChange).toHaveBeenLastCalledWith([
       { column: "Name", type: "string", operator: "contains", value: "old" },
     ]);
   },
@@ -105,9 +104,9 @@ export const KeyboardOperatorSelection = meta.story({
 
 export const ExternalFilters = meta.story({
   name: "(Test) Apply external filters after an edit",
-  args: { ...defaultArgs, initialFilters, onFiltersChange: fn() },
+  args: { ...defaultArgs, value: initialFilters, onChange: fn() },
   render: function Render(args) {
-    const [appliedFilters, setAppliedFilters] = useState(args.initialFilters);
+    const [appliedFilters, setAppliedFilters] = useState(args.value);
     return (
       <>
         <button
@@ -132,10 +131,10 @@ export const ExternalFilters = meta.story({
         </button>
         <FilterBuilderEditor
           {...args}
-          appliedFilters={appliedFilters}
-          onFiltersChange={(filters) => {
+          value={appliedFilters}
+          onChange={(filters) => {
             setAppliedFilters(filters);
-            args.onFiltersChange(filters);
+            args.onChange(filters);
           }}
         />
       </>
@@ -155,6 +154,6 @@ export const ExternalFilters = meta.story({
       canvas.getByRole("button", { name: "Restore edited filters" }),
     );
     await expect(value()).toHaveValue("old!");
-    await expect(args.onFiltersChange).toHaveBeenCalledTimes(1);
+    await expect(args.onChange).toHaveBeenCalledTimes(1);
   },
 });

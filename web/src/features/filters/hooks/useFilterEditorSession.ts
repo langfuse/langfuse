@@ -7,19 +7,12 @@ type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
 type Draft = EditorProps["draft"];
 
 export function useFilterEditorSession({
-  initialFilters,
   appliedFilters,
   editorFilters = appliedFilters,
 }: {
-  initialFilters: FilterState;
   appliedFilters: FilterState;
   editorFilters?: FilterState;
 }) {
-  const [replacement, setReplacement] = useState(() => {
-    if (!isEqual(initialFilters, editorFilters)) {
-      return { filters: initialFilters, replaces: editorFilters };
-    }
-  });
   const [incompleteEdits, setIncompleteEdits] = useState<{
     rows: { index: number; filter: Draft[number] }[];
     applied: FilterState;
@@ -38,11 +31,7 @@ export function useFilterEditorSession({
     }
   }, [replacedAppliedFilters]);
 
-  let filters = editorFilters;
-  if (replacement && isEqual(replacement.replaces, editorFilters)) {
-    filters = replacement.filters;
-  }
-  const draft: Draft[number][] = [...filters];
+  const draft: Draft[number][] = [...editorFilters];
   if (incompleteEdits && !replacedAppliedFilters) {
     for (const { index, filter } of incompleteEdits.rows) {
       draft.splice(index, 0, filter);
@@ -60,7 +49,6 @@ export function useFilterEditorSession({
       setIncompleteEdits(
         rows.length > 0 ? { rows, applied: validFilters } : undefined,
       );
-      setReplacement(undefined);
     },
   };
 }

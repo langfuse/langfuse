@@ -30,7 +30,6 @@ export function ObservationFilterBuilder({
     (filter) => !unsupported.includes(filter),
   );
   const editor = useFilterEditorSession({
-    initialFilters: editorFilters,
     editorFilters,
     appliedFilters: filterState,
   });

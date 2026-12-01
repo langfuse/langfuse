@@ -1270,9 +1270,8 @@ export const InnerEvaluatorForm = (props: {
                                       }))
                                     : columns
                                 }
-                                initialFilters={visibleFilters}
-                                appliedFilters={visibleFilters}
-                                onFiltersChange={(value) => {
+                                value={visibleFilters}
+                                onChange={(value) => {
                                   const storedFilters = persistColumnId
                                     ? value.map((filter) => ({
                                         ...filter,

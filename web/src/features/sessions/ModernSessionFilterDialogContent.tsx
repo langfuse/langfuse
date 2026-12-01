@@ -52,9 +52,8 @@ export function ModernSessionFilterDialogContent({
       <DialogBody className="overflow-y-auto">
         <FilterBuilderEditor
           columns={filterColumns}
-          initialFilters={initialFilters}
-          appliedFilters={filters}
-          onFiltersChange={setFilters}
+          value={filters}
+          onChange={setFilters}
         />
       </DialogBody>
       <DialogFooter>

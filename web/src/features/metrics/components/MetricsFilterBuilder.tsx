@@ -59,7 +59,6 @@ function MetricsFilterEditor({
     resolvesToColumn(filter, columns),
   );
   const editor = useFilterEditorSession({
-    initialFilters: renderable,
     editorFilters: renderable,
     appliedFilters: filters,
   });
