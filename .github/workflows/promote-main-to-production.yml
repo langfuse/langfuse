@@ -1,0 +1,67 @@
+name: Promote Main to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type 'promote' to confirm force-pushing main to production"
+        required: true
+        type: string
+
+concurrency:
+  group: promote-main-to-production
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: "protected branches"
+    permissions:
+      contents: read
+    steps:
+      - name: Validate confirmation
+        run: |
+          set -euo pipefail
+          if [ "${INPUT_CONFIRM}" != "promote" ]; then
+            echo "Input 'confirm' must be 'promote'."
+            exit 1
+          fi
+        env:
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Print commit refs
+        run: |
+          set -euo pipefail
+          git fetch origin main production
+          echo "main: $(git rev-parse origin/main)"
+          if git show-ref --verify --quiet refs/remotes/origin/production; then
+            echo "production (before): $(git rev-parse origin/production)"
+          else
+            echo "production (before): <branch does not exist>"
+          fi
+
+      - name: Create release GitHub App token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
+      - name: Force push main to production
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git push origin "+refs/remotes/origin/main:refs/heads/production"

@@ -1,0 +1,72 @@
+on:
+  workflow_dispatch:
+  push:
+    # Pattern matched against refs/tags
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+" # Semantic version tags (any major line)
+
+permissions: {}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: "protected branches"
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # Always checkout main even for tagged releases
+          fetch-depth: 0
+          persist-credentials: false
+      # Releases can be cut from `main` and from OSS maintenance branches
+      # (e.g. `v3`). Only tags whose commit is on `main` may promote to
+      # production — a maintenance-branch tag must never deploy whatever
+      # happens to be on `main` to Langfuse Cloud.
+      - name: Check released commit is on main
+        id: guard
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          RELEASED_COMMIT="$(git rev-parse "${GITHUB_REF_NAME}^{commit}")"
+          if git merge-base --is-ancestor "$RELEASED_COMMIT" origin/main; then
+            echo "promote=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${GITHUB_REF_NAME} is not on main (maintenance-branch release) — skipping production promotion"
+            echo "promote=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Create release GitHub App token
+        if: steps.guard.outputs.promote == 'true'
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+      - name: Push to production
+        if: steps.guard.outputs.promote == 'true'
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git push origin "+refs/remotes/origin/main:refs/heads/production"
+
+  notify-slack-on-failure:
+    needs: release
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Notify Slack
+        uses: ./.github/actions/notify-slack-failure
+        with:
+          message: "❌ Release failed on ${{ github.ref_name }}"
+          webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
