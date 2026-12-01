@@ -1,7 +1,6 @@
 /* eslint-disable no-nested-ternary */
 import { useRef, type RefObject } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   type TableSelectionStoreLike,
   useTableRowIsSelected,
@@ -209,7 +208,7 @@ export function TableSelectionManager<TData>({
       size: 32,
       isFixedPosition: true,
       isPinnedLeft: true,
-      loadingCell: <Skeleton className="h-4 w-4 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-4 w-4 shrink-0 rounded-sm" />,
       // eslint-disable-next-line react/no-unstable-nested-components
       header: ({ table }: { table: Table<TData> }) => (
         <SelectionHeaderCheckbox

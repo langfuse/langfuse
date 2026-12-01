@@ -1,4 +1,4 @@
-import { ListTree, Pencil, RotateCcw, Trash } from "@langfuse/icons";
+import { Ban, ListTree, Pencil, RotateCcw, Trash } from "@langfuse/icons";
 import { formatDistanceToNowStrict } from "date-fns";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -8,7 +8,6 @@ import { createBadgeListTableColumn } from "@/src/components/design-system/table
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createUserTableColumn } from "@/src/components/design-system/table/columns/createUserTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 import type {
   AsyncTableData,
@@ -17,12 +16,17 @@ import type {
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { isApiKeyExpired } from "@/src/features/apiKey/helpers/isApiKeyExpired";
 import { GATEWAY_API_KEY_LAST_USED_WINDOW_DAYS } from "@/src/features/ai-gateway/constants/gatewayApiKeyLastUsed";
+import {
+  GATEWAY_ADMIN_SET_BUDGET_RESET_REASON,
+  GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON,
+} from "@/src/features/ai-gateway/constants/gatewayAdminSetBudgetReasons";
 import { GatewayApiKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeysEmptyState/GatewayApiKeysEmptyState";
 import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/GatewayDefaultBudgetTag/GatewayDefaultBudgetTag";
 import { GatewaySpendBudgetBadge } from "@/src/features/ai-gateway/components/GatewaySpendBudgetBadge/GatewaySpendBudgetBadge";
 import { GatewayApiKeyModelsCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyModelsCell/GatewayApiKeyModelsCell";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
+import { isGatewayApiKeyBudgetLockedByAdmin } from "@/src/features/ai-gateway/fns/spendLimits/isGatewayApiKeyBudgetLockedByAdmin";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 
 type GatewayApiKey = {
@@ -32,6 +36,8 @@ type GatewayApiKey = {
   /** The organization's default key budget, which caps the key while it has no `spendLimit` of its own. */
   defaultSpendLimit?: GatewaySpendLimit | null;
   hasSeveralSpendLimits: boolean;
+  /** False for a member when a gateway admin set the key's budget or it has the default. */
+  canResetBudget: boolean;
   apiKey: {
     id: string;
     publicKey: string;
@@ -51,7 +57,7 @@ type GatewayApiKey = {
   spentUsd?: number;
 };
 
-const lastUsedSkeleton = <Skeleton className="h-4 w-1/2" />;
+const lastUsedSkeleton = <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
 
 /** `isTracked` is false when gateway traffic is not recorded (ingestion mode `NONE` or no active ingestion project). */
 type GatewayApiKeysLastUsedState =
@@ -61,7 +67,9 @@ type GatewayApiKeysLastUsedState =
 
 type GatewayApiKeysSpendState = { status: "loading" | "error" | "success" };
 
-const budgetSkeleton = <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />;
+const budgetSkeleton = (
+  <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />
+);
 
 export function GatewayApiKeysTable({
   data,
@@ -196,7 +204,7 @@ export function GatewayApiKeysTable({
       sensitive: true,
       hideBelowMd: true,
       enableResizing: false,
-      loadingCell: <Skeleton className="h-5 w-16 shrink-0 rounded-sm" />,
+      loadingCell: <div className="bg-skeleton h-5 w-16 shrink-0 rounded-sm" />,
       renderCell: (patterns) => (
         <GatewayApiKeyModelsCell patterns={patterns ?? null} />
       ),
@@ -222,11 +230,11 @@ export function GatewayApiKeysTable({
       id: "resetBudget",
       type: "item" as const,
       title: "Reset budget",
-      icon: RotateCcw,
-      disabled:
-        row.spendLimit || row.defaultSpendLimit
-          ? undefined
-          : { reason: "This key has no budget to reset." },
+      icon: isGatewayApiKeyBudgetLockedByAdmin(row) ? Ban : RotateCcw,
+      description: isGatewayApiKeyBudgetLockedByAdmin(row)
+        ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
+        : undefined,
+      disabled: getResetBudgetDisabled(row),
       onClick: () => onResetBudget(row),
     },
     ...(ingestionProjectId
@@ -280,6 +288,16 @@ export function GatewayApiKeysTable({
       }
     />
   );
+}
+
+function getResetBudgetDisabled(row: GatewayApiKey) {
+  if (!row.spendLimit && !row.defaultSpendLimit) {
+    return { reason: "This key has no budget to reset." };
+  }
+  if (isGatewayApiKeyBudgetLockedByAdmin(row)) {
+    return { reason: GATEWAY_ADMIN_SET_BUDGET_RESET_REASON };
+  }
+  return undefined;
 }
 
 function getMetadataEntries(value: unknown) {

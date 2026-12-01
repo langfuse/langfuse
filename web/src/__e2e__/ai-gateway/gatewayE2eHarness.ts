@@ -10,16 +10,21 @@ import type { Session } from "next-auth";
 import { afterAll, beforeAll, expect } from "vitest";
 import waitForExpect from "wait-for-expect";
 import { z } from "zod/v4";
+import { encrypt } from "@langfuse/shared/encryption";
 
 import { env } from "@/src/env.mjs";
 import { $root } from "@/src/pages/api/public/otel/otlp-proto/generated/root";
+import { EXTERNAL_GUARDRAIL_PROVIDERS } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
 import type {
   GatewayApiFormat,
   GatewayProviderName,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import type { ModelDiscoveryError } from "@/src/features/ai-gateway/server/provider/models/types";
-import type { GatewayGuardrailPreset } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import type {
+  GatewayDecisionModelGuardrailConfig,
+  GatewayGuardrailPreset,
+} from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
@@ -123,18 +128,42 @@ type GatewayKeySpendLimit = Parameters<
   Admin["caller"]["aiGateway"]["createApiKey"]
 >[0]["spendLimit"];
 
-type GatewayKeyGuardrail = {
-  action: "BLOCK" | "LOG" | "REDACT";
-  scope?:
-    | "LAST_TURN"
-    | "ENTIRE_INPUT"
-    | "OUTPUT"
-    | "LAST_TURN_AND_OUTPUT"
-    | "ENTIRE_INPUT_AND_OUTPUT";
-  redactionLabel?: string;
-  presets?: GatewayGuardrailPreset[];
-  containsWords?: string[];
-};
+type GatewayKeyGuardrailScope =
+  | "LAST_TURN"
+  | "ENTIRE_INPUT"
+  | "OUTPUT"
+  | "LAST_TURN_AND_OUTPUT"
+  | "ENTIRE_INPUT_AND_OUTPUT";
+
+type GatewayKeyGuardrail =
+  | {
+      action: "BLOCK" | "LOG" | "REDACT";
+      scope?: GatewayKeyGuardrailScope;
+      redactionLabel?: string;
+      presets?: GatewayGuardrailPreset[];
+      containsWords?: string[];
+    }
+  | {
+      type: "OPENAI_MODERATION" | "LAKERA";
+      action: "BLOCK" | "LOG";
+      scope?: GatewayKeyGuardrailScope;
+      config: Record<string, string>;
+      apiKey: string;
+    }
+  | {
+      type: "BEDROCK";
+      action: "ENFORCE" | "LOG";
+      scope?: GatewayKeyGuardrailScope;
+      config: Record<string, string>;
+      apiKey: string;
+    }
+  | {
+      /** A decision-model guardrail backed by an existing gateway connection. */
+      type: "DECISION_MODEL";
+      action: "BLOCK" | "LOG";
+      scope?: GatewayKeyGuardrailScope;
+      config: GatewayDecisionModelGuardrailConfig;
+    };
 
 export const REDACT_REQUEST_EMAIL = "alice@example.com";
 const REDACT_REQUEST_LABEL = "[EMAIL]";
@@ -355,11 +384,27 @@ export async function withGatewayApiKey(
           name: `e2e-${guardrail.action.toLowerCase()}-${randomBytes(3).toString("hex")}`,
           action: guardrail.action,
           scope: guardrail.scope ?? "LAST_TURN",
-          redactionLabel: guardrail.redactionLabel,
-          config: {
-            presets: guardrail.presets ?? [],
-            containsWords: guardrail.containsWords ?? [],
-          },
+          ...("type" in guardrail
+            ? {
+                type: guardrail.type,
+                config: guardrail.config,
+                ...("apiKey" in guardrail
+                  ? {
+                      encryptedCredential: encrypt(
+                        EXTERNAL_GUARDRAIL_PROVIDERS[
+                          guardrail.type
+                        ].encodeCredential(guardrail.apiKey),
+                      ),
+                    }
+                  : {}),
+              }
+            : {
+                redactionLabel: guardrail.redactionLabel,
+                config: {
+                  presets: guardrail.presets ?? [],
+                  containsWords: guardrail.containsWords ?? [],
+                },
+              }),
           assignments: {
             create: {
               organizationId: ORGANIZATION_ID,
@@ -442,6 +487,94 @@ export function chatCompletionRequest(providerModel: string) {
     },
     providerModel,
   } as const;
+}
+
+/**
+ * Sends a benign and a flagged Chat Completions request of `providerModel`
+ * through a key with one external BLOCK guardrail: the benign one completes and
+ * is ingested, the flagged one is refused before it reaches the provider.
+ */
+export async function expectExternalGuardrailBlocks(input: {
+  providerModel: string;
+  guardrail: Extract<GatewayKeyGuardrail, { type: string }>;
+  benignPrompt: string;
+  flaggedPrompt: string;
+}) {
+  const request = chatCompletionRequest(input.providerModel);
+  const withPrompt = (content: string) => ({
+    ...request.body,
+    messages: [{ role: "user", content }],
+  });
+  await withGatewayApiKey(
+    request.apiFormat,
+    async ({ secretKey }) => {
+      await completeAndExpectIngested({
+        ...request,
+        body: withPrompt(input.benignPrompt),
+        secretKey,
+      });
+
+      const blocked = await fetch(`${suite.gatewayBaseUrl}${request.path}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(withPrompt(input.flaggedPrompt)),
+      });
+      await expectGatewayError(blocked, 400, {
+        error: {
+          message: expect.stringContaining("Request blocked by guardrail"),
+          type: "invalid_request_error",
+          code: "guardrail_blocked",
+        },
+      });
+    },
+    { guardrails: [input.guardrail] },
+  );
+}
+
+/**
+ * Sends a Chat Completions request containing `sensitiveText` through a key
+ * with one external ENFORCE guardrail that masks input, verifying the request
+ * succeeds and Langfuse ingests only the redacted prompt and redact metadata.
+ */
+export async function expectExternalGuardrailRedacts(input: {
+  providerModel: string;
+  guardrail: Extract<GatewayKeyGuardrail, { type: "BEDROCK" }>;
+  prompt: string;
+  sensitiveText: string;
+  expectedReplacement: string;
+}) {
+  const request = chatCompletionRequest(input.providerModel);
+  await withGatewayApiKey(
+    request.apiFormat,
+    async ({ secretKey, guardrailIds: [guardrailId] }) => {
+      const { traceId, observationId } = await completeAndExpectIngested({
+        ...request,
+        body: {
+          ...request.body,
+          messages: [{ role: "user", content: input.prompt }],
+        },
+        secretKey,
+      });
+      const observation = await getObservationByIdFromEventsTable({
+        id: observationId,
+        projectId: suite.projectId,
+        traceId,
+        fetchWithInputOutput: true,
+      });
+      expect(observation?.level).toBe("WARNING");
+      const inputJson = JSON.stringify(observation?.input);
+      expect(inputJson).toContain(input.expectedReplacement);
+      expect(inputJson).not.toContain(input.sensitiveText);
+      expect(observation?.metadata).toMatchObject({
+        [AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY]: "redact",
+        [`${AI_GATEWAY_GUARDRAIL_METADATA_PREFIX}${guardrailId}`]: "redact",
+      });
+    },
+    { guardrails: [input.guardrail] },
+  );
 }
 
 /** Checks the gateway lists `providerModel`, then completes it as `completeAndExpectIngested` does. */

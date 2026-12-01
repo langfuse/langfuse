@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import type {
   TopicAssignment,
   TopicEmbeddingConfig,
@@ -10,11 +11,11 @@ import type {
   TopicSummary,
   TopicTimeRange,
 } from "@langfuse/shared/topics";
-import { getTopicClusteringSummaries } from "@langfuse/shared/topics/server";
 import {
-  recordIncrement,
+  getTopicClusteringSummaries,
   TOPICS_TEXT_VERSION,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/topics/server";
+import { recordIncrement } from "@langfuse/shared/src/server";
 import { topicExecutionInputSchema } from "@langfuse/shared/topics";
 import { TopicsProviderUnavailable } from "./provider-error";
 const { topicSourceKey } = vi.hoisted(() => ({
@@ -45,6 +46,8 @@ const state = vi.hoisted(() => ({
   name: vi.fn(),
   sampleNaming: false,
   numeric: vi.fn(),
+  ruleDeleted: false,
+  ruleLookupError: null as Error | null,
 }));
 // Replayed refits fail their run with a conditional update on the run row.
 vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
@@ -69,6 +72,26 @@ vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
           return { count: 1 };
         },
       ),
+      deleteMany: vi.fn(
+        async ({
+          where,
+        }: {
+          where: { projectId: string; batchActionId?: string };
+        }) => {
+          let count = 0;
+          for (const [id, run] of state.runs.entries()) {
+            if (
+              run.projectId === where.projectId &&
+              (where.batchActionId === undefined ||
+                run.batchActionId === where.batchActionId)
+            ) {
+              state.runs.delete(id);
+              count += 1;
+            }
+          }
+          return { count };
+        },
+      ),
     },
   },
 }));
@@ -85,15 +108,27 @@ const facet: TopicFacetVersion = {
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
-vi.mock("@langfuse/shared/topics/server", () => {
+vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
+  // The Topics text render is real code, not a dependency to stub.
+  const {
+    prepareAssembledTopicTranscript,
+    renderStoredTopicText,
+    TOPICS_TEXT_VERSION,
+  } = await importOriginal<typeof import("@langfuse/shared/topics/server")>();
   return {
+    prepareAssembledTopicTranscript,
+    renderStoredTopicText,
+    TOPICS_TEXT_VERSION,
     topicAnalysisCohort: async () => ({
       traces: { query: "SELECT '' AS id LIMIT 0", params: {} },
       sample: { seed: "seed", limit: 20_000 },
     }),
     getTopicTextResponseMetadata: () => undefined,
-    // A refit's rule selects every trace.
-    getTopicRule: async () => ({ filter: [] }),
+    // A refit's rule selects every trace unless the test marks it deleted.
+    getTopicRule: async () => {
+      if (state.ruleLookupError) throw state.ruleLookupError;
+      return state.ruleDeleted ? null : { filter: [] };
+    },
     getTopicsModels: async () => {
       const slot = (name: string, model: string) => ({
         slot: name,
@@ -119,6 +154,8 @@ vi.mock("@langfuse/shared/topics/server", () => {
     },
     writeTopicExecution: async (execution: TopicExecution) => {
       await state.saveExecution(execution);
+      if (!state.executions.has(execution.id))
+        throw new LangfuseNotFoundError("Topics execution does not exist.");
       state.executions.set(execution.id, structuredClone(execution));
     },
     getTopicFacetVersion: async (
@@ -138,7 +175,12 @@ vi.mock("@langfuse/shared/topics/server", () => {
     createTopicRun: async (
       input: Pick<
         TopicRun,
-        "projectId" | "facetId" | "facetVersion" | "config"
+        | "projectId"
+        | "facetId"
+        | "facetVersion"
+        | "config"
+        | "ruleId"
+        | "batchActionId"
       >,
     ) => pendingRun({ ...input, id: `generated-run-${state.runs.size}` }),
     getPublishedTopicRun: async (_project: string, facetId: string) =>
@@ -247,6 +289,10 @@ vi.mock("@langfuse/shared/topics/server", () => {
           inTimeRange(row, timeRange),
       ),
     saveTopicRun: async (run: TopicRun) => {
+      if (!state.runs.has(run.id))
+        throw new LangfuseNotFoundError(
+          "Run not found or facet version mismatch.",
+        );
       state.runs.set(run.id, structuredClone(run));
       return structuredClone(run);
     },
@@ -401,7 +447,8 @@ function pendingRun(
   input: Pick<
     TopicRun,
     "id" | "projectId" | "facetId" | "facetVersion" | "config"
-  >,
+  > &
+    Partial<Pick<TopicRun, "ruleId" | "batchActionId">>,
 ): TopicRun {
   const run: TopicRun = {
     ...input,
@@ -490,6 +537,8 @@ beforeEach(() => {
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
+  state.ruleDeleted = false;
+  state.ruleLookupError = null;
   state.numeric.mockImplementation(async (vectors: number[][]) => ({
     status: "complete",
     labels: vectors.map((vector) =>
@@ -1159,5 +1208,158 @@ describe("Topics execution", () => {
     });
     expect([...state.runs.values()].at(-1)?.status).toBe("completed");
     expect(state.numeric).toHaveBeenCalledTimes(2);
+  });
+
+  it("exits cleanly when a live map rule or snapshot was deleted before processing", async () => {
+    await expect(
+      processTopicUpdateExecution({
+        projectId: "project",
+        executionId: "deleted-snapshot",
+      }),
+    ).resolves.toBeUndefined();
+
+    state.runs.set("refit-deleted-rule", {
+      ...pendingRun({
+        id: "refit-deleted-rule",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.ruleDeleted = true;
+    try {
+      await expect(
+        processTopicRuleRefit({
+          projectId: "project",
+          runId: "refit-deleted-rule",
+        }),
+      ).resolves.toBeUndefined();
+      expect(state.numeric).not.toHaveBeenCalled();
+    } finally {
+      state.ruleDeleted = false;
+    }
+  });
+
+  it("marks a pending refit run failed when rule lookup throws", async () => {
+    state.runs.set("refit-lookup-error", {
+      ...pendingRun({
+        id: "refit-lookup-error",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.ruleLookupError = new Error("transient prisma error");
+    await processTopicRuleRefit({
+      projectId: "project",
+      runId: "refit-lookup-error",
+    });
+    expect(state.runs.get("refit-lookup-error")?.status).toBe("failed");
+    expect(state.runs.get("refit-lookup-error")?.error).toBe(
+      "transient prisma error",
+    );
+  });
+
+  it("exits cleanly when a live map or snapshot is deleted mid-flight", async () => {
+    state.facets.set(`${facet.facetId}/${facet.version}`, facet);
+    seedSummaries(100);
+    state.runs.set("refit-mid-delete", {
+      ...pendingRun({
+        id: "refit-mid-delete",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.numeric.mockImplementationOnce(async (vectors: number[][]) => {
+      // Simulate deleting the live map while clustering is in flight.
+      state.ruleDeleted = true;
+      state.runs.delete("refit-mid-delete");
+      return {
+        status: "complete",
+        labels: vectors.map((vector) => (vector[0] > 0.5 ? 0 : 1)),
+        coordinates: vectors.map((vector) => vector.slice(0, 2)),
+      };
+    });
+    await expect(
+      processTopicRuleRefit({
+        projectId: "project",
+        runId: "refit-mid-delete",
+      }),
+    ).resolves.toBeUndefined();
+    expect(state.name).not.toHaveBeenCalled();
+    expect(state.assignmentWrites).not.toHaveBeenCalled();
+
+    // Simulate deleting a snapshot after createTopicRun runs, before clustering saves.
+    const snap = execution("snap-mid-delete", 100);
+    state.runs.get(snap.facets[0]!.runId!)!.batchActionId = snap.id;
+    state.executions.set(snap.id, snap);
+    state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
+      if (exec.phase === "clustering") {
+        state.executions.delete(exec.id);
+      }
+    });
+    await expect(
+      processTopicUpdateExecution({
+        projectId: "project",
+        executionId: snap.id,
+      }),
+    ).resolves.toBeUndefined();
+    expect(
+      [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
+    ).toEqual([]);
+  });
+
+  it("fails the execution without deleting runs on an unrelated LangfuseNotFoundError", async () => {
+    state.facets.set(`${facet.facetId}/${facet.version}`, facet);
+    seedSummaries(100);
+    const snap = execution("snap-unrelated-404", 100);
+    state.runs.get(snap.facets[0]!.runId!)!.batchActionId = snap.id;
+    state.executions.set(snap.id, snap);
+    state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
+      if (exec.phase === "completed") {
+        throw new LangfuseNotFoundError("unrelated resource missing");
+      }
+    });
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: snap.id,
+    });
+
+    expect(state.executions.get(snap.id)?.status).toBe("failed");
+    expect(state.executions.get(snap.id)?.error).toBe(
+      "unrelated resource missing",
+    );
+    expect(
+      [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
+    ).toHaveLength(1);
   });
 });

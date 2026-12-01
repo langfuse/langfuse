@@ -1,5 +1,4 @@
 import { TopicsTargetObject } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
@@ -7,46 +6,37 @@ import { getScoreOutputValidation } from "@/src/features/evals/v2/fns/scoreOutpu
 import { useEvaluatorSetupSample } from "@/src/features/evals/v2/hooks/useEvaluatorSetupSample";
 import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { selectHasValidModel } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
-export function useEvaluatorTestAvailability({
-  projectId,
-  store,
-  hasValidModel,
-}: {
-  projectId: string;
-  store: EvaluatorSetupStore;
-  hasValidModel: boolean;
-}) {
-  const sampleObject = useEvaluatorSetupSample({ projectId, store });
-  const isTraceTarget = useStore(
-    store,
+export function useEvaluatorTestAvailability(projectId: string) {
+  const sampleObject = useEvaluatorSetupSample(projectId);
+  const isTraceTarget = useEvaluatorSetupStore(
     (state) => state.targetObject === TopicsTargetObject,
   );
-  const traceSample = useEvaluatorTraceSample({ projectId, store });
-  const selectedObservation = useStore(
-    store,
+  const traceSample = useEvaluatorTraceSample(projectId);
+  const selectedObservation = useEvaluatorSetupStore(
     (state) => state.selectedObservation,
   );
-  const evaluatorType = useStore(store, (state) => state.type);
+  const evaluatorType = useEvaluatorSetupStore((state) => state.type);
   const fallbackDecisionModel = useFallbackDecisionModel(
     projectId,
     evaluatorType === "DECISION_MODEL",
   );
-  const definitionAvailable = useStore(store, (state) =>
+  const definitionAvailable = useEvaluatorSetupStore((state) =>
     Boolean(
       prepareEvaluatorDraft(
         applyFallbackDecisionModel(state, fallbackDecisionModel),
       ).definition,
     ),
   );
-  const scoreOutputReason = useStore(store, (state) =>
+  const scoreOutputReason = useEvaluatorSetupStore((state) =>
     state.type === "LLM_AS_JUDGE"
       ? getScoreOutputValidation(state.scoreOutput).reason
       : null,
   );
-  const modelReason = useStore(store, (state) =>
-    state.type === "LLM_AS_JUDGE" && !hasValidModel
+  const modelReason = useEvaluatorSetupStore((state) =>
+    state.type === "LLM_AS_JUDGE" && !selectHasValidModel(state)
       ? "Select a model before running a test."
       : null,
   );

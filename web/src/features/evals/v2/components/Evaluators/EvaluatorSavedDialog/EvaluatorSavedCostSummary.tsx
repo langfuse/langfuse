@@ -4,7 +4,6 @@ import {
   TopicsTargetObject,
 } from "@langfuse/shared";
 import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { Slider } from "@/src/components/ui/Slider";
 import {
   SAMPLING_SLIDER_MIN,
@@ -98,8 +97,8 @@ export function EvaluatorSavedCostSummary({
           <h3 className="text-sm font-bold">Matches</h3>
           {isEstimating ? (
             <div className="mt-2 space-y-2">
-              <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-3 w-16" />
+              <div className="bg-skeleton h-5 w-24 rounded-md" />
+              <div className="bg-skeleton h-3 w-16 rounded-md" />
             </div>
           ) : (
             <>
@@ -118,8 +117,8 @@ export function EvaluatorSavedCostSummary({
         <section className="border-t pt-4">
           {isEstimating ? (
             <div className="space-y-2">
-              <Skeleton className="h-6 w-24" />
-              <Skeleton className="h-3 w-20" />
+              <div className="bg-skeleton h-6 w-24 rounded-md" />
+              <div className="bg-skeleton h-3 w-20 rounded-md" />
             </div>
           ) : (
             <>
@@ -162,8 +161,8 @@ export function EvaluatorSavedCostSummary({
         <section className="border-t pt-4">
           {backfill.isEstimating ? (
             <div className="space-y-2">
-              <Skeleton className="h-6 w-24" />
-              <Skeleton className="h-3 w-20" />
+              <div className="bg-skeleton h-6 w-24 rounded-md" />
+              <div className="bg-skeleton h-3 w-20 rounded-md" />
             </div>
           ) : (
             <>

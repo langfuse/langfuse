@@ -2,7 +2,6 @@ import { type RouterOutputs } from "@/src/utils/api";
 import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 export function AnnotationQueueSessionViewSettings({
   viewsState,
@@ -46,7 +45,7 @@ export function AnnotationQueueSessionViewSettings({
               </p>
             )}
             {viewsState.status === "pending" && (
-              <Skeleton className="h-9 w-full" />
+              <div className="bg-skeleton h-9 w-full rounded-md" />
             )}
             {viewsState.status === "error" && (
               <div className="flex items-center gap-2">

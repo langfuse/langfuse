@@ -1,3 +1,7 @@
+import {
+  STORAGE_ROLE_ARN_INVALID_MESSAGE,
+  STORAGE_ROLE_ARN_REGEX,
+} from "@langfuse/shared";
 import type {
   GatewayGuardrailAction,
   GatewayGuardrailScope,
@@ -6,6 +10,8 @@ import type {
 import { z } from "zod/v4";
 
 import {
+  GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
+  GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
@@ -16,6 +22,8 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 
 export type GatewayGuardrailPresetGroup =
   | "pii"
@@ -64,7 +72,10 @@ export type GatewayGuardrailTemplateKind =
   | "prompt_injection"
   | "contains"
   | "custom_regex"
-  | "bedrock";
+  | "bedrock"
+  | "openai_moderation"
+  | "lakera"
+  | "decision_model";
 
 /**
  * Built-in rules a regex guardrail can use. Resolve sends the patterns, so the
@@ -357,15 +368,16 @@ export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
 /** Printable ASCII including spaces (0x20-0x7E). */
 export const PRINTABLE_ASCII_TEXT_REGEX = /^[\x20-\x7E]+$/;
 
+const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
+
 // Matches AWS Bedrock ApplyGuardrail URI parameter constraints and GatewayBedrockConfigSchema.
 const BEDROCK_GUARDRAIL_ID_MAX_LENGTH = 2048;
-const BEDROCK_API_KEY_MAX_LENGTH = 8192;
 const BEDROCK_GUARDRAIL_ID_REGEX =
   /^(?:[a-z0-9]+|arn:aws(?:-[a-z0-9-]+)?:bedrock:[a-z0-9-]{1,20}:[0-9]{12}:guardrail\/[a-z0-9]+)$/;
 const BEDROCK_GUARDRAIL_VERSION_REGEX = /^(?:[1-9][0-9]{0,7}|DRAFT)$/;
 const BEDROCK_AWS_REGION_REGEX = /^[a-z]{2}(-[a-z]+)+-[0-9]+$/;
 
-export const GatewayBedrockGuardrailConfigSchema = z.object({
+const GatewayBedrockGuardrailConfigSchema = z.object({
   guardrailId: z
     .string()
     .trim()
@@ -391,34 +403,190 @@ export const GatewayBedrockGuardrailConfigSchema = z.object({
     .trim()
     .min(1, "Select an AWS region")
     .regex(BEDROCK_AWS_REGION_REGEX, "Select a valid AWS region"),
+  // Present when authenticating with an AWS IAM role instead of an API key.
+  roleArn: z
+    .string()
+    .trim()
+    .regex(STORAGE_ROLE_ARN_REGEX, STORAGE_ROLE_ARN_INVALID_MESSAGE)
+    .optional(),
 });
 
-export type GatewayBedrockGuardrailConfig = z.infer<
-  typeof GatewayBedrockGuardrailConfigSchema
->;
-
-export const GatewayBedrockGuardrailApiKeySchema = z
+/** API key of an external guardrail provider, sent as a bearer token. */
+export const GatewayExternalGuardrailApiKeySchema = z
   .string()
   .trim()
-  .min(1, "Enter a Bedrock API key")
+  .min(1, "Enter an API key")
   .max(
-    BEDROCK_API_KEY_MAX_LENGTH,
-    `Bedrock API key must be at most ${BEDROCK_API_KEY_MAX_LENGTH} characters`,
+    EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH,
+    `API key must be at most ${EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH} characters`,
   )
   .refine(
     (value) => PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(value),
-    "Bedrock API key must be printable ASCII with no whitespace",
+    "API key must be printable ASCII with no whitespace",
   );
 
-export const GatewayBedrockGuardrailCreateInputSchema =
-  GatewayBedrockGuardrailConfigSchema.extend({
-    apiKey: GatewayBedrockGuardrailApiKeySchema,
-  });
+/** OpenAI data-residency regions; the gateway maps each to its API host. */
+const GATEWAY_OPENAI_MODERATION_REGIONS = ["us", "eu"] as const;
 
-export const GatewayBedrockGuardrailUpdateInputSchema =
-  GatewayBedrockGuardrailConfigSchema.extend({
-    apiKey: GatewayBedrockGuardrailApiKeySchema.optional(),
-  });
+const GatewayOpenAiModerationGuardrailConfigSchema = z.object({
+  region: z.enum(GATEWAY_OPENAI_MODERATION_REGIONS),
+});
+
+export type GatewayOpenAiModerationGuardrailConfig = z.infer<
+  typeof GatewayOpenAiModerationGuardrailConfigSchema
+>;
+
+/** Lakera Guard SaaS regions; the gateway maps each to its `{region}.api.lakera.ai` host. */
+const GATEWAY_LAKERA_GUARDRAIL_REGIONS = [
+  "eu",
+  "us",
+  "ap-southeast-1",
+] as const;
+
+const LAKERA_PROJECT_ID_MAX_LENGTH = 256;
+
+const GatewayLakeraGuardrailConfigSchema = z.object({
+  region: z.enum(GATEWAY_LAKERA_GUARDRAIL_REGIONS),
+  // Without a project, Lakera screens with its default policy.
+  projectId: z
+    .string()
+    .trim()
+    .max(
+      LAKERA_PROJECT_ID_MAX_LENGTH,
+      `Project ID must be at most ${LAKERA_PROJECT_ID_MAX_LENGTH} characters`,
+    )
+    .refine(
+      (value) =>
+        value.length === 0 || PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(value),
+      "Project ID must be printable ASCII with no whitespace",
+    )
+    .transform((value) => value || undefined)
+    .optional(),
+});
+
+export type GatewayLakeraGuardrailConfig = z.infer<
+  typeof GatewayLakeraGuardrailConfigSchema
+>;
+
+export const GATEWAY_DECISION_MODEL_DEFAULT_THRESHOLD = 0.7;
+export const GATEWAY_DECISION_MODEL_MAX_QUESTIONS = 20;
+const DECISION_MODEL_MAX_QUESTION_LENGTH = 4_000;
+const DECISION_MODEL_MAX_CRITERIA_LENGTH = 2_000;
+const DECISION_MODEL_ID_MAX_LENGTH = 500;
+const DECISION_MODEL_QUESTION_ID_REGEX = /^[A-Za-z0-9_-]{1,64}$/;
+
+const optionalDecisionModelCriteriaTextSchema = z
+  .string()
+  .trim()
+  .max(
+    DECISION_MODEL_MAX_CRITERIA_LENGTH,
+    `Criteria must be at most ${DECISION_MODEL_MAX_CRITERIA_LENGTH} characters`,
+  )
+  .transform((value) => value || undefined)
+  .optional();
+
+const GatewayDecisionModelQuestionSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .regex(
+      DECISION_MODEL_QUESTION_ID_REGEX,
+      "Question ID must contain only letters, digits, underscores, or hyphens",
+    ),
+  question: z
+    .string()
+    .trim()
+    .min(1, "Enter a yes/no question")
+    .max(
+      DECISION_MODEL_MAX_QUESTION_LENGTH,
+      `Question must be at most ${DECISION_MODEL_MAX_QUESTION_LENGTH} characters`,
+    ),
+  criteria: z
+    .object({
+      true: optionalDecisionModelCriteriaTextSchema,
+      false: optionalDecisionModelCriteriaTextSchema,
+    })
+    .transform((value) => (value.true || value.false ? value : undefined))
+    .optional(),
+  threshold: z
+    .number({ error: "Enter a threshold between 0 and 1" })
+    .min(0, "Threshold must be between 0 and 1")
+    .max(1, "Threshold must be between 0 and 1"),
+});
+
+const decisionModelByteEncoder = new TextEncoder();
+
+/** UTF-8 byte size of a decision-model guardrail's formatted questions JSON as sent in `/resolve`. */
+export function measureDecisionModelQuestionsBytes(
+  questions: ReadonlyArray<{
+    id: string;
+    question: string;
+    criteria?: { true?: string; false?: string };
+    threshold: number;
+  }>,
+): number {
+  const wireQuestions = questions.map((question) => ({
+    name: question.id,
+    instructions: formatDecisionModelPredicateInstructions(
+      question.question,
+      question.criteria,
+    ),
+    threshold: question.threshold,
+  }));
+  return decisionModelByteEncoder.encode(JSON.stringify(wireQuestions))
+    .byteLength;
+}
+
+const GatewayDecisionModelGuardrailConfigSchema = z.object({
+  connectionId: z.string().trim().min(1, "Select a connection"),
+  model: z
+    .string()
+    .trim()
+    .min(1, "Select or enter a model")
+    .max(
+      DECISION_MODEL_ID_MAX_LENGTH,
+      `Model must be at most ${DECISION_MODEL_ID_MAX_LENGTH} characters`,
+    ),
+  questions: z
+    .array(GatewayDecisionModelQuestionSchema)
+    .min(1, "Add at least one question")
+    .max(
+      GATEWAY_DECISION_MODEL_MAX_QUESTIONS,
+      `At most ${GATEWAY_DECISION_MODEL_MAX_QUESTIONS} questions are allowed`,
+    )
+    .refine(
+      (questions) =>
+        new Set(questions.map((question) => question.id)).size ===
+        questions.length,
+      "Question IDs must be unique",
+    )
+    .refine(
+      (questions) =>
+        measureDecisionModelQuestionsBytes(questions) <=
+        GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
+      GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+    ),
+});
+
+export type GatewayDecisionModelGuardrailConfig = z.infer<
+  typeof GatewayDecisionModelGuardrailConfigSchema
+>;
+
+export type DecisionModelGuardrailTestQuestionResult = {
+  id: string;
+  question: string;
+  probability: number;
+  threshold: number;
+  matched: boolean;
+};
+
+export type GatewayDecisionModelConnection = {
+  id: string;
+  name: string;
+  provider: GatewayProvider;
+  allowedModels: string[] | null;
+  models: string[];
+};
 
 const GatewayGuardrailSecretPrefixSchema = z
   .string()
@@ -470,6 +638,33 @@ export const GatewayGuardrailCustomRegexSchema = z
     `Regular expression must be at most ${GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH} characters`,
   );
 
+export type GatewayExternalGuardrailType = Exclude<
+  GatewayGuardrailType,
+  "REGEX"
+>;
+
+/** Stored `config` of each external guardrail type, also its write input. */
+export const GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS = {
+  BEDROCK: GatewayBedrockGuardrailConfigSchema,
+  OPENAI_MODERATION: GatewayOpenAiModerationGuardrailConfigSchema,
+  LAKERA: GatewayLakeraGuardrailConfigSchema,
+  DECISION_MODEL: GatewayDecisionModelGuardrailConfigSchema,
+} as const satisfies Record<GatewayExternalGuardrailType, z.ZodType>;
+
+export type GatewayExternalGuardrailConfig = z.output<
+  (typeof GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS)[GatewayExternalGuardrailType]
+>;
+
+export const GATEWAY_EXTERNAL_GUARDRAIL_TYPES = Object.keys(
+  GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
+) as GatewayExternalGuardrailType[];
+
+export function isExternalGuardrailType(
+  type: GatewayGuardrailType,
+): type is GatewayExternalGuardrailType {
+  return type !== "REGEX";
+}
+
 type GuardrailTypeCapability = {
   readonly actions: readonly [
     GatewayGuardrailAction,
@@ -477,6 +672,8 @@ type GuardrailTypeCapability = {
   ];
   readonly defaultAction: GatewayGuardrailAction;
   readonly supportsRedactionLabel: boolean;
+  /** True when the guardrail uses an existing gateway connection instead of its own API key. */
+  readonly usesGatewayConnection: boolean;
 };
 
 /**
@@ -489,11 +686,32 @@ export const GATEWAY_GUARDRAIL_TYPE_CAPABILITIES = {
     actions: ["BLOCK", "REDACT", "LOG"],
     defaultAction: "BLOCK",
     supportsRedactionLabel: true,
+    usesGatewayConnection: false,
   },
   BEDROCK: {
     actions: ["ENFORCE", "LOG"],
     defaultAction: "ENFORCE",
     supportsRedactionLabel: false,
+    usesGatewayConnection: false,
+  },
+  // Moderation returns verdicts without spans, so it cannot redact.
+  OPENAI_MODERATION: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
+    supportsRedactionLabel: false,
+    usesGatewayConnection: false,
+  },
+  LAKERA: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
+    supportsRedactionLabel: false,
+    usesGatewayConnection: false,
+  },
+  DECISION_MODEL: {
+    actions: ["BLOCK", "LOG"],
+    defaultAction: "BLOCK",
+    supportsRedactionLabel: false,
+    usesGatewayConnection: true,
   },
 } as const satisfies Record<GatewayGuardrailType, GuardrailTypeCapability>;
 

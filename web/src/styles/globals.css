@@ -11,22 +11,22 @@
 /* Session metrics bar is open above a stacked annotation column. */
 @custom-variant session-review-stack (&:is([data-trace-review-open][data-review-orientation=vertical] *));
 
-/* App font tokens. The typeface is deliberately DEFERRED: the app ships the
-   system stacks while the token system (families here, weight roles below,
-   text-* size+weight tokens) stays fully font-relative. Adopting a webfont
-   later = load it via next/font in a src/styles/fonts.ts (declare its vars on
-   :root from _app — next/font CSS is silently dropped in _document), prepend
-   its var to the stacks below, and retune the weight-role numbers
-   (history: IBM Plex wanted bold 500, Inter bold 600). The theme-lab panel
-   can preview typefaces live without shipping them. Deliberately a plain
+/* App font tokens. Both families are self-hosted (public/fonts/README.md) and
+   loaded via next/font in src/styles/fonts.ts, which declares their vars on
+   :root from _app — next/font CSS is silently dropped in _document. The token
+   system (families here, weight roles below, text-* size+weight tokens) stays
+   font-relative: swapping a typeface = put its var first in a stack and
+   retune the weight-role numbers. The theme-lab panel can preview typefaces
+   live without shipping them. Deliberately a plain
    @theme block (not `inline`): preflight reads var(--font-sans) at runtime,
    and only non-inline themes emit the :root custom property. `static`: emit
    the weight-role vars even when unused in source — the theme-lab tool and
    inline styles read them at runtime. */
 @theme static {
   --font-sans:
-    ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
-    "Segoe UI Symbol", "Noto Color Emoji";
+    var(--font-plex-sans, "IBM Plex Sans"), ui-sans-serif, system-ui,
+    sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol",
+    "Noto Color Emoji";
   --font-mono:
     var(--font-plex-mono, "IBM Plex Mono"), ui-monospace, SFMono-Regular, Menlo,
     Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -37,10 +37,11 @@
      `font-medium` and `font-bold` utilities ARE the roles; `--font-weight-bold`
      deliberately overrides the built-in 700. Medium is for names that
      identify an entity, e.g. the org and project switchers. font-semibold /
-     raw numbers are drift. */
+     raw numbers are drift. The numbers are tuned to IBM Plex Sans
+     (public/fonts/README.md). */
   --font-weight-normal: 400;
-  --font-weight-medium: 500;
-  --font-weight-bold: 600;
+  --font-weight-medium: 480;
+  --font-weight-bold: 540;
 }
 
 @theme inline {
@@ -256,7 +257,7 @@
   --text-lg: 1rem;
   --text-lg--line-height: 1.35;
   --text-lg--font-weight: var(--font-weight-normal);
-  --text-xl: 1.25rem;
+  --text-xl: 1.125rem;
   --text-xl--line-height: 1.3;
   --text-xl--font-weight: var(--font-weight-normal);
   --text-2xl: 1.375rem;
@@ -479,37 +480,37 @@
 
     /* Observation type hues: one lightness and chroma so no type outweighs another */
     /* -line: stroked icons and borders. -fill: tiles and bars under white icons. */
-    --observation-trace: oklch(68% 0.18 163);
+    --observation-trace: oklch(68% 0.15 163);
     --observation-trace-line: oklch(55% 0.21 163);
     --observation-trace-fill: oklch(61% 0.2 163);
-    --observation-span: oklch(68% 0.18 265);
+    --observation-span: oklch(68% 0.15 265);
     --observation-span-line: oklch(55% 0.21 265);
     --observation-span-fill: oklch(61% 0.2 265);
-    --observation-generation: oklch(68% 0.18 335);
+    --observation-generation: oklch(68% 0.15 335);
     --observation-generation-line: oklch(55% 0.21 335);
     --observation-generation-fill: oklch(61% 0.2 335);
-    --observation-event: oklch(68% 0.18 115);
+    --observation-event: oklch(68% 0.15 115);
     --observation-event-line: oklch(55% 0.21 115);
     --observation-event-fill: oklch(61% 0.2 115);
-    --observation-agent: oklch(68% 0.18 310);
+    --observation-agent: oklch(68% 0.15 310);
     --observation-agent-line: oklch(55% 0.21 310);
     --observation-agent-fill: oklch(61% 0.2 310);
-    --observation-evaluator: oklch(68% 0.18 285);
+    --observation-evaluator: oklch(68% 0.15 285);
     --observation-evaluator-line: oklch(55% 0.21 285);
     --observation-evaluator-fill: oklch(61% 0.2 285);
-    --observation-tool: oklch(68% 0.18 55);
+    --observation-tool: oklch(68% 0.15 55);
     --observation-tool-line: oklch(55% 0.21 55);
     --observation-tool-fill: oklch(61% 0.2 55);
-    --observation-chain: oklch(68% 0.18 0);
+    --observation-chain: oklch(68% 0.15 0);
     --observation-chain-line: oklch(55% 0.21 0);
     --observation-chain-fill: oklch(61% 0.2 0);
-    --observation-retriever: oklch(68% 0.18 145);
+    --observation-retriever: oklch(68% 0.15 145);
     --observation-retriever-line: oklch(55% 0.21 145);
     --observation-retriever-fill: oklch(61% 0.2 145);
-    --observation-embedding: oklch(68% 0.18 85);
+    --observation-embedding: oklch(68% 0.15 85);
     --observation-embedding-line: oklch(55% 0.21 85);
     --observation-embedding-fill: oklch(61% 0.2 85);
-    --observation-guardrail: oklch(68% 0.18 25);
+    --observation-guardrail: oklch(68% 0.15 25);
     --observation-guardrail-line: oklch(55% 0.21 25);
     --observation-guardrail-fill: oklch(61% 0.2 25);
 
@@ -728,37 +729,37 @@
     --muted-green: 142 76.7% 73.1%;
     --muted-magenta: 330 76.7% 73.1%;
 
-    --observation-trace: oklch(75% 0.12 163);
+    --observation-trace: oklch(75% 0.1 163);
     --observation-trace-line: oklch(76% 0.11 163);
     --observation-trace-fill: oklch(50% 0.11 163);
-    --observation-span: oklch(75% 0.12 265);
+    --observation-span: oklch(75% 0.1 265);
     --observation-span-line: oklch(76% 0.11 265);
     --observation-span-fill: oklch(50% 0.11 265);
-    --observation-generation: oklch(75% 0.12 335);
+    --observation-generation: oklch(75% 0.1 335);
     --observation-generation-line: oklch(76% 0.11 335);
     --observation-generation-fill: oklch(50% 0.11 335);
-    --observation-event: oklch(75% 0.12 115);
+    --observation-event: oklch(75% 0.1 115);
     --observation-event-line: oklch(76% 0.11 115);
     --observation-event-fill: oklch(50% 0.11 115);
-    --observation-agent: oklch(75% 0.12 310);
+    --observation-agent: oklch(75% 0.1 310);
     --observation-agent-line: oklch(76% 0.11 310);
     --observation-agent-fill: oklch(50% 0.11 310);
-    --observation-evaluator: oklch(75% 0.12 285);
+    --observation-evaluator: oklch(75% 0.1 285);
     --observation-evaluator-line: oklch(76% 0.11 285);
     --observation-evaluator-fill: oklch(50% 0.11 285);
-    --observation-tool: oklch(75% 0.12 55);
+    --observation-tool: oklch(75% 0.1 55);
     --observation-tool-line: oklch(76% 0.11 55);
     --observation-tool-fill: oklch(50% 0.11 55);
-    --observation-chain: oklch(75% 0.12 0);
+    --observation-chain: oklch(75% 0.1 0);
     --observation-chain-line: oklch(76% 0.11 0);
     --observation-chain-fill: oklch(50% 0.11 0);
-    --observation-retriever: oklch(75% 0.12 145);
+    --observation-retriever: oklch(75% 0.1 145);
     --observation-retriever-line: oklch(76% 0.11 145);
     --observation-retriever-fill: oklch(50% 0.11 145);
-    --observation-embedding: oklch(75% 0.12 85);
+    --observation-embedding: oklch(75% 0.1 85);
     --observation-embedding-line: oklch(76% 0.11 85);
     --observation-embedding-fill: oklch(50% 0.11 85);
-    --observation-guardrail: oklch(75% 0.12 25);
+    --observation-guardrail: oklch(75% 0.1 25);
     --observation-guardrail-line: oklch(76% 0.11 25);
     --observation-guardrail-fill: oklch(50% 0.11 25);
     /* Stays clearly above --card so chart grids (--chart-grid) and disabled
@@ -883,6 +884,7 @@
 
   body {
     @apply bg-background text-foreground;
+    font-weight: var(--font-weight-normal);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings:
@@ -984,13 +986,10 @@
   }
 }
 
-/* A scrollport that says so. Overlay scrollbars — the platform default on
-   macOS, and Chrome's default everywhere — paint nothing until a scroll is
-   already under way, so a region holding more than it shows is
-   indistinguishable from one whose content was truncated: the reader has no
-   reason to try the wheel. This paints a thin scrollbar whenever the content
-   overflows, and still nothing when it fits. `scrollbar-color` also opts
-   Firefox out of overlay scrollbars, which it uses by default too. */
+@utility bg-skeleton {
+  @apply bg-muted animate-pulse;
+}
+
 /* Spaced dotted underline for values with a hover breakdown; drawn below the
    box so it never changes layout. */
 @utility underline-dotted {
@@ -1105,6 +1104,13 @@
   }
 }
 
+/* A scrollport that says so. Overlay scrollbars — the platform default on
+   macOS, and Chrome's default everywhere — paint nothing until a scroll is
+   already under way, so a region holding more than it shows is
+   indistinguishable from one whose content was truncated: the reader has no
+   reason to try the wheel. This paints a thin scrollbar whenever the content
+   overflows, and still nothing when it fits. `scrollbar-color` also opts
+   Firefox out of overlay scrollbars, which it uses by default too. */
 @utility scrollbar-visible {
   &::-webkit-scrollbar {
     width: 8px;

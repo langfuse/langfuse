@@ -13,7 +13,6 @@ import {
 } from "@/src/components/ui/tooltip";
 import { api } from "@/src/utils/api";
 import { JSONView } from "@/src/components/ui/CodeJsonViewer";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import type { BaselineDiff } from "@/src/features/datasets/lib/calculateBaselineDiff";
 import { DiffLabel } from "@/src/features/datasets/components/DiffLabel";
 
@@ -183,7 +182,7 @@ export const ScoreRow = ({
                             json={metadata}
                           />
                         ) : (
-                          <Skeleton className="h-12 w-full" />
+                          <div className="bg-skeleton h-12 w-full rounded-md" />
                         )}
                       </TooltipContent>
                     </Tooltip>
