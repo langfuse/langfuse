@@ -290,7 +290,6 @@ export function ProviderDialogController({
     loadBedrockRoleState(null);
     setVertexLocation(DEFAULT_VERTEX_LOCATION);
     loadEndpoint(null);
-    setConnectedSummary(null);
     resetMutations();
   };
 
