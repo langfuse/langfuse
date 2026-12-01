@@ -18,9 +18,11 @@ export function DecisionModelQuestionsEditor() {
       questions: state.questions,
       expandedQuestionId: state.expandedQuestionId,
       stateKeys: state.stateKeys,
+      targetObject: state.targetObject,
       actions: state.actions,
     })),
   );
+  const examples = QUESTION_EXAMPLES[state.targetObject];
   const errorsById = useMemo(() => {
     const errors = getQuestionDraftErrors(state.questions);
     for (const question of state.questions) {
@@ -40,11 +42,11 @@ export function DecisionModelQuestionsEditor() {
       onExpandedChange={state.actions.setExpandedQuestionId}
       onChange={state.actions.setQuestion}
       onAdd={() => state.actions.addQuestion(createEmptyQuestion())}
-      examples={QUESTION_EXAMPLES}
+      examples={examples}
       onAddExample={(type) =>
         state.actions.addQuestion({
           id: safeRandomUUID(),
-          ...QUESTION_EXAMPLES[type],
+          ...examples[type],
         })
       }
       onRemove={state.actions.removeQuestion}

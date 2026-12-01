@@ -7,6 +7,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { getDefaultCodeEvalSource } from "@/src/features/evals/utils/code-eval-template-starter-examples";
+import { createEmptyQuestion } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import {
   TRACE_TRANSCRIPT_DEFAULT_FIELD,
   variableFieldsForTarget,
@@ -136,15 +137,38 @@ describe("createEvaluatorSetupStore", () => {
     actions.setTargetObject(TopicsTargetObject);
 
     actions.setType("DECISION_MODEL");
+    expect(store.getState().stateKeys).toEqual(["messages"]);
     expect(store.getState().variableFields).toEqual({
-      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
-      output: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+      messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
     });
 
     actions.setType("LLM_AS_JUDGE");
     expect(store.getState().variableFields).toEqual({
       messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
     });
+  });
+
+  it("keeps edited or referenced decision model state keys when the test target changes", () => {
+    const referenced = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+    referenced.getState().actions.addQuestion({
+      ...createEmptyQuestion(),
+      instructions: "Is `output` ready to send?",
+    });
+    referenced.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(referenced.getState().stateKeys).toEqual(["input", "output"]);
+
+    const edited = createEvaluatorSetupStore({
+      initialEvaluator: null,
+      initialType: "DECISION_MODEL",
+      mode: "create",
+    });
+    edited.getState().actions.renameStateKey("output", "answer");
+    edited.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(edited.getState().stateKeys).toEqual(["input", "answer"]);
   });
 
   it("opens a trace-only evaluator on trace messages without rewriting its stored mapping", () => {
