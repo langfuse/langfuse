@@ -351,8 +351,11 @@ pub fn extract_cost_details(
     match explicit {
         Some(Value::String(_)) => match parse_cache.parse(explicit) {
             Some(Value::Object(value)) => {
+                // The TypeScript processor assigns each cost into a plain object, where a
+                // `__proto__` key reaches the prototype setter and is dropped.
                 return value
                     .iter()
+                    .filter(|(key, _)| key.as_utf8() != Some("__proto__"))
                     .filter_map(|(key, value)| {
                         numeric_cost_value(value).map(|value| (key.as_str().to_owned(), value))
                     })
@@ -1142,6 +1145,7 @@ mod tests {
                 "blank": " ",
                 "null": null,
                 "object": {"value": 1},
+                "__proto__": 0,
             }).to_string(),
         });
         let costs = extract_cost_details(
