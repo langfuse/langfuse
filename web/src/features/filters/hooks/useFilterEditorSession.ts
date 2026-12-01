@@ -10,12 +10,10 @@ export function useFilterEditorSession({
   initialFilters,
   appliedFilters,
   editorFilters = appliedFilters,
-  preserveIncompleteEdits = false,
 }: {
   initialFilters: FilterState;
   appliedFilters?: FilterState;
   editorFilters?: FilterState;
-  preserveIncompleteEdits?: boolean;
 }) {
   const [uncontrolledFilters, setUncontrolledFilters] =
     useState(initialFilters);
@@ -41,6 +39,18 @@ export function useFilterEditorSession({
       isEqual(filters, appliedFilters),
     ) ?? -1;
   const awaitingAppliedFilters = pendingEdit !== undefined && appliedIndex >= 0;
+  const replacedAppliedFilters =
+    !awaitingAppliedFilters &&
+    incompleteEdits !== undefined &&
+    appliedFilters !== undefined &&
+    !isEqual(incompleteEdits.applied, appliedFilters);
+
+  useLayoutEffect(() => {
+    if (replacedAppliedFilters) {
+      setIncompleteEdits(undefined);
+      setPickerState({ status: "closed" });
+    }
+  }, [replacedAppliedFilters]);
 
   useLayoutEffect(() => {
     if (!pendingEdit || appliedIndex === 0) return;
@@ -61,13 +71,7 @@ export function useFilterEditorSession({
   const draft: Draft[number][] = awaitingAppliedFilters
     ? [...pendingEdit.draft]
     : [...filters];
-  if (
-    !awaitingAppliedFilters &&
-    incompleteEdits &&
-    (appliedFilters === undefined ||
-      preserveIncompleteEdits ||
-      isEqual(incompleteEdits.applied, appliedFilters))
-  ) {
+  if (!awaitingAppliedFilters && incompleteEdits && !replacedAppliedFilters) {
     for (const { index, filter } of incompleteEdits.rows) {
       draft.splice(index, 0, filter);
     }

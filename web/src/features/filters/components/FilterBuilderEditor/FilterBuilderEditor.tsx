@@ -25,7 +25,6 @@ export function FilterBuilderEditor({
   const editor = useFilterEditorSession({
     initialFilters,
     appliedFilters,
-    preserveIncompleteEdits: true,
   });
 
   return (
