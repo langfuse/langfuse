@@ -72,6 +72,7 @@ import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/ev
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useProject } from "@/src/features/projects/hooks";
 import { EvaluatorBlockedBanner } from "@/src/features/evals/v2/components/Evaluators/EvaluatorBlockedBanner/EvaluatorBlockedBanner";
+import { EvaluatorSetupFeedbackBanner } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupFeedbackBanner/EvaluatorSetupFeedbackBanner";
 import { useIsMobile } from "@/src/hooks/use-mobile";
 import { prepareEvaluatorMetadataForSave } from "@/src/features/evals/v2/fns/prepareEvaluatorMetadataForSave";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -1052,6 +1053,7 @@ export function EvaluatorSetupPage(
                   timeRange={timeRange}
                   setTimeRange={setTimeRange}
                 />
+                {traceEvalsAvailable ? <EvaluatorSetupFeedbackBanner /> : null}
                 {initialEvaluator?.blockedAt && !draftResolvesEvaluatorBlock ? (
                   <div className="mx-3 mt-3">
                     <EvaluatorBlockedBanner
