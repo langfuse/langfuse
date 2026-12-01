@@ -76,5 +76,7 @@ export const WithUnpricedModels = meta.story({
     credential: "sk-pro...15oA",
     modelCount: { enabled: 18, total: 18 },
     unpricedModelCount: 5,
+    unpricedModelsHref:
+      "/organization/org-story/ai-gateway/models?tab=models&price=unpriced",
   },
 });

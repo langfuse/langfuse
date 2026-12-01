@@ -155,6 +155,11 @@ export function ManagedProvidersTab({
                       }
                       modelCount={getModelCount(connection.id)}
                       unpricedModelCount={unpricedCounts?.[connection.id]}
+                      unpricedModelsHref={buildGatewayModelsUrl(
+                        organizationId,
+                        connection.id,
+                        { priceFilter: "unpriced" },
+                      )}
                       modelsHref={buildGatewayModelsUrl(
                         organizationId,
                         connection.id,
