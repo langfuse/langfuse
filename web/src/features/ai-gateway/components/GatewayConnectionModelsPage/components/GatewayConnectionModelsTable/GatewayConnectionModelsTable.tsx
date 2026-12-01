@@ -30,6 +30,7 @@ import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayPro
 import { ApiFormatFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ApiFormatFilter/ApiFormatFilter";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
 import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/PriceFilter/PriceFilter";
+import { ProviderReportedPriceTag } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ProviderReportedPriceTag/ProviderReportedPriceTag";
 import { UnpricedModelsBanner } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/UnpricedModelsBanner/UnpricedModelsBanner";
 import { isGatewayModelEnabled } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/fns/isGatewayModelEnabled";
 import type { GatewayModelAccessStore } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/types/gatewayModelAccessStore";
@@ -91,17 +92,28 @@ function GatewayConnectionModelNameCell({
   );
 }
 
+type GatewayTableModelPrices =
+  | GatewayModelPrices
+  | "loading"
+  | "provider-reported";
+
 function GatewayConnectionModelPriceCell({
   modelId,
+  provider,
   modelPrices,
   onSetPrice,
 }: {
   modelId: string;
-  modelPrices: GatewayModelPrices | "loading";
+  provider: GatewayProvider;
+  modelPrices: GatewayTableModelPrices;
   onSetPrice?: (model: string) => void;
 }) {
   if (modelPrices === "loading") {
     return <SkeletonText length={12} />;
+  }
+
+  if (modelPrices === "provider-reported") {
+    return <ProviderReportedPriceTag provider={provider} />;
   }
 
   const matched = getGatewayModelPrice(modelPrices, modelId);
@@ -156,8 +168,26 @@ function GatewayConnectionModelEnabledCell({
   );
 }
 
+function PriceColumnHeader({
+  isProviderReported,
+}: {
+  isProviderReported: boolean;
+}) {
+  if (isProviderReported) return <span>Price</span>;
+
+  return (
+    <span className="inline-flex items-baseline gap-1.5">
+      <span>Price</span>
+      <span className="text-muted-foreground text-xs font-normal">
+        per 1M in / out
+      </span>
+    </span>
+  );
+}
+
 function createGatewayConnectionModelsColumns({
   connectionName,
+  provider,
   isSaving,
   modelAccessStore,
   modelPrices,
@@ -167,9 +197,10 @@ function createGatewayConnectionModelsColumns({
   onSetPrice,
 }: {
   connectionName: string;
+  provider: GatewayProvider;
   isSaving: boolean;
   modelAccessStore: GatewayModelAccessStore;
-  modelPrices?: GatewayModelPrices | "loading";
+  modelPrices?: GatewayTableModelPrices;
   selectActionColumn: LangfuseColumnDef<GatewayConnectionModelRow>;
   toggleModel: (model: string, enabled: boolean) => void;
   removeCustomModel: (model: string) => void;
@@ -214,12 +245,9 @@ function createGatewayConnectionModelsColumns({
             accessorKey: "id",
             id: "price",
             header: () => (
-              <span className="inline-flex items-baseline gap-1.5">
-                <span>Price</span>
-                <span className="text-muted-foreground text-xs font-normal">
-                  per 1M in / out
-                </span>
-              </span>
+              <PriceColumnHeader
+                isProviderReported={modelPrices === "provider-reported"}
+              />
             ),
             size: 200,
             minSize: 160,
@@ -227,6 +255,7 @@ function createGatewayConnectionModelsColumns({
             cell: ({ row }) => (
               <GatewayConnectionModelPriceCell
                 modelId={row.original.id}
+                provider={provider}
                 modelPrices={modelPrices}
                 onSetPrice={onSetPrice}
               />
@@ -260,8 +289,8 @@ export type GatewayConnectionModelsTableProps = {
   models: string[];
   /** The formats of the models the provider's catalog reports them for. */
   modelApiFormats?: Readonly<Record<string, GatewayApiFormat[]>>;
-  /** Organization-level prices per model ID, `"loading"` while resolving, or omitted when unavailable. */
-  modelPrices?: GatewayModelPrices | "loading";
+  /** Organization-level prices per model ID, `"loading"`, `"provider-reported"`, or omitted when unavailable. */
+  modelPrices?: GatewayTableModelPrices;
   priceFilter?: GatewayModelPriceFilter;
   onPriceFilterChange?: (filter: GatewayModelPriceFilter) => void;
   onSetModelPrice?: (modelId: string) => void;
@@ -325,6 +354,7 @@ export const GatewayConnectionModelsTable = memo(
       () =>
         createGatewayConnectionModelsColumns({
           connectionName,
+          provider,
           isSaving,
           modelAccessStore,
           modelPrices,
@@ -335,6 +365,7 @@ export const GatewayConnectionModelsTable = memo(
         }),
       [
         connectionName,
+        provider,
         isSaving,
         modelAccessStore,
         modelPrices,
@@ -363,7 +394,9 @@ export const GatewayConnectionModelsTable = memo(
       selectedApiFormats,
     );
     const resolvedPrices =
-      modelPrices !== undefined && modelPrices !== "loading"
+      modelPrices !== undefined &&
+      modelPrices !== "loading" &&
+      modelPrices !== "provider-reported"
         ? modelPrices
         : undefined;
     const unpricedCount = resolvedPrices

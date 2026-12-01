@@ -9,6 +9,7 @@ import { useGatewayConnectionModels } from "@/src/features/ai-gateway/components
 import { useAllGatewayConnections } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useAllGatewayConnections";
 import { useSelectGatewayConnection } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelsTab/hooks/useSelectGatewayConnection";
 import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import type { GatewayModelPrices } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import { useDebounce } from "@/src/hooks/useDebounce";
@@ -60,6 +61,10 @@ function ConnectedAddCustomModelDialog({
     testModel,
   } = useGatewayConnectionModels({ organizationId, connectionId });
 
+  const selectedConnection = connections?.find(({ id }) => id === connectionId);
+  const isProviderReportedPricing =
+    selectedConnection !== undefined &&
+    providerReportsBilledCost(selectedConnection.provider);
   const debouncedCheckModel = useDebounce(
     (nextModel: string) => setCheckedModel(nextModel),
     PRICE_CHECK_DEBOUNCE_MS,
@@ -68,7 +73,7 @@ function ConnectedAddCustomModelDialog({
   const modelPrices = useGatewayModelPrices({
     organizationId,
     models: checkedModel ? [checkedModel] : [],
-    enabled: checkedModel.length > 0,
+    enabled: checkedModel.length > 0 && !isProviderReportedPricing,
   });
 
   function handleModelIdChange(nextValue: string) {
@@ -96,12 +101,14 @@ function ConnectedAddCustomModelDialog({
   }
 
   const trimmedModel = modelId.trim();
-  const modelPriceStatus = getCustomModelPriceStatus({
-    trimmedModel,
-    checkedModel,
-    isPending: modelPrices.isPending,
-    prices: modelPrices.prices,
-  });
+  const modelPriceStatus = isProviderReportedPricing
+    ? ("unknown" as const)
+    : getCustomModelPriceStatus({
+        trimmedModel,
+        checkedModel,
+        isPending: modelPrices.isPending,
+        prices: modelPrices.prices,
+      });
 
   return (
     <AddCustomModelDialog

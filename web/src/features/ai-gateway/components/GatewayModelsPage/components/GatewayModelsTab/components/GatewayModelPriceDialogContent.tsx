@@ -6,7 +6,6 @@ import { UpsertModelFormDialogContent } from "@/src/features/models/components/U
 import type { GetModelResult } from "@/src/features/models/validation";
 import { api } from "@/src/utils/api";
 
-const EXISTING_MODEL_LOOKUP_LIMIT = 50;
 const FALLBACK_PRICES = { input: 0.000001, output: 0.000002 };
 
 export type GatewayModelPriceDialogContentProps = {
@@ -71,19 +70,13 @@ export function GatewayModelPriceDialogContent({
 }
 
 function useOrganizationModelByName(organizationId: string, modelName: string) {
-  const query = api.organizationModels.getAll.useQuery({
+  const query = api.organizationModels.getByName.useQuery({
     orgId: organizationId,
-    searchString: modelName,
-    page: 0,
-    limit: EXISTING_MODEL_LOOKUP_LIMIT,
+    modelName,
   });
 
-  const existingModel = query.data?.models.find(
-    (model) => model.scope === "ORGANIZATION" && model.modelName === modelName,
-  );
-
   return {
-    existingModel,
+    existingModel: query.data ?? undefined,
     isPending: query.isPending,
   };
 }

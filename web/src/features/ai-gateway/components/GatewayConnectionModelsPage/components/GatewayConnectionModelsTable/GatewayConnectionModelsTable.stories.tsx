@@ -129,6 +129,17 @@ export const LoadingPrices = meta.story({
   },
 });
 
+export const ProviderReportedPrices = meta.story({
+  args: {
+    ...actions,
+    connectionName: "openrouter",
+    provider: "OPENROUTER" as const,
+    ...createModelAccess(null),
+    models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "x-ai/grok-4"],
+    modelPrices: "provider-reported" as const,
+  },
+});
+
 export const TogglesWhileSaving = meta.story({
   name: "(Test) Toggles while saving",
   args: {

@@ -56,6 +56,7 @@ import {
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
 import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
 import { isGatewayConnectionNameError } from "@/src/features/ai-gateway/fns/isGatewayConnectionNameError";
 import { isGatewayHipaaNoticeVisible } from "@/src/features/ai-gateway/fns/isGatewayHipaaNoticeVisible";
@@ -438,7 +439,11 @@ export function ProviderDialogController({
           ...toEndpointUsage(saved),
         });
         onAfterCreate?.({ provider });
-        if (!saved.modelListingDenied && canCheckMissingPrices) {
+        if (
+          !saved.modelListingDenied &&
+          canCheckMissingPrices &&
+          !providerReportsBilledCost(saved.provider)
+        ) {
           summary = await loadUnpricedConnectionSummary(saved);
         }
       }

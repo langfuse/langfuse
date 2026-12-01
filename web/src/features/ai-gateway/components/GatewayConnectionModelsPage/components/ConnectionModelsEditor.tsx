@@ -8,6 +8,7 @@ import { RefreshModelsButton } from "@/src/features/ai-gateway/components/Gatewa
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
 import { useGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayModelAccess";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
@@ -47,12 +48,17 @@ export function ConnectionModelsEditor({
     connectionId: connection.id,
     allowedModels: connection.allowedModels,
   });
+  const isProviderReportedPricing = providerReportsBilledCost(
+    connection.provider,
+  );
   const modelPrices = useGatewayModelPrices({
     organizationId,
     models,
-    enabled: true,
+    enabled: !isProviderReportedPricing,
   });
-  const tableModelPrices = getTableModelPrices(modelPrices);
+  const tableModelPrices = isProviderReportedPricing
+    ? ("provider-reported" as const)
+    : getTableModelPrices(modelPrices);
   const toolbarActions = useMemo(
     () => (
       <>
