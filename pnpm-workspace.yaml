@@ -56,6 +56,9 @@ catalog:
   typescript: npm:@typescript/typescript6@^6.0.2
 # 5 day delay for new dep upgrades to reduce supply chain attack risk
 minimumReleaseAge: 7200
+minimumReleaseAgeExclude:
+  # CVE-2026-137197/-137198/-137199: Windows cmd.exe escaping fixes in 7.1.1.
+  - cross-spawn@7.1.1
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
