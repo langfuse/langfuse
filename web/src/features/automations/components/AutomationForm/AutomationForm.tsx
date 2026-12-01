@@ -10,14 +10,12 @@ import { SelectInput } from "@/src/components/design-system/SelectInput/SelectIn
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Separator } from "@/src/components/ui/separator";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { type ComponentProps, type ReactNode } from "react";
 import { useWatch, type Control } from "react-hook-form";
 import { TriggerEventSource, type ActionTypes } from "@langfuse/shared";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import {
-  ControlledFilterBuilderEditor,
-  type FilterPickerState,
-} from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { ControlledFilterBuilderEditor } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { useFilterEditorSession } from "@/src/features/filters/hooks/useFilterEditorSession";
 import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
 import { actionTypeLabel } from "@/src/features/automations/actionTypeLabels";
 import type { FormValues } from "../ConnectedAutomationForm";
@@ -276,14 +274,12 @@ function VersionTriggerFields({
   optionsLoading: boolean;
   onOptionsOpen: () => void;
 }) {
-  type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
   const filters = useWatch({ control, name: "filter" });
-  const [draft, setDraft] = useState<EditorProps["draft"]>(() =>
-    filters && filters.length > 0 ? filters : [{}],
-  );
-  const [pickerState, setPickerState] = useState<FilterPickerState>({
-    status: "closed",
+  const editor = useFilterEditorSession({
+    initialFilters: filters ?? [],
+    appliedFilters: filters,
   });
+  const { pickerState, setPickerState } = editor;
   const resource =
     eventSource === TriggerEventSource.Skill ? "skill" : "prompt";
 
@@ -340,15 +336,16 @@ function VersionTriggerFields({
             aria-describedby={field.inputDescribedById}
           >
             <ControlledFilterBuilderEditor
+              key={editor.version}
               columns={columns.map((column) => {
                 if (column.id === "labels" || column.id === "tags") {
                   return { ...column, allowCustomValues: true, optionsLoading };
                 }
                 return { ...column, allowCustomValues: false };
               })}
-              draft={draft}
+              draft={editor.draft}
               onDraftChange={(next, { validFilters }) => {
-                setDraft(next);
+                editor.editDraft(next, validFilters);
                 field.onChange(validFilters);
               }}
               pickerState={pickerState}
