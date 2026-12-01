@@ -707,6 +707,9 @@ export function SampleObservationSelectorBase(
             selectedObservationId={selectedObservationId}
             pending={observationsPending}
             onSelect={onSelect}
+            filter={effectiveFilters}
+            searchQuery={searchQuery}
+            searchType={searchType}
           />
         </section>
       )}

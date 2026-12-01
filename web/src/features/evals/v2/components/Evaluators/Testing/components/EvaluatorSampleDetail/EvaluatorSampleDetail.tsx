@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { TopicsTargetObject } from "@langfuse/shared";
+import {
+  TopicsTargetObject,
+  type FilterState,
+  type TracingSearchType,
+} from "@langfuse/shared";
 import { StringParam, useQueryParam } from "use-query-params";
 
 import { Callout } from "@/src/components/design-system/Callout/Callout";
 import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import { useTraceMatchingObservationIds } from "@/src/features/evals/v2/hooks/useTraceMatchingObservationIds";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
@@ -63,6 +68,9 @@ export function EvaluatorSampleDetail({
   selectedObservationId,
   pending,
   onSelect,
+  filter,
+  searchQuery,
+  searchType,
 }: {
   projectId: string;
   targetObject: RuleTargetObject;
@@ -72,6 +80,9 @@ export function EvaluatorSampleDetail({
   selectedObservationId: string | null;
   pending: boolean;
   onSelect: (observation: SampleObservation | null) => void;
+  filter: FilterState;
+  searchQuery: string | null;
+  searchType: TracingSearchType[];
 }) {
   const sampleIndex = observations.findIndex(
     (observation) => observation.id === selectedObservationId,
@@ -101,6 +112,13 @@ export function EvaluatorSampleDetail({
     projectId,
     sample: selected,
     enabled: isTraceTarget,
+  });
+  const matchingObservationIds = useTraceMatchingObservationIds({
+    projectId,
+    traceId: isTraceTarget ? null : (selected?.traceId ?? null),
+    filter,
+    searchQuery,
+    searchType,
   });
   const [dismissedNoMessagesFor, setDismissedNoMessagesFor] = useState<
     string | null
@@ -225,6 +243,7 @@ export function EvaluatorSampleDetail({
           <TracePresentationProvider
             presentation={view.presentation}
             preferredObservationId={view.observationId}
+            matchingObservationIds={matchingObservationIds}
           >
             <TraceDetailBody
               trace={detail.data}
