@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use hdbscan_rs::{ClusterSelectionMethod, Hdbscan, HdbscanParams, Metric as ClusterMetric};
 use holomap::{Holomap, Init, Metric, NeighborGraph};
 use napi::{Error, Result, Status};
@@ -76,9 +78,12 @@ pub fn cluster_topic_embeddings(
     let neighbors = (count - 1).min(15).min((count / 3).max(3));
     let reduced_dimensions = 10.min(count - 2).min(dimensions);
     // The neighbour graph ignores output size and min_dist, so both reductions share it.
+    let started = Instant::now();
     let graph = reducer(reduced_dimensions, neighbors, 0.0)
         .neighbor_graph(&vectors, dimensions)
         .map_err(|error| failure(error.to_string()))?;
+    report_step("neighbor_graph", started);
+    let started = Instant::now();
     let reduced = reduce(
         &vectors,
         dimensions,
@@ -87,6 +92,8 @@ pub fn cluster_topic_embeddings(
         0.0,
         &graph,
     )?;
+    report_step("layout_10d", started);
+    let started = Instant::now();
     let data = Array2::from_shape_vec(
         (count, reduced_dimensions),
         reduced.into_iter().map(f64::from).collect(),
@@ -104,12 +111,15 @@ pub fn cluster_topic_embeddings(
     let labels = clusterer
         .fit_predict(&data.view())
         .map_err(|error| failure(error.to_string()))?;
-    let coordinates = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?
+    report_step("hdbscan", started);
+    let started = Instant::now();
+    let coordinates: Vec<Vec<f64>> = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?
         .as_chunks::<2>()
         .0
         .iter()
         .map(|point| point.iter().copied().map(f64::from).collect())
         .collect();
+    report_step("layout_2d", started);
 
     Ok(TopicClusteringResult {
         status: if labels.iter().any(|label| *label >= 0) {
@@ -150,6 +160,11 @@ fn reduce(
         return Err(failure("Topic reduction returned invalid coordinates"));
     }
     Ok(reduced)
+}
+
+/// Progress line on stderr, so the worker keeps step timings even when it kills the fit.
+fn report_step(step: &str, started: Instant) {
+    eprintln!("topics-step {step} {}", started.elapsed().as_millis());
 }
 
 fn invalid(message: impl Into<String>) -> Error {

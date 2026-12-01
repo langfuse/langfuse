@@ -66,6 +66,8 @@ import {
 import { topicAssignmentRows } from "./assignments";
 import {
   runTopicClustering,
+  TopicsFitTimeout,
+  type TopicFitProfile,
   topicClusterSettings,
   TOPICS_NUMERIC_VERSION,
 } from "./numeric";
@@ -303,17 +305,43 @@ async function clusterFacet(
           "langfuse.topics.clustering.dimensions":
             scope.embeddingConfig.embeddingDimensions,
         });
-        const result = await metrics.measure(
-          "clustering",
-          () =>
-            runTopicClustering(
-              summaries.map((row) => row.embedding),
-              numericConfig,
+        const recordProfile = (profile: TopicFitProfile, outcome: string) => {
+          metrics.clusteringSteps(profile.steps, outcome);
+          span.setAttributes({
+            ...Object.fromEntries(
+              Object.entries(profile.steps).map(([step, durationMs]) => [
+                `langfuse.topics.clustering.step.${step}_ms`,
+                durationMs,
+              ]),
             ),
-          "numerical",
-        );
-        span.setAttribute("langfuse.topics.clustering.status", result.status);
-        return result;
+            "langfuse.topics.clustering.wall_ms": Math.round(profile.wallMs),
+            ...(profile.cpuMs !== null
+              ? { "langfuse.topics.clustering.cpu_ms": profile.cpuMs }
+              : {}),
+            ...(profile.cpuModel
+              ? { "langfuse.topics.clustering.cpu_model": profile.cpuModel }
+              : {}),
+            "langfuse.topics.clustering.cores": profile.cores,
+          });
+        };
+        try {
+          const result = await metrics.measure(
+            "clustering",
+            () =>
+              runTopicClustering(
+                summaries.map((row) => row.embedding),
+                numericConfig,
+              ),
+            "numerical",
+          );
+          recordProfile(result.profile, "success");
+          span.setAttribute("langfuse.topics.clustering.status", result.status);
+          return result;
+        } catch (error) {
+          if (error instanceof TopicsFitTimeout)
+            recordProfile(error.profile, "timeout");
+          throw error;
+        }
       },
     );
     const coordinates = new Map(
