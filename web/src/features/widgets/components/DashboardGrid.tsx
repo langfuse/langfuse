@@ -14,7 +14,12 @@ import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type FilterState } from "@langfuse/shared";
 import { useState, useEffect, useLayoutEffect, useCallback } from "react";
 import { flushSync } from "react-dom";
-import { reduceWidthSample } from "@/src/features/widgets/dashboardGridWidth";
+import {
+  initialWidthMemory,
+  reduceWidthSample,
+  reduceWidthSettle,
+  type WidthDecision,
+} from "@/src/features/widgets/dashboardGridWidth";
 import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
@@ -26,29 +31,40 @@ function useDebouncedContainerWidth(delayMs: number) {
   useLayoutEffect(() => {
     if (!element) return;
 
-    let phase: "quiet" | "pending" = "quiet";
-    let committed: number | null = null;
+    let memory = initialWidthMemory();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const publish = (next: number, sync: boolean) => {
-      if (next <= 0 || next === committed) return;
-      committed = next;
       const apply = () => setWidth(next);
       if (sync) flushSync(apply);
       else apply();
     };
 
-    const onSample = (sync: boolean) => {
-      const next = Math.round(element.clientWidth);
-      const decision = reduceWidthSample(phase, next, committed);
-      phase = decision.phase;
-      if (decision.publish !== null) publish(decision.publish, sync);
-      if (!decision.armTimer) return;
+    const applyDecision = (decision: WidthDecision, allowSync: boolean) => {
+      memory = decision.memory;
+      if (decision.publish !== null) {
+        publish(decision.publish, allowSync && decision.sync);
+      }
       clearTimeout(timer);
+      timer = undefined;
+      if (!decision.armTimer) return;
       timer = setTimeout(() => {
-        phase = "quiet";
-        publish(Math.round(element.clientWidth), false);
+        applyDecision(
+          reduceWidthSettle(
+            memory,
+            Math.round(element.clientWidth),
+            Date.now(),
+          ),
+          false,
+        );
       }, delayMs);
+    };
+
+    const onSample = (allowSync: boolean) => {
+      applyDecision(
+        reduceWidthSample(memory, Math.round(element.clientWidth), Date.now()),
+        allowSync,
+      );
     };
 
     onSample(false);
