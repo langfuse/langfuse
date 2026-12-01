@@ -24,6 +24,7 @@ import {
   logger,
   EVENTS_APPROX_TOTAL_COUNT_MARKER,
   type EventBatchIOResult,
+  type EventsToolData,
   type EventFilterOptionColumn,
   type ClickhouseQueryOpts,
 } from "@langfuse/shared/src/server";
@@ -86,8 +87,8 @@ interface GetObservationsListBaseParams {
 interface GetObservationsListParams extends GetObservationsListBaseParams {
   orderBy: any;
   page: number;
-  /** Adds `toolDefinitionsCount`/`toolCallsCount`, computed in ClickHouse. */
-  selectToolCounts?: boolean;
+  /** Tool fields to return; defaults to `"none"`. */
+  toolData?: EventsToolData;
 }
 
 interface GetObservationsCursorListParams extends GetObservationsListBaseParams {
@@ -270,7 +271,7 @@ export async function getEventList(params: GetObservationsListParams) {
     limit: params.limit + 1,
     offset: (params.page - 1) * params.limit, // Page is 1-indexed (page 1 = offset 0)
     selectIOAndMetadata: false, // Exclude I/O for performance - fetched separately via batchIO endpoint
-    selectToolCounts: params.selectToolCounts,
+    toolData: params.toolData,
     renderingProps: { truncated: true, shouldJsonParse: false },
   };
 

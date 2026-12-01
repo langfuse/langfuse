@@ -315,9 +315,16 @@ type ObservationToolCounts = {
   toolCallsCount?: number;
 };
 
-/** List reads that can return tool counts in place of the tool payloads. */
+/**
+ * Tool fields an events read returns: the payloads (`toolDefinitions`,
+ * `toolCalls`) with counts derived from them, only the counts computed in
+ * ClickHouse, or neither.
+ */
+export type EventsToolData = "full" | "counts" | "none";
+
 type EventsObservationListQuery = ObservationTableQuery & {
-  selectToolCounts?: boolean;
+  /** Defaults to `"none"`. */
+  toolData?: EventsToolData;
 };
 
 /**
@@ -587,7 +594,6 @@ export const getObservationsForSessionFromEventsTable = async (params: {
       limit: MAX_OBSERVATIONS_PER_SESSION + 1,
       offset: 0,
       selectIOAndMetadata: false,
-      selectToolData: false,
       select: "rows",
       dedupeBySpanId: true,
     });
@@ -609,7 +615,8 @@ export const getObservationsForTraceFromEventsTable = async (params: {
   timestamp?: Date;
   selectIOAndMetadata?: boolean;
   selectMetadata?: boolean;
-  selectToolData?: boolean;
+  /** Defaults to `"none"`. */
+  toolData?: EventsToolData;
   /** Restrict to these observation types. All types when omitted. */
   types?: ObservationType[];
   filter?: FilterState;
@@ -622,7 +629,7 @@ export const getObservationsForTraceFromEventsTable = async (params: {
     timestamp,
     selectIOAndMetadata = false,
     selectMetadata = false,
-    selectToolData = false,
+    toolData,
     types,
     limit = MAX_OBSERVATIONS_PER_TRACE,
   } = params;
@@ -666,7 +673,7 @@ export const getObservationsForTraceFromEventsTable = async (params: {
       select: "rows",
       selectIOAndMetadata,
       selectMetadata,
-      selectToolData,
+      toolData,
     });
 
   const totalCount = records.length;
@@ -991,7 +998,6 @@ async function getObservationsFromEventsTableInternal<T>(
       | "count-with-unique-traces"
       | "rows"
       | "trace-delete-cursor";
-    selectToolData?: boolean;
     preferredClickhouseService?: PreferredClickhouseService;
   },
 ): Promise<Array<T>> {
@@ -1000,8 +1006,7 @@ async function getObservationsFromEventsTableInternal<T>(
     filter,
     selectIOAndMetadata,
     selectMetadata,
-    selectToolData = false,
-    selectToolCounts = false,
+    toolData = "none",
     renderingProps = DEFAULT_RENDERING_PROPS,
     limit,
     offset,
@@ -1049,10 +1054,10 @@ async function getObservationsFromEventsTableInternal<T>(
     );
   } else {
     queryBuilder.selectFieldSet(
-      selectToolData ? "base" : "baseWithoutTools",
+      toolData === "full" ? "base" : "baseWithoutTools",
       "calculated",
     );
-    if (selectToolCounts && !selectToolData) {
+    if (toolData === "counts") {
       queryBuilder.selectFieldSet("toolCounts");
     }
     if (selectIOAndMetadata) {

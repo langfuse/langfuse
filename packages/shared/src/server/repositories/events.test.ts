@@ -135,13 +135,13 @@ describe("getObservationsForTraceFromEventsTable root flag", () => {
     expect(/\boutput\b/.test(query)).toBe(selection.selectIOAndMetadata);
   });
 
-  it.each([false, true])(
+  it.each(["none", "counts", "full"] as const)(
     "selects natural and application roots with tool data=%s",
-    async (selectToolData) => {
+    async (toolData) => {
       await getObservationsForTraceFromEventsTable({
         projectId: "proj-1",
         traceId: "trace-1",
-        selectToolData,
+        toolData,
       });
 
       const query = captureQuery();
@@ -172,7 +172,7 @@ describe("getObservationsWithModelDataFromEventsTable tool fields", () => {
       filter: [],
       limit: 1,
       offset: 0,
-      selectToolCounts: true,
+      toolData: "counts",
     });
 
     const query = captureQuery();

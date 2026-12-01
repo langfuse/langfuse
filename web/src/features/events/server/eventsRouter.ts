@@ -198,7 +198,7 @@ export const eventsRouter = createTRPCRouter({
             orderBy: normalizedOrderBy,
             page: input.page,
             limit: input.limit,
-            selectToolCounts: true,
+            toolData: "counts",
           });
           audit.refs(observationRefs(events.observations));
           audit.count(events.observations.length);
