@@ -444,6 +444,7 @@ describe("enforceAuth incorrect project ids", () => {
           api_key: PRJ,
           [source]: "prj_2",
           matches: false,
+          public_key: "pk-lf-1",
           url: request.url,
         }),
       );
