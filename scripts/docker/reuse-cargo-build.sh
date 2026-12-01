@@ -8,8 +8,10 @@
 # rebuild; a cached prune layer can also carry mtimes older than a build of
 # different sources, so cargo would reuse the wrong build. A content hash
 # decides instead: on a match, the sources are aged so cargo reuses the build;
-# otherwise they are touched so cargo rebuilds the crate. Dependencies are
-# unaffected: cargo fingerprints them by version and features.
+# otherwise they are touched so cargo rebuilds the crate. Registry and git
+# dependencies are unaffected: cargo fingerprints them by version and features.
+# Path dependencies are hashed with the crate, so they must live inside
+# CRATE_DIR; the script fails on any that does not.
 #
 # Usage: reuse-cargo-build.sh CRATE_DIR COMMAND [ARG...]
 set -eu
@@ -21,6 +23,28 @@ fi
 crate_dir="$1"
 shift
 stamp="$crate_dir/target/.reuse-cargo-build-hash"
+
+outside="$(
+  cargo metadata --format-version 1 --locked --manifest-path "$crate_dir/Cargo.toml" |
+    node -e '
+      const path = require("node:path");
+      const root = path.resolve(process.argv[1]);
+      let json = "";
+      process.stdin.on("data", (chunk) => (json += chunk));
+      process.stdin.on("end", () => {
+        for (const pkg of JSON.parse(json).packages) {
+          const dir = path.dirname(pkg.manifest_path);
+          const rel = path.relative(root, dir);
+          if (pkg.source === null && (rel === ".." || rel.startsWith(".." + path.sep))) console.log(dir);
+        }
+      });
+    ' "$crate_dir"
+)"
+if [ -n "$outside" ]; then
+  echo "$0: path dependencies outside $crate_dir are not covered by its source hash:" >&2
+  echo "$outside" >&2
+  exit 1
+fi
 
 list_sources() {
   find "$crate_dir" \( -path "$crate_dir/target" -o -path "$crate_dir/node_modules" \) -prune \
