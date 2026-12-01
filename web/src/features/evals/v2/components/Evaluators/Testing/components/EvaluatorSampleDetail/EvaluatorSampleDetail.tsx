@@ -260,7 +260,12 @@ export function EvaluatorSampleDetail({
             <TracePresentationProvider
               presentation={view.presentation}
               preferredObservationId={view.observationId}
-              matchingObservationIds={matchingObservationIds}
+              // While the next trace loads, the tree still shows the previous one.
+              matchingObservationIds={
+                detail.data?.id === selected.traceId
+                  ? matchingObservationIds
+                  : null
+              }
             >
               <TraceDetailBody
                 trace={detail.data}
