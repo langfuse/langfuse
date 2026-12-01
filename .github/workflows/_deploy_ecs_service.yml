@@ -42,10 +42,12 @@ jobs:
         env:
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
           TARGET_REF: ${{ inputs.ref }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         with:
           script: |
             const environment = (process.env.DEPLOY_ENVIRONMENT || "").trim();
             const rawRef = (process.env.TARGET_REF || "").trim();
+            const triggeringActor = (process.env.TRIGGERING_ACTOR || "").trim();
             const isNonProdEnv = environment === "staging" || environment === "preview";
             const isProtectedWorkflowRef =
               context.ref === "refs/heads/main" ||
@@ -66,19 +68,23 @@ jobs:
               }
 
               if (!isProtectedTargetRef) {
+                if (!triggeringActor) {
+                  core.setFailed("Could not determine triggering actor for break-glass deploy authorization.");
+                  return;
+                }
                 const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  username: context.actor,
+                  username: triggeringActor,
                 });
                 if (data.permission !== "admin") {
                   core.setFailed(
-                    `Deploying non-main/production ref '${rawRef}' to '${environment}' requires temporary Repository Admin access (actor '${context.actor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
+                    `Deploying non-main/production ref '${rawRef}' to '${environment}' requires temporary Repository Admin access (actor '${triggeringActor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
                   );
                   return;
                 }
                 core.notice(
-                  `Break-glass branch deploy authorized: admin '${context.actor}' deploying ref '${rawRef}' to '${environment}'.`
+                  `Break-glass branch deploy authorized: admin '${triggeringActor}' deploying ref '${rawRef}' to '${environment}'.`
                 );
               }
             }

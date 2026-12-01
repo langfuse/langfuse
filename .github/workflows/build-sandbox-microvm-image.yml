@@ -61,10 +61,12 @@ jobs:
         env:
           DEPLOY_ENVIRONMENT: ${{ matrix.environment }}
           TARGET_REF: ${{ inputs.ref || '' }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         with:
           script: |
             const environment = (process.env.DEPLOY_ENVIRONMENT || "").trim();
             const rawRef = (process.env.TARGET_REF || "").trim();
+            const triggeringActor = (process.env.TRIGGERING_ACTOR || "").trim();
             const isNonProdEnv = environment === "staging" || environment === "preview";
             const isProtectedWorkflowRef =
               context.ref === "refs/heads/main" ||
@@ -85,19 +87,23 @@ jobs:
               }
 
               if (!isProtectedTargetRef) {
+                if (!triggeringActor) {
+                  core.setFailed("Could not determine triggering actor for break-glass build authorization.");
+                  return;
+                }
                 const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
                   owner: context.repo.owner,
                   repo: context.repo.repo,
-                  username: context.actor,
+                  username: triggeringActor,
                 });
                 if (data.permission !== "admin") {
                   core.setFailed(
-                    `Publishing non-main/production ref '${rawRef}' to '${environment}' requires temporary Repository Admin access (actor '${context.actor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
+                    `Publishing non-main/production ref '${rawRef}' to '${environment}' requires temporary Repository Admin access (actor '${triggeringActor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
                   );
                   return;
                 }
                 core.notice(
-                  `Break-glass MicroVM build authorized: admin '${context.actor}' building ref '${rawRef}' for '${environment}'.`
+                  `Break-glass MicroVM build authorized: admin '${triggeringActor}' building ref '${rawRef}' for '${environment}'.`
                 );
               }
             }
