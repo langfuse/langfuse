@@ -15,6 +15,11 @@ on:
         description: Optional branch, tag, or commit SHA to deploy (defaults to workflow ref).
         required: false
         default: ""
+      sha:
+        type: string
+        description: Optional pre-resolved 40-char commit SHA pinned once across matrix jobs.
+        required: false
+        default: ""
     # Environment secrets don't auto-resolve in reusable workflows.
     # See: https://github.com/actions/runner/issues/3206
     secrets:
@@ -42,22 +47,41 @@ jobs:
         env:
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
           TARGET_REF: ${{ inputs.ref }}
+          TARGET_SHA: ${{ inputs.sha }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
         with:
           script: |
             const environment = (process.env.DEPLOY_ENVIRONMENT || "").trim();
             const rawRef = (process.env.TARGET_REF || "").trim();
+            const rawSha = (process.env.TARGET_SHA || "").trim();
             const triggeringActor = (process.env.TRIGGERING_ACTOR || "").trim();
             const isNonProdEnv = environment === "staging" || environment === "preview";
             const isProtectedWorkflowRef =
               context.ref === "refs/heads/main" ||
               context.ref === "refs/heads/production";
-            const isProtectedTargetRef =
-              rawRef === "" ||
-              rawRef === "main" ||
-              rawRef === "refs/heads/main" ||
-              rawRef === "production" ||
-              rawRef === "refs/heads/production";
+            const isMainRef = rawRef === "main" || rawRef === "refs/heads/main";
+            const isProdRef = rawRef === "production" || rawRef === "refs/heads/production";
+            const isProtectedTargetRef = rawRef === "" || isMainRef || isProdRef;
+
+            if (rawSha !== "" && !/^[0-9a-f]{40}$/i.test(rawSha)) {
+              core.setFailed(`Invalid commit SHA '${rawSha}'.`);
+              return;
+            }
+
+            let resolvedSha = rawSha || context.sha;
+            if (rawSha === "" && rawRef !== "") {
+              const apiRef = isMainRef
+                ? "refs/heads/main"
+                : isProdRef
+                  ? "refs/heads/production"
+                  : rawRef;
+              const { data: commit } = await github.rest.repos.getCommit({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: apiRef,
+              });
+              resolvedSha = commit.sha;
+            }
 
             if (!isNonProdEnv) {
               if (!isProtectedWorkflowRef) {
@@ -67,7 +91,20 @@ jobs:
                 return;
               }
 
-              if (!isProtectedTargetRef) {
+              let requiresAdmin = !isProtectedTargetRef;
+              if (!requiresAdmin && resolvedSha !== context.sha) {
+                const allowedBase = isProdRef ? "refs/heads/production" : "refs/heads/main";
+                const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  basehead: `${allowedBase}...${resolvedSha}`,
+                });
+                if (cmp.status !== "identical" && cmp.status !== "behind") {
+                  requiresAdmin = true;
+                }
+              }
+
+              if (requiresAdmin) {
                 if (!triggeringActor) {
                   core.setFailed("Could not determine triggering actor for break-glass deploy authorization.");
                   return;
@@ -79,30 +116,14 @@ jobs:
                 });
                 if (data.permission !== "admin") {
                   core.setFailed(
-                    `Deploying non-main/production ref '${rawRef}' to '${environment}' requires temporary Repository Admin access (actor '${triggeringActor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
+                    `Deploying non-main/production ref '${rawRef || resolvedSha}' to '${environment}' requires temporary Repository Admin access (actor '${triggeringActor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
                   );
                   return;
                 }
                 core.notice(
-                  `Break-glass branch deploy authorized: admin '${triggeringActor}' deploying ref '${rawRef}' to '${environment}'.`
+                  `Break-glass branch deploy authorized: admin '${triggeringActor}' deploying '${rawRef || resolvedSha}' (${resolvedSha}) to '${environment}'.`
                 );
               }
-            }
-
-            let resolvedSha = context.sha;
-            if (rawRef !== "") {
-              const apiRef =
-                rawRef === "main"
-                  ? "refs/heads/main"
-                  : rawRef === "production"
-                    ? "refs/heads/production"
-                    : rawRef;
-              const { data: commit } = await github.rest.repos.getCommit({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: apiRef,
-              });
-              resolvedSha = commit.sha;
             }
 
             core.setOutput("sha", resolvedSha);

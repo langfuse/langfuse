@@ -105,9 +105,41 @@ jobs:
           script: |
             console.log('Environments', `${process.env.environments}` ?? 'n/a');
 
+  resolve-ref:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Resolve deploy ref
+        id: resolve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGET_REF: ${{ inputs.ref || '' }}
+        with:
+          script: |
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            if (rawRef === "") {
+              core.setOutput("sha", context.sha);
+              return;
+            }
+            const apiRef =
+              rawRef === "main"
+                ? "refs/heads/main"
+                : rawRef === "production"
+                  ? "refs/heads/production"
+                  : rawRef;
+            const { data: commit } = await github.rest.repos.getCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: apiRef,
+            });
+            core.setOutput("sha", commit.sha);
+
   ecs-deploy:
     uses: ./.github/workflows/_deploy_ecs_service.yml
-    needs: [affected-services, affected-environments]
+    needs: [affected-services, affected-environments, resolve-ref]
     permissions:
       contents: read
       id-token: write # the called workflow assumes the AWS deploy role via OIDC
@@ -125,9 +157,10 @@ jobs:
       service: ${{ matrix.service }}
       environment: ${{ matrix.environment }}
       ref: ${{ inputs.ref || '' }}
+      sha: ${{ needs.resolve-ref.outputs.sha }}
 
   notify-slack-on-failure:
-    needs: [affected-services, affected-environments, ecs-deploy]
+    needs: [affected-services, affected-environments, resolve-ref, ecs-deploy]
     if: failure()
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
