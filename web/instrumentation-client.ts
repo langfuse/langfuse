@@ -15,7 +15,14 @@ import {
 } from "@/src/utils/sentryFilters";
 import { applyCachedV4BetaEnabledSentryTag } from "@/src/utils/sentryV4BetaTag";
 
-const sensitiveFieldNames = ["forwarded", "-ip", "remote-", "via", "-user"];
+const sensitiveFieldNames = [
+  "forwarded",
+  "-ip",
+  "remote-",
+  "via",
+  "-user",
+  "email",
+];
 
 // Blank or non-numeric build args keep the fallback. "0" is a real rate.
 function readSampleRate(value: string | undefined, fallback: number): number {
@@ -151,13 +158,16 @@ Sentry.init({
     return span;
   }),
 
-  // Replay may only be enabled for the client-side
   integrations: [
-    Sentry.replayIntegration({
-      maskAllText: true,
-      maskAllInputs: true,
-      blockAllMedia: true,
-    }),
+    ...(process.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION === "HIPAA"
+      ? []
+      : [
+          Sentry.replayIntegration({
+            maskAllText: true,
+            maskAllInputs: true,
+            blockAllMedia: true,
+          }),
+        ]),
     Sentry.browserTracingIntegration(),
     Sentry.httpClientIntegration(),
     // Sentry.debugIntegration(),
