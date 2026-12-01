@@ -447,9 +447,11 @@ describe("enforceAuth incorrect project ids", () => {
       expect(logger.warn).toHaveBeenCalledWith(
         "Public API project ids do not match",
         expect.objectContaining({
-          api_key: PRJ,
-          [source]: "prj_2",
-          matches: false,
+          project_id: expect.objectContaining({
+            api_key: PRJ,
+            [source]: "prj_2",
+            matches: false,
+          }),
           public_key: "pk-lf-1",
           path: "/api/public/traces",
         }),
@@ -496,7 +498,12 @@ describe("enforceAuth incorrect project ids", () => {
     ).toMatchObject({ success: true, scope: { projectId: PRJ } });
     expect(logger.warn).toHaveBeenCalledWith(
       "Public API project ids do not match",
-      expect.objectContaining({ url_path: PRJ, project_header: "prj_2" }),
+      expect.objectContaining({
+        project_id: expect.objectContaining({
+          url_path: PRJ,
+          project_header: "prj_2",
+        }),
+      }),
     );
   });
 

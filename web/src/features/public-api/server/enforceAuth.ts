@@ -289,14 +289,14 @@ function recordProjectIds(
   };
   const incorrectSources = findIncorrectSources(sources, projectId);
   const matches = incorrectSources.length === 0;
+  const projectIds = { ...sources, matches };
 
-  setProjectIdAttributes(span, { ...sources, matches });
+  setProjectIdAttributes(span, projectIds);
   recordProjectIdMatches(sources, projectId);
   if (matches) return;
 
   logger.warn("Public API project ids do not match", {
-    ...sources,
-    matches,
+    project_id: projectIds,
     public_key: getPublicKey(context),
     path: getUrlPath(req),
   });
