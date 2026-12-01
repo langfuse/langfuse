@@ -161,8 +161,12 @@ function filterRegionOption(
   search: string,
   keywords?: string[],
 ) {
-  const terms = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = normalizeSearchText(search).trim().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return 1;
-  const haystack = `${value} ${keywords?.join(" ") ?? ""}`.toLowerCase();
+  const haystack = normalizeSearchText(`${value} ${keywords?.join(" ") ?? ""}`);
   return terms.every((term) => haystack.includes(term)) ? 1 : 0;
+}
+
+function normalizeSearchText(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
