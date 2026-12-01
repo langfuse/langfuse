@@ -279,11 +279,7 @@ function FloatingController({
           };
           // Tooltips must not own click. Callers often set onClick beside
           // getTriggerProps, and an extra handler here replaces that action.
-          if (
-            !enabled ||
-            interaction !== "hover" ||
-            overlayRole !== "dialog"
-          ) {
+          if (!enabled || interaction !== "hover" || overlayRole !== "dialog") {
             return triggerPropsWithRef;
           }
           return {
@@ -304,11 +300,7 @@ function FloatingController({
               }
               // A mouse-enter open event keeps pointer-leave closing on the
               // hover path. A click event would make useHover ignore leave.
-              context.onOpenChange(
-                true,
-                new MouseEvent("mouseenter"),
-                "hover",
-              );
+              context.onOpenChange(true, new MouseEvent("mouseenter"), "hover");
             },
           };
         },
