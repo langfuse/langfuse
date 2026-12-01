@@ -41,10 +41,7 @@ describe("EvaluatorTestPanelContainer", () => {
         heading={null}
         testResult={null}
         testPending={false}
-        rawResultOpen={false}
-        onRawResultOpenChange={vi.fn()}
         onRunTest={vi.fn()}
-        onOpenExecutionTrace={vi.fn()}
       />,
     );
 

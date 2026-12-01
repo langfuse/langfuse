@@ -239,6 +239,21 @@ export const ZeroNegativeAndMissing = meta.story({
   },
 });
 
+export const UnicodeLabelTruncation = meta.story({
+  name: "(Test) Unicode Label Truncation",
+  args: { data: [{ label: "A🚀 long category", value: 10 }] },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[90px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("A🚀…")).toBeVisible();
+  },
+});
+
 export const LongAndDuplicateLabels = meta.story({
   name: "(Test) Long and Duplicate Labels",
   args: {

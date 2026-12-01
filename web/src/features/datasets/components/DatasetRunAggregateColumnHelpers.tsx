@@ -1,5 +1,4 @@
 import { type LangfuseColumnDef } from "@/src/components/table/types";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { DatasetAggregateTableCell } from "@/src/features/datasets/components/DatasetAggregateTableCell";
 import { type DatasetCompareRunRowData } from "@/src/features/datasets/components/DatasetCompareRunsTable";
 import { PopoverFilterBuilder } from "@/src/features/filters/components/filter-builder";
@@ -201,9 +200,11 @@ export const constructDatasetRunAggregateColumns = ({
           isDataLoading ||
           (createdAt && createdAt.getTime() + 20000 > Date.now())
         )
-          return <Skeleton className="h-full min-h-0 w-full" />;
+          return (
+            <div className="bg-skeleton h-full min-h-0 w-full rounded-md" />
+          );
 
-        if (!Boolean(Object.keys(runData).length)) return null;
+        if (!Boolean(Object.keys(runData).length > 0)) return null;
         if (!runData.hasOwnProperty(id)) return null;
 
         const value: EnrichedDatasetRunItem | undefined = runData[id];
@@ -230,6 +231,8 @@ export const getDatasetRunAggregateColumnProps = (isLoading: boolean) => ({
   id: "runs",
   isFixedPosition: true,
   cell: () => {
-    return isLoading ? <Skeleton className="h-3 w-1/2" /> : null;
+    return isLoading ? (
+      <div className="bg-skeleton h-3 w-1/2 rounded-md" />
+    ) : null;
   },
 });

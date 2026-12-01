@@ -27,7 +27,6 @@ import type {
 import { EvaluatorPickerOption } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/components/EvaluatorPickerOption/EvaluatorPickerOption";
 import type { RuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { RuleEvaluatorCostEstimate } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorCostEstimate";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 
 export function EvaluatorAssignmentsEditor({
@@ -213,7 +212,7 @@ export function EvaluatorAssignmentsEditor({
                   disabled={disabled}
                   costEstimate={
                     estimatingEvaluatorIds.includes(evaluatorId) ? (
-                      <Skeleton className="h-4 w-28" />
+                      <div className="bg-skeleton h-4 w-28 rounded-md" />
                     ) : costEstimate ? (
                       <RuleEvaluatorCostEstimate estimate={costEstimate} />
                     ) : null

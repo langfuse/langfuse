@@ -292,6 +292,13 @@ export default defineConfig({
       },
     },
     {
+      files: ["src/**/*.{ts,tsx}"],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-empty-children-render-prop": "error",
+      },
+    },
+    {
       files: [
         "**/*.ts",
         "**/*.tsx",
@@ -427,6 +434,8 @@ export default defineConfig({
         "src/components/design-system/factories/**",
         "src/components/design-system/internal/**",
         "src/components/design-system/table/**",
+        // Private fns sit one level under the component, not as their own PascalCase folder.
+        "src/components/design-system/*/fns/*.{ts,tsx}",
       ],
       jsPlugins: ["eslint-plugin-check-file"],
       rules: {
@@ -747,7 +756,8 @@ export default defineConfig({
           {
             "src/components/design-system/*/": "KEBAB_CASE",
             "src/components/design-system/internal/*/": "KEBAB_CASE",
-            "src/components/design-system/internal/charts/*/": "PASCAL_CASE",
+            "src/components/design-system/internal/charts/!(fns)/":
+              "PASCAL_CASE",
           },
         ],
       },

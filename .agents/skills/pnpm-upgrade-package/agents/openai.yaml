@@ -1,4 +1,4 @@
 interface:
-  display_name: "PNPM Upgrade Package"
-  short_description: "Interactive pnpm package bump workflow"
-  default_prompt: "Use $pnpm-upgrade-package to upgrade a package in this pnpm workspace, asking me for the package or version if I did not provide them."
+  display_name: "Upgrade a pnpm package"
+  short_description: "Upgrade workspace packages or the pnpm toolchain"
+  default_prompt: "Use $pnpm-upgrade-package to upgrade this dependency or the workspace pnpm pin and verify the result."

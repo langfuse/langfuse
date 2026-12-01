@@ -371,32 +371,34 @@ export function buildTopicSummaryRequest(
     Object.fromEntries(
       facets.map(({ key, facet }) => {
         const categories = facet.outputDefinition?.labels?.categories;
-        const entry = categories?.length
-          ? z.object({
-              notes: notesField,
-              ...summarySchema.shape,
-              label: z
-                .enum([categories[0], ...categories.slice(1), ""] as [
-                  string,
-                  ...string[],
-                ])
-                .describe(
-                  "Exact category label when status is applicable; empty string otherwise.",
-                ),
-            })
-          : z.object({
-              notes: notesField,
-              ...summarySchema.shape,
-            });
+        const entry =
+          categories && categories.length > 0
+            ? z.object({
+                notes: notesField,
+                ...summarySchema.shape,
+                label: z
+                  .enum([categories[0], ...categories.slice(1), ""] as [
+                    string,
+                    ...string[],
+                  ])
+                  .describe(
+                    "Exact category label when status is applicable; empty string otherwise.",
+                  ),
+              })
+            : z.object({
+                notes: notesField,
+                ...summarySchema.shape,
+              });
         return [key, entry];
       }),
     ),
   );
   const renderFacet = ({ key, facet }: KeyedTopicFacet) => {
     const labels = facet.outputDefinition?.labels;
-    const categoriesBlock = labels?.categories.length
-      ? `\n<categories>\n${labels.description ? `${labels.description}\n` : ""}Choose one label: ${labels.categories.join(", ")}\n</categories>`
-      : "";
+    const categoriesBlock =
+      labels && labels.categories.length > 0
+        ? `\n<categories>\n${labels.description ? `${labels.description}\n` : ""}Choose one label: ${labels.categories.join(", ")}\n</categories>`
+        : "";
     return `<facet key="${key}">\n${facet.prompt}${categoriesBlock}\n</facet>`;
   };
   const facetBlock = (builtIn: boolean) =>
@@ -786,9 +788,10 @@ export async function nameTopicGroup(
     previousTopic && `"previousTopic":${previousTopic.json}`,
     conflictingTopic && `"conflictingTopic":${conflictingTopic.json}`,
   ].filter(Boolean);
-  const input = extra.length
-    ? `${group.input.slice(0, -1)},${extra.join(",")}}`
-    : group.input;
+  const input =
+    extra.length > 0
+      ? `${group.input.slice(0, -1)},${extra.join(",")}}`
+      : group.input;
   const inputLimit = namingInputTokens(
     group.rawInputTokens +
       (conflictingTopic?.tokens ?? 0) +

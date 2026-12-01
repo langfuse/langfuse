@@ -50,6 +50,8 @@ export function TopicRuleDialog({
     filters: filter,
     onFiltersChange: (next) => form.setValue("filter", next),
   });
+  const topicsOff =
+    api.topics.modelSettings.useQuery({ projectId }).data?.enabled === false;
   const utils = api.useUtils();
   const setEnabled = api.topics.setRuleEnabled.useMutation({
     onSuccess: () => utils.topics.maps.invalidate({ projectId }),
@@ -108,6 +110,7 @@ export function TopicRuleDialog({
         onCreateFacet={() => setCreateFacetOpen(true)}
         paused={paused}
         onPausedChange={(next) => form.setValue("paused", next)}
+        topicsOff={topicsOff}
         samplingPercent={samplingPercent}
         onSamplingPercentChange={(next) =>
           form.setValue("samplingPercent", next)

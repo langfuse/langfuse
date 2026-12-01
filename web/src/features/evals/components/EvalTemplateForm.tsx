@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { useState } from "react";
 import Link from "next/link";
@@ -313,6 +314,7 @@ const InnerEvalTemplateForm = (props: {
     validate: validateCodeEvalSource,
     reset: resetCodeEvalSourceValidation,
   } = useCodeEvalSourceValidation({
+    projectId: props.projectId,
     enabled: showCodeTemplateForm,
     sourceCode,
     sourceCodeLanguage,
@@ -642,6 +644,7 @@ const InnerEvalTemplateForm = (props: {
             name="sourceCode"
             render={({ field }) => (
               <CodeEvalTemplateFormBody
+                projectId={props.projectId}
                 sourceCode={field.value ?? ""}
                 sourceCodeLanguage={sourceCodeLanguage}
                 onSourceCodeChange={(value) => {

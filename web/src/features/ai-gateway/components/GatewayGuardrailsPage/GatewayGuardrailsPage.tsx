@@ -4,7 +4,6 @@ import { LifeBuoy } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { TimeRangePicker } from "@/src/components/date-picker";
 import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-controls-slot";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   GatewayGuardrailDialogController,
   type GatewayGuardrailTemplateKind,
@@ -131,7 +130,7 @@ export function GatewayGuardrailsPage({
           </Banner>
         ) : null}
         {isRecording === undefined ? (
-          <Skeleton className="h-96 rounded-lg" />
+          <div className="bg-skeleton h-96 rounded-lg" />
         ) : null}
         {canQueryAnalytics ? (
           <GatewayGuardrailsChart
@@ -154,8 +153,8 @@ export function GatewayGuardrailsPage({
 function GuardrailsPageSkeleton() {
   return (
     <div className="flex flex-col gap-2">
-      <Skeleton className="h-96 rounded-lg" />
-      <Skeleton className="h-48 rounded-lg" />
+      <div className="bg-skeleton h-96 rounded-lg" />
+      <div className="bg-skeleton h-48 rounded-lg" />
     </div>
   );
 }

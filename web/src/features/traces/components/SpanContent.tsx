@@ -22,7 +22,6 @@ import { type TreeNode } from "../types/treeNode";
 import { GroupedScoreBadges } from "@/src/components/GroupedScoreBadges";
 import { ObservationLevelBadge } from "@/src/features/traces/components/ObservationLevelBadge";
 import { CommentCountIcon } from "@/src/features/comments/CommentCountIcon";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 import { formatIntervalSeconds } from "@/src/utils/dates";
 import { usdFormatter, numberFormatter } from "@/src/utils/numbers";
@@ -42,7 +41,7 @@ interface SpanContentProps {
   node: TreeNode;
   emphasis?: MetricEmphasisContext;
   commentCount?: number;
-  /** The observation an embedder will evaluate. */
+  /** The observation an embedder tests on. */
   isSelectedObservation?: boolean;
   onSelect?: () => void;
   onHover?: () => void;
@@ -63,10 +62,10 @@ function SpanContentLoading() {
     <div className={rootClassName}>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex h-5 items-center">
-          <Skeleton className="h-3.5 w-32" />
+          <div className="bg-skeleton h-3.5 w-32 rounded-md" />
         </div>
         <div className="flex h-4 items-center">
-          <Skeleton className="h-3 w-10" />
+          <div className="bg-skeleton h-3 w-10 rounded-md" />
         </div>
       </div>
     </div>
@@ -156,6 +155,9 @@ function LoadedSpanContent({
           </span>
 
           <div className="flex items-center gap-x-2">
+            {isSelectedObservation ? (
+              <span className="sr-only">Will be evaluated</span>
+            ) : null}
             {/* Comment count */}
             {showComments &&
               commentCount !== undefined &&
@@ -173,8 +175,7 @@ function LoadedSpanContent({
         {/* Metrics and scores row */}
         {(shouldRenderAnyMetrics ||
           shouldRenderScores ||
-          shouldRenderCorrection ||
-          isSelectedObservation) && (
+          shouldRenderCorrection) && (
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 font-mono">
             {/* Duration (own span) */}
             {shouldRenderDuration ? (
@@ -227,13 +228,6 @@ function LoadedSpanContent({
                 {shouldRenderCorrection && <CorrectionBadge />}
               </span>
             )}
-
-            {isSelectedObservation ? (
-              <span className="text-dark-violet flex shrink-0 items-center gap-1.5 font-sans text-xs whitespace-nowrap">
-                <span className="bg-dark-violet size-1.5 shrink-0 rounded-full" />
-                Will be evaluated
-              </span>
-            ) : null}
           </div>
         )}
       </div>

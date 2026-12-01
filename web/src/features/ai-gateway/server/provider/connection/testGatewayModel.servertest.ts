@@ -1,9 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
+import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 
 import { encodeBedrockCredential } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { testGatewayModel } from "@/src/features/ai-gateway/server/provider/connection/testGatewayModel";
+
+const assumeGatewayBedrockRole = vi.hoisted(() =>
+  vi.fn(async () => ({
+    accessKeyId: "ASIA-TEST-MODEL-KEY",
+    secretAccessKey: "test-model-secret-key",
+    sessionToken: "test-model-session-token",
+  })),
+);
+
+vi.mock(
+  "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof BedrockRoleCredentials>()),
+    createGatewayBedrockRoleCredentialProvider: vi.fn(
+      () => assumeGatewayBedrockRole,
+    ),
+  }),
+);
 
 vi.mock("@/src/features/ai-gateway/server/provider/getGatewayFetch", () => ({
   getGatewayFetch: vi.fn(),
@@ -238,5 +257,38 @@ describe("testGatewayModel", () => {
       "x-team": "research",
       authorization: "Bearer sk-test",
     });
+  });
+
+  it("signs Bedrock model tests with AWS SigV4 when using IAM role auth", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("{}"));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    const result = await testGatewayModel({
+      provider: "BEDROCK",
+      config: { region: "us-east-1" },
+      baseURL: null,
+      extraHeaders: {},
+      credential: encodeBedrockCredential(
+        JSON.stringify({
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+        }),
+      ),
+      organizationId: "org-1",
+      externalId: "encrypted-external-id",
+      model: "us.openai.gpt-5.4",
+    });
+
+    expect(result).toEqual({ success: true, durationMs: expect.any(Number) });
+    const [url, init] = fetcher.mock.calls[0] ?? [];
+    expect(url).toBe(
+      "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+    );
+    const headers = new Headers(init?.headers);
+    expect(headers.get("authorization")).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=ASIA-TEST-MODEL-KEY\/\d{8}\/us-east-1\/bedrock\/aws4_request,/,
+    );
+    expect(headers.get("x-amz-security-token")).toBe(
+      "test-model-session-token",
+    );
   });
 });

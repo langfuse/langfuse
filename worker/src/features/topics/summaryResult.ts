@@ -27,7 +27,11 @@ export function topicSummaryOutputError(
     summary.length > MAX_TOPIC_SUMMARY_CHARACTERS
   )
     return "Applicable facet summary must contain a concise summary.";
-  if (output.status === "applicable" && allowedLabels?.length) {
+  if (
+    output.status === "applicable" &&
+    allowedLabels &&
+    allowedLabels.length > 0
+  ) {
     const label = output.label?.trim() ?? "";
     if (!allowedLabels.includes(label))
       return "Applicable labeled facet summary must select a configured category label.";
@@ -48,7 +52,7 @@ function mergeDetails(
       (stage.total ??
         Object.values(stage).reduce((sum, value) => sum + value, 0)) * units,
     );
-  if (Object.keys(details).length)
+  if (Object.keys(details).length > 0)
     details.total = (total(summary) + total(embedding)) / units;
   return details;
 }

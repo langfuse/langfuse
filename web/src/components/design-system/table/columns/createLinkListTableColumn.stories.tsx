@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import preview from "../../../../../.storybook/preview";
 
 import { DataTable } from "@/src/components/table/data-table";

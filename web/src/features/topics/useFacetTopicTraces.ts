@@ -31,7 +31,9 @@ export function useFacetTopicTraces(
       facetId: source?.facetId ?? "",
       ruleId: source?.ruleId,
       analysisId: source?.analysisId,
-      ...(source?.labels?.length ? { labels: source.labels } : {}),
+      ...(source?.labels && source.labels.length > 0
+        ? { labels: source.labels }
+        : {}),
       ...effectiveQuery,
     },
     {

@@ -29,6 +29,8 @@ import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { clearTopicRuleSetup } from "./rule-setup";
+import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
@@ -149,7 +151,7 @@ export async function createTopicFacetVersion(
     >`SELECT id, is_built_in AS "isBuiltIn" FROM evaluators
       WHERE project_id = ${input.projectId} AND id = ${input.facetId} AND type = 'FACET'
       FOR UPDATE`;
-    if (!facets.length)
+    if (facets.length === 0)
       throw new InvalidRequestError("Facet not found in this project.");
     if (facets[0].isBuiltIn)
       throw new InvalidRequestError("Built-in facets cannot be changed.");
@@ -194,7 +196,8 @@ export async function ensureDefaultTopicFacets(
   await prisma.$transaction(async (tx) => {
     const projects = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
-    if (!projects.length) throw new InvalidRequestError("Project not found.");
+    if (projects.length === 0)
+      throw new InvalidRequestError("Project not found.");
     const existing = await tx.evaluator.findMany({
       where: { projectId, type: "FACET", isBuiltIn: true },
       select: { name: true },
@@ -269,6 +272,35 @@ export async function setTopicRuleEnabled(
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
   await invalidateProjectEvalConfigCaches(projectId);
   return (await getTopicRule(projectId, id))!;
+}
+
+export async function deleteTopicRule(
+  projectId: string,
+  id: string,
+): Promise<TopicRule> {
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const existing = await tx.evaluationRule.findFirst({
+      where: { ...topicRuleWhere(projectId), id },
+      include: { assignments: true },
+    });
+    if (!existing)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    // Resolve before deleting the rule so legacy runs owned by the oldest rule are included.
+    const runWhere = await topicRuleRunWhere(projectId, existing.id, tx);
+    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, ...runWhere },
+    });
+    return topicRule(existing);
+  });
+  await invalidateProjectEvalConfigCaches(projectId);
+  await Promise.allSettled([
+    clearTopicRuleSetup(projectId, id),
+    clearTopicRuleRefreshCooldown(projectId, id),
+  ]);
+  return deleted;
 }
 
 /** Latest finished refit per rule, for "Updated … · next refit in …". */
@@ -347,7 +379,7 @@ export async function writeTopicRule(
       id: { in: facetIds },
     },
   });
-  if (!facetIds.length || facetCount !== facetIds.length)
+  if (facetIds.length === 0 || facetCount !== facetIds.length)
     throw new InvalidRequestError("Select facets from this project.");
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
@@ -454,7 +486,7 @@ async function hydrateRuns(
   rows: RunRow[],
 ): Promise<TopicRun[]> {
   const ids = rows.flatMap((row) => row.topicVersionIds);
-  if (!ids.length) return rows.map((row) => runResult(row, new Map()));
+  if (ids.length === 0) return rows.map((row) => runResult(row, new Map()));
   const definitions = new Map(
     (await getTopicDefinitions(projectId, ids, definitionTimeRange(rows))).map(
       (topic) => [topic.topicVersionId, topic],
@@ -466,7 +498,7 @@ async function hydrateRuns(
 // Definitions are written when their run completes, inside the run's stored range.
 function definitionTimeRange(rows: RunRow[]) {
   const ranges = rows
-    .filter((row) => row.topicVersionIds.length)
+    .filter((row) => row.topicVersionIds.length > 0)
     .map((row) =>
       topicTimeRangeSchema.parse(
         (row.config as Record<string, unknown>).definitionTimeRange,
@@ -492,7 +524,7 @@ export async function getTopicRuns(
   projectId: string,
   ids: string[],
 ): Promise<TopicRun[]> {
-  if (!ids.length) return [];
+  if (ids.length === 0) return [];
   const rows = await prisma.topicClusteringRun.findMany({
     where: { projectId, id: { in: ids } },
   });
@@ -561,7 +593,7 @@ export async function getCurrentTopicMapRows(
   projectId: string,
   facetIds: string[],
 ): Promise<CurrentTopicMap[]> {
-  if (!facetIds.length) return [];
+  if (facetIds.length === 0) return [];
   const [rules, serving] = await Promise.all([
     listTopicRules(projectId),
     findServingRuns(projectId, facetIds),
@@ -571,7 +603,7 @@ export async function getCurrentTopicMapRows(
       (facetId): Promise<CurrentTopicMap | null>[] => {
         const fallback = serving.find((run) => run.facetId === facetId) ?? null;
         const owners = rules.filter((rule) => rule.facetIds.includes(facetId));
-        if (!owners.length)
+        if (owners.length === 0)
           return [Promise.resolve(fallback && { ruleId: null, run: fallback })];
         return owners.map(async (rule) => {
           const own = await getTopicRuleMapRow(projectId, rule.id, facetId);
@@ -610,7 +642,7 @@ export async function getPublishedTopicMaps(
   const ids = unique.flatMap((run) => run.topicVersionIds);
   // Only names and ids: these reads run on every tracing request with topics.
   const names = new Map(
-    (ids.length
+    (ids.length > 0
       ? await getTopicNames(projectId, ids, definitionTimeRange(unique))
       : []
     ).map((topic) => [topic.topicVersionId, topic]),
@@ -634,7 +666,7 @@ export async function getCompletedTopicRuleRunIds(
   projectId: string,
   ruleIds: string[],
 ): Promise<string[]> {
-  if (!ruleIds.length) return [];
+  if (ruleIds.length === 0) return [];
   const runs = await prisma.topicClusteringRun.findMany({
     where: {
       projectId,
@@ -665,19 +697,31 @@ export async function createTopicRun(input: {
     ))
   )
     throw new InvalidRequestError("Facet version not found in this project.");
-  const row = await prisma.topicClusteringRun.create({
-    data: {
-      id: input.id,
-      projectId: input.projectId,
-      facetId: input.facetId,
-      facetVersion: input.facetVersion,
-      config: input.config as Prisma.InputJsonValue,
-      status: input.status ?? "pending",
-      ruleId: input.ruleId ?? null,
-      batchActionId: input.batchActionId ?? null,
-      finishedAt: input.status === "skipped" ? new Date() : null,
-    },
-  });
+  const data = {
+    id: input.id,
+    projectId: input.projectId,
+    facetId: input.facetId,
+    facetVersion: input.facetVersion,
+    config: input.config as Prisma.InputJsonValue,
+    status: input.status ?? "pending",
+    ruleId: input.ruleId ?? null,
+    batchActionId: input.batchActionId ?? null,
+    finishedAt: input.status === "skipped" ? new Date() : null,
+  };
+  const row = input.ruleId
+    ? await prisma.$transaction(async (tx) => {
+        await lockProjectTopicRule(tx, input.projectId);
+        const rule = await tx.evaluationRule.findFirst({
+          where: { ...topicRuleWhere(input.projectId), id: input.ruleId! },
+          select: { id: true },
+        });
+        if (!rule)
+          throw new LangfuseNotFoundError(
+            "Topic rule not found in this project.",
+          );
+        return tx.topicClusteringRun.create({ data });
+      })
+    : await prisma.topicClusteringRun.create({ data });
   return runResult(row, new Map());
 }
 
@@ -688,8 +732,9 @@ export async function createTopicRun(input: {
 export async function topicRuleRunWhere(
   projectId: string,
   ruleId: string,
+  db: Pick<Prisma.TransactionClient, "evaluationRule"> = prisma,
 ): Promise<Prisma.TopicClusteringRunWhereInput> {
-  const oldest = await prisma.evaluationRule.findFirst({
+  const oldest = await db.evaluationRule.findFirst({
     where: topicRuleWhere(projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
@@ -730,8 +775,9 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const stored = await prisma.topicClusteringRun.findFirst({
     where: { projectId: run.projectId, id: run.id },
   });
+  if (!stored)
+    throw new LangfuseNotFoundError("Run not found or facet version mismatch.");
   if (
-    !stored ||
     stored.facetId !== run.facetId ||
     stored.facetVersion !== run.facetVersion
   )
@@ -747,12 +793,13 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const definitionTimes = run.topics.map((topic) =>
     Date.parse(topic.createdAt),
   );
-  const definitionTimeRange = definitionTimes.length
-    ? topicTimeRangeSchema.parse({
-        from: new Date(Math.min(...definitionTimes)),
-        to: new Date(Math.max(...definitionTimes) + 1),
-      })
-    : null;
+  const definitionTimeRange =
+    definitionTimes.length > 0
+      ? topicTimeRangeSchema.parse({
+          from: new Date(Math.min(...definitionTimes)),
+          to: new Date(Math.max(...definitionTimes) + 1),
+        })
+      : null;
   const config = { ...run.config };
   if (definitionTimeRange)
     config.definitionTimeRange = {
@@ -784,7 +831,7 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
       missing.push(topic);
     }
   }
-  if (missing.length) {
+  if (missing.length > 0) {
     // Definitions must be readable before Postgres can publish their membership.
     await writeTopicDefinitions(missing);
     const ids = missing.map((topic) => topic.topicVersionId);

@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { useMemo } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 import {

@@ -21,7 +21,7 @@ import useSessionStorage from "@/src/components/useSessionStorage";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { MobileTopicsView } from "./MobileTopicsView";
 import { type TopicsActions } from "./prepare-topics-actions";
-import { splitTopicTraceFilters } from "./topic-trace-filters";
+import { partitionTopicTraceFilters } from "./topic-trace-filters";
 import {
   defaultVisibleTopicLabels,
   facetForVisibleLabels,
@@ -97,6 +97,7 @@ export function CurrentTopics({
           projectId={projectId}
           scope={scope}
           facet={selectedFacet}
+          allFacets={facets}
           view={view}
           tracePanelRef={tracePanelRef}
           traceFilters={traceFilters}
@@ -112,6 +113,7 @@ function CurrentFacet({
   projectId,
   scope,
   facet: resultFacet,
+  allFacets,
   view,
   tracePanelRef,
   traceFilters,
@@ -249,6 +251,7 @@ function CurrentFacet({
         <MobileTopics
           projectId={projectId}
           facet={facet}
+          allFacets={allFacets}
           view={mobileVisualization.view}
           onViewChange={mobileVisualization.onViewChange}
           mapResult={mapResult}
@@ -263,7 +266,9 @@ function CurrentFacet({
         <ScatterTopicsView
           key={facet.facetId}
           projectId={projectId}
+          scope={scope}
           facet={facet}
+          allFacets={allFacets}
           mapResult={mapResult}
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
@@ -289,6 +294,7 @@ function CurrentFacet({
 function MobileTopics({
   projectId,
   facet,
+  allFacets,
   view,
   onViewChange,
   mapResult,
@@ -298,7 +304,12 @@ function MobileTopics({
   mapActions,
 }: Pick<
   CurrentFacetProps,
-  "projectId" | "facet" | "traceFilters" | "showUnassigned" | "mapActions"
+  | "projectId"
+  | "facet"
+  | "allFacets"
+  | "traceFilters"
+  | "showUnassigned"
+  | "mapActions"
 > & {
   view: MobileTopicsVisualization;
   onViewChange: ComponentProps<typeof MobileTopicsView>["onViewChange"];
@@ -310,9 +321,12 @@ function MobileTopics({
     projectId,
     facet.facetId,
   );
-  // Mobile filters by topic and assignment only; Scatter's trace filters wait until it is back.
-  const [topicFilters, scatterFilters] = splitTopicTraceFilters(
+  // Mobile filters by the active facet and assignment only; trace filters wait for desktop,
+  // while hidden sibling-facet filters are dropped on edit so Mobile cannot trap invisible filters.
+  const { activeFacetFilters, traceFieldFilters } = partitionTopicTraceFilters(
     traceFilters.filters,
+    facet,
+    allFacets,
   );
   return (
     <MobileTopicsView
@@ -321,10 +335,10 @@ function MobileTopics({
       view={view}
       onViewChange={onViewChange}
       mapResult={mapResult}
-      filters={topicFilters}
+      filters={activeFacetFilters}
       searchQuery={traceFilters.searchQuery}
       onFiltersChange={(filters) =>
-        traceFilters.setFilters([...filters, ...scatterFilters])
+        traceFilters.setFilters([...filters, ...traceFieldFilters])
       }
       onSearchQueryChange={traceFilters.setSearchQuery}
       selectedTraceId={selectedTraceId}
@@ -383,7 +397,7 @@ export function useCurrentTopics({
         : false;
     },
     enabled,
-    meta: { toastOperation: "topics.load" },
+    meta: { toastOperation: "topics.load", silentHttpCodes: [404] },
   });
 }
 
@@ -410,6 +424,7 @@ type CurrentFacetProps = {
   projectId: string;
   scope: TopicMapScope;
   facet: Facet;
+  allFacets: Facet[];
   view: TopicsResultsView;
   tracePanelRef?: (element: HTMLElement | null) => void;
   traceFilters: ReturnType<typeof useTopicTraceFilters>;
@@ -439,7 +454,7 @@ function useMobileTraceSelection(projectId: string, facetId: string) {
 function useCurrentTopicMap(projectId: string, runId: string | undefined) {
   return api.topics.map.useQuery(
     { projectId, runId: runId ?? "" },
-    { enabled: Boolean(runId) },
+    { enabled: Boolean(runId), meta: { silentHttpCodes: [404] } },
   );
 }
 

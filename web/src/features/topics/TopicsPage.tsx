@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useState } from "react";
 import { ChevronLeft, Plus } from "@langfuse/icons";
@@ -42,7 +43,6 @@ import {
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
-import { AutomaticProcessingDialogController } from "./AutomaticProcessingDialogController";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
 import { TopicSetupFlowController } from "./TopicSetupFlowController";
 import { TopicSetupNotice } from "./TopicSetupNotice";
@@ -54,6 +54,7 @@ import { TopicSetupProgressView } from "./TopicSetupProgressView";
 import { CurrentTopics, useCurrentTopics } from "./CurrentTopics";
 import { TopicsActionsMenu } from "./TopicsActionsMenu";
 import {
+  NO_WRITE_ACCESS,
   prepareTopicsActions,
   refreshMapDisabledReason,
 } from "./prepare-topics-actions";
@@ -73,11 +74,14 @@ import {
   type TopicRunWithCost,
 } from "./topic-run-labels";
 import {
+  nextQueryAfterTopicMapDelete,
   resolveTopicMapSelection,
   topicMapQuery,
   type TopicAnalysisMap,
+  type TopicDeleteTarget,
   type TopicMapSelection,
 } from "./topic-maps";
+import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
   TopicsMapPicker,
@@ -206,16 +210,68 @@ function TopicsWorkspaceView({
   modelSettings,
   openSetup,
 }: TopicsWorkspaceViewProps) {
+  const router = useRouter();
+  const utils = api.useUtils();
+  const deleteRule = api.topics.deleteRule.useMutation();
+  const deleteAnalysis = api.topics.deleteAnalysis.useMutation();
+  async function confirmDeleteMap(target: TopicDeleteTarget) {
+    if (target.kind === "rule") {
+      await deleteRule.mutateAsync({ projectId, id: target.id });
+    } else {
+      await deleteAnalysis.mutateAsync({ projectId, id: target.id });
+    }
+    // Remove the deleted item before invalidating the rest so selection unmounts its queries first.
+    utils.topics.maps.setData({ projectId }, (prev) =>
+      prev
+        ? {
+            rules:
+              target.kind === "rule"
+                ? prev.rules.filter((rule) => rule.id !== target.id)
+                : prev.rules,
+            analyses:
+              target.kind === "analysis"
+                ? prev.analyses.filter((analysis) => analysis.id !== target.id)
+                : prev.analyses,
+          }
+        : prev,
+    );
+    const nextQuery = nextQueryAfterTopicMapDelete(router.query, target);
+    if (nextQuery) {
+      await router.replace(
+        { pathname: router.pathname, query: nextQuery },
+        undefined,
+        { shallow: true },
+      );
+    }
+    await utils.topics.maps.invalidate({ projectId });
+    await utils.topics.invalidate();
+  }
   return (
     <ConfigureTopicsDialogController
       projectId={projectId}
       settings={modelSettings.configure.settings}
     >
       {({ openDialog: openConfigure }) => (
-        <AutomaticProcessingDialogController
-          {...modelSettings.automaticProcessing.dialog}
+        <ConfirmationDialogController<TopicDeleteTarget>
+          title={(target) =>
+            target.kind === "rule" ? "Delete live map" : "Delete snapshot"
+          }
+          text={(target) =>
+            target.kind === "rule"
+              ? `This stops live updates and permanently deletes “${target.name}” along with its clustering runs. Existing trace summaries and facets stay intact.`
+              : `This permanently deletes the snapshot “${target.name}” and its clustering runs. Existing trace summaries and facets stay intact.`
+          }
+          confirmationText={(target) => target.name}
+          confirmLabel="Delete"
+          variant="destructive"
+          error={(deleteRule.error ?? deleteAnalysis.error)?.message}
+          onAfterDismiss={() => {
+            deleteRule.reset();
+            deleteAnalysis.reset();
+          }}
+          onConfirm={confirmDeleteMap}
         >
-          {({ openDialog: openAutomaticProcessing }) => (
+          {({ openDialog: openDeleteDialog }) => (
             <TopicsWorkspaceContent
               projectId={projectId}
               facets={facets}
@@ -223,10 +279,10 @@ function TopicsWorkspaceView({
               modelSettings={modelSettings}
               openConfigure={openConfigure}
               openSetup={openSetup}
-              openAutomaticProcessing={openAutomaticProcessing}
+              openDeleteDialog={openDeleteDialog}
             />
           )}
-        </AutomaticProcessingDialogController>
+        </ConfirmationDialogController>
       )}
     </ConfigureTopicsDialogController>
   );
@@ -234,7 +290,7 @@ function TopicsWorkspaceView({
 
 type TopicsWorkspaceContentProps = TopicsWorkspaceViewProps & {
   openConfigure: () => void;
-  openAutomaticProcessing: (initialEnabled: boolean) => void;
+  openDeleteDialog: (target: TopicDeleteTarget) => void;
 };
 
 function TopicsWorkspaceContent({
@@ -244,7 +300,7 @@ function TopicsWorkspaceContent({
   modelSettings,
   openConfigure,
   openSetup,
-  openAutomaticProcessing,
+  openDeleteDialog,
 }: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const openFeedback = useOpenTopicsFeedback();
@@ -283,6 +339,7 @@ function TopicsWorkspaceContent({
     { projectId, executionId: executionId ?? "", includeCosts: false },
     {
       enabled: executionId !== null,
+      meta: { silentHttpCodes: [404] },
       // The list already has this run, so the panel renders without a loading flash.
       placeholderData: () =>
         executions.data?.find((execution) => execution.id === executionId),
@@ -509,9 +566,6 @@ function TopicsWorkspaceContent({
     setHistoryOpen(true);
   }
   const automaticProcessing = modelSettings.automaticProcessing;
-  function turnAutomaticProcessingBackOn() {
-    openAutomaticProcessing(true);
-  }
 
   const mapCount =
     (maps.data?.rules.length ?? 0) + (maps.data?.analyses.length ?? 0);
@@ -656,6 +710,37 @@ function TopicsWorkspaceContent({
         // Onboarding hides both picker placements.
         const mapPickerShown =
           !showOnboarding && Boolean(maps.data && mapSelection);
+        let selectedDeleteTarget: TopicDeleteTarget | null = null;
+        let selectedDeleteLabel = "";
+        if (selectedRule) {
+          selectedDeleteTarget = {
+            kind: "rule",
+            id: selectedRule.id,
+            name: selectedRule.name,
+          };
+          selectedDeleteLabel = "Delete live map";
+        } else if (selectedAnalysis) {
+          selectedDeleteTarget = {
+            kind: "analysis",
+            id: selectedAnalysis.id,
+            name: selectedAnalysis.label,
+          };
+          selectedDeleteLabel = "Delete snapshot";
+        }
+        const refreshMapEntry = (rule: NonNullable<typeof selectedRule>) => ({
+          onSelect: () => openSliceDialog({ kind: "refresh", rule }),
+          disabledReason: refreshMapDisabledReason({
+            canWrite,
+            state: automaticProcessing.state,
+            rule,
+            // Setup progress is only loaded for the selected map; another map without a fit is still building.
+            setupActive:
+              rule.id === setupRuleId
+                ? Boolean(setup?.active)
+                : !rule.lastRefitAt,
+            now: Date.now(),
+          }),
+        });
         const actions = prepareTopicsActions({
           automaticProcessing,
           canWrite,
@@ -668,20 +753,18 @@ function TopicsWorkspaceContent({
             selectedRule && !showOnboarding
               ? () => openSliceDialog({ kind: "rule", rule: selectedRule })
               : undefined,
-          refreshMap: (rule) => ({
-            onSelect: () => openSliceDialog({ kind: "refresh", rule }),
-            disabledReason: refreshMapDisabledReason({
-              canWrite,
-              state: automaticProcessing.state,
-              rule,
-              // Setup progress is only loaded for the selected map; another map without a fit is still building.
-              setupActive:
-                rule.id === setupRuleId
-                  ? Boolean(setup?.active)
-                  : !rule.lastRefitAt,
-              now: Date.now(),
-            }),
-          }),
+          onRefreshSelected:
+            selectedRule && !showOnboarding
+              ? refreshMapEntry(selectedRule)
+              : undefined,
+          onDeleteSelected:
+            !showOnboarding && selectedDeleteTarget
+              ? {
+                  label: selectedDeleteLabel,
+                  onSelect: () => openDeleteDialog(selectedDeleteTarget),
+                }
+              : undefined,
+          refreshMap: refreshMapEntry,
           onNewMap: () => openSliceDialog({ kind: "map" }),
           onNewSnapshot: () => openSliceDialog({ kind: "snapshot" }),
           mapDisabledReason: mapLimitReason,
@@ -711,6 +794,15 @@ function TopicsWorkspaceContent({
                 snapshot: actions.newSnapshot,
               }}
               refresh={actions.refreshMap}
+              editRule={(rule) => ({
+                onSelect: () => openSliceDialog({ kind: "rule", rule }),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
+              viewAnalysis={(analysis) => openExecution(analysis.id)}
+              deleteMap={(target) => ({
+                onSelect: () => openDeleteDialog(target),
+                disabledReason: canWrite ? undefined : NO_WRITE_ACCESS,
+              })}
             />
           ) : null;
         const now = Date.now();
@@ -793,7 +885,7 @@ function TopicsWorkspaceContent({
                   onStart={openSetup}
                   startBlockedReason={setupBlockedReason}
                   onKeepOff={automaticProcessing.clearPause}
-                  onTurnBackOn={turnAutomaticProcessingBackOn}
+                  onTurnBackOn={openConfigure}
                   showOnboarding={landingShown}
                 />
                 {waitingForTraces ? (
