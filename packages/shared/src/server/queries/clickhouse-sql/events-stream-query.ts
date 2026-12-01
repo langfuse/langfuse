@@ -104,7 +104,7 @@ const rejectPositionInTrace = (
 ): FilterCondition[] => {
   if (filter?.some((leaf) => leaf.type === "positionInTrace")) {
     throw new InvalidRequestError(
-      "The 'first/last in trace' filter is not supported for exports. Remove it and export again.",
+      "The 'Position in trace' filter is not supported for exports. Remove it and export again.",
     );
   }
   return [...(filter ?? [])];
