@@ -564,7 +564,7 @@ Every gateway fact is a metadata key under `langfuse.gateway.`, grouped by the r
 | `request.id`                       | string                                                                                                                                 | Gateway                                                              | Always; also the `langfuse-request-id` response header                                  |
 | `request.api_format`               | string: `openai.responses`, `openai.chat-completions`, `openai.decisions`, `openai.embeddings` or `anthropic.messages`                 | Gateway                                                              | Always                                                                                  |
 | `request.body_bytes`               | integer                                                                                                                                | Gateway: the caller's uncompressed request body                      | Always                                                                                  |
-| `request.input_omitted`            | string: `size_limit`, `content_encoding`, `invalid_json`, `record_limit` or `telemetry_buffer`                                         | Gateway                                                              | Full mode, when the input is not recorded                                               |
+| `request.input_omitted`            | string: `size_limit`, `content_encoding`, `invalid_json`, `record_limit`, `telemetry_buffer` or `guardrail`                            | Gateway                                                              | Full mode, when the input is not recorded                                               |
 | `request.input_limit_bytes`        | integer                                                                                                                                | Gateway                                                              | With `input_omitted` `size_limit`                                                       |
 | `response.output_omitted`          | string: `record_limit` or `telemetry_buffer`                                                                                           | Gateway                                                              | Full mode, when the record does not fit even without its input                          |
 | `client.request.id`                | string                                                                                                                                 | Caller: `x-request-id` header                                        | When valid                                                                              |
@@ -863,8 +863,11 @@ content-encoded or not a JSON object) is explained in generation metadata:
 `langfuse.gateway.request.body_bytes` is always present. If a generation with its input would
 exceed the telemetry record limit (capped at the retained buffer size) or the buffer
 is full, the input is dropped from that record and the generation is still uploaded,
-with `input_omitted` set to `record_limit` or `telemetry_buffer`. Oversized output items
-are skipped and completeness is false. Malformed, truncated or compressed bodies
+with `input_omitted` set to `record_limit` or `telemetry_buffer`. A request the gateway
+refuses (a guardrail block, a fail-closed guardrail or a spend limit) while an active
+REDACT or ENFORCE request guardrail applies to it is recorded without its input, because
+the refusal happens before that rewrite, with `input_omitted` set to `guardrail`.
+Oversized output items are skipped and completeness is false. Malformed, truncated or compressed bodies
 do not interrupt the relay. Capture buffers are independent of forwarding, so
 these limits never cap the actual provider response. Media is not fetched/uploaded.
 

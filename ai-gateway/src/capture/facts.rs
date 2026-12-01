@@ -36,6 +36,9 @@ pub(crate) enum InputOmissionReason {
     ContentEncoding,
     RecordLimit,
     TelemetryBuffer,
+    /// The gateway refused the request before a REDACT or ENFORCE guardrail
+    /// could rewrite its input.
+    Guardrail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

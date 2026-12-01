@@ -13,7 +13,7 @@ use crate::{
     config::{GatewayConfig, RequestLimits},
     correlation::RequestCorrelation,
     cpu::{CpuClass, CpuJob, CpuWork},
-    guardrails::Finding,
+    guardrails::{Finding, Guardrail},
     http::ParsedRequest,
     observability::ErrorOrigin,
     providers::{
@@ -602,6 +602,8 @@ impl InferenceService {
 }
 
 /// Records the refused request as a generation, like one the provider answered.
+/// Its input is omitted when a request guardrail that would have rewritten it
+/// applies, since a refusal stops before any rewrite.
 fn record_rejection(
     telemetry: &crate::telemetry::Telemetry,
     context: &ResolvedRequestContext,
@@ -616,5 +618,12 @@ fn record_rejection(
     capture.deliver_to(telemetry.clone(), context, headers, correlation);
     capture.set_provider_model(context.connection().provider_model());
     capture.record_guardrails(guardrails);
+    if context
+        .guardrails()
+        .iter()
+        .any(Guardrail::is_input_rewriting)
+    {
+        capture.suppress_input();
+    }
     capture.reject(rejection);
 }

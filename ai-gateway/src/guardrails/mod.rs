@@ -463,6 +463,17 @@ impl Guardrail {
         }
     }
 
+    /// Whether this guardrail can rewrite the request input before it is
+    /// forwarded. A refused request skips that rewrite, so its original input
+    /// must not be recorded.
+    pub(crate) fn is_input_rewriting(&self) -> bool {
+        self.is_active()
+            && matches!(
+                self.action,
+                GuardrailAction::Redact | GuardrailAction::Enforce
+            )
+    }
+
     pub(crate) fn is_valid_from_resolve(&self) -> bool {
         match &self.kind {
             GuardrailKind::Regex { .. } | GuardrailKind::FailClosed | GuardrailKind::Unknown => {

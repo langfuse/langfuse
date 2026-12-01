@@ -2309,6 +2309,16 @@ async fn start_redact_harness(
     guardrails: serde_json::Value,
     bedrock: Option<&FakeServer>,
 ) -> RedactHarness {
+    start_redact_harness_with(guardrails, bedrock, |_| {}).await
+}
+
+/// Same as `start_redact_harness`, with `edit` applied to the resolve body
+/// after the guardrails are set (e.g. to switch to FULL ingestion).
+async fn start_redact_harness_with(
+    guardrails: serde_json::Value,
+    bedrock: Option<&FakeServer>,
+    edit: fn(&mut serde_json::Value),
+) -> RedactHarness {
     let (sent, uploads) = tokio::sync::mpsc::unbounded_channel();
     let (upstream_tx, upstream_rx) = tokio::sync::mpsc::unbounded_channel();
     let web = FakeServer::start(move |request| {
@@ -2321,6 +2331,7 @@ async fn start_redact_harness(
                     .unwrap();
                 let mut body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
                 body["guardrails"] = guardrails;
+                edit(&mut body);
                 return Response::new(Body::from(body.to_string()));
             }
             let bytes = to_bytes(request.into_body(), 65536).await.unwrap();
@@ -2440,6 +2451,366 @@ async fn redact_guardrails_rewrite_upstream_body_and_record_redact_metadata() {
     let uploaded_text = uploaded.to_string();
     assert!(!uploaded_text.contains("a@example.com"));
     assert!(!uploaded_text.contains("123-45-6789"));
+}
+
+const REFUSED_PROBE_EMAIL: &str = "leak-probe@example.com";
+
+fn email_redact_guardrail() -> serde_json::Value {
+    serde_json::json!({
+        "id": "g-email",
+        "name": "Redact emails",
+        "type": "regex",
+        "action": "redact",
+        "redaction_label": "[EMAIL]",
+        "patterns": [r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"]
+    })
+}
+
+fn forbidden_topic_block_guardrail() -> serde_json::Value {
+    serde_json::json!({
+        "id": "g-block",
+        "name": "Block forbidden topic",
+        "type": "regex",
+        "action": "block",
+        "patterns": [r"FORBIDDEN-TOPIC"]
+    })
+}
+
+/// One user turn carrying an email and the phrase `forbidden_topic_block_guardrail` matches.
+fn refused_probe_request() -> String {
+    serde_json::json!({
+        "model": "Production key:gpt-4.1",
+        "input": [{
+            "role": "user",
+            "content": format!("please email {REFUSED_PROBE_EMAIL} the FORBIDDEN-TOPIC report")
+        }]
+    })
+    .to_string()
+}
+
+fn full_ingestion(body: &mut serde_json::Value) {
+    body["ingestion_mode"] = serde_json::json!("full");
+}
+
+/// FULL ingestion with a spend limit on a model that has no price, so the
+/// spend-limit check refuses the request before guardrails run.
+fn full_ingestion_with_unpriced_spend_limit(body: &mut serde_json::Value) {
+    full_ingestion(body);
+    body["spend_limits"] = serde_json::json!([{
+        "id": "limit-1", "scope": "api_key", "interval": "daily", "limit_usd": 10,
+        "counting_started_at": 0,
+    }]);
+    body["pricing"] = serde_json::Value::Null;
+}
+
+fn uploaded_attribute(payload: &serde_json::Value, key: &str) -> Option<String> {
+    payload["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"]
+        .as_array()?
+        .iter()
+        .find(|attribute| attribute["key"] == key)
+        .and_then(|attribute| attribute["value"]["stringValue"].as_str())
+        .map(str::to_owned)
+}
+
+fn uploaded_metadata(payload: &serde_json::Value) -> serde_json::Value {
+    serde_json::from_str(&uploaded_attribute(payload, "langfuse.observation.metadata").unwrap())
+        .unwrap()
+}
+
+/// Sends `refused_probe_request`, checks the caller's status and error code,
+/// and returns the uploaded generation.
+async fn send_probe(
+    harness: &mut RedactHarness,
+    status: StatusCode,
+    error_code: Option<&str>,
+) -> serde_json::Value {
+    let response = harness
+        .gateway
+        .post()
+        .bearer_auth("gateway-key")
+        .body(refused_probe_request())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), status);
+    let body = response.text().await.unwrap();
+    if let Some(error_code) = error_code {
+        let body: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(body["error"]["code"], error_code);
+    }
+    harness
+        .telemetry
+        .shutdown(tokio::time::Instant::now() + Duration::from_secs(2))
+        .await;
+    harness.uploads.try_recv().unwrap()
+}
+
+/// The refused generation carries no input, says why, and keeps its other facts.
+fn assert_refused_input_omitted(payload: &serde_json::Value, error_type: &str) {
+    assert_eq!(
+        uploaded_attribute(payload, "langfuse.observation.input"),
+        None
+    );
+    assert!(!payload.to_string().contains(REFUSED_PROBE_EMAIL));
+    let metadata = uploaded_metadata(payload);
+    assert_eq!(
+        metadata["langfuse.gateway.request.input_omitted"],
+        "guardrail"
+    );
+    assert!(
+        metadata
+            .get("langfuse.gateway.request.input_limit_bytes")
+            .is_none()
+    );
+    assert_eq!(
+        metadata["langfuse.gateway.request.body_bytes"],
+        refused_probe_request().len()
+    );
+    assert_eq!(
+        metadata["langfuse.gateway.model.requested"],
+        "Production key:gpt-4.1"
+    );
+    assert_eq!(metadata["langfuse.gateway.error.type"], error_type);
+    assert_eq!(
+        uploaded_attribute(payload, "langfuse.observation.level").as_deref(),
+        Some("ERROR")
+    );
+}
+
+fn assert_input_recorded_verbatim(payload: &serde_json::Value) {
+    let input = uploaded_attribute(payload, "langfuse.observation.input").unwrap();
+    assert!(input.contains(REFUSED_PROBE_EMAIL), "{input}");
+    assert!(
+        uploaded_metadata(payload)
+            .get("langfuse.gateway.request.input_omitted")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn redacted_request_records_masked_input_in_full_ingestion() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([email_redact_guardrail()]),
+        None,
+        full_ingestion,
+    )
+    .await;
+    let uploaded = send_probe(&mut harness, StatusCode::OK, None).await;
+    assert_eq!(harness.provider.calls(), 1);
+    let forwarded = harness.upstream_rx.try_recv().unwrap();
+    assert_eq!(
+        forwarded["input"][0]["content"],
+        "please email [EMAIL] the FORBIDDEN-TOPIC report"
+    );
+    let input = uploaded_attribute(&uploaded, "langfuse.observation.input").unwrap();
+    assert!(
+        input.contains("please email [EMAIL] the FORBIDDEN-TOPIC report"),
+        "{input}"
+    );
+    assert!(!uploaded.to_string().contains(REFUSED_PROBE_EMAIL));
+    assert!(
+        uploaded_metadata(&uploaded)
+            .get("langfuse.gateway.request.input_omitted")
+            .is_none()
+    );
+}
+
+/// USAGE ingestion never records input, so a refusal adds no omission reason.
+#[tokio::test]
+async fn usage_ingestion_records_no_input_for_passed_or_refused_requests() {
+    for (guardrails, status) in [
+        (
+            serde_json::json!([email_redact_guardrail()]),
+            StatusCode::OK,
+        ),
+        (
+            serde_json::json!([email_redact_guardrail(), forbidden_topic_block_guardrail()]),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let mut harness = start_redact_harness(guardrails, None).await;
+        let uploaded = send_probe(&mut harness, status, None).await;
+        assert_eq!(
+            uploaded_attribute(&uploaded, "langfuse.observation.input"),
+            None
+        );
+        assert!(
+            uploaded_metadata(&uploaded)
+                .get("langfuse.gateway.request.input_omitted")
+                .is_none()
+        );
+    }
+}
+
+/// A BLOCK match refuses the request without applying the REDACT rewrite, so
+/// the refused generation would otherwise carry the email the key redacts.
+#[tokio::test]
+async fn refused_request_omits_input_when_key_redacts() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([email_redact_guardrail(), forbidden_topic_block_guardrail()]),
+        None,
+        full_ingestion,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::BAD_REQUEST,
+        Some("guardrail_blocked"),
+    )
+    .await;
+    assert_eq!(harness.provider.calls(), 0);
+    assert_refused_input_omitted(&uploaded, "guardrail_blocked");
+    assert_recorded_guardrails(&uploaded, &[("g-email", "redact"), ("g-block", "block")]);
+    assert_eq!(
+        uploaded_metadata(&uploaded)["langfuse.gateway.response.status_code"],
+        400
+    );
+}
+
+/// Spend limits refuse before guardrails run, so nothing has been redacted yet.
+#[tokio::test]
+async fn spend_limit_refusal_omits_input_when_key_redacts() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([email_redact_guardrail()]),
+        None,
+        full_ingestion_with_unpriced_spend_limit,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::BAD_REQUEST,
+        Some("spend_limit_unpriced_model"),
+    )
+    .await;
+    assert_eq!(harness.provider.calls(), 0);
+    assert_refused_input_omitted(&uploaded, "spend_limit_unpriced_model");
+}
+
+#[tokio::test]
+async fn refused_request_records_input_when_key_only_blocks() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([forbidden_topic_block_guardrail()]),
+        None,
+        full_ingestion,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::BAD_REQUEST,
+        Some("guardrail_blocked"),
+    )
+    .await;
+    assert_input_recorded_verbatim(&uploaded);
+    assert_recorded_guardrails(&uploaded, &[("g-block", "block")]);
+}
+
+#[tokio::test]
+async fn spend_limit_refusal_records_input_when_key_has_no_guardrails() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([]),
+        None,
+        full_ingestion_with_unpriced_spend_limit,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::BAD_REQUEST,
+        Some("spend_limit_unpriced_model"),
+    )
+    .await;
+    assert_input_recorded_verbatim(&uploaded);
+}
+
+/// A local BLOCK skips the external ENFORCE guardrail, which therefore never
+/// anonymizes the input.
+#[tokio::test]
+async fn refused_request_omits_input_when_local_block_skips_external_enforce() {
+    let bedrock = FakeServer::start(|_| async {
+        Response::builder()
+            .header("content-type", "application/json")
+            .body(Body::from(r#"{"action":"NONE"}"#))
+            .unwrap()
+    })
+    .await;
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([
+            forbidden_topic_block_guardrail(),
+            {
+                "id": "g-bedrock",
+                "name": "Bedrock enforce",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123def",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "api_key": "bedrock-token"
+            }
+        ]),
+        Some(&bedrock),
+        full_ingestion,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::BAD_REQUEST,
+        Some("guardrail_blocked"),
+    )
+    .await;
+    assert_eq!(bedrock.calls(), 0);
+    assert_eq!(harness.provider.calls(), 0);
+    assert_refused_input_omitted(&uploaded, "guardrail_blocked");
+}
+
+#[tokio::test]
+async fn refused_request_omits_input_when_fail_closed_guardrail_redacts() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([{
+            "id": "g-broken",
+            "name": "Broken Bedrock",
+            "type": "fail_closed",
+            "action": "redact",
+            "patterns": []
+        }]),
+        None,
+        full_ingestion,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::SERVICE_UNAVAILABLE,
+        Some("guardrail_unavailable"),
+    )
+    .await;
+    assert_eq!(harness.provider.calls(), 0);
+    assert_refused_input_omitted(&uploaded, "guardrail_unavailable");
+}
+
+/// A REDACT guardrail without patterns is inactive and cannot rewrite input.
+#[tokio::test]
+async fn refused_request_records_input_when_redact_guardrail_has_no_patterns() {
+    let mut harness = start_redact_harness_with(
+        serde_json::json!([
+            {
+                "id": "g-email",
+                "name": "Redact nothing",
+                "type": "regex",
+                "action": "redact",
+                "patterns": []
+            },
+            forbidden_topic_block_guardrail()
+        ]),
+        None,
+        full_ingestion,
+    )
+    .await;
+    let uploaded = send_probe(
+        &mut harness,
+        StatusCode::BAD_REQUEST,
+        Some("guardrail_blocked"),
+    )
+    .await;
+    assert_input_recorded_verbatim(&uploaded);
 }
 
 #[tokio::test]
