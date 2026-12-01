@@ -14,6 +14,8 @@ import {
 import {
   addUserToSpan,
   instrumentAsync,
+  logger,
+  recordIncrement,
   type ApiAccessScope,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
@@ -47,6 +49,9 @@ export const __dangerouslySkipAuthz = "__dangerouslySkipAuthz" as const;
 
 /** projectIdHeader selects the target project for keys without a bound project. */
 const projectIdHeader = "langfuse-project-id";
+
+/** ignoredProjectIdStat counts project key requests whose header or query string names another project. */
+const ignoredProjectIdStat = "langfuse.authz.ignored_project_id";
 
 /** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
 export type EnforceAuthParams = {
@@ -192,6 +197,7 @@ function enforceProjectAuthz(
   const project = getProjectId(context, req);
   if (!project.success) return project;
   addUserToSpan({ projectId: project.projectId }, span);
+  logIgnoredProjectIds(context, req, action, span);
 
   if (!ownsProject(context.principal, project.projectId)) {
     return notFoundError("Project not found or you don't have access to it");
@@ -239,8 +245,8 @@ function getProjectId(
   req: NextApiRequest,
 ): ResolvedProject | ErrorResult<ForbiddenError | InvalidRequestError> {
   const headerProjectIds = [
-    getHeaderProjectId(req),
-    getBasicAuthProjectId(req),
+    getUnboundHeaderProjectId(context, req),
+    getBasicAuthProjectId(context, req),
   ];
   if (!equal(headerProjectIds)) {
     return invalidProjectError();
@@ -262,6 +268,33 @@ function getProjectId(
   }
 
   return { success: true, projectId };
+}
+
+/** logIgnoredProjectIds logs, counts and tags the span with each header or query string project a bound key ignores. */
+function logIgnoredProjectIds(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+  action: ApiAction,
+  span: Span,
+): void {
+  if (context.principal.kind !== "apiKey") return;
+  const { apiKeyId, boundResource } = context.principal;
+  if (!boundResource.projectId) return;
+
+  const requested = {
+    header: getHeaderProjectId(req),
+    query: getUrlProjectId(req),
+  };
+  for (const [source, projectId] of Object.entries(requested)) {
+    if (equal([boundResource.projectId, projectId])) continue;
+    recordIncrement(ignoredProjectIdStat, 1, { source, action });
+    span.setAttribute(`${ignoredProjectIdStat}.${source}`, true);
+    logger.info("Public API ignored a project id naming another project", {
+      source,
+      action,
+      api_key_id: apiKeyId,
+    });
+  }
 }
 
 /** missingProjectError returns a 403 for a multi-project key that names no project. */
@@ -327,17 +360,35 @@ function getHeaderProjectId(req: NextApiRequest): string | undefined {
   return getHeaderValue(req, projectIdHeader);
 }
 
+/** getUnboundHeaderProjectId returns the header's project for a key without a bound project, since a bound key ignores it. */
+function getUnboundHeaderProjectId(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+): string | undefined {
+  if (getBoundProjectId(context)) return undefined;
+  return getHeaderProjectId(req);
+}
+
 /** getBasicAuthProjectId returns the Basic auth username as the target project unless it is a key. */
-function getBasicAuthProjectId(req: NextApiRequest): string | undefined {
+function getBasicAuthProjectId(
+  context: AuthorizationContext,
+  req: NextApiRequest,
+): string | undefined {
   const credential = parseAuthorizationHeader(req.headers.authorization);
   if (credential.kind !== "basic") return undefined;
   if (isApiKey(credential.publicKey)) return undefined;
+  if (isOwnPublicKey(context, credential.publicKey)) return undefined;
   return credential.publicKey;
 }
 
 /** isApiKey reports whether a Basic auth username is a key rather than a project id, so a secret is never echoed back as one. */
 const isApiKey = (username: string) =>
   username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix);
+
+/** isOwnPublicKey reports whether a Basic auth username is the key's own public key, which may predate the pk-lf- prefix. */
+const isOwnPublicKey = (context: AuthorizationContext, username: string) =>
+  context.principal.kind === "apiKey" &&
+  context.principal.publicKey === username;
 
 /** getUrlProjectId returns the target project from the URL param. */
 function getUrlProjectId(req: NextApiRequest): string | undefined {
