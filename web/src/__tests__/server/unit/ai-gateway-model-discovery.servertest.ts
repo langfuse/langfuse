@@ -1260,4 +1260,32 @@ describe("AI Gateway model credential check", () => {
       "https://dashscope-intl.aliyuncs.com/api/v1/models",
     );
   });
+
+  it("fails Alibaba Cloud discovery when embedding listing fails instead of caching a partial catalog", async () => {
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      if (url.searchParams.getAll("capabilities").includes("TR")) {
+        return new Response("upstream error", { status: 503 });
+      }
+      return Response.json({
+        success: true,
+        output: {
+          total: 1,
+          page_no: 1,
+          page_size: 100,
+          models: [{ model: "qwen4-max", name: "Qwen4-Max" }],
+        },
+      });
+    });
+
+    const result = await alibabaCloudModelDiscoveryAdapter.fetchCatalog({
+      credential: "sk-alibaba-key",
+      config: { region: "ap-southeast-1" },
+      baseURL: null,
+      extraHeaders: {},
+      fetcher,
+    });
+
+    expect(result).toEqual({ success: false, error: "provider_error" });
+  });
 });

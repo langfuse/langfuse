@@ -26,8 +26,6 @@ const CHAT_API_FORMATS: readonly GatewayApiFormat[] = [
 const EMBEDDING_API_FORMATS: readonly GatewayApiFormat[] = [
   "openai.embeddings",
 ];
-// Embedding listing runs alongside chat listing, so it gets a tighter timeout.
-const EMBEDDINGS_TIMEOUT_MS = 5_000;
 
 // API contract: https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models
 const modelItemSchema = z.object({
@@ -81,11 +79,11 @@ export const alibabaCloudModelDiscoveryAdapter: ModelDiscoveryAdapter = {
         baseModelsUrl,
         headers,
         capabilities: EMBEDDING_CAPABILITIES,
-        timeoutMs: EMBEDDINGS_TIMEOUT_MS,
       }),
     ]);
 
     if (!chatResult.success) return chatResult;
+    if (!embeddingResult.success) return embeddingResult;
 
     const now = Date.now();
     const seenIds = new Set<string>();
@@ -120,9 +118,7 @@ export const alibabaCloudModelDiscoveryAdapter: ModelDiscoveryAdapter = {
     };
 
     appendModels(chatResult.models, CHAT_API_FORMATS);
-    if (embeddingResult.success) {
-      appendModels(embeddingResult.models, EMBEDDING_API_FORMATS);
-    }
+    appendModels(embeddingResult.models, EMBEDDING_API_FORMATS);
 
     const expiries = entries.flatMap(({ offlineAt }) =>
       offlineAt === null ? [] : [offlineAt],
@@ -140,7 +136,6 @@ async function fetchModelPages(params: {
   baseModelsUrl: URL;
   headers: Record<string, string>;
   capabilities: readonly string[];
-  timeoutMs?: number;
 }): Promise<PageQueryResult> {
   const models: AlibabaModelItem[] = [];
   for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo += 1) {
@@ -156,7 +151,6 @@ async function fetchModelPages(params: {
       fetcher: params.fetcher,
       url,
       headers: params.headers,
-      timeoutMs: params.timeoutMs,
     });
     if (!result.success) return result;
     const error = standardHttpError(result.response);
