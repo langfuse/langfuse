@@ -1,4 +1,3 @@
-/* eslint-disable check-file/folder-naming-convention -- Internal chart functions live in the requested fns directory. */
 import { scaleBand } from "d3-scale";
 
 export function createBarBandScale(

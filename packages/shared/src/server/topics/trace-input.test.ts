@@ -149,10 +149,22 @@ describe("Topics transcript input", () => {
     ]);
   });
 
-  it("rejects foreign, missing, duplicate and oversized source snapshots", async () => {
+  it("returns an empty transcript when no v4 events exist", async () => {
+    vi.mocked(queryClickhouse).mockResolvedValueOnce([
+      { count: "0", minStart: "0", maxStart: "0" },
+    ]);
+    await expect(
+      loadTopicTranscript({ projectId: "project", traceId: "trace" }),
+    ).resolves.toEqual({ transcript: null, executionIssues: [] });
+    await expect(loadRows()).resolves.toEqual({
+      transcript: null,
+      executionIssues: [],
+    });
+  });
+
+  it("rejects foreign, duplicate and oversized source snapshots", async () => {
     for (const scope of [{ project_id: "other" }, { trace_id: "other" }])
       await expect(loadRows(scope)).rejects.toThrow("scope mismatch");
-    await expect(loadRows()).rejects.toThrow("Trace not found");
     await expect(loadRows({}, {})).rejects.toThrow("duplicate observation IDs");
     await expect(
       loadRows({ output: "x".repeat(10 * 1024 * 1024) }),

@@ -301,6 +301,7 @@ async function runRust(sample: Sample): Promise<RustRun> {
         { name: SHADOW_RUN, startNewTrace: true },
         async (span): Promise<RustRun> => {
           span.setAttribute("fileKey", sample.context.fileKey);
+          span.setAttribute("input_bytes", sample.input.byteLength);
           const { writes, recorded } = shadowRustWrites(writer);
           const startedAt = performance.now();
           let failedAt: RustRun["failedAt"] = "prepare";
@@ -321,7 +322,11 @@ async function runRust(sample: Sample): Promise<RustRun> {
                 batch,
                 // Rust gives spans without a start and end time this time,
                 // so they get the start time TypeScript gave them.
-                context: { ...sample.context, now: sample.fallbackTime },
+                context: {
+                  ...sample.context,
+                  now: sample.fallbackTime,
+                  shadowTimings: true,
+                },
                 writes,
               });
             } finally {
