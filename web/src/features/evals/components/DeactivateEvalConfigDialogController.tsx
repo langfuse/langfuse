@@ -1,22 +1,23 @@
-/* eslint-disable @repo/no-abstracted-overlay-trigger */
-import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { EvaluatorStatus } from "@/src/features/evals/types";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { api, type RouterOutputs } from "@/src/utils/api";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
-import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
+import { EvaluatorStatus } from "@/src/features/evals/types";
 import { useEvalCapabilities } from "@/src/features/evals/hooks/useEvalCapabilities";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
+import { api, type RouterOutputs } from "@/src/utils/api";
+import { type ReactNode } from "react";
 
-export function DeactivateEvalConfig({
-  projectId,
+export function DeactivateEvalConfigDialogController({
+  children,
   evalConfig,
   onStatusChange,
+  projectId,
 }: {
-  projectId: string;
+  children: (controls: { disabled: boolean; onClick: () => void }) => ReactNode;
   evalConfig: RouterOutputs["evals"]["configById"];
   /** Called when the user confirms an activate/deactivate toggle. */
   onStatusChange?: () => void;
+  projectId: string;
 }) {
   const utils = api.useUtils();
   const hasAccess = useHasProjectAccess({
@@ -72,6 +73,12 @@ export function DeactivateEvalConfig({
     onStatusChange?.();
   };
 
+  const disabled =
+    !hasAccess ||
+    reactivationBlocked ||
+    (evalConfig?.timeScope?.length === 1 &&
+      evalConfig.timeScope[0] === "EXISTING");
+
   return (
     <ConfirmationDialogController
       title={isActive ? "Deactivate evaluator?" : "Activate evaluator?"}
@@ -85,25 +92,12 @@ export function DeactivateEvalConfig({
       loading={mutEvaluator.isPending}
       onConfirm={onConfirm}
     >
-      {({ openDialog }) => (
-        <div className="flex items-center">
-          <Switch
-            disabled={
-              !hasAccess ||
-              reactivationBlocked ||
-              (evalConfig?.timeScope?.length === 1 &&
-                evalConfig.timeScope[0] === "EXISTING")
-            }
-            checked={isActive}
-            color="green"
-            onClick={openDialog}
-            {...(reactivationBlocked && {
-              title:
-                "Deprecated evaluators cannot be reactivated. Migrate to the new evaluators instead.",
-            })}
-          />
-        </div>
-      )}
+      {({ openDialog }) =>
+        children({
+          disabled,
+          onClick: openDialog,
+        })
+      }
     </ConfirmationDialogController>
   );
 }
