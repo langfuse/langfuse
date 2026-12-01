@@ -336,7 +336,6 @@ function VersionTriggerFields({
             aria-describedby={field.inputDescribedById}
           >
             <ControlledFilterBuilderEditor
-              key={editor.version}
               columns={columns.map((column) => {
                 if (column.id === "labels" || column.id === "tags") {
                   return { ...column, allowCustomValues: true, optionsLoading };

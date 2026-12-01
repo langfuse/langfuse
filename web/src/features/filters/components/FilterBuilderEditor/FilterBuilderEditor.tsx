@@ -30,7 +30,6 @@ export function FilterBuilderEditor({
 
   return (
     <ControlledFilterBuilderEditor
-      key={editor.version}
       {...props}
       draft={editor.draft}
       pickerState={editor.pickerState}

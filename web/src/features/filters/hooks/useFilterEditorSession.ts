@@ -4,91 +4,82 @@ import { isEqual } from "lodash";
 import { type ControlledFilterBuilderEditor } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 
 type EditorProps = ComponentProps<typeof ControlledFilterBuilderEditor>;
+type Draft = EditorProps["draft"];
 
-type EditorSession = {
-  draft?: EditorProps["draft"];
-  pickerState: EditorProps["pickerState"];
-  version: number;
-  appliedFilters: FilterState | undefined;
-  editorFilters: FilterState | undefined;
-  lastEmission?: FilterState;
-};
+const closedPicker = { status: "closed" } as const;
 
 export function useFilterEditorSession({
   initialFilters,
   appliedFilters,
   editorFilters = appliedFilters,
   preserveIncompleteEdits = false,
-  resetOnAppliedFiltersChange = true,
 }: {
   initialFilters: FilterState;
   appliedFilters?: FilterState;
   editorFilters?: FilterState;
   preserveIncompleteEdits?: boolean;
-  resetOnAppliedFiltersChange?: boolean;
 }) {
-  const [session, setSession] = useState<EditorSession>(() => {
-    const hasExplicitSeed =
-      editorFilters !== undefined && !isEqual(initialFilters, editorFilters);
-    const seed = initialFilters.length > 0 ? initialFilters : [{}];
-    return {
-      draft: hasExplicitSeed ? seed : undefined,
-      pickerState: { status: "closed" },
-      version: 0,
-      appliedFilters,
-      editorFilters,
-    };
+  const [uncontrolledFilters, setUncontrolledFilters] =
+    useState(initialFilters);
+  const [replacement, setReplacement] = useState(() => {
+    if (editorFilters && !isEqual(initialFilters, editorFilters)) {
+      return { filters: initialFilters, replaces: editorFilters };
+    }
   });
+  const [incompleteEdits, setIncompleteEdits] = useState<{
+    rows: { index: number; filter: Draft[number] }[];
+    applied: FilterState;
+  }>();
+  const [picker, setPicker] = useState<{
+    state: EditorProps["pickerState"];
+    applied: FilterState | undefined;
+  }>();
 
-  const editorFiltersChanged = !isEqual(session.editorFilters, editorFilters);
-  const appliedFiltersChanged = !isEqual(
-    session.appliedFilters,
-    appliedFilters,
-  );
-  if (editorFiltersChanged || appliedFiltersChanged) {
-    const isEcho =
-      appliedFiltersChanged && isEqual(session.lastEmission, appliedFilters);
-    const keepDraft =
-      preserveIncompleteEdits &&
-      session.draft?.some((filter) => !singleFilter.safeParse(filter).success);
-    const shouldReset =
-      editorFiltersChanged ||
-      (resetOnAppliedFiltersChange && appliedFiltersChanged);
-    const next = {
-      ...session,
-      editorFilters,
-      appliedFilters,
-      lastEmission: appliedFiltersChanged ? undefined : session.lastEmission,
-    };
-    if (shouldReset && editorFilters && !isEcho && !keepDraft) {
-      setSession({
-        ...next,
-        draft: undefined,
-        pickerState: { status: "closed" },
-        version: session.version + 1,
-      });
-    } else {
-      setSession(next);
+  let filters = editorFilters ?? uncontrolledFilters;
+  if (replacement && isEqual(replacement.replaces, editorFilters)) {
+    filters = replacement.filters;
+  }
+  const draft: Draft[number][] = [...filters];
+  if (
+    incompleteEdits &&
+    (appliedFilters === undefined ||
+      preserveIncompleteEdits ||
+      isEqual(incompleteEdits.applied, appliedFilters))
+  ) {
+    for (const { index, filter } of incompleteEdits.rows) {
+      draft.splice(index, 0, filter);
     }
   }
 
-  const filters = editorFilters ?? initialFilters;
-  const draft: EditorProps["draft"] =
-    session.draft ?? (filters.length > 0 ? filters : [{}]);
-
   return {
-    draft,
-    version: session.version,
-    pickerState: session.pickerState,
-    setPickerState: (pickerState: EditorProps["pickerState"]) =>
-      setSession((current) => ({ ...current, pickerState })),
-    editDraft: (draft: EditorProps["draft"], emittedFilters: FilterState) =>
-      setSession((current) => ({
-        ...current,
-        draft,
-        lastEmission: isEqual(current.appliedFilters, emittedFilters)
+    draft: draft.length > 0 ? draft : [{}],
+    pickerState:
+      picker && isEqual(picker.applied, appliedFilters)
+        ? picker.state
+        : closedPicker,
+    setPickerState: (state: EditorProps["pickerState"]) =>
+      setPicker(
+        state.status === "closed"
           ? undefined
-          : emittedFilters,
-      })),
+          : { state, applied: appliedFilters },
+      ),
+    editDraft: (next: Draft, validFilters: FilterState) => {
+      const rows = next.flatMap((filter, index) =>
+        singleFilter.safeParse(filter).success ? [] : [{ index, filter }],
+      );
+      setIncompleteEdits(
+        rows.length > 0 ? { rows, applied: validFilters } : undefined,
+      );
+      setReplacement(undefined);
+      if (appliedFilters === undefined) setUncontrolledFilters(validFilters);
+      setPicker((current) =>
+        current && isEqual(current.applied, appliedFilters)
+          ? {
+              ...current,
+              applied: appliedFilters === undefined ? undefined : validFilters,
+            }
+          : undefined,
+      );
+    },
   };
 }

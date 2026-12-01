@@ -37,7 +37,6 @@ export function ObservationFilterBuilder({
 
   return (
     <ControlledFilterBuilderEditor
-      key={editor.version}
       columns={columns.map((column) => ({
         ...column,
         hiddenUnlessSelected:

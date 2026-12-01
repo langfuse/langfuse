@@ -62,7 +62,6 @@ function MetricsFilterEditor({
     initialFilters: renderable,
     editorFilters: renderable,
     appliedFilters: filters,
-    resetOnAppliedFiltersChange: false,
   });
   const unsupportedColumns = Array.from(
     new Set(
@@ -101,7 +100,6 @@ function MetricsFilterEditor({
         draft={editor.draft}
         pickerState={editor.pickerState}
         onPickerStateChange={editor.setPickerState}
-        key={editor.version}
         onDraftChange={(next, { validFilters }) => {
           const merged = applyEditorChange(
             view,
