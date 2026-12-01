@@ -458,6 +458,11 @@ export const env = createEnv({
     LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS: z.coerce
       .number()
       .default(60),
+    // Explicit operator opt-in for self-hosted Azure managed identity / AKS
+    // workload identity auth in the AI Gateway. Ignored on Langfuse Cloud.
+    LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: z
+      .enum(["true", "false"])
+      .default("false"),
 
     API_AUTH_MIGRATION: z
       .enum(["legacy", "shadow", "enforce"])
@@ -1346,6 +1351,8 @@ export const env = createEnv({
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED,
     LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS:
       process.env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_TTL_SECONDS,
+    LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED:
+      process.env.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED,
     API_AUTH_MIGRATION: process.env.API_AUTH_MIGRATION,
     API_KEY_PROJECT_ROLES_ENABLE: process.env.API_KEY_PROJECT_ROLES_ENABLE,
     API_KEY_ORG_ROLES_ENABLE: process.env.API_KEY_ORG_ROLES_ENABLE,

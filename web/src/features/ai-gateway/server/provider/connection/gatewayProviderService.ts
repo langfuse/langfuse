@@ -40,6 +40,13 @@ import {
   getGatewayUpstream,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import {
+  assertGatewayAzureCredentialAllowed,
+  encodeGatewayAzureCredential,
+  getGatewayAzureAccessToken,
+  rethrowAzureEntraValidationError,
+  toGatewayAzureDisplaySecret,
+} from "@/src/features/ai-gateway/server/provider/azure";
+import {
   assumeGatewayBedrockRoleCredentials,
   encodeBedrockCredential,
   GatewayBedrockConfigSchema,
@@ -161,6 +168,12 @@ export class GatewayProviderService {
         externalIdNonce: params.bedrockExternalIdNonce,
         storedExternalId,
       });
+      if (existing.provider === "AZURE") {
+        assertGatewayAzureCredentialAllowed({
+          credential: params.credential,
+          baseURL: endpoint.baseURL,
+        });
+      }
       return this.validateCredential({
         provider: existing.provider,
         credential: params.credential,
@@ -185,6 +198,12 @@ export class GatewayProviderService {
       config,
       externalIdNonce: params.bedrockExternalIdNonce,
     });
+    if (params.provider === "AZURE") {
+      assertGatewayAzureCredentialAllowed({
+        credential: params.credential,
+        baseURL: endpoint.baseURL,
+      });
+    }
     return this.validateCredential({
       provider: params.provider,
       credential: params.credential,
@@ -222,6 +241,12 @@ export class GatewayProviderService {
       config,
       externalIdNonce: params.bedrockExternalIdNonce,
     });
+    if (params.provider === "AZURE") {
+      assertGatewayAzureCredentialAllowed({
+        credential: params.credential,
+        baseURL: endpoint.baseURL,
+      });
+    }
     await this.assertNameAvailable({
       organizationId: params.organizationId,
       name,
@@ -331,6 +356,12 @@ export class GatewayProviderService {
           storedExternalId,
         })
       : undefined;
+    if (params.credential && existing.provider === "AZURE") {
+      assertGatewayAzureCredentialAllowed({
+        credential: params.credential,
+        baseURL: endpoint.baseURL,
+      });
+    }
     const { modelListingDenied } = params.credential
       ? await this.validateCredential({
           provider: existing.provider,
@@ -799,19 +830,24 @@ function toStoredCredential(provider: GatewayProvider, credential: string) {
   if (provider === "BEDROCK") {
     return encodeBedrockCredential(credential);
   }
+  if (provider === "AZURE") {
+    return encodeGatewayAzureCredential(credential);
+  }
   if (provider === "VERTEX") {
     return JSON.stringify(parseVertexServiceAccountKey(credential));
   }
   return credential;
 }
 
-// A service account key's private key must not be shown even in part, so
-// Vertex AI connections show the service account instead. Bedrock IAM role
-// connections display the role ARN.
+// A service account key's private key or Entra client secret must not be shown
+// even in part, so those connections display their non-secret identity instead.
 function toDisplaySecret(provider: GatewayProvider, credential: string) {
   if (provider === "BEDROCK") {
     const iamRole = parseBedrockIamRole(credential);
     if (iamRole) return iamRole.roleArn;
+  }
+  if (provider === "AZURE") {
+    return toGatewayAzureDisplaySecret(credential);
   }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
@@ -906,9 +942,13 @@ async function validateGatewayCredential(
     return { modelListingDenied: result.modelListingDenied ?? false };
   }
 
-  // Azure lists models for any valid resource key, whichever models the
-  // resource has deployed.
+  // Azure lists models for any valid resource key or Entra ID bearer token,
+  // whichever models the resource has deployed.
   if (params.provider === "AZURE") {
+    assertGatewayAzureCredentialAllowed({
+      credential: params.credential,
+      baseURL: params.baseURL,
+    });
     const { baseUrl } = getGatewayUpstream({
       provider: "AZURE",
       apiFormat: "openai.responses",
@@ -916,9 +956,19 @@ async function validateGatewayCredential(
       baseURL: params.baseURL,
       credential: params.credential,
     });
+    let bearerToken: string;
+    try {
+      bearerToken = await getGatewayAzureAccessToken({
+        credential: params.credential,
+        baseURL: params.baseURL,
+        bypassFailureBackoff: true,
+      });
+    } catch (error) {
+      rethrowAzureEntraValidationError(error);
+    }
     return checkCredentialEndpoint({
       url: new URL(`${baseUrl}/models`),
-      credential: params.credential,
+      credential: bearerToken,
       baseURL: params.baseURL,
       extraHeaders: params.extraHeaders,
     });

@@ -1323,6 +1323,7 @@ async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
         (ApiFormat::OpenAiChatCompletions, &openai, &bearer),
         (ApiFormat::OpenAiEmbeddings, &openai, &bearer),
         (ApiFormat::AnthropicMessages, &anthropic, &x_api_key),
+        (ApiFormat::AnthropicMessages, &anthropic, &bearer),
     ] {
         let body = azure_success(api_format.as_str(), base_url, auth);
         let web = FakeWeb::start(move |_| {
@@ -1354,7 +1355,6 @@ async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
         (ApiFormat::OpenAiResponses, anthropic.clone(), &bearer),
         (ApiFormat::AnthropicMessages, openai.clone(), &x_api_key),
         (ApiFormat::OpenAiResponses, openai.clone(), &x_api_key),
-        (ApiFormat::AnthropicMessages, anthropic.clone(), &bearer),
         (ApiFormat::OpenAiResponses, RESOURCE.to_owned(), &bearer),
         (
             ApiFormat::OpenAiResponses,

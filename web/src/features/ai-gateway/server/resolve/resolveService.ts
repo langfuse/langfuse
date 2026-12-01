@@ -148,6 +148,7 @@ export class GatewayResolveService {
           connectionId: context.connection.id,
           provider: context.connection.provider,
           config: context.connection.config,
+          baseURL: context.connection.baseURL,
           credential: decryptedCredential,
           externalId: context.connection.externalId,
           authType: upstream.authType,
@@ -196,14 +197,16 @@ export class GatewayResolveService {
     });
   }
 
-  // Vertex AI and Bedrock IAM role connections exchange credentials on cache
-  // misses. A revoked key/role and an upstream outage both fail here, and the
-  // gateway reports either as unavailable rather than blaming the caller's key.
+  // Vertex AI, Bedrock IAM role, and Azure Entra ID connections exchange
+  // credentials on cache misses. A revoked credential and an upstream outage
+  // both fail here, and the gateway reports either as unavailable rather than
+  // blaming the caller's key.
   private async resolveConnectionAuth(params: {
     organizationId: string;
     connectionId: string;
     provider: Parameters<typeof getGatewayUpstreamSecret>[0]["provider"];
     config: unknown;
+    baseURL: string | null;
     credential: string;
     externalId: string | null;
     authType: "bearer" | "x-api-key";
@@ -216,6 +219,7 @@ export class GatewayResolveService {
       const secret = await getGatewayUpstreamSecret({
         provider: params.provider,
         credential: params.credential,
+        baseURL: params.baseURL,
       });
       return params.authType === "bearer"
         ? ({ type: "Bearer", token: secret } as const)
@@ -225,7 +229,11 @@ export class GatewayResolveService {
             value: secret,
           } as const);
     } catch (error) {
-      if (params.provider !== "VERTEX" && params.provider !== "BEDROCK") {
+      if (
+        params.provider !== "VERTEX" &&
+        params.provider !== "BEDROCK" &&
+        params.provider !== "AZURE"
+      ) {
         throw error;
       }
       logger.warn("Gateway connection credential exchange failed", {

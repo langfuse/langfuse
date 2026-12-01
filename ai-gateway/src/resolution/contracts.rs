@@ -101,7 +101,9 @@ impl Provider {
         }
     }
 
-    /// The credential scheme follows the API format, so Azure and Bedrock take both.
+    /// The credential scheme follows the API format, so Bedrock takes both.
+    /// Azure takes a Bearer key/token on OpenAI formats and either `x-api-key`
+    /// (API key) or `Bearer` (Microsoft Entra ID) on Anthropic Messages.
     /// Bedrock also accepts AWS `SigV4` credentials on every format it supports.
     /// `OpenRouter` and Vercel take a Bearer key on every format, including Anthropic Messages,
     /// and Vertex AI a Google OAuth access token.
@@ -111,6 +113,9 @@ impl Provider {
         }
         if matches!(self, Self::OpenRouter | Self::Vercel | Self::Vertex) {
             return matches!(credential, ProviderCredential::Bearer(_));
+        }
+        if self == Self::Azure && matches!(credential, ProviderCredential::Bearer(_)) {
+            return true;
         }
         matches!(
             (api_format.provider(), credential),
