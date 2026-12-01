@@ -192,6 +192,7 @@ export default {
         radix: "warn",
         "default-param-last": "warn",
         "prefer-const": "warn",
+        "no-param-reassign": "warn",
         "no-use-before-define": [
           "warn",
           {

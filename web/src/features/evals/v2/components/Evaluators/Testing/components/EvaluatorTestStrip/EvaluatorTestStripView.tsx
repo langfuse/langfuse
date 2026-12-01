@@ -1,7 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDown, ChevronRight, Loader2 } from "@langfuse/icons";
-import { useStore } from "zustand";
 
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
@@ -12,7 +11,7 @@ import {
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestResultTraceActionsDropdownMenu/TestResultTraceActionsDropdownMenu";
 import type { TestResultPanelState } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestResultPanelView/TestResultPanelView";
 import { TestRunButton } from "@/src/features/evals/v2/components/Evaluators/Testing/components/TestRunButton/TestRunButton";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 /** Pixels one arrow key press adds to or takes from the result. */
 const RESIZE_KEY_STEP = 40;
@@ -22,7 +21,6 @@ const RESIZE_KEY_STEP = 40;
  * Run test. The expanded result has no card border and a top edge that resizes it.
  */
 export function EvaluatorTestStripView({
-  store,
   open,
   onOpenChange,
   state,
@@ -33,7 +31,6 @@ export function EvaluatorTestStripView({
   executionTraceId,
   onOpenExecutionTrace,
 }: {
-  store: EvaluatorSetupStore;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   state: TestResultPanelState;
@@ -47,8 +44,11 @@ export function EvaluatorTestStripView({
   executionTraceId: string | null;
   onOpenExecutionTrace: (traceId: string) => void;
 }) {
-  const resultSize = useStore(store, (setup) => setup.testResultSize);
-  const rawOpen = useStore(store, (setup) => setup.rawResultOpen);
+  const resultSize = useEvaluatorSetupStore((setup) => setup.testResultSize);
+  const rawOpen = useEvaluatorSetupStore((setup) => setup.rawResultOpen);
+  const setRawResultOpen = useEvaluatorSetupStore(
+    (setup) => setup.actions.setRawResultOpen,
+  );
   const hasResult = state.status !== "empty" && state.status !== "running";
   const showResult = open && hasResult;
   const stripRef = useRef<HTMLDivElement>(null);
@@ -62,10 +62,7 @@ export function EvaluatorTestStripView({
       }
     >
       {showResult ? (
-        <ResizeHandle
-          store={store}
-          getHeight={() => stripRef.current?.offsetHeight ?? 0}
-        />
+        <ResizeHandle getHeight={() => stripRef.current?.offsetHeight ?? 0} />
       ) : null}
       <div className="flex h-11 shrink-0 items-center gap-3 px-4">
         <TestToggle
@@ -97,7 +94,7 @@ export function EvaluatorTestStripView({
                 checked={rawOpen}
                 onCheckedChange={(checked) => {
                   onOpenChange(true);
-                  store.getState().actions.setRawResultOpen(checked);
+                  setRawResultOpen(checked);
                 }}
               />
               Raw output
@@ -129,14 +126,15 @@ export function EvaluatorTestStripView({
 
 /** Top edge of the expanded strip. Dragging it or pressing the arrow keys resizes the strip. */
 function ResizeHandle({
-  store,
   getHeight,
 }: {
-  store: EvaluatorSetupStore;
   /** The strip's height on screen. */
   getHeight: () => number;
 }) {
-  const size = useStore(store, (state) => state.testResultSize);
+  const size = useEvaluatorSetupStore((state) => state.testResultSize);
+  const setTestResultSize = useEvaluatorSetupStore(
+    (state) => state.actions.setTestResultSize,
+  );
   const dragRef = useRef<{
     startY: number;
     startHeight: number;
@@ -149,11 +147,9 @@ function ResizeHandle({
   };
   // Back at the default height the strip sizes itself to its content again.
   const setHeight = (height: number, defaultHeight: number) => {
-    store
-      .getState()
-      .actions.setTestResultSize(
-        height > defaultHeight ? { height, defaultHeight } : null,
-      );
+    setTestResultSize(
+      height > defaultHeight ? { height, defaultHeight } : null,
+    );
   };
   // The panel caps how tall the strip gets, so keep the height it allowed.
   const resizeTo = (height: number, defaultHeight: number) => {

@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useStore, type StoreApi } from "zustand";
 import {
   TopicsTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
@@ -7,7 +6,7 @@ import {
 } from "@langfuse/shared";
 
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
-import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api } from "@/src/utils/api";
 
 /** The transcript of one sample's trace, keyed like the eval reads it. */
@@ -55,23 +54,12 @@ export function useTraceSampleTranscript({
   };
 }
 
-/** The transcript of the store's selected sample while the store targets traces. */
-export function useEvaluatorTraceSample({
-  projectId,
-  store,
-}: {
-  projectId: string;
-  store: StoreApi<{
-    selectedObservation: SampleObservation | null;
-    targetObject: RuleTargetObject;
-  }>;
-}) {
-  const selectedObservation = useStore(
-    store,
+/** The transcript of the selected sample while the setup targets traces. */
+export function useEvaluatorTraceSample(projectId: string) {
+  const selectedObservation = useEvaluatorSetupStore(
     (state) => state.selectedObservation,
   );
-  const isTraceTarget = useStore(
-    store,
+  const isTraceTarget = useEvaluatorSetupStore(
     (state) => state.targetObject === TopicsTargetObject,
   );
   return useTraceSampleTranscript({

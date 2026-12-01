@@ -1,36 +1,25 @@
 import { useState } from "react";
-import { useStore } from "zustand";
 
 import { EvaluatorTestStripView } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorTestStrip/EvaluatorTestStripView";
 import { toTestResultPanelState } from "@/src/features/evals/v2/fns/evaluatorTesting/toTestResultPanelState";
 import { useEvaluatorTestAvailability } from "@/src/features/evals/v2/hooks/useEvaluatorTestAvailability";
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
-import {
-  selectHasValidModel,
-  type EvaluatorSetupStore,
-} from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 /** Connects the test strip to the setup store and the test availability check. */
 export function EvaluatorTestStrip({
   projectId,
-  store,
   testResult,
   testPending,
   onRunTest,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
   testResult: unknown;
   testPending: boolean;
   onRunTest: () => void;
 }) {
-  const type = useStore(store, (state) => state.type);
-  const hasValidModel = useStore(store, selectHasValidModel);
-  const disabledReason = useEvaluatorTestAvailability({
-    projectId,
-    store,
-    hasValidModel,
-  });
+  const type = useEvaluatorSetupStore((state) => state.type);
+  const disabledReason = useEvaluatorTestAvailability(projectId);
   const { openPeek } = useSampleTracePeekNavigation(projectId);
   const [open, setOpen] = useState(false);
   const executionTraceId =
@@ -49,7 +38,6 @@ export function EvaluatorTestStrip({
 
   return (
     <EvaluatorTestStripView
-      store={store}
       open={open}
       onOpenChange={setOpen}
       state={panelState}
