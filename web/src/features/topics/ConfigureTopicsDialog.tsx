@@ -145,10 +145,14 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
   const [dimensions, setDimensions] = useState(draft.embeddingDimensions);
   const [clustering, setClustering] = useState(draft.clustering);
   const [idleSeconds, setIdleSeconds] = useState(draft.idleSeconds);
-  const [processingEnabled, setProcessingEnabled] = useState(
-    processingControl?.enabled ?? draft.automaticProcessing,
+  // Only the switches the user flipped; untouched controls follow live data.
+  const [processingOverride, setProcessingOverride] = useState<boolean | null>(
+    null,
   );
-  // Only the switches the user flipped; other maps follow the live data.
+  const processingEnabled =
+    processingOverride ??
+    processingControl?.enabled ??
+    draft.automaticProcessing;
   const [ruleEnabled, setRuleEnabled] = useState<Record<string, boolean>>({});
   const draftRules = (processingControl?.rules ?? []).map((rule) => ({
     ...rule,
@@ -267,7 +271,11 @@ export function ConfigureTopicsDialog(props: ConfigureTopicsDialogProps) {
                   rules={draftRules}
                   canWrite={canWrite}
                   modelsReady={modelsReady}
-                  onEnabledChange={setProcessingEnabled}
+                  onEnabledChange={(enabled) =>
+                    setProcessingOverride(
+                      enabled === processingControl.enabled ? null : enabled,
+                    )
+                  }
                   onRuleEnabledChange={(id, enabled) =>
                     setRuleEnabled((current) => ({ ...current, [id]: enabled }))
                   }

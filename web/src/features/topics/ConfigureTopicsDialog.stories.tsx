@@ -241,11 +241,13 @@ export const TopicsProcessingDraft = meta.story({
 });
 
 const PAUSED_ELSEWHERE = "story:support-paused-elsewhere";
+const TOPICS_TURNED_OFF_ELSEWHERE = "story:topics-turned-off-elsewhere";
 
-/** Settings whose maps refetch while open, as when another tab pauses one. */
+/** Settings whose processing and maps refetch while open, as when another tab changes them. */
 function RefetchingRulesDialog(
   props: ComponentProps<typeof ConfigureTopicsDialog>,
 ) {
+  const [enabled, setEnabled] = useState(true);
   const [rules, setRules] = useState(sampleRules);
   useEffect(() => {
     const pauseSupport = () =>
@@ -254,19 +256,21 @@ function RefetchingRulesDialog(
           rule.id === "rule-support" ? { ...rule, enabled: false } : rule,
         ),
       );
+    const turnOffTopics = () => setEnabled(false);
     window.addEventListener(PAUSED_ELSEWHERE, pauseSupport);
-    return () => window.removeEventListener(PAUSED_ELSEWHERE, pauseSupport);
+    window.addEventListener(TOPICS_TURNED_OFF_ELSEWHERE, turnOffTopics);
+    return () => {
+      window.removeEventListener(PAUSED_ELSEWHERE, pauseSupport);
+      window.removeEventListener(TOPICS_TURNED_OFF_ELSEWHERE, turnOffTopics);
+    };
   }, []);
   return (
-    <ConfigureTopicsDialog
-      {...props}
-      processingControl={{ enabled: true, rules }}
-    />
+    <ConfigureTopicsDialog {...props} processingControl={{ enabled, rules }} />
   );
 }
 
 export const KeepsMapsChangedElsewhere = meta.story({
-  name: "(Test) Save sends only the maps the user flipped, not ones changed elsewhere",
+  name: "(Test) Save sends only the switches the user flipped, not ones changed elsewhere",
   args: { draft: filledDraft, notice: "none" },
   render: (args) => <RefetchingRulesDialog {...args} />,
   play: async ({ args }) => {
@@ -280,12 +284,18 @@ export const KeepsMapsChangedElsewhere = meta.story({
         body.getByRole("switch", { name: "Toggle Support conversations" }),
       ).not.toBeChecked(),
     );
+    window.dispatchEvent(new Event(TOPICS_TURNED_OFF_ELSEWHERE));
+    await waitFor(() =>
+      expect(
+        body.getByRole("switch", { name: "Topics processing" }),
+      ).not.toBeChecked(),
+    );
     await userEvent.click(body.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(args.onSave).toHaveBeenCalledWith(
         expect.objectContaining({
           processing: {
-            enabled: true,
+            enabled: false,
             ruleChanges: [{ id: "rule-onboarding", enabled: true }],
           },
         }),
