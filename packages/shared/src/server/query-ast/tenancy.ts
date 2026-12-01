@@ -386,19 +386,23 @@ export function requireProjectId(projectId: string | undefined): string {
   return projectId;
 }
 
-function stampTenancy<T extends object>(node: T): T {
+/**
+ * Stamps `node` unconditionally. Only the tenancy pass and the pass-isolated
+ * test harness call this; a rewrite pass uses {@link stampCompiledTree}.
+ */
+export function stampTenancy<T extends object>(node: T): T {
   TENANCY_STAMPED.add(node);
   return node;
 }
 
 /**
- * Re-stamp a tree after a later rewrite pass. Identity-based: a copied
- * property is not a valid stamp. Dedup lowering (and any future rewrite)
- * must call this on the node it returns, because a new root object is not
- * the object the tenancy pass stamped.
+ * Carries the stamp from a rewrite pass's input root `from` to the root `to`
+ * it returns, which is a new object. Identity-based: a copied property is not
+ * a valid stamp. If `from` is unstamped, `to` stays unstamped and the
+ * compiler refuses it.
  */
-export function stampCompiledTree<T extends object>(node: T): T {
-  return stampTenancy(node);
+export function stampCompiledTree<T extends object>(from: object, to: T): T {
+  return TENANCY_STAMPED.has(from) ? stampTenancy(to) : to;
 }
 
 export function assertTenancyStamped(node: RootOperationNode): void {

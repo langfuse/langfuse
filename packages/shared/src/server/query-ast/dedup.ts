@@ -67,8 +67,8 @@ export class DedupLoweringPlugin implements KyselyPlugin {
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     const transformer = new DedupLoweringTransformer();
     const lowered = transformer.transformNode(args.node) as RootOperationNode;
-    // A rewritten root is a new object; restamp so the compiler will emit.
-    return stampCompiledTree(lowered);
+    // A rewritten root is a new object; carry the tenancy stamp over to it.
+    return stampCompiledTree(args.node, lowered);
   }
 
   async transformResult(args: PluginTransformResultArgs) {

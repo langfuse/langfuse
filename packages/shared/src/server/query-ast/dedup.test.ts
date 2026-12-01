@@ -1,11 +1,13 @@
 // Pins the SQL the dedup pass emits per table, alone and with every pass.
 
-import type { Kysely } from "kysely";
+import { createQueryId, type Kysely } from "kysely";
 import { describe, expect, it } from "vitest";
 
 import { compileClickhouseQuery, type ClickhouseCompilable } from "./compile";
+import { ClickHouseQueryCompiler } from "./compiler";
 import { DedupLoweringPlugin } from "./dedup";
 import { getClickhouseKysely } from "./dialect";
+import { QueryCompileError } from "./errors";
 import { limitBy, useFinal } from "./extensions";
 import { applyPassOnly, renderPassOutput } from "./__tests__/passHarness";
 import { DEDUP_SPECS, type ClickHouseDatabase } from "./schema";
@@ -224,6 +226,16 @@ describe("per-table dedup lowering", () => {
     } finally {
       delete DEDUP_SPECS.traces;
     }
+  });
+
+  it("does not stamp a tree the tenancy pass did not stamp", () => {
+    const lowered = applyPassOnly(
+      getClickhouseKysely().selectFrom("traces").select("id"),
+      new DedupLoweringPlugin(),
+    );
+    expect(() =>
+      new ClickHouseQueryCompiler().compileQuery(lowered, createQueryId()),
+    ).toThrow(QueryCompileError);
   });
 
   it("does not rewrite undeclared tables", () => {

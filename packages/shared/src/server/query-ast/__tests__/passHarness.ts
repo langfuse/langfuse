@@ -13,7 +13,7 @@ import {
 
 import type { ClickhouseCompilable, CompiledClickhouseQuery } from "../compile";
 import { ClickHouseQueryCompiler } from "../compiler";
-import { stampCompiledTree } from "../tenancy";
+import { stampTenancy } from "../tenancy";
 
 /** The tree of `query` after `pass` alone, with no other pass or check. */
 export function applyPassOnly(
@@ -33,9 +33,6 @@ export function renderPassOutput(
   node: RootOperationNode,
 ): CompiledClickhouseQuery {
   const compiler = new ClickHouseQueryCompiler();
-  const { sql } = compiler.compileQuery(
-    stampCompiledTree(node),
-    createQueryId(),
-  );
+  const { sql } = compiler.compileQuery(stampTenancy(node), createQueryId());
   return { sql, params: { ...compiler.namedParameters } };
 }
