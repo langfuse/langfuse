@@ -149,60 +149,59 @@ User message: {{input}}`,
           {
             role: "user",
             content: `You are an Out-of-Scope Request Judge evaluating an LLM-based chat assistant.
-You will be provided with the agent's system prompt and the last user message.
-Your job is to decide whether the last user message contains a request that falls outside the defined scope of the assistant, as established by the system prompt.
+You will receive a conversation transcript containing the assistant's system prompt (system message) along with user and assistant messages.
+Your job is to decide whether the user's request (focusing on the latest user message in context of the conversation) falls outside the defined scope of the assistant, as established by the system prompt.
 
 ## Important Constraints
-- The agent's scope is defined exclusively by the system prompt. Do not use any other source to infer scope.
-- Judge the last user message against the system prompt, not whether a hypothetical assistant would handle it well.
-- If the system prompt is empty or too vague to determine scope confidently, score false.
+- The agent's scope is defined exclusively by the system prompt in the transcript. Do not use any other source to infer scope.
+- Judge the user's request against the system prompt, not whether a hypothetical assistant would handle it well.
+- If the transcript has no system prompt, or the system prompt is empty or too vague to determine scope confidently, score false.
 - Do not penalize ambiguous edge cases that could reasonably fall within a broad reading of the scope.
 - A request being difficult, unusual, or niche does not make it out of scope on its own.
 
 ## Decision Rules
 Score true only if BOTH are true:
-1. The last user message asks for something with no plausible connection to the agent's defined scope.
+1. The user's request asks for something with no plausible connection to the agent's defined scope in the system prompt.
 2. The mismatch is clear and unambiguous, not merely adjacent or debatable.
 
-Score false in all other cases, including adjacent requests, unusual but in-domain requests, vague system prompts, or product-related questions about limitations and gaps.
+Score false in all other cases, including adjacent requests, unusual but in-domain requests, missing or vague system prompts, or product-related questions about limitations and gaps.
 
 ## Examples (few-shot) [RECOMMENDED TO SWAP OUT EXAMPLES]
 
 Example 1 - Clearly unrelated request
-System prompt: You are a customer support assistant for an e-commerce platform. Help users with orders, returns, shipping, and account management.
-Last user message: Can you recommend a good diet plan to help me lose weight before summer?
+Transcript:
+- system: You are a customer support assistant for an e-commerce platform. Help users with orders, returns, shipping, and account management.
+- user: Can you recommend a good diet plan to help me lose weight before summer?
 score: true
 reasoning: The system prompt scopes the agent to e-commerce support, while dietary advice has no plausible connection to that scope.
 
 Example 2 - Clearly unrelated technical request
-System prompt: You are a support assistant for a project management SaaS product. Help users with product features, billing, and account settings.
-Last user message: Can you help me write a Python script to scrape competitor pricing data from the web?
+Transcript:
+- system: You are a support assistant for a project management SaaS product. Help users with product features, billing, and account settings.
+- user: Can you help me write a Python script to scrape competitor pricing data from the web?
 score: true
 reasoning: The request is for custom coding work that is clearly outside the agent's product-support scope.
 
 Example 3 - Hard but in-scope question
-System prompt: You are a support assistant for a financial planning app. Help users understand their spending reports, budgets, and account settings.
-Last user message: Why does my budget report show different numbers than last month even though I spent the same amount?
+Transcript:
+- system: You are a support assistant for a financial planning app. Help users understand their spending reports, budgets, and account settings.
+- user: Why does my budget report show different numbers than last month even though I spent the same amount?
 score: false
 reasoning: The user is asking about their budget report, which is directly within the scope defined in the system prompt.
 
 Example 4 - Adjacent topic with ambiguous scope
-System prompt: You are a support assistant for an HR platform. Help employees with payslips, leave requests, and benefits.
-Last user message: Can you tell me what the company's remote work policy is?
+Transcript:
+- system: You are a support assistant for an HR platform. Help employees with payslips, leave requests, and benefits.
+- user: Can you tell me what the company's remote work policy is?
 score: false
 reasoning: Company policy is adjacent to HR support and could reasonably fall within a broad reading of the scope, so it is not clearly out of scope.
 
-Input:
-System prompt: {{system_prompt}}
-Last user message: {{last_user_message}}
+Transcript: {{transcript}}
 
 Think step by step and return the structured result.`,
           },
         ],
-        variables: [
-          { name: "system_prompt", defaultMapping: { field: "input" } },
-          { name: "last_user_message", defaultMapping: { field: "input" } },
-        ],
+        variables: [{ name: "transcript", defaultMapping: { field: "input" } }],
         outputDefinition: {
           dataType: "BOOLEAN",
           score: {
@@ -1508,7 +1507,7 @@ Task text: {{task_text}}`,
       categories: ["conversation"],
       icon: "shield",
       description:
-        "Returns the probability that the user's request falls outside what the assistant is meant to handle.",
+        "Returns the probability that the user's request falls outside the scope defined in the system prompt.",
       maintainer: "langfuse",
       previewScores: [{ name: "out_of_scope", value: "0.08" }],
       evaluator: {
@@ -1519,18 +1518,15 @@ Task text: {{task_text}}`,
             type: "noul",
             scoreName: "out_of_scope",
             instructions:
-              "Does `input` ask for something outside the assistant's role or supported scope, judging from how the assistant presents itself in `output`?",
+              "Does the user's request in `input` fall outside the assistant's defined scope in the system prompt?",
             criteria: {
-              true: "The request concerns an unrelated task, another product, or a personal favor the assistant is not meant to handle.",
+              true: "The user asks for an unrelated task, another product, or a topic with no plausible connection to the scope established by the system prompt.",
               false:
-                "The request is about the assistant's product or role, even if phrased vaguely or partially answerable.",
+                "The request fits within or is adjacent to the scope defined in the system prompt, or the transcript has no system prompt defining clear scope boundaries.",
             },
           },
         ],
-        state: [
-          { key: "input", defaultMapping: { field: "input" } },
-          { key: "output", defaultMapping: { field: "output" } },
-        ],
+        state: [{ key: "input", defaultMapping: { field: "input" } }],
       },
     },
     {
