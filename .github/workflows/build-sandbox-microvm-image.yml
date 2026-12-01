@@ -17,7 +17,7 @@ on:
           - prod-hipaa
           - prod-jp
       ref:
-        description: "Optional branch, tag, or commit SHA to build (defaults to workflow branch; non-main/production refs on prod-* require Repo Admin)"
+        description: "Branch, tag, or SHA to build — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
         required: false
         type: string
         default: ""

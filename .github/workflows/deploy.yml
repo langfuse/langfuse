@@ -28,7 +28,7 @@ on:
           - prod-jp
         required: true
       ref:
-        description: "Optional branch, tag, or commit SHA to deploy (defaults to workflow branch; non-main/production refs on prod-* require Repo Admin)"
+        description: "Branch, tag, or SHA to deploy — keep 'Use workflow from' on main and enter your branch here (blank = main; non-main on prod-* needs Repo Admin)"
         type: string
         required: false
         default: ""
