@@ -780,6 +780,10 @@ const EnvSchema = z.object({
   // LANGFUSE_AI_VERTEX_LOCATION applies to vertex only; like bedrock, vertex
   // authenticates through the instance credential chain (GCP application
   // default credentials) and takes no key.
+  // LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES applies to bedrock only: when
+  // LANGFUSE_AI_MODEL is an opaque reference such as an application inference
+  // profile ARN, prompt-cache and reasoning capability checks run against
+  // this id while LANGFUSE_AI_MODEL stays the invoked model.
   LANGFUSE_AI_PROVIDER: z
     .enum(["bedrock", "anthropic", "openai", "vertex"])
     .optional(),
@@ -826,6 +830,7 @@ const EnvSchema = z.object({
   // Legacy local profile alias.
   LANGFUSE_IN_APP_AGENT_AWS_PROFILE: z.string().optional(),
   LANGFUSE_AI_VERTEX_LOCATION: z.string().optional(),
+  LANGFUSE_AI_MODEL_ID_FOR_CAPABILITIES: z.string().optional(),
   LANGFUSE_IN_APP_AGENT_ENABLED: z.enum(["true", "false"]).optional(),
   LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: z
     .enum(["url", "inline", "disabled"])

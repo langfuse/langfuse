@@ -59,6 +59,71 @@ describe("getBedrockReasoningProviderOptions", () => {
       getBedrockReasoningProviderOptions("meta.llama3-70b-instruct-v1:0"),
     ).toBeUndefined();
   });
+
+  it("sends adaptive summarized thinking for an application inference profile ARN with a Claude capability hint", () => {
+    // The ARN is opaque, so Claude detection runs against the capability
+    // model id instead of the ARN.
+    const arn =
+      "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
+    const config = {
+      provider: "bedrock" as const,
+      modelId: arn,
+      titleModelId: arn,
+      region: "us-east-1",
+      capabilityModelId: "us.anthropic.claude-opus-5",
+    };
+
+    expect(getInAppAgentReasoningProviderOptions(config)).toEqual({
+      bedrock: {
+        additionalModelRequestFields: {
+          thinking: { type: "adaptive", display: "summarized" },
+          output_config: { effort: "medium" },
+        },
+      },
+    });
+  });
+
+  it("keeps an ARN non-Claude without a hint and with a non-Claude hint", () => {
+    // cachePoint and Anthropic thinking fields are rejected by non-Claude
+    // models, so an opaque ARN stays non-Claude unless the operator hints
+    // at a Claude id.
+    const arn =
+      "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d";
+
+    expect(getBedrockReasoningProviderOptions(arn)).toBeUndefined();
+    expect(
+      getInAppAgentReasoningProviderOptions({
+        provider: "bedrock",
+        modelId: arn,
+        titleModelId: arn,
+        region: "us-east-1",
+        capabilityModelId: "meta.llama3-70b-instruct-v1:0",
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe("Bedrock wire model id", () => {
+  it("keeps the application inference profile ARN as the invoked model", async () => {
+    // The capability hint only drives prompt-cache and reasoning detection;
+    // the ARN stays the model on the wire so per-application cost
+    // allocation tags keep working.
+    const config = {
+      provider: "bedrock" as const,
+      modelId:
+        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+      titleModelId:
+        "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+      region: "us-east-1",
+      capabilityModelId: "us.anthropic.claude-opus-5",
+    };
+    const model = await createInAppAgentLanguageModel({ config });
+
+    expect(model.modelId).toBe(
+      "arn:aws:bedrock:us-east-1:111122223333:application-inference-profile/1a2b3c4d",
+    );
+    expect(String(model.provider)).toBe("amazon-bedrock");
+  });
 });
 
 describe("OpenAI Chat Completions request shape", () => {

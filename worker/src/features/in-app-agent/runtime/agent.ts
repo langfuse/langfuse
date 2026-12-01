@@ -1011,6 +1011,7 @@ function withModelTracing(
     onStart?: (options: unknown) => void;
     onStreamPart?: (part: unknown) => void;
   },
+  capabilityModelId?: string,
 ): InAppAgentLanguageModel {
   // Copy provider/supportedUrls after the spread: @ai-sdk/anthropic defines
   // them as prototype getters, and object spread only copies own enumerable
@@ -1028,6 +1029,7 @@ function withModelTracing(
         applyPromptCacheToCall({
           provider: String(model.provider ?? ""),
           modelId: model.modelId,
+          capabilityModelId,
           options,
         }),
       ),
@@ -1035,6 +1037,7 @@ function withModelTracing(
       const nextOptions = applyPromptCacheToCall({
         provider: String(model.provider ?? ""),
         modelId: model.modelId,
+        capabilityModelId,
         options,
       });
       callbacks.onStart?.(nextOptions);
@@ -1257,10 +1260,16 @@ async function createMastraAdapter(params: {
     // instruction channel so the model receives the same higher-priority
     // guidance on resumed runs.
     let developerGuidance: string | undefined;
-    const model = withModelTracing(languageModel, {
-      onStart: params.onModelCallStart,
-      onStreamPart: params.onModelStreamPart,
-    });
+    const model = withModelTracing(
+      languageModel,
+      {
+        onStart: params.onModelCallStart,
+        onStreamPart: params.onModelStreamPart,
+      },
+      "capabilityModelId" in params.options.model
+        ? params.options.model.capabilityModelId
+        : undefined,
+    );
     const workspace = new Workspace({
       skills: ["/skills"],
       skillSource: params.skillSource,
