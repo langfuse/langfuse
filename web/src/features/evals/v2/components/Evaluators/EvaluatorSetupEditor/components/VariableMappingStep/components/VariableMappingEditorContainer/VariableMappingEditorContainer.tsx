@@ -3,7 +3,6 @@ import {
   isTextAdapterDecisionModel,
   TopicsTargetObject,
 } from "@langfuse/shared";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import { DecisionModelStateEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelStateEditor/DecisionModelStateEditor";
@@ -20,7 +19,7 @@ import { buildEvaluatorVariableMappings } from "@/src/features/evals/v2/fns/vari
 import { useEvaluatorSetupSample } from "@/src/features/evals/v2/hooks/useEvaluatorSetupSample";
 import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 const StableVariableMapping = memo(VariableMapping);
 
@@ -33,16 +32,13 @@ const TRACE_NO_MESSAGES_MESSAGE =
 
 export function VariableMappingEditorContainer({
   projectId,
-  store,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
 }) {
-  const resolvedSample = useEvaluatorSetupSample({ projectId, store });
-  const traceSample = useEvaluatorTraceSample({ projectId, store });
+  const resolvedSample = useEvaluatorSetupSample(projectId);
+  const traceSample = useEvaluatorTraceSample(projectId);
   const sourceColumns = useEvalVariableSourceColumns();
-  const state = useStore(
-    store,
+  const state = useEvaluatorSetupStore(
     useShallow((state) => ({
       type: state.type,
       promptMessages: state.promptMessages,

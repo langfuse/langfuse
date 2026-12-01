@@ -3,24 +3,19 @@ import {
   isTraceTranscriptEvalType,
   TopicsTargetObject,
 } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import type {
-  EvaluatorSetupStore,
-  EvaluatorTargetObject,
-} from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 export function SampleScopeSwitcher({
-  store,
   onTargetObjectChange,
 }: {
-  store: EvaluatorSetupStore;
   onTargetObjectChange: (targetObject: EvaluatorTargetObject) => void;
 }) {
-  const targetObject = useStore(store, (state) => state.targetObject);
-  const traceAvailable = useStore(store, (state) =>
+  const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
+  const traceAvailable = useEvaluatorSetupStore((state) =>
     isTraceTranscriptEvalType(state.type),
   );
 
