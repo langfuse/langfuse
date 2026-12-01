@@ -1713,9 +1713,9 @@ Task text: {{task_text}}`,
             instructions:
               "Did the agent repeat the same tool call with the same or near-identical arguments without new information justifying the repeat, or keep going after the task was already resolved?",
             criteria: {
-              true: "some tool called multiple times with same or similar results indicating inefficient tool use",
+              true: "A tool was called multiple times with the same or similar results indicating inefficient tool use, or the agent kept acting after the task was already resolved.",
               false:
-                "no loop, or only a retry after an error with changed arguments, or paging through results",
+                "No loop, or only a retry after an error with changed arguments, or paging through results.",
             },
           },
           {
