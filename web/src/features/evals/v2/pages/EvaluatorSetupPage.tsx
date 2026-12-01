@@ -18,7 +18,6 @@ import {
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import Page from "@/src/components/layouts/Page";
-import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import { TablePeekViewTraceDetail } from "@/src/components/table/peek/TablePeekViewTraceDetail";
 import { Button } from "@/src/components/ui/button";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -45,6 +44,7 @@ import {
 } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
+import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
 import { api } from "@/src/utils/api";
@@ -340,7 +340,6 @@ export function EvaluatorSetupPage(
   const [lastTestRunCostUsd, setLastTestRunCostUsd] = useState<number | null>(
     null,
   );
-  const [rawResultOpen, setRawResultOpen] = useState(false);
   const hasRequestedName = useRef(false);
   const saveInFlightRef = useRef(false);
   const hasCreatedRef = useRef(false);
@@ -365,20 +364,7 @@ export function EvaluatorSetupPage(
     [timeRange],
   );
   const [, setObservationParam] = useQueryParam("observation", StringParam);
-  const sampleTracePeekNavigation = usePeekNavigation({
-    queryParams: ["observation", "display", "timestamp", "traceId"],
-    tableName: "evaluators-v2",
-    isV4: true,
-    extractParamsValuesFromRow: (observation: SampleObservation) => ({
-      observation: observation.id,
-      traceId: observation.traceId ?? "",
-      timestamp: observation.startTime.toISOString(),
-    }),
-    expandConfig: {
-      basePath: `/project/${projectId}/traces`,
-      reader: "trace",
-    },
-  });
+  const sampleTracePeekNavigation = useSampleTracePeekNavigation(projectId);
   const sampleTracePeekConfig = {
     itemType: "TRACE" as const,
     detailNavigationKey: detailPageListKeys.traces,
@@ -924,7 +910,7 @@ export function EvaluatorSetupPage(
     setTestResult(null);
     setHasCompletedTestCall(false);
     setLastTestRunCostUsd(null);
-    setRawResultOpen(false);
+    evaluatorSetupStore.getState().actions.setRawResultOpen(false);
   };
 
   const openSampleTrace = (observation: SampleObservation) => {
@@ -972,12 +958,7 @@ export function EvaluatorSetupPage(
       }
       testResult={testResult}
       testPending={testEvaluator.isPending}
-      rawResultOpen={rawResultOpen}
-      onRawResultOpenChange={setRawResultOpen}
       onRunTest={runTest}
-      onOpenExecutionTrace={(traceId) =>
-        sampleTracePeekNavigation.openPeek(traceId)
-      }
     />
   );
 

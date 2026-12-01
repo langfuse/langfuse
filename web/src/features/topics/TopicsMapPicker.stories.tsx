@@ -176,6 +176,9 @@ function MapSwitcher({
             onSelect: () => onRefresh?.(rule.id),
             disabledReason: refreshDisabledReason,
           })}
+          editRule={() => ({ onSelect: fn() })}
+          viewAnalysis={(analysis) => onViewRun(analysis.id)}
+          deleteMap={() => ({ onSelect: fn() })}
         />
       </div>
       {selectedRule && <TopicMapStrip.Rule rule={selectedRule} now={now} />}
@@ -312,9 +315,9 @@ export const TestKeepsHeightWhilePreviewing = meta.story({
       );
       // Exercise wider font metrics consistently across platforms.
       dialog.style.fontFamily = "monospace";
-      // The selected live map: three top topics, a one-line filter, and Refresh available.
+      // The selected live map: three top topics, a one-line filter, and actions menu.
       await expect(
-        picker.getByRole("button", { name: "Refresh" }),
+        picker.getByRole("button", { name: "Actions for All traces" }),
       ).toBeEnabled();
       const height = dialog.getBoundingClientRect().height;
       await userEvent.hover(
@@ -374,7 +377,15 @@ export const TestRefreshPreviewedMap = meta.story({
     await expect(
       await within(canvasElement.ownerDocument.body).findByRole("tooltip"),
     ).toHaveTextContent("Please confirm with your model provider.");
-    await userEvent.click(picker.getByRole("button", { name: "Refresh" }));
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for Support agent" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await waitFor(() => expect(refreshItem).toBeVisible());
+    await userEvent.click(refreshItem);
     await expect(args.onRefresh).toHaveBeenCalledWith("rule-support");
   },
 });
@@ -418,21 +429,25 @@ export const TestRefreshCooldown = meta.story({
   },
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
-    // The preview card's top right; phones get a footer entry instead.
-    await expect(
-      picker.getByRole("button", { name: "Refresh" }),
-    ).toBeDisabled();
-    // Touch screens show no tooltip, so the reason must be on screen.
-    await expect(
-      picker.getByText("Refreshed recently. Available again in 10 min.", {
-        selector: "p",
-      }),
-    ).toBeVisible();
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for All traces" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await expect(refreshItem).toHaveAttribute("aria-disabled", "true");
+    // Touch screens show no tooltip, so the reason must be visible inside the menu.
+    await waitFor(() =>
+      expect(
+        body.getByText("Refreshed recently. Available again in 10 min."),
+      ).toBeVisible(),
+    );
   },
 });
 
 export const TestRefreshWhileTopicsOff = meta.story({
-  name: "(Test) Refresh says why on hover while Topics is off",
+  name: "(Test) Refresh says why while Topics is off",
   args: {
     refreshDisabledReason: refreshMapDisabledReason({
       canWrite: true,
@@ -444,11 +459,18 @@ export const TestRefreshWhileTopicsOff = meta.story({
   },
   play: async ({ canvasElement }) => {
     const picker = await openPicker(canvasElement);
-    const refresh = picker.getByRole("button", { name: "Refresh" });
-    await expect(refresh).toBeDisabled();
-    await userEvent.hover(refresh.parentElement!);
-    await expect(
-      await within(canvasElement.ownerDocument.body).findByRole("tooltip"),
-    ).toHaveTextContent("Turn on Topics in Settings to refresh this map.");
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for All traces" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await expect(refreshItem).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() =>
+      expect(
+        body.getByText("Turn on Topics in Settings to refresh this map."),
+      ).toBeVisible(),
+    );
   },
 });
