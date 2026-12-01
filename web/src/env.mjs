@@ -358,6 +358,8 @@ export const env = createEnv({
     // web/src/ee/features/ui-customization/instanceLinks.ts so a bad value
     // disables the instance switcher instead of failing the deployment.
     LANGFUSE_UI_INSTANCE_LINKS: z.string().optional(),
+    // Hides the "Book a call" links to the Langfuse booking page.
+    LANGFUSE_UI_HIDE_BOOK_A_CALL: z.enum(["true", "false"]).optional(),
     // Forces public sharing of traces and sessions off for every organization.
     // Only takes effect with the self-host-ui-customization entitlement.
     LANGFUSE_DISABLE_PUBLIC_SHARING: z.enum(["true", "false"]).optional(),
@@ -1304,6 +1306,7 @@ export const env = createEnv({
     LANGFUSE_UI_DEFAULT_BASE_URL_AZURE:
       process.env.LANGFUSE_UI_DEFAULT_BASE_URL_AZURE,
     LANGFUSE_UI_INSTANCE_LINKS: process.env.LANGFUSE_UI_INSTANCE_LINKS,
+    LANGFUSE_UI_HIDE_BOOK_A_CALL: process.env.LANGFUSE_UI_HIDE_BOOK_A_CALL,
     LANGFUSE_DISABLE_PUBLIC_SHARING:
       process.env.LANGFUSE_DISABLE_PUBLIC_SHARING,
     LANGFUSE_UI_VISIBLE_PRODUCT_MODULES:
