@@ -19,6 +19,7 @@ import { cn } from "@/src/utils/tailwind";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
 import { api } from "@/src/utils/api";
 import { EvaluatorPausedCallout } from "@/src/features/evals/components/EvaluatorPausedCallout";
+import { EvaluatorStatus } from "@/src/features/evals/types";
 import {
   requiresLegacyMigrationAction,
   isLegacyEvalTarget,
@@ -87,6 +88,15 @@ const PeekViewEvaluatorConfigDetail = ({
     return undefined;
   })();
 
+  const isEvaluatorActive = evalConfig.status === EvaluatorStatus.ACTIVE;
+  const reactivationBlocked =
+    !isEvaluatorActive &&
+    isLegacyEvalTarget(evalConfig.targetObject) &&
+    !allowLegacy;
+  const reactivationBlockedTitle = reactivationBlocked
+    ? "Deprecated evaluators cannot be reactivated. Migrate to the new evaluators instead."
+    : undefined;
+
   return (
     <div className="grid h-full flex-1 grid-rows-[auto_auto_1fr] gap-2 overflow-hidden p-3 contain-layout">
       <div className="space-y-2">
@@ -103,14 +113,16 @@ const PeekViewEvaluatorConfigDetail = ({
                   // in-progress form state cannot fight the new status.
                   onStatusChange={() => setIsEditMode(false)}
                 >
-                  {({ checked, disabled, onClick, switchTitle }) => (
+                  {({ disabled, onClick }) => (
                     <div className="flex items-center">
                       <Switch
                         disabled={disabled}
-                        checked={checked}
+                        checked={isEvaluatorActive}
                         color="green"
                         onClick={onClick}
-                        {...(switchTitle ? { title: switchTitle } : {})}
+                        {...(reactivationBlockedTitle
+                          ? { title: reactivationBlockedTitle }
+                          : {})}
                       />
                     </div>
                   )}

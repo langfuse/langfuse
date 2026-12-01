@@ -13,12 +13,7 @@ export function DeactivateEvalConfigDialogController({
   onStatusChange,
   projectId,
 }: {
-  children: (controls: {
-    checked: boolean;
-    disabled: boolean;
-    onClick: () => void;
-    switchTitle?: string;
-  }) => ReactNode;
+  children: (controls: { disabled: boolean; onClick: () => void }) => ReactNode;
   evalConfig: RouterOutputs["evals"]["configById"];
   /** Called when the user confirms an activate/deactivate toggle. */
   onStatusChange?: () => void;
@@ -84,10 +79,6 @@ export function DeactivateEvalConfigDialogController({
     (evalConfig?.timeScope?.length === 1 &&
       evalConfig.timeScope[0] === "EXISTING");
 
-  const switchTitle = reactivationBlocked
-    ? "Deprecated evaluators cannot be reactivated. Migrate to the new evaluators instead."
-    : undefined;
-
   return (
     <ConfirmationDialogController
       title={isActive ? "Deactivate evaluator?" : "Activate evaluator?"}
@@ -103,10 +94,8 @@ export function DeactivateEvalConfigDialogController({
     >
       {({ openDialog }) =>
         children({
-          checked: isActive,
           disabled,
           onClick: openDialog,
-          switchTitle,
         })
       }
     </ConfirmationDialogController>
