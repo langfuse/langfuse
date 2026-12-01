@@ -100,16 +100,18 @@ collect_clickhouse_migration_names_at_ref() {
     | sort -u
 }
 
-collect_clickhouse_migrations_between_refs() {
+collect_clickhouse_migrations_changed_between_refs() {
   local base_ref="$1"
   local target_ref="${2:-HEAD}"
-  comm -23 \
-    <(collect_clickhouse_migration_names_at_ref "$target_ref") \
-    <(collect_clickhouse_migration_names_at_ref "$base_ref")
+  git diff --name-only "${base_ref}..${target_ref}" -- packages/shared/clickhouse/migrations \
+    | sed -nE 's#.*/([0-9]+_[^.]+)\.(up|down)\.sql$#\1#p' \
+    | sort -u
 }
 
 collect_clickhouse_migrations_not_in_production() {
-  collect_clickhouse_migrations_between_refs "origin/production" "HEAD"
+  comm -23 \
+    <(collect_clickhouse_migration_names_at_ref HEAD) \
+    <(collect_clickhouse_migration_names_at_ref origin/production)
 }
 
 migration_authors() {
@@ -163,7 +165,7 @@ verify_no_new_migrations_since_ref() {
 
   local prisma_migrations clickhouse_migrations
   prisma_migrations="$(collect_prisma_migrations_between_refs "$base_ref" "$target_ref")"
-  clickhouse_migrations="$(collect_clickhouse_migrations_between_refs "$base_ref" "$target_ref")"
+  clickhouse_migrations="$(collect_clickhouse_migrations_changed_between_refs "$base_ref" "$target_ref")"
 
   if [[ -n "$prisma_migrations" || -n "$clickhouse_migrations" ]]; then
     print_unpromoted_migrations "$prisma_migrations" "$clickhouse_migrations" "$base_ref" "$target_ref"

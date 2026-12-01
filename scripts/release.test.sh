@@ -202,6 +202,17 @@ chmod +x "${STUB_BIN}/open"
     exit 1
   fi
 
+  after_ch_add_sha="$(git rev-parse HEAD)"
+  printf '%s\n' '-- modified clickhouse migration' >> packages/shared/clickhouse/migrations/unclustered/0002_after_preflight.up.sql
+  git add -A
+  git commit -m "fix: modify clickhouse migration after preflight" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$after_ch_add_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject modified ClickHouse migration"
+    exit 1
+  fi
+
   if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "0000000000000000000000000000000000000000" HEAD' >/dev/null 2>&1; then
     echo "FAIL: expected verify_no_new_migrations_since_ref to reject unknown/non-ancestor base ref"
     exit 1
