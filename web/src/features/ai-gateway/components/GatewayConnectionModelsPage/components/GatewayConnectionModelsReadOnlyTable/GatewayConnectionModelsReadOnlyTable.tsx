@@ -6,7 +6,9 @@ import {
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
@@ -29,14 +31,15 @@ type ReadOnlyModelRow = {
 };
 
 const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
-  {
-    accessorKey: "id",
+  createTableColumn<ReadOnlyModelRow, string>({
+    accessorFn: (row) => row.id,
     id: "name",
     header: "Model",
     size: 360,
     minSize: 180,
     enableSorting: true,
-    cell: ({ row }) => (
+    loadingCell: <SkeletonText length={16} />,
+    renderCell: (_id, { row }) => (
       <div className="ph-no-capture flex min-w-0 items-center gap-2">
         <span className="truncate" title={row.original.id}>
           {row.original.id}
@@ -47,10 +50,10 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
         />
       </div>
     ),
-  },
+  }),
   createGatewayRoutesTableColumn<ReadOnlyModelRow>({ size: 220 }),
-  {
-    accessorKey: "enabled",
+  createTableColumn<ReadOnlyModelRow, boolean>({
+    accessorFn: (row) => row.enabled,
     id: "status",
     header: "Enabled",
     enableSorting: true,
@@ -58,7 +61,8 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
     minSize: 90,
     maxSize: 90,
     enableResizing: false,
-    cell: ({ row }) => (
+    loadingCell: <SkeletonText length={6} />,
+    renderCell: (_enabled, { row }) => (
       <Switch
         color="green"
         checked={row.original.enabled}
@@ -66,7 +70,7 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
         aria-label={`${row.original.id} is ${row.original.enabled ? "enabled" : "disabled"}`}
       />
     ),
-  },
+  }),
 ];
 
 export type GatewayConnectionModelsReadOnlyTableProps = {

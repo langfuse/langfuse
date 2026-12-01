@@ -12,6 +12,7 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import type { PaginationBarState } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
+import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { createTableSelectionStore } from "@/src/components/table/table-selection-store";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
@@ -201,14 +202,15 @@ function createGatewayConnectionModelsColumns({
       maxSize: 32,
       enableResizing: false,
     },
-    {
-      accessorKey: "id",
+    createTableColumn<GatewayConnectionModelRow, string>({
+      accessorFn: (row) => row.id,
       id: "name",
       header: "Model",
       size: 360,
       minSize: 180,
       enableSorting: true,
-      cell: ({ row }) => (
+      loadingCell: <SkeletonText length={16} />,
+      renderCell: (_id, { row }) => (
         <GatewayConnectionModelNameCell
           connectionName={connectionName}
           modelId={row.original.id}
@@ -217,14 +219,14 @@ function createGatewayConnectionModelsColumns({
           onRemove={removeCustomModel}
         />
       ),
-    },
+    }),
     createGatewayRoutesTableColumn<GatewayConnectionModelRow>({
       size: 220,
     }),
     ...(modelPrices !== undefined
       ? [
-          {
-            accessorKey: "id",
+          createTableColumn<GatewayConnectionModelRow, string>({
+            accessorFn: (row) => row.id,
             id: "price",
             header: () => (
               <PriceColumnHeader
@@ -234,7 +236,8 @@ function createGatewayConnectionModelsColumns({
             size: 210,
             minSize: 185,
             enableSorting: false,
-            cell: ({ row }) => (
+            loadingCell: <SkeletonText length={12} />,
+            renderCell: (_id, { row }) => (
               <GatewayConnectionModelPriceCell
                 modelId={row.original.id}
                 provider={provider}
@@ -242,11 +245,11 @@ function createGatewayConnectionModelsColumns({
                 onSetPrice={onSetPrice}
               />
             ),
-          } satisfies LangfuseColumnDef<GatewayConnectionModelRow>,
+          }),
         ]
       : []),
-    {
-      accessorKey: "id",
+    createTableColumn<GatewayConnectionModelRow, string>({
+      accessorFn: (row) => row.id,
       id: "status",
       header: "Enabled",
       enableSorting: true,
@@ -254,14 +257,15 @@ function createGatewayConnectionModelsColumns({
       minSize: 90,
       maxSize: 90,
       enableResizing: false,
-      cell: ({ row }) => (
+      loadingCell: <SkeletonText length={6} />,
+      renderCell: (_id, { row }) => (
         <GatewayConnectionModelEnabledCell
           modelId={row.original.id}
           modelAccessStore={modelAccessStore}
           onToggle={toggleModel}
         />
       ),
-    },
+    }),
   ];
 }
 
@@ -487,7 +491,7 @@ export const GatewayConnectionModelsTable = memo(
 
     return (
       <>
-        <div className="flex min-h-0 flex-1 flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           {showUnpricedBanner ? (
             <UnpricedModelsBanner unpricedCount={unpricedCount} />
           ) : null}
