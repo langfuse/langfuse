@@ -101,9 +101,10 @@
 # Passes that keep relation names unambiguous for the tenancy pass
 /packages/shared/src/server/query-ast/ctes.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/shadowing.ts @niklassemmler @sumerman @Steffen911
-# Function denylist: ClickHouse functions that read tables or server state.
-# The allowlist in functions.ts stays open, so benign functions need no review.
-/packages/shared/src/server/query-ast/functionDenylist.ts @niklassemmler @sumerman @Steffen911
+# Function guard: the enforcement of the allowlist and the denylist of
+# functions that read tables or server state. The allowlist data in
+# functions.ts stays open, so benign functions need no review.
+/packages/shared/src/server/query-ast/functionGuard.ts @niklassemmler @sumerman @Steffen911
 # Entry points, pass list and dialect compiler (refuses unstamped trees and raw SQL)
 /packages/shared/src/server/query-ast/compile.ts @niklassemmler @sumerman @Steffen911
 /packages/shared/src/server/query-ast/compiler.ts @niklassemmler @sumerman @Steffen911
