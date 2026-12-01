@@ -15,8 +15,10 @@
 // events_full switch (the only table is `billable_events`) and `*Name` or
 // `metadata` filter fallbacks (both rejected).
 //
-// Legacy oddity pinned throughout: `ingested_at` is `DateTime('UTC')`, but
-// the window and datetime filter binds are `DateTime64(3, 'UTC')`.
+// `ingested_at` is `DateTime('UTC')`, and the window and datetime filters
+// bind it as `DateTime('UTC')`, in the whole seconds that keep the rows of
+// the exact comparison (`ingestedAtCondition`); WITH FILL bounds stay
+// `DateTime64(3, 'UTC')`.
 import {
   afterAll,
   beforeAll,

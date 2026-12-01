@@ -168,10 +168,15 @@ export const WITH_FILL_STEPS: Record<
   "1w": { sql: "INTERVAL 7 DAY", approxMs: 7 * DAY_MS },
 };
 
-/** A query's time window, bound as {@link utcDateTime}, and its length. */
+/**
+ * A query's time window, bound as {@link utcDateTime}, and its length.
+ * `instants` holds the bounds unbound, for a column `utcDateTime` does not
+ * match (the ledger's `DateTime('UTC')`).
+ */
 export type TimeWindow = {
   from: Expression<Date>;
   to: Expression<Date>;
+  instants: { from: Date; to: Date };
   durationMs: number;
 };
 
@@ -986,16 +991,18 @@ export function astBucketSelection(
 }
 
 /**
- * `<aggregation>(<measure>) as <aggregation>_<measure>`, or `count(*) as
- * count`; `value` is the view's single-level value of a measure.
+ * `<aggregation>(<measure>) as <aggregation>_<measure>`, or `<metriclessCount>
+ * as count` without metrics (default `count(*)`); `value` is the view's
+ * single-level value of a measure.
  */
 export function astSingleLevelMetrics<DB, TB extends keyof DB>(
   eb: ExpressionBuilder<DB, TB>,
   appliedMetrics: AppliedMetricType[],
   value: (metric: AppliedMetricType) => Expression<unknown>,
   bins: number | undefined,
+  metriclessCount: AliasableExpression<unknown> = eb.fn.countAll(),
 ) {
-  if (appliedMetrics.length === 0) return [eb.fn.countAll().as("count")];
+  if (appliedMetrics.length === 0) return [metriclessCount.as("count")];
   return appliedMetrics.map((metric) =>
     astAggregate(eb, metric, value(metric), bins).as(
       `${metric.aggregation}_${metric.alias || metric.sql}`,
