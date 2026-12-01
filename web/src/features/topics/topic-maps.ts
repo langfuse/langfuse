@@ -1,4 +1,3 @@
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { FilterState } from "@langfuse/shared";
 import type { TopicFacet, TopicFacetRef } from "@langfuse/shared/topics";
 import type { RouterOutputs } from "@/src/utils/api";
@@ -36,42 +35,6 @@ export function resolveTopicMapSelection(
 
 export function topicMapQuery(selection: TopicMapSelection) {
   return { map: `${selection.kind}:${selection.id}` };
-}
-
-const RUN_SCOPED_TOPIC_PROCEDURES = new Set(["map", "mapMatches"]);
-
-function isRunScopedTopicQuery(queryKey: readonly unknown[]): boolean {
-  const path = queryKey[0];
-  return (
-    Array.isArray(path) &&
-    path[0] === "topics" &&
-    typeof path[1] === "string" &&
-    RUN_SCOPED_TOPIC_PROCEDURES.has(path[1])
-  );
-}
-
-/**
- * Cancels stale Topics fetches and invalidates surviving queries after a
- * delete. Run-scoped queries (`topics.map`, `topics.mapMatches`) are skipped
- * in both steps so a still-selected map's geometry/highlights never stall;
- * queries referencing `deletedId` are cancelled (stopping in-flight polls that
- * would 404) but not invalidated.
- */
-export async function refreshTopicQueriesAfterDelete(
-  queryClient: Pick<QueryClient, "cancelQueries" | "invalidateQueries">,
-  topicsRootKey: QueryKey,
-  deletedId: string,
-): Promise<void> {
-  await queryClient.cancelQueries({
-    queryKey: topicsRootKey,
-    predicate: (query) => !isRunScopedTopicQuery(query.queryKey),
-  });
-  await queryClient.invalidateQueries({
-    queryKey: topicsRootKey,
-    predicate: (query) =>
-      !isRunScopedTopicQuery(query.queryKey) &&
-      !JSON.stringify(query.queryKey).includes(deletedId),
-  });
 }
 
 /**

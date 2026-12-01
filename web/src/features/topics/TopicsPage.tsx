@@ -75,7 +75,6 @@ import {
 } from "./topic-run-labels";
 import {
   nextQueryAfterTopicMapDelete,
-  refreshTopicQueriesAfterDelete,
   resolveTopicMapSelection,
   topicMapQuery,
   type TopicAnalysisMap,
@@ -212,7 +211,7 @@ function TopicsWorkspaceView({
   openSetup,
 }: TopicsWorkspaceViewProps) {
   const router = useRouter();
-  const queryClient = useQueryClient();
+  const utils = api.useUtils();
   const deleteRule = api.topics.deleteRule.useMutation();
   const deleteAnalysis = api.topics.deleteAnalysis.useMutation();
   async function confirmDeleteMap(target: TopicDeleteTarget) {
@@ -221,6 +220,21 @@ function TopicsWorkspaceView({
     } else {
       await deleteAnalysis.mutateAsync({ projectId, id: target.id });
     }
+    // Remove the deleted item before invalidating the rest so selection unmounts its queries first.
+    utils.topics.maps.setData({ projectId }, (prev) =>
+      prev
+        ? {
+            rules:
+              target.kind === "rule"
+                ? prev.rules.filter((rule) => rule.id !== target.id)
+                : prev.rules,
+            analyses:
+              target.kind === "analysis"
+                ? prev.analyses.filter((analysis) => analysis.id !== target.id)
+                : prev.analyses,
+          }
+        : prev,
+    );
     const nextQuery = nextQueryAfterTopicMapDelete(router.query, target);
     if (nextQuery) {
       await router.replace(
@@ -229,11 +243,8 @@ function TopicsWorkspaceView({
         { shallow: true },
       );
     }
-    await refreshTopicQueriesAfterDelete(
-      queryClient,
-      getQueryKey(api.topics),
-      target.id,
-    );
+    await utils.topics.maps.invalidate({ projectId });
+    await utils.topics.invalidate();
   }
   return (
     <ConfigureTopicsDialogController
