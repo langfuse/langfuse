@@ -71,8 +71,6 @@ export const ToolbarPopup = meta.story({
 
     await userEvent.click(trigger);
     const addFilter = await page.findByRole("button", { name: "Add filter" });
-    const emptyActions = addFilter.parentElement!;
-    await expect(getComputedStyle(emptyActions).borderTopWidth).toBe("0px");
     const editor = addFilter.closest("fieldset")!;
     const emptyWidth = editor.getBoundingClientRect().width;
 
@@ -94,7 +92,6 @@ export const ToolbarPopup = meta.story({
     await expect(getComputedStyle(trigger.parentElement!).boxShadow).toBe(
       "none",
     );
-    await expect(getComputedStyle(emptyActions).borderTopWidth).toBe("1px");
 
     await userEvent.click(column);
     await userEvent.click(

@@ -1,7 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { Badge } from "../Badge/Badge";
 import { FilterBuilderDropdown } from "../FilterBuilderDropdown/FilterBuilderDropdown";
-import { type AiFilterGenerationConfig } from "../AiFilterPanel/AiFilterPanel";
 import { FilterPill } from "../FilterPill/FilterPill";
 import { SelectControl } from "../internal/SelectControl/SelectControl";
 
@@ -18,7 +17,9 @@ export function FilterInput({
   label?: string;
   summary?: readonly ComponentProps<typeof FilterPill>[];
   responsiveSummary?: boolean;
-  aiFilterGeneration?: AiFilterGenerationConfig;
+  aiFilterGeneration?: NonNullable<
+    ComponentProps<typeof FilterBuilderDropdown>["aiFilterGeneration"]
+  >["config"];
 }) {
   const [replacement, setReplacement] =
     useState<ComponentProps<typeof FilterBuilderDropdown>["replacement"]>();

@@ -41,7 +41,7 @@ const filterState = [
     value: ["GENERATION"],
   },
   {
-    column: "experimentId",
+    column: "parentObservationId",
     type: "null",
     operator: "is null",
     value: "",

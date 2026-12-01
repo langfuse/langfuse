@@ -247,7 +247,9 @@ export function ControlledFilterBuilderEditor({
         ))}
         <div
           className={
-            draft.length > 0 ? "col-span-full border-t pt-2" : "col-span-full"
+            draft.length > 0
+              ? "col-span-full border-t pt-2"
+              : "col-span-full border-t-0"
           }
         >
           <button
