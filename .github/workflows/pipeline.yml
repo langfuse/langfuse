@@ -997,6 +997,7 @@ jobs:
               bash scripts/ci/install-golang-migrate.sh
               docker compose --env-file .env.runtime -f "docker-compose.dev${DEPLOY_MODE}.yml" up -d --wait --wait-timeout 180
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              bash scripts/ci/wait-for-clickhouse-native.sh --env-file .env.runtime -f "docker-compose.dev${DEPLOY_MODE}.yml"
               pnpm --filter=shared run ch:up
               if [ -z "$DEPLOY_MODE" ]; then
                 bash scripts/ci/check-prisma-schema-drift.sh
@@ -1228,6 +1229,7 @@ jobs:
               fi
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
               pnpm --filter=shared run db:seed
+              bash scripts/ci/wait-for-clickhouse-native.sh -f "docker-compose.dev${DEPLOY_MODE}.yml"
               pnpm --filter=shared run ch:up
               if [ -z "$DEPLOY_MODE" ]; then
                 # The clickhouse-server container already ships the client
@@ -1591,6 +1593,7 @@ jobs:
               timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
                 || { cat /tmp/migrate-install.log; exit 1; }
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              bash scripts/ci/wait-for-clickhouse-native.sh -f docker-compose.dev.yml
               pnpm --filter=shared run ch:up
             ) > /tmp/infra-setup.log 2>&1
             echo $? > /tmp/infra-setup.exit
@@ -1741,6 +1744,7 @@ jobs:
               timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
                 || { cat /tmp/migrate-install.log; exit 1; }
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              bash scripts/ci/wait-for-clickhouse-native.sh -f docker-compose.dev.yml
               pnpm --filter=shared run ch:up
             ) > /tmp/infra-setup.log 2>&1
             echo $? > /tmp/infra-setup.exit
@@ -1872,6 +1876,7 @@ jobs:
               bash scripts/ci/install-golang-migrate.sh
               docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
               pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              bash scripts/ci/wait-for-clickhouse-native.sh -f docker-compose.dev.yml
               pnpm --filter=shared run ch:up
             ) > /tmp/infra-setup.log 2>&1
             echo $? > /tmp/infra-setup.exit
