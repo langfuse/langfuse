@@ -391,12 +391,22 @@ export const GatewayConnectionModelsTable = memo(
       modelPrices !== "provider-reported"
         ? modelPrices
         : undefined;
-    const unpricedCount = resolvedPrices
-      ? apiFormatFilter.models.filter(
-          (model) =>
-            getGatewayModelPrice(resolvedPrices, model.id) === undefined,
-        ).length
-      : 0;
+    const unpricedModelIds = resolvedPrices
+      ? apiFormatFilter.models
+          .filter(
+            (model) =>
+              getGatewayModelPrice(resolvedPrices, model.id) === undefined,
+          )
+          .map((model) => model.id)
+      : [];
+    const unpricedCount = unpricedModelIds.length;
+    const enabledUnpricedCount = useStore(modelAccessStore, (state) => {
+      let count = 0;
+      for (const modelId of unpricedModelIds) {
+        if (isGatewayModelEnabled(state, modelId)) count++;
+      }
+      return count;
+    });
     const priceFilteredModels =
       priceFilter === "unpriced" && resolvedPrices
         ? apiFormatFilter.models.filter(
@@ -447,7 +457,7 @@ export const GatewayConnectionModelsTable = memo(
       selectionActions.clearSelection();
     };
     const showUnpricedBanner =
-      resolvedPrices !== undefined && unpricedCount > 0;
+      resolvedPrices !== undefined && enabledUnpricedCount > 0;
     const handlePaginationChange = (nextState: PaginationBarState) => {
       setPagination(nextState);
     };
@@ -499,7 +509,7 @@ export const GatewayConnectionModelsTable = memo(
       <>
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {showUnpricedBanner ? (
-            <UnpricedModelsBanner unpricedCount={unpricedCount} />
+            <UnpricedModelsBanner unpricedCount={enabledUnpricedCount} />
           ) : null}
           <TableCard
             tableName="gateway-connection-models"
