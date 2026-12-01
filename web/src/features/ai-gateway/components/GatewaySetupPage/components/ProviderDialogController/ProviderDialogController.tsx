@@ -345,17 +345,14 @@ export function ProviderDialogController({
       };
     }
     if (selectedProvider === "AZURE") {
-      const isHostChanged = Boolean(
-        selectedConnection?.baseURL &&
-        isValidAzureResource(azureResource) &&
-        new URL(getAzureResourceEndpoint(azureResource)).origin !==
-          new URL(selectedConnection.baseURL).origin,
-      );
       return {
         credential: resolveAzureCredentialPayload({
           selectedConnection,
           forSave,
-          isHostChanged,
+          isHostChanged: isAzureResourceHostChanged(
+            selectedConnection,
+            azureResource,
+          ),
           authMethod: azureAuthMethod,
           apiKey: credential,
           tenantId: azureTenantId,
@@ -520,6 +517,10 @@ export function ProviderDialogController({
           trimmedRoleArn,
           roleArnError,
           azureAuthMethod,
+          isAzureHostChanged: isAzureResourceHostChanged(
+            selectedConnection,
+            azureResource,
+          ),
           azureTenantId,
           azureTenantIdError,
           azureClientId,
@@ -1027,6 +1028,18 @@ function hasValidDialogTestCredential(params: {
   return Boolean(params.credential);
 }
 
+function isAzureResourceHostChanged(
+  selectedConnection: GatewayConnection | null,
+  azureResource: AzureResourceFieldValue,
+): boolean {
+  return Boolean(
+    selectedConnection?.baseURL &&
+    isValidAzureResource(azureResource) &&
+    new URL(getAzureResourceEndpoint(azureResource)).origin !==
+      new URL(selectedConnection.baseURL).origin,
+  );
+}
+
 function isMissingDialogSaveCredential(params: {
   selectedConnection: GatewayConnection | null;
   provider: GatewayProvider;
@@ -1034,6 +1047,7 @@ function isMissingDialogSaveCredential(params: {
   trimmedRoleArn: string;
   roleArnError: string | null;
   azureAuthMethod: GatewayAzureAuthMethod;
+  isAzureHostChanged: boolean;
   azureTenantId: string;
   azureTenantIdError: string | null;
   azureClientId: string;
@@ -1053,7 +1067,9 @@ function isMissingDialogSaveCredential(params: {
           Boolean(params.selectedConnection) &&
           params.selectedConnection?.azureAuthMethod !== "api_key";
         return (
-          (!params.selectedConnection || isSwitchingToApiKey) &&
+          (!params.selectedConnection ||
+            isSwitchingToApiKey ||
+            params.isAzureHostChanged) &&
           !params.credential
         );
       }
@@ -1064,6 +1080,7 @@ function isMissingDialogSaveCredential(params: {
           trimmedTenantId || trimmedClientId || params.azureClientSecret,
         );
         const isKeepingSaved =
+          !params.isAzureHostChanged &&
           params.selectedConnection?.azureAuthMethod === "service_principal" &&
           !hasAnyField;
         if (isKeepingSaved) return false;
