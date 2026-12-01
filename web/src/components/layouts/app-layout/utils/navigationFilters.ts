@@ -59,7 +59,8 @@ const filters = {
 
   /**
    * Filter routes based on UI customization settings (enterprise feature)
-   * Hides routes if their product module is not in visible modules list
+   * Hides routes if their product module is not in visible modules list,
+   * and hides "Book a call" when the instance opts out of it
    */
   uiCustomization: (
     route: Route,
@@ -70,6 +71,9 @@ const filters = {
       ctx.uiCustomization &&
       !ctx.uiCustomization.visibleModules.includes(route.productModule)
     ) {
+      return null;
+    }
+    if (route.id === "book-a-call" && ctx.uiCustomization?.hideBookACall) {
       return null;
     }
     return route;
