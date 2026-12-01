@@ -187,14 +187,27 @@ export function getInitialEvaluatorTargetObject(
 ): EvaluatorTargetObject | undefined {
   if (params.mode === "edit") return params.initialTargetObject;
   if (!params.traceEvalsAvailable) return undefined;
-  // Managed code templates read ctx.observation, so only judge and decision
-  // model templates default to trace transcripts.
+  const definition = params.initialDraft?.definition;
+  // Only single-variable judge and decision-model templates bind cleanly to a
+  // trace transcript without collapsing distinct fields (such as expected
+  // output or context) onto the same threads column; managed code templates
+  // read ctx.observation.
   if (
     params.creationSource.type === "managed" &&
-    params.initialDraft !== null &&
-    params.initialDraft.definition.type !== "CODE"
+    definition !== undefined &&
+    definition.type !== "CODE" &&
+    definition.vars.length === 1
   ) {
-    return TopicsTargetObject;
+    const { defaultVariableMapping } = prepareModernRuleVariableMapping(
+      definition.variableMapping,
+      definition.type,
+    );
+    const usesExperimentColumn = defaultVariableMapping.some(
+      ({ selectedColumnId }) =>
+        selectedColumnId === "experimentItemExpectedOutput" ||
+        selectedColumnId === "experimentItemMetadata",
+    );
+    if (!usesExperimentColumn) return TopicsTargetObject;
   }
   return undefined;
 }

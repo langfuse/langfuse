@@ -139,10 +139,12 @@ describe("getInitialEvaluatorTargetObject", () => {
     return managedTemplateToEvaluatorSetupDraft(template!);
   };
 
-  it("defaults managed LLM-as-a-judge and decision-model templates to traces when trace evals are available", () => {
+  it("defaults single-variable managed templates to traces when trace evals are available", () => {
     for (const key of [
       "agent-execution-quality",
       "groundedness",
+      "out-of-scope-request",
+      "out-of-scope-decision-model",
       "chat-intent",
     ]) {
       const target = getInitialEvaluatorTargetObject({
@@ -163,7 +165,7 @@ describe("getInitialEvaluatorTargetObject", () => {
     }
   });
 
-  it("keeps observations for managed templates when trace evals are unavailable, for observation code templates, and for scratch creation", () => {
+  it("keeps observations for multi-variable, experiment, code, scratch, and trace-disabled templates", () => {
     expect(
       getInitialEvaluatorTargetObject({
         mode: "create",
@@ -176,14 +178,21 @@ describe("getInitialEvaluatorTargetObject", () => {
       }),
     ).toBeUndefined();
 
-    expect(
-      getInitialEvaluatorTargetObject({
-        mode: "create",
-        creationSource: { type: "managed", templateKey: "all-caps" },
-        initialDraft: managedDraft("all-caps"),
-        traceEvalsAvailable: true,
-      }),
-    ).toBeUndefined();
+    for (const key of [
+      "correctness",
+      "answer-relevance",
+      "context-recall",
+      "all-caps",
+    ]) {
+      expect(
+        getInitialEvaluatorTargetObject({
+          mode: "create",
+          creationSource: { type: "managed", templateKey: key },
+          initialDraft: managedDraft(key),
+          traceEvalsAvailable: true,
+        }),
+      ).toBeUndefined();
+    }
 
     expect(
       getInitialEvaluatorTargetObject({
