@@ -63,6 +63,21 @@ describe("prepareEvaluatorGallery", () => {
       "frustration-decision-model",
       "conversation-signals",
     ]);
+    const qualitySection = gallery.sections.find(
+      ({ key }) => key === "quality",
+    );
+    expect(
+      qualitySection?.templates.map((template) =>
+        template.source === "managed" ? template.key : null,
+      ),
+    ).toEqual([
+      "correctness",
+      "exact-match",
+      "keyword-match",
+      "answer-relevance",
+      "quality-criterion",
+      "agent-execution-quality",
+    ]);
   });
 
   it("searches custom and managed template descriptions", () => {

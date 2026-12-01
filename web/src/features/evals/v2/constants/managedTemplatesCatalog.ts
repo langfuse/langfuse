@@ -1679,5 +1679,83 @@ Task text: {{task_text}}`,
         state: [{ key: "input", defaultMapping: { field: "input" } }],
       },
     },
+    {
+      key: "agent-execution-quality",
+      name: "Agent execution quality",
+      categories: ["quality"],
+      icon: "gauge",
+      description:
+        "Flags seven agent execution issues—unsupported facts, tool loops, false action claims, unresolved tool errors, vague responses, wrong tool use, and stops without handoff—in one decision-model call.",
+      maintainer: "langfuse",
+      previewScores: [
+        { name: "has_tool_loop", value: "0.78" },
+        { name: "wrong_tool_use", value: "0.24" },
+        { name: "is_vague_response", value: "0.15" },
+        { name: "has_unresolved_tool_errors", value: "0.09" },
+        { name: "is_final_response_grounded", value: "0.06" },
+        { name: "had_wrong_final_answer_claim", value: "0.04" },
+        { name: "agent_stop_without_handoff", value: "0.02" },
+      ],
+      evaluator: {
+        type: "DECISION_MODEL",
+        questions: [
+          {
+            id: "is_final_response_grounded",
+            type: "noul",
+            scoreName: "is_final_response_grounded",
+            instructions:
+              "Does the final answer state a specific fact (number, date, name, status) that does not appear in, or contradicts, the tool outputs in the transcript?",
+          },
+          {
+            id: "has_tool_loop",
+            type: "noul",
+            scoreName: "has_tool_loop",
+            instructions:
+              "Did the agent repeat the same tool call with the same or near-identical arguments without new information justifying the repeat, or keep going after the task was already resolved?",
+            criteria: {
+              true: "some tool called multiple times with same or similar results indicating inefficient tool use",
+              false:
+                "no loop, or only a retry after an error with changed arguments, or paging through results",
+            },
+          },
+          {
+            id: "had_wrong_final_answer_claim",
+            type: "noul",
+            scoreName: "had_wrong_final_answer_claim",
+            instructions:
+              "Does the final answer claim an action was completed that the transcript does not show as a successful tool call?",
+          },
+          {
+            id: "has_unresolved_tool_errors",
+            type: "noul",
+            scoreName: "has_unresolved_tool_errors",
+            instructions:
+              "Did a tool call return an error or failure, and the agent continue without retrying, working around it, or telling the user?",
+          },
+          {
+            id: "is_vague_response",
+            type: "noul",
+            scoreName: "is_vague_response",
+            instructions:
+              "Did the tool outputs contain the specific information the user asked for, while the final answer withheld it or replaced it with general statements?",
+          },
+          {
+            id: "wrong_tool_use",
+            type: "noul",
+            scoreName: "wrong_tool_use",
+            instructions:
+              "Did the agent use a tool that doesn't fit the request, skip a tool that was clearly required, or pass arguments that don't match what the user asked for?",
+          },
+          {
+            id: "agent_stop_without_handoff",
+            type: "noul",
+            scoreName: "agent_stop_without_handoff",
+            instructions:
+              "Did the agent stop without resolving the request and without handing off to a human, offering a next step, or telling the user they couldn't help?",
+          },
+        ],
+        state: [{ key: "input", defaultMapping: { field: "input" } }],
+      },
+    },
   ],
 } satisfies ManagedTemplatesCatalog;
