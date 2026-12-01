@@ -40,6 +40,7 @@ import {
 import { BATCH_EVAL_EVALUATOR_LIMIT } from "@/src/features/batch-actions/validation";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { coverEvaluatorPromptVariables } from "@/src/features/evals/v2/fns/variableMapping/coverEvaluatorPromptVariables";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { useDebounce } from "@/src/hooks/useDebounce";
@@ -324,148 +325,153 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
   });
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) =>
-        !open && !runEvaluationMutation.isPending && props.onClose()
-      }
-    >
-      <DialogContent
-        {...(showMappingEditor ? { size: "lg" as const } : {})}
-        className={
-          showMappingEditor
-            ? "flex max-h-[85vh] min-h-[38vh] flex-col"
-            : "flex max-h-[62vh] min-h-[38vh] max-w-2xl flex-col"
+    <RuleSetupStoreProvider store={ruleSetupStore}>
+      <Dialog
+        open
+        onOpenChange={(open) =>
+          !open && !runEvaluationMutation.isPending && props.onClose()
         }
       >
-        <DialogHeader>
-          <DialogTitle>
-            {isExperimentsSource
-              ? `Evaluate items from ${displayCount} experiment${displayCount === 1 ? "" : "s"}`
-              : sourceTable === SourceTable.EXPERIMENT_ITEMS
-                ? `Evaluate up to ${displayCount} experiment item${displayCount === 1 ? "" : "s"} across ${experimentItemsExperimentCount} experiment${experimentItemsExperimentCount === 1 ? "" : "s"}`
-                : `Evaluate ${displayCount} ${scopeLabel}${displayCount === 1 ? "" : "s"}`}
-          </DialogTitle>
-          <DialogDescription>
-            {step === "confirm"
-              ? "Review your evaluation configuration before running."
-              : showMappingEditor
-                ? "Select evaluators and review their variable mappings."
-                : "Select one or more evaluators."}
-          </DialogDescription>
-        </DialogHeader>
-
-        <DialogBody
+        <DialogContent
+          {...(showMappingEditor ? { size: "lg" as const } : {})}
           className={
             showMappingEditor
-              ? "min-h-0 flex-1 overflow-y-auto"
-              : "flex-1 overflow-hidden"
+              ? "flex max-h-[85vh] min-h-[38vh] flex-col"
+              : "flex max-h-[62vh] min-h-[38vh] max-w-2xl flex-col"
           }
         >
-          {isExperiencePending ? (
-            <div className="bg-skeleton h-20 w-full rounded-md" />
-          ) : step === "select-evaluator" ? (
-            showMappingEditor ? (
-              <EvaluatorMappingStep
-                projectId={projectId}
-                store={ruleSetupStore}
-                evaluatorOptions={evaluatorOptions}
-                isQueryLoading={evaluatorsQuery.isLoading}
-                isQueryError={evaluatorsQuery.isError}
-                queryErrorMessage={evaluatorsQuery.error?.message}
-                search={mappingSearch}
-                onSearchChange={(value) => {
-                  setMappingSearch(value);
-                  debouncedMappingSearch(value);
-                }}
-                sampleObject={sampleObject}
-                costObservationCount={costObservationCount}
-              />
-            ) : (
-              <EvaluatorSelectionStep
-                eligibleEvaluators={eligibleEvaluators}
-                selectedEvaluators={selectedEvaluators}
-                isQueryLoading={evaluatorsQuery.isLoading}
-                isQueryError={evaluatorsQuery.isError}
-                queryErrorMessage={evaluatorsQuery.error?.message}
-                previewObservation={previewQuery.data?.[0]}
-                isPreviewLoading={previewQuery.isLoading}
-                selectedEvaluatorIds={selectedEvaluatorIds}
-                evaluatorSearchQuery={evaluatorSearchQuery}
-                onSearchQueryChange={setEvaluatorSearchQuery}
-                onToggleEvaluator={toggleEvaluatorSelection}
-              />
-            )
-          ) : (
-            <ConfirmationStep
-              projectId={projectId}
-              displayCount={displayCount}
-              evaluators={selectedEvaluators.map((evaluator) => ({
-                id: evaluator.id,
-                name: evaluator.scoreName,
-              }))}
-              hideCount={sourceTable !== SourceTable.EVENTS}
-              sourceTable={sourceTable}
-            />
-          )}
-        </DialogBody>
+          <DialogHeader>
+            <DialogTitle>
+              {isExperimentsSource
+                ? `Evaluate items from ${displayCount} experiment${displayCount === 1 ? "" : "s"}`
+                : sourceTable === SourceTable.EXPERIMENT_ITEMS
+                  ? `Evaluate up to ${displayCount} experiment item${displayCount === 1 ? "" : "s"} across ${experimentItemsExperimentCount} experiment${experimentItemsExperimentCount === 1 ? "" : "s"}`
+                  : `Evaluate ${displayCount} ${scopeLabel}${displayCount === 1 ? "" : "s"}`}
+            </DialogTitle>
+            <DialogDescription>
+              {step === "confirm"
+                ? "Review your evaluation configuration before running."
+                : showMappingEditor
+                  ? "Select evaluators and review their variable mappings."
+                  : "Select one or more evaluators."}
+            </DialogDescription>
+          </DialogHeader>
 
-        <DialogFooter className="flex justify-between">
-          {step === "confirm" ? (
-            <Button
-              variant="ghost"
-              onClick={() => setStep("select-evaluator")}
-              disabled={runEvaluationMutation.isPending}
-            >
-              <ChevronLeft size="base" color="default" __rawClassName="mr-1" />
-              Back
-            </Button>
-          ) : (
-            <div />
-          )}
-
-          <div className="flex items-center gap-2">
-            {step !== "confirm" ? (
-              <CreateEvaluatorButton
-                href={createEvaluatorHref}
-                onClick={() => {
-                  // The legacy (v3) editor is not part of the onboarding funnel.
-                  if (forceV3Experience) return;
-                  capture("eval:onboarding_started", {
-                    entryPoint: "batch_evaluation",
-                  });
-                }}
-              />
-            ) : null}
-            {showMappingEditor ? (
-              <MappingRunButton
-                disabledReason={mappingRunDisabledReason}
-                selectedCount={selectedCount}
-                loading={runEvaluationMutation.isPending}
-                onClick={onSubmit}
-              />
+          <DialogBody
+            className={
+              showMappingEditor
+                ? "min-h-0 flex-1 overflow-y-auto"
+                : "flex-1 overflow-hidden"
+            }
+          >
+            {isExperiencePending ? (
+              <div className="bg-skeleton h-20 w-full rounded-md" />
             ) : step === "select-evaluator" ? (
+              showMappingEditor ? (
+                <EvaluatorMappingStep
+                  projectId={projectId}
+                  evaluatorOptions={evaluatorOptions}
+                  isQueryLoading={evaluatorsQuery.isLoading}
+                  isQueryError={evaluatorsQuery.isError}
+                  queryErrorMessage={evaluatorsQuery.error?.message}
+                  search={mappingSearch}
+                  onSearchChange={(value) => {
+                    setMappingSearch(value);
+                    debouncedMappingSearch(value);
+                  }}
+                  sampleObject={sampleObject}
+                  costObservationCount={costObservationCount}
+                />
+              ) : (
+                <EvaluatorSelectionStep
+                  eligibleEvaluators={eligibleEvaluators}
+                  selectedEvaluators={selectedEvaluators}
+                  isQueryLoading={evaluatorsQuery.isLoading}
+                  isQueryError={evaluatorsQuery.isError}
+                  queryErrorMessage={evaluatorsQuery.error?.message}
+                  previewObservation={previewQuery.data?.[0]}
+                  isPreviewLoading={previewQuery.isLoading}
+                  selectedEvaluatorIds={selectedEvaluatorIds}
+                  evaluatorSearchQuery={evaluatorSearchQuery}
+                  onSearchQueryChange={setEvaluatorSearchQuery}
+                  onToggleEvaluator={toggleEvaluatorSelection}
+                />
+              )
+            ) : (
+              <ConfirmationStep
+                projectId={projectId}
+                displayCount={displayCount}
+                evaluators={selectedEvaluators.map((evaluator) => ({
+                  id: evaluator.id,
+                  name: evaluator.scoreName,
+                }))}
+                hideCount={sourceTable !== SourceTable.EVENTS}
+                sourceTable={sourceTable}
+              />
+            )}
+          </DialogBody>
+
+          <DialogFooter className="flex justify-between">
+            {step === "confirm" ? (
               <Button
-                onClick={() => setStep("confirm")}
-                disabled={isExperiencePending || selectedCount === 0}
+                variant="ghost"
+                onClick={() => setStep("select-evaluator")}
+                disabled={runEvaluationMutation.isPending}
               >
-                Continue{" "}
-                {selectedCount > 0
-                  ? `with ${selectedCount} evaluator(s)`
-                  : null}
+                <ChevronLeft
+                  size="base"
+                  color="default"
+                  __rawClassName="mr-1"
+                />
+                Back
               </Button>
             ) : (
-              <Button
-                onClick={onSubmit}
-                loading={runEvaluationMutation.isPending}
-              >
-                Run Evaluation
-              </Button>
+              <div />
             )}
-          </div>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+
+            <div className="flex items-center gap-2">
+              {step !== "confirm" ? (
+                <CreateEvaluatorButton
+                  href={createEvaluatorHref}
+                  onClick={() => {
+                    // The legacy (v3) editor is not part of the onboarding funnel.
+                    if (forceV3Experience) return;
+                    capture("eval:onboarding_started", {
+                      entryPoint: "batch_evaluation",
+                    });
+                  }}
+                />
+              ) : null}
+              {showMappingEditor ? (
+                <MappingRunButton
+                  disabledReason={mappingRunDisabledReason}
+                  selectedCount={selectedCount}
+                  loading={runEvaluationMutation.isPending}
+                  onClick={onSubmit}
+                />
+              ) : step === "select-evaluator" ? (
+                <Button
+                  onClick={() => setStep("confirm")}
+                  disabled={isExperiencePending || selectedCount === 0}
+                >
+                  Continue{" "}
+                  {selectedCount > 0
+                    ? `with ${selectedCount} evaluator(s)`
+                    : null}
+                </Button>
+              ) : (
+                <Button
+                  onClick={onSubmit}
+                  loading={runEvaluationMutation.isPending}
+                >
+                  Run Evaluation
+                </Button>
+              )}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </RuleSetupStoreProvider>
   );
 }
 

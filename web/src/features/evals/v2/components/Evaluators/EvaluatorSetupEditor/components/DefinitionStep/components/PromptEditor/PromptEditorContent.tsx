@@ -28,7 +28,6 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import { Badge, BadgeShell } from "@/src/components/design-system/Badge/Badge";
@@ -53,7 +52,7 @@ import {
   INVALID_SYSTEM_PROMPT_MESSAGE_ERROR,
 } from "@/src/features/evals/v2/fns/promptMessages/hasInvalidSystemPromptMessage";
 import { useCopyToClipboard } from "@/src/hooks/useCopyToClipboard";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 import { cn } from "@/src/utils/tailwind";
 import type { EvaluatorPromptMessage } from "@langfuse/shared";
@@ -70,14 +69,11 @@ const PROMPT_MAX_HEIGHT_PX = 320;
 
 /** Presentational prompt editor used by the connected editor and Storybook. */
 export function PromptEditorContent({
-  store,
   sampleObject,
 }: {
-  store: EvaluatorSetupStore;
   sampleObject: Record<string, unknown> | null;
 }) {
-  const state = useStore(
-    store,
+  const state = useEvaluatorSetupStore(
     useShallow((state) => ({
       promptMessages: state.promptMessages,
       promptMessageIds: state.promptMessageIds,

@@ -38,6 +38,8 @@ import {
   createTopicFacetVersion,
   getTopicRule,
   saveTopicRule,
+  deleteTopicRule,
+  deleteTopicAnalysis,
   getTopicRun,
   readTopicMapAssignments,
   selectTopicMapMatches,
@@ -447,6 +449,15 @@ async function topicMapMatches(
   };
 }
 
+/** New maps and snapshots need Topics on, so they can't start while it's off or paused. */
+async function requireTopicsOn(projectId: string, kind: string) {
+  const processing = await getEnabledTopicsModels([projectId]);
+  if (!processing.has(projectId))
+    throw new InvalidRequestError(
+      `Turn on Topics in Settings to create ${kind}.`,
+    );
+}
+
 export const topicsRouter = createTRPCRouter({
   /** Counts per facet over its published map's window; the page has no time filter. */
   currentResults: topicsProcedure
@@ -505,6 +516,7 @@ export const topicsRouter = createTRPCRouter({
       const filterError = topicRuleFilterError(input.filter);
       if (filterError) throw new InvalidRequestError(filterError);
       await requireFacetVersions(input.projectId, input.facets);
+      await requireTopicsOn(input.projectId, "snapshots");
       return startTopicAnalysis(input, ctx.session.user.id);
     }),
   /** Trace header: every facet result of one trace, with its summary. */
@@ -548,6 +560,7 @@ export const topicsRouter = createTRPCRouter({
     .mutation(async ({ input, ctx }) => {
       const filterError = topicRuleFilterError(input.filter);
       if (filterError) throw new InvalidRequestError(filterError);
+      if (!input.id) await requireTopicsOn(input.projectId, "live maps");
       const before = input.id
         ? await getTopicRule(input.projectId, input.id)
         : null;
@@ -583,6 +596,32 @@ export const topicsRouter = createTRPCRouter({
         after: rule,
       });
       return rule;
+    }),
+  deleteRule: topicsWriteProcedure
+    .input(projectInput.extend({ id: topicIdSchema }))
+    .mutation(async ({ input, ctx }) => {
+      const deleted = await deleteTopicRule(input.projectId, input.id);
+      await auditLog({
+        session: ctx.session,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: deleted.id,
+        action: "delete",
+        before: deleted,
+      });
+      return { id: deleted.id };
+    }),
+  deleteAnalysis: topicsWriteProcedure
+    .input(projectInput.extend({ id: topicIdSchema }))
+    .mutation(async ({ input, ctx }) => {
+      const deleted = await deleteTopicAnalysis(input.projectId, input.id);
+      await auditLog({
+        session: ctx.session,
+        resourceType: "batchAction",
+        resourceId: deleted.id,
+        action: "delete",
+        before: deleted,
+      });
+      return { id: deleted.id };
     }),
   modelSettings: topicsProcedure.query(({ input }) =>
     readTopicsModelSettings(input.projectId),

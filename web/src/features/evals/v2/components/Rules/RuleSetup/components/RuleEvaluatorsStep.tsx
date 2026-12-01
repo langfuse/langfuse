@@ -3,7 +3,6 @@ import {
   isTraceTranscriptEvalType,
   TopicsTargetObject,
 } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
@@ -13,11 +12,9 @@ import {
   useEvalVariableSourceColumns,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
-import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
-import type {
-  RuleEvaluatorOption,
-  RuleSetupStore,
-} from "@/src/features/evals/v2/types/rules";
+import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
+import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
@@ -26,26 +23,26 @@ import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
 export function RuleEvaluatorsStep({
   projectId,
   evaluatorOptions,
-  store,
   search,
   onSearchChange,
 }: {
   projectId: string;
   evaluatorOptions: RuleEvaluatorOption[];
-  store: RuleSetupStore;
   search: string;
   onSearchChange: (search: string) => void;
 }) {
-  const selectedObservation = useStore(
-    store,
+  const selectedObservation = useRuleSetupStore(
     (state) => state.selectedObservation,
   );
-  const isTraceTranscript = useStore(
-    store,
+  const isTraceTranscript = useRuleSetupStore(
     (state) => state.targetObject === TopicsTargetObject,
   );
   const sourceColumns = useEvalVariableSourceColumns();
-  const traceSample = useEvaluatorTraceSample({ projectId, store });
+  const traceSample = useTraceSampleTranscript({
+    projectId,
+    sample: selectedObservation,
+    enabled: isTraceTranscript,
+  });
   const selectedObservationDetails = api.events.experimentBatchIO.useQuery(
     {
       projectId,
@@ -94,8 +91,10 @@ export function RuleEvaluatorsStep({
         sourceUnavailableMessage: undefined,
         emptyDescription: undefined,
       };
-  const assignments = useStore(store, (state) => state.assignments);
-  const costEstimate = useRuleCostEstimate({ projectId, store });
+  const hasAssignments = useRuleSetupStore(
+    (state) => state.assignments.length > 0,
+  );
+  const costEstimate = useRuleCostEstimate({ projectId });
   const availableEstimates = costEstimate.estimates.filter(
     (estimate) => estimate.estimatedCostUsd !== null,
   );
@@ -104,7 +103,7 @@ export function RuleEvaluatorsStep({
     0,
   );
   const total =
-    assignments.length > 0 && !isTraceTranscript ? (
+    hasAssignments && !isTraceTranscript ? (
       <div className="w-48 border-t pt-2 text-right text-sm">
         {availableEstimates.length > 0 ? (
           <div>
@@ -143,7 +142,6 @@ export function RuleEvaluatorsStep({
       <EvalVariableSourceColumnsProvider value={target.sourceColumns}>
         <EvaluatorAssignmentsEditor
           evaluatorOptions={target.evaluatorOptions}
-          store={store}
           search={search}
           onSearchChange={onSearchChange}
           sampleObject={target.sampleObject}
@@ -154,7 +152,7 @@ export function RuleEvaluatorsStep({
           footerTrailing={total}
         />
       </EvalVariableSourceColumnsProvider>
-      {costEstimate.status === "error" && assignments.length > 0 ? (
+      {costEstimate.status === "error" && hasAssignments ? (
         <p className="text-muted-foreground text-xs">
           Cost estimates are temporarily unavailable.
         </p>
