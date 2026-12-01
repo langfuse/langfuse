@@ -104,7 +104,8 @@ function mapFilters(
   filters: z.infer<typeof queryModel>["filters"],
   view: ViewDeclarationType,
 ): Filter[] {
-  // Validate all filters before processing
+  // The SQL-text path has no numeric metadata lowering, so numeric metadata
+  // filters are rejected here; the AST views lower them.
   validateFilters(filters, view, { numericMetadata: false });
 
   const actualTableName = baseTableName(view);
