@@ -1,5 +1,7 @@
 import type { Expression, ExpressionBuilder, QueryCreator } from "kysely";
 
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { POSITION_IN_TRACE_EXPORT_MESSAGE } from "../../../features/batchExport/types";
 import type { TracingSearchType } from "../../../interfaces/search";
 import {
   conditionFromFilter,
@@ -76,21 +78,32 @@ type EventsBlobExportStreamQuery = {
   startTimeFrom: string | null;
 };
 
-/** `filter` without `positionInTrace` leaves, plus the cutoff as `startTime <`. */
-const streamFilterConditions = (
-  filter: FilterCondition[] | null,
+/** `filterConditions` and, when set, the cutoff as `startTime <`. */
+const withCutoff = (
+  filterConditions: FilterCondition[],
   cutoffCreatedAt: Date | undefined,
-): FilterCondition[] => {
-  const filterConditions = withoutPositionInTrace(filter);
-  if (cutoffCreatedAt) {
-    filterConditions.push({
-      column: "startTime",
-      operator: "<",
-      value: cutoffCreatedAt,
-      type: "datetime",
-    });
+): FilterCondition[] =>
+  cutoffCreatedAt
+    ? [
+        ...filterConditions,
+        {
+          column: "startTime",
+          operator: "<",
+          value: cutoffCreatedAt,
+          type: "datetime",
+        },
+      ]
+    : filterConditions;
+
+/**
+ * Throws `InvalidRequestError` when `filter` holds a `positionInTrace` leaf:
+ * the export reads rows without the trace window that leaf needs, so
+ * applying the rest would export more rows than the filter selects.
+ */
+const assertNoPositionInTrace = (filter: FilterCondition[]): void => {
+  if (filter.some((leaf) => leaf.type === "positionInTrace")) {
+    throw new InvalidRequestError(POSITION_IN_TRACE_EXPORT_MESSAGE);
   }
-  return filterConditions;
 };
 
 /**
@@ -113,7 +126,7 @@ export const buildEventsStreamQuery = ({
 }: EventsStreamQueryInput): EventsStreamQuery => {
   const { queryBuilder } = buildEventsObservationRowSelection({
     projectId,
-    filter: streamFilterConditions(filter, cutoffCreatedAt),
+    filter: withCutoff(withoutPositionInTrace(filter), cutoffCreatedAt),
     searchQuery,
     searchType,
   });
@@ -132,8 +145,8 @@ export const buildEventsStreamQuery = ({
  * cutoff and the search, with the export field set, metadata, full I/O and
  * both score aggregates, newest first and at most `rowLimit` rows.
  *
- * Input: `filter` as stored on the export; `positionInTrace` leaves are
- * dropped, comment filters must already be resolved to event IDs.
+ * Input: `filter` as stored on the export; comment filters must already be
+ * resolved to event IDs.
  *
  * Output: the compiled query and `startTimeFrom`, the filters' lower
  * `startTime` bound as ClickHouse text (or null), which bounds both score
@@ -143,9 +156,10 @@ export const buildEventsStreamQuery = ({
  * level (`events-score-predicate.ts`). Both score aggregates are always
  * joined and read every score name, since the export projects them all.
  *
- * Errors: `InvalidRequestError` for a search without a search type or a
- * score filter of the wrong type or operator; `QueryCompileError` for an
- * unresolved comment filter or a filter the events predicate cannot lower.
+ * Errors: `InvalidRequestError` for a `positionInTrace` filter, a search
+ * without a search type, or a score filter of the wrong type or operator;
+ * `QueryCompileError` for an unresolved comment filter or a filter the
+ * events predicate cannot lower.
  */
 export const buildEventsBlobExportStreamQuery = ({
   projectId,
@@ -155,8 +169,10 @@ export const buildEventsBlobExportStreamQuery = ({
   searchType,
   rowLimit,
 }: EventsStreamQueryInput): EventsBlobExportStreamQuery => {
+  const filterConditions = filter ?? [];
+  assertNoPositionInTrace(filterConditions);
   const filterGroups = groupEventsObservationFilters(
-    streamFilterConditions(filter, cutoffCreatedAt),
+    withCutoff(filterConditions, cutoffCreatedAt),
   );
   assertEventsRowSelectionLowerable(filterGroups, searchQuery, searchType);
   const { predicate, search } = fromFilterState({
