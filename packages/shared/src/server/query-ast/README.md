@@ -287,7 +287,8 @@ and it is where tenancy is enforced:
    `final` remains fail-closed on the auto-lowering pass; callers opt in
    with `$call(useFinal(["scores"]))`. FINAL on a table that declares
    `limitBy` throws: the registry already picks the latest version, so drop
-   the `useFinal`. The pass restamps the rewritten root.
+   the `useFinal`. The pass restamps the rewritten root only when its input
+   root carries the tenancy stamp.
 4. `ClickHouseQueryCompiler` refuses to emit SQL unless that identity stamp is
    present, so `qb.compile()` without the plugin also fails. Value binds take
    their ClickHouse type from the compared column's registry entry when one is
