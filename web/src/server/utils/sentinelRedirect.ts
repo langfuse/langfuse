@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import {
   type GetServerSideProps,
   type GetServerSidePropsContext,
@@ -13,26 +12,8 @@ import {
   type ProjectCookie,
 } from "@/src/server/utils/cookies";
 
-/**
- * sentinelGetServerSideProps resolves a `{basePath}/~/...` sentinel URL: cross-region bounce, sign-in gate,
- * then a redirect that swaps `~` for the id `resolveId` picks, or home when it picks none.
- */
-export const sentinelGetServerSideProps =
-  (
-    basePath: SentinelBasePath,
-    resolveId: ResolveSentinelId,
-  ): GetServerSideProps =>
-  async (ctx) => {
-    const sCtx = parseSentinelRequest(ctx);
-
-    const crossRegion = crossRegionRedirect(sCtx);
-    if (crossRegion) return crossRegion;
-
-    const signIn = await signInRedirect(sCtx);
-    if (signIn) return signIn;
-
-    return idRedirect(basePath, resolveId, sCtx);
-  };
+/** SentinelBasePath is a route whose `[id]` segment accepts the `~` sentinel. */
+type SentinelBasePath = "/project" | "/organization";
 
 /** ResolveSentinelId picks the id that replaces `~`, given the project the user last visited on this origin. */
 type ResolveSentinelId = (
@@ -40,8 +21,32 @@ type ResolveSentinelId = (
   lastProjectId: string | null,
 ) => string | null | undefined;
 
-/** SentinelBasePath is a route whose `[id]` segment accepts the `~` sentinel. */
-type SentinelBasePath = "/project" | "/organization";
+/** SentinelContext holds the request-derived inputs every redirect step reads. */
+type SentinelContext = {
+  cookie: ProjectCookie | null;
+  origin: string | null;
+  resolvedUrl: string;
+  getSession: () => Promise<Session | null>;
+};
+
+/** redirect wraps a destination in a non-permanent getServerSideProps redirect result. */
+const redirect = (destination: string): GetServerSidePropsResult<never> => ({
+  redirect: { destination, permanent: false },
+});
+
+/** sameRegistrableDomain returns true when two origins share the last-two-label registrable domain. */
+const sameRegistrableDomain = (originA: string, originB: string): boolean => {
+  const registrableDomain = (origin: string): string | null => {
+    try {
+      return new URL(origin).hostname.split(".").slice(-2).join(".");
+    } catch {
+      return null;
+    }
+  };
+  const domainA = registrableDomain(originA);
+  const domainB = registrableDomain(originB);
+  return domainA !== null && domainA === domainB;
+};
 
 /** parseSentinelRequest reads the cookie, origin, and resolved URL the sentinel needs, deferring the session to a memoized fetch. */
 const parseSentinelRequest = (
@@ -99,29 +104,23 @@ const idRedirect = async (
   return redirect(`${basePath}/${encodeURIComponent(id)}${rest}`);
 };
 
-/** redirect wraps a destination in a non-permanent getServerSideProps redirect result. */
-const redirect = (destination: string): GetServerSidePropsResult<never> => ({
-  redirect: { destination, permanent: false },
-});
+/**
+ * sentinelGetServerSideProps resolves a `{basePath}/~/...` sentinel URL: cross-region bounce, sign-in gate,
+ * then a redirect that swaps `~` for the id `resolveId` picks, or home when it picks none.
+ */
+export const sentinelGetServerSideProps =
+  (
+    basePath: SentinelBasePath,
+    resolveId: ResolveSentinelId,
+  ): GetServerSideProps =>
+  async (ctx) => {
+    const sCtx = parseSentinelRequest(ctx);
 
-/** sameRegistrableDomain returns true when two origins share the last-two-label registrable domain. */
-const sameRegistrableDomain = (originA: string, originB: string): boolean => {
-  const registrableDomain = (origin: string): string | null => {
-    try {
-      return new URL(origin).hostname.split(".").slice(-2).join(".");
-    } catch {
-      return null;
-    }
+    const crossRegion = crossRegionRedirect(sCtx);
+    if (crossRegion) return crossRegion;
+
+    const signIn = await signInRedirect(sCtx);
+    if (signIn) return signIn;
+
+    return idRedirect(basePath, resolveId, sCtx);
   };
-  const domainA = registrableDomain(originA);
-  const domainB = registrableDomain(originB);
-  return domainA !== null && domainA === domainB;
-};
-
-/** SentinelContext holds the request-derived inputs every redirect step reads. */
-type SentinelContext = {
-  cookie: ProjectCookie | null;
-  origin: string | null;
-  resolvedUrl: string;
-  getSession: () => Promise<Session | null>;
-};
