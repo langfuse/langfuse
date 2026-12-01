@@ -386,11 +386,7 @@ export function requireProjectId(projectId: string | undefined): string {
   return projectId;
 }
 
-/**
- * Stamps `node` unconditionally. Only the tenancy pass and the pass-isolated
- * test harness call this; a rewrite pass uses {@link stampCompiledTree}.
- */
-export function stampTenancy<T extends object>(node: T): T {
+function stampTenancy<T extends object>(node: T): T {
   TENANCY_STAMPED.add(node);
   return node;
 }

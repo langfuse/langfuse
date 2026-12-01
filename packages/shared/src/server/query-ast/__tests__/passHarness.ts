@@ -13,7 +13,8 @@ import {
 
 import type { ClickhouseCompilable, CompiledClickhouseQuery } from "../compile";
 import { ClickHouseQueryCompiler } from "../compiler";
-import { stampTenancy } from "../tenancy";
+import { getClickhouseKysely } from "../dialect";
+import { stampCompiledTree, TenancyInjectionPlugin } from "../tenancy";
 
 /** The tree of `query` after `pass` alone, with no other pass or check. */
 export function applyPassOnly(
@@ -26,13 +27,26 @@ export function applyPassOnly(
 /**
  * SQL of `node` with no further pass: a tree {@link applyPassOnly} returned,
  * or a builder's own `toOperationNode()`. The compiler emits only trees the
- * tenancy pass stamped, so this stamps `node` first; no tenancy scope is
- * added.
+ * tenancy pass stamped, so this carries over the stamp of a throwaway tree
+ * the tenancy pass stamped; no tenancy scope is added to `node`.
  */
 export function renderPassOutput(
   node: RootOperationNode,
 ): CompiledClickhouseQuery {
   const compiler = new ClickHouseQueryCompiler();
-  const { sql } = compiler.compileQuery(stampTenancy(node), createQueryId());
+  const { sql } = compiler.compileQuery(
+    stampCompiledTree(tenancyStampedRoot(), node),
+    createQueryId(),
+  );
   return { sql, params: { ...compiler.namedParameters } };
+}
+
+function tenancyStampedRoot(): RootOperationNode {
+  return new TenancyInjectionPlugin("pass-harness").transformQuery({
+    node: getClickhouseKysely()
+      .selectFrom("traces")
+      .select("id")
+      .toOperationNode(),
+    queryId: createQueryId(),
+  });
 }
