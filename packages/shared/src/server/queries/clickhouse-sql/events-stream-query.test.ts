@@ -171,8 +171,8 @@ describe("buildEventsBlobExportStreamQuery", () => {
       rowLimit: 7,
     });
 
-  it("ignores a positionInTrace filter, which only the observations list applies", () => {
-    expect(
+  it("rejects a positionInTrace filter, which the export cannot apply", () => {
+    expect(() =>
       build([
         nativeFilter,
         {
@@ -182,7 +182,11 @@ describe("buildEventsBlobExportStreamQuery", () => {
           key: "first",
         },
       ]),
-    ).toEqual(build([nativeFilter]));
+    ).toThrow(
+      new InvalidRequestError(
+        "The 'first/last in trace' filter is not supported for exports. Remove it and export again.",
+      ),
+    );
   });
 
   it("reads a filter on the legacy scores column as one on scores_avg", () => {
