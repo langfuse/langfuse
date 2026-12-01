@@ -1,13 +1,15 @@
-//! Explain the one known TypeScript/Rust stored-input mismatch.
+//! Verify stored inputs that differ only by small inline media replacements.
 
+use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::payload::{MediaEncoding, MediaSource};
 use super::rules::{may_contain_media_candidate, MIN_EARLY_MEDIA_BYTES};
 use super::scanner::{find_data_uri_candidates, media_identity_from_encoded};
+use super::structural_walk::{self, Candidate};
 
-const INLINE_MEDIA_BEFORE_NEWLINE: &str = "inline_media_before_newline";
+const SMALL_INLINE_MEDIA: &str = "small_inline_media";
 
 #[derive(Deserialize)]
 struct StoredInput<'a> {
@@ -15,72 +17,83 @@ struct StoredInput<'a> {
     messages: Option<Vec<&'a RawValue>>,
 }
 
-#[derive(Deserialize)]
-struct Message<'a> {
-    #[serde(borrow, default)]
-    content: Option<&'a RawValue>,
-}
-
 /// Return the rule that explains a stored-input mismatch, if any.
 pub(crate) fn input_mismatch_rule(ts: &str, rust: &str) -> Option<&'static str> {
     if ts == rust || !may_contain_media_candidate(ts.as_bytes()) {
         return None;
     }
-    let expected = expected_inline_media_input(ts)?;
-    (expected == rust).then_some(INLINE_MEDIA_BEFORE_NEWLINE)
-}
-
-fn expected_inline_media_input(ts: &str) -> Option<String> {
     if !ts.trim_start().starts_with('{') {
         return None;
     }
     let root = serde_json::from_str::<StoredInput<'_>>(ts).ok()?;
-    let mut expected = String::with_capacity(ts.len());
     let mut cursor = 0;
-    let mut changed = false;
-
-    for raw_message in root.messages? {
-        if !raw_message.get().trim_start().starts_with('{') {
+    let mut remaining = rust;
+    for message in root.messages? {
+        let raw = message.get();
+        if !raw.starts_with('{') || !may_contain_media_candidate(raw.as_bytes()) {
             continue;
         }
-        let Ok(message) = serde_json::from_str::<Message<'_>>(raw_message.get()) else {
-            continue;
-        };
-        let Some(raw_content) = message.content else {
-            continue;
-        };
-        let Ok(decoded) = serde_json::from_str::<String>(raw_content.get()) else {
-            continue;
-        };
-        let Some(predicted) = predicted_content(&decoded) else {
-            continue;
-        };
-        let canonical = serde_json::to_string(&decoded).ok()?;
-        if canonical != raw_content.get() {
-            continue;
+        for (token, direct_content) in message_media_strings(raw)? {
+            let Some(replacement) = predicted_token(token, direct_content) else {
+                continue;
+            };
+            // Consume both inputs in lockstep. Every byte between edits and after
+            // the final edit must agree, including fields outside the messages.
+            let start = (token.as_ptr() as usize).checked_sub(ts.as_ptr() as usize)?;
+            remaining = remaining
+                .strip_prefix(ts.get(cursor..start)?)?
+                .strip_prefix(&replacement)?;
+            cursor = start + token.len();
         }
-        let replacement = serde_json::to_string(&predicted).ok()?;
-        let start = raw_offset(ts, raw_content)?;
-        expected.push_str(ts.get(cursor..start)?);
-        expected.push_str(&replacement);
-        cursor = start + raw_content.get().len();
-        changed = true;
     }
-    if !changed {
-        return None;
-    }
-    expected.push_str(ts.get(cursor..)?);
-    Some(expected)
+    (cursor > 0 && ts.get(cursor..)? == remaining).then_some(SMALL_INLINE_MEDIA)
 }
 
-fn predicted_content(decoded: &str) -> Option<String> {
+fn message_media_strings(message: &str) -> Option<Vec<(&str, bool)>> {
+    let fields: IndexMap<String, &RawValue> = serde_json::from_str(message).ok()?;
+    let mut tokens = Vec::new();
+    for (key, field) in fields {
+        let field = field.get();
+        if !may_contain_media_candidate(field.as_bytes()) {
+            continue;
+        }
+        if key == "content" && field.starts_with('"') {
+            tokens.push((field, true));
+        } else if field.starts_with('[') {
+            for candidate in
+                structural_walk::scan(field.as_bytes(), false, 0, &mut Default::default()).ok()?
+            {
+                let range = match candidate {
+                    Candidate::String(range) | Candidate::Text(range) => range,
+                    Candidate::Structured { token_range, .. } => token_range,
+                };
+                tokens.push((field.get(range)?, false));
+            }
+        }
+    }
+    Some(tokens)
+}
+
+fn predicted_token(token: &str, direct_content: bool) -> Option<String> {
+    let decoded: String = serde_json::from_str(token).ok()?;
+    let predicted = predicted_content(&decoded, direct_content)?;
+    // Re-encoding must preserve the original spelling outside the replaced URIs.
+    if serde_json::to_string(&decoded).ok()? != token {
+        return None;
+    }
+    serde_json::to_string(&predicted).ok()
+}
+
+fn predicted_content(decoded: &str, direct_content: bool) -> Option<String> {
     let mut predicted = String::with_capacity(decoded.len());
     let mut cursor = 0;
     for (range, content_type) in find_data_uri_candidates(decoded) {
-        if range.len() >= MIN_EARLY_MEDIA_BYTES
-            || decoded.as_bytes().get(range.end) != Some(&b'\n')
-            || is_wrapped_base64(decoded, range.end)
-        {
+        let eligible_boundary = match decoded.as_bytes().get(range.end) {
+            Some(b'\n') => direct_content && !is_wrapped_base64(decoded, range.end),
+            Some(b'"') | None => true, // A quote within the text or the JSON string's closing quote.
+            _ => false,
+        };
+        if range.len() >= MIN_EARLY_MEDIA_BYTES || !eligible_boundary {
             continue;
         }
         let Some((reference, _)) = media_identity_from_encoded(
@@ -118,29 +131,46 @@ fn is_wrapped_base64(value: &str, uri_end: usize) -> bool {
     })
 }
 
-fn raw_offset(input: &str, raw: &RawValue) -> Option<usize> {
-    let start = (raw.get().as_ptr() as usize).checked_sub(input.as_ptr() as usize)?;
-    input
-        .get(start..start.checked_add(raw.get().len())?)
-        .map(|_| start)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{input_mismatch_rule, INLINE_MEDIA_BEFORE_NEWLINE};
+    use super::{input_mismatch_rule, SMALL_INLINE_MEDIA};
 
     #[test]
     fn accepts_repeated_sub_kib_media_before_message_newlines_only_when_exact() {
         let ts = r#"{"messages":[{"content":"hello"},{"content":"see data:image/png;base64,Kio=\ncaption see data:image/png;base64,Kio=\ncaption"}]}"#;
         let rust = r#"{"messages":[{"content":"hello"},{"content":"see @@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@\ncaption see @@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@\ncaption"}]}"#;
 
-        assert_eq!(
-            input_mismatch_rule(ts, rust),
-            Some(INLINE_MEDIA_BEFORE_NEWLINE)
-        );
+        assert_eq!(input_mismatch_rule(ts, rust), Some(SMALL_INLINE_MEDIA));
         assert_eq!(input_mismatch_rule(ts, ts), None);
         assert_eq!(
             input_mismatch_rule(ts, &rust.replace("hello", "changed")),
+            None
+        );
+    }
+
+    #[test]
+    fn verifies_quoted_media_across_message_fields_against_the_entire_row() {
+        let uri = "data:image/png;base64,Kip="; // Same two bytes as canonical Kio=.
+        let reference =
+            "@@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@";
+        let ts = serde_json::json!({"messages":[
+            {"content": format!("image=\"{uri}\"")},
+            {"attachments":[{"items":[uri]}]}
+        ]})
+        .to_string();
+        let rust = ts.replace(uri, reference);
+
+        assert_eq!(input_mismatch_rule(&ts, &rust), Some(SMALL_INLINE_MEDIA));
+        assert_eq!(
+            input_mismatch_rule(&ts.replace("Kip=", "Kio="), &rust),
+            Some(SMALL_INLINE_MEDIA)
+        );
+        assert_eq!(
+            input_mismatch_rule(&ts, &rust.replace("items", "parts")),
+            None
+        );
+        assert_eq!(
+            input_mismatch_rule(&ts, &rust.replacen("id=mD", "id=xx", 1)),
             None
         );
     }

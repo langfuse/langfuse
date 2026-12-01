@@ -436,7 +436,7 @@ async function explainInputDifferences(files: StoredComparison[]) {
       rows: [id],
     })),
   );
-  const explained = new Map<StoredDifference, string>();
+  const explained = new Set<StoredDifference>();
   if (!read) return explained;
 
   try {
@@ -446,8 +446,9 @@ async function explainInputDifferences(files: StoredComparison[]) {
       const ts = values.get(inputKey(file, id, "ts", tsHash));
       const rust = values.get(inputKey(file, id, "rust", rustHash));
       if (ts && rust) {
-        const rule = await shadowInputMismatchRule(ts, rust);
-        if (rule) explained.set(difference, rule);
+        if (await shadowInputMismatchRule(file, ts, rust)) {
+          explained.add(difference);
+        }
       }
     }
   } catch (error) {
@@ -460,19 +461,17 @@ async function explainInputDifferences(files: StoredComparison[]) {
 
 function summarizeComparison(
   { differences, ...counts }: StoredComparison,
-  explained: Map<StoredDifference, string>,
+  explained: Set<StoredDifference>,
 ): Comparison {
   const summary: Comparison = {
     ...counts,
     different: 0,
     changedColumns: [],
   };
-  const rules: Record<string, number> = {};
   for (const difference of differences) {
     const [id, columns] = difference;
-    const rule = explained.get(difference);
-    if (rule) rules[rule] = (rules[rule] ?? 0) + 1;
-    const remaining = rule
+    const isExplained = explained.has(difference);
+    const remaining = isExplained
       ? columns.filter((name) => name !== "input")
       : columns;
     if (remaining.length > 0) {
@@ -480,12 +479,6 @@ function summarizeComparison(
       summary.changedColumns.push(...remaining);
       if (summary.exampleSpanIds.length < 3) summary.exampleSpanIds.push(id[2]);
     }
-  }
-  if (Object.keys(rules).length > 0) {
-    logger.info("OTEL shadow input differences explained", {
-      fileKey: summary.file,
-      rules,
-    });
   }
   return summary;
 }

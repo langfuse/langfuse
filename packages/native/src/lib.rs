@@ -218,14 +218,23 @@ pub fn hello(source: String) {
     metrics::counter!("langfuse.native.hello_calls", "source" => source).increment(1);
 }
 
-/// Explain a TypeScript/Rust stored-input mismatch when Rust replaced only
-/// small inline media immediately before a message newline.
-#[napi(ts_return_type = "Promise<string | null>")]
+/// Return whether known media replacements explain the entire TypeScript/Rust
+/// stored-input mismatch.
+#[napi(ts_return_type = "Promise<boolean>")]
 pub fn shadow_input_mismatch_rule(
+    file_key: String,
     ts: String,
     rust: String,
-) -> AsyncTask<native_task::OwnedTask<Option<String>>> {
+) -> AsyncTask<native_task::OwnedTask<bool>> {
     AsyncTask::new(native_task::OwnedTask::new(move || {
-        Ok(otel_media::input_mismatch_rule(&ts, &rust).map(str::to_owned))
+        let rule = otel_media::input_mismatch_rule(&ts, &rust);
+        if let Some(rule) = rule {
+            tracing::info!(
+                fileKey = %file_key,
+                rule = %rule,
+                "OTEL shadow input difference explained"
+            );
+        }
+        Ok(rule.is_some())
     }))
 }

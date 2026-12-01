@@ -270,10 +270,10 @@ export interface PreparedOtelBatch {
 export declare function prepareOtelJson(bytes: Buffer, extractMedia: boolean): Promise<EarlyOtelBatch>
 
 /**
- * Explain a TypeScript/Rust stored-input mismatch when Rust replaced only
- * small inline media immediately before a message newline.
+ * Return whether known media replacements explain the entire TypeScript/Rust
+ * stored-input mismatch.
  */
-export declare function shadowInputMismatchRule(ts: string, rust: string): Promise<string | null>
+export declare function shadowInputMismatchRule(fileKey: string, ts: string, rust: string): Promise<boolean>
 
 /**
  * Overrides for [`init_telemetry`]. Everything left unset comes from the
