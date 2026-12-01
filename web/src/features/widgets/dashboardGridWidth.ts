@@ -1,7 +1,7 @@
-export const LARGE_WIDTH_JUMP_PX = 24;
-export const WIDTH_HYSTERESIS_MS = 1000;
+const LARGE_WIDTH_JUMP_PX = 24;
+const WIDTH_HYSTERESIS_MS = 1000;
 
-export type WidthPhase = "quiet" | "pending";
+type WidthPhase = "quiet" | "pending";
 
 export type WidthMemory = {
   phase: WidthPhase;

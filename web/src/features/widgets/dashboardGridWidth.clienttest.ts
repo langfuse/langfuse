@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  LARGE_WIDTH_JUMP_PX,
-  WIDTH_HYSTERESIS_MS,
   initialWidthMemory,
   reduceWidthSample,
   reduceWidthSettle,
 } from "./dashboardGridWidth";
+
+const LARGE_WIDTH_JUMP_PX = 24;
+const WIDTH_HYSTERESIS_MS = 1000;
 
 describe("reduceWidthSample", () => {
   it("publishes the first width and a sidebar-sized jump immediately", () => {
