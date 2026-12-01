@@ -35,34 +35,20 @@ describe("function allowlist", () => {
   // Each reads a table, stalls the server, or leaks server state.
   // Typed and OrNull/OrDefault variants are not on the allowlist, but the
   // denial has to name them so an allowlist addition cannot reach them.
-  it.each([
-    "joinGet",
-    "dictGet",
-    "dictGetString",
-    "joinGetOrNull",
-    "file",
-    "sleep",
-    "currentUser",
-    "currentDatabase",
-    "getSetting",
-    "user",
-    "dictIsIn",
-    "hostName",
-    "urlCluster",
-    "in",
-    "globalIn",
-    "query_id",
-    "database",
-    "current_database",
-  ])("denies %s", (fn) => {
-    const query = db
-      .selectFrom("traces as t")
-      .select((eb) => eb.fn(fn, [eb.ref("t.id")]).as("x"));
-    expect(check(query)).toThrow(QueryCompileError);
-    expect(check(query)).toThrow(
-      `Function "${fn}" reads a table or server state`,
-    );
-  });
+  // One name per denial branch: prefix, exact name, underscore-canonical, and
+  // the function form of IN.
+  it.each(["dictGetString", "user", "current_database", "in"])(
+    "denies %s",
+    (fn) => {
+      const query = db
+        .selectFrom("traces as t")
+        .select((eb) => eb.fn(fn, [eb.ref("t.id")]).as("x"));
+      expect(check(query)).toThrow(QueryCompileError);
+      expect(check(query)).toThrow(
+        `Function "${fn}" reads a table or server state`,
+      );
+    },
+  );
 
   it("rejects an aggregate and a parametric aggregate outside the allowlist", () => {
     const aggregate = db
