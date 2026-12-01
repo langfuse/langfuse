@@ -1,6 +1,6 @@
 /* eslint-disable no-nested-ternary */
 /* eslint-disable @repo/no-style-props */
-import { useCallback, useEffect, useMemo, useState, type UIEvent } from "react";
+import { useCallback, useMemo, useState, type UIEvent } from "react";
 import {
   CircleAlert,
   Database,
@@ -53,13 +53,6 @@ import {
   useSampleObservationFilterOptions,
 } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/hooks/useSampleObservationFilterOptions";
 import { EvaluatorSampleDetail } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleDetail/EvaluatorSampleDetail";
-import {
-  awaitSampleStep,
-  type AwaitedSampleStep,
-} from "@/src/features/evals/v2/fns/evaluatorTesting/awaitSampleStep";
-import { orderSamplesByTrace } from "@/src/features/evals/v2/fns/evaluatorTesting/orderSamplesByTrace";
-import { resolveAwaitedSample } from "@/src/features/evals/v2/fns/evaluatorTesting/resolveAwaitedSample";
-import { useEvaluatorTraceMatches } from "@/src/features/evals/v2/hooks/useEvaluatorTraceMatches";
 import { useReusableRuleFilterPresets } from "@/src/features/evals/v2/hooks/useReusableRuleFilterPresets";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
@@ -69,10 +62,6 @@ export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
 
 const PAGE_SIZE = 25;
-/** Trace samples keep loading observation pages until this many traces show up. */
-const MIN_SAMPLE_TRACES = 5;
-const MAX_TRACE_SAMPLE_PAGES = 8;
-const NO_SAMPLES: SampleObservation[] = [];
 
 const EXAMPLES = [
   {
@@ -467,138 +456,12 @@ export function SampleObservationSelectorBase(
       : undefined;
   const querySettled =
     observationQuery.isSuccess && !observationQuery.isFetching;
-  // Matches of traces already stepped through stay in the list, so stepping back retraces them.
-  const matchScope = JSON.stringify([
-    effectiveFilters,
-    searchQuery,
-    searchType,
-  ]);
-  const [visitedMatches, setVisitedMatches] = useState({
-    scope: matchScope,
-    samples: NO_SAMPLES,
-    pageLimit: MAX_TRACE_SAMPLE_PAGES,
-  });
-  const isCurrentScope = visitedMatches.scope === matchScope;
-  const keptMatches = isCurrentScope ? visitedMatches.samples : NO_SAMPLES;
-  // Pages may load unasked up to this many; each step by the user extends it, a new filter starts over.
-  const autoPageLimit = isCurrentScope
-    ? visitedMatches.pageLimit
-    : MAX_TRACE_SAMPLE_PAGES;
-  // A sample picked in the trace tree may sit outside the loaded pages.
-  const isSelected = (observation: SampleObservation) =>
-    observation.id === selectedObservationId;
-  const knownSample =
-    matchingObservations.find(isSelected) ?? keptMatches.find(isSelected);
-  // Without a known sample, the next one comes from the first loaded trace.
-  const sampleTraceId =
-    !isTraceTarget && showTraceDetail
-      ? (knownSample?.traceId ?? matchingObservations[0]?.traceId ?? null)
-      : null;
-  // Every match in the sample's trace, so each can be picked from the tree.
-  const sampleTrace = useEvaluatorTraceMatches({
-    projectId,
-    filter: effectiveFilters,
-    searchQuery,
-    searchType,
-    traceId: sampleTraceId,
-  });
-  // The next trace loads ahead, so stepping into it lands on its first match.
-  const nextTraceId = useMemo(() => {
-    if (sampleTraceId === null) return null;
-    const traceIds = [
-      ...new Set(
-        observationPages.flat().flatMap(({ traceId }) => traceId ?? []),
-      ),
-    ];
-    const index = traceIds.indexOf(sampleTraceId);
-    return index === -1 ? null : (traceIds[index + 1] ?? null);
-  }, [observationPages, sampleTraceId]);
-  const nextTrace = useEvaluatorTraceMatches({
-    projectId,
-    filter: effectiveFilters,
-    searchQuery,
-    searchType,
-    traceId: nextTraceId,
-  });
-  const traceMatches = useMemo(
-    () => [...sampleTrace.samples, ...nextTrace.samples],
-    [sampleTrace.samples, nextTrace.samples],
-  );
-  const detailObservations = useMemo(() => {
-    const loaded = observationPages.flat();
-    if (isTraceTarget) return matchingTraces(loaded);
-    if (!showTraceDetail) return loaded;
-    const seen = new Set(loaded.map((observation) => observation.id));
-    const extras = [...keptMatches, ...traceMatches].filter((observation) => {
-      if (seen.has(observation.id)) return false;
-      seen.add(observation.id);
-      return true;
-    });
-    return orderSamplesByTrace([...loaded, ...extras]);
-  }, [
-    isTraceTarget,
-    showTraceDetail,
-    observationPages,
-    keptMatches,
-    traceMatches,
-  ]);
-  // A first sample waits for every match of its trace, so none slots in ahead of it later.
-  const detailSelectionToReconcile =
-    querySettled && sampleTrace.isSettled
-      ? resolveSelection(detailObservations, selectedObservationId)
-      : undefined;
-  const loadedPageCount = observationQuery.data?.pages.length ?? 0;
-  // A step into the next trace waits for that trace's matches, so it lands on the first one.
-  const [awaitedStep, setAwaitedStep] = useState<AwaitedSampleStep | null>(
-    null,
-  );
-  const stepContext = {
-    scope: matchScope,
-    selectedId: selectedObservationId,
-    nextTrace: { id: nextTraceId, isSettled: nextTrace.isSettled },
-  };
-  const awaitedResolution = resolveAwaitedSample(
-    awaitedStep,
-    stepContext,
-    detailObservations,
-  );
-  const awaitedSample =
-    awaitedResolution?.status === "landed"
-      ? awaitedResolution.sample
-      : undefined;
-  const isAwaitedStepDropped = awaitedResolution?.status === "dropped";
-  const selectSample = (observation: SampleObservation | null) => {
-    const awaited = awaitSampleStep(observation, stepContext);
-    setAwaitedStep(awaited);
-    if (awaited) return;
-    const keptIds = new Set(keptMatches.map(({ id }) => id));
-    setVisitedMatches({
-      scope: matchScope,
-      samples: [
-        ...keptMatches,
-        ...traceMatches.filter(({ id }) => !keptIds.has(id)),
-      ],
-      pageLimit: loadedPageCount + MAX_TRACE_SAMPLE_PAGES,
-    });
-    onSelect(observation);
-  };
-  const canAutoLoad =
-    showTraceDetail &&
-    querySettled &&
-    observationQuery.hasNextPage &&
-    loadedPageCount < autoPageLimit;
-  const needsMoreTraces =
-    isTraceTarget && detailObservations.length < MIN_SAMPLE_TRACES;
-  const selectedSampleIndex = detailObservations.findIndex(
-    (observation) => observation.id === selectedObservationId,
-  );
-  const isNearLastSample = selectedSampleIndex >= detailObservations.length - 2;
-  const needsNextPage = canAutoLoad && (needsMoreTraces || isNearLastSample);
-  const fetchNextObservationPage = observationQuery.fetchNextPage;
-  useEffect(() => {
-    if (!needsNextPage) return;
-    fetchNextObservationPage().catch(() => undefined);
-  }, [needsNextPage, loadedPageCount, fetchNextObservationPage]);
+  const detailObservations = isTraceTarget
+    ? matchingTraces(matchingObservations)
+    : matchingObservations;
+  const detailSelectionToReconcile = querySettled
+    ? resolveSelection(detailObservations, selectedObservationId)
+    : undefined;
 
   const columns = useMemo<LangfuseColumnDef<SampleObservation>[]>(
     () => [
@@ -754,17 +617,7 @@ export function SampleObservationSelectorBase(
       : null;
 
   return (
-    <div
-      className={selectorLayoutClassName(showTraceDetail)}
-      ref={
-        isAwaitedStepDropped
-          ? (element) => {
-              // Forget a dropped step, so going back to its sample and filter cannot revive it.
-              if (element) setAwaitedStep(null);
-            }
-          : undefined
-      }
-    >
+    <div className={selectorLayoutClassName(showTraceDetail)}>
       <section
         aria-label={showTraceDetail ? filterTitle : undefined}
         className={
@@ -829,16 +682,12 @@ export function SampleObservationSelectorBase(
         >
           <div
             ref={
-              awaitedSample !== undefined
+              detailSelectionToReconcile !== undefined
                 ? (element) => {
-                    if (element) selectSample(awaitedSample);
+                    // Commit fresh query results through the existing selection owner without a data-sync effect.
+                    if (element) onSelect(detailSelectionToReconcile);
                   }
-                : detailSelectionToReconcile !== undefined
-                  ? (element) => {
-                      // Commit fresh query results through the existing selection owner without a data-sync effect.
-                      if (element) onSelect(detailSelectionToReconcile);
-                    }
-                  : undefined
+                : undefined
             }
             hidden
           />
@@ -850,7 +699,7 @@ export function SampleObservationSelectorBase(
             observations={detailObservations}
             selectedObservationId={selectedObservationId}
             pending={observationsPending}
-            onSelect={selectSample}
+            onSelect={onSelect}
           />
         </section>
       )}
