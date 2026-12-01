@@ -143,9 +143,9 @@ export const buildEventsStreamQuery = ({
  * level (`events-score-predicate.ts`). Both score aggregates are always
  * joined and read every score name, since the export projects them all.
  *
- * Errors: `InvalidRequestError` for an unresolved comment filter, a search
- * without a search type, or a score filter of the wrong type or operator;
- * `QueryCompileError` for a filter the events predicate cannot lower.
+ * Errors: `InvalidRequestError` for a search without a search type or a
+ * score filter of the wrong type or operator; `QueryCompileError` for an
+ * unresolved comment filter or a filter the events predicate cannot lower.
  */
 export const buildEventsBlobExportStreamQuery = ({
   projectId,

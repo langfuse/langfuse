@@ -21,6 +21,7 @@ import {
 import { findUiColumnMapping } from "../../../tableDefinitions/types";
 import type { FilterCondition } from "../../../types";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
+import { QueryCompileError } from "../../query-ast/errors";
 import {
   compileEventsPredicate,
   compileEventsSearch,
@@ -215,9 +216,12 @@ const classifyFilter = (filter: FilterCondition): EventFilterGroup => {
 };
 
 /**
- * Throws `InvalidRequestError` for a comment filter (callers resolve those
- * to event IDs first) and for a search without a search type; every events
- * row selection runs it before compiling the filter groups.
+ * Every events row selection runs it before compiling the filter groups.
+ * Throws:
+ * - `QueryCompileError` for a comment filter: callers resolve those to event
+ *   IDs first (`applyCommentFilters`), so one left over is a caller bug, and
+ *   the user sees an internal error, not this message;
+ * - `InvalidRequestError` for a search without a search type.
  */
 export const assertEventsRowSelectionLowerable = (
   filterGroups: EventsObservationFilterGroups,
@@ -225,7 +229,7 @@ export const assertEventsRowSelectionLowerable = (
   searchType: TracingSearchType[] | undefined,
 ): void => {
   if (filterGroups.comments.length > 0) {
-    throw new InvalidRequestError(
+    throw new QueryCompileError(
       "Event comment filters must be resolved before building the ClickHouse row selection.",
     );
   }
@@ -428,9 +432,9 @@ const compileScoreRowConditions = ({
  * filters and the search through the events predicate, and adds the
  * observation and trace score CTEs and joins only when a score filter or a
  * score sort needs them. Throws
- * `InvalidRequestError` for an unresolved comment filter or a search without
- * a search type, and `QueryCompileError` for a leftover `positionInTrace`
- * filter.
+ * `InvalidRequestError` for a search without a search type, and
+ * `QueryCompileError` for an unresolved comment filter or a leftover
+ * `positionInTrace` filter.
  */
 export const buildEventsObservationRowSelection = ({
   projectId,

@@ -257,7 +257,7 @@ describe("buildEventsBlobExportStreamQuery", () => {
           type: "string",
         },
       ]),
-    ).toThrow(InvalidRequestError);
+    ).toThrow(QueryCompileError);
   });
 });
 
@@ -388,7 +388,7 @@ describe("buildEventsObservationRowSelection", () => {
           },
         ],
       }),
-    ).toThrow(InvalidRequestError);
+    ).toThrow(QueryCompileError);
   });
 
   it("rejects a positionInTrace filter the caller did not strip", () => {
