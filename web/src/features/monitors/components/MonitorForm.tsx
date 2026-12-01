@@ -429,7 +429,7 @@ export const MonitorForm = ({
   );
   /** saveBlockedReason blocks Save while a numeric metadata filter is hidden by the view, matching the widget editor. */
   const saveBlockedReason = unsupportedFilters.some(isNumericMetadataFilter)
-    ? `${UNSUPPORTED_NUMERIC_METADATA_REASON} Remove them or switch to the observations view before saving this alert.`
+    ? `${UNSUPPORTED_NUMERIC_METADATA_REASON} Remove them or switch to a v4 view before saving this alert.`
     : null;
 
   /** formError is a typed view onto react-hook-form's flat error map. */

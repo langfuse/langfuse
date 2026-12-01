@@ -516,14 +516,14 @@ export const partitionWidgetUiTableFiltersToView = (
 ): PartitionedWidgetFilters =>
   partitionUiTableFiltersToView(view, filters, "editor");
 
-/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: the other views' servers reject `numberObject` metadata filters. */
+/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: every v2 view with metadata does (billable units has none). */
 export const viewLowersNumericMetadata = (
   view: z.infer<typeof views>,
   viewVersion: ViewVersion,
-): boolean => viewVersion === "v2" && view === "observations";
+): boolean => viewVersion === "v2" && view !== "billable-units";
 
 export const UNSUPPORTED_NUMERIC_METADATA_REASON =
-  "Numeric metadata filters are only supported on observations view (v4).";
+  "Numeric metadata filters are only supported on v4 views.";
 
 /**
  * partitionWidgetQueryFiltersToView partitions editor rows for a query on the

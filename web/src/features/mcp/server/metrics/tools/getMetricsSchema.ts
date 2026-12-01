@@ -106,6 +106,12 @@ export const [getMetricsSchemaTool, handleGetMetricsSchema] = defineTool({
                         operators: filterOperators.stringObject,
                         requiresKey: true as const,
                       },
+                      {
+                        column: "metadata",
+                        filterType: "numberObject" as const,
+                        operators: filterOperators.numberObject,
+                        requiresKey: true as const,
+                      },
                     ]),
               ];
               const orderByFields = Object.keys(view.dimensions)

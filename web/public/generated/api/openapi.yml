@@ -3224,7 +3224,7 @@ paths:
               ],
               "filters": [              // Optional. Default: []
                 {
-                  "column": string,     // Column to filter on (any dimension field)
+                  "column": string,     // Column to filter on (any dimension field, or "metadata" for keyed metadata filters; on v2 views metadata accepts both stringObject and numberObject filters)
                   "operator": string,   // Operator based on type:
                                         // - datetime: ">", "<", ">=", "<="
                                         // - string: "=", "contains", "does not contain", "starts with", "ends with"
