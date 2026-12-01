@@ -337,6 +337,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                       : "Select a decision model"
                   }
                   emptyMessage="No discovered decision models."
+                  noCapture
                 />
               )}
             </FormField>
@@ -379,6 +380,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                       onBlur={onBlur}
                       options={connectionOptions}
                       emptyMessage="No decision-capable connections available."
+                      noCapture
                     />
                   )}
                 </FormField>
