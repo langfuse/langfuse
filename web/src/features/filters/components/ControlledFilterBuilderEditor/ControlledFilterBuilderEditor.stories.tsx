@@ -57,15 +57,13 @@ export const ExternalDraft = meta.story({
     await userEvent.click(canvas.getByLabelText("Column"));
     await userEvent.click(await page.findByRole("option", { name: "Name" }));
 
-    await expect(canvas.getByRole("textbox", { name: "Value" })).toBeVisible();
+    await expect(canvas.getByRole("textbox", { name: "Value" })).toBeEnabled();
     await expect(args.onDraftChange).toHaveBeenCalledWith(
       [expect.objectContaining({ column: "Name", operator: "=" })],
       { validFilters: [] },
     );
 
     await userEvent.click(canvas.getByRole("button", { name: "Reset draft" }));
-    await expect(
-      canvas.queryByRole("textbox", { name: "Value" }),
-    ).not.toBeInTheDocument();
+    await expect(canvas.getByRole("textbox", { name: "Value" })).toBeDisabled();
   },
 });
