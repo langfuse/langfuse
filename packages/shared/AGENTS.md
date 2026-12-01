@@ -125,7 +125,9 @@
   see the events-dispatch storage README.
 
 - `@langfuse/shared` via `src/index.ts`: default shared surface for
-  cross-runtime types, zod schemas, table definitions, domain models, prompt
+  cross-runtime types, zod schemas (including the Azure Entra credential
+  schemas and `parseAzureCredential` in `customLLMProviderConfigSchemas.ts`),
+  table definitions, domain models, prompt
   helpers, eval/model-pricing helpers, product path builders, and other
   frontend-safe utilities.
   Includes the unicode-decoding JSON serialization helpers (`stringify`,
@@ -138,7 +140,7 @@
   AI SDK-native LLM execution helpers (`generateLLMText`, `streamLLMText`, and
   `embedLLMText`), `isInternalEvalEnvironment` for shared eval/Topics exclusions,
   Bedrock default-credential provider auth
-  (`createDefaultBedrockProviderAuth`), Vertex AI access tokens from the deployment's credentials or a service account key (`vertexAuth.ts`), and server test utilities. Langfuse AI
+  (`createDefaultBedrockProviderAuth`), Vertex AI access tokens from the deployment's credentials or a service account key (`vertexAuth.ts`), Microsoft Entra ID access tokens for Azure service principals and managed/AKS workload identities (`azureAuth.ts`: `getAzureEntraAccessToken`, `AzureEntraTokenExchangeError`), and server test utilities. Langfuse AI
   callers select their local profile through `getLangfuseAIAwsProfile`;
   generic Bedrock auth only uses an explicitly supplied profile or the normal
   AWS credential chain.

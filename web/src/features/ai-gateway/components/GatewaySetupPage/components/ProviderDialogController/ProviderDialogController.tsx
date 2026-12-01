@@ -2,6 +2,8 @@
 import { useState, type ReactNode } from "react";
 import { type MutationStatus } from "@tanstack/react-query";
 import {
+  AZURE_TENANT_ID_PATTERN,
+  AZURE_USE_DEFAULT_CREDENTIALS,
   GATEWAY_BEDROCK_ROLE_PERMISSION_POLICY,
   getInvalidLlmBaseUrlReason,
   getLlmBaseUrlFormatError,
@@ -19,6 +21,10 @@ import {
   DialogTitle,
 } from "@/src/components/ui/dialog";
 import { Input } from "@/src/components/ui/input";
+import {
+  GatewayAzureAuthFields,
+  type GatewayAzureAuthMethod,
+} from "@/src/features/ai-gateway/components/GatewayAzureAuthFields/GatewayAzureAuthFields";
 import {
   GatewayBedrockRoleFields,
   type GatewayBedrockAuthMethod,
@@ -42,6 +48,7 @@ import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrock
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
 import { ModelListingDeniedAlert } from "@/src/features/ai-gateway/components/ModelListingDeniedAlert/ModelListingDeniedAlert";
+import { useGatewayAzureManagedIdentity } from "@/src/features/ai-gateway/hooks/useGatewayAzureManagedIdentity";
 import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { showToast } from "@/src/features/notifications/showToast";
 import {
@@ -50,6 +57,7 @@ import {
   isAzureProjectName,
   isAzureResourceName,
 } from "@/src/features/ai-gateway/fns/azureResource";
+import { parseAzureDisplayClientId } from "@/src/features/ai-gateway/fns/parseAzureDisplayClientId";
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
 import { isGatewayConnectionNameError } from "@/src/features/ai-gateway/fns/isGatewayConnectionNameError";
@@ -133,6 +141,17 @@ export function ProviderDialogController({
   const [baseURL, setBaseURL] = useState("");
   const [azureResource, setAzureResource] =
     useState<AzureResourceFieldValue>(EMPTY_AZURE_RESOURCE);
+  const [azureAuthMethod, setAzureAuthMethod] =
+    useState<GatewayAzureAuthMethod>(connection?.azureAuthMethod ?? "api_key");
+  const [azureTenantId, setAzureTenantId] = useState("");
+  const [azureClientId, setAzureClientId] = useState("");
+  const [azureClientSecret, setAzureClientSecret] = useState("");
+  const [azureManagedIdentityClientId, setAzureManagedIdentityClientId] =
+    useState(
+      connection?.azureAuthMethod === "managed_identity"
+        ? parseAzureDisplayClientId(connection.displaySecret)
+        : "",
+    );
   const [extraHeaders, setExtraHeaders] = useState<ExtraHeaderRow[]>([]);
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
@@ -253,6 +272,18 @@ export function ProviderDialogController({
     setBedrockExternalIdNonce(crypto.randomUUID());
   };
 
+  const loadAzureAuthState = (selectedConnection: GatewayConnection | null) => {
+    setAzureAuthMethod(selectedConnection?.azureAuthMethod ?? "api_key");
+    setAzureTenantId("");
+    setAzureClientId("");
+    setAzureClientSecret("");
+    setAzureManagedIdentityClientId(
+      selectedConnection?.azureAuthMethod === "managed_identity"
+        ? parseAzureDisplayClientId(selectedConnection.displaySecret)
+        : "",
+    );
+  };
+
   const resetMutations = () => {
     test.reset();
     create.reset();
@@ -265,6 +296,7 @@ export function ProviderDialogController({
     setCredential("");
     setAwsRegion("");
     loadBedrockRoleState(null);
+    loadAzureAuthState(null);
     setVertexLocation(DEFAULT_VERTEX_LOCATION);
     loadEndpoint(null);
     resetMutations();
@@ -274,6 +306,10 @@ export function ProviderDialogController({
   const clearSaveError = () => {
     if (create.isError) create.reset();
     if (update.isError) update.reset();
+  };
+
+  const clearTestResult = () => {
+    if (!test.isPending && !test.isIdle) test.reset();
   };
 
   const updateProvider = (value: GatewayProvider) => {
@@ -291,33 +327,52 @@ export function ProviderDialogController({
     clearSaveError();
   };
 
-  const getBedrockRoleCredential = (
+  const resolveDialogCredential = (
     selectedConnection: GatewayConnection | null,
     forSave: boolean,
   ) => {
     const selectedProvider = selectedConnection?.provider ?? provider;
-    if (selectedProvider !== "BEDROCK" || bedrockAuthMethod !== "iam_role") {
+    if (selectedProvider === "BEDROCK" && bedrockAuthMethod === "iam_role") {
+      const roleArn = bedrockRoleArn.trim();
+      const isUnchangedRole =
+        forSave &&
+        selectedConnection?.bedrockAuthMethod === "iam_role" &&
+        roleArn === selectedConnection.displaySecret;
       return {
-        credential: credential || undefined,
+        credential:
+          isUnchangedRole || !roleArn ? undefined : JSON.stringify({ roleArn }),
+        nonce: bedrockExternalIdNonce,
+      };
+    }
+    if (selectedProvider === "AZURE") {
+      return {
+        credential: resolveAzureCredentialPayload({
+          selectedConnection,
+          forSave,
+          isHostChanged: isAzureResourceHostChanged(
+            selectedConnection,
+            azureResource,
+          ),
+          authMethod: azureAuthMethod,
+          apiKey: credential,
+          tenantId: azureTenantId,
+          clientId: azureClientId,
+          clientSecret: azureClientSecret,
+          managedIdentityClientId: azureManagedIdentityClientId,
+        }),
         nonce: undefined,
       };
     }
-    const roleArn = bedrockRoleArn.trim();
-    const isUnchangedRole =
-      forSave &&
-      selectedConnection?.bedrockAuthMethod === "iam_role" &&
-      roleArn === selectedConnection.displaySecret;
     return {
-      credential:
-        isUnchangedRole || !roleArn ? undefined : JSON.stringify({ roleArn }),
-      nonce: bedrockExternalIdNonce,
+      credential: credential || undefined,
+      nonce: undefined,
     };
   };
 
   const testCredential = async (
     selectedConnection: GatewayConnection | null,
   ) => {
-    const resolved = getBedrockRoleCredential(selectedConnection, false);
+    const resolved = resolveDialogCredential(selectedConnection, false);
     if (!resolved.credential) return;
     try {
       await test.mutateAsync({
@@ -340,7 +395,7 @@ export function ProviderDialogController({
   ) => {
     /** Saving re-validates on the server, so an earlier test result no longer applies. */
     test.reset();
-    const resolved = getBedrockRoleCredential(selectedConnection, true);
+    const resolved = resolveDialogCredential(selectedConnection, true);
     try {
       let saved;
       if (selectedConnection) {
@@ -435,19 +490,43 @@ export function ProviderDialogController({
           !STORAGE_ROLE_ARN_REGEX.test(trimmedRoleArn)
             ? STORAGE_ROLE_ARN_INVALID_MESSAGE
             : null;
-        const hasValidTestCredential = isBedrockIamRole
-          ? trimmedRoleArn.length > 0 && !roleArnError
-          : Boolean(credential);
-        const isSwitchingToApiKeyWithoutValue =
-          Boolean(selectedConnection) &&
-          dialogProvider === "BEDROCK" &&
-          selectedConnection?.bedrockAuthMethod === "iam_role" &&
-          bedrockAuthMethod === "api_key" &&
-          !credential;
-        const isMissingCredentialForSave = isBedrockIamRole
-          ? !trimmedRoleArn || Boolean(roleArnError)
-          : (!selectedConnection && !credential) ||
-            isSwitchingToApiKeyWithoutValue;
+        const trimmedAzureTenantId = azureTenantId.trim();
+        const azureTenantIdError =
+          dialogProvider === "AZURE" &&
+          azureAuthMethod === "service_principal" &&
+          trimmedAzureTenantId.length > 0 &&
+          !AZURE_TENANT_ID_PATTERN.test(trimmedAzureTenantId)
+            ? "Tenant ID must be a directory (tenant) ID or a verified domain name."
+            : null;
+        const hasValidTestCredential = hasValidDialogTestCredential({
+          provider: dialogProvider,
+          bedrockAuthMethod,
+          trimmedRoleArn,
+          roleArnError,
+          azureAuthMethod,
+          azureTenantId,
+          azureTenantIdError,
+          azureClientId,
+          azureClientSecret,
+          credential,
+        });
+        const isMissingCredentialForSave = isMissingDialogSaveCredential({
+          selectedConnection,
+          provider: dialogProvider,
+          bedrockAuthMethod,
+          trimmedRoleArn,
+          roleArnError,
+          azureAuthMethod,
+          isAzureHostChanged: isAzureResourceHostChanged(
+            selectedConnection,
+            azureResource,
+          ),
+          azureTenantId,
+          azureTenantIdError,
+          azureClientId,
+          azureClientSecret,
+          credential,
+        });
         const isMissingEndpoint =
           dialogProvider === "AZURE" && !isValidAzureResource(azureResource);
         const hasBaseURLField = supportsCustomEndpoint(dialogProvider);
@@ -564,14 +643,54 @@ export function ProviderDialogController({
                   }}
                   onCredentialChange={setCredential}
                 />
-              ) : (
+              ) : null}
+              {dialogProvider === "AZURE" ? (
+                <AzureConnectionCredentialField
+                  organizationId={organizationId}
+                  selectedConnection={selectedConnection}
+                  authMethod={azureAuthMethod}
+                  tenantId={azureTenantId}
+                  tenantIdError={azureTenantIdError}
+                  clientId={azureClientId}
+                  clientSecret={azureClientSecret}
+                  managedIdentityClientId={azureManagedIdentityClientId}
+                  credential={credential}
+                  onAuthMethodChange={(nextMethod) => {
+                    setAzureAuthMethod(nextMethod);
+                    clearSaveError();
+                    test.reset();
+                  }}
+                  onTenantIdChange={(value) => {
+                    setAzureTenantId(value);
+                    clearSaveError();
+                    clearTestResult();
+                  }}
+                  onClientIdChange={(value) => {
+                    setAzureClientId(value);
+                    clearSaveError();
+                    clearTestResult();
+                  }}
+                  onClientSecretChange={(value) => {
+                    setAzureClientSecret(value);
+                    clearSaveError();
+                    clearTestResult();
+                  }}
+                  onManagedIdentityClientIdChange={(value) => {
+                    setAzureManagedIdentityClientId(value);
+                    clearSaveError();
+                    clearTestResult();
+                  }}
+                  onCredentialChange={setCredential}
+                />
+              ) : null}
+              {dialogProvider !== "BEDROCK" && dialogProvider !== "AZURE" ? (
                 <SecretKeyField
                   provider={dialogProvider}
                   credential={credential}
                   hasSavedKey={Boolean(selectedConnection)}
                   onCredentialChange={setCredential}
                 />
-              )}
+              ) : null}
               {hasBaseURLField ? (
                 <AdvancedSettings
                   provider={dialogProvider}
@@ -651,6 +770,7 @@ export function ProviderDialogController({
           setCredential("");
           setAwsRegion("");
           loadBedrockRoleState(connection ?? null);
+          loadAzureAuthState(connection ?? null);
           setVertexLocation(DEFAULT_VERTEX_LOCATION);
           loadEndpoint(connection ?? null);
           resetMutations();
@@ -666,6 +786,7 @@ export function ProviderDialogController({
             setCredential("");
             setAwsRegion("");
             loadBedrockRoleState(selectedConnection);
+            loadAzureAuthState(selectedConnection);
             setVertexLocation(DEFAULT_VERTEX_LOCATION);
             loadEndpoint(selectedConnection);
             resetMutations();
@@ -742,6 +863,247 @@ function BedrockConnectionCredentialField({
         onCredentialChange={onCredentialChange}
       />
     </GatewayBedrockRoleFields>
+  );
+}
+
+function AzureConnectionCredentialField({
+  organizationId,
+  selectedConnection,
+  authMethod,
+  tenantId,
+  tenantIdError,
+  clientId,
+  clientSecret,
+  managedIdentityClientId,
+  credential,
+  onAuthMethodChange,
+  onTenantIdChange,
+  onClientIdChange,
+  onClientSecretChange,
+  onManagedIdentityClientIdChange,
+  onCredentialChange,
+}: {
+  organizationId: string;
+  selectedConnection: GatewayConnection | null;
+  authMethod: GatewayAzureAuthMethod;
+  tenantId: string;
+  tenantIdError: string | null;
+  clientId: string;
+  clientSecret: string;
+  managedIdentityClientId: string;
+  credential: string;
+  onAuthMethodChange: (method: GatewayAzureAuthMethod) => void;
+  onTenantIdChange: (tenantId: string) => void;
+  onClientIdChange: (clientId: string) => void;
+  onClientSecretChange: (clientSecret: string) => void;
+  onManagedIdentityClientIdChange: (clientId: string) => void;
+  onCredentialChange: (credential: string) => void;
+}) {
+  const managedIdentity = useGatewayAzureManagedIdentity({
+    organizationId,
+    enabled: true,
+  });
+  // Keep an existing managed-identity connection editable even if the deployment disables it.
+  const usesManagedIdentity =
+    selectedConnection?.azureAuthMethod === "managed_identity";
+  const isManagedIdentityDisabled =
+    !managedIdentity.isAvailable && !usesManagedIdentity;
+  const managedIdentityDisabledReason = isManagedIdentityDisabled
+    ? managedIdentity.unavailableReason
+    : null;
+  const hasSavedServicePrincipal =
+    selectedConnection?.azureAuthMethod === "service_principal";
+  const savedServicePrincipalClientId = hasSavedServicePrincipal
+    ? parseAzureDisplayClientId(selectedConnection.displaySecret)
+    : undefined;
+
+  return (
+    <GatewayAzureAuthFields
+      authMethod={authMethod}
+      onAuthMethodChange={onAuthMethodChange}
+      isLangfuseCloud={managedIdentity.isLangfuseCloud}
+      isManagedIdentityDisabled={isManagedIdentityDisabled}
+      managedIdentityDisabledReason={managedIdentityDisabledReason}
+      tenantId={tenantId}
+      tenantIdError={tenantIdError}
+      onTenantIdChange={onTenantIdChange}
+      clientId={clientId}
+      onClientIdChange={onClientIdChange}
+      clientSecret={clientSecret}
+      onClientSecretChange={onClientSecretChange}
+      hasSavedServicePrincipal={hasSavedServicePrincipal}
+      savedServicePrincipalClientId={savedServicePrincipalClientId}
+      managedIdentityClientId={managedIdentityClientId}
+      onManagedIdentityClientIdChange={onManagedIdentityClientIdChange}
+    >
+      <SecretKeyField
+        provider="AZURE"
+        credential={credential}
+        hasSavedKey={
+          Boolean(selectedConnection) &&
+          selectedConnection?.azureAuthMethod === "api_key"
+        }
+        onCredentialChange={onCredentialChange}
+      />
+    </GatewayAzureAuthFields>
+  );
+}
+
+function resolveAzureCredentialPayload(params: {
+  selectedConnection: GatewayConnection | null;
+  forSave: boolean;
+  isHostChanged: boolean;
+  authMethod: GatewayAzureAuthMethod;
+  apiKey: string;
+  tenantId: string;
+  clientId: string;
+  clientSecret: string;
+  managedIdentityClientId: string;
+}): string | undefined {
+  switch (params.authMethod) {
+    case "api_key":
+      return params.apiKey || undefined;
+    case "service_principal": {
+      const tenantId = params.tenantId.trim();
+      const clientId = params.clientId.trim();
+      if (!tenantId || !clientId || !params.clientSecret) return undefined;
+      return JSON.stringify({
+        tenantId,
+        clientId,
+        clientSecret: params.clientSecret,
+      });
+    }
+    case "managed_identity": {
+      const trimmedClientId = params.managedIdentityClientId.trim();
+      const savedClientId =
+        params.selectedConnection?.azureAuthMethod === "managed_identity"
+          ? parseAzureDisplayClientId(params.selectedConnection.displaySecret)
+          : "";
+      const isUnchanged =
+        params.forSave &&
+        !params.isHostChanged &&
+        params.selectedConnection?.azureAuthMethod === "managed_identity" &&
+        trimmedClientId === savedClientId;
+      if (isUnchanged) return undefined;
+      return trimmedClientId
+        ? JSON.stringify({ managedIdentityClientId: trimmedClientId })
+        : AZURE_USE_DEFAULT_CREDENTIALS;
+    }
+  }
+}
+
+function hasValidDialogTestCredential(params: {
+  provider: GatewayProvider;
+  bedrockAuthMethod: GatewayBedrockAuthMethod;
+  trimmedRoleArn: string;
+  roleArnError: string | null;
+  azureAuthMethod: GatewayAzureAuthMethod;
+  azureTenantId: string;
+  azureTenantIdError: string | null;
+  azureClientId: string;
+  azureClientSecret: string;
+  credential: string;
+}): boolean {
+  if (
+    params.provider === "BEDROCK" &&
+    params.bedrockAuthMethod === "iam_role"
+  ) {
+    return params.trimmedRoleArn.length > 0 && !params.roleArnError;
+  }
+  if (params.provider === "AZURE") {
+    switch (params.azureAuthMethod) {
+      case "api_key":
+        return Boolean(params.credential);
+      case "service_principal":
+        return (
+          Boolean(params.azureTenantId.trim()) &&
+          Boolean(params.azureClientId.trim()) &&
+          Boolean(params.azureClientSecret) &&
+          !params.azureTenantIdError
+        );
+      case "managed_identity":
+        return true;
+    }
+  }
+  return Boolean(params.credential);
+}
+
+function isAzureResourceHostChanged(
+  selectedConnection: GatewayConnection | null,
+  azureResource: AzureResourceFieldValue,
+): boolean {
+  return Boolean(
+    selectedConnection?.baseURL &&
+    isValidAzureResource(azureResource) &&
+    new URL(getAzureResourceEndpoint(azureResource)).origin !==
+      new URL(selectedConnection.baseURL).origin,
+  );
+}
+
+function isMissingDialogSaveCredential(params: {
+  selectedConnection: GatewayConnection | null;
+  provider: GatewayProvider;
+  bedrockAuthMethod: GatewayBedrockAuthMethod;
+  trimmedRoleArn: string;
+  roleArnError: string | null;
+  azureAuthMethod: GatewayAzureAuthMethod;
+  isAzureHostChanged: boolean;
+  azureTenantId: string;
+  azureTenantIdError: string | null;
+  azureClientId: string;
+  azureClientSecret: string;
+  credential: string;
+}): boolean {
+  if (
+    params.provider === "BEDROCK" &&
+    params.bedrockAuthMethod === "iam_role"
+  ) {
+    return !params.trimmedRoleArn || Boolean(params.roleArnError);
+  }
+  if (params.provider === "AZURE") {
+    switch (params.azureAuthMethod) {
+      case "api_key": {
+        const isSwitchingToApiKey =
+          Boolean(params.selectedConnection) &&
+          params.selectedConnection?.azureAuthMethod !== "api_key";
+        return (
+          (!params.selectedConnection ||
+            isSwitchingToApiKey ||
+            params.isAzureHostChanged) &&
+          !params.credential
+        );
+      }
+      case "service_principal": {
+        const trimmedTenantId = params.azureTenantId.trim();
+        const trimmedClientId = params.azureClientId.trim();
+        const hasAnyField = Boolean(
+          trimmedTenantId || trimmedClientId || params.azureClientSecret,
+        );
+        const isKeepingSaved =
+          !params.isAzureHostChanged &&
+          params.selectedConnection?.azureAuthMethod === "service_principal" &&
+          !hasAnyField;
+        if (isKeepingSaved) return false;
+        return (
+          !trimmedTenantId ||
+          !trimmedClientId ||
+          !params.azureClientSecret ||
+          Boolean(params.azureTenantIdError)
+        );
+      }
+      case "managed_identity":
+        return false;
+    }
+  }
+  const isSwitchingBedrockToApiKey =
+    Boolean(params.selectedConnection) &&
+    params.provider === "BEDROCK" &&
+    params.selectedConnection?.bedrockAuthMethod === "iam_role" &&
+    params.bedrockAuthMethod === "api_key" &&
+    !params.credential;
+  return (
+    (!params.selectedConnection && !params.credential) ||
+    isSwitchingBedrockToApiKey
   );
 }
 

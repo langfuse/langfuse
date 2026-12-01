@@ -40,6 +40,12 @@ import {
   getGatewayUpstream,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import {
+  encodeGatewayAzureCredential,
+  getGatewayAzureAccessToken,
+  rethrowAzureEntraValidationError,
+  toGatewayAzureDisplaySecret,
+} from "@/src/features/ai-gateway/server/provider/azure";
+import {
   assumeGatewayBedrockRoleCredentials,
   encodeBedrockCredential,
   GatewayBedrockConfigSchema,
@@ -799,19 +805,24 @@ function toStoredCredential(provider: GatewayProvider, credential: string) {
   if (provider === "BEDROCK") {
     return encodeBedrockCredential(credential);
   }
+  if (provider === "AZURE") {
+    return encodeGatewayAzureCredential(credential);
+  }
   if (provider === "VERTEX") {
     return JSON.stringify(parseVertexServiceAccountKey(credential));
   }
   return credential;
 }
 
-// A service account key's private key must not be shown even in part, so
-// Vertex AI connections show the service account instead. Bedrock IAM role
-// connections display the role ARN.
+// A service account key's private key or Entra client secret must not be shown
+// even in part, so those connections display their non-secret identity instead.
 function toDisplaySecret(provider: GatewayProvider, credential: string) {
   if (provider === "BEDROCK") {
     const iamRole = parseBedrockIamRole(credential);
     if (iamRole) return iamRole.roleArn;
+  }
+  if (provider === "AZURE") {
+    return toGatewayAzureDisplaySecret(credential);
   }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
@@ -906,8 +917,8 @@ async function validateGatewayCredential(
     return { modelListingDenied: result.modelListingDenied ?? false };
   }
 
-  // Azure lists models for any valid resource key, whichever models the
-  // resource has deployed.
+  // Azure lists models for any valid resource key or Entra ID bearer token,
+  // whichever models the resource has deployed.
   if (params.provider === "AZURE") {
     const { baseUrl } = getGatewayUpstream({
       provider: "AZURE",
@@ -916,9 +927,19 @@ async function validateGatewayCredential(
       baseURL: params.baseURL,
       credential: params.credential,
     });
+    let bearerToken: string;
+    try {
+      bearerToken = await getGatewayAzureAccessToken({
+        credential: params.credential,
+        baseURL: params.baseURL,
+        forceRefresh: true,
+      });
+    } catch (error) {
+      rethrowAzureEntraValidationError(error);
+    }
     return checkCredentialEndpoint({
       url: new URL(`${baseUrl}/models`),
-      credential: params.credential,
+      credential: bearerToken,
       baseURL: params.baseURL,
       extraHeaders: params.extraHeaders,
     });

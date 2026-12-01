@@ -64,6 +64,7 @@ import {
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { isGatewayAzureManagedIdentityEnabled } from "@/src/features/ai-gateway/server/provider/azure";
 import {
   getGatewayBedrockCrossAccountRole,
   getGatewayBedrockExternalId,
@@ -374,6 +375,14 @@ export const aiGatewayRouter = createTRPCRouter({
     .query(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return getGatewayBedrockCrossAccountRole();
+    }),
+
+  /** Whether self-hosted Azure managed identity auth is enabled on this deployment. */
+  getAzureManagedIdentityAvailability: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return { enabled: isGatewayAzureManagedIdentityEnabled() };
     }),
 
   /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
