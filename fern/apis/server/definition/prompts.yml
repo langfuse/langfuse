@@ -42,6 +42,9 @@ service:
             type: optional<string>
           label: optional<string>
           tag: optional<string>
+          version:
+            type: optional<integer>
+            docs: Only include prompts that have this version number.
           cursor:
             type: optional<string>
             docs: cursor from the previous response's meta.cursor, omit for the first page
@@ -77,8 +80,9 @@ service:
               JSON-escape the backslash in the filter value. Asterisks are literal.
               For config, an empty search value is treated as `is set`.
 
-              Filters apply to prompt versions before aggregation: returned versions,
-              labels, and lastConfig reflect only matching versions.
+              Filters select prompts with at least one matching version. The
+              returned fields always describe each prompt's latest and production
+              version, whether or not those versions match.
 
               Example: [{"type":"string","column":"name","operator":"starts with","value":"tools/"},{"type":"string","column":"name","operator":"ends with","value":"/description"}]
 
