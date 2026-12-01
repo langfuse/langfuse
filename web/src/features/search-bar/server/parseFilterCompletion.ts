@@ -83,6 +83,13 @@ function isRegistryContractCompatible(
     (c) => c.id.toLowerCase() === col || c.name.toLowerCase() === col,
   );
   if (!def) return true;
+  // Numeric metadata: the round trip drops it where the view has none.
+  if (
+    f.type === "numberObject" &&
+    registry.columnIdOf(f.column) === "metadata"
+  ) {
+    return true;
+  }
   const allowed = COMPATIBLE_FILTER_TYPES[def.type];
   return allowed === undefined || allowed.includes(f.type);
 }

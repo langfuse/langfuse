@@ -406,7 +406,9 @@ describe("useEventsSearchBar.applyFilters", () => {
     expect(setSearchQuery).toHaveBeenCalledWith(null);
   });
 
-  it("keeps a numeric metadata comparison the AI result cannot carry", () => {
+  it("drops a numeric metadata comparison the AI result leaves out", () => {
+    // The bar shows it (`metadata.latency_ms:>200`), so the model saw it in the
+    // refine context and chose to remove it.
     const comparison: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
@@ -419,7 +421,7 @@ describe("useEventsSearchBar.applyFilters", () => {
       searchQuery: null,
     });
     act(() => result.current.applyFilters(NEW_FILTERS));
-    expect(setFilterState).toHaveBeenCalledWith([...NEW_FILTERS, comparison]);
+    expect(setFilterState).toHaveBeenCalledWith(NEW_FILTERS);
   });
 
   it("resets a non-default searchType to the default on apply", () => {
