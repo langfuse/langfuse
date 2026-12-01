@@ -57,7 +57,7 @@ function setup() {
 }
 
 describe("EncryptingStorageService", () => {
-  it("stores only ciphertext and reads it back on another pod, also after the license lapsed", async () => {
+  it("stores only ciphertext and reads it back on another pod, also when that pod does not encrypt writes", async () => {
     const { bucket, client } = setup();
     const writer = client();
     await writer.uploadJson(`${PREFIX}p1/trace/t1/e1.json`, [
@@ -75,7 +75,7 @@ describe("EncryptingStorageService", () => {
       expect(object.bytes.includes(SENTINEL)).toBe(false);
     }
 
-    // Writes no longer encrypted, e.g. the license lapsed: reads still decrypt.
+    // A client whose writes are not encrypted, e.g. without a license, still decrypts.
     const reader = client({ encryptWrites: false });
     expect(
       JSON.parse(await reader.download(`${PREFIX}p1/trace/t1/e1.json`)),

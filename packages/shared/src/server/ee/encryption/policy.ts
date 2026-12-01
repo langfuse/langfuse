@@ -3,8 +3,8 @@ import { isEnterpriseLicenseAvailable } from "../licenseCheck";
 
 /**
  * Whether new event-bucket objects are encrypted: an enterprise license and
- * LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED. Reads decrypt LFE1 objects
- * whatever this returns, so data stays readable if a license lapses.
+ * LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED. Event-bucket clients decrypt
+ * LFE1 objects whenever the setting is on, whatever this returns.
  */
 export function isEventBucketEncryptionEnabled(
   envOverride?: SharedEnv,

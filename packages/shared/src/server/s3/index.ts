@@ -48,8 +48,9 @@ export const getS3MediaStorageClient = (bucketName: string): StorageService => {
 /**
  * Storage client for the ingestion event bucket. Callers share this
  * configuration and keep their own instance. Every event-bucket client is
- * built here, so this is where objects are encrypted (EE,
- * LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED) and decrypted.
+ * built here. With LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED (EE), it is
+ * wrapped to encrypt objects on upload and decrypt them on download;
+ * otherwise it is the plain client, and encrypted objects cannot be read.
  *
  * SlowDown is logged as a warning. Ingestion and OTEL jobs escalate to an
  * error once their BullMQ attempts are spent. `s3RequestTimeoutMs` bounds each
@@ -74,6 +75,9 @@ export function createEventUploadStorageService(
     maxAttempts: options?.maxAttempts,
     s3RequestTimeoutMs: options?.s3RequestTimeoutMs,
   });
+  if (env.LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED !== "true") {
+    return storage;
+  }
   return new EncryptingStorageService(storage, {
     encryptWrites: isEventBucketEncryptionEnabled(),
     rejectPlaintext:
