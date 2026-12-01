@@ -47,7 +47,7 @@ service:
             docs: cursor from the previous response's meta.cursor, omit for the first page
           limit:
             type: optional<integer>
-            docs: limit of items per page
+            docs: limit of items per page, between 1 and 100. Defaults to 10.
           fromUpdatedAt:
             type: optional<datetime>
             docs: Optional filter to only include prompt versions created/updated on or after a certain datetime (ISO 8601)
@@ -106,7 +106,7 @@ service:
             docs: page number, starts at 1
           limit:
             type: optional<integer>
-            docs: limit of items per page
+            docs: limit of items per page, between 1 and 100. Defaults to 10.
           fromUpdatedAt:
             type: optional<datetime>
             docs: Optional filter to only include prompt versions created/updated on or after a certain datetime (ISO 8601)

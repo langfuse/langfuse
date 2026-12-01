@@ -5429,7 +5429,7 @@ paths:
             nullable: true
         - name: limit
           in: query
-          description: limit of items per page
+          description: limit of items per page, between 1 and 100. Defaults to 10.
           required: false
           schema:
             type: integer
@@ -5598,7 +5598,7 @@ paths:
             nullable: true
         - name: limit
           in: query
-          description: limit of items per page
+          description: limit of items per page, between 1 and 100. Defaults to 10.
           required: false
           schema:
             type: integer
