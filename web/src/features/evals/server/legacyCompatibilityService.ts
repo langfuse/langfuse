@@ -137,7 +137,13 @@ type LegacyManagedTemplate = ManagedTemplate & {
 function isLegacyManagedTemplate(
   template: ManagedTemplate,
 ): template is LegacyManagedTemplate {
-  return template.evaluator.type !== EvalTemplateType.DECISION_MODEL;
+  return (
+    template.evaluator.type !== EvalTemplateType.DECISION_MODEL &&
+    !(
+      template.evaluator.type === EvalTemplateType.CODE &&
+      template.evaluator.target === "trace"
+    )
+  );
 }
 
 function legacyManagedTemplates(): LegacyManagedTemplate[] {

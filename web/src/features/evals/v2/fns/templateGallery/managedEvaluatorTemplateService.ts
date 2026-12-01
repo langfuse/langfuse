@@ -8,10 +8,12 @@ export const managedEvaluatorTemplateService = {
     search,
     category,
     type,
+    includeTraceOnly = true,
   }: {
     search?: string;
     category?: string;
     type?: EvalTemplateType;
+    includeTraceOnly?: boolean;
   } = {}) {
     const query = search?.trim().toLowerCase();
 
@@ -20,6 +22,11 @@ export const managedEvaluatorTemplateService = {
       categories: MANAGED_TEMPLATES_CATALOG.categories,
       templates: MANAGED_TEMPLATES_CATALOG.templates.filter(
         (template) =>
+          (includeTraceOnly ||
+            !(
+              template.evaluator.type === "CODE" &&
+              template.evaluator.target === "trace"
+            )) &&
           (!query ||
             template.name.toLowerCase().includes(query) ||
             template.description.toLowerCase().includes(query)) &&

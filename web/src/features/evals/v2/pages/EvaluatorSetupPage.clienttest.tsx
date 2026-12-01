@@ -139,13 +139,15 @@ describe("getInitialEvaluatorTargetObject", () => {
     return managedTemplateToEvaluatorSetupDraft(template!);
   };
 
-  it("defaults single-variable managed templates to traces when trace evals are available", () => {
+  it("defaults single-variable and trace-code managed templates to traces when trace evals are available", () => {
     for (const key of [
       "agent-execution-quality",
       "groundedness",
       "out-of-scope-request",
       "out-of-scope-decision-model",
       "chat-intent",
+      "required-tools",
+      "tool-call-order",
     ]) {
       const target = getInitialEvaluatorTargetObject({
         mode: "create",

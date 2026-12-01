@@ -1748,5 +1748,155 @@ Task text: {{task_text}}`,
         state: [{ key: "input", defaultMapping: { field: "input" } }],
       },
     },
+    {
+      key: "required-tools",
+      name: "Required tool usage",
+      categories: ["quality"],
+      icon: "wrench",
+      description:
+        "Checks that every required tool is called at least once across the trace transcript, in any order.",
+      maintainer: "langfuse",
+      previewScores: [{ name: "Required tool usage", value: "True" }],
+      evaluator: {
+        type: "CODE",
+        language: "TYPESCRIPT",
+        target: "trace",
+        source: `/**
+ * Checks whether every required tool was called at least once across all
+ * threads of the trace, regardless of call order or extra tool calls.
+ *
+ * Swap \`REQUIRED_TOOLS\` below with the exact \`toolName\` values your agent
+ * must call.
+ */
+const REQUIRED_TOOLS: string[] = ["search_docs", "get_account"];
+
+function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
+  const requiredTools = Array.from(
+    new Set(REQUIRED_TOOLS.map((tool) => tool.trim()).filter(Boolean)),
+  );
+
+  // Nothing configured: return no score rather than a misleading pass/fail.
+  if (requiredTools.length === 0) return { scores: [] };
+
+  const calledTools: string[] = [];
+  for (const thread of ctx.trace.threads) {
+    for (const message of thread.messages) {
+      for (const part of message.parts) {
+        if (part.type === "tool-call") {
+          calledTools.push(part.toolName);
+        }
+      }
+    }
+  }
+
+  const calledToolSet = new Set(calledTools);
+  const missingTools = requiredTools.filter((tool) => !calledToolSet.has(tool));
+  const passed = missingTools.length === 0;
+
+  const comment = passed
+    ? \`All \${requiredTools.length} required \${requiredTools.length === 1 ? "tool" : "tools"} called.\`
+    : \`Missing required \${missingTools.length === 1 ? "tool" : "tools"}: \${missingTools.join(", ")}.\`;
+
+  return {
+    scores: [
+      {
+        name: "Required tool usage",
+        value: passed,
+        dataType: "BOOLEAN",
+        comment,
+        metadata: {
+          requiredTools,
+          calledTools,
+          missingTools,
+        },
+      },
+    ],
+  };
+}`,
+      },
+    },
+    {
+      key: "tool-call-order",
+      name: "Tool call order",
+      categories: ["quality"],
+      icon: "list-ordered",
+      description:
+        "Checks that expected tools are called in order across the trace transcript, allowing consecutive retries of the same tool.",
+      maintainer: "langfuse",
+      previewScores: [{ name: "Tool call order", value: "True" }],
+      evaluator: {
+        type: "CODE",
+        language: "TYPESCRIPT",
+        target: "trace",
+        source: `/**
+ * Checks whether tools were called in the expected order across all threads
+ * of the trace. Consecutive calls to the same tool are collapsed so
+ * back-to-back retries (for example, error recovery) still pass.
+ *
+ * Swap \`EXPECTED_TOOL_ORDER\` below with the exact \`toolName\` sequence your
+ * agent should follow.
+ */
+const EXPECTED_TOOL_ORDER: string[] = [
+  "lookup_user",
+  "verify_identity",
+  "issue_refund",
+];
+
+function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
+  const expectedOrder = EXPECTED_TOOL_ORDER.map((tool) => tool.trim()).filter(
+    Boolean,
+  );
+
+  // Nothing configured: return no score rather than a misleading pass/fail.
+  if (expectedOrder.length === 0) return { scores: [] };
+
+  const calledTools: string[] = [];
+  for (const thread of ctx.trace.threads) {
+    for (const message of thread.messages) {
+      for (const part of message.parts) {
+        if (part.type === "tool-call") {
+          calledTools.push(part.toolName);
+        }
+      }
+    }
+  }
+
+  // Collapse back-to-back calls to the same tool to allow retries.
+  const collapsedCalls: string[] = [];
+  for (const tool of calledTools) {
+    if (collapsedCalls[collapsedCalls.length - 1] !== tool) {
+      collapsedCalls.push(tool);
+    }
+  }
+
+  const matches =
+    collapsedCalls.length === expectedOrder.length &&
+    expectedOrder.every((tool, index) => collapsedCalls[index] === tool);
+
+  const expectedSummary = expectedOrder.join(" -> ");
+  const actualSummary =
+    collapsedCalls.length > 0 ? collapsedCalls.join(" -> ") : "(none)";
+  const comment = matches
+    ? \`Tools called in expected order: \${expectedSummary}.\`
+    : \`Expected order \${expectedSummary}, got \${actualSummary}.\`;
+
+  return {
+    scores: [
+      {
+        name: "Tool call order",
+        value: matches,
+        dataType: "BOOLEAN",
+        comment,
+        metadata: {
+          expectedOrder,
+          calledTools,
+          collapsedCalls,
+        },
+      },
+    ],
+  };
+}`,
+      },
+    },
   ],
 } satisfies ManagedTemplatesCatalog;

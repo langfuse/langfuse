@@ -98,6 +98,7 @@ export function EvaluatorGalleryDialog({
     hasCustomTemplates:
       (anyProjectEvaluator.data?.pages[0]?.totalItems ?? 0) > 0,
     search,
+    traceEvalsAvailable,
   });
   const flushSearchCapture = () => {
     const pending = pendingSearchCapture.current;

@@ -42,6 +42,8 @@ export type ManagedTemplate = {
         type: Extract<EvalTemplateType, "CODE">;
         language: EvalTemplateSourceCodeLanguage;
         source: string;
+        /** Trace-scoped code evaluators read `ctx.trace.threads` and require trace evals. */
+        target?: "observation" | "trace";
       }
     | {
         type: Extract<EvalTemplateType, "DECISION_MODEL">;

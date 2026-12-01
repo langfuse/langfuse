@@ -188,11 +188,10 @@ export function getInitialEvaluatorTargetObject(
 ): EvaluatorTargetObject | undefined {
   if (params.mode === "edit") return params.initialTargetObject;
   if (!params.traceEvalsAvailable) return undefined;
-  const definition = params.initialDraft?.definition;
   if (
     params.creationSource.type === "managed" &&
-    definition !== undefined &&
-    managedTemplateDefaultsToTraces(definition)
+    params.initialDraft !== null &&
+    managedTemplateDefaultsToTraces(params.creationSource.templateKey)
   ) {
     return TopicsTargetObject;
   }

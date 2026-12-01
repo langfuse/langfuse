@@ -17,7 +17,7 @@ describe("managed evaluator templates catalog", () => {
       ({ key }) => key,
     );
 
-    expect(MANAGED_TEMPLATES_CATALOG.templates).toHaveLength(25);
+    expect(MANAGED_TEMPLATES_CATALOG.templates).toHaveLength(27);
     expect(new Set(templateKeys).size).toBe(templateKeys.length);
 
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
@@ -314,6 +314,198 @@ describe("managed evaluator templates catalog", () => {
     expect(noKeywords.scores).toEqual([]);
   });
 
+  it("required-tools passes once every required tool is called in any order across trace threads", () => {
+    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
+      ({ key }) => key === "required-tools",
+    );
+
+    expect(template?.evaluator.type).toBe("CODE");
+    if (!template || template.evaluator.type !== "CODE") {
+      throw new Error("Required-tools code evaluator template not found");
+    }
+
+    const javascript = template.evaluator.source
+      .replace(
+        'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
+        "function evaluate(ctx)",
+      )
+      .replaceAll(": string[]", "");
+    const createEvaluator = new Function(
+      `${javascript}\nreturn evaluate;`,
+    ) as () => (ctx: {
+      targetType: "trace";
+      trace: {
+        threads: Array<{
+          messages: Array<{
+            role: string;
+            parts: Array<{ type: string; toolName?: string }>;
+          }>;
+        }>;
+      };
+    }) => {
+      scores: Array<{
+        name: string;
+        value: boolean;
+        dataType: string;
+        comment?: string;
+        metadata?: { missingTools?: string[]; calledTools?: string[] };
+      }>;
+    };
+
+    const evaluate = createEvaluator();
+
+    // Out-of-order across multiple threads, with extra and repeated calls: still true.
+    const allCalled = evaluate({
+      targetType: "trace",
+      trace: {
+        threads: [
+          {
+            messages: [
+              {
+                role: "assistant",
+                parts: [
+                  { type: "tool-call", toolName: "get_account" },
+                  { type: "tool-call", toolName: "extra_helper" },
+                ],
+              },
+            ],
+          },
+          {
+            messages: [
+              {
+                role: "assistant",
+                parts: [
+                  { type: "text" },
+                  { type: "tool-call", toolName: "search_docs" },
+                  { type: "tool-call", toolName: "search_docs" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(allCalled.scores[0]?.name).toBe("Required tool usage");
+    expect(allCalled.scores[0]?.dataType).toBe("BOOLEAN");
+    expect(allCalled.scores[0]?.value).toBe(true);
+    expect(allCalled.scores[0]?.metadata?.missingTools).toEqual([]);
+
+    // Missing one required tool: false with missing tool named in comment & metadata.
+    const missingOne = evaluate({
+      targetType: "trace",
+      trace: {
+        threads: [
+          {
+            messages: [
+              {
+                role: "assistant",
+                parts: [{ type: "tool-call", toolName: "search_docs" }],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(missingOne.scores[0]?.value).toBe(false);
+    expect(missingOne.scores[0]?.comment).toMatch(/get_account/);
+    expect(missingOne.scores[0]?.metadata?.missingTools).toEqual([
+      "get_account",
+    ]);
+  });
+
+  it("tool-call-order checks expected order across trace threads and allows consecutive retries", () => {
+    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
+      ({ key }) => key === "tool-call-order",
+    );
+
+    expect(template?.evaluator.type).toBe("CODE");
+    if (!template || template.evaluator.type !== "CODE") {
+      throw new Error("Tool-call-order code evaluator template not found");
+    }
+
+    const javascript = template.evaluator.source
+      .replace(
+        'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
+        "function evaluate(ctx)",
+      )
+      .replaceAll(": string[]", "");
+    const createEvaluator = new Function(
+      `${javascript}\nreturn evaluate;`,
+    ) as () => (ctx: {
+      targetType: "trace";
+      trace: {
+        threads: Array<{
+          messages: Array<{
+            role: string;
+            parts: Array<{ type: string; toolName?: string }>;
+          }>;
+        }>;
+      };
+    }) => {
+      scores: Array<{
+        name: string;
+        value: boolean;
+        dataType: string;
+        comment?: string;
+        metadata?: { collapsedCalls?: string[] };
+      }>;
+    };
+
+    const evaluate = createEvaluator();
+    const traceWithCalls = (...threadToolLists: string[][]) => ({
+      targetType: "trace" as const,
+      trace: {
+        threads: threadToolLists.map((tools) => ({
+          messages: [
+            {
+              role: "assistant",
+              parts: tools.map((toolName) => ({ type: "tool-call", toolName })),
+            },
+          ],
+        })),
+      },
+    });
+
+    // Exact order with consecutive retries (error recovery) across threads passes.
+    const withRetries = evaluate(
+      traceWithCalls(
+        ["lookup_user", "lookup_user", "verify_identity"],
+        ["verify_identity", "issue_refund", "issue_refund"],
+      ),
+    );
+    expect(withRetries.scores[0]?.name).toBe("Tool call order");
+    expect(withRetries.scores[0]?.dataType).toBe("BOOLEAN");
+    expect(withRetries.scores[0]?.value).toBe(true);
+    expect(withRetries.scores[0]?.metadata?.collapsedCalls).toEqual([
+      "lookup_user",
+      "verify_identity",
+      "issue_refund",
+    ]);
+
+    // Swapped order fails.
+    const swapped = evaluate(
+      traceWithCalls(["lookup_user", "issue_refund", "verify_identity"]),
+    );
+    expect(swapped.scores[0]?.value).toBe(false);
+
+    // Non-consecutive repeat (going back to an earlier tool) fails.
+    const nonConsecutiveRepeat = evaluate(
+      traceWithCalls([
+        "lookup_user",
+        "verify_identity",
+        "lookup_user",
+        "issue_refund",
+      ]),
+    );
+    expect(nonConsecutiveRepeat.scores[0]?.value).toBe(false);
+
+    // Missing final tool fails.
+    const incomplete = evaluate(
+      traceWithCalls(["lookup_user", "verify_identity"]),
+    );
+    expect(incomplete.scores[0]?.value).toBe(false);
+  });
+
   it("ships code evaluator templates that pass client validation", async () => {
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
       if (template.evaluator.type !== "CODE") continue;
@@ -321,6 +513,7 @@ describe("managed evaluator templates catalog", () => {
       const result = await validateCodeEvalSourceWithLanguage({
         source: template.evaluator.source,
         sourceCodeLanguage: template.evaluator.language,
+        traceEvalsAvailable: template.evaluator.target === "trace",
       });
 
       expect(

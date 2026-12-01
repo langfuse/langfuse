@@ -78,6 +78,30 @@ describe("prepareEvaluatorGallery", () => {
       "quality-criterion",
       "agent-execution-quality",
     ]);
+
+    const traceGallery = prepareEvaluatorGallery({
+      customTemplates: [customTemplate],
+      customTemplateCount: 12,
+      search: "",
+      traceEvalsAvailable: true,
+    });
+    const traceQualitySection = traceGallery.sections.find(
+      ({ key }) => key === "quality",
+    );
+    expect(
+      traceQualitySection?.templates.map((template) =>
+        template.source === "managed" ? template.key : null,
+      ),
+    ).toEqual([
+      "correctness",
+      "exact-match",
+      "keyword-match",
+      "answer-relevance",
+      "quality-criterion",
+      "agent-execution-quality",
+      "required-tools",
+      "tool-call-order",
+    ]);
   });
 
   it("searches custom and managed template descriptions", () => {
