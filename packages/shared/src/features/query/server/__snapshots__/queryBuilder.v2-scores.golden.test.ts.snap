@@ -797,6 +797,39 @@ ORDER BY time_dimension ASC",
 ]
 `;
 
+exports[`golden: executeQuery v2 scores > bucketing > build bucket=time filter=stringObject metadata= 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "region",
+      "param3": "eu",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-08 00:00:00.000",
+      "param6": [
+        "NUMERIC",
+        "BOOLEAN",
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    toDate(scores.timestamp) AS time_dimension,
+    count(1) AS count_count
+FROM scores
+FINAL
+WHERE (scores.project_id = {param1:String})
+    AND mapContains(scores.metadata, {param2:String})
+    AND ((scores.metadata[{param2:String}]) = {param3:String})
+    AND (scores.timestamp >= {param4:DateTime64(3, 'UTC')})
+    AND (scores.timestamp <= {param5:DateTime64(3, 'UTC')})
+    AND (scores.data_type IN ({param6:Array(String)}))
+GROUP BY time_dimension
+ORDER BY time_dimension ASC WITH FILL FROM toDate({param4:DateTime64(3, 'UTC')}) TO toDate({param5:DateTime64(3, 'UTC')}) STEP toIntervalDay(1)",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 scores > bucketing > build bucket=time granularity=1d 1`] = `
 [
   {

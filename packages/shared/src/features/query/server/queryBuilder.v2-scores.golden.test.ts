@@ -637,6 +637,23 @@ describeWithClickhouse("golden: executeQuery v2 scores", () => {
       ).toMatchSnapshot();
     });
 
+    it("build bucket=time filter=stringObject metadata=", async () => {
+      expect(
+        await golden({
+          timeDimension: { granularity: "day" },
+          filters: [
+            {
+              column: "metadata",
+              type: "stringObject",
+              key: "region",
+              operator: "=",
+              value: "eu",
+            },
+          ],
+        }),
+      ).toMatchSnapshot();
+    });
+
     // A given ORDER BY drops WITH FILL; two items, one matched as the bucket
     // alias and one as a metric.
     it("build bucket=time orderBy=time_dimension,metric", async () => {

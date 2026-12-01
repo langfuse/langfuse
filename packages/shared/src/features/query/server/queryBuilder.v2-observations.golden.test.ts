@@ -306,6 +306,63 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: 200,
     },
   ],
+  // presence only: `has(names, k)`, no value comparison
+  [
+    "metadata is set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is set",
+      value: "",
+    },
+  ],
+  [
+    "metadata is not set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is not set",
+      value: "",
+    },
+  ],
+  // Legacy oddity: a negative match has no index prefilter, so it reads the
+  // full metadata value on events_full for every row of the key.
+  [
+    "metadata does not contain",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "does not contain",
+      value: "eu",
+    },
+  ],
+  // stays on events_core: the value is under 200 code points, so the
+  // truncated copy holds it whole
+  [
+    "metadata starts with",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "starts with",
+      value: "eu",
+    },
+  ],
+  // Legacy oddity: `=` routes to events_full from 200 code points, the
+  // events_core truncation limit; 199 would stay on events_core.
+  [
+    "metadata = 200-char value",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "=",
+      value: "a".repeat(200),
+    },
+  ],
   // gateway key owner (a metadata key) on every owner-scoped gateway
   // analytics query; stays on events_core
   [

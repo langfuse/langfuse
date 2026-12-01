@@ -225,6 +225,41 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
   // routes the outer events read to events_full; the root-event subquery
   // reads no truncated column and stays on events_core
   ["metadata contains", METADATA_FULL],
+  // presence only: `not(has(names, k))`, stays on events_core
+  [
+    "metadata is not set",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "is not set",
+      value: "",
+    },
+  ],
+  // Legacy oddity: a negative match has no index prefilter, so it reads the
+  // full metadata value on events_full.
+  [
+    "metadata does not contain",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "does not contain",
+      value: "eu",
+    },
+  ],
+  // Legacy oddity: `=` routes to events_full from 200 code points, the
+  // events_core truncation limit; 199 would stay on events_core.
+  [
+    "metadata = 200-char value",
+    {
+      column: "metadata",
+      type: "stringObject",
+      key: "region",
+      operator: "=",
+      value: "a".repeat(200),
+    },
+  ],
   // compares the event's `YYYY-MM` month, `formatDateTime(start_time,
   // '%Y-%m')`, with the value
   [
