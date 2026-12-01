@@ -203,14 +203,24 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
     const scoresAvg = [{ value: "accuracy" }];
     mocks.perColumnData.scores_avg = { scores_avg: scoresAvg };
 
-    const { result } = renderHook(() =>
-      useEventsFilterOptions({
-        projectId: "p",
-        startTimeFilter: [START_TIME],
-        refiningFilter: [],
-        lazy: true,
-        columns: ["environment", "name", "traceName"],
-      }),
+    const { result, rerender } = renderHook(
+      (props: {
+        lazy: boolean;
+        columns: ("environment" | "name" | "traceName" | "scores_avg")[];
+      }) =>
+        useEventsFilterOptions({
+          projectId: "p",
+          startTimeFilter: [START_TIME],
+          refiningFilter: [],
+          lazy: props.lazy,
+          columns: props.columns,
+        }),
+      {
+        initialProps: {
+          lazy: true,
+          columns: ["environment", "name", "traceName"],
+        },
+      },
     );
 
     const bulk = mocks.bulkInputs.at(-1);
@@ -224,6 +234,13 @@ describe("useEventsFilterOptions filtered facet counts (LFE-14489)", () => {
       ["scores_avg"],
     ]);
     expect(result.current.filterOptions.scores_avg).toEqual(scoresAvg);
+
+    mocks.perColumnInputs = [];
+    rerender({
+      lazy: false,
+      columns: ["environment", "name", "traceName", "scores_avg"],
+    });
+    expect(mocks.perColumnInputs).toHaveLength(0);
   });
 
   it("re-routes user-authored start-time conditions into startTimeFilter", () => {

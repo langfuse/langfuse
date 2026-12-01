@@ -199,14 +199,22 @@ export function useEventsFilterOptions({
     ReadonlySet<EventFilterOptionColumn>
   >(() => new Set());
 
-  const eagerColumns = lazy
+  const rawEagerColumns = lazy
     ? (columns ?? EAGER_EVENT_FILTER_OPTION_COLUMNS)
     : columns;
   // Keyed by content: callers often pass a fresh array literal each render.
-  const eagerColumnsKey = eagerColumns?.join(",") ?? "";
+  const eagerColumnsKey =
+    rawEagerColumns === undefined ? undefined : rawEagerColumns.join(",");
+  const eagerColumns = useMemo<
+    readonly EventFilterOptionColumn[] | undefined
+  >(() => {
+    if (eagerColumnsKey === undefined) return undefined;
+    if (eagerColumnsKey === "") return [];
+    return eagerColumnsKey.split(",") as EventFilterOptionColumn[];
+  }, [eagerColumnsKey]);
   const eagerColumnSet = useMemo<ReadonlySet<string>>(
-    () => new Set(eagerColumnsKey.split(",")),
-    [eagerColumnsKey],
+    () => new Set(eagerColumns ?? []),
+    [eagerColumns],
   );
 
   const requestColumns = useCallback(
@@ -234,8 +242,13 @@ export function useEventsFilterOptions({
   );
 
   const lazyColumns = useMemo(
-    () => Array.from(lazyColumnSet).sort(),
-    [lazyColumnSet],
+    () =>
+      lazy
+        ? Array.from(lazyColumnSet)
+            .filter((col) => !eagerColumnSet.has(col))
+            .sort()
+        : [],
+    [lazy, lazyColumnSet, eagerColumnSet],
   );
 
   // All refinement semantics (self-exclusion, score catalog, id/label
