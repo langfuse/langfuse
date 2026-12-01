@@ -29,7 +29,7 @@ import {
   type ClickHouseSelectQueryNode,
 } from "./nodes";
 import { describeRelation } from "./relations";
-import { TENANTED_TABLES } from "./schema";
+import { REGISTRY_TABLES } from "./schema";
 import { SelectRewriteTransformer } from "./transformer";
 
 const PROJECT_ID_COLUMN = "project_id";
@@ -74,10 +74,9 @@ type ScopedRelation =
  * stamps the tree so {@link ClickHouseQueryCompiler} will compile it.
  *
  * FROM/JOIN sources must be table references or subqueries; anything else,
- * such as a table function, is rejected. Any `RawNode` whose SQL fragments
- * introduce a relation (`SELECT` / `FROM` / `JOIN`) is rejected — not only
- * FROM/JOIN table sources. Kysely's own keyword fragments (`asc` / `desc`) are
- * not relations and are allowed.
+ * such as a table function, is rejected. The compiler rejects raw SQL other
+ * than a column reference or an ORDER BY direction (`visitRaw`), so no raw
+ * text reaches the emitted SQL.
  */
 export class TenancyInjectionPlugin implements KyselyPlugin {
   constructor(private readonly projectId: string) {
@@ -87,7 +86,6 @@ export class TenancyInjectionPlugin implements KyselyPlugin {
   transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
     const transformer = new TenancyInjectionTransformer(this.projectId);
     const injected = transformer.transformNode(args.node) as RootOperationNode;
-    rejectUnscopedRawSql(injected);
     return stampTenancy(injected);
   }
 
@@ -154,14 +152,19 @@ function injectSelect(
   return {
     ...node,
     ...(where ? { where } : {}),
-    ...(joins.length ? { joins } : {}),
+    ...(joins.length > 0 ? { joins } : {}),
   };
 }
 
+/**
+ * Every registry table is tenanted. A global relation needs an exception
+ * here, not a flag in `schema.ts`, so opting a table out of the project scope
+ * is reviewed with this pass. Names outside the registry are CTEs.
+ */
 function isTenantedTable(
   r: ScopedRelation,
 ): r is Extract<ScopedRelation, { kind: "table" }> {
-  return r.kind === "table" && TENANTED_TABLES.has(r.tableName);
+  return r.kind === "table" && REGISTRY_TABLES.has(r.tableName);
 }
 
 /**
@@ -406,32 +409,11 @@ export function assertTenancyStamped(node: RootOperationNode): void {
   }
 }
 
-const RAW_RELATION_SQL = /\b(?:from|join|select)\b/i;
-
-function rejectUnscopedRawSql(root: unknown): void {
-  walkNodes(root, (node) => {
-    if (!RawNode.is(node)) return;
-    if (node.sqlFragments.some((fragment) => RAW_RELATION_SQL.test(fragment))) {
-      throw new UnscopedRelationError(
-        "Raw SQL fragments that introduce a relation (SELECT/FROM/JOIN) are rejected in any position: they can bypass tenancy injection. Use traced table and column references instead.",
-      );
-    }
-    // `x IN ${sql.table("traces")}` reads a table with no FROM to scope.
-    if (node.parameters.some((parameter) => TableNode.is(parameter))) {
-      throw new UnscopedRelationError(
-        "A table reference inside raw SQL (sql.table) is rejected in any position: it reads a relation the tenancy pass cannot scope. Read the table through selectFrom/innerJoin or a subquery instead.",
-      );
-    }
-  });
-}
-
 /**
- * Rejects a standalone expression that reads a relation: a subquery, or a raw
- * fragment that introduces one. Outside a query there is no tenancy scope to
- * inject into it.
+ * Rejects a standalone expression that reads a relation: a subquery. Outside
+ * a query there is no tenancy scope to inject into it.
  */
 export function assertRelationFree(node: OperationNode): void {
-  rejectUnscopedRawSql(node);
   rejectSubqueries(node);
 }
 

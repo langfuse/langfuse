@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createTopicExecution,
+  deleteTopicAnalysis,
   readTopicExecutionSummary,
   listTopicExecutions,
   writeTopicExecution,
@@ -23,12 +24,28 @@ vi.mock("../../db", () => {
       data.forEach((row) => state.rows.set(String(row.id), row));
       return { count: data.length };
     },
+    deleteMany: async ({ where }: { where: Record<string, unknown> }) => {
+      let count = 0;
+      for (const [id, row] of state.rows.entries()) {
+        if (matches(row, where)) {
+          state.rows.delete(id);
+          count += 1;
+        }
+      }
+      return { count };
+    },
   };
   const batchAction = {
     findFirst: async ({ where }: { where: Record<string, unknown> }) =>
       [...state.batches.values()].find((row) => matches(row, where)) ?? null,
     findMany: async ({ where }: { where: Record<string, unknown> }) =>
       [...state.batches.values()].filter((row) => matches(row, where)),
+    delete: async ({ where }: { where: { id: string; projectId: string } }) => {
+      const row = state.batches.get(where.id)!;
+      if (row.projectId !== where.projectId) throw new Error("Scope mismatch");
+      state.batches.delete(where.id);
+      return row;
+    },
     create: async ({ data }: { data: Record<string, unknown> }) => {
       if (state.batches.has(String(data.id)))
         throw new Error("Duplicate execution");
@@ -238,5 +255,37 @@ describe("Topics execution store application contract", () => {
     );
     expect(state.batches.size).toBe(0);
     expect(state.rows.size).toBe(0);
+  });
+
+  it("deletes a snapshot execution and its clustering runs, rejecting non-snapshots", async () => {
+    const snapshot = await createTopicExecution(
+      {
+        ...input,
+        requestId: "req-snapshot",
+        analysis: { label: "Refund complaints", filter: [], seed: "seed" },
+      },
+      "hash-snapshot",
+      "user-1",
+    );
+    const plain = await createTopicExecution(
+      {
+        ...input,
+        requestId: "req-plain",
+      },
+      "hash-plain",
+      "user-1",
+    );
+
+    await expect(
+      deleteTopicAnalysis(input.projectId, plain.id),
+    ).rejects.toThrow("Topics snapshot not found in this project.");
+    expect(state.batches.has(plain.id)).toBe(true);
+
+    const deleted = await deleteTopicAnalysis(input.projectId, snapshot.id);
+    expect(deleted).toEqual({ id: snapshot.id, label: "Refund complaints" });
+    expect(state.batches.has(snapshot.id)).toBe(false);
+    expect(
+      [...state.rows.values()].some((row) => row.batchActionId === snapshot.id),
+    ).toBe(false);
   });
 });

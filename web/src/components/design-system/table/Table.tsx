@@ -14,13 +14,15 @@ import { type ComponentProps, useMemo } from "react";
 
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
+import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import DocPopup, { DocPopupTrigger } from "@/src/components/layouts/doc-popup";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 
 const INTERACTIVE_ROW_CLICK_SELECTOR =
   "a, button, input, select, textarea, summary, [role='button'], [role='link'], [data-row-click-ignore]";
+
+const LOADING_TEXT_LENGTHS = [14, 10, 12, 16] as const;
 
 function shouldIgnoreRowClickTarget(target: EventTarget | null) {
   if (!(target instanceof Element)) return false;
@@ -43,7 +45,7 @@ export interface TableProps<TData> {
   orderBy?: OrderByState;
   setOrderBy?: (state: OrderByState) => void;
   loadingRowCount?: number;
-  noResultsMessage?: React.ReactNode;
+  noResultsMessage?: string | null;
   onRowClick?: (row: TData, event?: React.MouseEvent) => void;
   getRowLabel?: (row: TData) => string;
   selectedRowId?: string | null;
@@ -55,6 +57,11 @@ export interface TableProps<TData> {
   /** `false` for a table that sits directly under a divider, such as page tabs. */
   topBorder?: boolean;
 }
+
+// A new empty array on every loading render counts as new data, and TanStack
+// then resets pagination in a microtask, which renders again: an endless loop
+// once a column reads the row model while loading.
+const NO_ROWS: never[] = [];
 
 export function Table<TData extends object>({
   tableName,
@@ -150,7 +157,7 @@ export function Table<TData extends object>({
     ];
   }, [actions, actionsDisabledReason, actionsVisibility, columns]);
   const table = useReactTable({
-    data: data.status === "success" ? data.data : [],
+    data: data.status === "success" ? data.data : NO_ROWS,
     columns: tableColumns,
     getCoreRowModel: getCoreRowModel(),
     getRowId: (row, index) =>
@@ -342,14 +349,13 @@ export function Table<TData extends object>({
                           {typeof loadingCell === "function" && loadingCell()}
                           {typeof loadingCell !== "function" && loadingCell}
                           {loadingCell === undefined && (
-                            <Skeleton
-                              className={cn(
-                                "h-4 min-w-12",
-                                (rowIndex + columnIndex) % 4 === 0 && "w-3/4",
-                                (rowIndex + columnIndex) % 4 === 1 && "w-1/2",
-                                (rowIndex + columnIndex) % 4 === 2 && "w-2/3",
-                                (rowIndex + columnIndex) % 4 === 3 && "w-5/6",
-                              )}
+                            <SkeletonText
+                              length={
+                                LOADING_TEXT_LENGTHS[
+                                  (rowIndex + columnIndex) %
+                                    LOADING_TEXT_LENGTHS.length
+                                ]!
+                              }
                             />
                           )}
                         </div>

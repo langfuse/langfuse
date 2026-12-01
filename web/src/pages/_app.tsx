@@ -22,7 +22,7 @@ import { NextAdapterPagesWithReadyGuard } from "@/src/utils/NextAdapterPagesWith
 import { QueryParamProvider } from "use-query-params";
 
 import "@/src/styles/globals.css";
-import { plexMono } from "@/src/styles/fonts";
+import { fontVariables } from "@/src/styles/fonts";
 import { AppLayout } from "@/src/components/layouts/app-layout/AppLayout";
 import { DefaultHead } from "@/src/components/layouts/default-head/DefaultHead";
 import { useEffect, useRef } from "react";
@@ -177,7 +177,7 @@ const MyApp: AppType<{ session: Session | null }> = ({
   );
 
   return (
-    <div className={`${plexMono.variable} contents`}>
+    <div className={`${fontVariables} contents`}>
       {/* Replaces Next's default `width=device-width` (next/head dedupes by
           name). `maximum-scale=1` stops iOS Safari auto-zooming a focused
           sub-16px field; iOS ignores `user-scalable=no` for user gestures, so
@@ -283,9 +283,10 @@ function UserTracking() {
         });
       }
 
-      // Sentry — user identity stays on setUser; v4 is a boolean tag only
+      // Sentry — id only. Email must not reach events or static-lifecycle spans
+      // (shared US org, including HIPAA). dataCollection.userInfo:false does
+      // not scrub values set here.
       setUser({
-        email: sessionUser.email ?? undefined,
         id: sessionUser.id ?? undefined,
       });
       setV4BetaEnabledSentryTag(sessionUser.v4BetaEnabled);

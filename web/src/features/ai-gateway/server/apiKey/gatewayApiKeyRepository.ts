@@ -4,6 +4,11 @@ import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
+import {
+  GATEWAY_SPEND_LIMIT_DTO_SELECT,
+  toGatewaySpendLimitDto,
+} from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitDto";
+import { gatewaySpendLimitsNotOwnedBy } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitsNotOwnedBy";
 
 const GATEWAY_API_KEY_SELECT = {
   metadata: true,
@@ -19,24 +24,6 @@ const GATEWAY_API_KEY_SELECT = {
       lastUsedAt: true,
       createdByUserId: true,
       user: { select: { name: true, email: true, image: true } },
-    },
-  },
-} as const;
-
-/**
- * List rows also carry the key's first spend limit, so the edit dialog can show
- * it, and whether there are more, which the dialog cannot edit.
- */
-const GATEWAY_API_KEY_LIST_SELECT = {
-  ...GATEWAY_API_KEY_SELECT,
-  apiKey: {
-    select: {
-      ...GATEWAY_API_KEY_SELECT.apiKey.select,
-      gatewaySpendLimits: {
-        select: { interval: true, limitUsd: true },
-        orderBy: { createdAt: "asc" },
-        take: 2,
-      },
     },
   },
 } as const;
@@ -101,7 +88,7 @@ export class GatewayApiKeyRepository {
     };
     const findPage = this.prisma.gatewayApiKeyAssociation.findMany({
       where,
-      select: GATEWAY_API_KEY_LIST_SELECT,
+      select: gatewayApiKeyListSelect(params.ownerUserId),
       orderBy: [gatewayApiKeyOrderBy(params.orderBy), { apiKeyId: "desc" }],
       take: params.limit,
       skip: params.page * params.limit,
@@ -111,16 +98,17 @@ export class GatewayApiKeyRepository {
       this.prisma.gatewayApiKeyAssociation.count({ where }),
     ]);
     const data = rows.map(
-      ({ apiKey: { gatewaySpendLimits, ...apiKey }, ...row }) => ({
+      ({ apiKey: { gatewaySpendLimits, _count, ...apiKey }, ...row }) => ({
         ...row,
         apiKey,
         spendLimit: gatewaySpendLimits[0]
-          ? {
-              interval: gatewaySpendLimits[0].interval,
-              limitUsd: gatewaySpendLimits[0].limitUsd.toNumber(),
-            }
+          ? toGatewaySpendLimitDto(gatewaySpendLimits[0])
           : null,
         hasSeveralSpendLimits: gatewaySpendLimits.length > 1,
+        // Members may reset only budgets they set, never an admin's or the default.
+        canResetBudget:
+          params.ownerUserId === undefined ||
+          (gatewaySpendLimits.length > 0 && _count.gatewaySpendLimits === 0),
       }),
     );
     return { data, totalCount };
@@ -209,7 +197,7 @@ export class GatewayApiKeyRepository {
 }
 
 /** gatewayApiKeyWhere scopes gateway keys to the organization and, when set, to the user the keys are bound to. */
-function gatewayApiKeyWhere(params: {
+export function gatewayApiKeyWhere(params: {
   organizationId: string;
   ownerUserId?: string;
 }) {
@@ -221,7 +209,7 @@ function gatewayApiKeyWhere(params: {
 }
 
 /** gatewayApiKeySearch matches the key name or the name or email of the user the key is bound to. */
-function gatewayApiKeySearch(searchQuery: string) {
+export function gatewayApiKeySearch(searchQuery: string) {
   const contains = {
     contains: escapeSqlLikePattern(searchQuery),
     mode: "insensitive",
@@ -257,4 +245,35 @@ function gatewayApiKeyOrderBy(
     default:
       return { apiKey: { createdAt: "desc" } };
   }
+}
+
+/**
+ * List rows also carry the key's first spend limit, so the edit dialog can show
+ * it, and whether there are more, which the dialog cannot edit.
+ */
+function gatewayApiKeyListSelect(ownerUserId: string | undefined) {
+  return {
+    ...GATEWAY_API_KEY_SELECT,
+    apiKey: {
+      select: {
+        ...GATEWAY_API_KEY_SELECT.apiKey.select,
+        gatewaySpendLimits: {
+          select: GATEWAY_SPEND_LIMIT_DTO_SELECT,
+          orderBy: { createdAt: "asc" },
+          take: 2,
+        },
+        // Counts every limit, so members see the same answer the reset check gives.
+        _count: {
+          select: {
+            gatewaySpendLimits: {
+              where:
+                ownerUserId === undefined
+                  ? {}
+                  : gatewaySpendLimitsNotOwnedBy(ownerUserId),
+            },
+          },
+        },
+      },
+    },
+  } as const;
 }

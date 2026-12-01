@@ -64,7 +64,10 @@ import {
   convertRecordValuesToString,
   overwriteObject,
 } from "./utils";
-import { resolveAiGatewayAttribution } from "./aiGatewayAttribution";
+import {
+  isAiGatewayCalculatedCost,
+  resolveAiGatewayAttribution,
+} from "./aiGatewayAttribution";
 import { randomUUID } from "crypto";
 import { SpanKind } from "@opentelemetry/api";
 import { ClickhouseReadSkipCache } from "../../utils/clickhouseReadSkipCache";
@@ -74,9 +77,13 @@ import { applyObservationFieldOverflow } from "../../features/observation-field-
  * Parse a value to a UInt16-compatible number (0–65535).
  * Returns undefined if the value is nullish or not a valid UInt16 integer.
  */
-function parseUInt16(value: string | null | undefined): number | undefined {
+function parseUInt16(
+  value: string | number | null | undefined,
+): number | undefined {
   if (value == null) return undefined;
-  const num = parseInt(value, 10);
+  // parseInt stringifies a number first, and 1e21 and above stringify in
+  // exponent notation, so parseInt(1e21) is 1.
+  const num = typeof value === "number" ? value : parseInt(value, 10);
   if (!Number.isInteger(num) || num < 0 || num > 65535) return undefined;
   return num;
 }
@@ -395,7 +402,12 @@ export class IngestionService {
       provided_usage_details: eventData.providedUsageDetails ?? {},
       usage_details:
         generationUsage?.usage_details ?? eventData.usageDetails ?? {},
-      provided_cost_details: eventData.providedCostDetails ?? {},
+      provided_cost_details: isAiGatewayCalculatedCost({
+        ingestionApiKey: eventData.ingestionApiKey,
+        metadata,
+      })
+        ? {}
+        : (eventData.providedCostDetails ?? {}),
       cost_details:
         generationUsage?.cost_details ?? eventData.costDetails ?? {},
 
@@ -472,10 +484,10 @@ export class IngestionService {
    * Use ClickHouse's sizing DEFAULT when detected, otherwise retain the legacy
    * JSON byte estimate. The supplied record is not mutated, and its raw OTEL
    * size is not sent to ClickHouse. Legacy estimates are returned with the row
-   * for reuse by trace batching.
+   * for reuse by trace dispatch.
    *
    * @param eventRecord - The event record to write
-   * @returns The accepted post-overflow row, for trace-batch capacity estimates
+   * @returns The accepted post-overflow row, for trace dispatch capacity estimates
    */
   public async writeEventRecord(
     eventRecord: EventRecordInsertType,
@@ -645,9 +657,10 @@ export class IngestionService {
               scoreId: entityId,
               projectId,
             });
-            const rawMetadata = scoreEvent.body.metadata
-              ? convertJsonSchemaToRecord(scoreEvent.body.metadata)
-              : {};
+            const rawMetadata =
+              scoreEvent.body.metadata != null
+                ? convertJsonSchemaToRecord(scoreEvent.body.metadata)
+                : {};
             const evaluationFields =
               scoreEvent.body as ScoreEventType["body"] & {
                 evaluatorId?: string;
@@ -1606,9 +1619,10 @@ export class IngestionService {
         //   : undefined) as number, // Casting here is dirty, but our requirement is to have a start_time _after_ the merge
         name: trace.body.name,
         user_id: trace.body.userId,
-        metadata: trace.body.metadata
-          ? convertJsonSchemaToRecord(trace.body.metadata)
-          : {},
+        metadata:
+          trace.body.metadata != null
+            ? convertJsonSchemaToRecord(trace.body.metadata)
+            : {},
         release: trace.body.release,
         version: trace.body.version,
         project_id: projectId,
@@ -1758,9 +1772,10 @@ export class IngestionService {
           "completionStartTime" in obs.body && obs.body.completionStartTime
             ? toClickhouseDateTime(obs.body.completionStartTime)
             : undefined,
-        metadata: obs.body.metadata
-          ? convertJsonSchemaToRecord(obs.body.metadata)
-          : {},
+        metadata:
+          obs.body.metadata != null
+            ? convertJsonSchemaToRecord(obs.body.metadata)
+            : {},
         provided_model_name: "model" in obs.body ? obs.body.model : undefined,
         model_parameters:
           "modelParameters" in obs.body

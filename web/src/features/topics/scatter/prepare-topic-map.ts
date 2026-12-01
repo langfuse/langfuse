@@ -29,6 +29,10 @@ type MapZone = {
   bounds: Bounds;
   x: number;
   y: number;
+  /** The member nearest the center, where the label sits so it stays on the cluster. */
+  anchor: { x: number; y: number };
+  /** The topic's core overlaps a larger topic's, so its name waits until zoomed in. */
+  overlapsLarger: boolean;
   countLabel: string;
   shareLabel: string;
 };
@@ -48,13 +52,6 @@ type TopicMapNode = {
   center: MapPosition;
   worldPosition: MapPosition;
   rect: MapRectangle;
-  cornerRadius: number;
-  expansion: number;
-  backgroundOpacity: number;
-  strokeOpacity: number;
-  textOpacity: number;
-  fontSize: number;
-  excerpt: string;
 };
 export type TopicMapNodeFrame = {
   model: TopicMapModel;
@@ -84,7 +81,8 @@ function pointBounds(points: { x: number; y: number }[]): Bounds {
   return { minX, maxX, minY, maxY };
 }
 
-function baseScale(bounds: Bounds, size: Size) {
+/** @internal */
+export function baseScale(bounds: Bounds, size: Size) {
   return Math.min(
     Math.max(size.width - 100, 1) / Math.max(bounds.maxX - bounds.minX, 0.1),
     Math.max(size.height - 100, 1) / Math.max(bounds.maxY - bounds.minY, 0.1),
@@ -102,7 +100,8 @@ export function fitCamera(bounds: Bounds, whole: Bounds, size: Size): Camera {
   };
 }
 
-function screenPoint(
+/** @knipignore Shared projection for geometry tests and plot interaction stories. */
+export function screenPoint(
   point: { x: number; y: number },
   camera: Camera,
   bounds: Bounds,
@@ -203,10 +202,13 @@ export function prepareTopicMap(
       points: members,
       bounds: pointBounds(members),
       ...center,
+      anchor: nearestPoint(members, center),
+      overlapsLarger: false,
       countLabel: `${members.length.toLocaleString()} mapped traces`,
       shareLabel: `${Math.round((members.length / Math.max(points.length, 1)) * 100)}% of map`,
     };
   }).sort((a, b) => b.points.length - a.points.length);
+  markOverlappingTopics(zones);
   return {
     points,
     zones,
@@ -216,13 +218,47 @@ export function prepareTopicMap(
   };
 }
 
+const isTopicZone = (id: string) => id !== "outliers" && id !== "awaiting_map";
+
+function nearestPoint(points: MapPoint[], center: { x: number; y: number }) {
+  let best = points[0]!;
+  let bestDistance = Infinity;
+  for (const point of points) {
+    const distance = (point.x - center.x) ** 2 + (point.y - center.y) ** 2;
+    if (distance < bestDistance) [best, bestDistance] = [point, distance];
+  }
+  return { x: best.x, y: best.y };
+}
+
+/** Median member distance to the center, so a few strays don't inflate the core. */
+function coreRadius(zone: MapZone) {
+  const distances = zone.points
+    .map((point) => Math.hypot(point.x - zone.x, point.y - zone.y))
+    .sort((a, b) => a - b);
+  return distances[Math.floor(distances.length / 2)] ?? 0;
+}
+
+/**
+ * Flags topics whose core sits inside a larger topic's. Zoom scales distances and
+ * radii alike, so this is decided once per map. Zones arrive largest first.
+ */
+function markOverlappingTopics(zones: MapZone[]) {
+  const cores: { zone: MapZone; radius: number }[] = [];
+  for (const zone of zones) {
+    if (!isTopicZone(zone.id)) continue;
+    const radius = coreRadius(zone);
+    zone.overlapsLarger = cores.some(
+      (larger) =>
+        Math.hypot(zone.x - larger.zone.x, zone.y - larger.zone.y) <
+        0.5 * (radius + larger.radius),
+    );
+    cores.push({ zone, radius });
+  }
+}
+
 function smoothStep(from: number, to: number, value: number) {
   const progress = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return progress * progress * (3 - 2 * progress);
-}
-
-function readingNodeSize(size: Size) {
-  return { width: Math.max(6, Math.min(264, size.width - 48)), height: 144 };
 }
 
 export function prepareMapNodes(
@@ -233,116 +269,37 @@ export function prepareMapNodes(
   readingTopic: string | null = null,
   matchingTraceIds?: ReadonlySet<string>,
 ): TopicMapNodeFrame {
-  const full = readingNodeSize(size);
-  // Dots stay dots at any zoom; summaries show in the hover card instead of cards.
-  const blend = 0;
-  const cells = new Map<string, number[]>();
-  const cellWidth = full.width + 8;
-  const cellHeight = full.height + 8;
-  const prepared = model.points.map((point, index) => {
-    const worldPosition = { x: point.x, y: point.y };
-    const projected = screenPoint(worldPosition, camera, model.bounds, size);
-    const depth = point.depth * (1 - blend);
-    const center = {
-      x: projected.x + pointer.x * depth * 6,
-      y: projected.y + pointer.y * depth * 6,
-    };
-    const diameter = (5 + depth) * Math.sqrt(Math.min(camera.zoom, 4));
-    const matchesFilters =
-      (!readingTopic || point.groupId === readingTopic) &&
-      (!matchingTraceIds || matchingTraceIds.has(point.traceId));
-    const growth = matchesFilters ? blend : 0;
-    const growWidth = (full.width - diameter) * growth;
-    const growHeight = (full.height - diameter) * growth;
-    const cellX = Math.floor(center.x / cellWidth);
-    const cellY = Math.floor(center.y / cellHeight);
-    const key = `${cellX},${cellY}`;
-    const cell = cells.get(key) ?? [];
-    cell.push(index);
-    cells.set(key, cell);
-    return {
-      point,
-      matchesFilters,
-      worldPosition,
-      center,
-      diameter,
-      growWidth,
-      growHeight,
-      growth,
-      cellX,
-      cellY,
-    };
-  });
-  const axisLimit = (distance: number, base: number, growth: number) => {
-    if (growth > 0) return (Math.abs(distance) - base - 8) / growth;
-    return Math.abs(distance) >= base + 8 ? Infinity : -Infinity;
-  };
+  // Dots stay dots at any zoom; summaries show in the hover card.
   const nodeById = new Map<string, TopicMapNode>();
   const nodes: TopicMapNode[] = [];
-  for (const item of prepared) {
-    let clearance = 1;
-    if (item.growth) {
-      neighbors: for (let x = item.cellX - 1; x <= item.cellX + 1; x++) {
-        for (let y = item.cellY - 1; y <= item.cellY + 1; y++) {
-          for (const index of cells.get(`${x},${y}`) ?? []) {
-            const other = prepared[index];
-            if (other === item) continue;
-            const base = (item.diameter + other.diameter) / 2;
-            const limit = Math.max(
-              0,
-              Math.min(
-                1,
-                Math.max(
-                  axisLimit(
-                    item.center.x - other.center.x,
-                    base,
-                    (item.growWidth + other.growWidth) / 2,
-                  ),
-                  axisLimit(
-                    item.center.y - other.center.y,
-                    base,
-                    (item.growHeight + other.growHeight) / 2,
-                  ),
-                ),
-              ),
-            );
-            clearance = Math.min(clearance, limit);
-            if (!clearance) break neighbors;
-          }
-        }
-      }
-    }
-    const width = item.diameter + item.growWidth * clearance;
-    const height = item.diameter + item.growHeight * clearance;
-    const expansion = item.growth * clearance;
-    const smaller = Math.min(width, height);
-    const textOpacity = smoothStep(76, 132, width) * smoothStep(30, 64, height);
-    const node: TopicMapNode = {
-      point: item.point,
-      matchesFilters: item.matchesFilters,
-      center: item.center,
-      worldPosition: item.worldPosition,
-      rect: {
-        x: item.center.x - width / 2,
-        y: item.center.y - height / 2,
-        width,
-        height,
-      },
-      cornerRadius:
-        smaller / 2 + (Math.min(8, smaller / 2) - smaller / 2) * textOpacity,
-      expansion,
-      backgroundOpacity: textOpacity,
-      strokeOpacity: textOpacity,
-      textOpacity,
-      fontSize: 9 + smoothStep(100, 264, width) * 3,
-      excerpt: item.point.summary,
+  for (const point of model.points) {
+    const worldPosition = { x: point.x, y: point.y };
+    const projected = screenPoint(worldPosition, camera, model.bounds, size);
+    const center = {
+      x: projected.x + pointer.x * point.depth * 6,
+      y: projected.y + pointer.y * point.depth * 6,
     };
-    nodeById.set(item.point.traceId, node);
+    const diameter = (5 + point.depth) * Math.sqrt(Math.min(camera.zoom, 4));
+    const node: TopicMapNode = {
+      point,
+      matchesFilters:
+        (!readingTopic || point.groupId === readingTopic) &&
+        (!matchingTraceIds || matchingTraceIds.has(point.traceId)),
+      center,
+      worldPosition,
+      rect: {
+        x: center.x - diameter / 2,
+        y: center.y - diameter / 2,
+        width: diameter,
+        height: diameter,
+      },
+    };
+    nodeById.set(point.traceId, node);
     if (
       node.rect.x <= size.width &&
-      node.rect.x + width >= 0 &&
+      node.rect.x + diameter >= 0 &&
       node.rect.y <= size.height &&
-      node.rect.y + height >= 0
+      node.rect.y + diameter >= 0
     )
       nodes.push(node);
   }
@@ -367,32 +324,79 @@ type MapTextLabel = {
   description: string;
   rect: MapRectangle;
   fontSize: number;
+  /** Collision visibility; follows the camera and must not lag behind it. */
   opacity: number;
+  /** Selection and filter dimming, independent of placement. */
+  emphasis: number;
   detailOpacity: number;
+  /** The topic the user selected; its name is always shown at full strength. */
+  selected: boolean;
 };
 
-export function prepareMapTextLabels(frame: TopicMapNodeFrame): MapTextLabel[] {
+/** Pixels of clear space over which a crowded label fades back in. */
+const labelFadeGap = 16;
+
+/** Upper-bound bold title width in ems, so short names are not clipped by their box. */
+function titleEms(title: string) {
+  let ems = 0.5;
+  for (const char of title) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code >= 0x2e80 || char === "M" || char === "W") ems += 1;
+    else if (char !== char.toLowerCase()) ems += 0.75;
+    else ems += 0.62;
+  }
+  return ems;
+}
+
+/** Largest axis gap between two rectangles; negative only when they intersect. */
+function rectangleGap(a: MapRectangle, b: MapRectangle) {
+  return Math.max(
+    a.x - (b.x + b.width),
+    b.x - (a.x + a.width),
+    a.y - (b.y + b.height),
+    b.y - (a.y + a.height),
+  );
+}
+
+/** Lower ranks claim label space first: the selected topic, then topics by size. */
+function labelRank(label: MapTextLabel) {
+  return label.selected ? 0 : 1;
+}
+
+/** `pickedTopic` is a topic chosen outside the map, such as from the topic list. */
+export function prepareMapTextLabels(
+  frame: TopicMapNodeFrame,
+  pickedTopic: string | null = null,
+): MapTextLabel[] {
   const { camera, model, size, readingTopic, matchingTraceIds } = frame;
-  const visibility = smoothStep(1.5, 3, camera.zoom);
-  if (!visibility) return [];
   const detailOpacity = smoothStep(3.5, 7, camera.zoom);
   const labels: MapTextLabel[] = [];
-  const fontSize = 15 + smoothStep(3, 8, camera.zoom) * 3;
+  const fontSize =
+    13 +
+    smoothStep(1, 2.5, camera.zoom) * 2 +
+    smoothStep(3, 8, camera.zoom) * 3;
   const visible = (rect: MapRectangle) =>
     rect.x + rect.width > 0 &&
     rect.y + rect.height > 0 &&
     rect.x < size.width &&
     rect.y < size.height;
   for (const zone of frame.zones) {
+    // Unassigned and awaiting traces are not a topic, so they get no name on the map.
+    if (!isTopicZone(zone.id)) continue;
+    const selected = zone.id === readingTopic || zone.id === pickedTopic;
+    // Zoomed out, only distinct topics are named; overlapping ones fade in with zoom.
+    const reveal =
+      zone.overlapsLarger && !selected ? smoothStep(2, 3.5, camera.zoom) : 1;
+    if (reveal === 0) continue;
+    const titleWidth = titleEms(zone.name) * fontSize;
     const width = Math.min(
-      Math.max(120, zone.name.length * fontSize * 0.55),
+      // Short names hug their text until the description needs room.
+      Math.max(64 + 136 * detailOpacity, titleWidth),
       260,
       Math.max(80, size.width - 32),
     );
     const titleHeight =
-      Math.min(2, Math.ceil((zone.name.length * fontSize * 0.55) / width)) *
-      fontSize *
-      1.2;
+      Math.min(2, Math.ceil(titleWidth / width)) * fontSize * 1.2;
     const height = titleHeight + 40 * detailOpacity;
     const topLeft = screenPoint(
       { x: zone.bounds.minX, y: zone.bounds.maxY },
@@ -412,8 +416,20 @@ export function prepareMapTextLabels(frame: TopicMapNodeFrame): MapTextLabel[] {
     const bottom = Math.min(size.height, bottomRight.y);
     // A zone keeps one geographic label as its center moves beyond the viewport.
     // Clamping to the visible intersection is continuous through pan and zoom.
-    if (right < left || bottom < top) continue;
-    const center = screenPoint(zone, camera, model.bounds, size);
+    // Names fade in over the last pixels as a topic's bounds cross the viewport
+    // edge, so a clamped label never claims its space in a single frame.
+    const entering = smoothStep(
+      0,
+      24,
+      Math.min(
+        bottomRight.x,
+        size.width - topLeft.x,
+        bottomRight.y,
+        size.height - topLeft.y,
+      ),
+    );
+    if (right < left || bottom < top || entering === 0) continue;
+    const center = screenPoint(zone.anchor, camera, model.bounds, size);
     const xInset = Math.min(width / 2 + 12, (right - left) / 2);
     const yInset = Math.min(height / 2 + 12, (bottom - top) / 2);
     const x = Math.max(left + xInset, Math.min(right - xInset, center.x));
@@ -444,51 +460,59 @@ export function prepareMapTextLabels(frame: TopicMapNodeFrame): MapTextLabel[] {
       description: zone.description,
       rect,
       fontSize,
-      opacity:
-        visibility *
-        (readingTopic && readingTopic !== zone.id ? 0.4 : 0.6) *
-        (matchesFilters ? 1 : 0.15),
+      // Placement starts from the overlap and edge gates, so a hidden name claims no space.
+      opacity: reveal * entering,
+      emphasis: selected
+        ? 1
+        : (readingTopic ? 0.4 : 1) * (matchesFilters ? 1 : 0.15),
       detailOpacity,
+      selected,
     });
   }
 
-  const shown: MapTextLabel[] = [];
-  for (const label of labels) {
-    let separation = 1;
-    for (const other of shown) {
-      const x =
-        Math.abs(
-          label.rect.x +
-            label.rect.width / 2 -
-            other.rect.x -
-            other.rect.width / 2,
-        ) /
-        ((label.rect.width + other.rect.width) / 2 + 16);
-      const y =
-        Math.abs(
-          label.rect.y +
-            label.rect.height / 2 -
-            other.rect.y -
-            other.rect.height / 2,
-        ) /
-        ((label.rect.height + other.rect.height) / 2 + 12);
-      separation = Math.min(separation, smoothStep(0.8, 1.15, Math.max(x, y)));
-    }
-    label.opacity *= separation;
-    if (label.opacity > 0.01) shown.push(label);
-  }
-  return labels;
+  return placeLabels(labels);
 }
 
-function roundedDistance(node: TopicMapNode, at: MapPosition) {
-  const radius = node.cornerRadius;
-  const dx = Math.abs(at.x - node.center.x) - node.rect.width / 2 + radius;
-  const dy = Math.abs(at.y - node.center.y) - node.rect.height / 2 + radius;
-  return (
-    Math.min(Math.max(dx, dy), 0) +
-    Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) -
-    radius
-  );
+/**
+ * Greedy placement in rank order. A label's placement drops as its clear space
+ * to earlier labels shrinks, weighted by how strongly each earlier label claims
+ * its spot. A label claims fully before it becomes visible, so visible labels
+ * never overlap, and every step is continuous in the camera, so names fade
+ * rather than pop while zooming or panning. Dimming does not affect placement,
+ * so filtering never reshuffles which names are shown.
+ */
+function placeLabels(labels: MapTextLabel[]): MapTextLabel[] {
+  const placed: { rect: MapRectangle; claim: number }[] = [];
+  const opacityById = new Map<string, number>();
+  const byRank = labels
+    .map((label, order) => ({
+      label,
+      order,
+      rank: labelRank(label),
+    }))
+    .sort((a, b) => a.rank - b.rank || a.order - b.order);
+  for (const { label } of byRank) {
+    let placement = label.opacity;
+    for (const other of placed)
+      placement = Math.min(
+        placement,
+        1 -
+          other.claim *
+            (1 -
+              smoothStep(
+                0,
+                labelFadeGap,
+                rectangleGap(label.rect, other.rect),
+              )),
+      );
+    opacityById.set(label.id, smoothStep(0.5, 1, placement));
+    const claim = smoothStep(0, 0.5, placement);
+    if (claim > 0) placed.push({ rect: label.rect, claim });
+  }
+  return labels.map((label) => ({
+    ...label,
+    opacity: opacityById.get(label.id) ?? 0,
+  }));
 }
 
 export function hitMapNode(
@@ -499,8 +523,8 @@ export function hitMapNode(
   let distance = Infinity;
   let inside = false;
   for (const node of frame.nodes) {
-    const contains = roundedDistance(node, at) <= 0;
     const proximity = Math.hypot(node.center.x - at.x, node.center.y - at.y);
+    const contains = proximity <= node.rect.width / 2;
     if (!contains && (inside || proximity > 12)) continue;
     if (
       (contains && !inside) ||
@@ -516,7 +540,7 @@ export function hitMapNode(
   return nearest?.point ?? null;
 }
 
-/** Topic halos fade out as you zoom in, so close clusters keep a clean background, as in the original map. */
+/** Topic halos fade out as you zoom in, so close clusters keep a clean background. */
 export function haloVisibility(zoom: number) {
   return 1 - smoothStep(3, 10, zoom);
 }
@@ -640,7 +664,6 @@ type TraceHover = {
   position: MapPosition;
   card: MapHoverRectangle;
   excerpt: string;
-  reading: boolean;
 };
 type ZoneHover = MapZone & {
   position: MapPosition;
@@ -651,15 +674,10 @@ export function prepareMapHover(
   frame: TopicMapNodeFrame,
   hoveredId: string | null,
   hoveredZoneId: string | null,
-  showInlineTrace = false,
 ): { traces: TraceHover[]; zones: ZoneHover[] } {
   const node = hoveredId ? frame.nodeById.get(hoveredId) : undefined;
   if (node) {
-    if (
-      (!showInlineTrace && node.textOpacity >= 0.9) ||
-      !frame.nodes.includes(node)
-    )
-      return { traces: [], zones: [] };
+    if (!frame.nodes.includes(node)) return { traces: [], zones: [] };
     const card = hoverRectangle(node.rect, frame.size, {
       width: 264,
       height: 184,
@@ -675,8 +693,7 @@ export function prepareMapHover(
               node,
               position: node.center,
               card,
-              excerpt: node.excerpt,
-              reading: true,
+              excerpt: node.point.summary,
             },
           ]
         : [],
