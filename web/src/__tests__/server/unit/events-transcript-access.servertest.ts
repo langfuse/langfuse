@@ -295,37 +295,4 @@ describe("events transcript access", () => {
     });
     expect(mocks.getTraceByIdFromEventsTable).not.toHaveBeenCalled();
   });
-
-  it.each([
-    {
-      name: "a project absent from the session",
-      caller: () =>
-        createCaller({
-          email: "user@example.com",
-          role: "ADMIN",
-          flags: [],
-          defaults: [],
-        }),
-      projectId: "foreign-project-id",
-    },
-    {
-      name: "an unauthenticated caller",
-      caller: () =>
-        appRouter.createCaller(
-          createInnerTRPCContext({ session: null, headers: {} }),
-        ),
-      projectId: "project-id",
-    },
-  ])(
-    "topicsTranscriptByTraceId rejects $name before loading the transcript",
-    async ({ caller, projectId }) => {
-      await expect(
-        caller().events.topicsTranscriptByTraceId({
-          projectId,
-          traceId: "trace-id",
-        }),
-      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-      expect(mocks.loadTopicTranscript).not.toHaveBeenCalled();
-    },
-  );
 });

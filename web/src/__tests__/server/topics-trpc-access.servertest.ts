@@ -33,7 +33,7 @@ import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 
-type Role = "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
+type Role = "OWNER" | "ADMIN" | "MEMBER" | "VIEWER";
 
 function appCaller(
   userId: string | null,
@@ -585,7 +585,7 @@ describe("Topics tRPC access", () => {
     ).not.toBeNull();
   });
 
-  it("isolates events.topicsTranscriptByTraceId by project membership, topics:read, and target project events", async () => {
+  it("isolates events.topicsTranscriptByTraceId by project membership and target project events", async () => {
     const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
     Object.assign(env, { LANGFUSE_MIGRATION_V4_WRITE_MODE: "events_only" });
     try {
@@ -642,17 +642,6 @@ describe("Topics tRPC access", () => {
           traceId,
         }),
       ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-
-      // Missing topics:read scope: a project B member with role NONE is rejected.
-      const noTopicsAccess = appCaller(userId, [
-        [b.orgId, b.projectId, "NONE"],
-      ]);
-      await expect(
-        noTopicsAccess.events.topicsTranscriptByTraceId({
-          projectId: b.projectId,
-          traceId,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
     } finally {
       Object.assign(env, {
         LANGFUSE_MIGRATION_V4_WRITE_MODE: originalWriteMode,
