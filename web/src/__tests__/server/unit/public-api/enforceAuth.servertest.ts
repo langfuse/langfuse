@@ -450,7 +450,7 @@ describe("enforceAuth incorrect project ids", () => {
       expect(recordIncrement).toHaveBeenCalledWith(
         "langfuse.authz.project_id",
         1,
-        { matches: "false", incorrect_sources: source },
+        { source, value: "mismatch" },
       );
       expect(authSpan.setAttribute).toHaveBeenCalledWith(
         `langfuse.authz.project_id.${source}`,
@@ -484,7 +484,12 @@ describe("enforceAuth incorrect project ids", () => {
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.authz.project_id",
       1,
-      { matches: "false", incorrect_sources: "project_header,url_query" },
+      { source: "project_header", value: "mismatch" },
+    );
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.authz.project_id",
+      1,
+      { source: "url_query", value: "mismatch" },
     );
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
@@ -533,12 +538,42 @@ describe("enforceAuth incorrect project ids", () => {
       context: key(),
     });
     await enforceAuth({ req: request, action: "traces:read" });
-    expect(recordIncrement).toHaveBeenCalledWith(
+    expect(recordIncrement).toHaveBeenCalledTimes(4);
+    expect(recordIncrement).not.toHaveBeenCalledWith(
       "langfuse.authz.project_id",
       1,
-      { matches: "true", incorrect_sources: "none" },
+      expect.objectContaining({ value: "mismatch" }),
     );
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it("counts every request source as a match, mismatch or absent", async () => {
+    await enforceAuth({
+      req: req(
+        { projectId: "prj_2" },
+        { "langfuse-project-id": PRJ },
+        "/api/public/traces?projectId=prj_2",
+      ),
+      action: "traces:read",
+    });
+    expect(vi.mocked(recordIncrement).mock.calls).toEqual([
+      [
+        "langfuse.authz.project_id",
+        1,
+        { source: "auth_header", value: "absent" },
+      ],
+      [
+        "langfuse.authz.project_id",
+        1,
+        { source: "project_header", value: "match" },
+      ],
+      ["langfuse.authz.project_id", 1, { source: "url_path", value: "absent" }],
+      [
+        "langfuse.authz.project_id",
+        1,
+        { source: "url_query", value: "mismatch" },
+      ],
+    ]);
   });
 
   it("still refuses a project key whose path names another project", async () => {
