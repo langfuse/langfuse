@@ -126,12 +126,11 @@ export async function listTopicFacetUpdates(
   });
   return rows.flatMap((row) => {
     const version = row.versions[0];
-    if (version?.prompt == null) return [];
+    if (!version) return [];
     const update = resolveBuiltInTopicFacetUpdate({
       id: row.id,
       name: row.name,
-      prompt: version.prompt,
-      builtInVersion: version.builtInVersion,
+      version: version.version,
     });
     return update ? [update] : [];
   });
@@ -163,13 +162,13 @@ export async function createBuiltInTopicFacetVersions(
         !resolveBuiltInTopicFacetUpdate({
           id: facetId,
           name: facet.name,
-          prompt: last?.prompt ?? "",
-          builtInVersion: last?.builtInVersion ?? null,
+          version: last?.version ?? 0,
         })
       )
         throw new InvalidRequestError(`${facet.name} is already up to date.`);
       const latest = latestBuiltInTopicFacetVersion(entry);
-      const version = (last?.version ?? 0) + 1;
+      // Numbered like the catalog, so a version compares across projects.
+      const version = latest.version;
       await tx.evaluatorVersion.create({
         data: {
           evaluatorId: facetId,
@@ -178,7 +177,6 @@ export async function createBuiltInTopicFacetVersions(
           outputDefinition: latest.outputDefinition as
             | Prisma.InputJsonValue
             | undefined,
-          builtInVersion: latest.version,
         },
       });
       await tx.evaluator.update({

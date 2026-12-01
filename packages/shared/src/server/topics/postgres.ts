@@ -171,12 +171,12 @@ export async function ensureDefaultTopicFacets(
             isBuiltIn: true,
             versions: {
               create: {
-                version: 1,
+                // Numbered like the catalog, so a version compares across projects.
+                version: latest.version,
                 prompt: latest.prompt,
                 outputDefinition: latest.outputDefinition as
                   | Prisma.InputJsonValue
                   | undefined,
-                builtInVersion: latest.version,
               },
             },
           },

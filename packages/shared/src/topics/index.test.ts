@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILT_IN_TOPIC_FACETS,
   orderByFacetIds,
   resolveBuiltInTopicFacetUpdate,
   sortTopicFacets,
@@ -45,31 +44,44 @@ describe("orderByFacetIds", () => {
 });
 
 describe("resolveBuiltInTopicFacetUpdate", () => {
-  const issues = BUILT_IN_TOPIC_FACETS.find(({ name }) => name === "Issues")!;
-  const facet = { id: "issues", name: "Issues", builtInVersion: null };
+  const version = (n: number, changes: string[]) => ({
+    version: n,
+    prompt: `v${n}`,
+    changes,
+  });
+  const catalog = [
+    {
+      name: "Issues",
+      description: "",
+      versions: [
+        version(1, []),
+        version(2, ["Second change"]),
+        version(3, ["Third change"]),
+      ],
+    },
+  ];
 
-  it("matches an untracked stored prompt and merges the changes of every newer version", () => {
+  it("offers the newest version with the changes of every version after the stored one", () => {
     expect(
-      resolveBuiltInTopicFacetUpdate({
-        ...facet,
-        prompt: `${issues.versions[0].prompt}\n`,
-      }),
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 1 },
+        catalog,
+      ),
     ).toEqual({
       facetId: "issues",
       name: "Issues",
       currentVersion: 1,
       latestVersion: 3,
-      changes: [...issues.versions[1].changes, ...issues.versions[2].changes],
+      changes: ["Second change", "Third change"],
     });
   });
 
   it("reports no update for the newest version", () => {
     expect(
-      resolveBuiltInTopicFacetUpdate({
-        ...facet,
-        prompt: "edited",
-        builtInVersion: 3,
-      }),
+      resolveBuiltInTopicFacetUpdate(
+        { id: "issues", name: "Issues", version: 3 },
+        catalog,
+      ),
     ).toBeNull();
   });
 });
