@@ -1,0 +1,136 @@
+name: Langfuse Skills Sync
+
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: langfuse-skills-sync
+  cancel-in-progress: true
+
+env:
+  BOT_BRANCH: langfuse-skills-sync-bot
+  GENERATED_FILE: packages/langfuse-skills/src/generated/skills.js
+
+jobs:
+  sync:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    environment: pr-automation
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          pnpm --filter @repo/langfuse-skills install --frozen-lockfile
+
+      - name: Resolve upstream commit
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit="$(gh api repos/langfuse/skills/commits/main --jq .sha)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "short_commit=${commit:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Refresh embedded skills
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LANGFUSE_SKILLS_REF: ${{ steps.upstream.outputs.commit }}
+        run: pnpm --filter @repo/langfuse-skills run sync
+
+      - name: Validate changes
+        id: changes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LANGFUSE_SKILLS_REF: ${{ steps.upstream.outputs.commit }}
+        run: |
+          set -euo pipefail
+
+          mapfile -t changed_files < <(
+            {
+              git diff --name-only
+              git ls-files --others --exclude-standard
+            } | sort -u
+          )
+
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "No skill changes detected."
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          for file in "${changed_files[@]}"; do
+            if [ "$file" != "$GENERATED_FILE" ]; then
+              printf "::error::Skill sync changed unexpected file: %s\n" "$file"
+              exit 1
+            fi
+          done
+
+          pnpm --filter @repo/langfuse-skills run sync:check
+          node --check "$GENERATED_FILE"
+          git diff --check -- "$GENERATED_FILE"
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create PR automation GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Close stale skill refresh pull request
+        if: steps.changes.outputs.has_changes == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pr_numbers="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BOT_BRANCH" \
+            --jq '.[].number')"
+          while IFS= read -r pr_number; do
+            if [ -n "$pr_number" ]; then
+              gh pr close "$pr_number" --repo "$GITHUB_REPOSITORY"
+            fi
+          done <<< "$pr_numbers"
+
+      - name: Create or update skill refresh pull request
+        if: steps.changes.outputs.has_changes == 'true'
+        uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        env:
+          HUSKY: "0"
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          branch: ${{ env.BOT_BRANCH }}
+          base: main
+          add-paths: |
+            ${{ env.GENERATED_FILE }}
+          commit-message: "chore(assistant): refresh embedded Langfuse skills"
+          title: "chore(assistant): refresh embedded Langfuse skills"
+          body: |
+            Automated refresh of the embedded skill catalog used by Halo and the MCP server.
+
+            **Upstream commit:** [${{ steps.upstream.outputs.short_commit }}](https://github.com/langfuse/skills/commit/${{ steps.upstream.outputs.commit }})
+
+            ## Validation
+
+            - `pnpm --filter @repo/langfuse-skills run sync:check`
+            - `node --check packages/langfuse-skills/src/generated/skills.js`
+            - `git diff --check`

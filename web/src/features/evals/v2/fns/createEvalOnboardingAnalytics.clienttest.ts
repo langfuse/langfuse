@@ -1,0 +1,104 @@
+import type { EvalTemplateType } from "@langfuse/shared";
+import { describe, expect, it, vi } from "vitest";
+
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { createEvalOnboardingAnalytics } from "./createEvalOnboardingAnalytics";
+
+function setup() {
+  const capture = vi.fn();
+  let evaluatorType: EvalTemplateType = "LLM_AS_JUDGE";
+  let targetObject: EvaluatorTargetObject = "event";
+  const analytics = createEvalOnboardingAnalytics({
+    capture,
+    getEvaluatorType: () => evaluatorType,
+    getTargetObject: () => targetObject,
+  });
+  return {
+    analytics,
+    capture,
+    setEvaluatorType: (type: EvalTemplateType) => {
+      evaluatorType = type;
+    },
+    setTargetObject: (target: EvaluatorTargetObject) => {
+      targetObject = target;
+    },
+  };
+}
+
+describe("createEvalOnboardingAnalytics", () => {
+  it("emits each step once per test target, stamped with the evaluator type at the time", () => {
+    const { analytics, capture, setEvaluatorType, setTargetObject } = setup();
+
+    analytics.completeStep({ stepName: "evaluator_tested" });
+    setEvaluatorType("CODE");
+    analytics.completeStep({ stepName: "evaluator_tested" });
+    setTargetObject("trace_transcript");
+    analytics.completeStep({ stepName: "evaluator_tested" });
+
+    expect(capture.mock.calls).toEqual([
+      [
+        "eval:onboarding_step_completed",
+        {
+          stepName: "evaluator_tested",
+          evaluatorType: "LLM_AS_JUDGE",
+          targetObject: "event",
+        },
+      ],
+      [
+        "eval:onboarding_step_completed",
+        {
+          stepName: "evaluator_tested",
+          evaluatorType: "CODE",
+          targetObject: "trace_transcript",
+        },
+      ],
+    ]);
+  });
+
+  it("fires interaction events every time unless they share a once key", () => {
+    const { analytics, capture } = setup();
+
+    analytics.track("eval:onboarding_model_picker_opened", {});
+    analytics.track("eval:onboarding_model_picker_opened", {});
+    analytics.track(
+      "eval:onboarding_sampling_changed",
+      {},
+      { onceKey: "sampling_changed" },
+    );
+    analytics.track(
+      "eval:onboarding_sampling_changed",
+      {},
+      { onceKey: "sampling_changed" },
+    );
+
+    expect(capture.mock.calls.map(([event]) => event)).toEqual([
+      "eval:onboarding_model_picker_opened",
+      "eval:onboarding_model_picker_opened",
+      "eval:onboarding_sampling_changed",
+    ]);
+  });
+
+  it("completes onboarding once with the execute step", () => {
+    const { analytics, capture } = setup();
+    const execution = {
+      executionPath: "test_filters" as const,
+      hasBackfill: true,
+      samplingPercent: 50,
+    };
+
+    analytics.completeOnboarding(execution);
+    analytics.completeOnboarding(execution);
+
+    const context = {
+      evaluatorType: "LLM_AS_JUDGE",
+      targetObject: "event",
+    };
+    expect(capture.mock.calls).toEqual([
+      [
+        "eval:onboarding_step_completed",
+        { stepName: "execute", ...execution, ...context },
+      ],
+      ["eval:onboarding_completed", { ...execution, ...context }],
+    ]);
+  });
+});
