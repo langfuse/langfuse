@@ -931,18 +931,6 @@ jobs:
         with:
           path: ~/.cache/golang-migrate/${{ env.GOLANG_MIGRATE_VERSION }}
           key: golang-migrate-${{ env.GOLANG_MIGRATE_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Install golang-migrate for Clickhouse migrations in background
-        # Only needed by the "Migrate DB" step, so let dependency setup overlap
-        # the install. A cache hit returns immediately; a miss downloads in the
-        # background. "Migrate DB" waits for the marker file.
-        env:
-          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
-        run: |
-          (
-            set -e
-            bash scripts/ci/install-golang-migrate.sh
-            touch /tmp/migrate-installed
-          ) > /tmp/migrate-install.log 2>&1 &
       - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
         with:
           install: false
@@ -988,13 +976,40 @@ jobs:
       # No Next.js build cache here on purpose: its ~30s/job restore+save cost
       # roughly cancels the build speedup, and the Turbo cache above already
       # replays unchanged builds.
-      - name: Start dev containers in background
-        # Independent of the build, so let the build overlap the ~15-20s
-        # container startup. "Wait for dev containers" collects the result.
-        run: |
-          (set +e; docker compose --env-file .env.runtime -f docker-compose.dev${{ matrix.deploy-mode }}.yml up -d --wait --wait-timeout 180 > /tmp/compose-up.log 2>&1; echo $? > /tmp/compose-up.exit) &
+      - name: Start dev containers and migrations in background
+        # Independent of the build, so let the build overlap container startup
+        # and the database migrations. `prisma migrate deploy` skips
+        # `prisma generate`, so it does not race the build's
+        # `@langfuse/shared#db:generate`. The migrations read the build's
+        # `.env`; its database settings match every deploy mode's.
+        # The default leg also checks that schema.prisma matches the
+        # migrations, the only place CI does. "Wait for dev containers and
+        # migrations" collects the result.
         env:
           POSTGRES_VERSION: ${{ matrix.postgres-version }}
+          DEPLOY_MODE: ${{ matrix.deploy-mode }}
+          MIGRATE_CACHE_HIT: ${{ steps.migrate-cache.outputs.cache-hit }}
+        run: |
+          (
+            set +e
+            (
+              set -euo pipefail
+              bash scripts/ci/install-golang-migrate.sh
+              docker compose --env-file .env.runtime -f "docker-compose.dev${DEPLOY_MODE}.yml" up -d --wait --wait-timeout 180
+              pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              pnpm --filter=shared run ch:up
+              if [ -z "$DEPLOY_MODE" ]; then
+                bash scripts/ci/check-prisma-schema-drift.sh
+                # The clickhouse-server container already ships the client
+                # binary; a shim avoids downloading the ~300MB client package.
+                printf '#!/bin/bash\nexec docker exec -i langfuse-clickhouse clickhouse "$@"\n' \
+                  | sudo tee /usr/local/bin/clickhouse > /dev/null
+                sudo chmod +x /usr/local/bin/clickhouse
+                pnpm --filter=shared run ch:dev-tables
+              fi
+            ) > /tmp/infra-setup.log 2>&1
+            echo $? > /tmp/infra-setup.exit
+          ) > /dev/null 2>&1 &
       - name: Build
         run: pnpm turbo run build:test
         env:
@@ -1003,6 +1018,15 @@ jobs:
           # TypeScript is checked explicitly in the lint job; skip duplicate
           # Next.js type checks in test builds to reduce CI runtime.
           NEXT_IGNORE_BUILD_ERRORS: "true"
+      - name: Wait for dev containers and migrations
+        # Before the runtime `.env` replaces the build's, which the background
+        # migrations read.
+        run: |
+          timeout 420 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
+            || { echo "Timed out waiting for background infra setup"; cat /tmp/infra-setup.log; exit 1; }
+          cat /tmp/infra-setup.log
+          docker compose --env-file .env.runtime -f docker-compose.dev${{ matrix.deploy-mode }}.yml ps
+          exit "$(cat /tmp/infra-setup.exit)"
       - name: Finalize build for runtime environment
         run: |
           cp .env.runtime .env
@@ -1013,33 +1037,6 @@ jobs:
           NEXT_IGNORE_BUILD_ERRORS: "true"
       - name: Build OTel ingestion worker
         run: pnpm --filter web run build:otel-worker
-      - name: Wait for dev containers
-        run: |
-          timeout 300 bash -c 'until [ -f /tmp/compose-up.exit ]; do sleep 1; done' \
-            || { echo "Timed out waiting for background docker compose up"; cat /tmp/compose-up.log; exit 1; }
-          cat /tmp/compose-up.log
-          docker compose --env-file .env.runtime -f docker-compose.dev${{ matrix.deploy-mode }}.yml ps
-          exit "$(cat /tmp/compose-up.exit)"
-      - name: Migrate DB
-        run: |
-          timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
-            || { cat /tmp/migrate-install.log; exit 1; }
-          pnpm run db:migrate
-          pnpm --filter=shared ch:up
-      - name: Provide ClickHouse client via dev container for dev-tables setup
-        if: matrix.deploy-mode == ''
-        # The clickhouse-server container already ships the client binary;
-        # a shim avoids re-downloading the ~300MB client package every run.
-        run: |
-          sudo tee /usr/local/bin/clickhouse > /dev/null <<'EOF'
-          #!/bin/bash
-          exec docker exec -i langfuse-clickhouse clickhouse "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/clickhouse
-      - name: Setup Dev Tables
-        if: matrix.deploy-mode == ''
-        run: |
-          pnpm --filter=shared ch:dev-tables
       - name: Start Langfuse
         # Backgrounded, so this step reports success as soon as it has forked
         # and says nothing about whether the server came up. Keep the output so
@@ -1205,43 +1202,53 @@ jobs:
         run: |
           bash scripts/ci/install-golang-migrate.sh
           which migrate
+      - name: Generate Prisma client
+        # The seed below and the shared build both need the client. The build
+        # is plain `tsc` and does not regenerate it, so the seed can run while
+        # the build does.
+        run: pnpm --filter=shared run db:generate
+      - name: Migrate and seed DB in background
+        # Waits for the containers, then migrates and seeds while the build
+        # runs. `prisma migrate deploy` skips `prisma generate`.
+        # "Wait for dev containers and DB setup" collects the result.
+        env:
+          DEPLOY_MODE: ${{ matrix.deploy-mode }}
+        run: |
+          (
+            set +e
+            (
+              set -euo pipefail
+              timeout 300 bash -c 'until [ -f /tmp/compose-up.exit ]; do sleep 1; done' \
+                || { echo "Timed out waiting for background docker compose up"; cat /tmp/compose-up.log; exit 1; }
+              cat /tmp/compose-up.log
+              if [ "$(cat /tmp/compose-up.exit)" != "0" ]; then exit 1; fi
+              if docker compose ps | grep "(unhealthy)"; then
+                echo "One or more services are unhealthy"
+                exit 1
+              fi
+              pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              pnpm --filter=shared run db:seed
+              pnpm --filter=shared run ch:up
+              if [ -z "$DEPLOY_MODE" ]; then
+                # The clickhouse-server container already ships the client
+                # binary; a shim avoids downloading the ~300MB client package.
+                printf '#!/bin/bash\nexec docker exec -i langfuse-clickhouse clickhouse "$@"\n' \
+                  | sudo tee /usr/local/bin/clickhouse > /dev/null
+                sudo chmod +x /usr/local/bin/clickhouse
+                pnpm --filter=shared run ch:dev-tables
+              fi
+            ) > /tmp/db-setup.log 2>&1
+            echo $? > /tmp/db-setup.exit
+          ) > /dev/null 2>&1 &
       - name: Build
-        # Runs before "Seed DB" (`prisma migrate dev`), so generate the Prisma
-        # client the shared build type-checks against here. `prisma generate`
-        # only reads the schema and needs no database.
+        run: pnpm --filter=worker... run build
+      - name: Wait for dev containers and DB setup
         run: |
-          pnpm --filter=shared run db:generate
-          pnpm --filter=worker... run build
-      - name: Wait for dev containers
-        run: |
-          timeout 300 bash -c 'until [ -f /tmp/compose-up.exit ]; do sleep 1; done' \
-            || { echo "Timed out waiting for background docker compose up"; cat /tmp/compose-up.log; exit 1; }
-          cat /tmp/compose-up.log
+          timeout 420 bash -c 'until [ -f /tmp/db-setup.exit ]; do sleep 1; done' \
+            || { echo "Timed out waiting for background DB setup"; cat /tmp/compose-up.log; cat /tmp/db-setup.log; exit 1; }
+          cat /tmp/db-setup.log
           docker compose ps
-          if [ "$(cat /tmp/compose-up.exit)" != "0" ]; then exit 1; fi
-          if docker compose ps | grep "(unhealthy)"; then
-            echo "One or more services are unhealthy"
-            exit 1
-          fi
-      - name: Seed DB
-        run: |
-          pnpm run db:migrate
-          pnpm --filter=shared run db:seed
-          pnpm run --filter=shared ch:up
-      - name: Provide ClickHouse client via dev container for dev-tables setup
-        if: matrix.deploy-mode == ''
-        # The clickhouse-server container already ships the client binary;
-        # a shim avoids re-downloading the ~300MB client package every run.
-        run: |
-          sudo tee /usr/local/bin/clickhouse > /dev/null <<'EOF'
-          #!/bin/bash
-          exec docker exec -i langfuse-clickhouse clickhouse "$@"
-          EOF
-          sudo chmod +x /usr/local/bin/clickhouse
-      - name: Setup Dev Tables
-        if: matrix.deploy-mode == ''
-        run: |
-          pnpm --filter=shared ch:dev-tables
+          exit "$(cat /tmp/db-setup.exit)"
       - name: run tests
         id: worker-suite
         run: pnpm --filter=worker run test:exclude-llm-connections
@@ -1571,9 +1578,23 @@ jobs:
             bash scripts/ci/install-golang-migrate.sh
             touch /tmp/migrate-installed
           ) > /tmp/migrate-install.log 2>&1 &
-      - name: Start dev containers in background
+      - name: Start dev containers and migrations in background
+        # `prisma migrate deploy` skips `prisma generate`, so it does not race
+        # the build's `@langfuse/shared#db:generate`. The seed waits for the
+        # build because the build regenerates the client the seed loads.
         run: |
-          (set +e; docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180 > /tmp/compose-up.log 2>&1; echo $? > /tmp/compose-up.exit) &
+          (
+            set +e
+            (
+              set -euo pipefail
+              docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
+              timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
+                || { cat /tmp/migrate-install.log; exit 1; }
+              pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              pnpm --filter=shared run ch:up
+            ) > /tmp/infra-setup.log 2>&1
+            echo $? > /tmp/infra-setup.exit
+          ) > /dev/null 2>&1 &
       - name: Install playwright in background
         run: |
           (set +e; bash scripts/ci/install-playwright.sh > /tmp/playwright-install.log 2>&1; echo $? > /tmp/playwright-install.exit) &
@@ -1594,20 +1615,15 @@ jobs:
         # minify the same sources separately with different inlined
         # NEXT_PUBLIC_* constants. Analysis: LFE-10645.
         run: node scripts/scan-client-bundle.mjs web/.next/static
-      - name: Wait for dev containers
+      - name: Wait for dev containers and migrations
         run: |
-          timeout 300 bash -c 'until [ -f /tmp/compose-up.exit ]; do sleep 1; done' \
-            || { echo "Timed out waiting for background docker compose up"; cat /tmp/compose-up.log; exit 1; }
-          cat /tmp/compose-up.log
+          timeout 420 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
+            || { echo "Timed out waiting for background infra setup"; cat /tmp/infra-setup.log; exit 1; }
+          cat /tmp/infra-setup.log
           docker compose ps
-          exit "$(cat /tmp/compose-up.exit)"
+          exit "$(cat /tmp/infra-setup.exit)"
       - name: Seed DB
-        run: |
-          timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
-            || { cat /tmp/migrate-install.log; exit 1; }
-          pnpm run db:migrate
-          pnpm --filter=shared run ch:up
-          pnpm --filter=shared run db:seed
+        run: pnpm --filter=shared run db:seed
       - name: Wait for playwright install
         run: |
           timeout 600 bash -c 'until [ -f /tmp/playwright-install.exit ]; do sleep 1; done' \
@@ -1712,9 +1728,23 @@ jobs:
             bash scripts/ci/install-golang-migrate.sh
             touch /tmp/migrate-installed
           ) > /tmp/migrate-install.log 2>&1 &
-      - name: Start dev containers in background
+      - name: Start dev containers and migrations in background
+        # `prisma migrate deploy` skips `prisma generate`, so it does not race
+        # the build's `@langfuse/shared#db:generate`. The seed waits for the
+        # build because the build regenerates the client the seed loads.
         run: |
-          (set +e; docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180 > /tmp/compose-up.log 2>&1; echo $? > /tmp/compose-up.exit) &
+          (
+            set +e
+            (
+              set -euo pipefail
+              docker compose -f docker-compose.dev.yml up -d --wait --wait-timeout 180
+              timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
+                || { cat /tmp/migrate-install.log; exit 1; }
+              pnpm --filter=@langfuse/shared exec dotenv -e ../../.env -- prisma migrate deploy
+              pnpm --filter=shared run ch:up
+            ) > /tmp/infra-setup.log 2>&1
+            echo $? > /tmp/infra-setup.exit
+          ) > /dev/null 2>&1 &
       - name: Build
         run: pnpm run build --filter=!ai-gateway
         env:
@@ -1722,20 +1752,15 @@ jobs:
           # TypeScript is checked explicitly in the lint job; skip duplicate
           # Next.js type checks in test builds to reduce CI runtime.
           NEXT_IGNORE_BUILD_ERRORS: "true"
-      - name: Wait for dev containers
+      - name: Wait for dev containers and migrations
         run: |
-          timeout 300 bash -c 'until [ -f /tmp/compose-up.exit ]; do sleep 1; done' \
-            || { echo "Timed out waiting for background docker compose up"; cat /tmp/compose-up.log; exit 1; }
-          cat /tmp/compose-up.log
+          timeout 420 bash -c 'until [ -f /tmp/infra-setup.exit ]; do sleep 1; done' \
+            || { echo "Timed out waiting for background infra setup"; cat /tmp/infra-setup.log; exit 1; }
+          cat /tmp/infra-setup.log
           docker compose ps
-          exit "$(cat /tmp/compose-up.exit)"
+          exit "$(cat /tmp/infra-setup.exit)"
       - name: Seed DB
-        run: |
-          timeout 120 bash -c 'until [ -f /tmp/migrate-installed ]; do sleep 1; done' \
-            || { cat /tmp/migrate-install.log; exit 1; }
-          pnpm run db:migrate
-          pnpm --filter=shared run ch:up
-          pnpm --filter=shared run db:seed:examples
+        run: pnpm --filter=shared run db:seed:examples
       - name: Run server
         # Backgrounded, so this step reports success the moment it has forked
         # and says nothing about whether anything came up. Keep the output so
