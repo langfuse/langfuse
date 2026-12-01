@@ -50,10 +50,15 @@ export function ActivationCostEstimateView({
             <p className="font-mono font-bold whitespace-nowrap tabular-nums">
               ≈ {usdFormatter(totalCostUsd, 2, 2)}
             </p>
-            <InfoTooltip label="About total estimated LLM costs">
-              Sum of the available weekly LLM cost estimates for attached
-              evaluators.
-            </InfoTooltip>
+            <InfoTooltip
+              label="About total estimated LLM costs"
+              content={
+                <>
+                  Sum of the available weekly LLM cost estimates for attached
+                  evaluators.
+                </>
+              }
+            />
           </div>
           <p className="text-muted-foreground text-xs whitespace-nowrap">
             estimated LLM costs / week

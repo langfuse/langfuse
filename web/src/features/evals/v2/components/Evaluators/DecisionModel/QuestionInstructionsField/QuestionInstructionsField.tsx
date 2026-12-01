@@ -57,12 +57,18 @@ export function QuestionInstructionsField({
     <div className="flex flex-col gap-1.5">
       <Label htmlFor={id} className="flex items-center gap-1.5">
         Question
-        <InfoTooltip label="About questions">
-          Ask for one snap judgment a knowledgeable person makes in a second.
-          Name the state field the question is about in backticks, for example
-          “Does `question` request a refund?”. The model reads the state as a
-          JSON object, so the question does not repeat the data.
-        </InfoTooltip>
+        <InfoTooltip
+          label="About questions"
+          content={
+            <>
+              Ask for one snap judgment a knowledgeable person makes in a
+              second. Name the state field the question is about in backticks,
+              for example “Does `question` request a refund?”. The model reads
+              the state as a JSON object, so the question does not repeat the
+              data.
+            </>
+          }
+        />
       </Label>
       <Textarea
         id={id}

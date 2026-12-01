@@ -24,9 +24,10 @@ function DescriptionLabel({
       {children}
       <span className="text-muted-foreground font-normal">(optional)</span>
       {!disabled ? (
-        <InfoTooltip label={`About ${children.toLowerCase()}`}>
-          {tooltip}
-        </InfoTooltip>
+        <InfoTooltip
+          label={`About ${children.toLowerCase()}`}
+          content={tooltip}
+        />
       ) : null}
     </Label>
   );

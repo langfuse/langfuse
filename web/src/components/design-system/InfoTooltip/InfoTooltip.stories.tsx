@@ -6,6 +6,6 @@ const meta = preview.meta({ component: InfoTooltip });
 export const Default = meta.story({
   args: {
     label: "About evaluator names",
-    children: "The evaluator name is also used as the score name.",
+    content: "The evaluator name is also used as the score name.",
   },
 });

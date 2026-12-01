@@ -46,10 +46,15 @@ export function NameStep({
           >
             Name
             {variant === "default" ? (
-              <InfoTooltip label="About evaluator names">
-                The evaluator name is also used as the score name for the scores
-                it produces.
-              </InfoTooltip>
+              <InfoTooltip
+                label="About evaluator names"
+                content={
+                  <>
+                    The evaluator name is also used as the score name for the
+                    scores it produces.
+                  </>
+                }
+              />
             ) : null}
           </Label>
           <AIAssistedInput

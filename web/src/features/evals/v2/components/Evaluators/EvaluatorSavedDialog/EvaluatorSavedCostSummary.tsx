@@ -74,10 +74,15 @@ export function EvaluatorSavedCostSummary({
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-bold">Sampling</h3>
           {!onSamplingChange ? (
-            <InfoTooltip label="Sampling is set by the selected rule">
-              The sampling rate is inherited from the selected rule. You can
-              edit it directly in the rule.
-            </InfoTooltip>
+            <InfoTooltip
+              label="Sampling is set by the selected rule"
+              content={
+                <>
+                  The sampling rate is inherited from the selected rule. You can
+                  edit it directly in the rule.
+                </>
+              }
+            />
           ) : null}
         </div>
         <Slider
@@ -131,17 +136,20 @@ export function EvaluatorSavedCostSummary({
                     ? "Unavailable"
                     : `≈ ${usdFormatter(estimatedCostUsd, 2, 2)}`}
                 </span>
-                <InfoTooltip label="How estimated LLM costs are calculated">
-                  <EvaluatorCostCalculationTooltipContent
-                    {...formatEvaluatorCostCalculation({
-                      matchingObservations,
-                      sampling,
-                      testRunCostUsd: estimate?.testRunCostUsd ?? null,
-                      estimatedCostUsd,
-                      evaluatorType,
-                    })}
-                  />
-                </InfoTooltip>
+                <InfoTooltip
+                  label="How estimated LLM costs are calculated"
+                  content={
+                    <EvaluatorCostCalculationTooltipContent
+                      {...formatEvaluatorCostCalculation({
+                        matchingObservations,
+                        sampling,
+                        testRunCostUsd: estimate?.testRunCostUsd ?? null,
+                        estimatedCostUsd,
+                        evaluatorType,
+                      })}
+                    />
+                  }
+                />
               </div>
               <p className="text-muted-foreground text-xs">
                 estimated LLM costs / week
@@ -175,18 +183,21 @@ export function EvaluatorSavedCostSummary({
                     ? `≈ ${usdFormatter(backfillEstimatedCostUsd, 2, 2)}`
                     : "Unavailable"}
                 </span>
-                <InfoTooltip label="How estimated backfill costs are calculated">
-                  <EvaluatorCostCalculationTooltipContent
-                    {...formatEvaluatorCostCalculation({
-                      matchingObservations: backfillObservationCount,
-                      sampling,
-                      testRunCostUsd: backfillTestRunCostUsd,
-                      estimatedCostUsd: backfillEstimatedCostUsd,
-                      evaluatorType,
-                      period: "selection",
-                    })}
-                  />
-                </InfoTooltip>
+                <InfoTooltip
+                  label="How estimated backfill costs are calculated"
+                  content={
+                    <EvaluatorCostCalculationTooltipContent
+                      {...formatEvaluatorCostCalculation({
+                        matchingObservations: backfillObservationCount,
+                        sampling,
+                        testRunCostUsd: backfillTestRunCostUsd,
+                        estimatedCostUsd: backfillEstimatedCostUsd,
+                        evaluatorType,
+                        period: "selection",
+                      })}
+                    />
+                  }
+                />
               </div>
               <p className="text-muted-foreground text-xs">
                 estimated LLM costs, once

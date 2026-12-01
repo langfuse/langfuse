@@ -103,11 +103,16 @@ export function DecisionModelQuestionList({
       <Label className="text-muted-foreground flex items-baseline gap-1.5">
         Questions
         <span className="inline-flex self-center">
-          <InfoTooltip label="About questions">
-            Each question is one snap judgment about the state and writes one
-            score. All questions are answered in a single model call, so a
-            second or tenth question costs only its own tokens.
-          </InfoTooltip>
+          <InfoTooltip
+            label="About questions"
+            content={
+              <>
+                Each question is one snap judgment about the state and writes
+                one score. All questions are answered in a single model call, so
+                a second or tenth question costs only its own tokens.
+              </>
+            }
+          />
         </span>
         {questions.length > 40 ? (
           <span className="text-muted-foreground text-xs leading-none font-normal">

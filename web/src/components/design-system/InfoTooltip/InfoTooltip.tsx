@@ -7,13 +7,13 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 
 export function InfoTooltip({
   label,
-  children,
+  content,
 }: {
   label: string;
-  children: ReactNode;
+  content: ReactNode;
 }) {
   return (
-    <CustomTooltip content={<div className="max-w-xs">{children}</div>}>
+    <CustomTooltip content={<div className="max-w-xs">{content}</div>}>
       {({ getTriggerProps }) => (
         <InfoIcon
           size="base"

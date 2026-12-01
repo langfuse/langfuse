@@ -79,9 +79,10 @@ export const TracingSetup = ({
                   {" "}
                   {keyHint.sentence}{" "}
                   <span className="inline-flex align-middle">
-                    <InfoTooltip label={keyHint.tooltip.label}>
-                      {keyHint.tooltip.text}
-                    </InfoTooltip>
+                    <InfoTooltip
+                      label={keyHint.tooltip.label}
+                      content={keyHint.tooltip.text}
+                    />
                   </span>
                 </>
               )}

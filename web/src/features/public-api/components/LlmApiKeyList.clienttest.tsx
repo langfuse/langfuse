@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 import { QueryParamProvider } from "use-query-params";
 import { WindowHistoryAdapter } from "use-query-params/adapters/window";
 
@@ -18,8 +18,8 @@ vi.mock("@/src/components/layouts/header", () => ({
   default: () => null,
 }));
 vi.mock("@/src/components/design-system/InfoTooltip/InfoTooltip", () => ({
-  InfoTooltip: ({ children, label }: PropsWithChildren<{ label: string }>) => (
-    <span aria-label={label}>{children}</span>
+  InfoTooltip: ({ content, label }: { content: ReactNode; label: string }) => (
+    <span aria-label={label}>{content}</span>
   ),
 }));
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({

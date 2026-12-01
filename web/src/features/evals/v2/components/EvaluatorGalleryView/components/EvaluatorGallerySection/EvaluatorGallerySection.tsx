@@ -130,9 +130,10 @@ function GalleryCategoryBlock({
     <>
       <EvaluatorGallerySectionHeader label={section.label}>
         {isSafety ? (
-          <InfoTooltip label={`About ${section.label}`}>
-            {EVALUATOR_GALLERY_SAFETY_CALLOUT}
-          </InfoTooltip>
+          <InfoTooltip
+            label={`About ${section.label}`}
+            content={EVALUATOR_GALLERY_SAFETY_CALLOUT}
+          />
         ) : null}
       </EvaluatorGallerySectionHeader>
       {isProject ? (

@@ -45,12 +45,18 @@ export function ScoreLevelsEditor({
       <Label className="flex items-baseline gap-1.5">
         Levels, low to high
         <span className="inline-flex self-center">
-          <InfoTooltip label="About levels">
-            Each level is one point on the scale. The model judges every level
-            on its own against the state and returns a position between them, so
-            describe situations (“broken, but a workaround exists”), not degrees
-            (“moderately severe”). Two to ten levels; drag to reorder.
-          </InfoTooltip>
+          <InfoTooltip
+            label="About levels"
+            content={
+              <>
+                Each level is one point on the scale. The model judges every
+                level on its own against the state and returns a position
+                between them, so describe situations (“broken, but a workaround
+                exists”), not degrees (“moderately severe”). Two to ten levels;
+                drag to reorder.
+              </>
+            }
+          />
         </span>
         <span className="text-muted-foreground text-xs leading-none font-normal">
           {levels.length} of {DECISION_MODEL_LIMITS.maxScoreLevels}
@@ -101,10 +107,16 @@ export function ScoreLevelsEditor({
           disabled={levels.length >= DECISION_MODEL_LIMITS.maxScoreLevels}
           onClick={() => onChange([...levels, { description: "" }])}
         />
-        <InfoTooltip label="About the score">
-          The score is the probability-weighted average of the level numbers, so
-          it can be a decimal from 0 to {Math.max(levels.length - 1, 0)}.
-        </InfoTooltip>
+        <InfoTooltip
+          label="About the score"
+          content={
+            <>
+              The score is the probability-weighted average of the level
+              numbers, so it can be a decimal from 0 to{" "}
+              {Math.max(levels.length - 1, 0)}.
+            </>
+          }
+        />
       </div>
       {error ? <p className="text-destructive text-xs">{error}</p> : null}
     </div>

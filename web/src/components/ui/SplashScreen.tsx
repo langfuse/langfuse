@@ -203,9 +203,10 @@ export function SplashScreen({
                       <>
                         {" "}
                         <span className="inline-flex align-middle">
-                          <InfoTooltip label={step.descriptionInfo.label}>
-                            {step.descriptionInfo.text}
-                          </InfoTooltip>
+                          <InfoTooltip
+                            label={step.descriptionInfo.label}
+                            content={step.descriptionInfo.text}
+                          />
                         </span>
                       </>
                     )}

@@ -25,7 +25,7 @@ export function RuleSamplingSection({
       <div>
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-bold">Sampling rate</h3>
-          <InfoTooltip label="About sampling rate">{tooltip}</InfoTooltip>
+          <InfoTooltip label="About sampling rate" content={tooltip} />
         </div>
         <p className="text-muted-foreground text-sm">{description}</p>
       </div>
