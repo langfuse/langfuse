@@ -34,6 +34,7 @@ import {
   AdvancedSettings,
   type ExtraHeaderRow,
 } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/AdvancedSettings/AdvancedSettings";
+import { AlibabaCloudWorkspaceField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/AlibabaCloudWorkspaceField/AlibabaCloudWorkspaceField";
 import {
   AzureResourceField,
   type AzureResourceFieldValue,
@@ -46,6 +47,11 @@ import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPa
 import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/RegionField/RegionField";
 import { ProviderSelect } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ProviderSelect";
 import { SecretKeyField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/SecretKeyField/SecretKeyField";
+import {
+  ALIBABA_CLOUD_DEFAULT_REGION,
+  type AlibabaCloudRegion,
+  alibabaCloudRegionGroups,
+} from "@/src/features/ai-gateway/constants/alibabaCloudRegions";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
@@ -54,6 +60,7 @@ import { ModelListingDeniedAlert } from "@/src/features/ai-gateway/components/Mo
 import { useGatewayAzureManagedIdentity } from "@/src/features/ai-gateway/hooks/useGatewayAzureManagedIdentity";
 import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
 import { showToast } from "@/src/features/notifications/showToast";
+import { alibabaCloudRegionRequiresWorkspaceId } from "@/src/features/ai-gateway/fns/alibabaCloudRegionRequiresWorkspaceId";
 import {
   getAzureResource,
   getAzureResourceEndpoint,
@@ -63,6 +70,7 @@ import {
 import { parseAzureDisplayClientId } from "@/src/features/ai-gateway/fns/parseAzureDisplayClientId";
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
+import { isAlibabaCloudWorkspaceId } from "@/src/features/ai-gateway/fns/isAlibabaCloudWorkspaceId";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
 import { isGatewayConnectionNameError } from "@/src/features/ai-gateway/fns/isGatewayConnectionNameError";
@@ -100,13 +108,36 @@ const VERTEX_LOCATION_FIELD = {
   id: "gateway-vertex-location",
   label: "Location",
 };
+const ALIBABA_CLOUD_REGION_FIELD = {
+  id: "gateway-alibaba-region",
+  label: "Region",
+};
+const ALIBABA_CLOUD_WORKSPACE_FIELD = {
+  id: "gateway-alibaba-workspace",
+  label: "Workspace ID",
+};
 
-function getStoredRegionField(
-  config: { region: string } | { location: string },
-) {
-  return "region" in config
-    ? { ...BEDROCK_REGION_FIELD, value: config.region }
-    : { ...VERTEX_LOCATION_FIELD, value: config.location };
+function getStoredConfigFields(
+  provider: GatewayProvider,
+  config: NonNullable<GatewayConnection["config"]>,
+): Array<{ id: string; label: string; value: string }> {
+  if ("location" in config && typeof config.location === "string") {
+    return [{ ...VERTEX_LOCATION_FIELD, value: config.location }];
+  }
+  if (!("region" in config) || typeof config.region !== "string") {
+    return [];
+  }
+  if (provider === "ALIBABA_CLOUD") {
+    return [
+      { ...ALIBABA_CLOUD_REGION_FIELD, value: config.region },
+      ...("workspaceId" in config &&
+      typeof config.workspaceId === "string" &&
+      config.workspaceId
+        ? [{ ...ALIBABA_CLOUD_WORKSPACE_FIELD, value: config.workspaceId }]
+        : []),
+    ];
+  }
+  return [{ ...BEDROCK_REGION_FIELD, value: config.region }];
 }
 
 export function ProviderDialogController({
@@ -149,6 +180,10 @@ export function ProviderDialogController({
     crypto.randomUUID(),
   );
   const [vertexLocation, setVertexLocation] = useState(DEFAULT_VERTEX_LOCATION);
+  const [alibabaRegion, setAlibabaRegion] = useState<string>(
+    ALIBABA_CLOUD_DEFAULT_REGION,
+  );
+  const [alibabaWorkspaceId, setAlibabaWorkspaceId] = useState("");
   const [baseURL, setBaseURL] = useState("");
   const [azureResource, setAzureResource] =
     useState<AzureResourceFieldValue>(EMPTY_AZURE_RESOURCE);
@@ -237,11 +272,18 @@ export function ProviderDialogController({
       : null;
   };
 
-  /** Bedrock's region and Vertex AI's location are fixed once saved, so edits reuse the stored one. */
+  /** Bedrock's region, Vertex AI's location and Alibaba Cloud's region/workspace are fixed once saved, so edits reuse the stored config. */
   const getConfig = (selectedConnection: GatewayConnection | null) => {
     if (selectedConnection) return selectedConnection.config ?? undefined;
     if (provider === "BEDROCK") return { region: awsRegion.trim() };
     if (provider === "VERTEX") return { location: vertexLocation };
+    if (provider === "ALIBABA_CLOUD") {
+      const workspaceId = alibabaWorkspaceId.trim();
+      return {
+        region: alibabaRegion as AlibabaCloudRegion,
+        ...(workspaceId ? { workspaceId } : {}),
+      };
+    }
     return undefined;
   };
 
@@ -331,6 +373,8 @@ export function ProviderDialogController({
     loadBedrockRoleState(null);
     loadAzureAuthState(null);
     setVertexLocation(DEFAULT_VERTEX_LOCATION);
+    setAlibabaRegion(ALIBABA_CLOUD_DEFAULT_REGION);
+    setAlibabaWorkspaceId("");
     loadEndpoint(null);
     resetMutations();
   };
@@ -587,10 +631,22 @@ export function ProviderDialogController({
         const config = getConfig(selectedConnection);
         const isMissingRegion =
           config !== undefined && "region" in config && config.region === "";
-        const storedRegion = selectedConnection?.config
-          ? getStoredRegionField(selectedConnection.config)
-          : null;
+        const storedConfigFields = selectedConnection?.config
+          ? getStoredConfigFields(
+              selectedConnection.provider,
+              selectedConnection.config,
+            )
+          : [];
         const dialogProvider = selectedConnection?.provider ?? provider;
+        const trimmedAlibabaWorkspaceId = alibabaWorkspaceId.trim();
+        const isAlibabaWorkspaceRequired =
+          alibabaCloudRegionRequiresWorkspaceId(alibabaRegion);
+        const isInvalidAlibabaConfig =
+          !selectedConnection &&
+          provider === "ALIBABA_CLOUD" &&
+          ((isAlibabaWorkspaceRequired && !trimmedAlibabaWorkspaceId) ||
+            (trimmedAlibabaWorkspaceId.length > 0 &&
+              !isAlibabaCloudWorkspaceId(trimmedAlibabaWorkspaceId)));
         const isBedrockIamRole =
           dialogProvider === "BEDROCK" && bedrockAuthMethod === "iam_role";
         const trimmedRoleArn = bedrockRoleArn.trim();
@@ -692,20 +748,16 @@ export function ProviderDialogController({
                 nameError={nameError}
                 onNameChange={updateName}
               />
-              {storedRegion ? (
-                <div>
+              {storedConfigFields.map((field) => (
+                <div key={field.id}>
                   <FieldHeader
-                    htmlFor={storedRegion.id}
-                    label={storedRegion.label}
+                    htmlFor={field.id}
+                    label={field.label}
                     description="Fixed once the connection is saved."
                   />
-                  <Input
-                    id={storedRegion.id}
-                    value={storedRegion.value}
-                    disabled
-                  />
+                  <Input id={field.id} value={field.value} disabled />
                 </div>
-              ) : null}
+              ))}
               {!selectedConnection && provider === "BEDROCK" ? (
                 <RegionField
                   id={BEDROCK_REGION_FIELD.id}
@@ -725,6 +777,23 @@ export function ProviderDialogController({
                   value={vertexLocation}
                   onChange={setVertexLocation}
                 />
+              ) : null}
+              {!selectedConnection && provider === "ALIBABA_CLOUD" ? (
+                <>
+                  <RegionField
+                    id={ALIBABA_CLOUD_REGION_FIELD.id}
+                    label={ALIBABA_CLOUD_REGION_FIELD.label}
+                    description="Requests go to Alibaba Cloud Model Studio in this region. It can't be changed after saving."
+                    groups={alibabaCloudRegionGroups}
+                    value={alibabaRegion}
+                    onChange={setAlibabaRegion}
+                  />
+                  <AlibabaCloudWorkspaceField
+                    value={alibabaWorkspaceId}
+                    required={isAlibabaWorkspaceRequired}
+                    onChange={setAlibabaWorkspaceId}
+                  />
+                </>
               ) : null}
               {dialogProvider === "AZURE" ? (
                 <AzureResourceField
@@ -843,6 +912,7 @@ export function ProviderDialogController({
                 disabled={
                   !hasValidTestCredential ||
                   isMissingRegion ||
+                  isInvalidAlibabaConfig ||
                   isMissingEndpoint ||
                   Boolean(baseURLFormatError) ||
                   isPending
@@ -858,6 +928,7 @@ export function ProviderDialogController({
                   Boolean(nameError) ||
                   isMissingCredentialForSave ||
                   isMissingRegion ||
+                  isInvalidAlibabaConfig ||
                   isMissingEndpoint ||
                   Boolean(baseURLFormatError) ||
                   isPending ||
@@ -882,6 +953,8 @@ export function ProviderDialogController({
           loadBedrockRoleState(connection ?? null);
           loadAzureAuthState(connection ?? null);
           setVertexLocation(DEFAULT_VERTEX_LOCATION);
+          setAlibabaRegion(ALIBABA_CLOUD_DEFAULT_REGION);
+          setAlibabaWorkspaceId("");
           loadEndpoint(connection ?? null);
           setConnectedSummary(null);
           resetMutations();
@@ -899,6 +972,8 @@ export function ProviderDialogController({
             loadBedrockRoleState(selectedConnection);
             loadAzureAuthState(selectedConnection);
             setVertexLocation(DEFAULT_VERTEX_LOCATION);
+            setAlibabaRegion(ALIBABA_CLOUD_DEFAULT_REGION);
+            setAlibabaWorkspaceId("");
             loadEndpoint(selectedConnection);
             setConnectedSummary(null);
             resetMutations();
