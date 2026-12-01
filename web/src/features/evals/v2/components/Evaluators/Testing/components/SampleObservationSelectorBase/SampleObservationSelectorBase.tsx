@@ -185,14 +185,16 @@ export type SampleObservationSelectorBaseProps = {
   targetObject: RuleTargetObject;
 };
 
-/** First matching observation per trace, in match order. */
-function matchingTraces(observations: SampleObservation[]) {
-  const seen = new Set<string>();
-  return observations.filter((observation) => {
-    if (!observation.traceId || seen.has(observation.traceId)) return false;
-    seen.add(observation.traceId);
-    return true;
-  });
+/** Matches grouped by trace, in the order each trace first matches. */
+function groupByTrace(observations: SampleObservation[]) {
+  const groups = new Map<string, SampleObservation[]>();
+  for (const observation of observations) {
+    if (!observation.traceId) continue;
+    const group = groups.get(observation.traceId);
+    if (group) group.push(observation);
+    else groups.set(observation.traceId, [observation]);
+  }
+  return [...groups.values()];
 }
 
 function selectorLayoutClassName(showTraceDetail: boolean) {
@@ -460,9 +462,10 @@ export function SampleObservationSelectorBase(
       : undefined;
   const querySettled =
     observationQuery.isSuccess && !observationQuery.isFetching;
+  const traceGroups = groupByTrace(matchingObservations);
   const detailObservations = isTraceTarget
-    ? matchingTraces(matchingObservations)
-    : matchingObservations;
+    ? traceGroups.map(([first]) => first)
+    : traceGroups.flat();
   const detailSelectionToReconcile = querySettled
     ? resolveSelection(detailObservations, selectedObservationId)
     : undefined;
