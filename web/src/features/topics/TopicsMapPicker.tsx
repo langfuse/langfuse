@@ -496,7 +496,7 @@ function PreviewHeader({
   );
 }
 
-/** Refreshes the previewed live map; a disabled one says why below the header. */
+/** Refreshes the previewed live map; a disabled one says why on hover and below the header. */
 function RefreshMapButton({
   entry,
   onChosen,
@@ -504,18 +504,8 @@ function RefreshMapButton({
   entry: FooterEntry;
   onChosen: () => void;
 }) {
-  if (entry.disabledReason)
-    return (
-      <Button
-        text="Refresh"
-        icon={RefreshCw}
-        size="sm"
-        variant="outline"
-        disabled
-      />
-    );
   return (
-    <Tooltip label={REFRESH_DESCRIPTION}>
+    <Tooltip label={entry.disabledReason ?? REFRESH_DESCRIPTION}>
       {({ getTriggerProps }) => (
         <span {...getTriggerProps()} className="inline-flex">
           <Button
@@ -523,6 +513,7 @@ function RefreshMapButton({
             icon={RefreshCw}
             size="sm"
             variant="outline"
+            disabled={Boolean(entry.disabledReason)}
             onClick={() => {
               onChosen();
               entry.onSelect();

@@ -30,7 +30,6 @@ const state = vi.hoisted(() => ({
   resultsDataAvailable: true,
   mobileHeader: false,
   resultFacets: [] as Array<{ facetId: string; name: string }>,
-  openAutomaticProcessing: vi.fn(),
   push: vi.fn(),
   openConfigure: vi.fn(),
   canWrite: true,
@@ -136,13 +135,6 @@ vi.mock("./TopicSetupFlowController", () => ({
   }: {
     children: (control: { openSetup: () => void }) => ReactNode;
   }) => children({ openSetup: () => {} }),
-}));
-vi.mock("./AutomaticProcessingDialogController", () => ({
-  AutomaticProcessingDialogController: ({
-    children,
-  }: {
-    children: (control: { openDialog: () => void }) => ReactNode;
-  }) => children({ openDialog: state.openAutomaticProcessing }),
 }));
 vi.mock("./CurrentTopics", () => ({
   useCurrentTopics: (input: {
@@ -644,9 +636,10 @@ it("offers creating maps in the menu while onboarding hides the map picker", asy
   expect(screen.queryByRole("button", { name: /Topic map:/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
   const items = await screen.findAllByRole("menuitem");
+  // Creating needs Topics on, so both entries say why they're disabled.
   expect(items.map((item) => item.textContent)).toEqual([
-    "New live map",
-    "New snapshot",
+    "New live mapTurn on Topics in Settings to create live maps.",
+    "New snapshotTurn on Topics in Settings to create snapshots.",
     "History",
     "Settings",
   ]);

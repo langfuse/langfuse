@@ -447,6 +447,15 @@ async function topicMapMatches(
   };
 }
 
+/** New maps and snapshots need Topics on, so they can't start while it's off or paused. */
+async function requireTopicsOn(projectId: string, kind: string) {
+  const processing = await getEnabledTopicsModels([projectId]);
+  if (!processing.has(projectId))
+    throw new InvalidRequestError(
+      `Turn on Topics in Settings to create ${kind}.`,
+    );
+}
+
 export const topicsRouter = createTRPCRouter({
   /** Counts per facet over its published map's window; the page has no time filter. */
   currentResults: topicsProcedure
@@ -505,6 +514,7 @@ export const topicsRouter = createTRPCRouter({
       const filterError = topicRuleFilterError(input.filter);
       if (filterError) throw new InvalidRequestError(filterError);
       await requireFacetVersions(input.projectId, input.facets);
+      await requireTopicsOn(input.projectId, "snapshots");
       return startTopicAnalysis(input, ctx.session.user.id);
     }),
   /** Trace header: every facet result of one trace, with its summary. */
@@ -548,6 +558,7 @@ export const topicsRouter = createTRPCRouter({
     .mutation(async ({ input, ctx }) => {
       const filterError = topicRuleFilterError(input.filter);
       if (filterError) throw new InvalidRequestError(filterError);
+      if (!input.id) await requireTopicsOn(input.projectId, "live maps");
       const before = input.id
         ? await getTopicRule(input.projectId, input.id)
         : null;
