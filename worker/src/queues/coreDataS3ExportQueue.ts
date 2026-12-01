@@ -9,7 +9,6 @@ import {
   EventActionSchema,
   isDefaultStarterOrganizationName,
   isStarterOrganizationMetadata,
-  LATEST_PROMPT_LABEL,
   PRODUCTION_LABEL,
   ProjectNotificationEventTypeSchema,
   SKILL_PRODUCTION_LABEL,
@@ -23,7 +22,11 @@ import {
   type StorageService,
 } from "@langfuse/shared/src/server";
 import { metricAggregations, viewDeclarations } from "@langfuse/shared/query";
-import { prisma, Prisma } from "@langfuse/shared/src/db";
+import {
+  prisma,
+  Prisma,
+  withPostgresConnectionRetry,
+} from "@langfuse/shared/src/db";
 import { env } from "../env";
 import { exportMediaUsageHourly } from "./coreDataMediaUsageExport";
 
@@ -293,7 +296,6 @@ type PromptCoreDataPageRow = {
   commitMessageChars: number | null;
   configChars: number;
   storedPromptBytes: number;
-  dependencyCount: number;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -304,18 +306,18 @@ type PromptCoreDataPageRow = {
  * configChars is the length of the stored json text, which needs no parsing
  * because the column is json rather than jsonb. storedPromptBytes is the
  * stored, possibly compressed, size of the prompt for text and chat prompts;
- * Postgres reads it from the value header without loading the body. The
- * dependency count filters on project_id so it can use the
- * (project_id, parent_id) index; Prisma's relation count filters on
- * parent_id alone. Counts are cast to int because bigint cannot be
- * serialized to JSON.
+ * Postgres reads it from the value header without loading the body. Counts
+ * are cast to int because bigint cannot be serialized to JSON. The
+ * connection-retry extension skips raw queries, so this read-only page is
+ * retried explicitly as a findMany.
  */
 /** @internal */
 export const fetchPromptCoreDataPage = ({
   lastRow,
   take,
 }: TablePageArgs<{ id: string }>) =>
-  prisma.$queryRaw<PromptCoreDataPageRow[]>(Prisma.sql`
+  withPostgresConnectionRetry({ model: "Prompt", operation: "findMany" }, () =>
+    prisma.$queryRaw<PromptCoreDataPageRow[]>(Prisma.sql`
     SELECT
       p.id,
       p.name,
@@ -330,41 +332,14 @@ export const fetchPromptCoreDataPage = ({
       length(p.commit_message) AS "commitMessageChars",
       length(p.config::text) AS "configChars",
       pg_column_size(p.prompt) AS "storedPromptBytes",
-      (
-        SELECT count(*)::int
-        FROM prompt_dependencies d
-        WHERE d.project_id = p.project_id AND d.parent_id = p.id
-      ) AS "dependencyCount",
       p.created_at AS "createdAt",
       p.updated_at AS "updatedAt"
     FROM prompts p
     ${lastRow ? Prisma.sql`WHERE p.id > ${lastRow.id}` : Prisma.empty}
     ORDER BY p.id ASC
     LIMIT ${take}
-  `);
-
-const RESERVED_PROMPT_LABELS = new Set<string>([
-  PRODUCTION_LABEL,
-  LATEST_PROMPT_LABEL,
-]);
-
-type PromptDependencyCoreDataInput = { childLabel: string | null } & Record<
-  string,
-  unknown
->;
-
-/** Reduces the referenced label to its kind, since custom label names are customer-authored. */
-/** @internal */
-export const mapPromptDependencyToCoreDataRow = ({
-  childLabel,
-  ...dependency
-}: PromptDependencyCoreDataInput) => ({
-  ...dependency,
-  childLabelKind:
-    childLabel === null || RESERVED_PROMPT_LABELS.has(childLabel)
-      ? childLabel
-      : "custom",
-});
+  `),
+  );
 
 type SkillCoreDataInput = {
   labels: string[];
@@ -1050,28 +1025,6 @@ export const coreDataTableExports: Array<
       ...args,
       tableName: "prompts",
       fetchPage: fetchPromptCoreDataPage,
-    }),
-  (args) =>
-    uploadTableCoreDataJsonl({
-      ...args,
-      tableName: "promptDependencies",
-      fetchPage: ({ lastRow, take }: TablePageArgs<{ id: string }>) =>
-        prisma.promptDependency.findMany({
-          take,
-          ...(lastRow ? { cursor: { id: lastRow.id }, skip: 1 } : {}),
-          orderBy: { id: "asc" },
-          select: {
-            id: true,
-            projectId: true,
-            parentId: true,
-            childName: true,
-            childLabel: true,
-            childVersion: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        }),
-      mapRow: mapPromptDependencyToCoreDataRow,
     }),
   (args) =>
     uploadTableCoreDataJsonl({

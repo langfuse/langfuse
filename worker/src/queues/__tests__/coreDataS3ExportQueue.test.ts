@@ -26,7 +26,6 @@ import {
   mapMonitorToCoreDataRow,
   mapOrganizationToCoreDataRow,
   mapProjectToCoreDataRow,
-  mapPromptDependencyToCoreDataRow,
   mapPromptProtectedLabelToCoreDataRow,
   mapScoreConfigToCoreDataRow,
   mapSkillToCoreDataRow,
@@ -249,7 +248,6 @@ describe("coreDataTableExports", () => {
     prisma.mixpanelIntegration,
     prisma.ssoConfig,
     prisma.verifiedDomain,
-    prisma.promptDependency,
     prisma.evaluator,
     prisma.evaluatorVersion,
     prisma.evaluationRule,
@@ -334,7 +332,6 @@ describe("coreDataTableExports", () => {
           "inAppAgentRuns",
           "skills",
           "prompts",
-          "promptDependencies",
           "promptProtectedLabels",
           "topicConfigs",
           "topicClusteringRuns",
@@ -832,16 +829,6 @@ describe("mapProjectToCoreDataRow", () => {
 });
 
 describe("label and tag counts", () => {
-  it("reduces a referenced prompt label to its kind", () => {
-    expect(
-      [PRODUCTION_LABEL, "latest", "customer-label", null].map(
-        (childLabel) =>
-          mapPromptDependencyToCoreDataRow({ id: "dep-1", childLabel })
-            .childLabelKind,
-      ),
-    ).toStrictEqual([PRODUCTION_LABEL, "latest", "custom", null]);
-  });
-
   it("exports skill labels and tags as counts", () => {
     expect(
       mapSkillToCoreDataRow({
@@ -1152,23 +1139,6 @@ describe("fetchPromptCoreDataPage", () => {
         },
       ],
     });
-    await prisma.promptDependency.createMany({
-      data: [
-        {
-          projectId,
-          parentId: `${idPrefix}a`,
-          childName: "child",
-          childLabel: PRODUCTION_LABEL,
-        },
-        {
-          projectId,
-          parentId: `${idPrefix}a`,
-          childName: "other",
-          childVersion: 3,
-        },
-      ],
-    });
-
     const rows = await fetchPromptCoreDataPage({
       lastRow: { id: idPrefix },
       take: 2,
@@ -1183,7 +1153,6 @@ describe("fetchPromptCoreDataPage", () => {
         hasCommitMessage: true,
         commitMessageChars: "customer commit message".length,
         configChars: JSON.stringify({ model: "gpt-4o", temperature: 0 }).length,
-        dependencyCount: 2,
         labelCount: 2,
         hasProductionLabel: true,
       },
@@ -1194,7 +1163,6 @@ describe("fetchPromptCoreDataPage", () => {
         hasCommitMessage: false,
         commitMessageChars: null,
         configChars: "{}".length,
-        dependencyCount: 0,
         labelCount: 0,
         hasProductionLabel: false,
       },

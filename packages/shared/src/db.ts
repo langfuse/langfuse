@@ -82,3 +82,4 @@ export const prisma =
   globalThis.prismaGlobal ?? PrismaClientSingleton.getInstance();
 
 export * from "@prisma/client";
+export { withPostgresConnectionRetry } from "./dbConnectionRetry";
