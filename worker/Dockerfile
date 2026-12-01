@@ -165,8 +165,10 @@ RUN cargo install --locked --root /usr/local --features cli cargo-about@0.9.2 &&
     printf '#!/bin/sh\nexec /usr/local/bin/cargo auditable "$@"\n' > /usr/local/bin/cargo-auditable-shim && \
     chmod 0755 /usr/local/bin/cargo-auditable-shim
 
-# The license notices depend only on the addon's manifests, so they are rendered
-# from those files alone and stay cached while the addon's source changes.
+# The license notices depend only on the addon's manifests and vendored crates,
+# so they are rendered from those files alone and stay cached while the addon's
+# own source changes. Vendored crates are path dependencies, and their license
+# files are read from vendor/.
 # `cargo fetch` pulls every target's dependency sources, which cargo metadata
 # reads; `generate` then reads licenses only from local crate sources and fails
 # on any dependency whose license packages/native/about.toml does not accept.
@@ -174,6 +176,7 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} audit-tools AS native-licenses
 
 WORKDIR /src/native
 COPY packages/native/Cargo.toml packages/native/Cargo.lock packages/native/build.rs packages/native/about.toml packages/native/about.hbs ./
+COPY packages/native/vendor ./vendor
 RUN mkdir -p src /usr/share/licenses/langfuse-native && \
     touch src/lib.rs && \
     cargo fetch --locked && \
