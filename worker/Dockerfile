@@ -21,10 +21,17 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
-RUN dnf -y upgrade && \
-    dnf -y module enable nodejs:24 && \
-    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
-    dnf clean all
+# TODO(#21205): remove this pin once nodejs:24 installs from the UBI repo again.
+RUN arch=$(uname -m) && rel=24.22.1-5.module+el9.8.0+25292+33251f3b && \
+    b=https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$arch/appstream/os/Packages/n && \
+    mkdir -p /opt/nodejs-pin && cd /opt/nodejs-pin && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-libs-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-full-i18n-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/npm-11.19.1-1.24.22.1.5.module+el9.8.0+25292+33251f3b.noarch.rpm && \
+    dnf -y upgrade && \
+    dnf -y install --setopt=install_weak_deps=0 --setopt=localpkg_gpgcheck=1 ./*.rpm && \
+    dnf clean all && rm -f npm-*.rpm
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
@@ -49,13 +56,12 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
-    --disableexcludes=all \
-    module enable nodejs:24 && \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
+# TODO(#21205): same pin as the base stage.
+RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+    --setopt=localpkg_gpgcheck=1 \
     --disableexcludes=all \
-    install nodejs nodejs-full-i18n bash coreutils-single sed \
+    install /opt/nodejs-pin/nodejs-*.rpm bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
