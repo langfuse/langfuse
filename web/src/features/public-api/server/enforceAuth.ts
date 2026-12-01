@@ -268,15 +268,17 @@ function getProjectId(
   return { success: true, projectId };
 }
 
-/** getProjectIdFromHeaders returns the project the Langfuse project header and Basic auth username agree on. */
+/** getProjectIdFromHeaders returns the project the Langfuse project header and Basic auth username agree on, ignoring the header for a key with a bound project. */
 function getProjectIdFromHeaders(
   context: AuthorizationContext,
   req: NextApiRequest,
 ): HeaderProject | ErrorResult<InvalidRequestError> {
-  const projectIds = [
-    getHeaderProjectId(context, req),
-    getHeaderBasicAuthProjectId(context, req),
-  ];
+  const basicAuthProjectId = getHeaderBasicAuthProjectId(context, req);
+  if (getBoundProjectId(context)) {
+    return { success: true, projectId: basicAuthProjectId };
+  }
+
+  const projectIds = [getHeaderLangfuseProjectId(req), basicAuthProjectId];
   if (!equal(projectIds)) {
     return invalidProjectError();
   }
@@ -392,15 +394,6 @@ function getBoundOrgId(context: AuthorizationContext): string | undefined {
 function getBoundProjectId(context: AuthorizationContext): string | undefined {
   if (context.principal.kind !== "apiKey") return undefined;
   return context.principal.boundResource.projectId;
-}
-
-/** getHeaderProjectId returns the Langfuse project header's project for a key without a bound project, since a bound key ignores it. */
-function getHeaderProjectId(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-): string | undefined {
-  if (getBoundProjectId(context)) return undefined;
-  return getHeaderLangfuseProjectId(req);
 }
 
 /** getHeaderLangfuseProjectId returns the project the Langfuse project header names. */
