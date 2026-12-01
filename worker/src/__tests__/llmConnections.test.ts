@@ -56,10 +56,14 @@ type TestLLMConnection = Parameters<
   typeof mapLegacyLLMCompletionParams
 >[0]["connection"];
 
-// Below the 30s test timeout: a stalled provider call then fails with the SDK's
-// timeout error instead of an unexplained Vitest timeout (the 2-minute
-// production default would never fire first).
-const LIVE_PROVIDER_CALL_TIMEOUT_MS = 20_000;
+const DEFAULT_TEST_TIMEOUT_MS = 30_000;
+const SLOW_TEST_TIMEOUT_MS = 60_000;
+const PROVIDER_CALL_TIMEOUT_MARGIN_MS = 10_000;
+
+// Abort a stalled provider call before the test's Vitest timeout so it fails
+// with the SDK's timeout error; the 2-minute production default never fires first.
+const providerCallTimeoutMs = (testTimeoutMs = DEFAULT_TEST_TIMEOUT_MS) =>
+  testTimeoutMs - PROVIDER_CALL_TIMEOUT_MARGIN_MS;
 
 type TestCompletionParams = {
   messages: Parameters<typeof mapLegacyLLMCompletionParams>[0]["messages"];
@@ -67,10 +71,13 @@ type TestCompletionParams = {
   llmConnection: TestLLMConnection;
   structuredOutputSchema?: z.ZodType;
   tools?: Parameters<typeof createLLMToolSet>[0];
+  /** The calling test's Vitest timeout; defaults to `DEFAULT_TEST_TIMEOUT_MS`. */
+  testTimeoutMs?: number;
 };
 
 function generateWithStoredConnection(params: TestCompletionParams) {
-  const { structuredOutputSchema, tools, ...legacyParams } = params;
+  const { structuredOutputSchema, tools, testTimeoutMs, ...legacyParams } =
+    params;
 
   return generateLLMText({
     ...mapLegacyLLMCompletionParams({
@@ -83,7 +90,7 @@ function generateWithStoredConnection(params: TestCompletionParams) {
       : {}),
     ...(tools?.length ? { tools: createLLMToolSet(tools) } : {}),
     maxRetries: 0,
-    timeout: LIVE_PROVIDER_CALL_TIMEOUT_MS,
+    timeout: providerCallTimeoutMs(testTimeoutMs),
   });
 }
 
@@ -97,7 +104,7 @@ function streamWithStoredConnection(
       connection: params.llmConnection,
     }),
     maxRetries: 0,
-    timeout: LIVE_PROVIDER_CALL_TIMEOUT_MS,
+    timeout: providerCallTimeoutMs(params.testTimeoutMs),
   });
 }
 
@@ -124,6 +131,7 @@ function generateWithModelMessages(params: {
   messages: LLMModelMessage[];
   modelParams: ModelParams;
   llmConnection: TestLLMConnection;
+  testTimeoutMs?: number;
 }) {
   const mappedParams = mapLegacyLLMCompletionParams({
     messages: [],
@@ -135,7 +143,7 @@ function generateWithModelMessages(params: {
     ...mappedParams,
     messages: params.messages,
     maxRetries: 0,
-    timeout: LIVE_PROVIDER_CALL_TIMEOUT_MS,
+    timeout: providerCallTimeoutMs(params.testTimeoutMs),
   });
 }
 
@@ -346,6 +354,7 @@ function registerMessageFormatTests(params: {
           ],
           modelParams: params.getModelParams(model),
           llmConnection: params.getLLMConnection(),
+          testTimeoutMs: params.timeoutMs,
         }),
       );
 
@@ -379,6 +388,7 @@ function registerMessageFormatTests(params: {
           ],
           modelParams: params.getModelParams(model),
           llmConnection: params.getLLMConnection(),
+          testTimeoutMs: params.timeoutMs,
         }),
       );
 
@@ -417,6 +427,7 @@ function registerEvalStructuredOutputTests(params: {
               testCase.outputDefinition,
             ),
             llmConnection: params.getLLMConnection(),
+            testTimeoutMs: params.timeoutMs,
           }),
         );
 
@@ -764,35 +775,40 @@ describe("LLM Connection Tests", () => {
       expect(completion.text).toContain("4");
     }, 30_000);
 
-    test("streaming completion", async () => {
-      checkEnvVars();
+    test(
+      "streaming completion",
+      async () => {
+        checkEnvVars();
 
-      const stream = await streamWithStoredConnection({
-        messages: [
-          {
-            role: "user",
-            content: "What is 2+2? Answer only with the number.",
-            type: ChatMessageType.PublicAPICreated,
+        const stream = await streamWithStoredConnection({
+          messages: [
+            {
+              role: "user",
+              content: "What is 2+2? Answer only with the number.",
+              type: ChatMessageType.PublicAPICreated,
+            },
+          ],
+          modelParams: {
+            provider: "azure",
+            adapter: LLMAdapter.Azure,
+            model: process.env.LANGFUSE_LLM_CONNECTION_AZURE_MODEL!,
+            temperature: 0,
+            max_tokens: 10,
           },
-        ],
-        modelParams: {
-          provider: "azure",
-          adapter: LLMAdapter.Azure,
-          model: process.env.LANGFUSE_LLM_CONNECTION_AZURE_MODEL!,
-          temperature: 0,
-          max_tokens: 10,
-        },
-        llmConnection: {
-          secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
-          baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
-        },
-      });
+          llmConnection: {
+            secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
+            baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
+          },
+          testTimeoutMs: SLOW_TEST_TIMEOUT_MS,
+        });
 
-      const { text, chunkCount } = await readStreamedText(stream);
+        const { text, chunkCount } = await readStreamedText(stream);
 
-      expect(chunkCount).toBeGreaterThan(0);
-      expect(text).toContain("4");
-    }, 60_000);
+        expect(chunkCount).toBeGreaterThan(0);
+        expect(text).toContain("4");
+      },
+      SLOW_TEST_TIMEOUT_MS,
+    );
 
     registerMessageFormatTests({
       checkEnv: checkEnvVars,
@@ -807,7 +823,7 @@ describe("LLM Connection Tests", () => {
         secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
         baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
       }),
-      timeoutMs: 60_000,
+      timeoutMs: SLOW_TEST_TIMEOUT_MS,
     });
 
     registerEvalStructuredOutputTests({
@@ -823,38 +839,43 @@ describe("LLM Connection Tests", () => {
         secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
         baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
       }),
-      timeoutMs: 60_000,
+      timeoutMs: SLOW_TEST_TIMEOUT_MS,
     });
 
-    test("tool calling", async () => {
-      checkEnvVars();
+    test(
+      "tool calling",
+      async () => {
+        checkEnvVars();
 
-      const completion = await generateWithStoredConnection({
-        messages: [
-          {
-            role: "user",
-            content: "What's the weather like in Paris?",
-            type: ChatMessageType.PublicAPICreated,
+        const completion = await generateWithStoredConnection({
+          messages: [
+            {
+              role: "user",
+              content: "What's the weather like in Paris?",
+              type: ChatMessageType.PublicAPICreated,
+            },
+          ],
+          modelParams: {
+            provider: "azure",
+            adapter: LLMAdapter.Azure,
+            model: process.env.LANGFUSE_LLM_CONNECTION_AZURE_MODEL!,
+            temperature: 0,
+            max_tokens: 100,
           },
-        ],
-        modelParams: {
-          provider: "azure",
-          adapter: LLMAdapter.Azure,
-          model: process.env.LANGFUSE_LLM_CONNECTION_AZURE_MODEL!,
-          temperature: 0,
-          max_tokens: 100,
-        },
-        tools: [weatherTool],
-        llmConnection: {
-          secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
-          baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
-        },
-      });
+          tools: [weatherTool],
+          llmConnection: {
+            secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
+            baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
+          },
+          testTimeoutMs: SLOW_TEST_TIMEOUT_MS,
+        });
 
-      expect(completion.toolCalls.length).toBeGreaterThan(0);
-      expect(completion.toolCalls[0].toolName).toBe("get_weather");
-      expect(completion.toolCalls[0].input).toHaveProperty("location");
-    }, 60_000);
+        expect(completion.toolCalls.length).toBeGreaterThan(0);
+        expect(completion.toolCalls[0].toolName).toBe("get_weather");
+        expect(completion.toolCalls[0].input).toHaveProperty("location");
+      },
+      SLOW_TEST_TIMEOUT_MS,
+    );
   });
 
   describe("Bedrock", () => {
@@ -1294,70 +1315,84 @@ describe("LLM Connection Tests", () => {
       expect(completion.toolCalls[0].input).toHaveProperty("location");
     }, 30_000);
 
-    test("thinking-enabled model returns parseable tool calls", async () => {
-      checkEnvVar();
+    test(
+      "thinking-enabled model returns parseable tool calls",
+      async () => {
+        checkEnvVar();
 
-      const completion = await generateWithStoredConnection({
-        messages: [
-          {
-            role: "user",
-            content: "What's the weather like in Paris?",
-            type: ChatMessageType.PublicAPICreated,
+        const completion = await generateWithStoredConnection({
+          messages: [
+            {
+              role: "user",
+              content: "What's the weather like in Paris?",
+              type: ChatMessageType.PublicAPICreated,
+            },
+          ],
+          modelParams: {
+            provider: "google-vertex-ai",
+            adapter: LLMAdapter.VertexAI,
+            model: "gemini-2.5-flash",
+            temperature: 0,
+            max_tokens: 2048,
+            maxReasoningTokens: 1024,
           },
-        ],
-        modelParams: {
-          provider: "google-vertex-ai",
-          adapter: LLMAdapter.VertexAI,
-          model: "gemini-2.5-flash",
-          temperature: 0,
-          max_tokens: 2048,
-          maxReasoningTokens: 1024,
-        },
-        tools: [weatherTool],
-        llmConnection: {
-          secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_VERTEXAI_KEY!),
-          config: null,
-        },
-      });
-
-      // Tool-call parsing must work whether the provider returns thoughts or not.
-      expect(completion.toolCalls.length).toBeGreaterThan(0);
-      expect(completion.toolCalls[0].toolName).toBe("get_weather");
-      if (completion.reasoningText !== undefined) {
-        expect(typeof completion.reasoningText).toBe("string");
-      }
-    }, 60_000);
-
-    test("thinking-enabled model returns answer text", async () => {
-      checkEnvVar();
-
-      const completion = await generateWithStoredConnection({
-        messages: [
-          {
-            role: "user",
-            content: "What is 2+2? Answer only with the number.",
-            type: ChatMessageType.PublicAPICreated,
+          tools: [weatherTool],
+          llmConnection: {
+            secretKey: encrypt(
+              process.env.LANGFUSE_LLM_CONNECTION_VERTEXAI_KEY!,
+            ),
+            config: null,
           },
-        ],
-        modelParams: {
-          provider: "google-vertex-ai",
-          adapter: LLMAdapter.VertexAI,
-          model: "gemini-2.5-flash",
-          temperature: 0,
-          max_tokens: 2048,
-          maxReasoningTokens: 1024,
-        },
-        llmConnection: {
-          secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_VERTEXAI_KEY!),
-          config: null,
-        },
-      });
+          testTimeoutMs: SLOW_TEST_TIMEOUT_MS,
+        });
 
-      expect(completion.text).toContain("4");
-      if (completion.reasoningText !== undefined) {
-        expect(typeof completion.reasoningText).toBe("string");
-      }
-    }, 60_000);
+        // Tool-call parsing must work whether the provider returns thoughts or not.
+        expect(completion.toolCalls.length).toBeGreaterThan(0);
+        expect(completion.toolCalls[0].toolName).toBe("get_weather");
+        if (completion.reasoningText !== undefined) {
+          expect(typeof completion.reasoningText).toBe("string");
+        }
+      },
+      SLOW_TEST_TIMEOUT_MS,
+    );
+
+    test(
+      "thinking-enabled model returns answer text",
+      async () => {
+        checkEnvVar();
+
+        const completion = await generateWithStoredConnection({
+          messages: [
+            {
+              role: "user",
+              content: "What is 2+2? Answer only with the number.",
+              type: ChatMessageType.PublicAPICreated,
+            },
+          ],
+          modelParams: {
+            provider: "google-vertex-ai",
+            adapter: LLMAdapter.VertexAI,
+            model: "gemini-2.5-flash",
+            temperature: 0,
+            max_tokens: 2048,
+            maxReasoningTokens: 1024,
+          },
+          llmConnection: {
+            secretKey: encrypt(
+              process.env.LANGFUSE_LLM_CONNECTION_VERTEXAI_KEY!,
+            ),
+            config: null,
+          },
+          testTimeoutMs: SLOW_TEST_TIMEOUT_MS,
+        });
+
+        expect(completion.text).toContain("4");
+        if (completion.reasoningText !== undefined) {
+          expect(typeof completion.reasoningText).toBe("string");
+        }
+      },
+      SLOW_TEST_TIMEOUT_MS,
+    );
   });
 
   describe("GoogleAIStudio", () => {
