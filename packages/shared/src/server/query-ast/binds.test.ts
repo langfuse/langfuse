@@ -23,6 +23,7 @@ import {
   useFinal,
 } from "./extensions";
 import { TypedParam } from "./nodes";
+import { DATETIME_MAX_SECONDS } from "./schema";
 
 const projectId = "proj-1";
 const START = new Date("2026-01-01T00:00:00.000Z");
@@ -247,6 +248,33 @@ describe("typed params from the column registry", () => {
         "2026-01-01 00:00:00.000",
       ]),
     );
+  });
+
+  // A `DateTime` bind holds whole seconds from 1970 to 2106: ClickHouse
+  // rejects milliseconds (Code 457), and the range is the type's.
+  it("binds a Date against a DateTime column in whole seconds, and throws on any other", () => {
+    const query = getClickhouseKysely()
+      .selectFrom("billable_events")
+      .select("event_id");
+    const at = (date: Date) => compile(query.where("ingested_at", ">=", date));
+    const among = (date: Date) =>
+      compile(query.where("ingested_at", "in", [new Date(0), date]));
+    const max = new Date(DATETIME_MAX_SECONDS * 1000);
+    const { sql, params } = at(max);
+    expect(sql).toMatch(/ingested_at >= \{p\d+:DateTime\('UTC'\)\}/);
+    expect(Object.values(params)).toContain("2106-02-07 06:28:15");
+    const list = among(max);
+    expect(list.sql).toMatch(
+      /ingested_at in \(\{p\d+:Array\(DateTime\('UTC'\)\)\}\)/,
+    );
+    expect(Object.values(list.params)).toContainEqual([
+      "1970-01-01 00:00:00",
+      "2106-02-07 06:28:15",
+    ]);
+    for (const ms of [1500, -1000, (DATETIME_MAX_SECONDS + 1) * 1000]) {
+      expect(() => at(new Date(ms))).toThrow(QueryCompileError);
+      expect(() => among(new Date(ms))).toThrow(QueryCompileError);
+    }
   });
 
   it("binds a shared column name with the type of the table it is read from", () => {

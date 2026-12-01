@@ -602,6 +602,9 @@ export const DEDUP_SPECS: Record<string, DedupSpec> = lookupTable(
   ),
 );
 
+/** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
+export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
+
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than
  * the coarse {@link COLUMN_DATA_TYPES} category, so an integer literal compared

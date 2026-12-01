@@ -26,10 +26,11 @@ import {
   startsWith,
   tuple,
   typedValue,
-  DATETIME_MAX_SECONDS,
-  utcDateTimeSeconds,
 } from "../../../server/query-ast/extensions";
-import type { ClickHouseDatabase } from "../../../server/query-ast/schema";
+import {
+  DATETIME_MAX_SECONDS,
+  type ClickHouseDatabase,
+} from "../../../server/query-ast/schema";
 import type { FilterColumn } from "./viewQuerySteps";
 
 /** The relation a billable-units query reads: the ledger as `b`. */
@@ -173,9 +174,9 @@ function nullCondition(
 }
 
 /**
- * `b.ingested_at op at`, bound as `DateTime('UTC')` like the column, with
- * the rows of the exact millisecond comparison. The column holds whole
- * seconds, so with `s` = `at` in seconds:
+ * `b.ingested_at op at` with the rows of the exact millisecond comparison.
+ * The column holds whole seconds, and the compiler binds a `Date` against it
+ * as `DateTime('UTC')` only in whole seconds, so with `s` = `at` in seconds:
  * - `>= at` and `> at` become `>= first`, the first whole second they keep:
  *   ⌈s⌉ and ⌊s⌋ + 1;
  * - `<= at` and `< at` become `<= last`, the last whole second they keep:
@@ -194,17 +195,18 @@ export function ingestedAtCondition(
   if (op === ">=" || op === ">") {
     const first = op === ">=" ? Math.ceil(s) : Math.floor(s) + 1;
     return first > DATETIME_MAX_SECONDS
-      ? eb(column, ">", utcDateTimeSeconds(DATETIME_MAX_SECONDS))
-      : eb(column, ">=", utcDateTimeSeconds(Math.max(first, 0)));
+      ? eb(column, ">", secondDate(DATETIME_MAX_SECONDS))
+      : eb(column, ">=", secondDate(Math.max(first, 0)));
   }
   const last = op === "<=" ? Math.floor(s) : Math.ceil(s) - 1;
   return last < 0
-    ? eb(column, "<", utcDateTimeSeconds(0))
-    : eb(
-        column,
-        "<=",
-        utcDateTimeSeconds(Math.min(last, DATETIME_MAX_SECONDS)),
-      );
+    ? eb(column, "<", secondDate(0))
+    : eb(column, "<=", secondDate(Math.min(last, DATETIME_MAX_SECONDS)));
+}
+
+/** The instant `seconds` after the unix epoch. */
+function secondDate(seconds: number): Date {
+  return new Date(seconds * 1000);
 }
 
 /** The ledger has no metadata column, so a `metadata` filter is rejected. */

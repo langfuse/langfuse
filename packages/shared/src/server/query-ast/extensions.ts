@@ -374,39 +374,14 @@ export function typedValue<T>(value: unknown, type: string): ChExpression<T> {
  * A `Date` bound as `{p:DateTime64(3, 'UTC')}` with its UTC wall-clock
  * string, as the string builder binds time bounds; ClickHouse compares it
  * exactly against the `DateTime64(6)` / `DateTime64(3)` columns. A
- * `DateTime('UTC')` column takes {@link utcDateTimeSeconds}.
+ * `DateTime('UTC')` column takes a plain whole-second `Date`, which the
+ * compiler binds as the column's type.
  */
 export const utcDateTime = (date: Date): ChExpression<Date> =>
   typedValue<Date>(
     convertDateToClickhouseDateTime(date),
     "DateTime64(3, 'UTC')",
   );
-
-/** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
-export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
-
-/**
- * Whole unix `seconds` bound as `{p:DateTime('UTC')}`, for a
- * `DateTime('UTC')` column, e.g. `1767261600` → `2026-01-01 10:00:00`.
- * Throws `QueryCompileError` for a fraction or a second outside the type's
- * range (0 to {@link DATETIME_MAX_SECONDS}): the caller decides what such a
- * bound selects.
- */
-export function utcDateTimeSeconds(seconds: number): ChExpression<Date> {
-  if (
-    !Number.isInteger(seconds) ||
-    seconds < 0 ||
-    seconds > DATETIME_MAX_SECONDS
-  ) {
-    throw new QueryCompileError(
-      `${seconds} is not a whole second a DateTime holds.`,
-    );
-  }
-  return typedValue<Date>(
-    new Date(seconds * 1000).toISOString().slice(0, 19).replace("T", " "),
-    "DateTime('UTC')",
-  );
-}
 
 /**
  * A constant inlined into the SQL text rather than bound, so code-defined
