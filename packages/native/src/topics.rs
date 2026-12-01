@@ -1,3 +1,7 @@
+use std::collections::{HashMap, HashSet};
+
+use hdbscan_rs::labels::assign_labels;
+use hdbscan_rs::types::CondensedTreeEdge;
 use hdbscan_rs::{ClusterSelectionMethod, Hdbscan, HdbscanParams, Metric as ClusterMetric};
 use holomap::{Holomap, Init, Metric, NeighborGraph};
 use napi::{Error, Result, Status};
@@ -12,6 +16,11 @@ pub struct TopicClusteringSettings {
     /// Number of neighboring samples, excluding the sample itself.
     pub min_samples: u32,
 }
+
+/// Share of a fit's points a topic needs, so maps keep roughly 10 to 20 topics as they grow.
+const MIN_TOPIC_SHARE: f64 = 0.02;
+/// Largest share one topic may hold; above it, excess of mass returns parents of real topics.
+const MAX_TOPIC_SHARE: f64 = 0.6;
 
 #[napi(object)]
 #[derive(Debug, PartialEq)]
@@ -93,7 +102,8 @@ pub fn cluster_topic_embeddings(
     )
     .map_err(|error| failure(error.to_string()))?;
     let mut clusterer = Hdbscan::new(HdbscanParams {
-        min_cluster_size: settings.min_cluster_size as usize,
+        min_cluster_size: (settings.min_cluster_size as usize)
+            .max((count as f64 * MIN_TOPIC_SHARE).round() as usize),
         // hdbscan-rs includes the sample itself in the neighbor count.
         min_samples: Some((settings.min_samples as usize + 1).min(count)),
         metric: ClusterMetric::Euclidean,
@@ -101,9 +111,14 @@ pub fn cluster_topic_embeddings(
         allow_single_cluster: false,
         ..HdbscanParams::default()
     });
-    let labels = clusterer
-        .fit_predict(&data.view())
+    clusterer
+        .fit(&data.view())
         .map_err(|error| failure(error.to_string()))?;
+    let tree = clusterer
+        .condensed_tree()
+        .ok_or_else(|| failure("HDBSCAN returned no cluster tree"))?;
+    let max_size = (count as f64 * MAX_TOPIC_SHARE) as usize;
+    let labels = assign_labels(tree, &capped_eom(tree, count, max_size), count, false, 0.0);
     let coordinates = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?
         .as_chunks::<2>()
         .0
@@ -150,6 +165,92 @@ fn reduce(
         return Err(failure("Topic reduction returned invalid coordinates"));
     }
     Ok(reduced)
+}
+
+/// Excess-of-mass selection (as in hdbscan-rs) that never selects a cluster above
+/// `max_size` points while it has child clusters to take its place, like
+/// scikit-learn's `max_cluster_size`. Leaves stay selectable; the root never is.
+fn capped_eom(tree: &[CondensedTreeEdge], points: usize, max_size: usize) -> HashSet<usize> {
+    let Some(clusters) = ClusterTree::new(tree, points) else {
+        return HashSet::new();
+    };
+    let mut best: HashMap<usize, f64> = HashMap::new();
+    let mut selected = HashSet::new();
+    for cluster in clusters.bottom_up() {
+        let own = clusters.stability(cluster);
+        let Some(children) = clusters.children.get(&cluster) else {
+            best.insert(cluster, own);
+            if cluster != clusters.root {
+                selected.insert(cluster);
+            }
+            continue;
+        };
+        let below: f64 = children.iter().map(|child| best[child]).sum();
+        let eligible = cluster != clusters.root && clusters.size[&cluster] <= max_size;
+        if eligible && own >= below {
+            best.insert(cluster, own);
+            clusters.deselect_descendants(cluster, &mut selected);
+            selected.insert(cluster);
+        } else {
+            best.insert(cluster, below);
+        }
+    }
+    selected
+}
+
+/// The cluster nodes of an hdbscan-rs condensed tree, indexed for selection.
+struct ClusterTree {
+    root: usize,
+    birth: HashMap<usize, f64>,
+    size: HashMap<usize, usize>,
+    children: HashMap<usize, Vec<usize>>,
+    stability: HashMap<usize, f64>,
+}
+
+impl ClusterTree {
+    fn new(tree: &[CondensedTreeEdge], points: usize) -> Option<Self> {
+        let root = tree.iter().map(|edge| edge.parent).min()?;
+        let mut clusters = Self {
+            root,
+            birth: HashMap::from([(root, 0.0)]),
+            size: HashMap::from([(root, points)]),
+            children: HashMap::new(),
+            stability: HashMap::new(),
+        };
+        for edge in tree.iter().filter(|edge| edge.child >= points) {
+            clusters.birth.insert(edge.child, edge.lambda_val);
+            clusters.size.insert(edge.child, edge.child_size);
+            clusters
+                .children
+                .entry(edge.parent)
+                .or_default()
+                .push(edge.child);
+        }
+        for edge in tree {
+            *clusters.stability.entry(edge.parent).or_default() +=
+                (edge.lambda_val - clusters.birth[&edge.parent]) * edge.child_size as f64;
+        }
+        Some(clusters)
+    }
+
+    /// Children have larger IDs than their parents, so descending IDs visit them first.
+    fn bottom_up(&self) -> Vec<usize> {
+        let mut clusters: Vec<usize> = self.birth.keys().copied().collect();
+        clusters.sort_unstable_by(|left, right| right.cmp(left));
+        clusters
+    }
+
+    fn stability(&self, cluster: usize) -> f64 {
+        self.stability.get(&cluster).copied().unwrap_or(0.0)
+    }
+
+    fn deselect_descendants(&self, cluster: usize, selected: &mut HashSet<usize>) {
+        let mut stack = self.children.get(&cluster).cloned().unwrap_or_default();
+        while let Some(descendant) = stack.pop() {
+            selected.remove(&descendant);
+            stack.extend(self.children.get(&descendant).into_iter().flatten());
+        }
+    }
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -225,6 +326,30 @@ mod tests {
             let shared = reduce(&vectors, 6, output_dimensions, 15, min_dist, &graph).unwrap();
             assert_eq!(shared, independent);
         }
+    }
+
+    #[test]
+    fn capped_eom_selects_children_of_a_parent_above_the_size_cap() {
+        let edge = |parent, child, lambda_val, child_size| CondensedTreeEdge {
+            parent,
+            child,
+            lambda_val,
+            child_size,
+        };
+        // Root 10 holds cluster 11 (9 of 10 points), which splits into 12 and 13.
+        // Cluster 11 persists long, so plain excess of mass keeps it over its children.
+        let mut tree = vec![
+            edge(10, 9, 0.1, 1),
+            edge(10, 11, 0.1, 9),
+            edge(11, 12, 9.0, 4),
+            edge(11, 13, 9.0, 5),
+        ];
+        tree.extend((0..4).map(|point| edge(12, point, 9.5, 1)));
+        tree.extend((4..9).map(|point| edge(13, point, 9.5, 1)));
+        assert_eq!(capped_eom(&tree, 10, 10), HashSet::from([11]));
+        assert_eq!(capped_eom(&tree, 10, 6), HashSet::from([12, 13]));
+        // A leaf above the cap has nothing to replace it, so it stays a topic.
+        assert_eq!(capped_eom(&tree, 10, 3), HashSet::from([12, 13]));
     }
 
     #[test]
