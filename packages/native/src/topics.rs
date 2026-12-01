@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use hdbscan_rs::{ClusterSelectionMethod, Hdbscan, HdbscanParams, Metric as ClusterMetric};
 use holomap::{Holomap, Init, Metric, NeighborGraph};
 use napi::{Error, Result, Status};
@@ -12,6 +14,9 @@ pub struct TopicClusteringSettings {
     /// Number of neighboring samples, excluding the sample itself.
     pub min_samples: u32,
 }
+
+/// Below this many distinct rows the layout runs on every row, as before.
+const MIN_DISTINCT_LAYOUT_ROWS: usize = 20;
 
 #[napi(object)]
 #[derive(Debug, PartialEq)]
@@ -73,8 +78,12 @@ pub fn cluster_topic_embeddings(
         });
     }
 
-    let neighbors = (count - 1).min(15).min((count / 3).max(3));
-    let reduced_dimensions = 10.min(count - 2).min(dimensions);
+    // Identical summaries are laid out once and stacked back before HDBSCAN, so the
+    // layout's cost follows distinct summaries while clustering still counts every one.
+    let (vectors, twin) = distinct_rows(vectors, dimensions);
+    let layout_count = vectors.len() / dimensions;
+    let neighbors = (layout_count - 1).min(15).min((layout_count / 3).max(3));
+    let reduced_dimensions = 10.min(layout_count - 2).min(dimensions);
     // The neighbour graph ignores output size and min_dist, so both reductions share it.
     let graph = reducer(reduced_dimensions, neighbors, 0.0)
         .neighbor_graph(&vectors, dimensions)
@@ -89,7 +98,7 @@ pub fn cluster_topic_embeddings(
     )?;
     let data = Array2::from_shape_vec(
         (count, reduced_dimensions),
-        reduced.into_iter().map(f64::from).collect(),
+        stack(&reduced, reduced_dimensions, &twin),
     )
     .map_err(|error| failure(error.to_string()))?;
     let mut clusterer = Hdbscan::new(HdbscanParams {
@@ -104,11 +113,10 @@ pub fn cluster_topic_embeddings(
     let labels = clusterer
         .fit_predict(&data.view())
         .map_err(|error| failure(error.to_string()))?;
-    let coordinates = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?
-        .as_chunks::<2>()
-        .0
+    let layout = reduce(&vectors, dimensions, 2, neighbors, 0.1, &graph)?;
+    let coordinates = twin
         .iter()
-        .map(|point| point.iter().copied().map(f64::from).collect())
+        .map(|&row| vec![f64::from(layout[row * 2]), f64::from(layout[row * 2 + 1])])
         .collect();
 
     Ok(TopicClusteringResult {
@@ -150,6 +158,44 @@ fn reduce(
         return Err(failure("Topic reduction returned invalid coordinates"));
     }
     Ok(reduced)
+}
+
+/// Distinct rows of `vectors`, and for every input row the index of its distinct row.
+/// Falls back to every row when too few are distinct to lay out.
+fn distinct_rows(vectors: Vec<f32>, dimensions: usize) -> (Vec<f32>, Vec<usize>) {
+    let mut index: HashMap<Vec<u32>, usize> = HashMap::new();
+    let mut distinct = Vec::new();
+    let twin: Vec<usize> = vectors
+        .chunks(dimensions)
+        .map(|row| {
+            let key = row.iter().map(|value| value.to_bits()).collect();
+            *index.entry(key).or_insert_with(|| {
+                distinct.extend_from_slice(row);
+                distinct.len() / dimensions - 1
+            })
+        })
+        .collect();
+    if index.len() < MIN_DISTINCT_LAYOUT_ROWS {
+        let rows = twin.len();
+        return (vectors, (0..rows).collect());
+    }
+    (distinct, twin)
+}
+
+/// Every row's layout position, taken from its distinct row, offset slightly per copy so
+/// stacked duplicates stay separate points for HDBSCAN.
+fn stack(layout: &[f32], dimensions: usize, twin: &[usize]) -> Vec<f64> {
+    let mut copies = vec![0u32; twin.len()];
+    let mut points = Vec::with_capacity(twin.len() * dimensions);
+    for &row in twin {
+        let copy = f64::from(copies[row]);
+        copies[row] += 1;
+        for column in 0..dimensions {
+            let offset = 1e-6 * copy * ((column * 7 + 3) % 5) as f64;
+            points.push(f64::from(layout[row * dimensions + column]) + offset);
+        }
+    }
+    points
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -224,6 +270,21 @@ mod tests {
                 .unwrap();
             let shared = reduce(&vectors, 6, output_dimensions, 15, min_dist, &graph).unwrap();
             assert_eq!(shared, independent);
+        }
+    }
+
+    #[test]
+    fn duplicates_share_their_twin_topic_and_position() {
+        let distinct = separated_groups();
+        let embeddings: Vec<Vec<f64>> = (0..3).flat_map(|_| distinct.iter().cloned()).collect();
+        let result = cluster_topic_embeddings(embeddings, settings()).unwrap();
+        assert_eq!(result.status, "complete");
+        for row in 0..distinct.len() {
+            for copy in 1..3 {
+                let other = copy * distinct.len() + row;
+                assert_eq!(result.labels[other], result.labels[row]);
+                assert_eq!(result.coordinates[other], result.coordinates[row]);
+            }
         }
     }
 
