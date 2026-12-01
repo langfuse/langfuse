@@ -67,12 +67,12 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: bash "scripts/validate-release-tag-branch.sh" "${RELEASE_TAG}" "${RELEASE_COMMIT}" "origin/v3"
 
-  # Skips main pushes already tested by a successful merge-queue run of this
-  # workflow; other push refs use a recent successful tree match. This fires
-  # almost exclusively on main, whose tree the merge queue just tested, so
-  # the job only runs for push events: pull_request and merge_group runs skip
-  # it instantly and their jobs start without waiting for it (~45-100s of
-  # wall clock per run).
+  # Skips main pushes whose commit already passed all-ci-passed in a
+  # merge-queue run of this workflow; other push refs use a recent successful
+  # tree match. This fires almost exclusively on main, whose tree the merge
+  # queue just tested, so the job only runs for push events: pull_request and
+  # merge_group runs skip it instantly and their jobs start without waiting
+  # for it (~45-100s of wall clock per run).
   pre-job:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     if: github.event_name == 'push'
@@ -81,8 +81,13 @@ jobs:
     timeout-minutes: 15
     permissions:
       actions: read
+      checks: read
       contents: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
       - id: skip_check
         shell: bash
         env:
@@ -98,26 +103,38 @@ jobs:
             exit 0
           fi
 
-          QUERY="status=success&per_page=20"
           ATTEMPTS=1
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            # Scope the lookup to this commit and evaluate status locally so
-            # a just-completed queue run is not lost in a global success list.
-            QUERY="head_sha=$COMMIT_SHA&per_page=100"
             ATTEMPTS=3
           fi
 
           MATCH=""
           for ((ATTEMPT=1; ATTEMPT<=ATTEMPTS; ATTEMPT++)); do
-            if MATCH=$(timeout 10s gh api "repos/$REPOSITORY/actions/workflows/pipeline.yml/runs?$QUERY" \
+            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+              # The queue merges once all-ci-passed is green, while non-gating
+              # jobs can keep its run open, so key on the gate check run of a
+              # merge_group run for this commit (scripts/ci/main-duplicate-run.mjs).
+              if timeout 10s gh api "repos/$REPOSITORY/actions/workflows/pipeline.yml/runs?head_sha=$COMMIT_SHA&event=merge_group&per_page=100" \
+                  -H "Cache-Control: no-cache" > "$RUNNER_TEMP/runs.json" \
+                && timeout 10s gh api "repos/$REPOSITORY/commits/$COMMIT_SHA/check-runs?check_name=all-ci-passed&per_page=100" \
+                  -H "Cache-Control: no-cache" > "$RUNNER_TEMP/check-runs.json" \
+                && MATCH=$(CURRENT_TREE="$CURRENT_TREE" node scripts/ci/main-duplicate-run.mjs "$RUNNER_TEMP/runs.json" "$RUNNER_TEMP/check-runs.json"); then
+                LOOKUP_OK=true
+              else
+                LOOKUP_OK=false
+              fi
+            elif MATCH=$(timeout 10s gh api "repos/$REPOSITORY/actions/workflows/pipeline.yml/runs?status=success&per_page=20" \
               -H "Cache-Control: no-cache" \
               | jq -r --argjson run_id "$RUN_ID" --arg current_tree "$CURRENT_TREE" \
-                --arg sha "$COMMIT_SHA" --arg ref "$GITHUB_REF" \
                 '[.workflow_runs[] | select(.id != $run_id
                   and .status == "completed" and .conclusion == "success"
-                  and .head_commit.tree_id == $current_tree
-                  and ($ref != "refs/heads/main" or (.head_sha == $sha and .event == "merge_group")))]
+                  and .head_commit.tree_id == $current_tree)]
                   | first | .id // empty'); then
+              LOOKUP_OK=true
+            else
+              LOOKUP_OK=false
+            fi
+            if [[ "$LOOKUP_OK" == "true" ]]; then
               if [[ -n "$MATCH" ]]; then break; fi
             else
               MATCH=""
@@ -324,7 +341,7 @@ jobs:
       - name: vitest CI reporter tests
         run: node --test scripts/vitest/ci-reporter.test.mjs
       - name: merge gate tests
-        run: node --test scripts/ci/merge-gate.test.mjs
+        run: node --test scripts/ci/merge-gate.test.mjs scripts/ci/main-duplicate-run.test.mjs
       - name: release script tests
         run: bash scripts/release.test.sh
       - name: Load default env
