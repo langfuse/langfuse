@@ -151,7 +151,7 @@ function AzureServicePrincipalSection({
 }: AzureServicePrincipalSectionProps) {
   const clientIdPlaceholder =
     hasSavedServicePrincipal && savedServicePrincipalClientId
-      ? `${savedServicePrincipalClientId} (kept if empty)`
+      ? savedServicePrincipalClientId
       : "Application (client) ID";
   const clientSecretPlaceholder = hasSavedServicePrincipal
     ? "Leave blank to keep current credentials"

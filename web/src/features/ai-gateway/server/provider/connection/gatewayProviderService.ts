@@ -40,7 +40,6 @@ import {
   getGatewayUpstream,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import {
-  assertGatewayAzureCredentialAllowed,
   encodeGatewayAzureCredential,
   getGatewayAzureAccessToken,
   rethrowAzureEntraValidationError,
@@ -168,12 +167,6 @@ export class GatewayProviderService {
         externalIdNonce: params.bedrockExternalIdNonce,
         storedExternalId,
       });
-      if (existing.provider === "AZURE") {
-        assertGatewayAzureCredentialAllowed({
-          credential: params.credential,
-          baseURL: endpoint.baseURL,
-        });
-      }
       return this.validateCredential({
         provider: existing.provider,
         credential: params.credential,
@@ -198,12 +191,6 @@ export class GatewayProviderService {
       config,
       externalIdNonce: params.bedrockExternalIdNonce,
     });
-    if (params.provider === "AZURE") {
-      assertGatewayAzureCredentialAllowed({
-        credential: params.credential,
-        baseURL: endpoint.baseURL,
-      });
-    }
     return this.validateCredential({
       provider: params.provider,
       credential: params.credential,
@@ -241,12 +228,6 @@ export class GatewayProviderService {
       config,
       externalIdNonce: params.bedrockExternalIdNonce,
     });
-    if (params.provider === "AZURE") {
-      assertGatewayAzureCredentialAllowed({
-        credential: params.credential,
-        baseURL: endpoint.baseURL,
-      });
-    }
     await this.assertNameAvailable({
       organizationId: params.organizationId,
       name,
@@ -356,12 +337,6 @@ export class GatewayProviderService {
           storedExternalId,
         })
       : undefined;
-    if (params.credential && existing.provider === "AZURE") {
-      assertGatewayAzureCredentialAllowed({
-        credential: params.credential,
-        baseURL: endpoint.baseURL,
-      });
-    }
     const { modelListingDenied } = params.credential
       ? await this.validateCredential({
           provider: existing.provider,
@@ -945,10 +920,6 @@ async function validateGatewayCredential(
   // Azure lists models for any valid resource key or Entra ID bearer token,
   // whichever models the resource has deployed.
   if (params.provider === "AZURE") {
-    assertGatewayAzureCredentialAllowed({
-      credential: params.credential,
-      baseURL: params.baseURL,
-    });
     const { baseUrl } = getGatewayUpstream({
       provider: "AZURE",
       apiFormat: "openai.responses",

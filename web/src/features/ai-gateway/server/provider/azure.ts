@@ -94,7 +94,7 @@ export function toGatewayAzureDisplaySecret(credential: string): string {
     : MANAGED_IDENTITY_DISPLAY_LABEL;
 }
 
-export function assertGatewayAzureCredentialAllowed(params: {
+function assertGatewayAzureCredentialAllowed(params: {
   credential: string;
   baseURL: string | null;
 }): AzureCredential {
