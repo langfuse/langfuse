@@ -76,6 +76,8 @@ Watch a quick demo of the project here:
 
 - [AI Observability](https://langfuse.com/docs/observability/overview): Instrument your app and start ingesting traces to Langfuse, thereby tracking LLM calls and other relevant logic in your app such as retrieval, embedding, or agent actions. Inspect and debug complex logs and user sessions. Built on OpenTelemetry. Try the interactive [demo](https://langfuse.com/docs/demo) to see this in action.
 
+- [Topics](https://langfuse.com/docs/observability/features/topics) (beta) continuously clusters production traces into named topics across Intent, Sentiment, Outcome, and Issues, so you can see how your agent is used and where it breaks without reading every trace. Explore live maps and one-off snapshots in the UI, or query topics via the API, MCP, and CLI. Read [Introducing Topics](https://langfuse.com/blog/introducing-topics) to learn more.
+
 - [Prompt Management](https://langfuse.com/docs/prompt-management/overview) helps you centrally manage, version control, and collaboratively iterate on your prompts. Thanks to strong caching on server and client side, you can iterate on prompts without adding latency to your application. The [LLM Playground](https://langfuse.com/docs/prompt-management/features/playground) lets you test prompts and model configurations; when you see a bad result in tracing, you can jump straight to the playground to iterate on it.
 
 - [Skill Management](https://langfuse.com/docs/skill-management/overview) (beta) brings versioning and labels to agent skills: a `SKILL.md` with task instructions plus optional supporting files. Promote or roll back versions without changing application code, and link skill versions to the traces they produced.

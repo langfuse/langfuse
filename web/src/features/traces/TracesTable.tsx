@@ -6,7 +6,6 @@ import {
   DataTableControlsProvider,
   DataTableControls,
 } from "@/src/components/table/data-table-controls";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { createTagTableColumn } from "@/src/components/design-system/table/columns/createTagTableColumn";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createDropdownTableColumn } from "@/src/components/design-system/table/columns/createDropdownTableColumn";
@@ -125,7 +124,7 @@ import { TableHeaderControls } from "@/src/components/table/TableHeaderControls"
 import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
 import { useScoreColumns } from "@/src/features/scores/hooks/useScoreColumns";
 import { scoreFilters } from "@/src/features/scores/lib/scoreColumns";
-import { AddTracesToAnnotationQueueDialogController } from "@/src/features/annotation-queues/components/AddTracesToAnnotationQueueDialogController";
+import { ConnectedAddTracesToAnnotationQueueDialogController } from "@/src/features/annotation-queues/components/ConnectedAddTracesToAnnotationQueueDialogController";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
@@ -854,12 +853,12 @@ function TracesTableInternal({
       id: "levelCounts",
       header: "Observation Levels",
       size: 150,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value: TracesTableRow["levelCounts"] =
           row.getValue("levelCounts");
         if (isMetricPending(row.original.id)) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
 
         const counts: LevelCount[] = Object.entries(value).map(
@@ -879,11 +878,11 @@ function TracesTableInternal({
       id: "latency",
       header: "Latency",
       size: 100,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const value: TracesTableRow["latency"] = row.getValue("latency");
         if (isMetricPending(row.original.id)) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         return value !== undefined ? (
           <span className="text-nowrap">{formatIntervalSeconds(value)}</span>
@@ -920,11 +919,11 @@ function TracesTableInternal({
       id: "totalCost",
       header: "Total Cost",
       size: 130,
-      loadingCell: <Skeleton className="h-4 w-1/2" />,
+      loadingCell: <div className="bg-skeleton h-4 w-1/2 rounded-md" />,
       cell: ({ row }) => {
         const cost: TracesTableRow["totalCost"] = row.getValue("totalCost");
         if (isMetricPending(row.original.id)) {
-          return <Skeleton className="h-4 w-1/2" />;
+          return <div className="bg-skeleton h-4 w-1/2 rounded-md" />;
         }
         return cost != null ? (
           <BreakdownTooltip details={row.original.costDetails ?? []} isCost>
@@ -1026,7 +1025,7 @@ function TracesTableInternal({
             defaultHidden: true,
             cell: () => {
               return isColumnLoading ? (
-                <Skeleton className="h-4 w-1/2" />
+                <div className="bg-skeleton h-4 w-1/2 rounded-md" />
               ) : null;
             },
             columns: scoreColumns,
@@ -1187,7 +1186,7 @@ function TracesTableInternal({
       defaultHidden: true,
       cell: () => {
         return traceMetrics.isPending ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1229,7 +1228,7 @@ function TracesTableInternal({
       defaultHidden: true,
       cell: () => {
         return traceMetrics.isPending ? (
-          <Skeleton className="h-4 w-1/2" />
+          <div className="bg-skeleton h-4 w-1/2 rounded-md" />
         ) : null;
       },
       columns: [
@@ -1541,7 +1540,7 @@ function TracesTableInternal({
                   columnsWithCustomSelect={["traceName", "traceTags"]}
                   actionButtons={[
                     selectedTraceIds.length > 0 || selectAll ? (
-                      <AddTracesToAnnotationQueueDialogController
+                      <ConnectedAddTracesToAnnotationQueueDialogController
                         key="traces-multi-select-actions"
                         projectId={projectId}
                         onSuccess={() => {
@@ -1571,7 +1570,7 @@ function TracesTableInternal({
                             }}
                           />
                         )}
-                      </AddTracesToAnnotationQueueDialogController>
+                      </ConnectedAddTracesToAnnotationQueueDialogController>
                     ) : null,
                     hasBatchExportAccess ? (
                       <BatchExportTableButton

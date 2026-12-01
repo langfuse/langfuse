@@ -1,4 +1,3 @@
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { EvalTemplateType, LLMAdapter } from "@langfuse/shared";
 
@@ -11,14 +10,13 @@ import { ModelSelector } from "@/src/features/evals/v2/components/Evaluators/Eva
 import { PromptEditor } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/DefinitionStep/components/PromptEditor/PromptEditor";
 import { ScoreOutputEditor } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/components/DefinitionStep/components/ScoreOutputEditor/ScoreOutputEditor";
 import type { JudgeModel } from "@/src/features/evals/v2/judgeModel";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { useEvalOnboardingAnalytics } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 import type { ProjectDefaultModelConfig } from "@/src/features/evals/v2/types/ProjectDefaultModelConfig";
 import type { CodeEvalValidationResult } from "@/src/features/evals/utils/code-eval-template-validation";
 
 export function DefinitionStepContainer({
   projectId,
-  store,
   isEditing,
   defaultModel,
   providerGroups,
@@ -31,7 +29,6 @@ export function DefinitionStepContainer({
   codeValidationResult,
 }: {
   projectId: string;
-  store: EvaluatorSetupStore;
   isEditing: boolean;
   defaultModel: JudgeModel | null;
   providerGroups: Array<[string, string[]]>;
@@ -44,8 +41,7 @@ export function DefinitionStepContainer({
   codeValidationResult: CodeEvalValidationResult | null;
 }) {
   const onboardingAnalytics = useEvalOnboardingAnalytics();
-  const state = useStore(
-    store,
+  const state = useEvaluatorSetupStore(
     useShallow((state) => ({
       type: state.type,
       open: Boolean(state.openSteps[1]),
@@ -54,7 +50,7 @@ export function DefinitionStepContainer({
   );
   const changeType = (type: EvalTemplateType) => {
     if (type === "FACET") return;
-    const previousEvaluatorType = store.getState().type;
+    const previousEvaluatorType = state.type;
     state.actions.setType(type);
     if (type !== previousEvaluatorType) {
       onboardingAnalytics?.track("eval:onboarding_evaluator_type_changed", {
@@ -79,7 +75,6 @@ export function DefinitionStepContainer({
           typeConfiguration={
             <ModelSelector
               projectId={projectId}
-              store={store}
               defaultModel={defaultModel}
               providerGroups={providerGroups}
               providerAdapters={providerAdapters}
@@ -89,8 +84,8 @@ export function DefinitionStepContainer({
               onSetProjectDefault={onSetProjectDefault}
             />
           }
-          promptEditor={<PromptEditor projectId={projectId} store={store} />}
-          scoreOutputEditor={<ScoreOutputEditor store={store} />}
+          promptEditor={<PromptEditor projectId={projectId} />}
+          scoreOutputEditor={<ScoreOutputEditor />}
         />
       );
     case "CODE":
@@ -98,11 +93,10 @@ export function DefinitionStepContainer({
         <DefinitionStep
           {...stepProps}
           type={state.type}
-          typeConfiguration={<CodeLanguageSelector store={store} />}
+          typeConfiguration={<CodeLanguageSelector />}
           codeEditor={
             <CodeEditor
               projectId={projectId}
-              store={store}
               validationResult={codeValidationResult}
             />
           }
@@ -116,13 +110,10 @@ export function DefinitionStepContainer({
           typeConfiguration={
             <DecisionModelSelector
               projectId={projectId}
-              store={store}
               onConfigureProviders={onConfigureProviders}
             />
           }
-          questionsEditor={
-            <DecisionModelQuestionsEditor projectId={projectId} store={store} />
-          }
+          questionsEditor={<DecisionModelQuestionsEditor />}
         />
       );
   }

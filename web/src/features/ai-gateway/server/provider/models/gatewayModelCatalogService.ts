@@ -2,7 +2,11 @@ import type {
   GatewayConnectionStatus,
   PrismaClient,
 } from "@langfuse/shared/src/db";
-import { LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  LangfuseNotFoundError,
+  LLMAdapter,
+  TEXT_ADAPTER_DECISION_MODEL_IDS,
+} from "@langfuse/shared";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
@@ -14,6 +18,7 @@ import type { Cluster, Redis } from "ioredis";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
+import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import {
@@ -21,6 +26,7 @@ import {
   type GatewayProviderName,
   gatewayApiFormats,
   gatewayProviders,
+  providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import { GatewayProviderRepository } from "../connection/gatewayProviderRepository";
@@ -99,10 +105,12 @@ export class GatewayModelCatalogService {
   async refreshAllModels(
     organizationId: string,
     forceRefresh = false,
+    options?: { apiFormat?: GatewayApiFormat },
   ): Promise<ModelRefreshResult[]> {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return Promise.all(
       connections.map((connection) =>
@@ -112,16 +120,21 @@ export class GatewayModelCatalogService {
           forceRefresh,
           explicitRetry: false,
           readOnly: false,
+          apiFormat: options?.apiFormat,
         }),
       ),
     );
   }
 
   /** Discovers models without changing connection status and with bounded provider calls, so read-only roles may call it. */
-  async listAllModels(organizationId: string): Promise<ModelRefreshResult[]> {
+  async listAllModels(
+    organizationId: string,
+    options?: { apiFormat?: GatewayApiFormat },
+  ): Promise<ModelRefreshResult[]> {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return Promise.all(
       connections.map((connection) =>
@@ -131,15 +144,20 @@ export class GatewayModelCatalogService {
           forceRefresh: false,
           explicitRetry: false,
           readOnly: true,
+          apiFormat: options?.apiFormat,
         }),
       ),
     );
   }
 
-  async listModelConnections(organizationId: string) {
+  async listModelConnections(
+    organizationId: string,
+    options?: { apiFormat?: GatewayApiFormat },
+  ) {
     const connections = await this.listAllConnections(
       organizationId,
       "ENABLED",
+      options?.apiFormat,
     );
     return connections.map(({ id, name, provider, allowedModels }) => ({
       id,
@@ -217,6 +235,7 @@ export class GatewayModelCatalogService {
   private async listAllConnections(
     organizationId: string,
     status?: GatewayConnectionStatus,
+    apiFormat?: GatewayApiFormat,
   ) {
     const connections = [];
     let cursor: string | undefined;
@@ -230,22 +249,33 @@ export class GatewayModelCatalogService {
       connections.push(...page.data);
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    return connections;
+    if (!apiFormat) return connections;
+    return connections.filter((connection) =>
+      providerSupportsApiFormat(
+        connection.provider as GatewayProviderName,
+        apiFormat,
+      ),
+    );
   }
 
   private async refreshConnectionModels(
-    params: CatalogRefreshParams,
+    params: CatalogRefreshParams & { apiFormat?: GatewayApiFormat },
   ): Promise<ModelRefreshResult> {
     const result = await this.refreshConnectionModelCatalog(params);
     if (!result.success) return result;
-    const reported = result.models.flatMap((model) => {
+    const models = params.apiFormat
+      ? result.models.filter((model) =>
+          modelSupportsApiFormat(model, params.apiFormat!),
+        )
+      : result.models;
+    const reported = models.flatMap((model) => {
       const apiFormats = model.apiFormats ?? inferApiFormats(model);
       return apiFormats ? [[model.id, apiFormats] as const] : [];
     });
     return {
       connectionId: result.connectionId,
       success: true,
-      models: result.models.map(({ id }) => id),
+      models: models.map(({ id }) => id),
       ...(reported.length > 0 && {
         modelApiFormats: Object.fromEntries(reported),
       }),
@@ -344,6 +374,8 @@ export class GatewayModelCatalogService {
       config: connection.config,
       baseURL: connection.baseURL,
       extraHeaders,
+      organizationId: params.organizationId,
+      externalId: connection.externalId,
       fetcher: getGatewayFetch({
         baseURL: connection.baseURL,
         extraHeaders,
@@ -526,15 +558,32 @@ type CachedCatalog = {
   modelListingDenied?: boolean;
 };
 
-// Only the connection models table uses this; the gateway's model listing is unchanged.
+const OPENAI_DECISION_MODEL_IDS = new Set(
+  TEXT_ADAPTER_DECISION_MODEL_IDS[LLMAdapter.OpenAI] ?? [],
+);
+
+// Only the connection models table and decision-model picker use this;
+// the gateway's model listing is unchanged.
 function inferApiFormats({
   provider,
   id,
 }: GatewayModelCatalogEntry): GatewayApiFormat[] | undefined {
-  if (provider === "OPENAI" && isOpenAiEmbeddingModel(id)) {
-    return ["openai.embeddings"];
+  if (provider === "OPENAI") {
+    if (isOpenAiEmbeddingModel(id)) return ["openai.embeddings"];
+    if (OPENAI_DECISION_MODEL_IDS.has(id)) return ["openai.decisions"];
   }
   return undefined;
+}
+
+function modelSupportsApiFormat(
+  model: GatewayModelCatalogEntry,
+  apiFormat: GatewayApiFormat,
+): boolean {
+  return resolveGatewayModelApiFormats(
+    model.provider,
+    model.id,
+    model.apiFormats ?? inferApiFormats(model),
+  ).includes(apiFormat);
 }
 
 // Entries written before the listing flag existed are bare model arrays.

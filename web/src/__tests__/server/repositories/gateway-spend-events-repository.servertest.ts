@@ -5,11 +5,14 @@ const eventsTableAvailable = vi.hoisted(
   () => process.env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true",
 );
 
-import { AI_GATEWAY_SERVICE_NAME } from "@langfuse/shared";
+import {
+  AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
+  AI_GATEWAY_SERVICE_NAME,
+} from "@langfuse/shared";
 import {
   createEvent,
   createEventsCh,
-  getGatewayApiKeysSpendSinceFromEvents,
+  getGatewaySpendSinceFromEvents,
 } from "@langfuse/shared/src/server";
 import { randomUUID } from "crypto";
 import waitForExpect from "wait-for-expect";
@@ -20,7 +23,7 @@ describe("gateway spend events repository liveness", () => {
   it("does not hang when the events table is unavailable", () => {});
 });
 
-maybe("getGatewayApiKeysSpendSinceFromEvents", () => {
+maybe("getGatewaySpendSinceFromEvents", () => {
   it("sums each key's gateway spend from its own start", async () => {
     const projectId = randomUUID();
     const gatewayEvent = (apiKeyId: string, startTime: string, cost: number) =>
@@ -30,6 +33,8 @@ maybe("getGatewayApiKeysSpendSinceFromEvents", () => {
         ingestion_api_key: apiKeyId,
         start_time: new Date(startTime),
         cost_details: { total: cost },
+        metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+        metadata_values: [apiKeyId === "other" ? "bob" : "alice"],
       });
     await createEventsCh([
       gatewayEvent("daily", "2026-11-16T23:00:00Z", 100),
@@ -46,17 +51,44 @@ maybe("getGatewayApiKeysSpendSinceFromEvents", () => {
     ]);
 
     await waitForExpect(async () => {
-      const spend = await getGatewayApiKeysSpendSinceFromEvents({
+      const spend = await getGatewaySpendSinceFromEvents({
         projectId,
-        apiKeys: [
-          { apiKeyId: "daily", since: new Date("2026-11-17T00:00:00Z") },
-          { apiKeyId: "monthly", since: new Date("2026-11-01T00:00:00Z") },
-          { apiKeyId: "unused", since: new Date("2026-11-01T00:00:00Z") },
+        scope: "API_KEY",
+        subjects: [
+          { id: "daily", since: new Date("2026-11-17T00:00:00Z") },
+          { id: "monthly", since: new Date("2026-11-01T00:00:00Z") },
+          { id: "unused", since: new Date("2026-11-01T00:00:00Z") },
         ],
       });
       expect(spend.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
         { id: "daily", spendUsd: 3.5 },
         { id: "monthly", spendUsd: 3 },
+      ]);
+      // The organization is its ingestion project: every key's gateway spend, not other events.
+      expect(
+        await getGatewaySpendSinceFromEvents({
+          projectId,
+          scope: "ORGANIZATION",
+          subjects: [
+            { id: projectId, since: new Date("2026-11-17T00:00:00Z") },
+          ],
+        }),
+      ).toEqual([{ id: projectId, spendUsd: 53.5 }]);
+      // Each user's window applies to all of their keys' gateway spend.
+      expect(
+        (
+          await getGatewaySpendSinceFromEvents({
+            projectId,
+            scope: "USER",
+            subjects: [
+              { id: "alice", since: new Date("2026-11-17T00:00:00Z") },
+              { id: "bob", since: new Date("2026-11-01T00:00:00Z") },
+            ],
+          })
+        ).toSorted((a, b) => a.id.localeCompare(b.id)),
+      ).toEqual([
+        { id: "alice", spendUsd: 3.5 },
+        { id: "bob", spendUsd: 50 },
       ]);
     });
   });

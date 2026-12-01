@@ -1,4 +1,4 @@
-import { Pencil } from "@langfuse/icons";
+import { MessageSquare, Pencil } from "@langfuse/icons";
 import { HeaderActionMenuRow } from "@/src/components/HeaderActionMenuRow";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { type TopicsActions } from "./prepare-topics-actions";
@@ -53,6 +53,29 @@ export function TopicsActionsMenu({
         aria-pressed={display.checked}
         onClick={() => display.onCheckedChange(!display.checked)}
       />
+      {actions.giveFeedback && (
+        <HeaderActionMenuRow
+          label="Give feedback"
+          icon={<MessageSquare size="base" color="default" />}
+          onClick={() => {
+            closeMenu();
+            actions.giveFeedback?.();
+          }}
+        />
+      )}
+      {actions.deleteSelected && (
+        <HeaderActionMenuRow
+          label={actions.deleteSelected.label}
+          icon={<actions.deleteSelected.icon size="base" color="destructive" />}
+          variant="destructive"
+          disabled={Boolean(actions.deleteSelected.disabledReason)}
+          disabledReason={actions.deleteSelected.disabledReason}
+          onClick={() => {
+            closeMenu();
+            actions.deleteSelected?.onSelect();
+          }}
+        />
+      )}
     </>
   );
 }

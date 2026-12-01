@@ -1,8 +1,14 @@
 import { STATUS_CODES } from "node:http";
+import { parseBedrockIamRole } from "@langfuse/shared";
 
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEmbeddingModel";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
+import {
+  GatewayBedrockConfigSchema,
+  isBedrockRoleDenialError,
+  signGatewayBedrockRoleRequest,
+} from "@/src/features/ai-gateway/server/provider/bedrock";
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import {
   type GatewayApiFormat,
@@ -40,6 +46,9 @@ export async function testGatewayModel(params: {
   extraHeaders: Record<string, string>;
   credential: string;
   model: string;
+  organizationId?: string;
+  /** Encrypted external ID stored on a Bedrock IAM role connection. */
+  externalId?: string | null;
   /** The formats the provider's catalog lists the model for. */
   reportedFormats?: readonly GatewayApiFormat[];
 }): Promise<GatewayModelTestResult> {
@@ -68,27 +77,63 @@ async function sendTestRequest(
     baseURL: params.baseURL,
     credential: params.credential,
   });
-  let apiKey: string;
-  try {
-    apiKey = await getGatewayUpstreamSecret({
-      provider: params.provider,
-      credential: params.credential,
-    });
-  } catch {
-    return {
-      success: false,
-      error: "The credential could not be exchanged for an access token.",
-    };
-  }
   const { path, body } = getTestRequest(apiFormat, params.model);
-  const headers: Record<string, string> = {
+  const serializedBody = JSON.stringify(body);
+  let headers: Record<string, string> = {
     ...params.extraHeaders,
     "content-type": "application/json",
   };
-  if (authType === "bearer") headers.authorization = `Bearer ${apiKey}`;
-  if (authType === "x-api-key") headers["x-api-key"] = apiKey;
   if (apiFormat === "anthropic.messages") {
     headers["anthropic-version"] = "2023-06-01";
+  }
+
+  const bedrockIamRole =
+    params.provider === "BEDROCK"
+      ? parseBedrockIamRole(params.credential)
+      : null;
+  if (bedrockIamRole) {
+    if (!params.organizationId || !params.externalId) {
+      return {
+        success: false,
+        error: "The IAM role connection is missing its external ID.",
+      };
+    }
+    try {
+      const { region } = GatewayBedrockConfigSchema.parse(params.config);
+      headers = await signGatewayBedrockRoleRequest({
+        method: "POST",
+        url: new URL(`${baseUrl}${path}`),
+        region,
+        headers,
+        body: serializedBody,
+        organizationId: params.organizationId,
+        roleArn: bedrockIamRole.roleArn,
+        externalId: params.externalId,
+        scope: "invoke",
+      });
+    } catch (error) {
+      return {
+        success: false,
+        error: isBedrockRoleDenialError(error)
+          ? "AWS denied assuming the IAM role."
+          : "IAM role authentication is temporarily unavailable.",
+      };
+    }
+  } else {
+    let apiKey: string;
+    try {
+      apiKey = await getGatewayUpstreamSecret({
+        provider: params.provider,
+        credential: params.credential,
+      });
+    } catch {
+      return {
+        success: false,
+        error: "The credential could not be exchanged for an access token.",
+      };
+    }
+    if (authType === "bearer") headers.authorization = `Bearer ${apiKey}`;
+    if (authType === "x-api-key") headers["x-api-key"] = apiKey;
   }
 
   const startedAt = Date.now();
@@ -102,7 +147,7 @@ async function sendTestRequest(
     response = await fetcher(`${baseUrl}${path}`, {
       method: "POST",
       headers,
-      body: JSON.stringify(body),
+      body: serializedBody,
       signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
     });
   } catch {

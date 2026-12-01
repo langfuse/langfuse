@@ -3,6 +3,7 @@ import { z } from "zod/v4";
 import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
+import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
@@ -13,7 +14,6 @@ import {
   protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
-import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 import {
   GatewayConnectionStatus,
@@ -22,14 +22,13 @@ import {
   GatewaySpendLimitInterval,
 } from "@langfuse/shared/src/db";
 import { redis } from "@langfuse/shared/src/server";
-import { orderBy } from "@langfuse/shared";
+import { InvalidRequestError, orderBy } from "@langfuse/shared";
 import { query as analyticsQuery } from "@langfuse/shared/query";
 
 import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
 } from "./apiKey/gatewayApiKeyService";
-import { requireGatewayEnabledForOrganization } from "./availability";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import {
   MAX_MEMBER_SEARCH_LENGTH,
@@ -43,16 +42,32 @@ import {
   getGatewayUsageScope,
   requireGatewayAdmin,
   requireGatewayInvoke,
+  requireGatewayRead,
 } from "./gatewayAccess";
-import { GATEWAY_SPEND_BUDGET_MAX_USD } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetIntervalOptions";
+import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
+import {
+  GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
+  type GatewaySpendBudgetAlertThreshold,
+} from "@/src/features/ai-gateway/constants/gatewaySpendBudgetAlertThresholds";
+import {
+  GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS,
+  GATEWAY_SPEND_BUDGET_MAX_SUBJECTS,
+  GATEWAY_SPEND_BUDGET_MAX_USD,
+} from "@/src/features/ai-gateway/constants/gatewaySpendBudgetIntervalOptions";
+import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { GatewaySpendLimitService } from "./spendLimits/gatewaySpendLimitService";
 import { GatewaySpendLimitRepository } from "./spendLimits/gatewaySpendLimitRepository";
 import { GatewayTeamService } from "./team/gatewayTeamService";
 import {
+  gatewayApiFormats,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
+import {
+  getGatewayBedrockCrossAccountRole,
+  getGatewayBedrockExternalId,
+} from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
@@ -81,11 +96,48 @@ const allowedModelsSchema = z
   .nullable();
 const customModelSchema = z.string().trim().min(1).max(500);
 
-/** A key's single spend limit, as set together with the key. */
-const gatewayApiKeySpendLimitInput = z.object({
+const gatewaySpendLimitAlertThresholdInput = z
+  .number()
+  .int()
+  .refine(
+    (value): value is GatewaySpendBudgetAlertThreshold =>
+      (GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS as readonly number[]).includes(
+        value,
+      ),
+    "Unsupported alert threshold",
+  );
+
+/** A key's or user's single spend limit. */
+const gatewaySpendLimitInput = z.object({
   interval: z.enum(GatewaySpendLimitInterval),
   limitUsd: z.number().positive().max(GATEWAY_SPEND_BUDGET_MAX_USD),
+  // Omitted by older clients: updates preserve stored thresholds, creates default to [100].
+  alertThresholds: z
+    .array(gatewaySpendLimitAlertThresholdInput)
+    .transform(normalizeGatewaySpendBudgetAlertThresholds)
+    .optional(),
 });
+const gatewaySpendLimitScopeInput = z.enum(["API_KEY", "USER"]);
+/** The keys or users a budget change applies to, at most one table page. */
+const gatewaySpendLimitSubjectIdsInput = z
+  .array(z.string())
+  .min(1)
+  .max(GATEWAY_SPEND_BUDGET_MAX_SUBJECTS)
+  .transform((ids) => [...new Set(ids)]);
+
+/** The Budgets table's search and status filter. */
+const gatewayBudgetFilterInput = z.object({
+  searchQuery: z.string().trim().optional(),
+  status: z.enum(GATEWAY_BUDGET_STATUSES).default("all"),
+});
+/** Explicit keys or users, or every one matching a search and status, as the Budgets table lists them. */
+const gatewayBudgetSubjectsInput = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("ids"),
+    subjectIds: gatewaySpendLimitSubjectIdsInput,
+  }),
+  gatewayBudgetFilterInput.extend({ type: z.literal("matching") }),
+]);
 /** A key without patterns, or with an empty list, may call every enabled model. */
 const gatewayKeyAllowedModelsSchema = z
   .array(z.string().trim().min(1).max(500))
@@ -95,40 +147,21 @@ const gatewayKeyAllowedModelsSchema = z
     patterns && patterns.length > 0 ? [...new Set(patterns)] : null,
   );
 
-function requireGatewayRead(params: { session: Session; orgId: string }) {
-  requireGatewayEnabledForOrganization(params.orgId);
-  const canManageGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:manage",
-  });
-  const canReadGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
-  if (
-    !canReadGatewayModels({
-      organizationId: params.orgId,
-      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
-      canReadGateway,
-      canManageGateway,
-    })
-  ) {
-    throwIfNoOrganizationAccess({
-      session: params.session,
-      organizationId: params.orgId,
-      scope: "gateway:manage",
-    });
+/** User budgets are for gateway managers only; members work with their own keys' budgets. */
+function requireBudgetScopeAccess(
+  session: Session,
+  orgId: string,
+  scope: "API_KEY" | "USER",
+) {
+  if (scope === "USER") {
+    requireGatewayAdmin({ session, orgId });
+    return;
   }
-  throwIfNoOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
+  requireGatewayInvoke({ session, orgId });
 }
 
 export const aiGatewayRouter = createTRPCRouter({
+  guardrails: gatewayGuardrailRouter,
   getConfig: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -335,6 +368,35 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** The deployment's AWS cross-account role ARN that Bedrock IAM roles must trust, or null when unconfigured. */
+  getBedrockCrossAccountRole: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return getGatewayBedrockCrossAccountRole();
+    }),
+
+  /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
+  getBedrockExternalId: protectedOrganizationProcedureWithoutTracing
+    .input(
+      organizationInput.extend({
+        nonce: z.uuid(),
+        /** An edited connection or guardrail keeps the external ID it was saved with. */
+        connectionId: z.string().optional(),
+        guardrailId: z.string().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return getGatewayBedrockExternalId({
+        prisma: ctx.prisma,
+        organizationId: input.orgId,
+        nonce: input.nonce,
+        connectionId: input.connectionId,
+        guardrailId: input.guardrailId,
+      });
+    }),
+
   testConnection: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
@@ -343,6 +405,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -359,6 +422,7 @@ export const aiGatewayRouter = createTRPCRouter({
           config: input.config,
           baseURL: input.baseURL,
           extraHeaders: input.extraHeaders,
+          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         });
         return { success: true as const, modelListingDenied };
       } catch (error) {
@@ -381,6 +445,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -394,6 +459,7 @@ export const aiGatewayRouter = createTRPCRouter({
         config: input.config,
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
       return connection;
@@ -405,6 +471,7 @@ export const aiGatewayRouter = createTRPCRouter({
         id: z.string(),
         name: connectionNameSchema.optional(),
         credential: z.string().min(1).optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
         status: z
           .enum([
@@ -424,6 +491,7 @@ export const aiGatewayRouter = createTRPCRouter({
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
         status: input.status,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
     }),
@@ -506,16 +574,25 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   listModelConnections: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayModelCatalogService(ctx.prisma).listModelConnections(
         input.orgId,
+        { apiFormat: input.apiFormat },
       );
     }),
 
   refreshModels: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({
         session: ctx.session,
@@ -529,8 +606,12 @@ export const aiGatewayRouter = createTRPCRouter({
       const catalogService = new GatewayModelCatalogService(ctx.prisma);
       // Readers see disabled models too; `listModelConnections` tells them which are enabled.
       return canManageGateway
-        ? await catalogService.refreshAllModels(input.orgId)
-        : await catalogService.listAllModels(input.orgId);
+        ? await catalogService.refreshAllModels(input.orgId, false, {
+            apiFormat: input.apiFormat,
+          })
+        : await catalogService.listAllModels(input.orgId, {
+            apiFormat: input.apiFormat,
+          });
     }),
 
   getConnectionModels: protectedOrganizationProcedure
@@ -626,6 +707,217 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  listBudgets: protectedOrganizationProcedure
+    .input(
+      offsetPaginatedOrganizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        ...gatewayBudgetFilterInput.shape,
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      return new GatewaySpendLimitService(ctx.prisma).listBudgets({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+        scope: input.scope,
+        searchQuery: input.searchQuery,
+        status: input.status,
+        page: input.page,
+        limit: input.limit,
+      });
+    }),
+
+  /** Gives each key or user without one the same budget; members only their own keys. */
+  createSpendLimits: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        subjectIds: gatewaySpendLimitSubjectIdsInput,
+        spendLimit: gatewaySpendLimitInput,
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      // User budgets are for gateway managers; members budget their own keys.
+      if (input.scope === "USER") {
+        requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      } else {
+        requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      }
+      await new GatewaySpendLimitService(ctx.prisma).createForSubjects({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+        scope: input.scope,
+        subjectIds: input.subjectIds,
+        limit: input.spendLimit,
+        session: ctx.session,
+      });
+    }),
+
+  /**
+   * Replaces the budget of each key or user; null removes it. Only gateway
+   * managers may change user budgets; members may change only budgets they set
+   * on their own keys.
+   */
+  setSpendLimits: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        subjects: gatewayBudgetSubjectsInput,
+        spendLimit: gatewaySpendLimitInput.nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      const service = new GatewaySpendLimitService(ctx.prisma);
+      const usageScope = getGatewayUsageScope({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
+      const subjectIds =
+        input.subjects.type === "ids"
+          ? input.subjects.subjectIds
+          : (
+              await service.listMatchingSubjects({
+                organizationId: input.orgId,
+                usageScope,
+                scope: input.scope,
+                searchQuery: input.subjects.searchQuery,
+                status: input.subjects.status,
+              })
+            ).map(({ subjectId }) => subjectId);
+      if (subjectIds.length > GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS) {
+        throw new InvalidRequestError(
+          `Budgets can change for at most ${GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS} keys or users at once. Narrow the search or status filter.`,
+        );
+      }
+      await service.setForSubjects({
+        organizationId: input.orgId,
+        usageScope,
+        scope: input.scope,
+        subjectIds,
+        limit: input.spendLimit,
+        session: ctx.session,
+      });
+    }),
+
+  /** Zeros the current period's spend for one key or user budget while keeping its limit. */
+  resetSpendLimit: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        subjectId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      await new GatewaySpendLimitService(ctx.prisma).resetForSubject({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+        scope: input.scope,
+        subjectId: input.subjectId,
+        session: ctx.session,
+      });
+    }),
+
+  /** Every key or user matching a search and status, for the spend chart when all of them are selected. */
+  listMatchingBudgetSubjects: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        ...gatewayBudgetFilterInput.shape,
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      const subjects = await new GatewaySpendLimitService(
+        ctx.prisma,
+      ).listMatchingSubjects({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+        scope: input.scope,
+        searchQuery: input.searchQuery,
+        status: input.status,
+      });
+      return subjects.map(({ subjectId, name }) => ({ id: subjectId, name }));
+    }),
+
+  getDefaultSpendLimits: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getDefaults(input.orgId);
+    }),
+
+  /** Sets or removes (null) the default budget of keys or users without their own. */
+  setDefaultSpendLimit: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        spendLimit: gatewaySpendLimitInput.nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      await new GatewaySpendLimitService(ctx.prisma).setDefault({
+        organizationId: input.orgId,
+        scope: input.scope,
+        limit: input.spendLimit,
+        session: ctx.session,
+      });
+    }),
+
+  /** The organization's own budget, capping all of its gateway spend, with its spend; null when none is set. */
+  getOrganizationSpendLimit: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getOrganizationBudget(
+        input.orgId,
+      );
+    }),
+
+  /** Sets or removes (null) the organization's own budget. */
+  setOrganizationSpendLimit: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        spendLimit: gatewaySpendLimitInput.nullable(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      await new GatewaySpendLimitService(ctx.prisma).setOrganizationBudget({
+        organizationId: input.orgId,
+        limit: input.spendLimit,
+        session: ctx.session,
+      });
+    }),
+
+  /** Broadest exceeded spend budget blocking the caller's traffic and, for non-managers, their own user-level budget. */
+  getBudgetStatus: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getBudgetStatus({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+      });
+    }),
+
   // Returns the plaintext secret key once, so the procedure must not be traced.
   createApiKey: protectedOrganizationProcedureWithoutTracing
     .input(
@@ -640,7 +932,7 @@ export const aiGatewayRouter = createTRPCRouter({
             message: "Expiration date must be in the future",
           }),
         issuedAs: z.enum(["user", "serviceAccount"]).default("user"),
-        spendLimit: gatewayApiKeySpendLimitInput.nullish(),
+        spendLimit: gatewaySpendLimitInput.nullish(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -706,7 +998,7 @@ export const aiGatewayRouter = createTRPCRouter({
         /** The patterns the editor loaded; the write is rejected if they changed since. */
         previousAllowedModels: z.array(z.string()).nullable(),
         /** Null removes the key's spend limits; omitted leaves them unchanged. */
-        spendLimit: gatewayApiKeySpendLimitInput.nullish(),
+        spendLimit: gatewaySpendLimitInput.nullish(),
       }),
     )
     .mutation(async ({ input, ctx }) => {

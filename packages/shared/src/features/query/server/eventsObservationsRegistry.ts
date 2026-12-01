@@ -21,9 +21,10 @@ import {
   type ExpressionBuilder,
 } from "kysely";
 
-import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import {
   arrayDistinct,
+  arrayMap,
+  concat,
   countEqual,
   arrayLength,
   dateDiff,
@@ -33,14 +34,18 @@ import {
   literal,
   mapKeys,
   firstMetadataValue,
+  ifNull,
   mapValue,
   mapValues,
   nullIf,
+  nullIfEmpty,
   sumMapValuesWhereKeyContains,
   templateAggregate,
   toBool,
   toNullable,
+  toStringValue,
   tupleArrayField,
+  tupleElement,
   typedNull,
   uniq,
   type TemplateAggregate,
@@ -60,6 +65,14 @@ import {
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "../../ai-gateway/constants";
+import {
+  entryOf,
+  scalarDimensions,
+  type QueryLevel,
+  type Read as EntryRead,
+  type ScalarDimensionEntry,
+} from "./registryEntry";
+import type { FilterColumn } from "./viewQuerySteps";
 
 /** The relations a v2 observations query reads: events as `e`, and `scores`. */
 export type ObservationsDb = {
@@ -75,9 +88,6 @@ type ObservationsWithScoresBuilder = ExpressionBuilder<
   ObservationsDb,
   "e" | "scores"
 >;
-
-/** Level of a dashboard query: `two` has an inner aggregating select. */
-export type QueryLevel = "single" | "two";
 
 /**
  * What a template measure calls where the legacy SQL has a `@@AGGn@@`
@@ -102,7 +112,7 @@ type AggregationSlot<A extends Record<string, TemplateAggregate>> = <
 ) => AliasableExpression<T | TemplateAggregateResult<A[K], T>>;
 
 /** A dimension's row value over `e`. */
-type Read<T> = (eb: ObservationsBuilder) => AliasableExpression<T>;
+type Read<T> = EntryRead<T, ObservationsBuilder>;
 
 /** An array dimension's value; a tuple field of an `Array(Tuple(…))` column can be NULL. */
 type StringArray = Array<string | null>;
@@ -119,11 +129,7 @@ type DimensionFilter = ScalarFieldLowering;
  * A dimension with a non-array value, e.g. `environment`:
  * `SELECT nullIf(e.environment, '') AS environment`.
  */
-type ScalarDimension = {
-  array?: undefined;
-  expression: Read<unknown>;
-  filter: DimensionFilter;
-};
+type ScalarDimension = ScalarDimensionEntry<ObservationsBuilder>;
 
 /**
  * A dimension with a `String` array value, which a query can explode into one
@@ -214,8 +220,9 @@ function templateMeasure<A extends Record<string, TemplateAggregate>>(entry: {
 /**
  * The slot function of a measure for a query level: `single` returns the row
  * value, and the caller wraps the whole measure in the requested aggregation
- * (`QueryBuilder.translateAggregation` for the string version); `two` applies
+ * (`translateAggregation` in `sqlTextQuery.ts` for the string version); `two` applies
  * the slot's aggregate from `aggs` in the inner select.
+ * @internal
  */
 export function aggregationSlot<A extends Record<string, TemplateAggregate>>(
   aggs: A,
@@ -231,8 +238,6 @@ export function aggregationSlot<A extends Record<string, TemplateAggregate>>(
     return templateAggregate(fn, value);
   };
 }
-
-const nullIfEmpty = (value: Expression<string>) => nullIf(value, literal(""));
 
 /** The span came through the AI Gateway. */
 const viaAiGateway = (eb: ObservationsBuilder) =>
@@ -279,35 +284,12 @@ const sinceCompletionStart = (
     aggregatedDiff(eb, agg, "agg1", "millisecond", interval),
   );
 
-/**
- * A string dimension, filtered as it is. `ngramIndexed`: `events_full`
- * keeps an ngram index on `lower(<col>)`, so string filters add a `lower()`
- * conjunct it prunes with.
- */
-const stringDimension = (
-  value: Read<string>,
-  facts: { ngramIndexed?: true } = {},
-): ScalarDimension => ({
-  expression: value,
-  filter: { kind: "string", value, ...facts },
-});
-
-/** `nullIf(column, '')`, filtered on `column` with `''` and NULL as one value. */
-const nullIfEmptyDimension = (
-  column: Read<string>,
-  facts: { ngramIndexed?: true } = {},
-): ScalarDimension => ({
-  expression: (eb) => nullIfEmpty(column(eb)),
-  filter: { kind: "string", value: column, emptyEqualsNull: true, ...facts },
-});
-
-/** A string dimension that can be NULL, filtered as it is. */
-const nullableStringDimension = (
-  value: Read<string | null>,
-): ScalarDimension => ({
-  expression: value,
-  filter: { kind: "nullableString", value },
-});
+const {
+  stringDimension,
+  nullIfEmptyDimension,
+  nullableStringDimension,
+  scalarDimension,
+} = scalarDimensions<ObservationsBuilder>();
 
 /** An array dimension, filtered by `arrayOptions`. */
 const arrayDimension = (value: Read<StringArray>): ArrayDimension => ({
@@ -316,13 +298,31 @@ const arrayDimension = (value: Read<StringArray>): ArrayDimension => ({
   filter: { kind: "array", value },
 });
 
-/** A number or boolean dimension, filtered as it is. */
-const scalarDimension = (value: Read<unknown>): ScalarDimension => ({
-  expression: value,
-  filter: { kind: "scalar", value },
-});
+/**
+ * `arrayMap(skill -> concat(skill.skillName, ifNull(concat('@',
+ * toString(skill.skillVersion)), '')), skills)`: `name@version` per skill, the
+ * format of the tracing table's skill version filters, or the bare name of a
+ * skill without a Langfuse version.
+ */
+const skillVersionLabels = (skills: Expression<unknown[]>) =>
+  arrayMap(
+    (skill) =>
+      concat(
+        tupleElement<string>(skill, "skillName"),
+        ifNull(
+          concat(
+            literal("@"),
+            toStringValue(tupleElement<number | null>(skill, "skillVersion")),
+          ),
+          literal(""),
+        ),
+      ),
+    skills,
+    "skill",
+  );
 
 /** Dimensions of the v2 observations view, keyed by name, in view order. */
+/** @internal */
 export const EVENTS_OBSERVATIONS_DIMENSIONS = {
   id: stringDimension((eb) => eb.ref("e.span_id")),
   evaluatorId: nullableStringDimension((eb) =>
@@ -414,6 +414,24 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
       tupleArrayField(eb.ref("e.skills_resource_loaded"), "filePath"),
     ),
   ),
+  skillVersionsAvailable: arrayDimension((eb) =>
+    arrayDistinct(skillVersionLabels(eb.ref("e.skills_available"))),
+  ),
+  // Paired with the skill name: the same path in two skills is two files.
+  skillFilesLoaded: arrayDimension((eb) =>
+    arrayDistinct(
+      arrayMap(
+        (skill) =>
+          concat(
+            tupleElement<string>(skill, "skillName"),
+            literal("/"),
+            tupleElement<string>(skill, "filePath"),
+          ),
+        eb.ref("e.skills_resource_loaded"),
+        "skill",
+      ),
+    ),
+  ),
   toolNames: arrayDimension((eb) => mapKeys(eb.ref("e.tool_definitions"))),
   calledToolNames: arrayDimension((eb) =>
     arrayDistinct(eb.ref("e.tool_call_names")),
@@ -442,22 +460,17 @@ export const EVENTS_OBSERVATIONS_DIMENSIONS = {
 } satisfies Record<string, DimensionEntry>;
 
 /** {@link EVENTS_OBSERVATIONS_DIMENSIONS} keyed by any string. */
-const DIMENSIONS_BY_NAME: Readonly<Partial<Record<string, DimensionEntry>>> =
+const DIMENSIONS_BY_NAME: Readonly<Record<string, DimensionEntry>> =
   EVENTS_OBSERVATIONS_DIMENSIONS;
 
-const isDimension = (name: string) =>
-  Object.hasOwn(EVENTS_OBSERVATIONS_DIMENSIONS, name);
-
 /** The dimension `name`; the caller has checked the view declares it. */
-export function eventsObservationsDimension(name: string): DimensionEntry {
-  const entry = isDimension(name) ? DIMENSIONS_BY_NAME[name] : undefined;
-  if (!entry) {
-    throw new QueryCompileError(
-      `Dimension "${name}" has no entry in EVENTS_OBSERVATIONS_DIMENSIONS.`,
-    );
-  }
-  return entry;
-}
+export const eventsObservationsDimension = (name: string): DimensionEntry =>
+  entryOf(
+    DIMENSIONS_BY_NAME,
+    name,
+    "Dimension",
+    "EVENTS_OBSERVATIONS_DIMENSIONS",
+  );
 
 /** An {@link ArrayDimension} with its `pairExpand` values. */
 type PairExpandedDimension = ArrayDimension & {
@@ -491,31 +504,23 @@ export function eventsObservationsArrayDimension(
 }
 
 /**
- * What a dashboard filter on `column` compares: a dimension's
- * {@link DimensionEntry.filter}, `name`'s for another `…Name` column (a
- * score filter sent to this view keeps working), the view's time dimension
- * `start_time`, or the keyed `metadata`. Throws `InvalidRequestError` for any
- * other column, and `QueryCompileError` for a dimension without a filter
- * lowering (the view rejects filters on those before SQL is built).
+ * What a dashboard filter on `column` compares: the view's time dimension
+ * `start_time`, the keyed `metadata`, or a dimension's
+ * {@link DimensionEntry.filter}. Throws `QueryCompileError` for a dimension
+ * without a filter lowering (the view rejects filters on those before SQL is
+ * built).
  */
 export function eventsObservationsFilterLowering(
-  column: string,
+  column: FilterColumn,
 ): EventsFieldLowering {
-  if (column === "start_time") {
+  if (column.kind === "time") {
     return { kind: "scalar", value: (eb) => eb.ref("e.start_time") };
   }
-  if (column === "metadata") return { kind: "metadata" };
-  const name =
-    isDimension(column) || !column.endsWith("Name") ? column : "name";
-  if (!isDimension(name)) {
-    throw new InvalidRequestError(
-      `Invalid filter column ${column}. Must be one of ${Object.keys(EVENTS_OBSERVATIONS_DIMENSIONS)} or start_time`,
-    );
-  }
-  const { filter } = eventsObservationsDimension(name);
+  if (column.kind === "metadata") return { kind: "metadata" };
+  const { filter } = eventsObservationsDimension(column.name);
   if (!filter) {
     throw new QueryCompileError(
-      `Dimension "${name}" has no filter lowering in EVENTS_OBSERVATIONS_DIMENSIONS.`,
+      `Dimension "${column.name}" has no filter lowering in EVENTS_OBSERVATIONS_DIMENSIONS.`,
     );
   }
   return filter;
@@ -526,6 +531,7 @@ export function eventsObservationsFilterLowering(
  * view's strings read `usage_details`, `cost_details` and `total_cost`
  * unqualified; the entries qualify them with `e`, since the compiler rejects
  * a bare column in a SELECT that also joins `scores`.
+ * @internal
  */
 export const EVENTS_OBSERVATIONS_MEASURES = {
   count: templateMeasure({
@@ -674,21 +680,12 @@ export const EVENTS_OBSERVATIONS_MEASURES = {
 } satisfies Record<string, MeasureEntry>;
 
 /** {@link EVENTS_OBSERVATIONS_MEASURES} keyed by any string. */
-const MEASURES_BY_NAME: Readonly<Partial<Record<string, MeasureEntry>>> =
+const MEASURES_BY_NAME: Readonly<Record<string, MeasureEntry>> =
   EVENTS_OBSERVATIONS_MEASURES;
 
 /** The measure `name`; the caller has checked the view declares it. */
-export function eventsObservationsMeasure(name: string): MeasureEntry {
-  const entry = Object.hasOwn(EVENTS_OBSERVATIONS_MEASURES, name)
-    ? MEASURES_BY_NAME[name]
-    : undefined;
-  if (!entry) {
-    throw new QueryCompileError(
-      `Measure "${name}" has no entry in EVENTS_OBSERVATIONS_MEASURES.`,
-    );
-  }
-  return entry;
-}
+export const eventsObservationsMeasure = (name: string): MeasureEntry =>
+  entryOf(MEASURES_BY_NAME, name, "Measure", "EVENTS_OBSERVATIONS_MEASURES");
 
 /**
  * Join condition of the view's `scores` relation. `liveScoresOnly` also drops

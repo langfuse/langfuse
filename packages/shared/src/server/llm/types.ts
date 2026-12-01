@@ -259,7 +259,7 @@ export const DECISION_MODEL_ADAPTERS: readonly LLMAdapter[] = [
 
 /**
  * Decision models that text adapters serve, in default-preference order. These
- * APIs take one `input` and plain-text questions, unlike TypeSafe's keyed state.
+ * APIs receive the keyed state as one JSON text input with plain-text questions.
  */
 export const TEXT_ADAPTER_DECISION_MODEL_IDS: Partial<
   Record<LLMAdapter, readonly string[]>
@@ -429,7 +429,6 @@ export type OpenAIModel = (typeof openAIModels)[number];
 export const anthropicModels = [
   "claude-sonnet-5",
   "claude-sonnet-5-5",
-  "claude-sonnet-4-5-20250929",
   "claude-fable-5",
   "claude-fable-5-1",
   "claude-fable-5-2",
@@ -469,6 +468,9 @@ export const vertexAIModels = [
 export const googleAIStudioModels = [
   "gemini-2.5-flash",
   "gemini-2.5-pro",
+  "gemini-4-carbon",
+  "gemini-4-neon",
+  "gemini-4-hydrogen",
   "gemini-4-argon",
   "gemini-3.8-flash",
   "gemini-3.7-flash",
@@ -561,6 +563,7 @@ export const LLMApiKeySchema = z
     provider: z.string(),
     displaySecretKey: z.string(),
     secretKey: z.string(),
+    externalId: z.string().nullish(),
     extraHeaders: z.string().nullish(),
     extraHeaderKeys: z.array(z.string()),
     baseURL: z.string().nullable(),
@@ -582,7 +585,7 @@ export enum LangfuseInternalTraceEnvironment {
   CodeEval = "langfuse-code-eval",
   NaturalLanguageFilter = "langfuse-natural-language-filter",
   InAppAgent = "langfuse-in-app-agent",
-  Topics = "langfuse-topics",
+  Topics = "langfuse-topics-internal",
 }
 
 export type ProcessedTraceEvent = {

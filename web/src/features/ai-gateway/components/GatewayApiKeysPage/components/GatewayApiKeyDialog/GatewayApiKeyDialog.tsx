@@ -7,13 +7,13 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 
-import { Alert } from "@/src/components/design-system/Alert/Alert";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { AddSectionButton } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/components/AddSectionButton/AddSectionButton";
-import { GatewayApiKeySpendBudgetField } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/components/GatewayApiKeySpendBudgetField/GatewayApiKeySpendBudgetField";
+import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
 import { OptionalSection } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/components/OptionalSection/OptionalSection";
 import { GatewayApiKeyExpirationField } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/components/GatewayApiKeyExpirationField/GatewayApiKeyExpirationField";
 import { GatewayApiKeyMetadataField } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyMetadataField/GatewayApiKeyMetadataField";
@@ -21,13 +21,14 @@ import { GatewayApiKeyModelsField } from "@/src/features/ai-gateway/components/G
 import type { GatewayApiKeyExpirationPreset } from "@/src/features/ai-gateway/constants/gatewayApiKeyExpirationOptions";
 import { resolveGatewayApiKeyExpiration } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/fns/resolveGatewayApiKeyExpiration";
 import {
-  emptyGatewaySpendBudget,
   gatewayApiKeyFormFieldsSchema,
   gatewayApiKeyFormSchema,
   gatewayApiKeySections,
   type GatewayApiKeyFormValues,
   type GatewayApiKeySection,
 } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyDialog/types/gatewayApiKeyFormSchema";
+import { createDefaultGatewaySpendBudget } from "@/src/features/ai-gateway/fns/spendLimits/createDefaultGatewaySpendBudget";
+import { toGatewaySpendLimit } from "@/src/features/ai-gateway/fns/gatewaySpendBudgetFormValue";
 import { toGatewayApiKeyMetadata } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/fns/toGatewayApiKeyMetadata";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 import type { RouterInputs } from "@/src/utils/api";
@@ -39,7 +40,7 @@ const emptyValues: GatewayApiKeyFormValues = {
   customExpiry: "",
   metadata: [],
   modelPatterns: [],
-  spendBudget: emptyGatewaySpendBudget,
+  spendBudget: createDefaultGatewaySpendBudget(),
   sections: [],
 };
 
@@ -83,7 +84,7 @@ type GatewayApiKeySubmission = Omit<
 type GatewayApiKeyDisabledField = "issuedAs" | "expiration" | "spendBudget";
 
 const LOCKED_SPEND_BUDGET_REASON =
-  "This key has more than one spend limit, so it can't be changed here. Its limits stay as they are.";
+  "This key has more than one budget, so it can't be changed here. Its budgets stay as they are.";
 
 type GatewayApiKeyDialogProps = {
   title: string;
@@ -91,6 +92,8 @@ type GatewayApiKeyDialogProps = {
   /** Prefills the form, e.g. with an existing key; saving needs a change. */
   defaultValues?: GatewayApiKeyFormValues;
   disabledFields?: GatewayApiKeyDisabledField[];
+  /** Why a disabled spend budget is locked. */
+  spendBudgetLockedReason?: string;
   canIssueServiceAccountKeys: boolean;
   /** Previews which models the patterns allow; undefined hides the preview. */
   enabledModels: GatewayEnabledModels | undefined;
@@ -106,6 +109,7 @@ export function GatewayApiKeyDialog({
   submitLabel,
   defaultValues = emptyValues,
   disabledFields = [],
+  spendBudgetLockedReason = LOCKED_SPEND_BUDGET_REASON,
   canIssueServiceAccountKeys,
   enabledModels,
   spendBudgetUnavailableReason,
@@ -151,10 +155,7 @@ export function GatewayApiKeyDialog({
       expiryPreset: values.expiryPreset,
       issuedAs: canIssueServiceAccountKeys ? values.issuedAs : "user",
       spendLimit: values.sections.includes("spendBudget")
-        ? {
-            interval: values.spendBudget.interval,
-            limitUsd: Number(values.spendBudget.limitUsd.trim()),
-          }
+        ? toGatewaySpendLimit(values.spendBudget)
         : null,
     });
   };
@@ -211,13 +212,13 @@ export function GatewayApiKeyDialog({
             enabledModels={enabledModels}
             isExpirationDisabled={isExpirationDisabled}
             isSpendBudgetDisabled={disabledFields.includes("spendBudget")}
+            spendBudgetLockedReason={spendBudgetLockedReason}
             spendBudgetUnavailableReason={spendBudgetUnavailableReason}
           />
           {errorMessage !== null ? (
-            <Alert variant="destructive">
-              <Alert.Title>Gateway key could not be saved</Alert.Title>
-              <Alert.Description>{errorMessage}</Alert.Description>
-            </Alert>
+            <Banner variant="error" title="Gateway key could not be saved">
+              {errorMessage}
+            </Banner>
           ) : null}
         </Form>
       </Dialog.Body>
@@ -278,21 +279,29 @@ function OptionalSections({
   enabledModels,
   isExpirationDisabled,
   isSpendBudgetDisabled,
+  spendBudgetLockedReason,
   spendBudgetUnavailableReason,
 }: {
   form: UseFormReturn<GatewayApiKeyFormValues>;
   enabledModels: GatewayEnabledModels | undefined;
   isExpirationDisabled: boolean;
   isSpendBudgetDisabled: boolean;
+  spendBudgetLockedReason: string;
   spendBudgetUnavailableReason: string | undefined;
 }) {
   const isLocked = (section: GatewayApiKeySection) =>
     (section === "expiration" && isExpirationDisabled) ||
     (section === "spendBudget" && isSpendBudgetDisabled);
   const sections = useWatch({ control: form.control, name: "sections" });
+  const spendBudgetDisabledReason = isSpendBudgetDisabled
+    ? spendBudgetLockedReason
+    : spendBudgetUnavailableReason;
   const update = { shouldDirty: true, shouldValidate: true } as const;
+  // A locked budget stays offered, disabled, so the reason shows where it would be added.
   const addableSections = gatewayApiKeySections.filter(
-    (section) => !sections.includes(section) && !isLocked(section),
+    (section) =>
+      !sections.includes(section) &&
+      (section === "spendBudget" || !isLocked(section)),
   );
 
   const handleAdd = (section: GatewayApiKeySection) => {
@@ -313,7 +322,7 @@ function OptionalSections({
         form.setValue("customExpiry", "", update);
         break;
       case "spendBudget":
-        form.setValue("spendBudget", emptyGatewaySpendBudget, update);
+        form.setValue("spendBudget", createDefaultGatewaySpendBudget(), update);
         break;
       case "models":
         form.setValue("modelPatterns", [], update);
@@ -340,13 +349,10 @@ function OptionalSections({
         );
       case "spendBudget":
         return (
-          <GatewayApiKeySpendBudgetField
+          <GatewaySpendBudgetField
+            subject="key"
             control={form.control}
-            disabledReason={
-              isSpendBudgetDisabled
-                ? LOCKED_SPEND_BUDGET_REASON
-                : spendBudgetUnavailableReason
-            }
+            disabledReason={spendBudgetDisabledReason}
           />
         );
       case "models":
@@ -391,7 +397,7 @@ function OptionalSections({
               label={sectionLabels[section].add}
               disabledReason={
                 section === "spendBudget"
-                  ? spendBudgetUnavailableReason
+                  ? spendBudgetDisabledReason
                   : undefined
               }
               onAdd={() => handleAdd(section)}

@@ -9,7 +9,7 @@ import {
   type UIEvent,
   useState,
 } from "react";
-import { ExternalLink } from "@langfuse/icons";
+import { SquareArrowOutUpRight } from "@langfuse/icons";
 import { DataTable } from "@/src/components/table/data-table";
 import {
   type CustomHeights,
@@ -26,9 +26,9 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { cn } from "@/src/utils/tailwind";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import {
-  type Facet,
   type FacetRow,
   type TopicTracesResult,
+  type TopicTracingTarget,
   topicTracesHref,
 } from "./facet-topics";
 import { FacetTraceSource } from "./useFacetTopicTraces";
@@ -42,6 +42,14 @@ const TRACE_ROW_HEIGHTS: CustomHeights = { s: "h-7", m: "h-16", l: "h-24" };
 /** More rows load from the server as the list nears its end. */
 const LOAD_MORE_THRESHOLD_PX = 400;
 const FIRST_CELL = "block pr-3 pl-2";
+const TRACE_ID_MIN_WIDTH = 96;
+const TOPIC_MIN_WIDTH = 120;
+/**
+ * The table's 8px right padding plus a classic vertical scrollbar (up to 17px).
+ * Where scrollbars overlay the rows, the fixed table layout spreads the spare
+ * pixels over the columns, so reserving them never shows as a gap.
+ */
+const TABLE_RIGHT_GUTTER_PX = 8 + 17;
 
 /**
  * `truncate` compares unrounded widths: whole-pixel `scrollWidth` misses
@@ -91,10 +99,21 @@ export function TopicTraceList({
   const { rows } = traces;
   const tableRef = useRef<HTMLDivElement>(null);
   const [sizeRef, tableSize] = useElementSize<HTMLDivElement>();
-  // Default widths: 20% trace ID, 30% topic, 50% summary of the measured list.
-  // The table keeps a small right gutter, so shares come from the width without it.
-  const widthShare = (share: number) =>
-    Math.floor(Math.max(0, (tableSize?.width ?? 0) - 16) * share);
+  // Default widths: 20% trace ID, 30% topic and the rest summary of the measured
+  // list. The summary gives up what the minimums add, so the defaults fit
+  // whenever the minimums do.
+  const columnsWidth = Math.max(
+    0,
+    (tableSize?.width ?? 0) - TABLE_RIGHT_GUTTER_PX,
+  );
+  const traceIdWidth = Math.max(
+    TRACE_ID_MIN_WIDTH,
+    Math.floor(columnsWidth * 0.2),
+  );
+  const topicWidth = topicColors
+    ? Math.max(TOPIC_MIN_WIDTH, Math.floor(columnsWidth * 0.3))
+    : 0;
+  const summaryWidth = columnsWidth - traceIdWidth - topicWidth;
   // Taller rows wrap the summary and topic, since the list is the only place to read them.
   const [rowHeight, setRowHeight, rowHeights] = useRowHeightLocalStorage(
     rowHeightKey,
@@ -129,7 +148,6 @@ export function TopicTraceList({
   const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
   const tracingHref = topicTracesHref(
     projectId,
-    rows,
     isV4,
     isAnalysis ? undefined : tracingTopic,
   );
@@ -137,8 +155,8 @@ export function TopicTraceList({
     {
       accessorKey: "traceId",
       header: () => <span className={FIRST_CELL}>Trace ID</span>,
-      size: widthShare(0.2),
-      minSize: 96,
+      size: traceIdWidth,
+      minSize: TRACE_ID_MIN_WIDTH,
       cell: ({ row }) => (
         <span
           className={cn(
@@ -156,8 +174,8 @@ export function TopicTraceList({
           {
             accessorKey: "topicName",
             header: () => <span className={CELL}>Topic</span>,
-            size: widthShare(0.3),
-            minSize: 120,
+            size: topicWidth,
+            minSize: TOPIC_MIN_WIDTH,
             cell: ({ row }) => {
               // Outliers read Unassigned, as in the topic rows and on the map.
               const name =
@@ -207,8 +225,8 @@ export function TopicTraceList({
     {
       accessorKey: "summary",
       header: () => <span className={CELL}>Summary</span>,
-      // A share, not a flexible width: the table layout would hand the spare space to the other columns.
-      size: widthShare(0.5),
+      // A fixed width, not a flexible one: the table layout would hand the spare space to the other columns.
+      size: summaryWidth,
       minSize: 180,
       cell: ({ row }) => {
         const summary = row.original.summary || "No applicable summary.";
@@ -276,7 +294,7 @@ export function TopicTraceList({
                 text="Open in Tracing"
                 variant="ghost"
                 size="sm"
-                icon={ExternalLink}
+                icon={SquareArrowOutUpRight}
               />
             )}
           </div>
@@ -337,8 +355,8 @@ type TopicTraceListProps = {
   selectedTraceId?: string | null;
   /** Count of the listed traces; null when only the loaded rows are known. */
   totalCount: number | null;
-  /** The listed topic, so Open in Tracing can filter by it instead of trace IDs. */
-  tracingTopic?: { facet: Facet; name: string };
+  /** Topic filters for the listed traces; Open in Tracing is hidden without them. */
+  tracingTopic?: TopicTracingTarget;
   peekView: DataTablePeekViewProps;
   tracePanelRef?: (element: HTMLElement | null) => void;
   /** Lets a neighbouring panel match this header's height. */
