@@ -60,12 +60,13 @@ jobs:
                 : rawRef === "production"
                   ? "refs/heads/production"
                   : rawRef;
-            const { data: commit } = await github.rest.repos.getCommit({
+            const { data: sha } = await github.rest.repos.getCommit({
               owner: context.repo.owner,
               repo: context.repo.repo,
               ref: apiRef,
+              mediaType: { format: "sha" },
             });
-            core.setOutput("sha", commit.sha);
+            core.setOutput("sha", String(sha).trim());
 
   build:
     name: Build & Publish (${{ matrix.environment }})
