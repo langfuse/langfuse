@@ -10,10 +10,8 @@ const meta = preview.meta({
   args: { onAnalyticsEvent: fn() },
   render: function Render({
     initialValue,
-    deferApply,
   }: {
     initialValue?: FilterState;
-    deferApply?: boolean;
     onAnalyticsEvent: NonNullable<
       ComponentProps<typeof FilterBuilderDropdown>["onAnalyticsEvent"]
     >;
@@ -23,13 +21,7 @@ const meta = preview.meta({
     return (
       <FilterBuilderDropdown
         value={value}
-        onChange={(next) => {
-          if (deferApply) {
-            setTimeout(() => setValue(next), 500);
-          } else {
-            setValue(next);
-          }
-        }}
+        onChange={setValue}
         columns={[
           {
             id: "tokens",
@@ -245,7 +237,6 @@ export const ArrayOptions = meta.story({
 
 export const KeepValuesOpen = meta.story({
   name: "(Test) Keep the value picker open while selecting tags",
-  args: { deferApply: true },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const page = within(canvasElement.ownerDocument.body);

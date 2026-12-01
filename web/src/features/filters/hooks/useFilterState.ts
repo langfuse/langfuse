@@ -31,6 +31,9 @@ import { evalExecutionsFilterCols } from "@/src/server/api/definitions/evalExecu
 import { experimentsTableCols } from "@/src/features/experiments/components/table/filter-config";
 import { experimentItemsTableCols } from "@/src/features/experiments/config/experiment-items-filter-config";
 import { usePeekTableState } from "@/src/components/table/peek/contexts/PeekTableStateProvider";
+import { useEffect, useRef, useState } from "react";
+import Router from "next/router";
+import { useRouter } from "next/compat/router";
 
 const DEBUG_QUERY_STATE = false;
 
@@ -144,6 +147,30 @@ export const useQueryFilterState = (
   projectId?: string, // Passing projectId is expected as filters might differ across projects. However, we can't call hooks conditionally. There is a case in the prompts table where this will only be used if projectId is defined, but it's not defined in all cases.
 ) => {
   const peekContext = usePeekTableState();
+  const router = useRouter();
+  const [pendingFilters, setPendingFilters] = useState<FilterState>();
+  const queuedWrite = useRef<
+    | {
+        filter: string | null | undefined;
+        path: string;
+      }
+    | undefined
+  >(undefined);
+  const writing = useRef(false);
+  const path = router?.asPath.split(/[?#]/, 1)[0];
+
+  useEffect(() => {
+    const reset = () => {
+      queuedWrite.current = undefined;
+      setPendingFilters(undefined);
+    };
+    reset();
+    window.addEventListener("popstate", reset);
+    return () => {
+      queuedWrite.current = undefined;
+      window.removeEventListener("popstate", reset);
+    };
+  }, [path, table, projectId]);
 
   const [sessionFilterState, setSessionFilterState] =
     useSessionStorage<FilterState>(
@@ -184,11 +211,54 @@ export const useQueryFilterState = (
   }
 
   const setFilterStateWithSession = (newState: FilterState): void => {
-    setFilterState(newState);
     setSessionFilterState(newState);
+    if (!router || path === undefined) {
+      setFilterState(newState);
+      return;
+    }
+    if (!router.isReady) return;
+    setPendingFilters(newState);
+    queuedWrite.current = {
+      filter: getCommaArrayParam(table).encode(newState),
+      path,
+    };
+    if (writing.current) return;
+    writing.current = true;
+
+    (async () => {
+      try {
+        // Compare only after the previous navigation settles: a revert can
+        // match the current URL while an older selection is still in flight.
+        while (queuedWrite.current) {
+          const next = queuedWrite.current;
+          queuedWrite.current = undefined;
+          if (Router.asPath.split(/[?#]/, 1)[0] !== next.path) continue;
+          if (Router.query.filter === next.filter) continue;
+          const query = { ...Router.query };
+          if (next.filter == null) delete query.filter;
+          else query.filter = next.filter;
+          try {
+            await Router.push(
+              {
+                pathname: Router.pathname,
+                query,
+                hash: Router.asPath.split("#")[1],
+              },
+              undefined,
+              { shallow: true, scroll: false },
+            );
+          } catch {
+            // A failed navigation must not prevent the latest edit from flushing.
+          }
+        }
+      } finally {
+        writing.current = false;
+        setPendingFilters(undefined);
+      }
+    })();
   };
 
-  return [filterState, setFilterStateWithSession] as const;
+  return [pendingFilters ?? filterState, setFilterStateWithSession] as const;
 };
 
 const tableCols = {
