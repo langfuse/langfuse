@@ -1,4 +1,5 @@
 import { useState, type ComponentProps } from "react";
+import { Badge } from "../Badge/Badge";
 import { FilterBuilderDropdown } from "../FilterBuilderDropdown/FilterBuilderDropdown";
 import { type AiFilterGenerationConfig } from "../AiFilterPanel/AiFilterPanel";
 import { FilterPill } from "../FilterPill/FilterPill";
@@ -43,55 +44,59 @@ export function FilterInput({
         }
       }
     >
-      {({ getTriggerProps, clear, open }) => (
-        <SelectControl
-          focused={open}
-          clear={
-            count > 0
-              ? { label: "Clear all filters", onClear: clear }
-              : undefined
-          }
-        >
-          <button
-            {...getTriggerProps()}
-            type="button"
-            aria-label={count > 0 ? `${label} (${count})` : label}
-            className="min-w-0 cursor-pointer"
+      {({ getTriggerProps, clear }) => (
+        <div className="w-fit max-w-full min-w-0">
+          <SelectControl
+            clear={
+              count > 0
+                ? { label: "Clear all filters", onClear: clear }
+                : undefined
+            }
           >
-            <span
-              className="ph-no-capture min-w-0 truncate"
-              title={[
-                label,
-                ...summary.map(({ column, operator, value }) =>
-                  [column, operator, value].filter(Boolean).join(" "),
-                ),
-              ].join(" · ")}
+            <button
+              {...getTriggerProps()}
+              type="button"
+              aria-label={count > 0 ? `${label} (${count})` : label}
+              className="min-w-0 cursor-pointer"
             >
-              {label}
-              {showSummary &&
-                summary.map((token, index) => (
+              <span
+                className="ph-no-capture flex min-w-0 items-center overflow-hidden pr-1.5"
+                title={[
+                  label,
+                  ...summary.map(({ column, operator, value }) =>
+                    [column, operator, value].filter(Boolean).join(" "),
+                  ),
+                ].join(" · ")}
+              >
+                <span className="truncate" title={label}>
+                  {label}
+                </span>
+                {showSummary &&
+                  summary.map((token, index) => (
+                    <span
+                      key={index}
+                      className={
+                        responsiveSummary ? "ml-2 hidden @6xl:inline" : "ml-2"
+                      }
+                    >
+                      <FilterPill {...token} />
+                    </span>
+                  ))}
+                {count > 0 && (!showSummary || responsiveSummary) && (
                   <span
-                    key={index}
                     className={
-                      responsiveSummary ? "ml-2 hidden @6xl:inline" : "ml-2"
+                      showSummary && responsiveSummary
+                        ? "ml-1.5 flex shrink-0 @6xl:hidden"
+                        : "ml-1.5 flex shrink-0"
                     }
                   >
-                    <FilterPill {...token} />
+                    <Badge color="filled" size="sm" text={String(count)} />
                   </span>
-                ))}
-              {count > 0 && (!showSummary || responsiveSummary) && (
-                <span
-                  className={
-                    showSummary && responsiveSummary ? "@6xl:hidden" : undefined
-                  }
-                >
-                  {" "}
-                  ({count})
-                </span>
-              )}
-            </span>
-          </button>
-        </SelectControl>
+                )}
+              </span>
+            </button>
+          </SelectControl>
+        </div>
       )}
     </FilterBuilderDropdown>
   );

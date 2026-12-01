@@ -12,7 +12,7 @@ import { Input } from "../Input/Input";
 import { Banner } from "../Banner/Banner";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "../ControlledSelectInput/ControlledSelectInput";
-import { ControlledMultiSelectInput } from "../ControlledMultiSelectInput/ControlledMultiSelectInput";
+import { ControlledMultiSelectTagInput } from "../ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
 // Numeric and text operators share a picker, so their equality values must differ.
 const NUMERIC_OPTION_PREFIX = "number:";
@@ -215,7 +215,10 @@ export function ControlledFilterBuilderEditor({
   };
 
   return (
-    <fieldset disabled={disabled} className="ph-no-capture grid min-w-0 gap-2">
+    <fieldset
+      disabled={disabled}
+      className="ph-no-capture grid min-w-0 grid-cols-[fit-content(12rem)_fit-content(10rem)_fit-content(12rem)_minmax(0,1fr)_2rem] gap-y-2"
+    >
       <PopoverLayerProvider container={optionLayer}>
         {draft.map((filter, index) => (
           <FilterRow
@@ -242,7 +245,11 @@ export function ControlledFilterBuilderEditor({
             }}
           />
         ))}
-        <div className="border-t pt-2">
+        <div
+          className={
+            draft.length > 0 ? "col-span-full border-t pt-2" : "col-span-full"
+          }
+        >
           <button
             type="button"
             className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
@@ -258,8 +265,24 @@ export function ControlledFilterBuilderEditor({
   );
 }
 
-function FilterRowField({ children }: { children: ReactNode }) {
-  return <div className="min-w-0 flex-[1_1_7rem]">{children}</div>;
+const filterRowFieldWidths = {
+  column: "col-start-1 min-w-0 pr-2",
+  key: "col-start-2 min-w-0 pr-2",
+  operator: "col-start-3 min-w-0 pr-2",
+  // The zero-height item gives the popup a preferred width without fixing the field width.
+  value: "col-start-4 min-w-0 pr-2 before:block before:w-40 before:max-w-full",
+  categorical:
+    "col-start-4 min-w-0 pr-2 before:block before:w-64 before:max-w-full",
+};
+
+function FilterRowField({
+  children,
+  width = "column",
+}: {
+  children: ReactNode;
+  width?: keyof typeof filterRowFieldWidths;
+}) {
+  return <div className={filterRowFieldWidths[width]}>{children}</div>;
 }
 
 function operatorNeedsNoValue(operator: FilterDraft["operator"]) {
@@ -403,8 +426,8 @@ function FilterRow({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterRowField>
+      <div className="col-span-full grid grid-cols-subgrid items-center">
+        <FilterRowField width="key">
           <ControlledSelectInput
             aria-label="Column"
             placeholder="Column"
@@ -428,7 +451,7 @@ function FilterRow({
           />
         </FilterRowField>
         {suggestStringObject && (
-          <FilterRowField>
+          <FilterRowField width="key">
             <ControlledSelectInput
               aria-label="Key"
               placeholder="Key"
@@ -453,7 +476,7 @@ function FilterRow({
           </FilterRowField>
         )}
         {!suggestStringObject && (categoryColumn || keyOptions.length > 0) && (
-          <FilterRowField>
+          <FilterRowField width="key">
             <ControlledSelectInput
               search={false}
               aria-label={keyLabel}
@@ -478,7 +501,7 @@ function FilterRow({
           </FilterRowField>
         )}
         {!suggestStringObject && objectColumn && keyOptions.length === 0 && (
-          <FilterRowField>
+          <FilterRowField width="key">
             <Input
               aria-label={keyLabel}
               placeholder={keyLabel}
@@ -520,7 +543,7 @@ function FilterRow({
             />
           </FilterRowField>
         )}
-        <FilterRowField>
+        <FilterRowField width="operator">
           <ControlledSelectInput
             search={false}
             aria-label="Operator"
@@ -546,13 +569,17 @@ function FilterRow({
         <button
           type="button"
           aria-label={`Remove filter ${index + 1}`}
-          className="hover:bg-accent focus-visible:ring-ring grid size-8 shrink-0 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
+          className="hover:bg-accent focus-visible:ring-ring col-start-5 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2"
           onClick={onRemove}
         >
           <X size="base" color="default" />
         </button>
       </div>
-      {notice && <Banner variant={notice.severity}>{notice.message}</Banner>}
+      {notice && (
+        <div className="col-span-full min-w-0">
+          <Banner variant={notice.severity}>{notice.message}</Banner>
+        </div>
+      )}
     </>
   );
 }
@@ -571,10 +598,10 @@ function FilterValueFields({
 }: {
   filter: FilterDraft;
   column: FilterBuilderColumn | undefined;
-  picker: Pick<
-    React.ComponentProps<typeof ControlledMultiSelectInput>,
-    "openState" | "searchState"
-  >;
+  picker: {
+    openState: React.ComponentProps<typeof ControlledSelectInput>["openState"];
+    searchState: { value: string; onValueChange: (value: string) => void };
+  };
   onValueChange: (value: FilterDraft["value"]) => void;
 }) {
   const position = normalizeLegacySessionPositionInTraceKey(filter.key);
@@ -609,7 +636,6 @@ function FilterValueFields({
     }
     return undefined;
   })();
-  const valueSearch = picker.searchState.value.trim();
   const selectedValues = Array.isArray(filter.value) ? filter.value : [];
   const allowsCustomValues =
     (column?.type === "stringOptions" || column?.type === "arrayOptions") &&
@@ -625,18 +651,32 @@ function FilterValueFields({
           .map((value) => ({ value, label: value })),
       ]
     : multiOptions;
-  const additionalValue =
+  const query = picker.searchState.value.trim();
+  const matchingValues = matchingOptions(availableOptions, query);
+  if (
     allowsCustomValues &&
-    valueSearch !== "" &&
-    !availableOptions.some((option) => option.value === valueSearch)
-      ? { value: valueSearch, label: valueSearch, secondaryLabel: "Add value" }
-      : undefined;
+    query &&
+    !availableOptions.some(({ value }) => value === query)
+  ) {
+    matchingValues.push({
+      value: query,
+      label: query,
+      secondaryLabel: "Add value",
+    });
+  }
+  const selectedOptions = selectedValues.map(
+    (value) =>
+      availableOptions.find((option) => option.value === value) ?? {
+        value,
+        label: value,
+      },
+  );
 
   return (
     <>
       {(filter.type === "string" || filter.type === "stringObject") &&
         !operatorNeedsNoValue(filter.operator) && (
-          <FilterRowField>
+          <FilterRowField width="value">
             {suggestStringValue ? (
               <ControlledSelectInput
                 aria-label="Value"
@@ -652,7 +692,7 @@ function FilterValueFields({
                   })),
                   typeof filter.value === "string" ? filter.value : "",
                   picker.searchState.value,
-                  customOption(valueSearch),
+                  customOption(picker.searchState.value.trim()),
                 )}
                 openState={picker.openState}
                 search={{
@@ -677,7 +717,7 @@ function FilterValueFields({
       {(filter.type === "number" ||
         filter.type === "numberObject" ||
         (filter.type === "positionInTrace" && needsOrdinal)) && (
-        <FilterRowField>
+        <FilterRowField width="value">
           <Input
             aria-label="Value"
             placeholder="Value"
@@ -702,7 +742,7 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {filter.type === "datetime" && (
-        <FilterRowField>
+        <FilterRowField width="value">
           <Input
             aria-label="Date and time"
             type="datetime-local"
@@ -723,7 +763,7 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {(filter.type === "booleanObject" || filter.type === "boolean") && (
-        <FilterRowField>
+        <FilterRowField width="value">
           <ControlledSelectInput
             search={false}
             aria-label="Value"
@@ -742,20 +782,22 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {valueOptions && (
-        <FilterRowField>
-          <ControlledMultiSelectInput
-            {...picker}
+        <FilterRowField width="categorical">
+          <ControlledMultiSelectTagInput
+            dropdownWidth="wide"
+            openState={picker.openState}
             aria-label="Values"
             placeholder="Value"
-            searchPlaceholder="Search values"
+            search={{ placeholder: "Search values", ...picker.searchState }}
+            selectAllLabel={query ? undefined : "Select all"}
             emptyMessage={
               column?.optionsLoading ? "Loading values…" : "No values found."
             }
-            options={matchingOptions(availableOptions, valueSearch)}
-            additionalOption={additionalValue}
-            value={selectedValues}
-            selectedLabel={selectedValues.join(", ")}
-            onValueChange={onValueChange}
+            options={matchingValues}
+            value={selectedOptions}
+            onValueChange={(options) =>
+              onValueChange(options.map(({ value }) => value))
+            }
           />
         </FilterRowField>
       )}
