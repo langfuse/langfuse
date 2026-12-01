@@ -182,46 +182,9 @@ jobs:
         run: |
           set -euo pipefail
           gh auth setup-git
-
-          if [[ "${TARGET_BRANCH}" == "main" ]]; then
-            LOG_PREFIX="cut-release"
-            source ./scripts/release-preflight.sh
-          fi
-
-          base_sha="${BASE_SHA}"
-          max_attempts=3
-          for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
-            if git push --atomic origin "HEAD:refs/heads/${TARGET_BRANCH}" "refs/tags/${TAG_NAME}"; then
-              exit 0
-            fi
-
-            if (( attempt == max_attempts )); then
-              echo "::error::Failed to push '${TARGET_BRANCH}' and '${TAG_NAME}' after ${max_attempts} attempts."
-              exit 1
-            fi
-
-            git fetch --no-tags origin "+refs/heads/${TARGET_BRANCH}:refs/remotes/origin/${TARGET_BRANCH}"
-            remote_sha="$(git rev-parse "origin/${TARGET_BRANCH}")"
-            if [[ "${remote_sha}" == "${base_sha}" ]]; then
-              echo "::error::Push failed even though 'origin/${TARGET_BRANCH}' did not advance (${remote_sha})."
-              exit 1
-            fi
-
-            echo "::notice::'origin/${TARGET_BRANCH}' advanced (${base_sha:0:10} -> ${remote_sha:0:10}) during release-it; checking migrations and rebasing release commit (attempt ${attempt}/${max_attempts})."
-
-            if [[ "${TARGET_BRANCH}" == "main" ]]; then
-              verify_no_new_migrations_since_ref "${base_sha}" "origin/${TARGET_BRANCH}"
-            fi
-
-            if ! git -c core.hooksPath=/dev/null rebase --onto "origin/${TARGET_BRANCH}" "${base_sha}"; then
-              git rebase --abort || true
-              echo "::error::Could not cleanly rebase release commit onto 'origin/${TARGET_BRANCH}' (${remote_sha}). Re-run 'pnpm run release'."
-              exit 1
-            fi
-
-            git tag -f -a "${TAG_NAME}" -m "Release ${NEXT_VERSION}" HEAD
-            base_sha="${remote_sha}"
-          done
+          LOG_PREFIX="cut-release"
+          source ./scripts/release-preflight.sh
+          push_release_with_rebase_retry "${TARGET_BRANCH}" "${TAG_NAME}" "${NEXT_VERSION}" "${BASE_SHA}"
 
       - name: Create GitHub release
         if: inputs.dry_run == false

@@ -173,6 +173,45 @@ verify_no_new_migrations_since_ref() {
   fi
 }
 
+push_release_with_rebase_retry() {
+  local target_branch="$1"
+  local tag_name="$2"
+  local next_version="$3"
+  local base_sha="$4"
+  local max_attempts="${5:-3}"
+
+  local attempt remote_sha
+  for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
+    if git push --atomic origin "HEAD:refs/heads/${target_branch}" "refs/tags/${tag_name}"; then
+      return 0
+    fi
+
+    if (( attempt == max_attempts )); then
+      fail "Failed to push '${target_branch}' and '${tag_name}' after ${max_attempts} attempts."
+    fi
+
+    git fetch --no-tags origin "+refs/heads/${target_branch}:refs/remotes/origin/${target_branch}"
+    remote_sha="$(git rev-parse "origin/${target_branch}")"
+    if [[ "${remote_sha}" == "${base_sha}" ]]; then
+      fail "Push failed even though 'origin/${target_branch}' did not advance (${remote_sha})."
+    fi
+
+    log "'origin/${target_branch}' advanced (${base_sha:0:10} -> ${remote_sha:0:10}) during release; checking migrations and rebasing release commit (attempt ${attempt}/${max_attempts})."
+
+    if [[ "${target_branch}" == "main" ]]; then
+      verify_no_new_migrations_since_ref "${base_sha}" "origin/${target_branch}"
+    fi
+
+    if ! git -c core.hooksPath=/dev/null rebase --onto "origin/${target_branch}" "${base_sha}"; then
+      git rebase --abort || true
+      fail "Could not cleanly rebase release commit onto 'origin/${target_branch}' (${remote_sha}). Re-run 'pnpm run release'."
+    fi
+
+    git tag -f -a "${tag_name}" -m "Release ${next_version}" HEAD
+    base_sha="${remote_sha}"
+  done
+}
+
 confirm_migrations_are_applied() {
   local prisma_migrations="$1"
   local clickhouse_migrations="$2"
