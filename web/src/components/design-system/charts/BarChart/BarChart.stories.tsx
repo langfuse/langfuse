@@ -202,6 +202,21 @@ export const LongLabels = meta.story({
   },
 });
 
+export const UnicodeLabelTruncation = meta.story({
+  name: "(Test) Unicode Label Truncation",
+  args: { data: [{ label: "A🚀 long category", value: 10 }] },
+  decorators: [
+    (Story) => (
+      <div className="h-40 w-[124px]">
+        <Story />
+      </div>
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText("A🚀…")).toBeVisible();
+  },
+});
+
 export const EdgeLabels = meta.story({
   name: "(Test) Edge Labels",
   args: {

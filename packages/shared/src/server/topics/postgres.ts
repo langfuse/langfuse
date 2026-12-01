@@ -27,6 +27,8 @@ import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { clearTopicRuleSetup } from "./rule-setup";
+import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
@@ -219,6 +221,35 @@ export async function setTopicRuleEnabled(
     throw new LangfuseNotFoundError("Topic rule not found in this project.");
   await invalidateProjectEvalConfigCaches(projectId);
   return (await getTopicRule(projectId, id))!;
+}
+
+export async function deleteTopicRule(
+  projectId: string,
+  id: string,
+): Promise<TopicRule> {
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const existing = await tx.evaluationRule.findFirst({
+      where: { ...topicRuleWhere(projectId), id },
+      include: { assignments: true },
+    });
+    if (!existing)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    // Resolve before deleting the rule so legacy runs owned by the oldest rule are included.
+    const runWhere = await topicRuleRunWhere(projectId, existing.id, tx);
+    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, ...runWhere },
+    });
+    return topicRule(existing);
+  });
+  await invalidateProjectEvalConfigCaches(projectId);
+  await Promise.allSettled([
+    clearTopicRuleSetup(projectId, id),
+    clearTopicRuleRefreshCooldown(projectId, id),
+  ]);
+  return deleted;
 }
 
 /** Latest finished refit per rule, for "Updated … · next refit in …". */
@@ -615,19 +646,31 @@ export async function createTopicRun(input: {
     ))
   )
     throw new InvalidRequestError("Facet version not found in this project.");
-  const row = await prisma.topicClusteringRun.create({
-    data: {
-      id: input.id,
-      projectId: input.projectId,
-      facetId: input.facetId,
-      facetVersion: input.facetVersion,
-      config: input.config as Prisma.InputJsonValue,
-      status: input.status ?? "pending",
-      ruleId: input.ruleId ?? null,
-      batchActionId: input.batchActionId ?? null,
-      finishedAt: input.status === "skipped" ? new Date() : null,
-    },
-  });
+  const data = {
+    id: input.id,
+    projectId: input.projectId,
+    facetId: input.facetId,
+    facetVersion: input.facetVersion,
+    config: input.config as Prisma.InputJsonValue,
+    status: input.status ?? "pending",
+    ruleId: input.ruleId ?? null,
+    batchActionId: input.batchActionId ?? null,
+    finishedAt: input.status === "skipped" ? new Date() : null,
+  };
+  const row = input.ruleId
+    ? await prisma.$transaction(async (tx) => {
+        await lockProjectTopicRule(tx, input.projectId);
+        const rule = await tx.evaluationRule.findFirst({
+          where: { ...topicRuleWhere(input.projectId), id: input.ruleId! },
+          select: { id: true },
+        });
+        if (!rule)
+          throw new LangfuseNotFoundError(
+            "Topic rule not found in this project.",
+          );
+        return tx.topicClusteringRun.create({ data });
+      })
+    : await prisma.topicClusteringRun.create({ data });
   return runResult(row, new Map());
 }
 
@@ -638,8 +681,9 @@ export async function createTopicRun(input: {
 export async function topicRuleRunWhere(
   projectId: string,
   ruleId: string,
+  db: Pick<Prisma.TransactionClient, "evaluationRule"> = prisma,
 ): Promise<Prisma.TopicClusteringRunWhereInput> {
-  const oldest = await prisma.evaluationRule.findFirst({
+  const oldest = await db.evaluationRule.findFirst({
     where: topicRuleWhere(projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
@@ -680,8 +724,9 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const stored = await prisma.topicClusteringRun.findFirst({
     where: { projectId: run.projectId, id: run.id },
   });
+  if (!stored)
+    throw new LangfuseNotFoundError("Run not found or facet version mismatch.");
   if (
-    !stored ||
     stored.facetId !== run.facetId ||
     stored.facetVersion !== run.facetVersion
   )

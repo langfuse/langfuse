@@ -3,67 +3,63 @@ import {
   isTraceTranscriptEvalType,
   TopicsTargetObject,
 } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import type {
-  EvaluatorSetupStore,
-  EvaluatorTargetObject,
-} from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 export function SampleScopeSwitcher({
-  store,
   onTargetObjectChange,
 }: {
-  store: EvaluatorSetupStore;
   onTargetObjectChange: (targetObject: EvaluatorTargetObject) => void;
 }) {
-  const targetObject = useStore(store, (state) => state.targetObject);
-  const traceAvailable = useStore(store, (state) =>
+  const targetObject = useEvaluatorSetupStore((state) => state.targetObject);
+  const traceAvailable = useEvaluatorSetupStore((state) =>
     isTraceTranscriptEvalType(state.type),
   );
 
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <h2 className="font-bold whitespace-nowrap">Test with</h2>
-      <Tabs
-        value={targetObject}
-        onValueChange={(value) =>
-          onTargetObjectChange(
-            value === TopicsTargetObject
-              ? TopicsTargetObject
-              : EvalTargetObject.EVENT,
-          )
-        }
-      >
-        <Tabs.List variant="inset" size="sm">
-          <Tabs.Trigger
-            value={EvalTargetObject.EVENT}
-            label="Observation"
-            tooltip="Evaluate one observation's input, output, and metadata."
-          />
-          {traceAvailable ? (
+    <div className="flex min-w-0 flex-1 items-baseline gap-3">
+      <h2 className="text-base font-bold whitespace-nowrap">Evaluate</h2>
+      <div className="min-w-0">
+        <Tabs
+          value={targetObject}
+          onValueChange={(value) =>
+            onTargetObjectChange(
+              value === TopicsTargetObject
+                ? TopicsTargetObject
+                : EvalTargetObject.EVENT,
+            )
+          }
+        >
+          <Tabs.List variant="inset" size="md" aria-label="Evaluate">
             <Tabs.Trigger
-              value={TopicsTargetObject}
-              label="Trace messages"
-              tooltip="Evaluate all the messages within a trace as one transcript."
+              value={EvalTargetObject.EVENT}
+              label="Observations"
+              tooltip="Evaluate one observation's input, output, and metadata."
             />
-          ) : (
-            <Tabs.Trigger
-              value={TopicsTargetObject}
-              disabled
-              title="Coming soon"
-            >
-              Trace messages
-              <FeatureReleaseStatus status="coming-soon" />
-            </Tabs.Trigger>
-          )}
-        </Tabs.List>
-      </Tabs>
-      {targetObject === TopicsTargetObject ? (
-        <FeatureReleaseStatus status="internal" />
-      ) : null}
+            {traceAvailable ? (
+              <Tabs.Trigger
+                value={TopicsTargetObject}
+                label="Traces"
+                tooltip="Evaluate all the messages within a trace as one transcript."
+                internal
+              />
+            ) : (
+              <Tabs.Trigger
+                value={TopicsTargetObject}
+                disabled
+                title="Coming soon"
+              >
+                {/* The line height of a labelled tab, so both labels share a baseline. */}
+                <span className="leading-normal">Traces</span>
+                <FeatureReleaseStatus status="coming-soon" />
+              </Tabs.Trigger>
+            )}
+          </Tabs.List>
+        </Tabs>
+      </div>
     </div>
   );
 }

@@ -756,7 +756,8 @@ export default defineConfig({
           {
             "src/components/design-system/*/": "KEBAB_CASE",
             "src/components/design-system/internal/*/": "KEBAB_CASE",
-            "src/components/design-system/internal/charts/*/": "PASCAL_CASE",
+            "src/components/design-system/internal/charts/!(fns)/":
+              "PASCAL_CASE",
           },
         ],
       },
