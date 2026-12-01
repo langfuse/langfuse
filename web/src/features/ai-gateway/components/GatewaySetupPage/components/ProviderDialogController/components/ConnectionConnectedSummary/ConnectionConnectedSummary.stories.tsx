@@ -1,17 +1,12 @@
-import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { ConnectionConnectedSummaryDialog } from "./ConnectionConnectedSummaryDialog";
+import { ConnectionConnectedSummary } from "./ConnectionConnectedSummary";
 
-const meta = preview.meta({
-  component: ConnectionConnectedSummaryDialog,
-  decorators: [withOpenOverlay],
-});
+const meta = preview.meta({ component: ConnectionConnectedSummary });
 
 export const ManyUnpricedModels = meta.story({
   args: {
-    connectionName: "openai",
     enabledModelCount: 18,
     unpricedModels: [
       "chat-latest",
@@ -33,7 +28,6 @@ export const ManyUnpricedModels = meta.story({
 
 export const FewUnpricedModels = meta.story({
   args: {
-    connectionName: "openai",
     enabledModelCount: 18,
     unpricedModels: [
       "chat-latest",
@@ -46,7 +40,6 @@ export const FewUnpricedModels = meta.story({
 
 export const SingleUnpricedModel = meta.story({
   args: {
-    connectionName: "anthropic",
     enabledModelCount: 6,
     unpricedModels: ["claude-experimental-1"],
     onSetPrices: fn(),
