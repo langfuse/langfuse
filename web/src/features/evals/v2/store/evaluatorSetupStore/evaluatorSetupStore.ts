@@ -105,6 +105,9 @@ export type EvaluatorTargetObject =
   | typeof EvalTargetObject.EVENT
   | typeof TopicsTargetObject;
 
+/** A height the user gave the expanded test strip, and the default height it returns to. */
+type TestResultSize = { height: number; defaultHeight: number };
+
 type EvaluatorSetupStoreActions = {
   setType: (type: EditableEvaluatorType) => void;
   setQuestion: (question: DecisionModelQuestionDraft) => void;
@@ -142,6 +145,8 @@ type EvaluatorSetupStoreActions = {
   setTraceSampleFilter: (traceSampleFilter: FilterState) => void;
   setPromptPreviewEnabled: (promptPreviewEnabled: boolean) => void;
   setTestPanelOpen: (testPanelOpen: boolean) => void;
+  setRawResultOpen: (rawResultOpen: boolean) => void;
+  setTestResultSize: (testResultSize: TestResultSize | null) => void;
   applyDefinition: (definition: NormalizedEvaluatorDefinition) => void;
 };
 
@@ -175,6 +180,9 @@ export type EvaluatorSetupStoreState = {
   traceSampleFilter: FilterState;
   promptPreviewEnabled: boolean;
   testPanelOpen: boolean;
+  rawResultOpen: boolean;
+  /** Null while the test strip keeps its default height. */
+  testResultSize: TestResultSize | null;
   actions: EvaluatorSetupStoreActions;
 };
 
@@ -346,6 +354,8 @@ export function createEvaluatorSetupStore({
     traceSampleFilter: [],
     promptPreviewEnabled: false,
     testPanelOpen: true,
+    rawResultOpen: false,
+    testResultSize: null,
     actions: {
       setType: (type) =>
         set((state) => {
@@ -627,6 +637,8 @@ export function createEvaluatorSetupStore({
       setPromptPreviewEnabled: (promptPreviewEnabled) =>
         set({ promptPreviewEnabled }),
       setTestPanelOpen: (testPanelOpen) => set({ testPanelOpen }),
+      setRawResultOpen: (rawResultOpen) => set({ rawResultOpen }),
+      setTestResultSize: (testResultSize) => set({ testResultSize }),
       applyDefinition: (definition) =>
         set((state) => {
           if (definition.type === EvalTemplateTypeEnum.CODE) {

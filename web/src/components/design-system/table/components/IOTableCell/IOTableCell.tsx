@@ -266,7 +266,6 @@ export const IOTableCell = memo(function IOTableCell({
 
   return (
     <ControlledHoverCard
-      openDelay={700}
       closeDelay={100}
       open={isExpandOpen}
       onOpenChange={(open) => {

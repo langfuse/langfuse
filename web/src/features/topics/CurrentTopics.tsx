@@ -306,7 +306,7 @@ export function useCurrentTopics({
         : false;
     },
     enabled,
-    meta: { toastOperation: "topics.load" },
+    meta: { toastOperation: "topics.load", silentHttpCodes: [404] },
   });
 }
 
@@ -363,7 +363,7 @@ function useMobileTraceSelection(projectId: string, facetId: string) {
 function useCurrentTopicMap(projectId: string, runId: string | undefined) {
   return api.topics.map.useQuery(
     { projectId, runId: runId ?? "" },
-    { enabled: Boolean(runId) },
+    { enabled: Boolean(runId), meta: { silentHttpCodes: [404] } },
   );
 }
 

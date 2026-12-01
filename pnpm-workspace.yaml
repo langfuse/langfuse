@@ -56,6 +56,9 @@ catalog:
   typescript: npm:@typescript/typescript6@^6.0.2
 # 5 day delay for new dep upgrades to reduce supply chain attack risk
 minimumReleaseAge: 7200
+minimumReleaseAgeExclude:
+  # CVE-2026-137197/-137198/-137199: Windows cmd.exe escaping fixes in 7.1.1.
+  - cross-spawn@7.1.1
 # Drop exceptions for versions no longer in the lockfile during writable installs.
 minimumReleaseAgeExcludePrune: true
 # Reject recent releases whose publishing trust is weaker than earlier versions.
@@ -140,7 +143,8 @@ overrides:
   # @sentry/nextjs 11.11 declares glob ^14.0.3. Storybook's docgen plugin
   # still declares ^13; 0.9.x drops glob but rejects TypeScript 7.0, which
   # this repo uses. Its only call is globSync with absolute/cwd/ignore/nodir.
-  "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.3
+  # CVE-2026-137196: ignore patterns skip braceExpandMax, fixed in 14.0.6.
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": 14.0.6
   qs: 6.17.0
   # ReDoS only affects the 8.x line (CVE-2026-4926/-4923, >=8.0.0 <8.4.0).
   path-to-regexp@8.3.0: 8.4.0

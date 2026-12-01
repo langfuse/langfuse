@@ -33,7 +33,9 @@ export function AzureResourceField({
             <>
               The name of your Microsoft Foundry resource, as in{" "}
               <code>my-resource.services.ai.azure.com</code>.{" "}
-              {isEditing ? "Changing it requires a new API key." : null}
+              {isEditing
+                ? "Changing it requires re-entering credentials."
+                : null}
             </>
           }
         />

@@ -125,6 +125,7 @@ async function sendTestRequest(
       apiKey = await getGatewayUpstreamSecret({
         provider: params.provider,
         credential: params.credential,
+        baseURL: params.baseURL,
       });
     } catch {
       return {
