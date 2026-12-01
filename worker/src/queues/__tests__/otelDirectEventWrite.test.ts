@@ -13,7 +13,7 @@ import {
   type QueueName,
   type TQueueJobTypes,
 } from "@langfuse/shared/src/server";
-import { env, validateOtelDirectImplementationConfig } from "../../env";
+import { env } from "../../env";
 import * as otelPreparation from "../../features/otel-ingestion/prepareOtelBatch";
 import * as mediaRestoration from "../../features/otel-media/resolveExtractedMedia";
 import { IngestionService } from "../../services/IngestionService";
@@ -907,48 +907,6 @@ describe("trace-rule recording at the evaluation stage", () => {
 });
 
 describe("Rust writer project selection", () => {
-  const settings = (overrides: Partial<typeof env>): typeof env => ({
-    ...env,
-    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
-    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["demo"],
-    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION: "ts",
-    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: ["demo"],
-    ...overrides,
-  });
-
-  it.each([
-    {
-      reason: "early media extraction is off",
-      overrides: { LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false" },
-      message: "requires early media extraction",
-    },
-    {
-      reason: "the list holds *",
-      overrides: {
-        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: ["*"],
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: ["*"],
-      },
-      message: "takes project IDs",
-    },
-    {
-      reason: "a listed project is not selected for early media",
-      overrides: {
-        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: [
-          "demo",
-          "missing",
-        ],
-      },
-      message: "missing",
-    },
-  ] as const)("refuses to start when $reason", ({ overrides, message }) => {
-    expect(() =>
-      validateOtelDirectImplementationConfig(settings({})),
-    ).not.toThrow();
-    expect(() =>
-      validateOtelDirectImplementationConfig(settings(overrides)),
-    ).toThrow(message);
-  });
-
   it("never shadows a project that Rust writes", () => {
     const original = {
       LANGFUSE_OTEL_DIRECT_IMPLEMENTATION:
@@ -1594,5 +1552,50 @@ describe("getSdkInfoFromResourceSpans (legacy fallback)", () => {
     },
   ])("$label", ({ input, expected }) => {
     expect(getSdkInfoFromResourceSpans(input)).toEqual(expected);
+  });
+});
+
+// Last in the file: each case loads the environment module afresh.
+describe("Rust writer project list at startup", () => {
+  const selection = {
+    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "true",
+    LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: "demo",
+    LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "demo",
+  };
+  const start = async (settings: Record<string, string>) => {
+    vi.resetModules();
+    for (const [name, value] of Object.entries(settings))
+      vi.stubEnv(name, value);
+    try {
+      await import("../../env");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it.each([
+    {
+      reason: "early media extraction is off",
+      settings: { LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false" },
+      message: "requires early media extraction",
+    },
+    {
+      reason: "the list holds *",
+      settings: {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: "*",
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "*",
+      },
+      message: "takes project IDs",
+    },
+    {
+      reason: "a listed project is not selected for early media",
+      settings: {
+        LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS: "demo,missing",
+      },
+      message: "missing",
+    },
+  ])("refuses to start when $reason", async ({ settings, message }) => {
+    await expect(start(selection)).resolves.toBeUndefined();
+    await expect(start({ ...selection, ...settings })).rejects.toThrow(message);
   });
 });
