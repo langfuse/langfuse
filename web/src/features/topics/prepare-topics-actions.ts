@@ -25,7 +25,7 @@ type TopicAction = {
   badge?: string;
 };
 
-const NO_WRITE_ACCESS = "You need permission to edit Topics.";
+export const NO_WRITE_ACCESS = "You need permission to edit Topics.";
 
 function createDisabledReason(state: AutomaticProcessingState) {
   if (state.status === "unconfigured") return "Set up Topics first.";

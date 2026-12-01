@@ -155,41 +155,59 @@ export function TopicsMapPicker({
       setPreviewed(null);
     }
   }
+  function menuItem({
+    id,
+    title,
+    icon,
+    entry,
+    variant,
+  }: {
+    id: string;
+    title: string;
+    icon: IconComponent;
+    entry: FooterEntry;
+    variant?: "destructive";
+  }): DropdownMenuItem {
+    return {
+      id,
+      type: "item",
+      title,
+      icon,
+      variant,
+      disabled: entry.disabledReason
+        ? { reason: entry.disabledReason }
+        : undefined,
+      description: entry.disabledReason,
+      onClick: () => {
+        changeOpen(false);
+        entry.onSelect();
+      },
+    };
+  }
+
   function ruleMenuItems(rule: TopicRuleMap): DropdownMenuItem[] {
     const items: DropdownMenuItem[] = [];
     const editEntry = editRule ? editRule(rule) : null;
     if (editEntry) {
-      items.push({
-        id: `edit-${rule.id}`,
-        type: "item",
-        title: "Edit map",
-        icon: Pencil,
-        disabled: editEntry.disabledReason
-          ? { reason: editEntry.disabledReason }
-          : undefined,
-        description: editEntry.disabledReason,
-        onClick: () => {
-          changeOpen(false);
-          editEntry.onSelect();
-        },
-      });
+      items.push(
+        menuItem({
+          id: `edit-${rule.id}`,
+          title: "Edit map",
+          icon: Pencil,
+          entry: editEntry,
+        }),
+      );
     }
     const ruleRefresh = refresh ? refresh(rule) : null;
     if (ruleRefresh) {
-      items.push({
-        id: `refresh-${rule.id}`,
-        type: "item",
-        title: "Refresh",
-        icon: RefreshCw,
-        disabled: ruleRefresh.disabledReason
-          ? { reason: ruleRefresh.disabledReason }
-          : undefined,
-        description: ruleRefresh.disabledReason,
-        onClick: () => {
-          changeOpen(false);
-          ruleRefresh.onSelect();
-        },
-      });
+      items.push(
+        menuItem({
+          id: `refresh-${rule.id}`,
+          title: "Refresh",
+          icon: RefreshCw,
+          entry: ruleRefresh,
+        }),
+      );
     }
     const delEntry = deleteMap
       ? deleteMap({ kind: "rule", id: rule.id, name: rule.name })
@@ -197,21 +215,15 @@ export function TopicsMapPicker({
     if (delEntry) {
       if (items.length > 0)
         items.push({ id: `sep-${rule.id}`, type: "separator" });
-      items.push({
-        id: `delete-${rule.id}`,
-        type: "item",
-        title: "Delete live map",
-        icon: Trash2,
-        variant: "destructive",
-        disabled: delEntry.disabledReason
-          ? { reason: delEntry.disabledReason }
-          : undefined,
-        description: delEntry.disabledReason,
-        onClick: () => {
-          changeOpen(false);
-          delEntry.onSelect();
-        },
-      });
+      items.push(
+        menuItem({
+          id: `delete-${rule.id}`,
+          title: "Delete live map",
+          icon: Trash2,
+          variant: "destructive",
+          entry: delEntry,
+        }),
+      );
     }
     return items;
   }
@@ -219,16 +231,14 @@ export function TopicsMapPicker({
   function analysisMenuItems(analysis: TopicAnalysisMap): DropdownMenuItem[] {
     const items: DropdownMenuItem[] = [];
     if (viewAnalysis) {
-      items.push({
-        id: `view-${analysis.id}`,
-        type: "item",
-        title: "View run",
-        icon: History,
-        onClick: () => {
-          changeOpen(false);
-          viewAnalysis(analysis);
-        },
-      });
+      items.push(
+        menuItem({
+          id: `view-${analysis.id}`,
+          title: "View run",
+          icon: History,
+          entry: { onSelect: () => viewAnalysis(analysis) },
+        }),
+      );
     }
     const delEntry = deleteMap
       ? deleteMap({ kind: "analysis", id: analysis.id, name: analysis.label })
@@ -236,21 +246,15 @@ export function TopicsMapPicker({
     if (delEntry) {
       if (items.length > 0)
         items.push({ id: `sep-${analysis.id}`, type: "separator" });
-      items.push({
-        id: `delete-${analysis.id}`,
-        type: "item",
-        title: "Delete snapshot",
-        icon: Trash2,
-        variant: "destructive",
-        disabled: delEntry.disabledReason
-          ? { reason: delEntry.disabledReason }
-          : undefined,
-        description: delEntry.disabledReason,
-        onClick: () => {
-          changeOpen(false);
-          delEntry.onSelect();
-        },
-      });
+      items.push(
+        menuItem({
+          id: `delete-${analysis.id}`,
+          title: "Delete snapshot",
+          icon: Trash2,
+          variant: "destructive",
+          entry: delEntry,
+        }),
+      );
     }
     return items;
   }

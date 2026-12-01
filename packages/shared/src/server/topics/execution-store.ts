@@ -340,7 +340,6 @@ export async function readTopicSnapshotSummarizing(
 }
 
 /** Saves a snapshot's seeded traces and settle clock beside its progress. */
-/** Saves a snapshot's seeded traces and settle clock beside its progress. */
 export async function writeTopicSnapshotSummarizing(
   projectId: string,
   executionId: string,

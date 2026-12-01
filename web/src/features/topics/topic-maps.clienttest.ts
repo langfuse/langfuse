@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  nextQueryAfterTopicMapDelete,
   resolveTopicMapSelection,
+  shouldInvalidateTopicQueryAfterDelete,
   topicNextRefitLabel,
   type TopicMapsOverview,
 } from "./topic-maps";
@@ -50,5 +52,78 @@ describe("topicNextRefitLabel", () => {
     expect(
       topicNextRefitLabel(new Date(last).toISOString(), last + 25 * 3_600_000),
     ).toBe("in about 23 hours");
+  });
+});
+
+describe("shouldInvalidateTopicQueryAfterDelete", () => {
+  it("skips run-scoped map queries and queries referencing the deleted id", () => {
+    expect(
+      shouldInvalidateTopicQueryAfterDelete(
+        [["topics", "map"], { input: { projectId: "p", runId: "run-1" } }],
+        "rule-1",
+      ),
+    ).toBe(false);
+    expect(
+      shouldInvalidateTopicQueryAfterDelete(
+        [
+          ["topics", "mapMatches"],
+          { input: { projectId: "p", runId: "run-1" } },
+        ],
+        "rule-1",
+      ),
+    ).toBe(false);
+    expect(
+      shouldInvalidateTopicQueryAfterDelete(
+        [
+          ["topics", "currentResults"],
+          { input: { projectId: "p", ruleId: "rule-1" } },
+        ],
+        "rule-1",
+      ),
+    ).toBe(false);
+    expect(
+      shouldInvalidateTopicQueryAfterDelete(
+        [["topics", "maps"], { input: { projectId: "p" } }],
+        "rule-1",
+      ),
+    ).toBe(true);
+    expect(
+      shouldInvalidateTopicQueryAfterDelete(
+        [
+          ["topics", "currentResults"],
+          { input: { projectId: "p", ruleId: "rule-2" } },
+        ],
+        "rule-1",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("nextQueryAfterTopicMapDelete", () => {
+  it("clears executionId for a deleted snapshot even when another map is selected", () => {
+    expect(
+      nextQueryAfterTopicMapDelete(
+        { projectId: "p", map: "rule:support", executionId: "snap-1" },
+        { kind: "analysis", id: "snap-1" },
+      ),
+    ).toEqual({ projectId: "p", map: "rule:support" });
+  });
+
+  it("clears both map and executionId when deleting the selected snapshot", () => {
+    expect(
+      nextQueryAfterTopicMapDelete(
+        { projectId: "p", map: "analysis:snap-1", executionId: "snap-1" },
+        { kind: "analysis", id: "snap-1" },
+      ),
+    ).toEqual({ projectId: "p" });
+  });
+
+  it("returns null when the URL does not reference the deleted map", () => {
+    expect(
+      nextQueryAfterTopicMapDelete(
+        { projectId: "p", map: "rule:support" },
+        { kind: "rule", id: "checkout" },
+      ),
+    ).toBeNull();
   });
 });

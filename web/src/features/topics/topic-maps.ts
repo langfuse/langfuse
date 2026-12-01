@@ -37,6 +37,47 @@ export function topicMapQuery(selection: TopicMapSelection) {
   return { map: `${selection.kind}:${selection.id}` };
 }
 
+const RUN_SCOPED_TOPIC_PROCEDURES = new Set(["map", "mapMatches"]);
+
+/**
+ * Skips queries tied to the deleted map or keyed by an immutable `runId`
+ * (`topics.map`, `topics.mapMatches`), which cannot change on another map and
+ * would otherwise 404 before React switches selection away from the deleted run.
+ */
+export function shouldInvalidateTopicQueryAfterDelete(
+  queryKey: readonly unknown[],
+  deletedId: string,
+): boolean {
+  const path = queryKey[0];
+  if (
+    Array.isArray(path) &&
+    path[0] === "topics" &&
+    typeof path[1] === "string" &&
+    RUN_SCOPED_TOPIC_PROCEDURES.has(path[1])
+  ) {
+    return false;
+  }
+  return !JSON.stringify(queryKey).includes(deletedId);
+}
+
+/**
+ * Removes stale `map` and `executionId` params after deleting a map or
+ * snapshot; returns `null` when the current URL does not reference it.
+ */
+export function nextQueryAfterTopicMapDelete(
+  query: Record<string, string | string[] | undefined>,
+  target: Pick<TopicDeleteTarget, "kind" | "id">,
+): Record<string, string | string[] | undefined> | null {
+  const clearMap = query.map === topicMapQuery(target).map;
+  const clearExecution =
+    target.kind === "analysis" && query.executionId === target.id;
+  if (!clearMap && !clearExecution) return null;
+  const nextQuery = { ...query };
+  if (clearMap) delete nextQuery.map;
+  if (clearExecution) delete nextQuery.executionId;
+  return nextQuery;
+}
+
 function filterValue(value: unknown): string {
   if (Array.isArray(value)) return value.map(String).join(", ");
   if (value instanceof Date) return value.toISOString();

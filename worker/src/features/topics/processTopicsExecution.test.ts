@@ -1319,6 +1319,7 @@ describe("Topics execution", () => {
 
     // Simulate deleting a snapshot after createTopicRun runs, before clustering saves.
     const snap = execution("snap-mid-delete", 100);
+    state.runs.get(snap.facets[0]!.runId!)!.batchActionId = snap.id;
     state.executions.set(snap.id, snap);
     state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
       if (exec.phase === "clustering") {
@@ -1334,5 +1335,31 @@ describe("Topics execution", () => {
     expect(
       [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
     ).toEqual([]);
+  });
+
+  it("fails the execution without deleting runs on an unrelated LangfuseNotFoundError", async () => {
+    state.facets.set(`${facet.facetId}/${facet.version}`, facet);
+    seedSummaries(100);
+    const snap = execution("snap-unrelated-404", 100);
+    state.runs.get(snap.facets[0]!.runId!)!.batchActionId = snap.id;
+    state.executions.set(snap.id, snap);
+    state.saveExecution.mockImplementation(async (exec: TopicExecution) => {
+      if (exec.phase === "completed") {
+        throw new LangfuseNotFoundError("unrelated resource missing");
+      }
+    });
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: snap.id,
+    });
+
+    expect(state.executions.get(snap.id)?.status).toBe("failed");
+    expect(state.executions.get(snap.id)?.error).toBe(
+      "unrelated resource missing",
+    );
+    expect(
+      [...state.runs.values()].filter((run) => run.batchActionId === snap.id),
+    ).toHaveLength(1);
   });
 });

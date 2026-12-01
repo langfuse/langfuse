@@ -825,7 +825,10 @@ async function updateTopics(
             previous,
           );
         } catch (error) {
-          if (error instanceof LangfuseNotFoundError) throw error;
+          if (
+            await isDeletedExecution(execution.projectId, execution.id, error)
+          )
+            throw error;
           failFacet(metrics, execution, facet, progress, error);
         }
         await saveProgress(metrics, execution, "processing");
@@ -858,6 +861,17 @@ function failFacet(
   if (isExecutionFailure(error)) throw error;
   // Handled, but still a failed facet for the user; the enclosing span reports it.
   traceException(error);
+}
+
+async function isDeletedExecution(
+  projectId: string,
+  executionId: string,
+  error: unknown,
+): Promise<boolean> {
+  return (
+    error instanceof LangfuseNotFoundError &&
+    !(await readTopicExecutionSummary(projectId, executionId))
+  );
 }
 
 /** Fits a snapshot's facets over its window; Postgres owns its progress. */
@@ -895,7 +909,7 @@ export async function processTopicUpdateExecution({
   try {
     await save("selecting");
   } catch (error) {
-    if (error instanceof LangfuseNotFoundError) return;
+    if (await isDeletedExecution(projectId, executionId, error)) return;
     throw error;
   }
   try {
@@ -921,7 +935,7 @@ export async function processTopicUpdateExecution({
     await save("completed");
     metrics.execution(execution.status);
   } catch (error) {
-    if (error instanceof LangfuseNotFoundError) {
+    if (await isDeletedExecution(projectId, executionId, error)) {
       await prisma.topicClusteringRun.deleteMany({
         where: { projectId, batchActionId: executionId },
       });
@@ -936,7 +950,7 @@ export async function processTopicUpdateExecution({
     try {
       await save("failed");
     } catch (saveError) {
-      if (saveError instanceof LangfuseNotFoundError) {
+      if (await isDeletedExecution(projectId, executionId, saveError)) {
         await prisma.topicClusteringRun.deleteMany({
           where: { projectId, batchActionId: executionId },
         });
