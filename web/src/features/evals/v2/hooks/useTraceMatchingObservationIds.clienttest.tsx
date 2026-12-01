@@ -28,6 +28,7 @@ describe("useTraceMatchingObservationIds", () => {
         filter: generations,
         searchQuery: null,
         searchType: [],
+        enabled: true,
       }),
     );
 

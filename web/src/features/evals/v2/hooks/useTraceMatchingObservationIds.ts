@@ -5,20 +5,21 @@ import { api } from "@/src/utils/api";
 
 const LIST_CURSOR_MAX_LIMIT = 100;
 
-/** Null while loading, and for a trace with more matches than one page holds. */
+/** Null until loaded, and for a trace with more matches than one page holds. */
 export function useTraceMatchingObservationIds({
   projectId,
   traceId,
   filter,
   searchQuery,
   searchType,
+  enabled,
 }: {
   projectId: string;
-  /** Null loads nothing. */
-  traceId: string | null;
+  traceId: string | null | undefined;
   filter: FilterState;
   searchQuery: string | null;
   searchType: TracingSearchType[];
+  enabled: boolean;
 }): ReadonlySet<string> | null {
   const { data } = api.events.listCursor.useQuery(
     {
@@ -36,7 +37,7 @@ export function useTraceMatchingObservationIds({
       searchType,
       limit: LIST_CURSOR_MAX_LIMIT,
     },
-    { enabled: traceId !== null },
+    { enabled: enabled && Boolean(traceId) },
   );
   return useMemo(
     () =>

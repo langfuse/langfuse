@@ -115,10 +115,11 @@ export function EvaluatorSampleDetail({
   });
   const matchingObservationIds = useTraceMatchingObservationIds({
     projectId,
-    traceId: isTraceTarget ? null : (selected?.traceId ?? null),
+    traceId: selected?.traceId,
     filter,
     searchQuery,
     searchType,
+    enabled: !isTraceTarget,
   });
   const [dismissedNoMessagesFor, setDismissedNoMessagesFor] = useState<
     string | null

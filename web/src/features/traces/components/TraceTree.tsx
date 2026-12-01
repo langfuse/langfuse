@@ -165,9 +165,7 @@ function TraceTreeRow({
     preferredObservationId != null &&
     node.type !== "TRACE" &&
     (node.observationId ?? node.id) === preferredObservationId;
-  const isMatchingObservation =
-    node.type !== "TRACE" &&
-    matchingObservationIds?.has(node.observationId ?? node.id) === true;
+  const isMatchingObservation = matchingObservationIds?.has(node.id) === true;
   const matchSurfaceClassName = isMatchingObservation
     ? "bg-light-blue/50 text-foreground"
     : undefined;
