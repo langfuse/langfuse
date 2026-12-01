@@ -45,14 +45,9 @@ function setup() {
   const bucket = memoryBucket();
   const keys = memoryKeyStore();
   const client = (
-    options: Partial<{
-      encryptWrites: boolean;
-      rejectPlaintext: boolean;
-      keyPrefix: string;
-    }> = {},
+    options: Partial<{ encryptWrites: boolean; rejectPlaintext: boolean }> = {},
   ) =>
     new EncryptingStorageService(bucket as unknown as StorageService, {
-      keyPrefix: options.keyPrefix ?? PREFIX,
       encryptWrites: options.encryptWrites ?? true,
       rejectPlaintext: options.rejectPlaintext ?? false,
       // A fresh keyring per client, like separate web and worker pods.
@@ -106,7 +101,7 @@ describe("EncryptingStorageService", () => {
     ).rejects.toThrow(DecryptionError);
   });
 
-  it("binds each object to its key without the prefix", async () => {
+  it("binds each object to its full key", async () => {
     const { bucket, client } = setup();
     await client().uploadJson(`${PREFIX}p1/trace/t1/e1.json`, [{ a: 1 }]);
     const ciphertext = bucket.objects.get(`${PREFIX}p1/trace/t1/e1.json`)!;
@@ -116,13 +111,8 @@ describe("EncryptingStorageService", () => {
     await expect(
       client().download(`${PREFIX}p2/trace/t1/e1.json`),
     ).rejects.toThrow(DecryptionError);
-
-    // Same key under another bucket prefix: still decrypts.
-    bucket.objects.set("other-prefix/p1/trace/t1/e1.json", ciphertext);
-    expect(
-      await client({ keyPrefix: "other-prefix/" }).download(
-        "other-prefix/p1/trace/t1/e1.json",
-      ),
-    ).toBe('[{"a":1}]');
+    expect(await client().download(`${PREFIX}p1/trace/t1/e1.json`)).toBe(
+      '[{"a":1}]',
+    );
   });
 });

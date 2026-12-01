@@ -19,8 +19,9 @@ type UploadFileParams = Parameters<StorageService["uploadFile"]>[0];
  * - Reads: `download` and `downloadBytes` decrypt LFE1 objects whatever
  *   `encryptWrites` says, and pass other objects through, so turning
  *   encryption on needs no migration. `rejectPlaintext` fails those instead.
- * - The object key without `keyPrefix` is the additional authenticated data,
- *   so an object cannot be moved to another project or entity.
+ * - The full object key is the additional authenticated data, so an object
+ *   cannot be moved to another project, entity or prefix, and a queued job
+ *   reads the key it was given whatever the prefix is configured to now.
  * - Listing, deletion and signed download URLs work on keys and pass
  *   through. Upload paths that would bypass encryption throw while writes
  *   are encrypted.
@@ -29,7 +30,6 @@ export class EncryptingStorageService implements StorageService {
   constructor(
     private readonly inner: StorageService,
     private readonly options: {
-      keyPrefix: string;
       encryptWrites: boolean;
       rejectPlaintext: boolean;
       keyring?: Keyring;
@@ -103,7 +103,7 @@ export class EncryptingStorageService implements StorageService {
     }
     try {
       return await decryptValue(
-        { value: stored, context: this.context(path) },
+        { value: stored, context: path },
         this.options.keyring,
       );
     } catch (error) {
@@ -154,7 +154,7 @@ export class EncryptingStorageService implements StorageService {
     const envelope = await encryptInstanceValue(
       {
         plaintext: params.plaintext,
-        context: this.context(params.fileName),
+        context: params.fileName,
         compress: true,
       },
       this.options.keyring,
@@ -164,13 +164,6 @@ export class EncryptingStorageService implements StorageService {
       fileType: ENCRYPTED_CONTENT_TYPE,
       data: envelope,
     });
-  }
-
-  private context(path: string): string {
-    const { keyPrefix } = this.options;
-    return keyPrefix && path.startsWith(keyPrefix)
-      ? path.slice(keyPrefix.length)
-      : path;
   }
 
   private assertWritesNotEncrypted(method: string): void {

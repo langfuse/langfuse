@@ -75,7 +75,6 @@ export function createEventUploadStorageService(
     s3RequestTimeoutMs: options?.s3RequestTimeoutMs,
   });
   return new EncryptingStorageService(storage, {
-    keyPrefix: env.LANGFUSE_S3_EVENT_UPLOAD_PREFIX,
     encryptWrites: isEventBucketEncryptionEnabled(),
     rejectPlaintext:
       env.LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_REJECT_PLAINTEXT === "true",
