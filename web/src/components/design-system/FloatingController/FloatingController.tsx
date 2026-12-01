@@ -290,7 +290,10 @@ function FloatingController({
             ...triggerPropsWithRef,
             onClick: (event: React.MouseEvent<HTMLElement>) => {
               callMergedClickHandler(referenceProps.onClick, event);
+              // A handler that cancels the click already owns it, including a
+              // toggle that just closed the card.
               if (
+                event.defaultPrevented ||
                 !shouldOpenHoverCardOnClick(event, {
                   enabled,
                   interaction,

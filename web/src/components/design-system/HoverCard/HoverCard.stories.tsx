@@ -3,6 +3,7 @@ import * as React from "react";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
+import { ControlledHoverCard } from "../ControlledHoverCard/ControlledHoverCard";
 import { HoverCard } from "./HoverCard";
 
 const meta = preview.meta({
@@ -120,20 +121,19 @@ export const ClickOpensBeforeHoverDelay = meta.story({
       <>
         <HoverCard {...args}>
           {({ getTriggerProps }) => (
-            <a
-              href="#preview"
+            <button
+              type="button"
               {...getTriggerProps({
                 onClick: (event) => {
                   setActivation((current) => ({
                     count: current.count + 1,
                     defaultPrevented: event.defaultPrevented,
                   }));
-                  event.preventDefault();
                 },
               })}
             >
               Show preview
-            </a>
+            </button>
           )}
         </HoverCard>
         <p>{activation.count} trigger clicks</p>
@@ -151,7 +151,7 @@ export const ClickOpensBeforeHoverDelay = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const trigger = canvas.getByRole("link", { name: "Show preview" });
+    const trigger = canvas.getByRole("button", { name: "Show preview" });
 
     await userEvent.click(trigger);
     await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
@@ -186,6 +186,42 @@ export const ClickOpensBeforeHoverDelay = meta.story({
     );
 
     await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+  },
+});
+
+export const CallerOwnedClick = meta.story({
+  name: "(Test) Caller-owned click is not reopened",
+  args: { openDelay: 2000, closeDelay: 100 },
+  render: function CallerOwnedClickExample(args) {
+    const [open, setOpen] = React.useState(true);
+    return (
+      <ControlledHoverCard {...args} open={open} onOpenChange={setOpen}>
+        {({ getTriggerProps }) => (
+          <button
+            type="button"
+            {...getTriggerProps({
+              onClick: (event) => {
+                event.preventDefault();
+                setOpen(false);
+              },
+            })}
+          >
+            Toggle preview
+          </button>
+        )}
+      </ControlledHoverCard>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const trigger = canvas.getByRole("button", { name: "Toggle preview" });
+
+    await waitFor(() => expect(body.getByRole("dialog")).toBeVisible());
+    await userEvent.click(trigger);
     await waitFor(() =>
       expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
     );
