@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import { z } from "zod";
 import { defineOwnValue } from "../../utils/objects";
 

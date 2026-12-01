@@ -1,3 +1,5 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import type { Redis, Cluster } from "ioredis";
 import type { PrismaClient, Skill } from "../../db";
 import { env } from "../../env";
