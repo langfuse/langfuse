@@ -222,9 +222,7 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   cache-read rate, not always 10% of input (Argon/Carbon price it at 5%).
   Thinking is billed at the output rate; pricing is flat across the full 1M
   context (no Large Context tier). All four are in `googleAIStudioModels`
-  only, pending Vertex AI lifecycle confirmation. Argon and Carbon share one
-  introductory-pricing schedule (see Scheduled Changes); Neon and Hydrogen
-  have no announced step.
+  only, pending Vertex AI lifecycle confirmation.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
@@ -294,7 +292,6 @@ need action.
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-11-30 | `gpt-5.6-sol` promotional pricing ($4/$0.40/$20) is guaranteed only through this date (corrected from an earlier recorded date of 2026-11-21). Re-check its price; the model's own page does not state the post-promotional rate.                                               |
-| 2026-12-01 | `gemini-4-argon` and `gemini-4-carbon` introductory pricing ($2/$10/$0.10 Standard, $3.60/$18/$0.18 Priority) step up to $4/$20/$0.20 Standard, $7.20/$36/$0.36 Priority.                                                                                                        |
 | 2026-12-01 | `gemini-2.5-pro` and `gemini-2.5-flash` shut down on Google AI Studio and auto-route to `gemini-3.8-flash` and `gemini-3.5-flash-lite` respectively, billed at the target model's rate. Remove both from `googleAIStudioModels` once the shutdown date has passed and is confirmed on the deprecations page; check the Vertex AI lifecycle page separately before touching `vertexAIModels` (AI Studio and Vertex retire on different schedules). `gemini-2.5-flash` is the current first (default) entry of `googleAIStudioModels` and `gemini-2.5-pro` (next in the array) shares the same shutdown date, so removing both at once needs a human to pick the new default; report it as unresolved instead of silently promoting another entry. |
 | 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`.                                                                         |

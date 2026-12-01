@@ -13,7 +13,7 @@ on:
           - minor
           - major
       expected_sha:
-        description: "Expected branch HEAD SHA from local preflight (fails if branch moved)"
+        description: "Preflight base SHA used to reject releases if new DB migrations landed after preflight"
         required: false
         type: string
         default: ""
@@ -66,36 +66,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Verify branch HEAD matches preflight and origin
+      - name: Verify preflight base commit and no duplicate release
         env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          BASE_REF: ${{ inputs.expected_sha || github.sha }}
           TARGET_BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          LOG_PREFIX="cut-release"
+          source ./scripts/release-preflight.sh
+
           head_sha="$(git rev-parse HEAD)"
+          verify_no_release_since_ref "${BASE_REF}" HEAD
 
-          if [[ -n "${EXPECTED_SHA}" && "${head_sha}" != "${EXPECTED_SHA}" ]]; then
-            echo "::error::Checked-out HEAD (${head_sha}) does not match expected_sha (${EXPECTED_SHA}). Pull '${TARGET_BRANCH}' and re-run 'pnpm run release'."
-            exit 1
-          fi
-
-          remote_sha="$(git ls-remote origin "refs/heads/${TARGET_BRANCH}" | awk '{print $1}')"
-          if [[ -z "${remote_sha}" || "${head_sha}" != "${remote_sha}" ]]; then
-            echo "::error::Branch '${TARGET_BRANCH}' moved on origin (checked out ${head_sha}, remote ${remote_sha:-unknown}). Pull '${TARGET_BRANCH}' and re-run 'pnpm run release'."
-            exit 1
+          if [[ "${head_sha}" != "${BASE_REF}" ]]; then
+            echo "::notice::Branch '${TARGET_BRANCH}' advanced after preflight/dispatch (${BASE_REF:0:10} -> ${head_sha:0:10}); continuing from latest HEAD."
           fi
 
       - name: Verify unpromoted production migrations
         if: github.ref_name == 'main'
         env:
+          BASE_REF: ${{ inputs.expected_sha || github.sha }}
           CONFIRM_MIGRATIONS: ${{ inputs.confirm_migrations }}
         run: |
           set -euo pipefail
           LOG_PREFIX="cut-release"
           source ./scripts/release-preflight.sh
+          verify_no_new_migrations_since_ref "${BASE_REF}" HEAD
           fetch_production_branch
           verify_migrations_confirmed_non_interactive "${CONFIRM_MIGRATIONS}"
 
@@ -132,6 +132,7 @@ jobs:
               ;;
           esac
 
+          base_sha="$(git rev-parse HEAD)"
           current_version="$(node -p "require('./package.json').version")"
 
           git config user.name "langfuse-bot"
@@ -152,6 +153,7 @@ jobs:
 
           next_version="$(node -p "require('./package.json').version")"
           {
+            echo "base_sha=${base_sha}"
             echo "current_version=${current_version}"
             echo "next_version=${next_version}"
             echo "tag_name=v${next_version}"
@@ -171,10 +173,14 @@ jobs:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           TARGET_BRANCH: ${{ github.ref_name }}
           TAG_NAME: ${{ steps.release.outputs.tag_name }}
+          NEXT_VERSION: ${{ steps.release.outputs.next_version }}
+          BASE_SHA: ${{ steps.release.outputs.base_sha }}
         run: |
           set -euo pipefail
           gh auth setup-git
-          git push --atomic origin "HEAD:refs/heads/${TARGET_BRANCH}" "refs/tags/${TAG_NAME}"
+          LOG_PREFIX="cut-release"
+          source ./scripts/release-preflight.sh
+          push_release_with_rebase_retry "${TARGET_BRANCH}" "${TAG_NAME}" "${NEXT_VERSION}" "${BASE_SHA}"
 
       - name: Create GitHub release
         if: inputs.dry_run == false
