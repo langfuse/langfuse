@@ -174,5 +174,5 @@ jobs:
       - name: Notify Slack
         uses: ./.github/actions/notify-slack-failure
         with:
-          message: "❌ Deploy failed on ${{ inputs.ref || github.ref_name }}"
+          message: "❌ Deploy failed on ${{ github.ref_name }} (${{ needs.resolve-ref.outputs.sha || github.sha }})"
           webhook-url: ${{ secrets.SLACK_CI_FAILURE_WORKFLOW_WEBHOOK_URL }}
