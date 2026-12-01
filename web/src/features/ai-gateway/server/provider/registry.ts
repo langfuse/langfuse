@@ -4,6 +4,10 @@ import {
   PricingTierUsageConditionSchema,
 } from "@langfuse/shared";
 import {
+  getGatewayAzureAccessToken,
+  isGatewayAzureEntraCredential,
+} from "@/src/features/ai-gateway/server/provider/azure";
+import {
   bedrockRuntimeOrigin,
   decodeBedrockApiKey,
   GatewayBedrockConfigSchema,
@@ -548,10 +552,17 @@ export function getGatewayUpstream(params: {
 }): GatewayUpstream {
   if (params.provider === "AZURE") {
     if (!params.baseURL) throw new Error("Azure connection has no endpoint.");
-    return getPerFormatUpstream(
-      new URL(params.baseURL).origin,
-      params.apiFormat,
-    );
+    const origin = new URL(params.baseURL).origin;
+    if (isGatewayAzureEntraCredential(params.credential)) {
+      return {
+        baseUrl:
+          params.apiFormat === "anthropic.messages"
+            ? `${origin}/anthropic/v1`
+            : `${origin}/openai/v1`,
+        authType: "bearer",
+      };
+    }
+    return getPerFormatUpstream(origin, params.apiFormat);
   }
   if (params.provider === "VERTEX") {
     return {
@@ -583,16 +594,23 @@ function getPerFormatUpstream(
   return { baseUrl: `${origin}/openai/v1`, authType: "bearer" };
 }
 
-/** The secret sent upstream for a decrypted stored credential. Vertex AI keys are exchanged for an access token. */
+/** The secret sent upstream for a decrypted stored credential. Vertex AI and Azure Entra ID credentials are exchanged for an access token. */
 export async function getGatewayUpstreamSecret(params: {
   provider: GatewayProviderName;
   credential: string;
+  baseURL?: string | null;
 }): Promise<string> {
   if (params.provider === "BEDROCK") {
     return decodeBedrockApiKey(params.credential);
   }
   if (params.provider === "VERTEX") {
     return getVertexAccessToken(params.credential);
+  }
+  if (params.provider === "AZURE") {
+    return getGatewayAzureAccessToken({
+      credential: params.credential,
+      baseURL: params.baseURL ?? null,
+    });
   }
   return params.credential;
 }

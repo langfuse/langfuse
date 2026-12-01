@@ -54,7 +54,12 @@ type TableCardFilter =
       muted?: boolean;
       /** The trigger's minimum width in px; the open menu is as wide as the trigger, so this also widens the menu. */
       minWidth?: number;
-    });
+    })
+  | {
+      id: string;
+      type: "custom";
+      content: ReactNode;
+    };
 
 type TableCardFilterBase = {
   id: string;
@@ -270,6 +275,10 @@ export function TableCard<TData extends object>({
 }
 
 function TableCardFilterInput({ filter }: { filter: TableCardFilter }) {
+  if (filter.type === "custom") {
+    return filter.content;
+  }
+
   const ariaLabel = `Filter by ${filter.label.toLowerCase()}`;
 
   if (filter.type === "select") {

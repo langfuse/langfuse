@@ -8,8 +8,11 @@ import {
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 
+import { SpanKind } from "@opentelemetry/api";
 import {
   ClickHouseResourceError,
+  getActiveTraceId,
+  instrumentAsync,
   traceException,
   logger,
 } from "@langfuse/shared/src/server";
@@ -36,7 +39,19 @@ const QUERY_BOUND_RESOURCE_ERROR_PATTERNS: Partial<
     /memory limit \(for query\) exceeded|\(for query\) memory limit exceeded/i,
 };
 
-export const batchExportQueueProcessor = async (
+export const batchExportQueueProcessor = (
+  job: Job<TQueueJobTypes[QueueName.BatchExport]>,
+) =>
+  instrumentAsync(
+    {
+      name: "process batch-export",
+      startNewTrace: true,
+      spanKind: SpanKind.CONSUMER,
+    },
+    () => processBatchExportJob(job),
+  );
+
+const processBatchExportJob = async (
   job: Job<TQueueJobTypes[QueueName.BatchExport]>,
 ) => {
   try {
@@ -69,7 +84,10 @@ export const batchExportQueueProcessor = async (
       data: {
         status: BatchExportStatus.FAILED,
         finishedAt: new Date(),
-        log: getDisplayError(e, isQueryBoundResourceError),
+        log: withTraceReference(
+          getDisplayError(e, isQueryBoundResourceError),
+          getActiveTraceId(),
+        ),
       },
     });
 
@@ -105,3 +123,7 @@ const getDisplayError = (
     return ClickHouseResourceError.ERROR_ADVICE_MESSAGE;
   return e instanceof BaseError ? e.message : "An internal error occurred";
 };
+
+/** Appends the trace id an admin needs to find the failure in the tracing backend. */
+const withTraceReference = (message: string, traceId: string | undefined) =>
+  traceId ? `${message} (trace id: ${traceId})` : message;

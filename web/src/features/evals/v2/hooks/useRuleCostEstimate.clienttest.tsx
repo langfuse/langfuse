@@ -2,6 +2,7 @@ import { TopicsTargetObject } from "@langfuse/shared";
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { useRuleCostEstimate } from "./useRuleCostEstimate";
 
 const mocks = vi.hoisted(() => ({ estimate: vi.fn().mockResolvedValue([]) }));
@@ -39,8 +40,15 @@ describe("useRuleCostEstimate", () => {
       { targetObject: TopicsTargetObject },
     );
 
-    const { result } = renderHook(() =>
-      useRuleCostEstimate({ projectId: "project-1", store }),
+    const { result } = renderHook(
+      () => useRuleCostEstimate({ projectId: "project-1" }),
+      {
+        wrapper: ({ children }) => (
+          <RuleSetupStoreProvider store={store}>
+            {children}
+          </RuleSetupStoreProvider>
+        ),
+      },
     );
     vi.advanceTimersByTime(1_000);
 
