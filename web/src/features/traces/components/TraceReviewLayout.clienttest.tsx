@@ -22,15 +22,12 @@ const { navigationContext } = vi.hoisted(() => ({
 vi.mock("./TraceLayoutDesktop", () => ({
   useDesktopLayoutContext: () => navigationContext,
 }));
-vi.mock("@/src/features/traces/contexts/TraceDataProvider", () => ({
-  useTraceData: () => ({ hiddenObservationsCount: 0 }),
-}));
 vi.mock("./TracePanelNavigationHeader/TracePanelNavigationHeader", () => ({
   TracePanelNavigationHeader: () => <div />,
 }));
 vi.mock(
-  "./TracePanelNavigationLayoutDesktop/components/TracePanelNavigationHiddenNotice",
-  () => ({ TracePanelNavigationHiddenNotice: () => <div /> }),
+  "./TracePanelNavigationLayoutDesktop/components/TracePanelNavigationHiddenNoticeMount",
+  () => ({ TracePanelNavigationHiddenNoticeMount: () => <div /> }),
 );
 vi.mock("./TraceTruncationNotice", () => ({
   TraceTruncationNotice: () => <div />,
