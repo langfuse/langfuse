@@ -56,29 +56,37 @@ async function github(path, method = "GET") {
 }
 
 // Never fails the job: the gate decides the outcome, this only shortens it.
-async function watch() {
-  const run = `/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-  const intervalMs = 10_000;
-  let consecutiveErrors = 0;
-  for (;;) {
+export async function watch({
+  api = github,
+  run = `/repos/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,
+  sleep = () => new Promise((done) => setTimeout(done, 10_000)),
+} = {}) {
+  let lookupErrors = 0;
+  let cancelErrors = 0;
+  for (; ; await sleep()) {
+    let jobs;
     try {
-      const { jobs } = await github(`${run}/jobs?filter=latest&per_page=100`);
-      consecutiveErrors = 0;
-      const failed = firstGateFailure(jobs);
-      if (failed) {
-        console.log(`${failed.name}: ${failed.conclusion}; cancelling run`);
-        await github(`${run}/cancel`, "POST");
-        return;
-      }
-      if (gateHasStarted(jobs)) {
-        console.log("all-ci-passed has started; nothing to cancel");
-        return;
-      }
+      ({ jobs } = await api(`${run}/jobs?filter=latest&per_page=100`));
+      lookupErrors = 0;
     } catch (error) {
       console.log(`::warning::Fail-fast lookup failed: ${error.message}`);
-      if (++consecutiveErrors >= 5) return;
+      if (++lookupErrors >= 5) return;
+      continue;
     }
-    await new Promise((done) => setTimeout(done, intervalMs));
+    if (gateHasStarted(jobs)) {
+      console.log("all-ci-passed has started; nothing to cancel");
+      return;
+    }
+    const failed = firstGateFailure(jobs);
+    if (!failed) continue;
+    console.log(`${failed.name}: ${failed.conclusion}; cancelling run`);
+    try {
+      await api(`${run}/cancel`, "POST");
+      return;
+    } catch (error) {
+      console.log(`::warning::Fail-fast cancel failed: ${error.message}`);
+      if (++cancelErrors >= 3) return;
+    }
   }
 }
 

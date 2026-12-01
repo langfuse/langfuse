@@ -6,7 +6,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { evaluateGate, requiredJobs } from "./merge-gate.mjs";
-import { firstGateFailure, gateHasStarted } from "./merge-queue-fail-fast.mjs";
+import {
+  firstGateFailure,
+  gateHasStarted,
+  watch,
+} from "./merge-queue-fail-fast.mjs";
 
 const successfulJobs = () =>
   Object.fromEntries(requiredJobs.map((name) => [name, { result: "success" }]));
@@ -239,4 +243,25 @@ test("merge-queue fail-fast cancels only for jobs the gate needs", () => {
     gateHasStarted([...running, job("all-ci-passed", "in_progress")]),
     true,
   );
+});
+
+test("merge-queue fail-fast stops when cancel requests keep failing", async () => {
+  const lint = { name: "lint", status: "completed", conclusion: "failure" };
+  for (const gateStatus of ["queued", "in_progress"]) {
+    let polls = 0;
+    let cancels = 0;
+    const api = async (path, method = "GET") => {
+      if (method === "POST") {
+        cancels++;
+        throw new Error("cancel: 500");
+      }
+      if (++polls > 20) throw new Error("watcher did not stop");
+      return {
+        jobs: [lint, { name: "all-ci-passed", status: gateStatus }],
+      };
+    };
+    await watch({ api, run: "/runs/1", sleep: async () => {} });
+    assert.ok(polls <= 5, `${gateStatus}: ${polls} polls`);
+    assert.ok(cancels <= 5, `${gateStatus}: ${cancels} cancels`);
+  }
 });
