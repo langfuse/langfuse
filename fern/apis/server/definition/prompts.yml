@@ -32,7 +32,7 @@ service:
       response: Prompt
 
     listV3:
-      docs: Get a list of prompt names with versions and labels
+      docs: Get a list of prompts with their latest version, production version and shared tags.
       method: GET
       path: /v3/prompts
       request:
@@ -88,7 +88,7 @@ service:
       docs: |
         Get a list of prompt names with versions and labels.
 
-        Prefer [`GET /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts) for new integrations. It returns the same items with cursor-based pagination, which stays fast on large projects. This endpoint will be deprecated in the future.
+        Prefer [`GET /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts) for new integrations. It uses cursor-based pagination and returns each prompt's latest and production version instead of all versions and labels, which stays fast on large projects. This endpoint will be deprecated in the future.
       method: GET
       path: /v2/prompts
       request:
@@ -179,7 +179,7 @@ types:
 
   PromptMetaListV3Response:
     properties:
-      data: list<PromptMeta>
+      data: list<PromptMetaV3>
       meta: PromptMetaListV3Meta
 
   PromptMeta:
@@ -195,6 +195,26 @@ types:
       lastConfig:
         type: unknown
         docs: Config object of the most recent prompt version that matches the filters (if any are provided)
+
+  PromptMetaV3:
+    docs: A prompt name with fields of its latest version. Filters select prompts with at least one matching version; the fields always describe the latest version.
+    properties:
+      name: string
+      type:
+        type: PromptType
+        docs: Indicates whether the latest version is a text or chat prompt.
+      tags:
+        type: list<string>
+        docs: Tags of the prompt. Tags are shared across all versions.
+      latestVersion: integer
+      latestVersionCreatedAt: datetime
+      latestVersionLastUpdatedAt: datetime
+      latestConfig:
+        type: unknown
+        docs: Config object of the latest version.
+      productionVersion:
+        type: nullable<integer>
+        docs: Version assigned the production label, or null when no version is assigned.
 
   CreatePromptRequest:
     discriminated: false

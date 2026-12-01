@@ -5059,7 +5059,9 @@ paths:
       security: *ref_0
   /api/public/v3/prompts:
     get:
-      description: Get a list of prompt names with versions and labels
+      description: >-
+        Get a list of prompts with their latest version, production version and
+        shared tags.
       operationId: prompts_listV3
       tags:
         - Prompts
@@ -5224,8 +5226,9 @@ paths:
 
         Prefer [`GET
         /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts)
-        for new integrations. It returns the same items with cursor-based
-        pagination, which stays fast on large projects. This endpoint will be
+        for new integrations. It uses cursor-based pagination and returns each
+        prompt's latest and production version instead of all versions and
+        labels, which stays fast on large projects. This endpoint will be
         deprecated in the future.
       operationId: prompts_list
       tags:
@@ -13797,7 +13800,7 @@ components:
         data:
           type: array
           items:
-            $ref: '#/components/schemas/PromptMeta'
+            $ref: '#/components/schemas/PromptMetaV3'
         meta:
           $ref: '#/components/schemas/PromptMetaListV3Meta'
       required:
@@ -13839,6 +13842,49 @@ components:
         - tags
         - lastUpdatedAt
         - lastConfig
+    PromptMetaV3:
+      title: PromptMetaV3
+      type: object
+      description: >-
+        A prompt name with fields of its latest version. Filters select prompts
+        with at least one matching version; the fields always describe the
+        latest version.
+      properties:
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/PromptType'
+          description: Indicates whether the latest version is a text or chat prompt.
+        tags:
+          type: array
+          items:
+            type: string
+          description: Tags of the prompt. Tags are shared across all versions.
+        latestVersion:
+          type: integer
+        latestVersionCreatedAt:
+          type: string
+          format: date-time
+        latestVersionLastUpdatedAt:
+          type: string
+          format: date-time
+        latestConfig:
+          description: Config object of the latest version.
+        productionVersion:
+          type: integer
+          nullable: true
+          description: >-
+            Version assigned the production label, or null when no version is
+            assigned.
+      required:
+        - name
+        - type
+        - tags
+        - latestVersion
+        - latestVersionCreatedAt
+        - latestVersionLastUpdatedAt
+        - latestConfig
+        - productionVersion
     CreatePromptRequest:
       title: CreatePromptRequest
       oneOf:
