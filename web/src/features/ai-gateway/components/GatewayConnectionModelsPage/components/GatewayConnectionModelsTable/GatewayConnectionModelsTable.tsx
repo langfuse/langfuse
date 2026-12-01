@@ -29,6 +29,7 @@ import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayPro
 import { ApiFormatFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/ApiFormatFilter/ApiFormatFilter";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
 import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/PriceFilter/PriceFilter";
+import { UnpricedModelsBanner } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/UnpricedModelsBanner/UnpricedModelsBanner";
 import { isGatewayModelEnabled } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/fns/isGatewayModelEnabled";
 import type { GatewayModelAccessStore } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/types/gatewayModelAccessStore";
 import {
@@ -412,6 +413,9 @@ export const GatewayConnectionModelsTable = memo(
       setPagination((current) => ({ ...current, pageIndex: 0 }));
       selectionStore.getState().actions.clearSelection();
     };
+    const handleShowUnpricedModels = () => {
+      handlePriceFilterChange("unpriced");
+    };
     const handlePaginationChange: OnChangeFn<PaginationState> = (updater) => {
       const currentState = {
         ...pagination,
@@ -428,6 +432,18 @@ export const GatewayConnectionModelsTable = memo(
     return (
       <>
         <div className="flex min-h-0 flex-1 flex-col">
+          {resolvedPrices !== undefined && unpricedCount > 0 ? (
+            <div className="mb-4">
+              <UnpricedModelsBanner
+                unpricedCount={unpricedCount}
+                onShowUnpriced={
+                  priceFilter !== "unpriced" && onPriceFilterChange
+                    ? handleShowUnpricedModels
+                    : undefined
+                }
+              />
+            </div>
+          ) : null}
           <GatewayConnectionModelsToolbar
             columns={columns}
             filteredModelIds={filteredModelIds}
