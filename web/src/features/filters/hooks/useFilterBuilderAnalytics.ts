@@ -21,6 +21,8 @@ export function useFilterBuilderAnalytics(tableName: string, isV4: boolean) {
       return;
     }
 
+    // `filters:applied` now reports `hasKey` instead of the legacy `key`
+    // dimension. Use it for keyed/unkeyed breakdowns without sending customer keys.
     const { type, ...properties } = event;
     capture(type === "applied" ? "filters:applied" : "filters:cleared", {
       ...context,
