@@ -88,9 +88,6 @@ type ResolvedOrg = Success & { orgId: string };
 /** ResolvedProject is project target resolution's success outcome. */
 type ResolvedProject = Success & { projectId: string };
 
-/** HeaderProject is the project the headers agree on, when they name one. */
-type HeaderProject = Success & { projectId: string | undefined };
-
 /** enforceAuth authenticates the request and authorizes the action for the given endpoint, or only resolves context when the route skips authz (combines authz and authn). */
 export async function enforceAuth({
   req,
@@ -247,11 +244,16 @@ function getProjectId(
   context: AuthorizationContext,
   req: NextApiRequest,
 ): ResolvedProject | ErrorResult<ForbiddenError | InvalidRequestError> {
-  const header = getProjectIdFromHeaders(context, req);
-  if (!header.success) return header;
-
   const boundProjectId = getBoundProjectId(context);
-  const inputProjectIds = [getUrlPathProjectId(req), header.projectId];
+  const headerProjectIds = [getHeaderBasicAuthProjectId(context, req)];
+  if (!boundProjectId) {
+    headerProjectIds.push(getHeaderLangfuseProjectId(req)); // a bound key ignores the header
+  }
+  if (!equal(headerProjectIds)) {
+    return invalidProjectError();
+  }
+
+  const inputProjectIds = [getUrlPathProjectId(req), ...headerProjectIds];
   const unauthorizedProjectId = inputProjectIds.find(
     (id) => !equal([boundProjectId, id]),
   );
@@ -266,24 +268,6 @@ function getProjectId(
   }
 
   return { success: true, projectId };
-}
-
-/** getProjectIdFromHeaders returns the project the Langfuse project header and Basic auth username agree on, ignoring the header for a key with a bound project. */
-function getProjectIdFromHeaders(
-  context: AuthorizationContext,
-  req: NextApiRequest,
-): HeaderProject | ErrorResult<InvalidRequestError> {
-  const basicAuthProjectId = getHeaderBasicAuthProjectId(context, req);
-  if (getBoundProjectId(context)) {
-    return { success: true, projectId: basicAuthProjectId };
-  }
-
-  const projectIds = [getHeaderLangfuseProjectId(req), basicAuthProjectId];
-  if (!equal(projectIds)) {
-    return invalidProjectError();
-  }
-
-  return { success: true, projectId: first(projectIds) };
 }
 
 /** logIncorrectProjectIds tags the span with every project id the request carries, counts the request, and warns when one differs from the resolved project. */
