@@ -1085,6 +1085,7 @@ jobs:
         run: npx dotenv -e ../.env.test -e ../.env -- vitest run --project server --project server-isolated --project server-shared-source --project server-unit --project server-shared-source-unit --maxWorkers="${VITEST_MAX_WORKERS:-8}"
       - name: "TEMP: Postgres connection report"
         if: always()
+        continue-on-error: true
         run: bash scripts/ci/tmp-pg-sampler.sh report
       - name: Langfuse server log
         # The server writes to a file rather than the job log, so surface it
@@ -1397,6 +1398,7 @@ jobs:
             bash /src/scripts/ci/fips-tests.sh "$SUITE"
       - name: "TEMP: Postgres connection report"
         if: always() && matrix.suite == 'web'
+        continue-on-error: true
         run: bash scripts/ci/tmp-pg-sampler.sh report
 
   test-worker-llm-connections:
