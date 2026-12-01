@@ -16,6 +16,7 @@ import {
 } from "@/src/components/design-system/internal/charts/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
 import { createBarBandScale } from "@/src/components/design-system/internal/charts/fns/createBarBandScale";
+import { shouldHideXAxisLabels } from "@/src/components/design-system/internal/charts/fns/shouldHideXAxisLabels";
 import type { LineChartLegend } from "@/src/components/design-system/charts/LineChart/LineChart";
 
 export type BarChartDatum = {
@@ -161,12 +162,7 @@ function SingleBarChart({
                 }));
                 if (
                   !hideXAxisLabels &&
-                  (xTicks.length === 0 ||
-                    xTicks.every(
-                      (tick) =>
-                        Math.floor(tick.maxWidth / 7) <= 1 &&
-                        tick.label.length > 1,
-                    ))
+                  (xTicks.length === 0 || shouldHideXAxisLabels(xTicks))
                 ) {
                   plot = plotForTicks(yTicks.map(valueFormatter), {
                     showXAxisLabels: false,

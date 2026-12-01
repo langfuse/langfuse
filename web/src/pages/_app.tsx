@@ -283,9 +283,10 @@ function UserTracking() {
         });
       }
 
-      // Sentry — user identity stays on setUser; v4 is a boolean tag only
+      // Sentry — id only. Email must not reach events or static-lifecycle spans
+      // (shared US org, including HIPAA). dataCollection.userInfo:false does
+      // not scrub values set here.
       setUser({
-        email: sessionUser.email ?? undefined,
         id: sessionUser.id ?? undefined,
       });
       setV4BetaEnabledSentryTag(sessionUser.v4BetaEnabled);

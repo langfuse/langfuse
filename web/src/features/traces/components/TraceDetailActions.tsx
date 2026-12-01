@@ -180,7 +180,7 @@ function LoadedTraceDetailActions({
                       id: "show-topics-transcript",
                       title: "Show topics transcript",
                       icon: FileText,
-                      badge: <FeatureReleaseStatus status="internal" />,
+                      badge: <FeatureReleaseStatus status="beta" />,
                       onClick: onShowTopicsTranscript,
                     },
                   ]

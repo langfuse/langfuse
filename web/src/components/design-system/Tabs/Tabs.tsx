@@ -309,6 +309,8 @@ type TabsTriggerProps = {
   flushStart?: boolean;
   /** Leave room for a trailing menu button over the trigger. */
   reserveMenuSpace?: boolean;
+  /** Id of an element that describes the tab to assistive technology. */
+  "aria-describedby"?: string;
   /** With a reason, hovering the disabled tab explains why it can't be selected. */
   disabled?: boolean | { disabledReason: string };
   icon?: IconComponent;
@@ -387,6 +389,7 @@ function TabsTrigger(props: TabsTriggerProps) {
         aria-disabled={Boolean(disabled) || undefined}
         tabIndex={disabled ? -1 : undefined}
         data-state={props.active ? "active" : "inactive"}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >
@@ -406,6 +409,7 @@ function TabsTrigger(props: TabsTriggerProps) {
           })
         }
         disabled={Boolean(disabled)}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >

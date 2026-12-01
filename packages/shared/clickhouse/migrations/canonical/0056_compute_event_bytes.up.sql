@@ -19,4 +19,4 @@ ALTER TABLE events_full {CLICKHOUSE_CLUSTER_CLAUSE}
         trace_name,
         status_message
     )
-    SETTINGS enable_full_text_index = 1{CLICKHOUSE_CLUSTERED_ONLY:, alter_sync = 2};
+    SETTINGS enable_full_text_index = 1, alter_sync = 2;
