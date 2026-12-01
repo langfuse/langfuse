@@ -209,7 +209,11 @@ function ConnectedDashboardWidgetTableContent({
                 ...exportSource.definition,
                 config: {
                   ...exportSource.definition.config,
-                  title: `${exportSource.name.slice(0, 190)} (Copy)`,
+                  title:
+                    exportSource.definition.kind === "markdown" &&
+                    !exportSource.definition.config.title
+                      ? ""
+                      : `${exportSource.definition.config.title.slice(0, 190)} (Copy)`,
                 },
               }),
             ),
@@ -231,7 +235,7 @@ function ConnectedDashboardWidgetTableContent({
         showSuccessToast({
           operation: "widget.clone",
           title: "Widget cloned",
-          description: `Created "${exportSource.name} (Copy)".`,
+          description: `Created a copy of "${exportSource.name}".`,
         });
       } catch (error) {
         showErrorToast(

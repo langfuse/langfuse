@@ -63,7 +63,8 @@ const classicWrite = z
       !(
         input &&
         typeof input === "object" &&
-        Object.hasOwn(input, "definition")
+        "definition" in input &&
+        input.definition != null
       ),
     { path: ["definition"], message: "Widget definition is read-only" },
   );

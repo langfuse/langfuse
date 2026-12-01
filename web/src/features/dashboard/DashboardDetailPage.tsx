@@ -53,7 +53,10 @@ import {
   type PastedWidgetParseResult,
   type WidgetExportSource,
 } from "@/src/features/widgets/utils/import-export-utils";
-import { pushDownForInsertion } from "@/src/features/widgets/utils/grid-placement";
+import {
+  compactAfterRemoval,
+  pushDownForInsertion,
+} from "@/src/features/widgets/utils/grid-placement";
 import { useClipboardWidgetProbe } from "@/src/features/widgets/hooks/useClipboardWidgetProbe";
 
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
@@ -97,7 +100,10 @@ import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingF
 import { useReadyRouteParams } from "@/src/hooks/useReadyRouteParams";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
-import { useCopyHomeWidget } from "@/src/features/dashboard-blocks/useCopyHomeWidget";
+import {
+  CopyHomeWidgetDialogController,
+  type CopyHomeWidgetRequest,
+} from "@/src/features/dashboard-blocks/CopyHomeWidgetDialogController";
 import { type PresetSelection } from "@/src/features/dashboard/components/home-preset-registry";
 import { DashboardBlocksProvider } from "@/src/features/dashboard-blocks/DashboardBlocksProvider";
 import { DashboardBlocksAddMenu } from "@/src/features/dashboard-blocks/DashboardBlocksAddMenu";
@@ -145,12 +151,20 @@ export default function DashboardDetailPage() {
     );
   }
   return (
-    <DashboardDetailView
+    <CopyHomeWidgetDialogController
       key={`${projectId}:${dashboardId}`}
       projectId={projectId}
-      dashboardId={dashboardId}
-      readPath={readPath}
-    />
+      version={readPath === "v4" ? "v2" : "v1"}
+    >
+      {({ openDialog }) => (
+        <DashboardDetailView
+          projectId={projectId}
+          dashboardId={dashboardId}
+          readPath={readPath}
+          copyHomeWidget={openDialog}
+        />
+      )}
+    </CopyHomeWidgetDialogController>
   );
 }
 
@@ -158,10 +172,12 @@ function DashboardDetailView({
   projectId,
   dashboardId,
   readPath,
+  copyHomeWidget,
 }: {
   projectId: string;
   dashboardId: string;
   readPath: ResolvedReadPath;
+  copyHomeWidget: (request: CopyHomeWidgetRequest) => void;
 }) {
   const router = useRouter();
   const utils = api.useUtils();
@@ -258,13 +274,6 @@ function DashboardDetailView({
     () => [...currentFilters, ...environmentFilter],
     [currentFilters, environmentFilter],
   );
-  const { copy: copyHomeWidget, selectionDialog: homeCopySelectionDialog } =
-    useCopyHomeWidget({
-      projectId,
-      version: isV4 ? "v2" : "v1",
-      dateRange: absoluteTimeRange,
-      filterState: gridFilterState,
-    });
 
   // Check if current filters differ from saved filters
   const hasUnsavedFilterChanges = useMemo(() => {
@@ -547,6 +556,8 @@ function DashboardDetailView({
         });
       if (authoringEnabled) {
         copyHomeWidget({
+          dateRange: absoluteTimeRange,
+          filterState: gridFilterState,
           presetId: anchor.presetId as HomeDashboardPresetId,
           selection,
           place: (widgetId) => {
@@ -577,6 +588,8 @@ function DashboardDetailView({
       isV4,
       authoringEnabled,
       copyHomeWidget,
+      absoluteTimeRange,
+      gridFilterState,
       dashboardDefinitionRef,
       insertWidgetPlacement,
     ],
@@ -598,6 +611,8 @@ function DashboardDetailView({
         });
       if (authoringEnabled) {
         copyHomeWidget({
+          dateRange: absoluteTimeRange,
+          filterState: gridFilterState,
           presetId,
           selection,
           place: (widgetId) => {
@@ -632,6 +647,8 @@ function DashboardDetailView({
       insertPresetPlacement,
       authoringEnabled,
       copyHomeWidget,
+      absoluteTimeRange,
+      gridFilterState,
       dashboardDefinitionRef,
       insertWidgetPlacement,
     ],
@@ -666,7 +683,11 @@ function DashboardDetailView({
                   ...widget.definition,
                   config: {
                     ...widget.definition.config,
-                    title: `${widget.name.slice(0, 190)} (Copy)`,
+                    title:
+                      widget.definition.kind === "markdown" &&
+                      !widget.definition.config.title
+                        ? ""
+                        : `${widget.definition.config.title.slice(0, 190)} (Copy)`,
                   },
                 }),
               ),
@@ -1482,8 +1503,10 @@ function DashboardDetailView({
 
           const updatedDefinition = {
             ...dashboardDefinition,
-            widgets: dashboardDefinition.widgets.filter(
-              (widget) => widget.id !== tileId,
+            widgets: compactAfterRemoval(
+              dashboardDefinition.widgets.filter(
+                (widget) => widget.id !== tileId,
+              ),
             ),
           };
 
@@ -1734,7 +1757,6 @@ function DashboardDetailView({
                         </div>
                       </Layer>
                     )}
-                    {homeCopySelectionDialog}
                     <SelectWidgetDialog
                       open={isWidgetDialogOpen}
                       onOpenChange={setIsWidgetDialogOpen}

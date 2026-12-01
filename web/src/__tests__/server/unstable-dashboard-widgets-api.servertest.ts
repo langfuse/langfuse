@@ -56,6 +56,56 @@ const expectUnstableError = (
 };
 
 describe("/api/public/unstable/dashboard-widgets API", () => {
+  it("round-trips a classic widget response through update and create", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const created = await makeZodVerifiedAPICall(
+      PostUnstableDashboardWidgetResponse,
+      "POST",
+      "/api/public/unstable/dashboard-widgets",
+      baseWidgetBody,
+      auth,
+    );
+    const route = `/api/public/unstable/dashboard-widgets/${created.body.id}`;
+    const read = await makeZodVerifiedAPICall(
+      GetUnstableDashboardWidgetResponse,
+      "GET",
+      route,
+      undefined,
+      auth,
+    );
+    expect(read.body.definition).toBeNull();
+
+    const updated = await makeZodVerifiedAPICall(
+      PatchUnstableDashboardWidgetResponse,
+      "PATCH",
+      route,
+      { ...read.body, name: "Renamed classic widget" },
+      auth,
+    );
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({
+      id: created.body.id,
+      name: "Renamed classic widget",
+      definition: null,
+      metrics: baseWidgetBody.metrics,
+    });
+
+    const copied = await makeZodVerifiedAPICall(
+      PostUnstableDashboardWidgetResponse,
+      "POST",
+      "/api/public/unstable/dashboard-widgets",
+      read.body,
+      auth,
+    );
+    expect(copied.status).toBe(200);
+    expect(copied.body.id).not.toBe(created.body.id);
+    expect(copied.body).toMatchObject({
+      name: baseWidgetBody.name,
+      definition: null,
+      metrics: baseWidgetBody.metrics,
+    });
+  });
+
   it("returns unreadable widget definitions and preserves their placements and stored content", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
     const classic = await DashboardService.createWidget(

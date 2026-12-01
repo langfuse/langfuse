@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { type FilterState, type HomeDashboardPresetId } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { type MultiQueryConfig } from "@langfuse/shared/dashboards";
@@ -12,28 +12,32 @@ import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { buildHomeWidgetRecipe } from "./homeWidgetRecipes";
 import { HomePresetSelectionDialog } from "./HomePresetSelectionDialog";
 
-type CopyRequest = {
+export type CopyHomeWidgetRequest = {
   presetId: HomeDashboardPresetId;
   selection: PresetSelection;
   place: (widgetId: string) => boolean;
+  dateRange: { from: Date; to: Date } | undefined;
+  filterState: FilterState;
 };
 
-export function useCopyHomeWidget({
+export function CopyHomeWidgetDialogController({
   projectId,
   version,
-  dateRange,
-  filterState,
+  children,
 }: {
   projectId: string;
   version: ViewVersion;
-  dateRange: { from: Date; to: Date } | undefined;
-  filterState: FilterState;
+  children: ComponentProps<
+    typeof DialogController<CopyHomeWidgetRequest>
+  >["children"];
 }) {
   const utils = api.useUtils();
   const create = api.dashboardWidgets.saveDefinition.useMutation();
   const remove = api.dashboardWidgets.delete.useMutation();
-  const [pending, setPending] = useState<CopyRequest>();
-  const save = async (request: CopyRequest, config: MultiQueryConfig) => {
+  const save = async (
+    request: CopyHomeWidgetRequest,
+    config: MultiQueryConfig,
+  ) => {
     try {
       const { widget } = await create.mutateAsync({
         projectId,
@@ -50,29 +54,25 @@ export function useCopyHomeWidget({
       );
     }
   };
-  const copy = (request: CopyRequest) => setPending(request);
-  const selectionDialog = pending && (
-    <DialogController
-      key={pending.presetId}
-      initialState={() => true}
-      onDismiss={() => setPending(undefined)}
-      renderDialog={({ closeDialog }) => (
+  return (
+    <DialogController<CopyHomeWidgetRequest>
+      renderDialog={({ state: request, closeDialog }) => (
         <HomeCopyPicker
-          request={pending}
+          request={request}
           projectId={projectId}
           version={version}
-          dateRange={dateRange}
-          filterState={filterState}
-          onChoose={(config) => {
+          dateRange={request.dateRange}
+          filterState={request.filterState}
+          onChoose={async (config) => {
             closeDialog();
-            setPending(undefined);
-            save(pending, config);
+            await save(request, config);
           }}
         />
       )}
-    />
+    >
+      {children}
+    </DialogController>
   );
-  return { copy, selectionDialog };
 }
 
 function HomeCopyPicker({
@@ -83,7 +83,7 @@ function HomeCopyPicker({
   filterState,
   onChoose,
 }: {
-  request: CopyRequest;
+  request: CopyHomeWidgetRequest;
   projectId: string;
   version: ViewVersion;
   dateRange: { from: Date; to: Date } | undefined;
