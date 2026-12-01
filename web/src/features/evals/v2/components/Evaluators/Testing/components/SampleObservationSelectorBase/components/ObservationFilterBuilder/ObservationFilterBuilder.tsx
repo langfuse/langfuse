@@ -1,7 +1,7 @@
 import type { ColumnDefinition, FilterState } from "@langfuse/shared";
 import { type ComponentProps } from "react";
 import { ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
-import { useFilterEditorSession } from "@/src/components/design-system/FilterBuilderEditor/useFilterEditorSession";
+import { useFilterEditorSession } from "@/src/utils/filter-editor/useFilterEditorSession";
 
 export function ObservationFilterBuilder({
   columns,

@@ -2,7 +2,7 @@ import {
   operatorSelectValue,
   parseOperatorSelectValue,
   textAndNumericOperatorOptions,
-} from "./numeric-operator-select";
+} from "@/src/utils/filter-editor/numeric-operator-select";
 import { useState, type ReactNode } from "react";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { Plus, X } from "@langfuse/icons";

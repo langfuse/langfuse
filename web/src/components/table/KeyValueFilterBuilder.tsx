@@ -2,7 +2,7 @@ import {
   operatorSelectValue,
   parseOperatorSelectValue,
   textAndNumericOperatorOptions,
-} from "../design-system/ControlledFilterBuilderEditor/numeric-operator-select";
+} from "@/src/utils/filter-editor/numeric-operator-select";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/design-system/Input/Input";
