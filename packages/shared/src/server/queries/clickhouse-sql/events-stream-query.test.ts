@@ -235,7 +235,7 @@ describe("buildEventsBlobExportStreamQuery", () => {
       },
     ],
     [
-      "a type no score column takes",
+      "a type the score lowering has no case for",
       {
         type: "stringOptions",
         column: "score_categories",
