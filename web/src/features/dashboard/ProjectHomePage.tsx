@@ -1,4 +1,5 @@
 import { FilterInput } from "@/src/components/design-system/FilterInput/FilterInput";
+import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";
 import { api } from "@/src/utils/api";
@@ -129,7 +130,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
   const [widgetFilters, setWidgetFilters] = useState(userFilterState);
   useEffect(() => {
     const timeout = setTimeout(
-      () => setWidgetFilters(userFilterState),
+      () =>
+        setWidgetFilters((current) =>
+          isEqual(current, userFilterState) ? current : userFilterState,
+        ),
       WIDGET_FILTER_DEBOUNCE_MS,
     );
     return () => clearTimeout(timeout);
