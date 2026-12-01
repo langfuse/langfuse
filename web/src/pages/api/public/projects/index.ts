@@ -144,17 +144,16 @@ function selectedProjectId(
   req: NextApiRequest,
 ): SelectedProjectId {
   const bound = boundProjectId(ctx);
-  if (bound) return boundKeyProjectId(ctx, bound, req);
-  return namedProjectId(ctx, req);
+  if (bound) return boundKeyProjectId(bound, req);
+  return namedProjectId(req);
 }
 
 /** boundKeyProjectId limits a bound key to its project, ignoring the header but refusing a Basic auth username naming another. */
 function boundKeyProjectId(
-  ctx: AuthorizationContext,
   bound: string,
   req: NextApiRequest,
 ): SelectedProjectId {
-  const username = basicAuthProjectId(ctx, req);
+  const username = basicAuthProjectId(req);
   if (username && username !== bound) {
     return forbiddenError(
       `The API Key is not authorized to access project '${username}'`,
@@ -170,12 +169,9 @@ function boundProjectId(ctx: AuthorizationContext): string | undefined {
 }
 
 /** namedProjectId reads the project a key without one names in its header or Basic auth username, refusing the two when they disagree. */
-function namedProjectId(
-  ctx: AuthorizationContext,
-  req: NextApiRequest,
-): SelectedProjectId {
+function namedProjectId(req: NextApiRequest): SelectedProjectId {
   const header = headerProjectId(req);
-  const username = basicAuthProjectId(ctx, req);
+  const username = basicAuthProjectId(req);
   if (header && username && header !== username) {
     return invalidRequestError(
       `Project ids from the '${projectIdHeader}' header and authorization header disagree`,
@@ -193,23 +189,13 @@ function headerProjectId(req: NextApiRequest): string | undefined {
   return header;
 }
 
-/** basicAuthProjectId reads a project id sent as the Basic auth username, skipping a key's own public key. */
-function basicAuthProjectId(
-  ctx: AuthorizationContext,
-  req: NextApiRequest,
-): string | undefined {
+/** basicAuthProjectId reads a project id sent as the Basic auth username, skipping a key. */
+function basicAuthProjectId(req: NextApiRequest): string | undefined {
   const credential = parseAuthorizationHeader(req.headers.authorization);
   if (credential.kind !== "basic" || isApiKey(credential.publicKey)) {
     return undefined;
   }
-  if (isOwnPublicKey(ctx, credential.publicKey)) return undefined;
   return credential.publicKey;
-}
-
-/** isOwnPublicKey reports whether a Basic auth username is the authenticated key's own public key, which may predate the pk-lf- prefix. */
-function isOwnPublicKey(ctx: AuthorizationContext, username: string): boolean {
-  if (ctx.principal.kind !== "apiKey") return false;
-  return ctx.principal.publicKey === username;
 }
 
 /** firstValue normalizes a repeated header to its first value. */
