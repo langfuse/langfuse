@@ -1,6 +1,6 @@
 import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
 
-const RELEASE_STATUSES = {
+export const RELEASE_STATUSES = {
   beta: { text: "Beta", color: "info" },
   new: { text: "New", color: "success" },
   internal: { text: "Internal", color: "amber" },
@@ -8,8 +8,10 @@ const RELEASE_STATUSES = {
   legacy: { text: "Legacy", color: "filled" },
 } as const;
 
+export type FeatureReleaseStatusName = keyof typeof RELEASE_STATUSES;
+
 type FeatureReleaseStatusProps = {
-  status: keyof typeof RELEASE_STATUSES;
+  status: FeatureReleaseStatusName;
 };
 
 /**
