@@ -88,6 +88,18 @@ it("returns step timings and child CPU time apart from error output", async () =
     steps: { neighbor_graph: 120, layout_10d: 30 },
     cpuMs: 155,
   });
+  const failing = numericalChild(() => "");
+  failing.stdin.removeAllListeners("data");
+  failing.stdin.on("data", () => {
+    failing.stderr.write("topics-step neighbor_graph 120\nboom\n");
+    failing.emit("close", 1);
+  });
+  const rejection = await runTopicClustering(
+    Array.from({ length: 100 }, () => [1, 0]),
+    topicClusterSettings(false),
+  ).catch((error: unknown) => error as Error);
+  expect(rejection.message).toContain("boom");
+  expect(rejection.message).not.toContain("topics-step");
 });
 
 it("rejects truncated populations", async () => {
