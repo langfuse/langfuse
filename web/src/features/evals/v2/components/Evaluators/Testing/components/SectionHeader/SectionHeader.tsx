@@ -1,6 +1,7 @@
+import { InfoIcon } from "@langfuse/icons";
 import type { ReactNode } from "react";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 
 export function SectionHeader({
@@ -26,7 +27,17 @@ export function SectionHeader({
           {title}
         </h3>
         {meta}
-        <InfoTooltip label={`About ${title}`}>{tooltip}</InfoTooltip>
+        <Tooltip label={tooltip}>
+          {({ getTriggerProps }) => (
+            <InfoIcon
+              size="base"
+              color="muted"
+              __rawClassName="cursor-help"
+              aria-label={`About ${title}`}
+              {...getTriggerProps()}
+            />
+          )}
+        </Tooltip>
       </div>
       {description || trailing ? (
         <div
