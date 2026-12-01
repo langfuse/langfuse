@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { evaluateGate, requiredJobs } from "./merge-gate.mjs";
+import { firstGateFailure, gateHasStarted } from "./merge-queue-fail-fast.mjs";
 
 const successfulJobs = () =>
   Object.fromEntries(requiredJobs.map((name) => [name, { result: "success" }]));
@@ -200,5 +201,42 @@ test("a duplicate push cannot excuse a failed job or a failed tag check", () => 
       needs: dispatch,
     }),
     [],
+  );
+});
+
+test("merge-queue fail-fast cancels only for jobs the gate needs", () => {
+  const job = (name, status, conclusion = null) => ({
+    name,
+    status,
+    conclusion,
+  });
+  const running = [
+    job("lint", "in_progress"),
+    job("tests-fips (worker)", "completed", "failure"),
+    job("merge-queue-fail-fast", "in_progress"),
+    job("tests-web (node24, pg15, mode, otel-worker-shadow=true)", "queued"),
+    job("all-ci-passed", "queued"),
+  ];
+  assert.equal(firstGateFailure(running), null);
+  assert.equal(gateHasStarted(running), false);
+
+  for (const name of [
+    "typecheck and native checks",
+    "tests-web (node24, pg15, mode-azure, otel-worker-shadow=false)",
+    "test-worker-llm-connections (node24, pg15)",
+    "llm-connections-filter",
+  ]) {
+    const failed = job(name, "completed", "failure");
+    assert.equal(firstGateFailure([...running, failed]), failed, name);
+  }
+  const timedOut = job("e2e-tests", "completed", "cancelled");
+  assert.equal(firstGateFailure([...running, timedOut]), timedOut);
+  assert.equal(
+    firstGateFailure([...running, job("lint", "completed", "skipped")]),
+    null,
+  );
+  assert.equal(
+    gateHasStarted([...running, job("all-ci-passed", "in_progress")]),
+    true,
   );
 });

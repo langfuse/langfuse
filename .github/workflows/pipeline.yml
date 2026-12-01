@@ -334,6 +334,7 @@ jobs:
         run: pnpm turbo run lint --filter=!ai-gateway --filter=!@langfuse/native --concurrency=3 -- --threads=4
 
   typecheck:
+    # scripts/ci/merge-queue-fail-fast.mjs matches jobs by this display name.
     name: typecheck and native checks
     timeout-minutes: 12
     runs-on: blacksmith-16vcpu-ubuntu-2404
@@ -1895,6 +1896,29 @@ jobs:
       - name: Langfuse server log
         if: failure()
         run: cat /tmp/langfuse-start.log || true
+
+  # A merge-queue group with one failed required job is already rejected, but
+  # all-ci-passed would wait for every other job. Cancel the run on the first
+  # such failure: the always() gate still runs and fails on the cancelled jobs,
+  # so the queue ejects the group minutes sooner. PR runs keep reporting every
+  # failure. This is the only job with actions: write, and it runs no
+  # dependencies, so the per-job test steps never hold that token.
+  merge-queue-fail-fast:
+    if: github.event_name == 'merge_group'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 30
+    permissions:
+      actions: write # list this run's jobs and cancel the run
+      contents: read # check out scripts/ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Cancel the run when a gated job fails
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/merge-queue-fail-fast.mjs
 
   all-ci-passed:
     # This allows us to have a branch protection rule for tests and deploys with matrix
