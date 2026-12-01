@@ -25,7 +25,6 @@ import {
 } from "../otel-media/processOtelMedia";
 import type { IngestionService } from "../../services/IngestionService";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
-import { measureShadowCpu, type ShadowDecodeCpu } from "./shadow/threadCpu";
 
 type ProcessOtelEventsParams = {
   processor: OtelIngestionProcessor;
@@ -42,7 +41,8 @@ type ProcessOtelEventsParams = {
   earlyBatch?: EarlyOtelBatch;
   mediaPath?: "early" | "reference";
   inputByteLength?: number;
-  shadowCpu?: ShadowDecodeCpu;
+  /** Shadow replay times assembly before passing these inputs to the direct writer. */
+  eventInputs?: ReturnType<OtelIngestionProcessor["processToEvent"]>;
 };
 
 /** The nullable timestamp columns of events_full, from the native row schema. */
@@ -88,12 +88,9 @@ export async function processOtelEvents({
   earlyBatch,
   mediaPath,
   inputByteLength,
-  shadowCpu,
-}: ProcessOtelEventsParams): Promise<OtelMediaPresence | undefined> {
   // Evals and direct event writes share the enriched trace attributes.
-  const eventInputs = measureShadowCpu(shadowCpu, "assembleMs", () =>
-    processor.processToEvent(resourceSpans),
-  );
+  eventInputs = processor.processToEvent(resourceSpans),
+}: ProcessOtelEventsParams): Promise<OtelMediaPresence | undefined> {
   if (eventInputs.length === 0) {
     return;
   }

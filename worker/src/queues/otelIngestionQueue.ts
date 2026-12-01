@@ -54,7 +54,6 @@ import {
 } from "../features/otel-ingestion/prepareOtelBatch";
 import { processRustOtelEvents } from "../features/otel-ingestion/processRustOtelEvents";
 import { productionRustOtelWrites } from "../features/otel-ingestion/otelWrites";
-import type { ShadowDecodeCpu } from "../features/otel-ingestion/shadow/threadCpu";
 import {
   admitOtelShadowBatch,
   withOtelShadow,
@@ -561,7 +560,8 @@ export const otelIngestionQueueProcessorBuilder = (
     let inputByteLength: number | undefined;
     let inputPreparationDurationMs: number | undefined;
     // The downloaded input, kept only for batches the Rust shadow also processes.
-    let shadow: { input: Buffer; cpu: ShadowDecodeCpu } | undefined;
+    let shadowInput: Buffer | undefined;
+    let shadowParseMs: number | undefined;
     const span = getCurrentSpan();
     try {
       const projectId = job.data.payload.authCheck.scope.projectId;
@@ -681,7 +681,7 @@ export const otelIngestionQueueProcessorBuilder = (
           return;
         }
         if (admitOtelShadowBatch(projectId, fileKey)) {
-          shadow = { input, cpu: {} };
+          shadowInput = input;
         }
         if (retainNativeBatch) {
           earlyBatch = prepared.batch;
@@ -698,8 +698,15 @@ export const otelIngestionQueueProcessorBuilder = (
         } else {
           // Parse the prepared JSON, or reuse unchanged download bytes, for
           // TypeScript processing.
-          ({ batch: earlyBatch, resourceSpans: parsedSpans } =
-            await parsePreparedOtelBatch(prepared, bytes, shadow?.cpu));
+          ({
+            batch: earlyBatch,
+            resourceSpans: parsedSpans,
+            parseMs: shadowParseMs,
+          } = await parsePreparedOtelBatch(
+            prepared,
+            bytes,
+            shadowInput !== undefined,
+          ));
         }
         inputPreparationDurationMs = performance.now() - preparationStartedAt;
       } else {
@@ -996,10 +1003,11 @@ export const otelIngestionQueueProcessorBuilder = (
           inputByteLength,
         };
         const directMediaPresence =
-          shadow && shouldWriteToEventsTable
+          shadowInput && shouldWriteToEventsTable
             ? await withOtelShadow(
                 {
-                  ...shadow,
+                  input: shadowInput,
+                  parseMs: shadowParseMs,
                   context: nativeContext,
                   fallbackTime,
                   extractMedia,

@@ -29,14 +29,14 @@ import {
   type ShadowRowKey,
   storedStartTime,
 } from "./verifyRows";
-import type { ShadowDecodeCpu } from "./threadCpu";
+import { threadCpuMsSince } from "./threadCpu";
 
 const SHADOW_RUN = "otel-rust-shadow";
 const METRIC_PREFIX = "langfuse.ingestion.otel.shadow.";
 
 type Sample = {
   input: Buffer;
-  cpu: ShadowDecodeCpu;
+  parseMs?: number;
   context: Omit<OtelProcessingContext, "now">;
   /** The time TypeScript gave spans without a start and end time. */
   fallbackTime: string;
@@ -74,6 +74,7 @@ type TypeScriptRun = {
   /** The failure class; absent when the direct step completed. */
   error?: string;
   processMs: number;
+  assembleMs?: number;
 };
 
 type RustRun = {
@@ -157,14 +158,18 @@ export async function withOtelShadow(sample: Sample, direct: DirectStep) {
   const { step, recorded } = recordTypeScriptWrites(direct);
   const startedAt = performance.now();
   let error: string | undefined;
+  let assembleMs: number | undefined;
   try {
-    return await processOtelEvents({ ...step, shadowCpu: sample.cpu });
+    const start = process.threadCpuUsage();
+    const eventInputs = step.processor.processToEvent(step.resourceSpans);
+    assembleMs = threadCpuMsSince(start);
+    return await processOtelEvents({ ...step, eventInputs });
   } catch (failure) {
     error = errorClass(failure);
     throw failure;
   } finally {
     const processMs = performance.now() - startedAt;
-    startRustComparison(sample, { recorded, error, processMs });
+    startRustComparison(sample, { recorded, error, processMs, assembleMs });
   }
 }
 
@@ -398,7 +403,8 @@ function report(
 ): void {
   const { projectId, fileKey } = sample.context;
   const bothOk = typeScript.error === undefined && rust.failedAt === undefined;
-  const { parseMs, assembleMs } = sample.cpu;
+  const { parseMs } = sample;
+  const { assembleMs } = typeScript;
   if (bothOk && parseMs !== undefined && assembleMs !== undefined) {
     const totalMs = parseMs + assembleMs;
     recordDistribution(`${METRIC_PREFIX}ts_decode_thread_cpu_ms`, totalMs);

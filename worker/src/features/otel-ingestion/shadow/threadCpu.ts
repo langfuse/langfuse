@@ -1,15 +1,5 @@
-export type ShadowDecodeCpu = { parseMs?: number; assembleMs?: number };
-
-/** Count only CPU on the thread doing the synchronous work for this sample. */
-export function measureShadowCpu<T>(
-  sample: ShadowDecodeCpu | undefined,
-  field: keyof ShadowDecodeCpu,
-  work: () => T,
-): T {
-  if (!sample) return work();
-  const start = process.threadCpuUsage();
-  const result = work();
+/** CPU milliseconds consumed on this thread since the start of a synchronous shadow stage. */
+export function threadCpuMsSince(start: NodeJS.CpuUsage): number {
   const { user, system } = process.threadCpuUsage(start);
-  sample[field] = (user + system) / 1000;
-  return result;
+  return (user + system) / 1000;
 }
