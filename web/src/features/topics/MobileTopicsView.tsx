@@ -1,14 +1,8 @@
-import {
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-} from "react";
+import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { ControlledDropdownMenu } from "@/src/components/design-system/ControlledDropdownMenu/ControlledDropdownMenu";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import {
   type Facet,
   type UseTopicTraces,
@@ -18,7 +12,9 @@ import {
 } from "./facet-topics";
 import {
   filterTopicTraces,
-  selectTopicTraceFilters,
+  partitionTopicTraceFilters,
+  pickedTopicFilters,
+  topicTracingFilters,
 } from "./topic-trace-filters";
 import { TopicMobileList } from "./TopicMobileList";
 import { TopicsEmptyActions } from "./TopicsEmptyActions";
@@ -30,13 +26,18 @@ import { prepareMobileTopics } from "./prepare-mobile-topics";
 import { UNASSIGNED_TOPIC_ID } from "./prepare-topic-display";
 import { FacetTraceSource } from "./useFacetTopicTraces";
 import { type MobileTopicsVisualization } from "./TopicsResultsViewSelect";
+import { useTopicsCapture } from "./useTopicsCapture";
+
+const VISUALIZATIONS = [
+  { value: "treemap", label: "Treemap" },
+  { value: "map", label: "Scatter" },
+] as const;
 
 type MobileTopicsViewProps = {
   projectId: string;
   facet: Facet;
   view: ComponentProps<typeof MobileTopicVisualization>["view"];
-  /** Adds the Visualize tab menu; omit while the map is unavailable. */
-  onViewChange?: (view: MobileTopicsVisualization) => void;
+  onViewChange: (view: MobileTopicsVisualization) => void;
   mapResult: ComponentProps<typeof MobileTopicVisualization>["mapResult"];
   filters: FilterState;
   searchQuery: string | null;
@@ -71,6 +72,7 @@ export function MobileTopicsView({
   showUnassigned,
   mapActions,
 }: MobileTopicsViewProps) {
+  const capture = useTopicsCapture();
   const [navigation, setNavigation] = useState({
     view,
     panel: filters.length > 0 || searchQuery ? "traces" : "topics",
@@ -88,9 +90,10 @@ export function MobileTopicsView({
   const mapPoints =
     mapResult.data?.status === "ready" ? mapResult.data.points : null;
   // The map highlights its own points that match the filters.
+  const searchTopics = useMemo(() => orderedFacetTopics(facet), [facet]);
   const matchingTraceKey = useMemo(() => {
     if (!(filters.length > 0 || searchQuery?.trim()) || !mapPoints) return null;
-    const names = new Map(facet.topics.map((topic) => [topic.id, topic.name]));
+    const names = new Map(searchTopics.map((topic) => [topic.id, topic.name]));
     return JSON.stringify(
       filterTopicTraces(
         mapPoints.map((point) => ({
@@ -99,11 +102,12 @@ export function MobileTopicsView({
         })),
         filters,
         searchQuery,
+        { name: facet.name, topics: searchTopics },
       )
         .map((row) => row.traceId)
         .sort(),
     );
-  }, [filters, searchQuery, mapPoints, facet.topics]);
+  }, [filters, searchQuery, mapPoints, searchTopics, facet.name]);
   // Map frame identity follows matching IDs, preserving tap previews across refreshes.
   const matchingTraceIds = useMemo(
     () =>
@@ -112,18 +116,26 @@ export function MobileTopicsView({
         : new Set<string>(JSON.parse(matchingTraceKey)),
     [matchingTraceKey],
   );
-  // Only a plain topic selection maps to the tracing filter; analysis snapshots have their own topics.
+  // Mobile lists the active facet only, so sibling-facet filters stay out of the link too.
   const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const { activeFacetFilters, traceFieldFilters } = partitionTopicTraceFilters(
+    filters,
+    facet,
+    [facet],
+  );
+  const tracingFilters = isAnalysis
+    ? undefined
+    : topicTracingFilters(
+        [...activeFacetFilters, ...traceFieldFilters],
+        searchQuery,
+        facet,
+        [facet],
+        { assignedOnly: !showUnassigned },
+      );
   const tracingHref = topicTracesHref(
     projectId,
-    visible,
     isV4,
-    selectedTopic &&
-      selectedTopic.id !== UNASSIGNED_TOPIC_ID &&
-      !searchQuery &&
-      !isAnalysis
-      ? { facet, name: selectedTopic.name }
-      : undefined,
+    tracingFilters ? { facet, filters: tracingFilters } : undefined,
   );
 
   function showAllTraces() {
@@ -131,23 +143,25 @@ export function MobileTopicsView({
     onSearchQueryChange(null);
     showPanel("traces");
   }
-  function selectTopic(topicId: string | null) {
+  function selectTopic(
+    topicId: string | null,
+    surface: "tile" | "row" | "map",
+  ) {
     if (topicId === null) {
       onFiltersChange([]);
       onSearchQueryChange(null);
       return;
     }
+    capture("topics:topic_selected", {
+      view: view === "map" ? "mobile_map" : "mobile_treemap",
+      surface,
+      isUnassigned: topicId === UNASSIGNED_TOPIC_ID,
+    });
     onFiltersChange(
-      topicId === UNASSIGNED_TOPIC_ID
-        ? [
-            {
-              column: "assignment",
-              type: "stringOptions",
-              operator: "none of",
-              value: ["assigned"],
-            },
-          ]
-        : selectTopicTraceFilters([], topicId),
+      pickedTopicFilters(
+        facet.name,
+        topicId === UNASSIGNED_TOPIC_ID ? null : topicId,
+      ),
     );
     onSearchQueryChange(null);
     showPanel("traces");
@@ -176,22 +190,14 @@ export function MobileTopicsView({
         <Tabs.List variant="underline" layout="full" aria-label="Topics panels">
           <Tabs.Trigger value="topics" label="Topics" />
           <Tabs.Trigger value="traces" label="Traces" />
-          {onViewChange ? (
-            <VisualizeTabMenu
-              view={view}
-              active={navigation.panel === "visualization"}
-              onViewChange={onViewChange}
-            />
-          ) : (
-            <Tabs.Trigger value="visualization" label="Visualize" />
-          )}
+          <Tabs.Trigger value="visualization" label="Visualize" />
         </Tabs.List>
         <Tabs.Content value="topics" layout="fill">
           <TopicMobileList
             topics={topics}
             totalCount={facet.counts.total}
             selectedTopicId={selectedTopicId}
-            onSelectTopic={selectTopic}
+            onSelectTopic={(topicId) => selectTopic(topicId, "row")}
             onShowAllTraces={showAllTraces}
           />
           {facet.topics.length === 0 ? (
@@ -251,7 +257,8 @@ export function MobileTopicsView({
               </div>
               <TopicsTraceToolbar
                 projectId={projectId}
-                topics={orderedFacetTopics(facet)}
+                facetName={facet.name}
+                topics={searchTopics}
                 filters={filters}
                 onFiltersChange={onFiltersChange}
                 searchQuery={searchQuery}
@@ -261,6 +268,18 @@ export function MobileTopicsView({
           </section>
         </Tabs.Content>
         <Tabs.Content value="visualization" layout="fill">
+          <div className="flex shrink-0 items-center border-b p-2">
+            <div className="w-40">
+              <SelectInput
+                aria-label="Visualization"
+                placeholder="Visualization"
+                value={view}
+                onValueChange={onViewChange}
+                options={[...VISUALIZATIONS]}
+                noCapture
+              />
+            </div>
+          </div>
           <MobileTopicVisualization
             facet={facet}
             treemapTopics={topics}
@@ -273,70 +292,13 @@ export function MobileTopicsView({
                 : null
             }
             matchingTraceIds={matchingTraceIds}
-            onSelectTopic={selectTopic}
+            onSelectTopic={(topicId) =>
+              selectTopic(topicId, view === "map" ? "map" : "tile")
+            }
             onSelectTrace={selectTrace}
           />
         </Tabs.Content>
       </Tabs>
     </div>
-  );
-}
-
-const VISUALIZATIONS = [
-  { value: "treemap", label: "Treemap" },
-  { value: "map", label: "Scatter" },
-] as const;
-
-/** Pressing the already active Visualize tab opens the view menu; the first press only selects the tab. */
-function VisualizeTabMenu({
-  view,
-  active,
-  onViewChange,
-}: {
-  view: MobileTopicsViewProps["view"];
-  active: boolean;
-  onViewChange: (view: MobileTopicsVisualization) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  // Read before the tab activates on mouse down, so the selecting press stays a plain tab press.
-  const pressedWhileActive = useRef(false);
-  return (
-    <ControlledDropdownMenu
-      open={open}
-      onOpenChange={(next) => setOpen(next && pressedWhileActive.current)}
-      ariaLabel="Visualize as"
-      placement="bottom-end"
-      items={VISUALIZATIONS.map((option) => ({
-        id: option.value,
-        title: option.label,
-        type: "item" as const,
-        selected: option.value === view,
-        onClick: () => onViewChange(option.value),
-      }))}
-    >
-      {({ getTriggerProps }) => (
-        <span
-          {...getTriggerProps({
-            onPointerDown: () => {
-              pressedWhileActive.current = active;
-            },
-            // Keyboard focus already activated the tab.
-            onKeyDown: () => {
-              pressedWhileActive.current = true;
-            },
-          })}
-          // The focused tab announces the menu; its id and aria-controls stay the tab's own.
-          aria-haspopup={undefined}
-          aria-expanded={undefined}
-          aria-controls={undefined}
-        >
-          <Tabs.Trigger
-            value="visualization"
-            label="Visualize"
-            menu={{ open }}
-          />
-        </span>
-      )}
-    </ControlledDropdownMenu>
   );
 }

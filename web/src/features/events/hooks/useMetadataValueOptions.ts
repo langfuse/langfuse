@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { useCallback, useMemo, useState } from "react";
 import {
   type FilterState,
@@ -16,6 +15,37 @@ const metadataValueQueryOptions = {
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;
+
+/** MetadataValueResult is the per-key query slice zipMetadataValueOptions reads. */
+type MetadataValueResult = {
+  data: RouterOutputs["events"]["metadataValues"] | undefined;
+};
+
+/** metadataKeysInUse unions committed stringObject filter keys with keys edited this session. */
+const metadataKeysInUse = (
+  filterState: FilterState,
+  editedKeys: readonly string[],
+): string[] => {
+  const keys = new Set<string>(editedKeys);
+  for (const filter of filterState) {
+    if (filter.type === "stringObject" && filter.key) keys.add(filter.key);
+  }
+  return [...keys];
+};
+
+/** zipMetadataValueOptions maps each key to its query result's normalized options, skipping unresolved keys. */
+const zipMetadataValueOptions = (
+  keys: string[],
+  results: readonly MetadataValueResult[],
+): Record<string, SingleValueOption[]> => {
+  const map: Record<string, SingleValueOption[]> = {};
+  results.forEach((result, i) => {
+    const key = keys[i];
+    if (key === undefined || !result.data) return;
+    map[key] = normalizeSingleValueOptions(result.data);
+  });
+  return map;
+};
 
 /** useMetadataValueOptions fetches observed values for every in-use metadata key into a key→options map. */
 export const useMetadataValueOptions = ({
@@ -68,35 +98,5 @@ export const useMetadataValueOptions = ({
   return { metadataValueOptions, onMetadataKeyChange };
 };
 
-/** metadataKeysInUse unions committed stringObject filter keys with keys edited this session. */
-const metadataKeysInUse = (
-  filterState: FilterState,
-  editedKeys: readonly string[],
-): string[] => {
-  const keys = new Set<string>(editedKeys);
-  for (const filter of filterState) {
-    if (filter.type === "stringObject" && filter.key) keys.add(filter.key);
-  }
-  return [...keys];
-};
-
-/** zipMetadataValueOptions maps each key to its query result's normalized options, skipping unresolved keys. */
-const zipMetadataValueOptions = (
-  keys: string[],
-  results: readonly MetadataValueResult[],
-): Record<string, SingleValueOption[]> => {
-  const map: Record<string, SingleValueOption[]> = {};
-  results.forEach((result, i) => {
-    const key = keys[i];
-    if (key === undefined || !result.data) return;
-    map[key] = normalizeSingleValueOptions(result.data);
-  });
-  return map;
-};
-
-/** MetadataValueResult is the per-key query slice zipMetadataValueOptions reads. */
-type MetadataValueResult = {
-  data: RouterOutputs["events"]["metadataValues"] | undefined;
-};
-
+/** @internal */
 export const __test = { zipMetadataValueOptions, metadataKeysInUse };

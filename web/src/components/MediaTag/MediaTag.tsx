@@ -1,7 +1,7 @@
 /* eslint-disable no-nested-ternary */
 import * as React from "react";
 import {
-  ExternalLink,
+  SquareArrowOutUpRight,
   File,
   Image as ImageIcon,
   ImageOff,
@@ -14,7 +14,6 @@ import {
 import { cva } from "class-variance-authority";
 
 import { Button } from "@/src/components/ui/button";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { cn } from "@/src/utils/tailwind";
 import { getMappedMediaLabel } from "@/src/fns/getMappedMediaLabel";
@@ -201,7 +200,7 @@ function PeekBody({
   }
 
   if (status !== "ready" || !url) {
-    return <Skeleton className="h-32 w-64" />;
+    return <div className="bg-skeleton h-32 w-64 rounded-md" />;
   }
 
   return MEDIA_KIND_PREVIEW[kind]({ url, onError: onPreviewError });
@@ -292,7 +291,7 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
                 >
                   <a href={url} target="_blank" rel="noopener noreferrer">
                     {openActionLabel ? <span>{openActionLabel}</span> : null}
-                    <ExternalLink size="sm" color="default" />
+                    <SquareArrowOutUpRight size="base" color="default" />
                   </a>
                 </Button>
               ) : (
@@ -304,7 +303,7 @@ export const MediaTag = React.forwardRef<HTMLButtonElement, MediaTagProps>(
                   title="Open in new tab"
                 >
                   {openActionLabel ? <span>{openActionLabel}</span> : null}
-                  <ExternalLink size="sm" color="default" />
+                  <SquareArrowOutUpRight size="base" color="default" />
                 </Button>
               )}
             </div>

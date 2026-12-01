@@ -1,18 +1,37 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { useMediaQuery } from "react-responsive";
+import {
+  estimatedTopicCostDescription,
+  estimatedTopicCostLabel,
+} from "./topic-run-labels";
 import {
   CalendarRange,
+  Camera,
   Check,
+  EllipsisVertical,
+  History,
+  Layers,
+  Pencil,
   Plus,
+  Radio,
+  RefreshCw,
   Search,
+  Sparkles,
+  Trash2,
   type IconComponent,
 } from "@langfuse/icons";
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
+import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { FloatingController } from "@/src/components/design-system/FloatingController/FloatingController";
+import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { cn } from "@/src/utils/tailwind";
 import { TopicFilterChip } from "./TopicFilterChip";
 import { treemapSwatchColor } from "./topic-map-colors";
+import { TOPIC_SETUP_BACKFILL_LIMIT } from "./topic-setup-flow";
 import {
   filterCountLabel,
   samplingLabel,
@@ -20,12 +39,19 @@ import {
   topicFilterParts,
   topicWindowLabel,
   type TopicAnalysisMap,
+  type TopicDeleteTarget,
   type TopicMapSelection,
   type TopicMapsOverview,
   type TopicRuleMap,
 } from "./topic-maps";
 
 const TOP_TOPICS = 3;
+
+type DropdownMenuItem = ComponentProps<typeof DropdownMenu>["items"][number];
+
+type CreateKind = "map" | "snapshot";
+/** What the preview pane shows: a map, or what a footer entry would create. */
+type Previewed = TopicMapSelection | { kind: "create"; entry: CreateKind };
 
 /** Switches between maps and snapshots, previewing the hovered one. */
 export function TopicsMapPicker({
@@ -35,8 +61,13 @@ export function TopicsMapPicker({
   facetId,
   onSelect,
   usePreviewTopics,
+  usePickerCost,
   processingOn,
   create,
+  refresh,
+  editRule,
+  viewAnalysis,
+  deleteMap,
 }: {
   projectId: string;
   overview: TopicMapsOverview;
@@ -45,14 +76,25 @@ export function TopicsMapPicker({
   facetId: string | undefined;
   onSelect: (selection: TopicMapSelection) => void;
   usePreviewTopics: UsePreviewTopics;
+  usePickerCost: UsePickerCost;
   /** Automatic analysis is on for the project; live runs show Paused otherwise. */
   processingOn: boolean;
   /** Footer entries for New map and New snapshot; null hides one. */
-  create?: { map: CreateEntry | null; snapshot: CreateEntry | null };
+  create?: { map: FooterEntry | null; snapshot: FooterEntry | null };
+  /** Reclusters a live map now, offered inside its preview card menu. */
+  refresh?: ((rule: TopicRuleMap) => FooterEntry) | null;
+  /** Opens Edit map for a live map from its preview card menu. */
+  editRule?: ((rule: TopicRuleMap) => FooterEntry) | null;
+  /** Opens the run details sheet for a snapshot from its preview card menu. */
+  viewAnalysis?: ((analysis: TopicAnalysisMap) => void) | null;
+  /** Opens delete confirmation for a live map or snapshot. */
+  deleteMap?: ((target: TopicDeleteTarget) => FooterEntry) | null;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [previewed, setPreviewed] = useState<TopicMapSelection | null>(null);
+  const [previewed, setPreviewed] = useState<Previewed | null>(null);
+  const [popoverContainer, setPopoverContainer] =
+    useState<HTMLDivElement | null>(null);
   const selectedRule =
     selection.kind === "rule"
       ? overview.rules.find((rule) => rule.id === selection.id)
@@ -62,6 +104,7 @@ export function TopicsMapPicker({
       ? overview.analyses.find((analysis) => analysis.id === selection.id)
       : undefined;
   const selectedName = selectedRule?.name ?? selectedAnalysis?.label ?? "";
+  const hasCreate = Boolean(create && (create.map || create.snapshot));
   const query = search.trim().toLowerCase();
   // Paused maps sort below active ones; order is otherwise kept.
   const rules = overview.rules
@@ -70,7 +113,7 @@ export function TopicsMapPicker({
   const analyses = overview.analyses.filter((analysis) =>
     analysis.label.toLowerCase().includes(query),
   );
-  const shown = previewed ?? selection;
+  const shown: Previewed = previewed ?? selection;
   const shownRule =
     shown.kind === "rule"
       ? overview.rules.find((rule) => rule.id === shown.id)
@@ -79,6 +122,26 @@ export function TopicsMapPicker({
     shown.kind === "analysis"
       ? overview.analyses.find((analysis) => analysis.id === shown.id)
       : undefined;
+  const hasPreviewPane = useMediaQuery({ query: "(min-width: 640px)" });
+  const costMap = hasPreviewPane
+    ? (shownRule ?? shownAnalysis)
+    : (selectedRule ?? selectedAnalysis);
+  const cost = usePickerCost(projectId, open ? costMap : undefined);
+  const costRow: [string, ReactNode] | undefined = costMap
+    ? [
+        estimatedTopicCostLabel,
+        <Tooltip key="cost" label={estimatedTopicCostDescription}>
+          {({ getTriggerProps }) => (
+            <span
+              {...getTriggerProps({ tabIndex: 0 })}
+              className="tabular-nums"
+            >
+              {cost}
+            </span>
+          )}
+        </Tooltip>,
+      ]
+    : undefined;
   const isSelected = (kind: TopicMapSelection["kind"], id: string) =>
     selection.kind === kind && selection.id === id;
   function choose(next: TopicMapSelection) {
@@ -92,6 +155,110 @@ export function TopicsMapPicker({
       setPreviewed(null);
     }
   }
+  function menuItem({
+    id,
+    title,
+    icon,
+    entry,
+    variant,
+  }: {
+    id: string;
+    title: string;
+    icon: IconComponent;
+    entry: FooterEntry;
+    variant?: "destructive";
+  }): DropdownMenuItem {
+    return {
+      id,
+      type: "item",
+      title,
+      icon,
+      variant,
+      disabled: entry.disabledReason
+        ? { reason: entry.disabledReason }
+        : undefined,
+      description: entry.disabledReason,
+      onClick: () => {
+        changeOpen(false);
+        entry.onSelect();
+      },
+    };
+  }
+
+  function ruleMenuItems(rule: TopicRuleMap): DropdownMenuItem[] {
+    const items: DropdownMenuItem[] = [];
+    const editEntry = editRule ? editRule(rule) : null;
+    if (editEntry) {
+      items.push(
+        menuItem({
+          id: `edit-${rule.id}`,
+          title: "Edit map",
+          icon: Pencil,
+          entry: editEntry,
+        }),
+      );
+    }
+    const ruleRefresh = refresh ? refresh(rule) : null;
+    if (ruleRefresh) {
+      items.push(
+        menuItem({
+          id: `refresh-${rule.id}`,
+          title: "Refresh",
+          icon: RefreshCw,
+          entry: ruleRefresh,
+        }),
+      );
+    }
+    const delEntry = deleteMap
+      ? deleteMap({ kind: "rule", id: rule.id, name: rule.name })
+      : null;
+    if (delEntry) {
+      if (items.length > 0)
+        items.push({ id: `sep-${rule.id}`, type: "separator" });
+      items.push(
+        menuItem({
+          id: `delete-${rule.id}`,
+          title: "Delete live map",
+          icon: Trash2,
+          variant: "destructive",
+          entry: delEntry,
+        }),
+      );
+    }
+    return items;
+  }
+
+  function analysisMenuItems(analysis: TopicAnalysisMap): DropdownMenuItem[] {
+    const items: DropdownMenuItem[] = [];
+    if (viewAnalysis) {
+      items.push(
+        menuItem({
+          id: `view-${analysis.id}`,
+          title: "View run",
+          icon: History,
+          entry: { onSelect: () => viewAnalysis(analysis) },
+        }),
+      );
+    }
+    const delEntry = deleteMap
+      ? deleteMap({ kind: "analysis", id: analysis.id, name: analysis.label })
+      : null;
+    if (delEntry) {
+      if (items.length > 0)
+        items.push({ id: `sep-${analysis.id}`, type: "separator" });
+      items.push(
+        menuItem({
+          id: `delete-${analysis.id}`,
+          title: "Delete snapshot",
+          icon: Trash2,
+          variant: "destructive",
+          entry: delEntry,
+        }),
+      );
+    }
+    return items;
+  }
+
   return (
     <FloatingController
       open={open}
@@ -103,109 +270,148 @@ export function TopicsMapPicker({
         <div
           {...floatingProps}
           aria-label="Topic maps"
-          className="ph-no-capture bg-popover text-popover-foreground z-50 flex w-200 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border shadow-md"
+          className="ph-no-capture z-50 w-200 max-w-[calc(100vw-2rem)]"
         >
-          <div className="flex w-full min-w-0 flex-col sm:w-2/5 sm:border-r">
-            <label className="flex items-center gap-2 border-b px-4">
-              <Search size="base" color="tertiary" aria-hidden />
-              <input
-                type="search"
-                aria-label="Search maps"
-                placeholder="Search"
-                value={search}
-                onChange={(event) => setSearch(event.currentTarget.value)}
-                className="placeholder:text-muted-foreground h-9.5 w-full min-w-0 border-0 bg-transparent text-sm outline-hidden focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
-              />
-            </label>
-            <div className="flex min-h-0 flex-col overflow-y-auto p-1.5">
-              <Section label={rules.length > 0 ? "Live maps" : undefined}>
-                {rules.map((rule) => (
-                  <MapRow
-                    key={rule.id}
-                    name={rule.name}
-                    meta={[
-                      filterCountLabel(rule.filter),
-                      samplingLabel(rule.sampling),
-                      rule.enabled === false ? "Paused" : null,
-                    ]}
-                    selected={isSelected("rule", rule.id)}
-                    onPreview={() =>
-                      setPreviewed({ kind: "rule", id: rule.id })
-                    }
-                    onSelect={() => choose({ kind: "rule", id: rule.id })}
+          <PopoverLayerProvider container={popoverContainer}>
+            <div className="bg-popover text-popover-foreground flex max-h-[inherit] overflow-hidden rounded-lg border shadow-md">
+              <div className="flex w-full min-w-0 flex-col sm:w-2/5 sm:border-r">
+                <label className="flex items-center gap-2 border-b px-4">
+                  <Search size="base" color="tertiary" aria-hidden />
+                  <input
+                    type="search"
+                    aria-label="Search maps"
+                    placeholder="Search"
+                    value={search}
+                    onChange={(event) => setSearch(event.currentTarget.value)}
+                    className="placeholder:text-muted-foreground h-9.5 w-full min-w-0 border-0 bg-transparent text-sm outline-hidden focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
                   />
-                ))}
-              </Section>
-              {analyses.length > 0 && (
-                <Section label="Snapshots" divider>
-                  {analyses.map((analysis) => (
-                    <MapRow
-                      key={analysis.id}
-                      name={analysis.label}
-                      meta={[
-                        topicWindowLabel(analysis.timeRange),
-                        `${analysis.traceCount.toLocaleString("en-US")} traces`,
-                      ]}
-                      selected={isSelected("analysis", analysis.id)}
-                      onPreview={() =>
-                        setPreviewed({ kind: "analysis", id: analysis.id })
-                      }
-                      onSelect={() =>
-                        choose({ kind: "analysis", id: analysis.id })
-                      }
-                    />
-                  ))}
-                </Section>
-              )}
-              {rules.length === 0 && analyses.length === 0 && (
-                <p className="text-muted-foreground px-2.5 py-2 text-sm">
-                  No maps match “{search}”.
-                </p>
-              )}
-            </div>
-            {create && (create.map || create.snapshot) && (
-              <div className="mt-auto flex flex-col border-t p-1.5">
-                {create.map && (
-                  <CreateButton
-                    entry={create.map}
-                    icon={Plus}
-                    label="New live map"
-                    onChosen={() => changeOpen(false)}
-                  />
-                )}
-                {create.snapshot && (
-                  <CreateButton
-                    entry={create.snapshot}
-                    icon={CalendarRange}
-                    label="New snapshot"
-                    onChosen={() => changeOpen(false)}
-                  />
+                </label>
+                <div className="flex min-h-0 flex-col overflow-y-auto p-1.5">
+                  <Section label={rules.length > 0 ? "Live maps" : undefined}>
+                    {rules.map((rule) => (
+                      <MapRow
+                        key={rule.id}
+                        name={rule.name}
+                        meta={[
+                          filterCountLabel(rule.filter),
+                          samplingLabel(rule.sampling),
+                          rule.enabled === false ? "Paused" : null,
+                        ]}
+                        selected={isSelected("rule", rule.id)}
+                        onPreview={() =>
+                          setPreviewed({ kind: "rule", id: rule.id })
+                        }
+                        onSelect={() => choose({ kind: "rule", id: rule.id })}
+                      />
+                    ))}
+                  </Section>
+                  {analyses.length > 0 && (
+                    <Section label="Snapshots" divider>
+                      {analyses.map((analysis) => (
+                        <MapRow
+                          key={analysis.id}
+                          name={analysis.label}
+                          meta={[
+                            topicWindowLabel(analysis.timeRange),
+                            `${analysis.traceCount.toLocaleString("en-US")} traces`,
+                          ]}
+                          selected={isSelected("analysis", analysis.id)}
+                          onPreview={() =>
+                            setPreviewed({ kind: "analysis", id: analysis.id })
+                          }
+                          onSelect={() =>
+                            choose({ kind: "analysis", id: analysis.id })
+                          }
+                        />
+                      ))}
+                    </Section>
+                  )}
+                  {rules.length === 0 && analyses.length === 0 && (
+                    <p className="text-muted-foreground px-2.5 py-2 text-sm">
+                      No maps match “{search}”.
+                    </p>
+                  )}
+                </div>
+                {(hasCreate || (!hasPreviewPane && costRow)) && (
+                  <div
+                    className={cn(
+                      "mt-auto flex flex-col border-t p-1.5",
+                      !hasCreate && "sm:hidden",
+                    )}
+                  >
+                    {!hasPreviewPane && costRow && (
+                      <div className="px-2.5 py-2">
+                        <PreviewRows rows={[costRow]} />
+                      </div>
+                    )}
+                    {create?.map && (
+                      <FooterButton
+                        entry={create.map}
+                        icon={Plus}
+                        label="New live map"
+                        onPreview={() =>
+                          setPreviewed({ kind: "create", entry: "map" })
+                        }
+                        onChosen={() => changeOpen(false)}
+                      />
+                    )}
+                    {create?.snapshot && (
+                      <FooterButton
+                        entry={create.snapshot}
+                        icon={CalendarRange}
+                        label="New snapshot"
+                        onPreview={() =>
+                          setPreviewed({ kind: "create", entry: "snapshot" })
+                        }
+                        onChosen={() => changeOpen(false)}
+                      />
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-          {/* Too narrow on phones, where a tap selects before the preview could help. */}
-          <div className="hidden w-3/5 min-w-0 flex-col overflow-y-auto p-4 sm:flex">
-            {shownRule && (
-              <RulePreview
-                key={shownRule.id}
-                projectId={projectId}
-                usePreviewTopics={usePreviewTopics}
-                rule={shownRule}
-                facetId={facetId}
-                processingOn={processingOn}
-              />
-            )}
-            {shownAnalysis && (
-              <AnalysisPreview
-                key={shownAnalysis.id}
-                projectId={projectId}
-                usePreviewTopics={usePreviewTopics}
-                analysis={shownAnalysis}
-                facetId={facetId}
-              />
-            )}
-          </div>
+              {/* Too narrow on phones, where a tap selects before the preview could help. */}
+              <div className="hidden w-3/5 min-w-0 overflow-y-auto sm:block">
+                {/* At least as tall as a map preview with three top topics, so hovering between entries keeps the popover's height. Set inside the pane so short viewports still scroll it. */}
+                <div className="min-h-89.5 p-4">
+                  {shownRule && (
+                    <RulePreview
+                      key={shownRule.id}
+                      projectId={projectId}
+                      usePreviewTopics={usePreviewTopics}
+                      rule={shownRule}
+                      costRow={hasPreviewPane ? costRow : undefined}
+                      facetId={facetId}
+                      processingOn={processingOn}
+                      menuItems={ruleMenuItems(shownRule)}
+                    />
+                  )}
+                  {shownAnalysis && (
+                    <AnalysisPreview
+                      key={shownAnalysis.id}
+                      projectId={projectId}
+                      usePreviewTopics={usePreviewTopics}
+                      analysis={shownAnalysis}
+                      costRow={hasPreviewPane ? costRow : undefined}
+                      facetId={facetId}
+                      menuItems={analysisMenuItems(shownAnalysis)}
+                    />
+                  )}
+                  {shown.kind === "create" && (
+                    <CreatePreview
+                      entry={shown.entry}
+                      disabledReason={create?.[shown.entry]?.disabledReason}
+                      processingOn={processingOn}
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+          </PopoverLayerProvider>
+          <div
+            className="isolate"
+            data-layer="popover"
+            ref={setPopoverContainer}
+          />
         </div>
       )}
     >
@@ -236,46 +442,62 @@ export function TopicsMapPicker({
   );
 }
 
-type CreateEntry = { onSelect: () => void; disabledReason?: string };
+type FooterEntry = { onSelect: () => void; disabledReason?: string };
 
-function CreateButton({
+function FooterButton({
   entry,
   icon: Icon,
   label,
+  description,
+  onPreview,
   onChosen,
 }: {
-  entry: CreateEntry;
+  entry: FooterEntry;
   icon: IconComponent;
   label: string;
+  /** A second line saying what the entry does; a disabled entry shows its reason there. */
+  description?: string;
+  /** Shows what the entry would do in the preview pane. */
+  onPreview?: () => void;
   onChosen: () => void;
 }) {
+  // Touch screens show no tooltip, so a disabled entry's reason is on screen.
+  const secondLine = entry.disabledReason ?? description;
   const button = (
     <button
       type="button"
       disabled={Boolean(entry.disabledReason)}
+      onMouseEnter={onPreview}
+      onFocus={onPreview}
       onClick={() => {
         onChosen();
         entry.onSelect();
       }}
-      className="hover:bg-accent focus-visible:bg-accent flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+      className="hover:bg-accent focus-visible:bg-accent flex w-full items-start gap-2 rounded-md px-2.5 py-2 text-left text-sm focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <Icon size="base" color="default" aria-hidden />
-      {label}
+      {/* Centered on the label's first line, not on a two-line entry. */}
+      <span className="flex h-5 shrink-0 items-center">
+        <Icon size="base" color="default" aria-hidden />
+      </span>
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate" title={label}>
+          {label}
+        </span>
+        {secondLine && (
+          <span className="text-muted-foreground text-xs">{secondLine}</span>
+        )}
+      </span>
     </button>
   );
-  if (!entry.disabledReason) return button;
+  if (!entry.disabledReason || !onPreview) return button;
   return (
-    // Disabled buttons fire no pointer events, so the tooltip listens on a wrapper.
-    <Tooltip label={entry.disabledReason}>
-      {({ getTriggerProps }) => (
-        <span
-          {...getTriggerProps()}
-          className="flex w-full cursor-not-allowed [&>button]:pointer-events-none"
-        >
-          {button}
-        </span>
-      )}
-    </Tooltip>
+    // Disabled buttons fire no pointer events, so the wrapper starts the preview.
+    <span
+      onMouseEnter={onPreview}
+      className="flex w-full cursor-not-allowed [&>button]:pointer-events-none"
+    >
+      {button}
+    </span>
   );
 }
 
@@ -326,6 +548,28 @@ function Section({
   );
 }
 
+function MapActionMenu({
+  ariaLabel,
+  items,
+}: {
+  ariaLabel: string;
+  items: DropdownMenuItem[];
+}) {
+  return (
+    <DropdownMenu ariaLabel={ariaLabel} placement="bottom-end" items={items}>
+      {({ getTriggerProps }) => (
+        <IconButton
+          {...getTriggerProps()}
+          icon={EllipsisVertical}
+          label={ariaLabel}
+          size="sm"
+          variant="ghost"
+        />
+      )}
+    </DropdownMenu>
+  );
+}
+
 function MapRow({
   name,
   meta,
@@ -367,20 +611,33 @@ function MapRow({
   );
 }
 
-function PreviewHeader({ name, badge }: { name: string; badge?: ReactNode }) {
+function PreviewHeader({
+  name,
+  badge,
+  action,
+}: {
+  name: string;
+  badge?: ReactNode;
+  /** Sits at the card's top right. */
+  action?: ReactNode;
+}) {
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="truncate text-base font-bold" title={name}>
-        {name}
-      </span>
-      {badge}
+    // As tall as the small action button, so every preview's title sits at the same spot.
+    <div className="flex h-7 min-w-0 items-center gap-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate text-base font-bold" title={name}>
+          {name}
+        </span>
+        {badge}
+      </div>
+      {action && <div className="ml-auto shrink-0">{action}</div>}
     </div>
   );
 }
 
 function PreviewRows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[6rem_1fr] items-start gap-x-4 gap-y-2 text-sm">
+    <dl className="grid grid-cols-[minmax(6rem,max-content)_minmax(0,1fr)] items-start gap-x-4 gap-y-2 text-sm">
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
           {/* Rows match the filter chip's height so plain values line up with it. */}
@@ -409,23 +666,36 @@ function FilterValue({ filter }: { filter: TopicRuleMap["filter"] }) {
 function RulePreview({
   projectId,
   rule,
+  costRow,
   facetId,
   usePreviewTopics,
   processingOn,
+  menuItems,
 }: {
   projectId: string;
   usePreviewTopics: UsePreviewTopics;
   rule: TopicRuleMap;
+  costRow: [string, ReactNode] | undefined;
   facetId: string | undefined;
   processingOn: boolean;
+  menuItems?: DropdownMenuItem[];
 }) {
   const results = usePreviewTopics(projectId, { kind: "rule", id: rule.id });
   const top = topTopicsOf(results, facetId);
+  const hasMenu = Boolean(menuItems && menuItems.length > 0);
   return (
     <div className="flex flex-col gap-4">
       <PreviewHeader
         name={rule.name}
         badge={<LiveBadge paused={!processingOn || rule.enabled === false} />}
+        action={
+          hasMenu ? (
+            <MapActionMenu
+              ariaLabel={`Actions for ${rule.name}`}
+              items={menuItems!}
+            />
+          ) : undefined
+        }
       />
       <PreviewRows
         rows={[
@@ -434,6 +704,7 @@ function RulePreview({
           ...(rule.createdAt
             ? [["Since", topicDayLabel(rule.createdAt)] as [string, ReactNode]]
             : []),
+          ...(costRow ? [costRow] : []),
         ]}
       />
       {top && <TopTopics {...top} />}
@@ -444,30 +715,146 @@ function RulePreview({
 function AnalysisPreview({
   projectId,
   analysis,
+  costRow,
   facetId,
   usePreviewTopics,
+  menuItems,
 }: {
   projectId: string;
   usePreviewTopics: UsePreviewTopics;
   analysis: TopicAnalysisMap;
+  costRow: [string, ReactNode] | undefined;
   facetId: string | undefined;
+  menuItems?: DropdownMenuItem[];
 }) {
   const results = usePreviewTopics(projectId, {
     kind: "analysis",
     id: analysis.id,
   });
   const top = topTopicsOf(results, facetId);
+  const hasMenu = Boolean(menuItems && menuItems.length > 0);
   return (
     <div className="flex flex-col gap-4">
-      <PreviewHeader name={analysis.label} badge={<SnapshotBadge />} />
+      <PreviewHeader
+        name={analysis.label}
+        badge={<SnapshotBadge />}
+        action={
+          hasMenu ? (
+            <MapActionMenu
+              ariaLabel={`Actions for ${analysis.label}`}
+              items={menuItems!}
+            />
+          ) : undefined
+        }
+      />
       <PreviewRows
         rows={[
           ["Filter", <FilterValue key="filter" filter={analysis.filter} />],
           ["Window", topicWindowLabel(analysis.timeRange)],
           ["Traces", analysis.traceCount.toLocaleString("en-US")],
+          ...(costRow ? [costRow] : []),
         ]}
       />
       {top && <TopTopics {...top} />}
+    </div>
+  );
+}
+
+const CREATE_EXPLANATIONS: Record<
+  CreateKind,
+  {
+    title: string;
+    summary: string;
+    points: { icon: IconComponent; text: string }[];
+    bestFor: string;
+  }
+> = {
+  map: {
+    title: "New live map",
+    summary:
+      "Groups the traces that match a filter into topics, and keeps sorting new traces into them as they arrive.",
+    points: [
+      {
+        icon: Layers,
+        text: `Builds the first map from existing summaries, plus up to ${TOPIC_SETUP_BACKFILL_LIMIT.toLocaleString("en-US")} newly summarized recent traces.`,
+      },
+      {
+        icon: Radio,
+        text: "Analyzes new matching traces as they arrive, at the sampling rate you choose.",
+      },
+      {
+        icon: RefreshCw,
+        text: "Refits nightly, so new topics show up over time.",
+      },
+    ],
+    bestFor: "Watching production traffic over time.",
+  },
+  snapshot: {
+    title: "New snapshot",
+    summary:
+      "Groups the traces that match a filter in a past time window into topics, once.",
+    points: [
+      {
+        icon: CalendarRange,
+        text: "Covers the time window you pick.",
+      },
+      {
+        icon: Sparkles,
+        text: "Can summarize more traces first for a fuller picture.",
+      },
+      {
+        icon: Camera,
+        text: "Runs once. A snapshot doesn’t change afterwards.",
+      },
+    ],
+    bestFor: "One-off investigations, such as after a release or an incident.",
+  },
+};
+
+/** What a footer entry creates, shown while it is hovered or focused. */
+function CreatePreview({
+  entry,
+  disabledReason,
+  processingOn,
+}: {
+  entry: CreateKind;
+  disabledReason?: string;
+  processingOn: boolean;
+}) {
+  const explanation = CREATE_EXPLANATIONS[entry];
+  const notice =
+    disabledReason ??
+    (entry === "map" && !processingOn
+      ? "Automatic analysis is off, so a new map stays paused until it’s turned on."
+      : undefined);
+  return (
+    <div className="flex flex-col gap-4">
+      <PreviewHeader
+        name={explanation.title}
+        badge={
+          entry === "map" ? (
+            <LiveBadge paused={!processingOn} />
+          ) : (
+            <SnapshotBadge />
+          )
+        }
+      />
+      <p className="text-muted-foreground text-sm">{explanation.summary}</p>
+      <ul className="flex flex-col gap-2 text-sm">
+        {explanation.points.map(({ icon: Icon, text }) => (
+          <li key={text} className="flex items-start gap-2">
+            <span className="flex h-5 shrink-0 items-center">
+              <Icon size="base" color="tertiary" aria-hidden />
+            </span>
+            {text}
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm">
+        <span className="text-muted-foreground">Best for: </span>
+        {explanation.bestFor}
+      </p>
+      {notice ? <Banner variant="warning">{notice}</Banner> : null}
     </div>
   );
 }
@@ -477,6 +864,11 @@ type PreviewFacet = {
   name: string;
   topics: { id: string; name: string; count: number }[];
 };
+
+export type UsePickerCost = (
+  projectId: string,
+  map: TopicRuleMap | TopicAnalysisMap | undefined,
+) => string;
 
 /** Topics of one map for the preview pane; null skips the request. */
 export type UsePreviewTopics = (
@@ -497,7 +889,7 @@ function topTopicsOf(
   const topics = [...facet.topics]
     .sort((a, b) => b.count - a.count)
     .slice(0, TOP_TOPICS);
-  return topics.length ? { facetName: facet.name, topics } : null;
+  return topics.length > 0 ? { facetName: facet.name, topics } : null;
 }
 
 /** The question's largest topics, colored like the treemap's first tiles. */
@@ -510,7 +902,7 @@ function TopTopics({
 }) {
   const maxCount = Math.max(1, ...topics.map((topic) => topic.count));
   return (
-    <div className="flex flex-col gap-3 pt-2">
+    <div className="flex flex-col gap-3">
       <span className="text-muted-foreground text-xs font-bold">
         {`Top ${pluralLabel(facetName)}`}
       </span>

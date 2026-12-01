@@ -1,7 +1,7 @@
 /* eslint-disable no-nested-ternary, @repo/component-file-structure */
 import {
   Check,
-  ExternalLink,
+  SquareArrowOutUpRight,
   Plug,
   Settings2,
   Sparkles,
@@ -63,6 +63,15 @@ type ProjectDefaultJudgeModelPickerProps = JudgeModelPickerCommonProps & {
   onConfigureModel: () => void;
   hasModelConfiguration?: boolean;
 };
+
+/** On the model name's baseline; the negative margin keeps the row's height. */
+function ProjectDefaultBadge() {
+  return (
+    <span className="-my-1 flex shrink-0 self-baseline">
+      <Badge color="filled" text="Project default" />
+    </span>
+  );
+}
 
 export type JudgeModelPickerProps =
   | EvaluatorJudgeModelPickerProps
@@ -149,12 +158,12 @@ export const JudgeModelPickerTrigger = forwardRef<
             <span className="flex min-w-0 items-center gap-2">
               {connectionWarning}
               <span
-                className="truncate"
+                className="self-baseline truncate"
                 title={`${defaultModel.provider} / ${defaultModel.model}`}
               >
                 {defaultModel.provider} / {defaultModel.model}
               </span>
-              <Badge color="filled" text="Project default" />
+              <ProjectDefaultBadge />
             </span>
           ) : (
             <span className="flex items-center gap-1.5">
@@ -167,12 +176,13 @@ export const JudgeModelPickerTrigger = forwardRef<
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             {connectionWarning}
-            <span className="truncate" title={customSelectionLabel}>
+            <span
+              className="self-baseline truncate"
+              title={customSelectionLabel}
+            >
               {customSelectionLabel}
             </span>
-            {customSelectionIsDefault ? (
-              <Badge color="filled" text="Project default" />
-            ) : null}
+            {customSelectionIsDefault ? <ProjectDefaultBadge /> : null}
           </span>
         )}
         {loading ? (
@@ -317,12 +327,12 @@ export function JudgeModelPicker(props: JudgeModelPickerProps) {
             <Button
               type="button"
               variant="ghost"
-              className="font-regular justify-start"
+              className="justify-start font-normal"
               onClick={() => selectAndClose(onConfigureProviders)}
             >
               <Plug size="base" color="muted" __rawClassName="mr-2" />
               Configure AI providers
-              <ExternalLink
+              <SquareArrowOutUpRight
                 size="base"
                 color="muted"
                 __rawClassName="ml-auto"
@@ -332,7 +342,7 @@ export function JudgeModelPicker(props: JudgeModelPickerProps) {
               <Button
                 type="button"
                 variant="ghost"
-                className="font-regular justify-start"
+                className="justify-start font-normal"
                 disabled={
                   props.purpose === "projectDefault"
                     ? !props.defaultModel
@@ -361,7 +371,7 @@ export function JudgeModelPicker(props: JudgeModelPickerProps) {
               <Button
                 type="button"
                 variant="ghost"
-                className="font-regular justify-start"
+                className="justify-start font-normal"
                 disabled={
                   props.mode !== "custom" ||
                   !selectedModel ||

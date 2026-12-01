@@ -24,7 +24,6 @@ import {
   type RefObject,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
@@ -206,7 +205,8 @@ export function NewDatasetItemForm(props: NewDatasetItemFormProps) {
       </div>
     );
   }
-  if (!initialValues.data) return <Skeleton className="h-72 w-full" />;
+  if (!initialValues.data)
+    return <div className="bg-skeleton h-72 w-full rounded-md" />;
 
   return (
     <InitializedNewDatasetItemForm
@@ -360,7 +360,7 @@ function InitializedNewDatasetItemForm({
     });
 
   function onSubmit(values: z.infer<typeof formSchema>) {
-    if (submissionOwner.current.pending || pendingUploads.length) return;
+    if (submissionOwner.current.pending || pendingUploads.length > 0) return;
     if (props.traceId) {
       capture("dataset_item:new_from_trace_form_submit", {
         object: props.observationId ? "observation" : "trace",

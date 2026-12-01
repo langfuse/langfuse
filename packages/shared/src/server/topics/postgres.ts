@@ -1,28 +1,34 @@
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
   DEFAULT_TOPIC_FACETS,
+  DEFAULT_TOPIC_RULE_NAME,
   TOPICS_MAX_RULES,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
   sameTopicGeometry,
   type TopicFacet,
-  type TopicFacetRef,
   type TopicFacetVersion,
   type TopicRun,
   type TopicRule,
   type TopicDefinition,
-  type TopicEmbeddingConfig,
 } from "../../topics";
 import { isEqual } from "lodash";
 import {
   getTopicDefinitions,
+  normalizeTopicDefinitionCosts,
   getTopicNames,
   writeTopicDefinitions,
 } from "./clickhouse";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { TopicsTargetObject } from "../../features/evals/types";
 import { topicRuleWhere } from "./processing-gate";
+import { readUntilVisible } from "./read-after-write";
+import { logger } from "../logger";
+import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { clearTopicRuleSetup } from "./rule-setup";
+import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
 type FacetVersionRow = Prisma.EvaluatorVersionGetPayload<object>;
 type FacetRow = Prisma.EvaluatorGetPayload<{ include: { versions: true } }>;
@@ -112,7 +118,7 @@ export async function createTopicFacetVersion(
     >`SELECT id, is_built_in AS "isBuiltIn" FROM evaluators
       WHERE project_id = ${input.projectId} AND id = ${input.facetId} AND type = 'FACET'
       FOR UPDATE`;
-    if (!facets.length)
+    if (facets.length === 0)
       throw new InvalidRequestError("Facet not found in this project.");
     if (facets[0].isBuiltIn)
       throw new InvalidRequestError("Built-in facets cannot be changed.");
@@ -146,7 +152,8 @@ export async function ensureDefaultTopicFacets(
   await prisma.$transaction(async (tx) => {
     const projects = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM projects WHERE id = ${projectId} FOR UPDATE`;
-    if (!projects.length) throw new InvalidRequestError("Project not found.");
+    if (projects.length === 0)
+      throw new InvalidRequestError("Project not found.");
     const existing = await tx.evaluator.findMany({
       where: { projectId, type: "FACET", isBuiltIn: true },
       select: { name: true },
@@ -211,9 +218,38 @@ export async function setTopicRuleEnabled(
     data: { status: enabled ? "ACTIVE" : "INACTIVE" },
   });
   if (!updated.count)
-    throw new InvalidRequestError("Topic rule not found in this project.");
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   await invalidateProjectEvalConfigCaches(projectId);
   return (await getTopicRule(projectId, id))!;
+}
+
+export async function deleteTopicRule(
+  projectId: string,
+  id: string,
+): Promise<TopicRule> {
+  const deleted = await prisma.$transaction(async (tx) => {
+    await lockProjectTopicRule(tx, projectId);
+    const existing = await tx.evaluationRule.findFirst({
+      where: { ...topicRuleWhere(projectId), id },
+      include: { assignments: true },
+    });
+    if (!existing)
+      throw new LangfuseNotFoundError("Topic rule not found in this project.");
+    // Resolve before deleting the rule so legacy runs owned by the oldest rule are included.
+    const runWhere = await topicRuleRunWhere(projectId, existing.id, tx);
+    await tx.evaluationRule.delete({ where: { id: existing.id } });
+    // TopicClusteringRun has no FK on ruleId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, ...runWhere },
+    });
+    return topicRule(existing);
+  });
+  await invalidateProjectEvalConfigCaches(projectId);
+  await Promise.allSettled([
+    clearTopicRuleSetup(projectId, id),
+    clearTopicRuleRefreshCooldown(projectId, id),
+  ]);
+  return deleted;
 }
 
 /** Latest finished refit per rule, for "Updated … · next refit in …". */
@@ -292,7 +328,7 @@ export async function writeTopicRule(
       id: { in: facetIds },
     },
   });
-  if (!facetIds.length || facetCount !== facetIds.length)
+  if (facetIds.length === 0 || facetCount !== facetIds.length)
     throw new InvalidRequestError("Select facets from this project.");
   const rules = await tx.evaluationRule.findMany({
     where: topicRuleWhere(input.projectId),
@@ -303,13 +339,13 @@ export async function writeTopicRule(
     ? rules.find((rule) => rule.id === input.id)
     : (input.firstRule && rules[0]) || undefined;
   if (input.id && !existing)
-    throw new InvalidRequestError("Topic rule not found in this project.");
+    throw new LangfuseNotFoundError("Topic rule not found in this project.");
   if (!existing && rules.length >= TOPICS_MAX_RULES)
     throw new InvalidRequestError(
       `A project can have at most ${TOPICS_MAX_RULES} Topics rules.`,
     );
   const ruleId = existing?.id;
-  const name = input.name?.trim() || existing?.name || "All traces";
+  const name = input.name?.trim() || existing?.name || DEFAULT_TOPIC_RULE_NAME;
   // A write without sampling or a filter keeps the rule's stored rate and filter.
   const config = topicRuleSettingsSchema.parse({
     ...input,
@@ -368,13 +404,30 @@ function runResult(
     error: row.error,
     ruleId: row.ruleId,
     batchActionId: row.batchActionId,
-    topics: row.topicVersionIds.map((id) => {
-      const topic = definitions.get(id);
-      if (!topic || topic.projectId !== row.projectId)
-        throw new Error("Topic run references a missing definition.");
-      return topic;
-    }),
+    topics: servedDefinitions(row, definitions),
   };
+}
+
+/** A run's definitions; a missing one is reported and fails the read, so no caller caches or classifies against a partial map. */
+function servedDefinitions(
+  row: RunRow,
+  definitions: Map<string, TopicDefinition>,
+): TopicDefinition[] {
+  const missing = row.topicVersionIds.filter(
+    (id) => definitions.get(id)?.projectId !== row.projectId,
+  );
+  if (missing.length > 0) {
+    recordIncrement("langfuse.topics.definitions_missing", missing.length);
+    logger.error("Topics run references definitions that cannot be read", {
+      projectId: row.projectId,
+      runId: row.id,
+      status: row.status,
+      missingTopicVersionIds: missing,
+      expected: row.topicVersionIds.length,
+    });
+    throw new Error("Topic run references a missing definition.");
+  }
+  return row.topicVersionIds.map((id) => definitions.get(id)!);
 }
 
 async function hydrateRuns(
@@ -382,7 +435,7 @@ async function hydrateRuns(
   rows: RunRow[],
 ): Promise<TopicRun[]> {
   const ids = rows.flatMap((row) => row.topicVersionIds);
-  if (!ids.length) return rows.map((row) => runResult(row, new Map()));
+  if (ids.length === 0) return rows.map((row) => runResult(row, new Map()));
   const definitions = new Map(
     (await getTopicDefinitions(projectId, ids, definitionTimeRange(rows))).map(
       (topic) => [topic.topicVersionId, topic],
@@ -394,7 +447,7 @@ async function hydrateRuns(
 // Definitions are written when their run completes, inside the run's stored range.
 function definitionTimeRange(rows: RunRow[]) {
   const ranges = rows
-    .filter((row) => row.topicVersionIds.length)
+    .filter((row) => row.topicVersionIds.length > 0)
     .map((row) =>
       topicTimeRangeSchema.parse(
         (row.config as Record<string, unknown>).definitionTimeRange,
@@ -420,7 +473,7 @@ export async function getTopicRuns(
   projectId: string,
   ids: string[],
 ): Promise<TopicRun[]> {
-  if (!ids.length) return [];
+  if (ids.length === 0) return [];
   const rows = await prisma.topicClusteringRun.findMany({
     where: { projectId, id: { in: ids } },
   });
@@ -489,7 +542,7 @@ export async function getCurrentTopicMapRows(
   projectId: string,
   facetIds: string[],
 ): Promise<CurrentTopicMap[]> {
-  if (!facetIds.length) return [];
+  if (facetIds.length === 0) return [];
   const [rules, serving] = await Promise.all([
     listTopicRules(projectId),
     findServingRuns(projectId, facetIds),
@@ -499,7 +552,7 @@ export async function getCurrentTopicMapRows(
       (facetId): Promise<CurrentTopicMap | null>[] => {
         const fallback = serving.find((run) => run.facetId === facetId) ?? null;
         const owners = rules.filter((rule) => rule.facetIds.includes(facetId));
-        if (!owners.length)
+        if (owners.length === 0)
           return [Promise.resolve(fallback && { ruleId: null, run: fallback })];
         return owners.map(async (rule) => {
           const own = await getTopicRuleMapRow(projectId, rule.id, facetId);
@@ -533,50 +586,46 @@ export async function getPublishedTopicMaps(
   projectId: string,
   facetIds: string[],
 ) {
-  const unique = (await getCurrentTopicMapRows(projectId, facetIds)).map(
-    ({ run }) => run,
-  );
+  const current = await getCurrentTopicMapRows(projectId, facetIds);
+  const unique = current.map(({ run }) => run);
   const ids = unique.flatMap((run) => run.topicVersionIds);
   // Only names and ids: these reads run on every tracing request with topics.
   const names = new Map(
-    (ids.length
+    (ids.length > 0
       ? await getTopicNames(projectId, ids, definitionTimeRange(unique))
       : []
     ).map((topic) => [topic.topicVersionId, topic]),
   );
   return {
     runIds: unique.map(({ id }) => id),
-    maps: unique.map((run) => ({
+    ruleIds: [
+      ...new Set(current.flatMap(({ ruleId }) => (ruleId ? [ruleId] : []))),
+    ],
+    maps: current.map(({ ruleId, run }) => ({
       facetId: run.facetId,
+      runId: run.id,
+      ruleId,
       topics: run.topicVersionIds.flatMap((id) => names.get(id) ?? []),
     })),
   };
 }
 
-/** Capture compatible serving-map IDs without reading their ClickHouse cohorts. */
-export async function getTopicProcessingMapIds(
+/** Every completed run of the rules, outside analyses: a pending or failed refit's assignments never show. */
+export async function getCompletedTopicRuleRunIds(
   projectId: string,
-  facets: TopicFacetRef[],
-  embeddingConfig: TopicEmbeddingConfig,
-): Promise<{ facetId: string; facetVersion: number; runId: string | null }[]> {
-  if (!facets.length) return [];
-  const runs = await findServingRuns(projectId, [
-    ...new Set(facets.map((facet) => facet.facetId)),
-  ]);
-  return facets.map(({ facetId, version }) => {
-    const run = runs.find((run) => run.facetId === facetId);
-    const config = run?.config as Record<string, unknown> | undefined;
-    return {
-      facetId,
-      facetVersion: version,
-      runId:
-        run?.facetVersion === version &&
-        config?.embeddingModel === embeddingConfig.embeddingModel &&
-        config?.dimensions === embeddingConfig.embeddingDimensions
-          ? run.id
-          : null,
-    };
+  ruleIds: string[],
+): Promise<string[]> {
+  if (ruleIds.length === 0) return [];
+  const runs = await prisma.topicClusteringRun.findMany({
+    where: {
+      projectId,
+      ruleId: { in: ruleIds },
+      status: "completed",
+      config: { path: ["analysis"], equals: Prisma.DbNull },
+    },
+    select: { id: true },
   });
+  return runs.map(({ id }) => id);
 }
 
 export async function createTopicRun(input: {
@@ -597,19 +646,31 @@ export async function createTopicRun(input: {
     ))
   )
     throw new InvalidRequestError("Facet version not found in this project.");
-  const row = await prisma.topicClusteringRun.create({
-    data: {
-      id: input.id,
-      projectId: input.projectId,
-      facetId: input.facetId,
-      facetVersion: input.facetVersion,
-      config: input.config as Prisma.InputJsonValue,
-      status: input.status ?? "pending",
-      ruleId: input.ruleId ?? null,
-      batchActionId: input.batchActionId ?? null,
-      finishedAt: input.status === "skipped" ? new Date() : null,
-    },
-  });
+  const data = {
+    id: input.id,
+    projectId: input.projectId,
+    facetId: input.facetId,
+    facetVersion: input.facetVersion,
+    config: input.config as Prisma.InputJsonValue,
+    status: input.status ?? "pending",
+    ruleId: input.ruleId ?? null,
+    batchActionId: input.batchActionId ?? null,
+    finishedAt: input.status === "skipped" ? new Date() : null,
+  };
+  const row = input.ruleId
+    ? await prisma.$transaction(async (tx) => {
+        await lockProjectTopicRule(tx, input.projectId);
+        const rule = await tx.evaluationRule.findFirst({
+          where: { ...topicRuleWhere(input.projectId), id: input.ruleId! },
+          select: { id: true },
+        });
+        if (!rule)
+          throw new LangfuseNotFoundError(
+            "Topic rule not found in this project.",
+          );
+        return tx.topicClusteringRun.create({ data });
+      })
+    : await prisma.topicClusteringRun.create({ data });
   return runResult(row, new Map());
 }
 
@@ -620,8 +681,9 @@ export async function createTopicRun(input: {
 export async function topicRuleRunWhere(
   projectId: string,
   ruleId: string,
+  db: Pick<Prisma.TransactionClient, "evaluationRule"> = prisma,
 ): Promise<Prisma.TopicClusteringRunWhereInput> {
-  const oldest = await prisma.evaluationRule.findFirst({
+  const oldest = await db.evaluationRule.findFirst({
     where: topicRuleWhere(projectId),
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { id: true },
@@ -658,23 +720,13 @@ export async function getTopicRuleMap(
   return row ? (await hydrateRuns(projectId, [row]))[0] : null;
 }
 
-function sameTopicDefinition(
-  stored: TopicDefinition | undefined,
-  candidate: TopicDefinition,
-): boolean {
-  if (!stored || !sameTopicGeometry(stored, candidate)) return false;
-  return isEqual(
-    { ...stored, centroid: candidate.centroid, radius: candidate.radius },
-    candidate,
-  );
-}
-
 export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const stored = await prisma.topicClusteringRun.findFirst({
     where: { projectId: run.projectId, id: run.id },
   });
+  if (!stored)
+    throw new LangfuseNotFoundError("Run not found or facet version mismatch.");
   if (
-    !stored ||
     stored.facetId !== run.facetId ||
     stored.facetVersion !== run.facetVersion
   )
@@ -690,12 +742,13 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
   const definitionTimes = run.topics.map((topic) =>
     Date.parse(topic.createdAt),
   );
-  const definitionTimeRange = definitionTimes.length
-    ? topicTimeRangeSchema.parse({
-        from: new Date(Math.min(...definitionTimes)),
-        to: new Date(Math.max(...definitionTimes) + 1),
-      })
-    : null;
+  const definitionTimeRange =
+    definitionTimes.length > 0
+      ? topicTimeRangeSchema.parse({
+          from: new Date(Math.min(...definitionTimes)),
+          to: new Date(Math.max(...definitionTimes) + 1),
+        })
+      : null;
   const config = { ...run.config };
   if (definitionTimeRange)
     config.definitionTimeRange = {
@@ -719,7 +772,7 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
       throw new Error("Invalid topic definition.");
     const existing = saved.get(topic.topicVersionId);
     if (existing) {
-      if (!sameTopicDefinition(existing, topic))
+      if (definitionDifferences(existing, topic).length > 0)
         throw new Error("Topic definitions cannot change.");
     } else {
       if (topic.createdByRunId !== run.id)
@@ -727,16 +780,23 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
       missing.push(topic);
     }
   }
-  if (missing.length) {
+  if (missing.length > 0) {
     // Definitions must be readable before Postgres can publish their membership.
     await writeTopicDefinitions(missing);
-    const inserted = await getTopicDefinitions(
-      run.projectId,
-      missing.map((topic) => topic.topicVersionId),
-      definitionTimeRange!,
+    const ids = missing.map((topic) => topic.topicVersionId);
+    const inserted = await readUntilVisible(
+      "definitions",
+      { projectId: run.projectId, runId: run.id },
+      () => getTopicDefinitions(run.projectId, ids, definitionTimeRange!),
+      (rows) =>
+        ids.every((id) => rows.some((row) => row.topicVersionId === id)),
     );
     for (const topic of inserted) saved.set(topic.topicVersionId, topic);
-    assertDefinitionsReadBack(missing, saved);
+    const invisible = ids.filter((id) => !saved.has(id));
+    if (invisible.length > 0)
+      throw new TopicDefinitionReadbackError(
+        `Topic definitions are not visible for ${invisible.length} of ${ids.length} new definitions.`,
+      );
   }
   const row = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM topic_clustering_runs WHERE project_id = ${run.projectId} AND id = ${run.id} FOR UPDATE`;
@@ -770,26 +830,7 @@ export async function saveTopicRun(run: TopicRun): Promise<TopicRun> {
     : (await hydrateRuns(run.projectId, [row]))[0];
 }
 
-/** Throws unless every new definition reads back identically, naming what differs. */
-function assertDefinitionsReadBack(
-  missing: TopicDefinition[],
-  saved: Map<string, TopicDefinition>,
-): void {
-  const mismatched = missing.filter(
-    (topic) => !sameTopicDefinition(saved.get(topic.topicVersionId), topic),
-  );
-  if (mismatched.length === 0) return;
-  const differences = new Set(
-    mismatched.flatMap((topic) =>
-      definitionDifferences(saved.get(topic.topicVersionId), topic),
-    ),
-  );
-  throw new TopicDefinitionReadbackError(
-    `Topic definition readback did not match for ${mismatched.length} of ${missing.length} new definitions (${[...differences].join(", ")}).`,
-  );
-}
-
-/** A written definition did not read back identically; the message names fields, never values. */
+/** New definitions did not become readable, so the run was not published. */
 export class TopicDefinitionReadbackError extends Error {
   readonly name = "TopicDefinitionReadbackError";
 }
@@ -808,6 +849,14 @@ function definitionDifferences(
     );
   const differences = sameTopicGeometry(stored, candidate) ? [] : ["geometry"];
   const fields = new Set([...Object.keys(stored), ...Object.keys(candidate)]);
+  if (
+    fields.delete("costDetails") &&
+    !isEqual(
+      stored.costDetails ?? {},
+      normalizeTopicDefinitionCosts(candidate.costDetails),
+    )
+  )
+    differences.push("costDetails");
   for (const field of fields) {
     if (field === "centroid" || field === "radius" || field === "metadata")
       continue;

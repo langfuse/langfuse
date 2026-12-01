@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @typescript-eslint/no-use-before-define -- Legacy UI usage retained during migration to design-system components. */
 import { useMemo } from "react";
 import {
   getCoreRowModel,
@@ -8,13 +8,8 @@ import {
   type PaginationState,
   type Table as TanStackTable,
 } from "@tanstack/react-table";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { DataTablePagination } from "@/src/components/table/DataTablePagination";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { DiffLabel } from "@/src/features/datasets/components/DiffLabel";
 import {
   getScoreDataTypeExplanation,
@@ -209,7 +204,7 @@ export const ExperimentScoreMatrix = ({
     return (
       <div className="flex flex-col gap-2 p-4">
         {Array.from({ length: 6 }).map((_, index) => (
-          <Skeleton key={index} className="h-6 w-full" />
+          <div key={index} className="bg-skeleton h-6 w-full rounded-md" />
         ))}
       </div>
     );
@@ -300,15 +295,17 @@ export const ExperimentScoreMatrix = ({
                   >
                     <span className="flex min-w-0 items-baseline gap-1">
                       {icon && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span className="text-muted-foreground shrink-0 cursor-default">
+                        <Tooltip
+                          label={getScoreDataTypeExplanation(scoreRow.dataType)}
+                        >
+                          {({ getTriggerProps }) => (
+                            <span
+                              {...getTriggerProps()}
+                              className="text-muted-foreground shrink-0 cursor-default"
+                            >
                               {icon}
                             </span>
-                          </TooltipTrigger>
-                          <TooltipContent className="max-w-[280px]">
-                            {getScoreDataTypeExplanation(scoreRow.dataType)}
-                          </TooltipContent>
+                          )}
                         </Tooltip>
                       )}
                       <span className="truncate" title={scoreRow.label}>

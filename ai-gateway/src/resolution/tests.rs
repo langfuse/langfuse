@@ -228,6 +228,56 @@ async fn fetches_models_from_the_control_plane() {
 }
 
 #[tokio::test]
+async fn reports_reached_spend_limits_to_the_control_plane() {
+    let web = FakeWeb::start(|request| async move {
+        assert_eq!(request.method(), "POST");
+        assert_eq!(
+            request.uri(),
+            "/api/internal/ai-gateway/v1/spend-limit-alerts"
+        );
+        assert_eq!(request.headers()[AUTHORIZATION], "Bearer gw_test_alice");
+        assert!(
+            request
+                .headers()
+                .contains_key("langfuse-gateway-authorization")
+        );
+        assert_eq!(request.headers()["langfuse-gateway-request-id"], REQUEST_ID);
+        assert_eq!(
+            to_bytes(request.into_body(), 1024).await.unwrap(),
+            concat!(
+                r#"{"limits":[{"countingStartedAt":1700000000123,"limitId":"limit-1","windowStart":1767225600000},"#,
+                r#"{"countingStartedAt":1700000000456,"limitId":"limit-2","thresholdPercent":85,"windowStart":1767225600000}]}"#
+            )
+        );
+        response(json!({}))
+    })
+    .await;
+
+    web.control_plane()
+        .report_spend_limits_reached(
+            GATEWAY_KEY,
+            &[
+                ReachedSpendLimit {
+                    limit_id: "limit-1",
+                    counting_started_at: 1_700_000_000_123,
+                    window_start: 1_767_225_600_000,
+                    threshold_percent: None,
+                },
+                ReachedSpendLimit {
+                    limit_id: "limit-2",
+                    counting_started_at: 1_700_000_000_456,
+                    window_start: 1_767_225_600_000,
+                    threshold_percent: Some(85),
+                },
+            ],
+            REQUEST_ID,
+        )
+        .await
+        .unwrap();
+    assert_eq!(web.calls(), 1);
+}
+
+#[tokio::test]
 async fn model_catalogs_have_a_larger_response_limit_than_resolution() {
     let body = "x".repeat(300 * 1024);
     let web = FakeWeb::start(move |_| {
@@ -998,6 +1048,141 @@ async fn bedrock_connections_only_reach_the_regional_runtime_path_of_their_forma
     }
 }
 
+fn bedrock_sigv4_auth(region: &str) -> Value {
+    json!({
+        "type": "aws-sigv4",
+        "access_key_id": "ASIA-SIGV4-KEY-ID",
+        "secret_access_key": "sigv4-secret-access-key",
+        "session_token": "sigv4-session-token",
+        "region": region,
+        "service": "bedrock"
+    })
+}
+
+#[tokio::test]
+async fn bedrock_connections_and_guardrails_accept_aws_sigv4_auth() {
+    for (api_format, base_url, region) in [
+        (
+            ApiFormat::OpenAiResponses,
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+            "us-east-1",
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+            "eu-central-1",
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://bedrock-runtime.us-gov-west-1.amazonaws.com/anthropic/v1",
+            "us-gov-west-1",
+        ),
+    ] {
+        let mut body = bedrock_success(api_format.as_str(), base_url, &bedrock_sigv4_auth(region));
+        body["guardrails"] = json!([{
+            "id": "gr-bedrock-role",
+            "name": "Bedrock role guardrail",
+            "type": "bedrock",
+            "action": "enforce",
+            "scope": "last_turn",
+            "patterns": [],
+            "guardrail_id": "abc123def",
+            "guardrail_version": "1",
+            "region": region,
+            "auth": bedrock_sigv4_auth(region)
+        }]);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "bedrock:model",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            context.connection().credential(),
+            ProviderCredential::AwsSigV4(_)
+        ));
+        let debug = format!("{context:?}");
+        for secret in [
+            "ASIA-SIGV4-KEY-ID",
+            "sigv4-secret-access-key",
+            "sigv4-session-token",
+        ] {
+            assert!(!debug.contains(secret), "context debug leaked {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn bedrock_sigv4_rejects_mismatched_regions_services_and_ambiguous_guardrails() {
+    let us_east = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1";
+    let mut wrong_service = bedrock_sigv4_auth("us-east-1");
+    wrong_service["service"] = json!("s3");
+    let mut empty_token = bedrock_sigv4_auth("us-east-1");
+    empty_token["session_token"] = json!("");
+    let mut unknown_field = bedrock_sigv4_auth("us-east-1");
+    unknown_field["extra"] = json!(true);
+
+    for invalid in [
+        bedrock_success(
+            "openai.responses",
+            us_east,
+            &bedrock_sigv4_auth("us-west-2"),
+        ),
+        bedrock_success("openai.responses", us_east, &wrong_service),
+        bedrock_success("openai.responses", us_east, &empty_token),
+        bedrock_success("openai.responses", us_east, &unknown_field),
+        {
+            let mut openai = success("project-1", "unused");
+            openai["connection"]["auth"] = bedrock_sigv4_auth("us-east-1");
+            openai
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-bad-region",
+                "name": "Bad region",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "auth": bedrock_sigv4_auth("eu-west-1")
+            }]);
+            body
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-both",
+                "name": "Both",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "api_key": "bearer-key",
+                "auth": bedrock_sigv4_auth("us-east-1")
+            }]);
+            body
+        },
+    ] {
+        assert_invalid_context_for(invalid, ApiFormat::OpenAiResponses).await;
+    }
+}
+
 fn openrouter_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
     let mut body = bedrock_success(api_format, base_url, auth);
     body["connection"]["provider"] = json!("openrouter");
@@ -1313,6 +1498,8 @@ async fn vertex_connections_only_reach_the_openai_compatible_endpoint_of_their_l
     let bearer = json!({"type": "Bearer", "token": "vertex-access-token"});
     for base_url in [
         GLOBAL,
+        "https://aiplatform.us.rep.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://aiplatform.eu.rep.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
         "https://europe-west4-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
     ] {
         let body = vertex_success("openai.chat-completions", base_url, &bearer);
@@ -1339,47 +1526,32 @@ async fn vertex_connections_only_reach_the_openai_compatible_endpoint_of_their_l
 
     let x_api_key =
         json!({"type": "x-api-key", "header": "x-api-key", "value": "vertex-access-token"});
-    for (api_format, base_url, auth) in [
-        (ApiFormat::OpenAiChatCompletions, GLOBAL, &x_api_key),
-        (ApiFormat::OpenAiResponses, GLOBAL, &bearer),
-        (ApiFormat::AnthropicMessages, GLOBAL, &bearer),
-        // The host's location must match the path's.
-        (
-            ApiFormat::OpenAiChatCompletions,
-            "https://us-central1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
-            &bearer,
-        ),
-        (
-            ApiFormat::OpenAiChatCompletions,
-            "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
-            &bearer,
-        ),
-        (
-            ApiFormat::OpenAiChatCompletions,
-            "https://attacker.example/x-aiplatform.googleapis.com/v1/projects/my-project/locations/x/endpoints/openapi",
-            &bearer,
-        ),
-        (
-            ApiFormat::OpenAiChatCompletions,
-            "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi/",
-            &bearer,
-        ),
-        (
-            ApiFormat::OpenAiChatCompletions,
-            "https://aiplatform.googleapis.com/v1/projects/a/b/locations/global/endpoints/openapi",
-            &bearer,
-        ),
-        (
-            ApiFormat::OpenAiChatCompletions,
-            "http://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi",
-            &bearer,
-        ),
+    for (api_format, auth) in [
+        (ApiFormat::OpenAiChatCompletions, &x_api_key),
+        (ApiFormat::OpenAiResponses, &bearer),
+        (ApiFormat::AnthropicMessages, &bearer),
     ] {
-        assert_invalid_context_for(
-            vertex_success(api_format.as_str(), base_url, auth),
-            api_format,
-        )
-        .await;
+        let body = vertex_success(api_format.as_str(), GLOBAL, auth);
+        assert_invalid_context_for(body, api_format).await;
+    }
+
+    // The host's location must match the path's.
+    for base_url in [
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://aiplatform.us.rep.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://us-aiplatform.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://eu-aiplatform.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://aiplatform.us-central1.rep.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+        "https://aiplatform.ap.rep.googleapis.com/v1/projects/my-project/locations/ap/endpoints/openapi",
+        "https://attacker.example/x-aiplatform.googleapis.com/v1/projects/my-project/locations/x/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi/",
+        "https://aiplatform.googleapis.com/v1/projects/a/b/locations/global/endpoints/openapi",
+        "http://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi",
+    ] {
+        let body = vertex_success("openai.chat-completions", base_url, &bearer);
+        assert_invalid_context_for(body, ApiFormat::OpenAiChatCompletions).await;
     }
 }
 

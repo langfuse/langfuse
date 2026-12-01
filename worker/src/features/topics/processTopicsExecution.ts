@@ -1,4 +1,6 @@
+import Decimal from "decimal.js";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
   getCurrentSpan,
   instrumentAsync,
@@ -6,13 +8,15 @@ import {
   traceException,
 } from "@langfuse/shared/src/server";
 import {
-  isTopicsEnabled,
   readTopicExecutionSummary,
   writeTopicExecution,
   getTopicFacetVersion,
   listTopicFacets,
   writeTopicAssignments,
   readTopicAssignments,
+  readUntilVisible,
+  countTopicAssignmentSources,
+  TopicAssignmentVisibilityError,
   readTopicRunTraceIds,
   createTopicRun,
   getTopicRun,
@@ -22,7 +26,7 @@ import {
   topicAnalysisCohort,
   readTopicMapAssignments,
   getTopicClusteringSummaries,
-  getNewestTopicClusteringSummaries,
+  getSampledTopicClusteringSummaries,
   summarizedTopicMatchesQuery,
   saveTopicRun,
   getTopicsModels,
@@ -34,15 +38,21 @@ import {
   type TopicFacetVersion,
   type TopicSummary,
   type TopicRun,
+  type TopicRule,
   type TopicFacetProgress,
   type TopicDefinition,
   type TopicTimeRange,
+  reportedTopicSummaryState,
   sameTopicGeometry,
   topicTimeRangeSchema,
+  TOPICS_SLICE_MAX_TRACES,
 } from "@langfuse/shared/topics";
 import { prisma } from "@langfuse/shared/src/db";
-import { env } from "../../env";
-import { nameTopicGroup, prepareTopicNamingGroup } from "./models";
+import {
+  nameTopicGroup,
+  prepareTopicNamingGroup,
+  type NamingConflict,
+} from "./llm/models";
 import {
   isRejectedConnection,
   pauseForRejectedConnection,
@@ -87,9 +97,13 @@ type FitScope = Pick<
   provisional?: boolean;
   save: (phase: string) => Promise<void>;
 };
-type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig"> & {
-  origin: "online" | "initial";
-};
+type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
+
+// Admission policy for full-cohort fitting; excludes child-process and runtime overhead.
+const MAX_CLUSTERING_ROWS = 20_000;
+// Share of a run's sources that must be readable before its map is published.
+const ASSIGNMENT_COVERAGE = 0.99;
+const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
@@ -119,7 +133,7 @@ function countSummaries(
     (row) => row.state === "not_applicable",
   ).length;
   progress.counts.insufficientInput = summaries.filter(
-    (row) => row.state === "insufficient_input",
+    (row) => reportedTopicSummaryState(row.state) === "insufficient_input",
   ).length;
 }
 
@@ -142,7 +156,7 @@ async function assignSummaries(
   summaries: TopicSummary[],
   run: TopicRun,
   coordinates: Map<string, [number, number]> = new Map(),
-  assignedAt = new Date().toISOString(),
+  createdAt = new Date().toISOString(),
 ) {
   return instrumentAsync(
     { name: "topics.assignment", traceScope: "topics" },
@@ -150,9 +164,10 @@ async function assignSummaries(
       span.setAttribute("langfuse.topics.summaries", summaries.length);
       return metrics.measure("assignment", async () => {
         let assignedCount = 0;
-        // Keep classification and readback scratch bounded independently of cohort size.
-        for (let start = 0; start < summaries.length; start += 1000) {
-          const batch = summaries.slice(start, start + 1000);
+        const sources = new Set<string>();
+        // Keep classification scratch bounded; one insert per batch keeps parts large.
+        for (let start = 0; start < summaries.length; start += 10_000) {
+          const batch = summaries.slice(start, start + 10_000);
           const rows: ReturnType<typeof topicAssignmentRows> = [];
           for (let offset = 0; offset < batch.length; offset += 64) {
             rows.push(
@@ -162,8 +177,9 @@ async function assignSummaries(
                 embeddingConfig: scope.embeddingConfig,
                 summaries: batch.slice(offset, offset + 64),
                 run,
-                origin: scope.origin,
-                assignedAt,
+                ruleId: run.ruleId ?? null,
+                origin: "initial",
+                createdAt,
                 coordinates,
               }),
             );
@@ -174,35 +190,32 @@ async function assignSummaries(
             () => writeTopicAssignments(rows),
             "storage",
           );
-          if (scope.origin === "initial") {
-            const visible = await readTopicAssignments(
-              scope.projectId,
-              { facetId: facet.facetId, version: facet.version },
-              batch,
-              run.id,
-              summaryTimeRange(batch),
-            );
-            const visibleByTrace = new Map(
-              visible.map((row) => [row.traceId, row]),
-            );
-            if (
-              rows.some((row) => {
-                const persisted = visibleByTrace.get(row.traceId);
-                return (
-                  !persisted ||
-                  persisted.topicId !== row.topicId ||
-                  persisted.topicVersionId !== row.topicVersionId ||
-                  persisted.summaryProcessedAt !== row.summaryProcessedAt
-                );
-              })
-            )
-              throw new Error(
-                "Topic assignments are not fully visible; map publication is deferred.",
-              );
-          }
+          for (const row of rows)
+            sources.add(JSON.stringify([row.traceId, row.sessionId]));
           assignedCount += rows.filter((row) => row.topicId !== null).length;
           await yieldToEventLoop();
         }
+        // Publish once nearly every source is readable; the rest appear as the replica catches up.
+        const required = Math.ceil(ASSIGNMENT_COVERAGE * sources.size);
+        const visible =
+          required === 0
+            ? 0
+            : await readUntilVisible(
+                "assignments",
+                { projectId: scope.projectId, runId: run.id },
+                () =>
+                  countTopicAssignmentSources(
+                    scope.projectId,
+                    { facetId: facet.facetId, version: facet.version },
+                    run.id,
+                    summaryTimeRange(summaries),
+                  ),
+                (count) => count >= required,
+              );
+        if (visible < required)
+          throw new TopicAssignmentVisibilityError(
+            `Topic assignments are not fully visible (${visible} of ${sources.size} sources); map publication is deferred.`,
+          );
         progress.counts.assigned = assignedCount;
         progress.counts.outlier = summaries.length - assignedCount;
         metrics.result("assignment", "assigned", progress.counts.assigned);
@@ -236,7 +249,7 @@ async function clusterFacet(
     exploratory,
     embeddingModel: scope.embeddingConfig.embeddingModel!,
     dimensions: scope.embeddingConfig.embeddingDimensions,
-    classifierVersion: "original-cosine-loo95-rival05-eps1e-12-v2",
+    classifierVersion: "original-cosine-loo95-eps1e-12-v3",
     timeRange: {
       from: scope.timeRange.from.toISOString(),
       to: scope.timeRange.to.toISOString(),
@@ -244,6 +257,8 @@ async function clusterFacet(
     // Keeps the analysis out of serving; see createTopicExecution.
     ...(scope.analysis ? { analysis: true } : {}),
     ...(scope.provisional ? { provisional: true } : {}),
+    // Interrupted fits read it back to count the right trigger.
+    ...(attempt?.config.refresh === true ? { refresh: true } : {}),
   };
   let run =
     attempt?.status === "pending"
@@ -260,9 +275,8 @@ async function clusterFacet(
   // Persist the attempt and selected cohort before any terminal result or inference.
   await scope.save("clustering");
   if (summaries.length < numericConfig.minimumCount) {
-    progress.outcome = summaries.length
-      ? "insufficient_data"
-      : "no_applicable_summaries";
+    progress.outcome =
+      summaries.length > 0 ? "insufficient_data" : "no_applicable_summaries";
     await saveTopicRun({
       ...run,
       status: "skipped",
@@ -324,11 +338,11 @@ async function clusterFacet(
               }),
             ),
           );
-    if (!prototypes.length) {
+    if (prototypes.length === 0) {
       metrics.result("clustering", "no_topics");
       await assignSummaries(
         metrics,
-        { ...scope, origin: "initial" },
+        scope,
         facet,
         progress,
         summaries,
@@ -364,7 +378,7 @@ async function clusterFacet(
         facetRef,
         previous.id,
         previousTimeRange,
-        env.LANGFUSE_TOPICS_MAX_CLUSTERING_ROWS,
+        MAX_CLUSTERING_ROWS,
       );
       const previousMemberships: {
         traceId: string;
@@ -412,6 +426,8 @@ async function clusterFacet(
       });
     }
     const reused = new Map<string, TopicDefinition>();
+    // Continued topics whose definition changed are named again with their previous name as context.
+    const renamedFrom = new Map<string, TopicDefinition>();
     candidates = candidates.map((candidate) => {
       const old = previous?.topics.find(
         (topic) => topic.topicId === candidate.topicId,
@@ -430,6 +446,8 @@ async function clusterFacet(
           radius: old.radius,
         };
       }
+      if (compatiblePrevious && old && !old.metadata.namingFailure)
+        renamedFrom.set(candidate.topicVersionId, old);
       return candidate;
     });
     // Final version IDs also determine the serving classifier's distance ties.
@@ -462,6 +480,7 @@ async function clusterFacet(
         topics.push(retained);
         continue;
       }
+      const costDetails: Record<string, number> = {};
       const label = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
         (span) => {
@@ -484,7 +503,11 @@ async function clusterFacet(
               metrics,
               models,
               named,
-              { ...prepared, facetName },
+              {
+                ...prepared,
+                facetName,
+                previousTopic: renamedFrom.get(group.id),
+              },
               {
                 facet_id: facet.facetId,
                 facet_name: facetName,
@@ -495,6 +518,13 @@ async function clusterFacet(
                 group_id: group.id,
                 effective_member_count: group.count,
                 selected_member_count: prepared.members.length,
+              },
+              (attemptCost) => {
+                for (const [key, value] of Object.entries(attemptCost))
+                  costDetails[key] = Decimal.add(
+                    costDetails[key] ?? 0,
+                    value,
+                  ).toNumber();
               },
             );
             return {
@@ -530,7 +560,8 @@ async function clusterFacet(
         projectId: scope.projectId,
         createdByRunId: run.id,
         createdAt: run.createdAt,
-        tags: [],
+        costDetails,
+        labels: [],
         name: label?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
           label?.description ??
@@ -548,12 +579,14 @@ async function clusterFacet(
         },
       });
       if (label) metrics.result("naming", "generated");
+      if (label && label.name === renamedFrom.get(group.id)?.name)
+        metrics.result("naming", "name_kept");
     }
     run = await saveTopicRun({ ...run, topics });
     // Readback returns the persisted classifier precision before creating any memberships.
     await assignSummaries(
       metrics,
-      { ...scope, origin: "initial" },
+      scope,
       facet,
       progress,
       summaries,
@@ -574,20 +607,23 @@ async function clusterFacet(
     progress.outcome = "published";
     progress.error = run.error;
   } catch (error) {
-    await saveTopicRun({
-      ...run,
-      status: "failed",
-      error: errorMessage(error),
-      finishedAt: new Date().toISOString(),
-    });
+    if (error instanceof LangfuseNotFoundError) throw error;
+    try {
+      await saveTopicRun({
+        ...run,
+        status: "failed",
+        error: errorMessage(error),
+        finishedAt: new Date().toISOString(),
+      });
+    } catch (saveError) {
+      if (saveError instanceof LangfuseNotFoundError) throw saveError;
+      throw error;
+    }
     throw error;
   }
 }
 
-type NamedTopics = Map<
-  string,
-  { name: string; description: string; summaries: string[] }
->;
+type NamedTopics = Map<string, NamingConflict>;
 
 /** Groups are named independently, so a name taken in the run gets one conflict-aware retry. */
 async function nameGroupAvoidingConflicts(
@@ -595,15 +631,17 @@ async function nameGroupAvoidingConflicts(
   models: TopicsModels,
   named: NamedTopics,
   group: Parameters<typeof nameTopicGroup>[1],
-  metadata: Record<string, unknown>,
+  metadata: Record<string, unknown> & { run_id: string },
+  onCost: (costDetails: Record<string, number>) => void,
 ) {
-  // TODO: Persist naming usage and costs, including conflict retries, with the run.
-  let { output: label } = await nameTopicGroup(models, group, metadata);
+  const nameGroup = (conflict?: NamingConflict) =>
+    nameTopicGroup(models, group, metadata, conflict, onCost);
+  let { output: label } = await nameGroup();
   const conflict = named.get(label.name.toLowerCase());
   if (conflict) {
     metrics.result("naming", "name_conflict");
     // The first name is valid, so a failed rename keeps it.
-    label = await nameTopicGroup(models, group, metadata, conflict).then(
+    label = await nameGroup(conflict).then(
       ({ output }) => output,
       (error: unknown) => {
         metrics.error("naming", error);
@@ -640,8 +678,6 @@ function compatibleMap(
 type PendingFacet = {
   facet: TopicFacetVersion;
   progress: TopicFacetProgress;
-  name: string;
-  builtIn: boolean;
 };
 
 async function pendingFacets(
@@ -659,13 +695,7 @@ async function pendingFacets(
     const definition = definitions.find(({ id }) => id === progress.facetId);
     if (!facet || !definition)
       throw new Error("Facet version not found in this project.");
-    progress.counts.failed = 0;
-    facets.push({
-      facet,
-      progress,
-      name: definition.name,
-      builtIn: definition.isBuiltIn,
-    });
+    facets.push({ facet, progress });
   }
   return facets;
 }
@@ -725,9 +755,8 @@ async function updateTopics(
             ).length;
             progress.counts.outlier =
               assignments.length - progress.counts.assigned;
-            progress.outcome = accepted.topics.length
-              ? "published"
-              : "no_topics";
+            progress.outcome =
+              accepted.topics.length > 0 ? "published" : "no_topics";
             await saveProgress(metrics, execution, "processing");
             return;
           }
@@ -752,7 +781,12 @@ async function updateTopics(
                 timeRange: execution.input.timeRange,
                 seed: analysis.seed,
               })
-            : undefined;
+            : {
+                sample: {
+                  seed: "topics-snapshot",
+                  limit: TOPICS_SLICE_MAX_TRACES,
+                },
+              };
           const summaries = await getTopicClusteringSummaries(
             execution.projectId,
             facet.facetId,
@@ -760,8 +794,8 @@ async function updateTopics(
             execution.input.embeddingConfig,
             execution.input.timeRange,
             {
-              maxRows: env.LANGFUSE_TOPICS_MAX_CLUSTERING_ROWS,
-              maxBytes: env.LANGFUSE_TOPICS_MAX_CLUSTERING_BYTES,
+              maxRows: MAX_CLUSTERING_ROWS,
+              maxBytes: MAX_CLUSTERING_BYTES,
             },
             cohort,
           ).catch(async (error: unknown) => {
@@ -771,6 +805,9 @@ async function updateTopics(
                 status: "failed",
                 error: errorMessage(error),
                 finishedAt: new Date().toISOString(),
+              }).catch((saveError: unknown) => {
+                if (saveError instanceof LangfuseNotFoundError) throw saveError;
+                throw error;
               });
             throw error;
           });
@@ -788,6 +825,10 @@ async function updateTopics(
             previous,
           );
         } catch (error) {
+          if (
+            await isDeletedExecution(execution.projectId, execution.id, error)
+          )
+            throw error;
           failFacet(metrics, execution, facet, progress, error);
         }
         await saveProgress(metrics, execution, "processing");
@@ -822,6 +863,17 @@ function failFacet(
   traceException(error);
 }
 
+async function isDeletedExecution(
+  projectId: string,
+  executionId: string,
+  error: unknown,
+): Promise<boolean> {
+  return (
+    error instanceof LangfuseNotFoundError &&
+    !(await readTopicExecutionSummary(projectId, executionId))
+  );
+}
+
 /** Fits a snapshot's facets over its window; Postgres owns its progress. */
 export async function processTopicUpdateExecution({
   projectId,
@@ -830,9 +882,9 @@ export async function processTopicUpdateExecution({
   projectId: string;
   executionId: string;
 }): Promise<void> {
-  if (!isTopicsEnabled()) throw new Error("Topics processing is not enabled.");
   const metadata = await readTopicExecutionSummary(projectId, executionId);
-  if (!metadata) throw new Error("Topics execution not found.");
+  // Snapshot may have been deleted while this job was queued.
+  if (!metadata) return;
   if (metadata.input.operation !== "update")
     throw new Error("Manual Topics runs can no longer be processed.");
   const execution: UpdateExecution = { ...metadata, input: metadata.input };
@@ -854,7 +906,12 @@ export async function processTopicUpdateExecution({
       progress.error = null;
     }
   }
-  await save("selecting");
+  try {
+    await save("selecting");
+  } catch (error) {
+    if (await isDeletedExecution(projectId, executionId, error)) return;
+    throw error;
+  }
   try {
     const models = await getTopicsModels(projectId);
     if (!models)
@@ -871,23 +928,36 @@ export async function processTopicUpdateExecution({
       );
     await updateTopics(metrics, models, execution);
     execution.status = execution.facets.some(
-      (facet) =>
-        facet.outcome === "failed" ||
-        facet.counts.failed > 0 ||
-        facet.error !== null,
+      (facet) => facet.outcome === "failed" || facet.error !== null,
     )
       ? "completed_with_errors"
       : "completed";
     await save("completed");
     metrics.execution(execution.status);
   } catch (error) {
+    if (await isDeletedExecution(projectId, executionId, error)) {
+      await prisma.topicClusteringRun.deleteMany({
+        where: { projectId, batchActionId: executionId },
+      });
+      return;
+    }
     if (isRejectedConnection(error))
       await pauseForRejectedConnection(projectId, error);
     metrics.error("execution", error);
     metrics.execution("failed");
     execution.status = "failed";
     execution.error = errorMessage(error);
-    await save("failed");
+    try {
+      await save("failed");
+    } catch (saveError) {
+      if (await isDeletedExecution(projectId, executionId, saveError)) {
+        await prisma.topicClusteringRun.deleteMany({
+          where: { projectId, batchActionId: executionId },
+        });
+        return;
+      }
+      throw saveError;
+    }
   } finally {
     getCurrentSpan()?.setAttributes({
       "langfuse.project.id": projectId,
@@ -917,55 +987,42 @@ async function scheduledModels(
   return models;
 }
 
-// Fits leave a fifth of the clustering capacity as headroom.
 const refitLimits = () => ({
-  maxRows: Math.max(
-    topicClusterSettings(false).minimumCount,
-    Math.floor(env.LANGFUSE_TOPICS_MAX_CLUSTERING_ROWS * 0.8),
-  ),
-  maxBytes: Math.max(
-    1,
-    Math.floor(env.LANGFUSE_TOPICS_MAX_CLUSTERING_BYTES * 0.8),
-  ),
+  maxRows: TOPICS_SLICE_MAX_TRACES,
+  maxBytes: Math.max(1, Math.floor(MAX_CLUSTERING_BYTES * 0.8)),
 });
 
 /**
- * The newest summaries whose trace meets the rule's current filter, and the
- * window they cover. Never sampled: sampling only selects traces to summarize.
+ * A stable hash sample of the summaries whose trace meets the rule's current
+ * filter, so consecutive nights refit mostly the same traces, and the window it covers.
  */
 async function refitCohort({
   projectId,
-  ruleId,
+  filter,
   facet,
   embeddingConfig,
   scheduled,
 }: {
   projectId: string;
-  ruleId: string;
+  filter: TopicRule["filter"];
   facet: TopicFacetVersion;
   embeddingConfig: TopicEmbeddingConfig;
   scheduled: TopicTimeRange;
 }): Promise<{ summaries: TopicSummary[]; timeRange: TopicTimeRange }> {
-  const filter = (await getTopicRule(projectId, ruleId))?.filter ?? [];
-  const summaries = await getNewestTopicClusteringSummaries(
+  const { summaries, timeRange } = await getSampledTopicClusteringSummaries(
     projectId,
     facet,
     embeddingConfig,
     scheduled,
     refitLimits(),
-    filter.length
-      ? (slice) =>
+    filter.length > 0
+      ? (window) =>
           summarizedTopicMatchesQuery(
-            { projectId, facet, filter, ...slice },
+            { projectId, facet, filter, ...window },
             prisma,
           )
       : undefined,
   );
-  // The map covers the window from its oldest summary, as the limits may cut it.
-  const oldest = summaries.at(-1);
-  const timeRange = oldest
-    ? { from: new Date(oldest.unitStartTime), to: scheduled.to }
-    : scheduled;
   getCurrentSpan()?.setAttribute(
     "langfuse.topics.refit_window_days",
     (timeRange.to.getTime() - timeRange.from.getTime()) / 86_400_000,
@@ -1003,22 +1060,33 @@ export async function processTopicRuleRefit({
   projectId: string;
   runId: string;
 }): Promise<void> {
-  if (!isTopicsEnabled()) throw new Error("Topics processing is not enabled.");
   const run = await getTopicRun(projectId, runId);
-  if (!run?.ruleId) throw new Error("Topics rule refit run not found.");
+  // Rule and its runs may have been deleted while this job was queued.
+  if (!run?.ruleId) return;
   if (run.status === "running") {
     // A replayed job would rename the saved topics; the next slot refits instead.
-    await saveTopicRun({
-      ...run,
-      status: "failed",
-      error: "Interrupted; the next nightly refit replaces it.",
-      finishedAt: new Date().toISOString(),
+    // Only a run still running is failed and counted, never one that finished meanwhile.
+    const { count } = await prisma.topicClusteringRun.updateMany({
+      where: { projectId, id: runId, status: "running" },
+      data: {
+        status: "failed",
+        error: "Interrupted; the next nightly refit replaces it.",
+        finishedAt: new Date(),
+      },
     });
+    if (count)
+      new TopicMetrics().ruleFit(
+        "interrupted",
+        run.config.refresh === true ? "manual" : "automatic",
+      );
     return;
   }
   if (run.status !== "pending") return;
   const ruleId = run.ruleId;
   const metrics = new TopicMetrics();
+  const startedAt = performance.now();
+  let failure: unknown;
+  let deleted = false;
   const progress: TopicFacetProgress = {
     facetId: run.facetId,
     facetVersion: run.facetVersion,
@@ -1046,6 +1114,11 @@ export async function processTopicRuleRefit({
         "langfuse.topics.facet_version": run.facetVersion,
       });
       try {
+        const rule = await getTopicRule(projectId, ruleId);
+        if (!rule) {
+          deleted = true;
+          return;
+        }
         const embeddingConfig = {
           embeddingModel: String(run.config.embeddingModel),
           embeddingDimensions: Number(run.config.dimensions),
@@ -1059,7 +1132,7 @@ export async function processTopicRuleRefit({
         if (!facet) throw new Error("Facet version not found in this project.");
         const { summaries, timeRange } = await refitCohort({
           projectId,
-          ruleId,
+          filter: rule.filter,
           facet,
           embeddingConfig,
           scheduled: topicTimeRangeSchema.parse(run.config.timeRange),
@@ -1083,7 +1156,12 @@ export async function processTopicRuleRefit({
             provisional: run.config.provisional === true,
             ruleId,
             batchActionId: null,
-            save: async () => {},
+            save: async () => {
+              if (!(await getTopicRule(projectId, ruleId)))
+                throw new LangfuseNotFoundError(
+                  "Topic rule not found in this project.",
+                );
+            },
           },
           facet,
           (await listTopicFacets(projectId)).find(
@@ -1095,19 +1173,33 @@ export async function processTopicRuleRefit({
           previous,
         );
       } catch (error) {
+        if (error instanceof LangfuseNotFoundError) {
+          deleted = true;
+          return;
+        }
         progress.outcome = "failed";
+        failure = error;
         metrics.error("execution", error);
         if (isRejectedConnection(error))
           await pauseForRejectedConnection(projectId, error);
         // clusterFacet fails the run once fitting starts; earlier failures land here.
         const latest = await getTopicRun(projectId, runId);
-        if (latest?.status === "pending" || latest?.status === "running")
-          await saveTopicRun({
-            ...latest,
-            status: "failed",
-            error: errorMessage(error),
-            finishedAt: new Date().toISOString(),
-          });
+        if (latest?.status === "pending" || latest?.status === "running") {
+          try {
+            await saveTopicRun({
+              ...latest,
+              status: "failed",
+              error: errorMessage(error),
+              finishedAt: new Date().toISOString(),
+            });
+          } catch (saveError) {
+            if (saveError instanceof LangfuseNotFoundError) {
+              deleted = true;
+              return;
+            }
+            throw saveError;
+          }
+        }
         const log =
           error instanceof TopicsProviderUnavailable
             ? logger.warn
@@ -1123,5 +1215,12 @@ export async function processTopicRuleRefit({
       }
       span.setAttribute("langfuse.topics.facet_outcome", progress.outcome);
     },
+  );
+  if (deleted) return;
+  metrics.ruleFit(
+    progress.outcome,
+    run.config.refresh === true ? "manual" : "automatic",
+    performance.now() - startedAt,
+    failure,
   );
 }

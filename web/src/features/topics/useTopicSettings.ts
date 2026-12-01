@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { type TopicFacet, type TopicRule } from "@langfuse/shared/topics";
 import { useAutomaticProcessing } from "./useAutomaticProcessing";
@@ -14,7 +15,7 @@ export type ConfigureTopicsSettingsInput = {
   facets: TopicFacet[];
   /** The project's only rule; null with none or several. */
   rule: TopicRule | null;
-  ruleCount: number;
+  rules: TopicRule[];
 };
 
 export type TopicSetupNoticeState = {
@@ -27,8 +28,7 @@ export type TopicSetupNoticeState = {
 
 /**
  * Topics setup state. The page wraps itself in `ConfigureTopicsDialogController`
- * and `AutomaticProcessingDialogController` and wires their `openDialog` into
- * the header buttons and `TopicSetupNotice`.
+ * and wires its `openDialog` into the header buttons and `TopicSetupNotice`.
  */
 export function useTopicSettings({
   projectId,
@@ -45,18 +45,20 @@ export function useTopicSettings({
   const readinessSettings = api.topics.tracingReadinessSettings.useQuery({
     projectId,
   });
-  const rules = api.topics.rules.useQuery({ projectId });
+  // The maps overview lists the rules too; one query keeps them in one cache.
+  const maps = api.topics.maps.useQuery({ projectId });
+  const rules = maps.data?.rules;
   const connections = api.llmApiKey.effective.useQuery({ projectId });
   const configured = Boolean(
     settings.data?.summary &&
     settings.data.embedding &&
     settings.data.clustering,
   );
-  const rule = rules.data?.length === 1 ? rules.data[0] : null;
+  const rule = rules?.length === 1 ? rules[0] : null;
   const automaticProcessing = useAutomaticProcessing({
     projectId,
     rule,
-    hasRules: Boolean(rules.data?.length),
+    hasRules: Boolean(rules?.length),
     stored: settings.data,
   });
 
@@ -71,7 +73,7 @@ export function useTopicSettings({
     settings.data &&
     readinessSettings.data &&
     connections.data &&
-    rules.isSuccess &&
+    rules !== undefined &&
     facetsReady
       ? {
           projectId,
@@ -81,12 +83,15 @@ export function useTopicSettings({
           connections: connections.data.data,
           facets,
           rule,
-          ruleCount: rules.data.length,
+          rules,
         }
       : null;
 
   const configurationError =
-    settings.error ?? readinessSettings.error ?? connections.error;
+    settings.error ??
+    readinessSettings.error ??
+    connections.error ??
+    maps.error;
 
   return {
     configure: {
@@ -95,16 +100,7 @@ export function useTopicSettings({
         ? `Could not load Topics configuration: ${configurationError.message} Reload the page to retry.`
         : null,
     },
-    automaticProcessing: {
-      ...automaticProcessing,
-      dialog: {
-        projectId,
-        rule,
-        stored: settings.data,
-        save: automaticProcessing.save,
-        saving: automaticProcessing.saving,
-      },
-    },
+    automaticProcessing,
     notice: {
       status,
     } satisfies TopicSetupNoticeState,

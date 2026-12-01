@@ -40,7 +40,6 @@ import { MultiStepExperimentForm } from "@/src/features/experiments/components/M
 import { RemoteExperimentUpsertForm } from "@/src/features/experiments/components/RemoteExperimentUpsertForm";
 import { RemoteExperimentTriggerModal } from "@/src/features/experiments/components/RemoteExperimentTriggerModal";
 import { useExperimentAccess } from "@/src/features/experiments/hooks/useExperimentAccess";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/utils/tailwind";
 
 export const CreateExperimentsForm = ({
@@ -151,7 +150,7 @@ export const CreateExperimentsForm = ({
     !!datasetId &&
     !showSDKRunInfoPage
   ) {
-    return <Skeleton className="h-48 w-full" />;
+    return <div className="bg-skeleton h-48 w-full rounded-md" />;
   }
 
   if (
@@ -345,8 +344,16 @@ export const CreateExperimentsForm = ({
                     <Button
                       aria-label="Edit remote trigger settings"
                       className="rounded-l-none rounded-r-md border-l-2 px-2"
-                      title="Edit remote trigger settings"
-                      onClick={() => setShowRemoteExperimentUpsertForm(true)}
+                      title={
+                        !hasDatasetAccess
+                          ? "You do not have permission to configure remote experiments"
+                          : "Edit remote trigger settings"
+                      }
+                      disabled={!hasDatasetAccess}
+                      onClick={() => {
+                        if (!hasDatasetAccess) return;
+                        setShowRemoteExperimentUpsertForm(true);
+                      }}
                     >
                       <Cog size="base" />
                     </Button>
@@ -354,9 +361,23 @@ export const CreateExperimentsForm = ({
                 ) : (
                   <Button
                     className="w-full"
-                    disabled={!datasetId || isRemoteExperimentLoading}
+                    disabled={
+                      !datasetId ||
+                      isRemoteExperimentLoading ||
+                      !hasDatasetAccess
+                    }
+                    title={
+                      !hasDatasetAccess
+                        ? "You do not have permission to configure remote experiments"
+                        : undefined
+                    }
                     onClick={() => {
-                      if (!datasetId || isRemoteExperimentLoading) return;
+                      if (
+                        !datasetId ||
+                        isRemoteExperimentLoading ||
+                        !hasDatasetAccess
+                      )
+                        return;
                       setShowRemoteExperimentUpsertForm(true);
                     }}
                   >
@@ -402,7 +423,7 @@ export const CreateExperimentsForm = ({
     );
   }
 
-  if (showRemoteExperimentUpsertForm && datasetId) {
+  if (showRemoteExperimentUpsertForm && datasetId && hasDatasetAccess) {
     return (
       <RemoteExperimentUpsertForm
         projectId={projectId}

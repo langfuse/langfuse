@@ -7,7 +7,6 @@ import { EllipsisVertical, type IconComponent } from "@langfuse/icons";
 import Link, { type LinkProps } from "next/link";
 import { flushSync } from "react-dom";
 
-import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
@@ -52,7 +51,7 @@ const tabsListVariants = cva(
     },
     compoundVariants: [
       { look: "inset", size: "sm", class: "h-6" },
-      { look: "inset", size: "md", class: "h-7" },
+      { look: "inset", size: "md", class: "h-8" },
       { look: "inset", layout: ["default", "packed"], class: "inline-flex" },
       {
         look: "underline",
@@ -304,7 +303,10 @@ function TabsList({
 }
 
 type TabsTriggerProps = {
-  disabled?: boolean;
+  /** Id of an element that describes the tab to assistive technology. */
+  "aria-describedby"?: string;
+  /** With a reason, hovering the disabled tab explains why it can't be selected. */
+  disabled?: boolean | { disabledReason: string };
   icon?: IconComponent;
   /** Marks an internal-only feature with the Internal badge, in the row and in the overflow menu. */
   internal?: boolean;
@@ -334,11 +336,6 @@ type TabsTriggerProps = {
         href?: never;
         active?: never;
         onClick?: never;
-        /**
-         * A tab that also opens a menu: shows a down indicator and announces
-         * the menu. The caller's menu owns the press handling.
-         */
-        menu?: { open: boolean };
       }
     | {
         /** Renders a Next.js link with `aria-current` instead of a tab. */
@@ -358,48 +355,64 @@ function TabsTrigger(props: TabsTriggerProps) {
     tabsTriggerVariants({ look: list.look, size: list.size }),
   );
   const nativeTitle = tooltip ? undefined : (labelText(label, count) ?? title);
+  const disabledReason = getDisabledReason(disabled);
   const content = (
     <TabsTriggerContent
       icon={icon}
       internal={internal}
       label={label}
       count={count}
-      tooltip={tooltip}
+      tooltip={disabledReason ? undefined : tooltip}
     >
       {children}
     </TabsTriggerContent>
   );
 
-  if (props.href !== undefined) {
-    return (
+  const trigger =
+    props.href !== undefined ? (
       <Link
         href={props.href}
         onClick={props.onClick}
         aria-current={props.active ? "page" : undefined}
-        aria-disabled={disabled || undefined}
+        aria-disabled={Boolean(disabled) || undefined}
         tabIndex={disabled ? -1 : undefined}
         data-state={props.active ? "active" : "inactive"}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >
         {content}
       </Link>
+    ) : (
+      <TabsPrimitive.Trigger
+        value={props.value}
+        disabled={Boolean(disabled)}
+        aria-describedby={props["aria-describedby"]}
+        title={nativeTitle}
+        className={className}
+      >
+        {content}
+      </TabsPrimitive.Trigger>
     );
+
+  if (!disabledReason) {
+    return trigger;
   }
 
+  // A disabled trigger gets no pointer events, so its reason sits on a wrapper.
   return (
-    <TabsPrimitive.Trigger
-      value={props.value}
-      aria-haspopup={props.menu ? "menu" : undefined}
-      aria-expanded={props.menu?.open}
-      disabled={disabled}
-      title={nativeTitle}
-      className={className}
-    >
-      {content}
-      {props.menu ? <DropdownIndicator size="sm" nudge /> : null}
-    </TabsPrimitive.Trigger>
+    <Tooltip label={disabledReason}>
+      {({ getTriggerProps }) => (
+        <span {...getTriggerProps()} className="cursor-not-allowed">
+          {trigger}
+        </span>
+      )}
+    </Tooltip>
   );
+}
+
+function getDisabledReason(disabled: TabsTriggerProps["disabled"]) {
+  return typeof disabled === "object" ? disabled.disabledReason : undefined;
 }
 
 function TabsTriggerContent({
@@ -537,7 +550,10 @@ function TabsOverflowList({
               ...(props.disabled
                 ? {
                     disabled: true as const,
-                    disabledReason: props.tooltip ?? "Not available",
+                    disabledReason:
+                      getDisabledReason(props.disabled) ??
+                      props.tooltip ??
+                      "Not available",
                   }
                 : { disabled: false as const }),
             }))}
@@ -592,7 +608,12 @@ function TabsOverflowList({
                       <TabsInternalBadge />
                     ) : undefined,
                     disabled: trigger.props.disabled
-                      ? { reason: trigger.props.tooltip ?? "Not available" }
+                      ? {
+                          reason:
+                            getDisabledReason(trigger.props.disabled) ??
+                            trigger.props.tooltip ??
+                            "Not available",
+                        }
                       : undefined,
                     id: trigger.props.value,
                     onClick: () => selectFromMenu(trigger.props.value),

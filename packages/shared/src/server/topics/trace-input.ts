@@ -15,16 +15,13 @@ const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024;
 export class TopicTraceTooLarge extends Error {
   readonly name = "TopicTraceTooLarge";
   constructor() {
-    super("Trace exceeds the Topics PoC limit (2,000 observations or 10 MiB)");
+    super("Trace exceeds the Topics limit (2,000 observations or 10 MiB)");
   }
 }
 
 type SnapshotRow = {
   project_id: string;
   trace_id: string;
-  session_id: string;
-  environment: string;
-  trace_name: string;
   span_id: string;
   parent_span_id: string | null;
   start_time: string;
@@ -79,16 +76,11 @@ export async function loadTopicTranscript(params: {
     clickhouseSettings: { max_threads: 2, max_execution_time: 30 },
   });
   if (!bounds || Number(bounds.count) === 0)
-    throw new Error(
-      "Trace not found in this project's v4 events; legacy-only traces are not supported by this PoC",
-    );
+    return { transcript: null, executionIssues: [] };
   const builder = new EventsQueryBuilder({ projectId })
     .selectRaw(
       "e.project_id",
       "e.trace_id",
-      "e.session_id",
-      "e.environment",
-      "e.trace_name",
       "e.span_id",
       "e.parent_span_id",
       "e.start_time",
@@ -130,9 +122,6 @@ export async function loadTopicTranscript(params: {
     .limit(MAX_OBSERVATIONS + 1);
   const { query, params: queryParams } = builder.buildWithParams();
   const observations: TranscriptObservation[] = [];
-  let sessionId: string | null = null;
-  let environment = "";
-  let traceName = "";
   let bytes = 0;
   try {
     for await (const row of queryClickhouseStream<SnapshotRow>({
@@ -150,10 +139,6 @@ export async function loadTopicTranscript(params: {
     })) {
       if (row.project_id !== projectId || row.trace_id !== traceId)
         throw new Error("Trace snapshot scope mismatch");
-      if (!observations.length) environment = row.environment;
-      // Rows arrive newest first; retain the latest non-empty session and name metadata.
-      if (!sessionId && row.session_id) sessionId = row.session_id;
-      if (!traceName && row.trace_name) traceName = row.trace_name;
       bytes += Buffer.byteLength(JSON.stringify(row));
       if (bytes > MAX_SNAPSHOT_BYTES || observations.length >= MAX_OBSERVATIONS)
         throw new TopicTraceTooLarge();
@@ -177,26 +162,20 @@ export async function loadTopicTranscript(params: {
     if (isResultOverflow(error)) throw new TopicTraceTooLarge();
     throw error;
   }
-  if (!observations.length)
-    throw new Error(
-      "Trace not found in this project's v4 events; legacy-only traces are not supported by this PoC",
-    );
+  if (observations.length === 0)
+    return { transcript: null, executionIssues: [] };
   if (new Set(observations.map(({ id }) => id)).size !== observations.length)
     throw new Error("Trace snapshot contains duplicate observation IDs");
-  // Storage order determines metadata freshness; transcript ties use stable IDs.
+  // Order by start time; ties use stable IDs.
   observations.sort((a, b) => {
     const timeDifference = a.startTime.getTime() - b.startTime.getTime();
     if (timeDifference) return timeDifference;
     if (a.id === b.id) return 0;
     return a.id < b.id ? -1 : 1;
   });
-  // Uncapped, like trace-batch; the summary input limit rejects oversized traces.
+  // Uncapped; the summary input limit rejects oversized traces.
   const context = assembleTranscriptContext(orderObservations(observations));
   return {
-    unitStartTime: observations[0].startTime.toISOString(),
-    sessionId,
-    environment,
-    traceName,
     transcript: context?.transcript ?? null,
     executionIssues: context?.executionIssues ?? [],
   };

@@ -6,10 +6,36 @@ import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
 export { DEFAULT_TOPIC_FACETS };
 
-export const TOPICS_BEDROCK_ACCESS_ERROR =
-  "Unable to invoke LLM model (HTTP 403), please contact Langfuse Support";
+const BUILT_IN_FACET_ORDER = new Map<string, number>(
+  DEFAULT_TOPIC_FACETS.map((facet, index) => [facet.name, index]),
+);
 
-/** Tracing filter column: key is the facet name, values are topic names. */
+function facetRank(facet: { name: string; isBuiltIn: boolean }) {
+  if (!facet.isBuiltIn) return BUILT_IN_FACET_ORDER.size + 1;
+  return BUILT_IN_FACET_ORDER.get(facet.name) ?? BUILT_IN_FACET_ORDER.size;
+}
+
+/** Built-in presets in `DEFAULT_TOPIC_FACETS` order first; other facets keep their existing order. */
+export function sortTopicFacets<T extends { name: string; isBuiltIn: boolean }>(
+  facets: readonly T[],
+): T[] {
+  return [...facets].sort((a, b) => facetRank(a) - facetRank(b));
+}
+
+/** Orders `{ facetId }` items to match `facets`, keeping unknown IDs last. */
+export function orderByFacetIds<T extends { facetId: string }>(
+  items: readonly T[],
+  facets: readonly { id: string }[],
+): T[] {
+  const rank = new Map(facets.map((facet, index) => [facet.id, index]));
+  return [...items].sort(
+    (a, b) =>
+      (rank.get(a.facetId) ?? facets.length) -
+      (rank.get(b.facetId) ?? facets.length),
+  );
+}
+
+/** Topic filter column: key is the facet name, values are stable topic IDs (with name fallback for legacy URLs). */
 const TOPIC_FILTER_COLUMN = "topics";
 
 export function isTopicFilter<T extends { type: string; column: string }>(
@@ -18,6 +44,55 @@ export function isTopicFilter<T extends { type: string; column: string }>(
   return (
     filter.type === "categoryOptions" && filter.column === TOPIC_FILTER_COLUMN
   );
+}
+
+/**
+ * Builds labeled topic filter options keyed by stable topic ID. Unique names
+ * display as-is; duplicate names append `(<qualifier>)` when provided (e.g. a
+ * rule name across multi-rule maps) and fall back to `(<id>)` only when a
+ * collision still remains, so filter display labels stay 1:1 with topic IDs.
+ */
+export function buildTopicFilterOptions(
+  topics: readonly { id: string; name: string; qualifier?: string }[],
+): { value: string; displayValue: string }[] {
+  const unique: { id: string; name: string; qualifier?: string }[] = [];
+  const seenIds = new Set<string>();
+  for (const topic of topics) {
+    if (seenIds.has(topic.id)) continue;
+    seenIds.add(topic.id);
+    unique.push(topic);
+  }
+  const nameCounts = new Map<string, number>();
+  for (const topic of unique) {
+    nameCounts.set(topic.name, (nameCounts.get(topic.name) ?? 0) + 1);
+  }
+  const candidates = unique.map((topic) => {
+    if ((nameCounts.get(topic.name) ?? 0) === 1) return topic.name;
+    return topic.qualifier ? `${topic.name} (${topic.qualifier})` : null;
+  });
+  const candidateCounts = new Map<string, number>();
+  for (const candidate of candidates) {
+    if (candidate !== null) {
+      candidateCounts.set(candidate, (candidateCounts.get(candidate) ?? 0) + 1);
+    }
+  }
+  const taken = new Set(
+    candidates.filter(
+      (candidate): candidate is string =>
+        candidate !== null && candidateCounts.get(candidate) === 1,
+    ),
+  );
+  return unique.map((topic, index) => {
+    const candidate = candidates[index];
+    if (candidate !== null && candidateCounts.get(candidate) === 1) {
+      return { value: topic.id, displayValue: candidate };
+    }
+    const base = candidate ?? topic.name;
+    let displayValue = `${base} (${topic.id})`;
+    while (taken.has(displayValue)) displayValue += ` (${topic.id})`;
+    taken.add(displayValue);
+    return { value: topic.id, displayValue };
+  });
 }
 
 /** Batch jobs read without topic membership, so they must not drop a topic filter silently. */
@@ -29,11 +104,18 @@ export const topicIdSchema = z
   .min(1)
   .max(128)
   .regex(/^[a-zA-Z0-9_-]+$/);
-export const topicTraceIdSchema = z.string().min(1).max(1000);
+export const crossFacetTopicFilterSchema = z.object({
+  facetId: topicIdSchema,
+  operator: z.enum(["any of", "none of"]),
+  topicIds: z.array(z.string().min(1)).min(1).max(200),
+});
+export type CrossFacetTopicFilter = z.infer<typeof crossFacetTopicFilterSchema>;
 /** The longest time range any Topics read or update accepts. */
 export const TOPICS_MAX_TIME_RANGE_MS = 93 * 86_400_000;
 /** One-off runs select traces from at most 30 days; larger windows get slow on high-volume projects. */
 export const TOPICS_MAX_SELECTION_RANGE_MS = 30 * 86_400_000;
+/** How long a live map waits after a manual refresh before the next one may start. */
+export const TOPIC_RULE_REFRESH_COOLDOWN_MS = 15 * 60_000;
 export const topicTimeRangeSchema = z
   .object({ from: z.coerce.date(), to: z.coerce.date() })
   .refine(({ from, to }) => from < to, {
@@ -41,13 +123,22 @@ export const topicTimeRangeSchema = z
     path: ["to"],
   });
 export type TopicTimeRange = z.infer<typeof topicTimeRangeSchema>;
+export const TOPICS_MIN_EMBEDDING_DIMENSIONS = 64;
+/** Every stored summary keeps a vector of this size, so larger ones grow the embeddings table too much. */
+export const TOPICS_MAX_EMBEDDING_DIMENSIONS = 2048;
 export const topicEmbeddingConfigSchema = z.object({
   embeddingModel: z.string().trim().min(1).optional(),
   embeddingDimensions: z
     .number()
     .int("Embedding dimensions must be a whole number.")
-    .min(64, "Use at least 64 embedding dimensions.")
-    .max(4096, "Use at most 4,096 embedding dimensions.")
+    .min(
+      TOPICS_MIN_EMBEDDING_DIMENSIONS,
+      `Use at least ${TOPICS_MIN_EMBEDDING_DIMENSIONS} embedding dimensions.`,
+    )
+    .max(
+      TOPICS_MAX_EMBEDDING_DIMENSIONS,
+      `Use at most ${TOPICS_MAX_EMBEDDING_DIMENSIONS.toLocaleString("en-US")} embedding dimensions.`,
+    )
     .default(1024),
 });
 export type TopicEmbeddingConfig = z.infer<typeof topicEmbeddingConfigSchema>;
@@ -92,8 +183,6 @@ export const topicsModelSettingsSchema = z.object({
 });
 export type TopicsModelSettings = z.infer<typeof topicsModelSettingsSchema>;
 export const topicProcessingConfigSchema = z.object({
-  summaryModel: z.string().trim().min(1).optional(),
-  maxInputTokens: z.number().int().min(256).max(120_000).default(120_000),
   maxOutputTokens: z.number().int().min(64).max(512).default(512),
 });
 export type TopicProcessingConfig = z.infer<typeof topicProcessingConfigSchema>;
@@ -127,18 +216,16 @@ export const topicTraceSelectionCriteriaSchema = topicRuleConfigSchema
       path: ["from"],
     },
   );
-export const topicTraceSelectionSnapshotSchema =
-  topicTraceSelectionCriteriaSchema.safeExtend({
-    excludedTraceIds: z.array(topicTraceIdSchema).default([]),
-  });
 export const topicRuleSettingsSchema = topicRuleConfigSchema.extend({
   sampling: z.number().min(0).max(1).default(1),
 });
 
 /** A project runs at most this many continuous Topics rules. */
 export const TOPICS_MAX_RULES = 5;
-/** Largest random cohort a one-off analysis or past-trace processing run selects. */
-export const TOPICS_SLICE_MAX_TRACES = 20_000;
+/** Name of the map the first Topics setup creates. */
+export const DEFAULT_TOPIC_RULE_NAME = "Default";
+/** Largest random cohort a fit selects; larger fits cannot finish within the fit deadline yet. */
+export const TOPICS_SLICE_MAX_TRACES = 10_000;
 /** An analysis needs this many summarized traces before it can cluster. */
 export const TOPICS_ANALYSIS_MIN_TRACES = 100;
 /** Fewer than TOPICS_ANALYSIS_MIN_TRACES, down to this, cluster in small-sample mode. */
@@ -239,9 +326,6 @@ export const topicsAutomaticProcessingSchema = z.object({
   ruleId: topicIdSchema.optional(),
   sampling: z.number().min(0).max(1).optional(),
 });
-export type TopicsAutomaticProcessing = z.infer<
-  typeof topicsAutomaticProcessingSchema
->;
 
 export type TopicRule = z.infer<typeof topicRuleSettingsSchema> & {
   id: string;
@@ -267,42 +351,28 @@ const executionBase = {
     topicEmbeddingConfigSchema.parse({}),
   ),
 };
-export const topicExecutionInputSchema = z.discriminatedUnion("operation", [
-  z
-    .object({
-      ...executionBase,
-      operation: z.literal("process"),
-      traceIds: z.array(topicTraceIdSchema).min(1),
-      reuseExistingSummaries: z.boolean().default(false),
-      ruleId: topicIdSchema.optional(),
-      processingConfig: topicProcessingConfigSchema.default(() =>
-        topicProcessingConfigSchema.parse({}),
-      ),
-      // Generate topics over this range once every batch has finished.
-      thenUpdate: z
-        .object({
-          timeRange: topicTimeRangeSchema.refine(
-            ({ from, to }) => to.getTime() - from.getTime() <= 93 * 86_400_000,
-            "Select a time range of at most 93 days.",
-          ),
-        })
-        .optional(),
-    })
-    .strict(),
-  z
-    .object({
-      ...executionBase,
-      operation: z.literal("update"),
-      timeRange: topicTimeRangeSchema,
-      exploratory: z.boolean().default(false),
-      minimumTraceCount: topicMinimumTraceCountSchema.optional(),
-      // One-off clustering of a filtered slice; never serves online assignment.
-      analysis: topicAnalysisConfigSchema.optional(),
-    })
-    .strict(),
-]);
+export const topicExecutionInputSchema = z
+  .object({
+    ...executionBase,
+    operation: z.literal("update"),
+    timeRange: topicTimeRangeSchema,
+    exploratory: z.boolean().default(false),
+    minimumTraceCount: topicMinimumTraceCountSchema.optional(),
+    // One-off clustering of a filtered slice; never serves online assignment.
+    analysis: topicAnalysisConfigSchema.optional(),
+  })
+  .strict();
 export type TopicExecutionInput = z.infer<typeof topicExecutionInputSchema>;
-export type TopicOperation = TopicExecutionInput["operation"];
+/** Settings of a stored manual run, read for History only. */
+export type TopicManualRunInput = {
+  operation: "process";
+  projectId: string;
+  requestId: string;
+  facets: TopicFacetRef[];
+  embeddingConfig: TopicEmbeddingConfig;
+  thenUpdate?: { timeRange: { from: string; to: string } };
+};
+export type TopicOperation = TopicExecutionSummary["input"]["operation"];
 export type TopicExecutionStatus =
   | "queued"
   | "running"
@@ -318,10 +388,25 @@ export type TopicFacetOutcome =
   | "no_applicable_summaries"
   | "no_topics"
   | "failed";
-export type TopicSummaryState =
-  | "complete"
-  | "not_applicable"
-  | "insufficient_input";
+export const TOPIC_SUMMARY_STATES = [
+  "complete",
+  "not_applicable",
+  "insufficient_input",
+  /** Written without a model call: the transcript has nothing for the model. */
+  "empty_input",
+  /** Written without a model call: the rendered text exceeds the Topics input limit (`LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS`). */
+  "input_too_large",
+] as const;
+export type TopicSummaryState = (typeof TOPIC_SUMMARY_STATES)[number];
+
+/** Execution progress counts collapse summaries written without a model call into `insufficient_input`. */
+export function reportedTopicSummaryState(
+  state: TopicSummaryState,
+): "complete" | "not_applicable" | "insufficient_input" {
+  return state === "empty_input" || state === "input_too_large"
+    ? "insufficient_input"
+    : state;
+}
 
 export interface TopicFacetVersion {
   projectId: string;
@@ -350,8 +435,12 @@ export type TopicSummary = z.infer<typeof topicSourceSchema> & {
   projectId: string;
   facetId: string;
   facetVersion: number;
-  /** Processing path that wrote the row; rows from before the automatic/manual split hold "manual_poc". */
-  triggerType: "automatic" | "manual" | "manual_poc";
+  /** "snapshot" when a snapshot's execution requested the summary, else "rule". */
+  triggerType: "rule" | "snapshot";
+  /** Rules of the triggering job that select this facet; empty when only a snapshot requested it. */
+  ruleIds: string[];
+  /** The snapshot execution that requested the summary; null for rule-triggered rows. */
+  executionId: string | null;
   environment: string;
   traceName: string;
   unitStartTime: string;
@@ -360,31 +449,18 @@ export type TopicSummary = z.infer<typeof topicSourceSchema> & {
   embedding: number[];
   transcriptId: string;
   transcriptVersion: string;
+  /** This row's share of the UTF-8 bytes of the rendered text the summarizer read, split across the call's rows like usage; 0 when none was rendered. */
+  transcriptBytes: number;
   summaryModel: string;
   embeddingModel: string;
   providedUsageDetails: Record<string, number>;
   usageDetails: Record<string, number>;
   providedCostDetails: Record<string, number>;
   costDetails: Record<string, number>;
-  processedAt: string;
+  createdAt: string;
   metadata: Record<string, unknown>;
 };
 
-/** Local references use source identity; a trace's parent session is metadata. */
-export function topicSourceKey(
-  source: Pick<
-    TopicSummary,
-    "projectId" | "facetId" | "facetVersion" | "traceId" | "sessionId"
-  >,
-): string {
-  return JSON.stringify([
-    source.projectId,
-    source.facetId,
-    source.facetVersion,
-    source.traceId !== null ? "trace" : "session",
-    source.traceId ?? source.sessionId,
-  ]);
-}
 export type TopicAssignment = z.infer<typeof topicSourceSchema> & {
   coordinates: [number, number] | null;
   projectId: string;
@@ -395,20 +471,24 @@ export type TopicAssignment = z.infer<typeof topicSourceSchema> & {
   unitStartTime: string;
   summaryProcessedAt: string;
   runId: string | null;
+  /** Rule of the map; null for snapshots. */
+  ruleId: string | null;
   topicId: string | null;
   topicVersionId: string | null;
   distance: number | null;
   runnerUpDistance: number | null;
-  origin: "initial" | "online" | "backfill";
-  assignedAt: string;
+  origin: "initial" | "online";
+  createdAt: string;
 };
 export interface TopicDefinition {
   topicVersionId: string;
   projectId: string;
   topicId: string;
   createdByRunId: string;
+  /** Naming costs for this version. Absent or empty when no price was available. */
+  costDetails?: Record<string, number>;
   createdAt: string;
-  tags: string[];
+  labels: string[];
   name: string;
   description: string;
   centroid: number[];
@@ -431,7 +511,7 @@ export function sameTopicGeometry(
     Math.abs(a - b) <=
       8 * Number.EPSILON * Math.max(1, Math.abs(a), Math.abs(b));
   if (
-    !left.centroid.length ||
+    left.centroid.length === 0 ||
     left.centroid.length !== right.centroid.length ||
     !sameNumber(left.radius, right.radius)
   )
@@ -487,9 +567,8 @@ export interface TopicExecution {
   error: string | null;
 }
 
-/** Progress and history omit per-trace inputs. */
 export type TopicExecutionSummary = Omit<TopicExecution, "input"> & {
-  input:
-    | Omit<Extract<TopicExecutionInput, { operation: "process" }>, "traceIds">
-    | Extract<TopicExecutionInput, { operation: "update" }>;
+  input: TopicManualRunInput | TopicExecutionInput;
 };
+
+export * from "./cost-estimate";

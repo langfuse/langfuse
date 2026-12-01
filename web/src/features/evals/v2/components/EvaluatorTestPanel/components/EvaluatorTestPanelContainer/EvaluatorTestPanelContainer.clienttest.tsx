@@ -4,6 +4,10 @@ import { act, render, screen } from "@testing-library/react";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorTestPanelContainer } from "./EvaluatorTestPanelContainer";
 
+vi.mock("@/src/features/evals/transcriptEvalsAccess", () => ({
+  useCanViewTraceTranscriptsEvals: () => false,
+}));
+
 vi.mock(
   "@/src/features/evals/v2/components/EvaluatorTestPanel/EvaluatorTestPanel",
   () => ({
@@ -33,12 +37,11 @@ describe("EvaluatorTestPanelContainer", () => {
         projectId="project-1"
         store={store}
         sampleSelector={null}
+        traceSampleSelector={null}
+        heading={null}
         testResult={null}
         testPending={false}
-        rawResultOpen={false}
-        onRawResultOpenChange={vi.fn()}
         onRunTest={vi.fn()}
-        onOpenExecutionTrace={vi.fn()}
       />,
     );
 

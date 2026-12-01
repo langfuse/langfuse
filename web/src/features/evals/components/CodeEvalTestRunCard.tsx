@@ -5,7 +5,6 @@ import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavi
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { Card } from "@/src/components/ui/card";
-import { Skeleton } from "@/src/components/ui/skeleton";
 
 import {
   type PreviewData,
@@ -21,7 +20,12 @@ import {
   type EvalTemplate,
   getCodeEvalVariableMapping,
 } from "@langfuse/shared";
-import { ExternalLink, ListTree, Play, RotateCcw } from "@langfuse/icons";
+import {
+  SquareArrowOutUpRight,
+  ListTree,
+  Play,
+  RotateCcw,
+} from "@langfuse/icons";
 import Link from "next/link";
 import { useMemo } from "react";
 import { showToast } from "@/src/features/notifications/showToast";
@@ -125,7 +129,7 @@ export function CodeEvalTestRunCard({
                   rel="noopener noreferrer"
                 >
                   Source code
-                  <ExternalLink
+                  <SquareArrowOutUpRight
                     size="base"
                     color="default"
                     __rawClassName="ml-1"
@@ -139,7 +143,7 @@ export function CodeEvalTestRunCard({
                 title="Only user-managed templates can be edited"
               >
                 Source code
-                <ExternalLink
+                <SquareArrowOutUpRight
                   size="base"
                   color="default"
                   __rawClassName="ml-1"
@@ -226,7 +230,7 @@ function CodeEvalTestRunInputPreview({
     return (
       <div className="grid gap-2">
         {Array.from({ length: skeletonCount }).map((_, index) => (
-          <Skeleton key={index} className="h-24 w-full" />
+          <div key={index} className="bg-skeleton h-24 w-full rounded-md" />
         ))}
       </div>
     );

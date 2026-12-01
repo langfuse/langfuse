@@ -1,15 +1,7 @@
-import type {
-  GatewayApiFamily,
-  GatewayProvider,
-} from "@/src/features/ai-gateway/types/gatewayProvider";
-import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
-import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEmbeddingModel";
+/* eslint-disable @repo/export-rules */
+import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
-
-const providerFormats = {
-  OPENAI: ["OpenAI Responses", "OpenAI Chat Completions"],
-  ANTHROPIC: ["Anthropic Messages"],
-} as const satisfies Record<GatewayApiFamily, readonly string[]>;
+import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
 const apiFormatLabels = {
   "openai.responses": "OpenAI Responses",
@@ -25,39 +17,7 @@ export function getGatewayModelApiFormats(
   modelId: string,
   reportedFormats?: readonly GatewayApiFormat[],
 ): ApiFormat[] {
-  if (reportedFormats) {
-    return reportedFormats.map((apiFormat) => apiFormatLabels[apiFormat]);
-  }
-  if (provider === "OPENROUTER" || provider === "VERCEL") {
-    return [
-      apiFormatLabels["openai.responses"],
-      apiFormatLabels["openai.chat-completions"],
-      apiFormatLabels["anthropic.messages"],
-    ];
-  }
-  if (provider === "XAI") return [...providerFormats.OPENAI];
-  // A deployment's name does not say which model it serves.
-  if (provider === "AZURE") {
-    return [
-      apiFormatLabels["openai.responses"],
-      apiFormatLabels["openai.chat-completions"],
-      apiFormatLabels["openai.embeddings"],
-      apiFormatLabels["anthropic.messages"],
-    ];
-  }
-  if (provider === "GOOGLE_AI_STUDIO") {
-    return [
-      apiFormatLabels[
-        isGeminiEmbeddingModel(modelId)
-          ? "openai.embeddings"
-          : "openai.chat-completions"
-      ],
-    ];
-  }
-  if (provider === "VERTEX")
-    return [apiFormatLabels["openai.chat-completions"]];
-  if (provider !== "BEDROCK") return [...providerFormats[provider]];
-  return getBedrockModelApiFormats(modelId).map(
+  return resolveGatewayModelApiFormats(provider, modelId, reportedFormats).map(
     (apiFormat) => apiFormatLabels[apiFormat],
   );
 }
