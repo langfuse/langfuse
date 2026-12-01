@@ -1,6 +1,6 @@
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 
-// Mirrors `reports_billed_cost` in `ai-gateway/src/providers/usage/mod.rs`.
+// Mirrors the gateway's `reports_billed_cost`.
 const BILLED_COST_PROVIDERS = new Set<GatewayProvider>([
   "OPENROUTER",
   "VERCEL",

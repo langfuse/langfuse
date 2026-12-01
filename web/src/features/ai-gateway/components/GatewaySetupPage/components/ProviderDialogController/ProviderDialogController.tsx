@@ -41,6 +41,7 @@ import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPa
 import { ProviderSelect } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ProviderSelect";
 import { SecretKeyField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/SecretKeyField/SecretKeyField";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
+import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
@@ -364,18 +365,43 @@ export function ProviderDialogController({
   }): Promise<ConnectedConnectionSummary | null> => {
     setIsCheckingPrices(true);
     try {
-      const modelsResult = await utils.aiGateway.getConnectionModels.fetch({
-        orgId: organizationId,
-        id: saved.id,
-      });
+      const modelsResult = await utils.aiGateway.getConnectionModels.fetch(
+        { orgId: organizationId, id: saved.id },
+        { meta: { silentAllErrors: true } },
+      );
       if (!modelsResult.success || modelsResult.models.length === 0) {
         return null;
       }
       const uniqueModels = [...new Set(modelsResult.models)].toSorted();
-      const prices = await utils.aiGateway.getModelPrices.fetch(
-        { orgId: organizationId, models: uniqueModels },
-        sendAsPostOption,
+      const chunks: string[][] = [];
+      for (
+        let offset = 0;
+        offset < uniqueModels.length;
+        offset += GATEWAY_MODEL_PRICES_BATCH_LIMIT
+      ) {
+        chunks.push(
+          uniqueModels.slice(offset, offset + GATEWAY_MODEL_PRICES_BATCH_LIMIT),
+        );
+      }
+      const priceChunks = await Promise.all(
+        chunks.map((chunk) =>
+          utils.aiGateway.getModelPrices.fetch(
+            { orgId: organizationId, models: chunk },
+            { ...sendAsPostOption, meta: { silentAllErrors: true } },
+          ),
+        ),
       );
+      const prices: Record<string, (typeof priceChunks)[number][string]> = {};
+      for (const chunk of priceChunks) {
+        for (const [modelName, price] of Object.entries(chunk)) {
+          Object.defineProperty(prices, modelName, {
+            value: price,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          });
+        }
+      }
       const unpricedModels = modelsResult.models.filter(
         (model) => getGatewayModelPrice(prices, model) === undefined,
       );

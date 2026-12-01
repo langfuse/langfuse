@@ -4,6 +4,7 @@ import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
@@ -627,7 +628,9 @@ export const aiGatewayRouter = createTRPCRouter({
   getModelPrices: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        models: z.array(z.string().min(1).max(500)).max(5_000),
+        models: z
+          .array(z.string().min(1).max(500))
+          .max(GATEWAY_MODEL_PRICES_BATCH_LIMIT),
       }),
     )
     .query(async ({ input, ctx }) => {

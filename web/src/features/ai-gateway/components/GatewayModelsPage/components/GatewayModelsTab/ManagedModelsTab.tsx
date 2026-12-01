@@ -30,7 +30,7 @@ export function ManagedModelsTab({
 }: ManagedModelsTabProps) {
   const router = useRouter();
   const utils = api.useUtils();
-  const priceDialogCloseGuard = useRef<() => boolean>(() => true);
+  const priceDialogCloseGuard = useRef<(() => boolean) | null>(() => true);
   const { connections, isError, refetch } =
     useAllGatewayConnections(organizationId);
   const selectConnection = useSelectGatewayConnection(organizationId);
@@ -61,7 +61,7 @@ export function ManagedModelsTab({
   }, [organizationId, utils]);
 
   const handlePriceDialogBeforeClose = useCallback(
-    () => priceDialogCloseGuard.current(),
+    () => priceDialogCloseGuard.current?.() ?? true,
     [],
   );
 

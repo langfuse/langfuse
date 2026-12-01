@@ -55,6 +55,7 @@ export function ConnectionModelsEditor({
     organizationId,
     models,
     enabled: !isProviderReportedPricing,
+    silentErrorToast: true,
   });
   const tableModelPrices = isProviderReportedPricing
     ? ("provider-reported" as const)
