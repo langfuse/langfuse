@@ -1,0 +1,304 @@
+diff --git a/web/src/features/topics/ConfigureTopicsDialogController.tsx b/web/src/features/topics/ConfigureTopicsDialogController.tsx
+--- a/web/src/features/topics/ConfigureTopicsDialogController.tsx
++++ b/web/src/features/topics/ConfigureTopicsDialogController.tsx
+@@ -16,7 +16,11 @@ import {
+ } from "./ConfigureTopicsDialog";
+ import { type ConfigureTopicsSettingsInput } from "./useTopicSettings";
+ import { topicsSetupPayload } from "./topics-setup";
+-import { resolveTopicModelSlot, topicModelsFor } from "./topic-setup-flow";
++import {
++  resolveTopicModelSlot,
++  topicModelsFor,
++  topicProviderGroups,
++} from "./topic-setup-flow";
+ 
+ type ConfigureTopicsDialogControllerProps = {
+   projectId: string;
+@@ -90,16 +94,11 @@ function ConfigureTopicsSettings({
+     connection.provider,
+     topicModelsFor(connection, "chat"),
+   ]);
+-  const embeddingGroups = connections.map<[string, string[]]>((connection) => [
+-    connection.provider,
+-    topicModelsFor(
+-      connection,
+-      "embedding",
+-      stored.embedding?.provider === connection.provider
+-        ? stored.embedding.model
+-        : null,
+-    ),
+-  ]);
++  const embeddingGroups = topicProviderGroups(
++    connections,
++    "embedding",
++    stored.embedding,
++  );
+   const draft = {
+     summary: stored.summary,
+     embedding: stored.embedding,
+diff --git a/web/src/features/topics/TopicSetupFlowController.tsx b/web/src/features/topics/TopicSetupFlowController.tsx
+--- a/web/src/features/topics/TopicSetupFlowController.tsx
++++ b/web/src/features/topics/TopicSetupFlowController.tsx
+@@ -146,6 +146,7 @@ function TopicSetupSession({
+       id: connection.id,
+       provider: connection.provider,
+       adapter: connection.adapter,
++      baseURL: connection.baseURL,
+       customModels: connection.customModels,
+       withDefaultModels: connection.withDefaultModels,
+     }),
+@@ -351,12 +352,12 @@ function TopicSetupSession({
+       providerGroups={topicProviderGroups(
+         connections,
+         "chat",
+-        settings.stored.summary?.model,
++        settings.stored.summary,
+       )}
+       embeddingProviderGroups={topicProviderGroups(
+         connections,
+         "embedding",
+-        settings.stored.embedding?.model,
++        settings.stored.embedding,
+       )}
+       connectionCaption={topicConnectionCaption(connections)}
+       hasConnection={connections.length > 0}
+diff --git a/web/src/features/topics/topic-setup-flow.clienttest.ts b/web/src/features/topics/topic-setup-flow.clienttest.ts
+--- a/web/src/features/topics/topic-setup-flow.clienttest.ts
++++ b/web/src/features/topics/topic-setup-flow.clienttest.ts
+@@ -17,6 +17,7 @@ const connections = [
+     id: "bedrock",
+     provider: "Amazon Bedrock",
+     adapter: "bedrock",
++    baseURL: null,
+     customModels: [
+       "us.anthropic.claude-haiku-5-5",
+       "us.anthropic.claude-sonnet-5-5",
+@@ -68,6 +69,7 @@ it("offers no retired gecko models for Google connections", () => {
+       id: adapter,
+       provider: adapter,
+       adapter,
++      baseURL: null,
+       customModels: [],
+       withDefaultModels: true,
+     })),
+@@ -79,6 +81,60 @@ it("offers no retired gecko models for Google connections", () => {
+   }
+ });
+ 
++it("offers only embedding models a connection can serve, and the saved one under its own connection", () => {
++  const connection = (
++    provider: string,
++    adapter: string,
++    baseURL: string | null,
++    customModels: string[] = [],
++  ) => ({
++    id: provider,
++    provider,
++    adapter,
++    baseURL,
++    customModels,
++    withDefaultModels: true,
++  });
++  const embeddingConnections = [
++    connection("OpenAI", "openai", null),
++    connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
++    connection("DeepSeek", "openai", "https://api.deepseek.com/v1"),
++    connection("Gateway", "openai", "https://llm.example.com/v1", ["vectors"]),
++    connection("Azure", "azure", "https://acme.openai.azure.com", ["acme-vec"]),
++    connection("Anthropic", "anthropic", null, ["claude-embedder"]),
++    connection("TypeSafe", "typesafe", null),
++  ];
++  const groups = new Map(
++    topicProviderGroups(embeddingConnections, "embedding", {
++      provider: "Gateway",
++      model: "text-embedding-3-small",
++    }),
++  );
++  expect([...groups.keys()]).toEqual([
++    "OpenAI",
++    "OpenAI EU",
++    "Gateway",
++    "Azure",
++  ]);
++  expect(groups.get("OpenAI")).toContain("text-embedding-3-small");
++  expect(groups.get("OpenAI")).not.toContain("gpt-4o");
++  expect(groups.get("OpenAI EU")).toEqual(groups.get("OpenAI"));
++  expect(groups.get("Gateway")).toEqual(["text-embedding-3-small", "vectors"]);
++  expect(groups.get("Azure")).toEqual(["acme-vec"]);
++  expect(
++    initialTopicSetupDraft({
++      stored: { summary: null, embedding: null, clustering: null },
++      connections: embeddingConnections.slice(2),
++      facets: [],
++      enabledFacetIds: null,
++      traceIdleMs: null,
++    }).embedding,
++  ).toBeNull();
++  expect(
++    new Map(topicProviderGroups(embeddingConnections, "chat")).get("OpenAI"),
++  ).toContain("gpt-4o");
++});
++
+ it("preselects the highest-ranked recommended model across connections", () => {
+   expect(
+     pickRecommendedTopicModel("summary", [
+diff --git a/web/src/features/topics/topic-setup-flow.ts b/web/src/features/topics/topic-setup-flow.ts
+--- a/web/src/features/topics/topic-setup-flow.ts
++++ b/web/src/features/topics/topic-setup-flow.ts
+@@ -33,6 +33,7 @@ export type TopicSetupConnection = {
+   id: string;
+   provider: string;
+   adapter: string;
++  baseURL: string | null;
+   customModels: string[];
+   withDefaultModels: boolean;
+ };
+@@ -98,6 +99,10 @@ const GOOGLE_AI_STUDIO_EMBEDDING_MODELS = [
+   "gemini-embedding-2",
+ ];
+ const VERTEX_AI_EMBEDDING_MODELS = ["gemini-embedding-001"];
++const ADAPTERS_WITHOUT_EMBEDDINGS: string[] = [
++  LLMAdapter.Anthropic,
++  LLMAdapter.TypeSafe,
++];
+ 
+ export function isRecommendedTopicModel(
+   slot: "summary" | "embedding" | "clustering",
+@@ -132,42 +137,31 @@ export function topicModelsFor(
+   kind: "chat" | "embedding",
+   savedModel?: string | null,
+ ) {
++  if (kind === "embedding")
++    return embeddingModelsFor(connection, savedModel ?? null);
+   const chat = connection.withDefaultModels
+     ? (supportedModels[connection.adapter as keyof typeof supportedModels] ??
+       [])
+     : [];
+-  const embedding =
+-    kind === "embedding" && connection.withDefaultModels
+-      ? embeddingModelsFor(connection.adapter)
+-      : [];
+-  const models = Array.from(
+-    new Set(
+-      [savedModel, ...embedding, ...connection.customModels, ...chat].filter(
+-        (model): model is string => Boolean(model),
+-      ),
+-    ),
+-  );
+-  if (kind === "chat") return models;
+-  // Chat models stay pickable for embedding, but embedding-named ones come first.
+-  const isEmbedding = (model: string) => /embed/i.test(model);
+-  return [
+-    ...models.filter(isEmbedding),
+-    ...models.filter((m) => !isEmbedding(m)),
+-  ];
++  return uniqueModels([savedModel, ...connection.customModels, ...chat]);
+ }
+ 
+ export function topicProviderGroups(
+   connections: TopicSetupConnection[],
+   kind: "chat" | "embedding",
+-  savedModel?: string | null,
+-) {
+-  return connections.map(
+-    (connection) =>
+-      [connection.provider, topicModelsFor(connection, kind, savedModel)] as [
+-        string,
+-        string[],
+-      ],
+-  );
++  saved?: { provider: string; model: string } | null,
++): Array<[string, string[]]> {
++  const groups = connections.map((connection): [string, string[]] => [
++    connection.provider,
++    topicModelsFor(
++      connection,
++      kind,
++      saved?.provider === connection.provider ? saved.model : null,
++    ),
++  ]);
++  return kind === "embedding"
++    ? groups.filter(([, models]) => models.length > 0)
++    : groups;
+ }
+ 
+ /** @internal */
+@@ -240,17 +234,17 @@ export function initialTopicSetupDraft(input: {
+   const summaryGroups = topicProviderGroups(
+     input.connections,
+     "chat",
+-    input.stored.summary?.model,
++    input.stored.summary,
+   );
+   const embeddingGroups = topicProviderGroups(
+     input.connections,
+     "embedding",
+-    input.stored.embedding?.model,
++    input.stored.embedding,
+   );
+   const clusteringGroups = topicProviderGroups(
+     input.connections,
+     "chat",
+-    input.stored.clustering?.model,
++    input.stored.clustering,
+   );
+   return {
+     step: "questions",
+@@ -381,11 +375,52 @@ function topicQuestionDescription(name: string, stored: string | undefined) {
+   );
+ }
+ 
+-function embeddingModelsFor(adapter: string) {
+-  if (adapter === LLMAdapter.OpenAI || adapter === LLMAdapter.Azure)
+-    return OPENAI_EMBEDDING_MODELS;
+-  if (adapter === LLMAdapter.GoogleAIStudio)
++function uniqueModels(models: Array<string | null | undefined>) {
++  return Array.from(
++    new Set(models.filter((model): model is string => Boolean(model))),
++  );
++}
++
++function embeddingModelsFor(
++  connection: TopicSetupConnection,
++  savedModel: string | null,
++) {
++  if (ADAPTERS_WITHOUT_EMBEDDINGS.includes(connection.adapter)) return [];
++  const defaults = connection.withDefaultModels
++    ? defaultEmbeddingModels(connection)
++    : [];
++  const models = uniqueModels([
++    savedModel,
++    ...defaults,
++    ...connection.customModels,
++  ]);
++  const isEmbedding = (model: string) => /embed/i.test(model);
++  return [
++    ...models.filter(isEmbedding),
++    ...models.filter((m) => !isEmbedding(m)),
++  ];
++}
++
++// Azure deployments and OpenAI-compatible hosts name their own models.
++function defaultEmbeddingModels(connection: TopicSetupConnection) {
++  if (connection.adapter === LLMAdapter.OpenAI)
++    return isOpenAIHost(connection.baseURL) ? OPENAI_EMBEDDING_MODELS : [];
++  if (connection.adapter === LLMAdapter.GoogleAIStudio)
+     return GOOGLE_AI_STUDIO_EMBEDDING_MODELS;
+-  if (adapter === LLMAdapter.VertexAI) return VERTEX_AI_EMBEDDING_MODELS;
++  if (connection.adapter === LLMAdapter.VertexAI)
++    return VERTEX_AI_EMBEDDING_MODELS;
+   return [];
+ }
++
++/** A connection without a base URL calls `api.openai.com`. */
++function isOpenAIHost(baseURL: string | null) {
++  if (!baseURL) return true;
++  try {
++    const hostname = new URL(baseURL).hostname.replace(/\.$/, "");
++    return (
++      hostname === "api.openai.com" || hostname.endsWith(".api.openai.com")
++    );
++  } catch {
++    return false;
++  }
++}

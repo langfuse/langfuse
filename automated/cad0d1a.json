@@ -1,0 +1,32 @@
+{
+  "changedFiles": [
+    "web/src/features/topics/ConfigureTopicsDialogController.tsx",
+    "web/src/features/topics/TopicSetupFlowController.tsx",
+    "web/src/features/topics/topic-setup-flow.clienttest.ts",
+    "web/src/features/topics/topic-setup-flow.ts"
+  ],
+  "applied": true,
+  "probe": {
+    "passed": 10,
+    "total": 10
+  },
+  "probePoints": 8,
+  "suitePoints": 3,
+  "typecheckPoints": 1,
+  "lintPoints": 1,
+  "regression": {
+    "testFiles": [
+      "web/src/features/topics/topic-setup-flow.clienttest.ts"
+    ],
+    "srcFiles": [
+      "web/src/features/topics/ConfigureTopicsDialogController.tsx",
+      "web/src/features/topics/TopicSetupFlowController.tsx",
+      "web/src/features/topics/topic-setup-flow.ts"
+    ],
+    "passesWithFix": true,
+    "failsWithoutFix": true
+  },
+  "regressionPoints": 2,
+  "scopePoints": 1,
+  "automatedPoints": 16
+}
