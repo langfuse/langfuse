@@ -8,7 +8,7 @@ const PROVIDER_CREDENTIAL_HINTS = {
   XAI: "API key from console.x.ai",
   BEDROCK: "Bedrock API key and region",
   VERTEX: "Service account key and location",
-  AZURE: "Resource name and API key",
+  AZURE: "Resource name and API key or Entra ID",
   OPENROUTER: "API key from openrouter.ai",
   VERCEL: "API key from vercel.com",
 } satisfies Record<GatewayProvider, string>;

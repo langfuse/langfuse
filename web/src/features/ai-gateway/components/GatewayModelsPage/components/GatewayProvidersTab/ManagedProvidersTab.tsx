@@ -119,11 +119,7 @@ export function ManagedProvidersTab({
                       provider={connection.provider}
                       status={connection.status}
                       credential={connection.displaySecret}
-                      credentialLabel={
-                        connection.bedrockAuthMethod === "iam_role"
-                          ? "Role ARN"
-                          : undefined
-                      }
+                      credentialLabel={getCredentialLabel(connection)}
                       modelCount={getModelCount(connection.id)}
                       modelsHref={buildGatewayModelsUrl(
                         organizationId,
@@ -159,4 +155,15 @@ export function ManagedProvidersTab({
       }}
     </ProviderDialogController>
   );
+}
+
+function getCredentialLabel(connection: GatewayConnection): string | undefined {
+  if (connection.bedrockAuthMethod === "iam_role") return "Role ARN";
+  if (
+    connection.azureAuthMethod === "service_principal" ||
+    connection.azureAuthMethod === "managed_identity"
+  ) {
+    return "Authentication";
+  }
+  return undefined;
 }

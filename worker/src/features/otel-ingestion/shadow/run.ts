@@ -29,12 +29,14 @@ import {
   type ShadowRowKey,
   storedStartTime,
 } from "./verifyRows";
+import { threadCpuMsSince } from "./threadCpu";
 
 const SHADOW_RUN = "otel-rust-shadow";
 const METRIC_PREFIX = "langfuse.ingestion.otel.shadow.";
 
 type Sample = {
   input: Buffer;
+  parseMs?: number;
   context: Omit<OtelProcessingContext, "now">;
   /** The time TypeScript gave spans without a start and end time. */
   fallbackTime: string;
@@ -72,6 +74,7 @@ type TypeScriptRun = {
   /** The failure class; absent when the direct step completed. */
   error?: string;
   processMs: number;
+  assembleMs?: number;
 };
 
 type RustRun = {
@@ -155,14 +158,18 @@ export async function withOtelShadow(sample: Sample, direct: DirectStep) {
   const { step, recorded } = recordTypeScriptWrites(direct);
   const startedAt = performance.now();
   let error: string | undefined;
+  let assembleMs: number | undefined;
   try {
-    return await processOtelEvents(step);
+    const start = process.threadCpuUsage();
+    const eventInputs = step.processor.processToEvent(step.resourceSpans);
+    assembleMs = threadCpuMsSince(start);
+    return await processOtelEvents({ ...step, eventInputs });
   } catch (failure) {
     error = errorClass(failure);
     throw failure;
   } finally {
     const processMs = performance.now() - startedAt;
-    startRustComparison(sample, { recorded, error, processMs });
+    startRustComparison(sample, { recorded, error, processMs, assembleMs });
   }
 }
 
@@ -396,6 +403,18 @@ function report(
 ): void {
   const { projectId, fileKey } = sample.context;
   const bothOk = typeScript.error === undefined && rust.failedAt === undefined;
+  const { parseMs } = sample;
+  const { assembleMs } = typeScript;
+  if (bothOk && parseMs !== undefined && assembleMs !== undefined) {
+    const totalMs = parseMs + assembleMs;
+    recordDistribution(`${METRIC_PREFIX}ts_decode_thread_cpu_ms`, totalMs);
+    logger.info("OTEL TypeScript decode and event assembly", {
+      fileKey,
+      parse_thread_cpu_ms: parseMs,
+      assemble_thread_cpu_ms: assembleMs,
+      thread_cpu_ms: totalMs,
+    });
+  }
   // A failed side stopped part-way, so its writes say nothing about parity.
   // The same holds for a span TypeScript skipped, and for evaluation writes
   // after one of TypeScript's failed.
