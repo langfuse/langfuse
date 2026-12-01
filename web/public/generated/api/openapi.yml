@@ -5559,13 +5559,7 @@ paths:
         version. Use `GET /api/public/v3/prompts` instead.
 
 
-        Get a list of prompt names with versions and labels.
-
-
-        Unlike this endpoint, [`GET
-        /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts)
-        uses cursor-based pagination and returns each prompt's latest and
-        production version instead of all versions and labels.
+        Get a list of prompt names with versions and labels
       operationId: prompts_list
       tags:
         - Prompts

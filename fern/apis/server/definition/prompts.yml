@@ -88,10 +88,7 @@ service:
       availability:
         status: deprecated
         message: This endpoint will be removed in the next major Langfuse version. Use `GET /api/public/v3/prompts` instead.
-      docs: |
-        Get a list of prompt names with versions and labels.
-
-        Unlike this endpoint, [`GET /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts) uses cursor-based pagination and returns each prompt's latest and production version instead of all versions and labels.
+      docs: Get a list of prompt names with versions and labels
       method: GET
       path: /v2/prompts
       request:
