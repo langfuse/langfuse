@@ -60,11 +60,11 @@ it("kills a stalled fit and reports the deadline with the steps it finished", as
     NODE_ENV: "production",
   });
   const rejection = pending.catch((error: unknown) => error);
-  await vi.advanceTimersByTimeAsync(600_000);
+  await vi.advanceTimersByTimeAsync(450_000);
   const error = await rejection;
   expect(error).toBeInstanceOf(TopicsFitTimeout);
   expect(error).toMatchObject({
-    message: "Topics numerical fit exceeded 600 seconds",
+    message: "Topics numerical fit exceeded 450 seconds",
     profile: { steps: { neighbor_graph: 412000 } },
   });
   expect(child.kill).toHaveBeenCalledWith("SIGKILL");

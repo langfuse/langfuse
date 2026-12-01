@@ -20,7 +20,7 @@ export type TopicFitProfile = {
   cores: number;
 };
 
-const FIT_DEADLINE_MS = 600_000;
+const FIT_DEADLINE_MS = 450_000;
 
 export class TopicsFitTimeout extends Error {
   constructor(readonly profile: TopicFitProfile) {
