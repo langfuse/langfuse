@@ -117,10 +117,10 @@ function GatewayProviderCardFooter({
         <span className="flex items-center gap-2">
           <Link
             href={unpricedModelsHref}
-            className="text-dark-yellow focus-visible:ring-ring relative z-1 inline-flex items-center gap-1 rounded-sm text-xs transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:outline-hidden"
+            className="group text-dark-yellow focus-visible:ring-ring relative z-1 inline-flex items-center gap-1 rounded-sm text-xs focus-visible:ring-2 focus-visible:outline-hidden"
           >
             <TriangleAlert size="sm" color="inherit" aria-hidden />
-            <span className="underline underline-offset-2">
+            <span className="underline-offset-2 group-hover:underline">
               {unpricedModelCount} without price
             </span>
           </Link>
