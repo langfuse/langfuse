@@ -1183,6 +1183,16 @@ describe("AI Gateway model credential check", () => {
               name: "Qwen Retired",
               inference_offline_info: { offline_time: "2026-10-01" },
             },
+            {
+              model: "decision-model",
+              name: "Decision Model",
+              model_info: { max_output_tokens: 0 },
+            },
+            {
+              model: "decision-model-preview",
+              name: "Decision Model Preview",
+              model_info: { max_output_tokens: 0 },
+            },
           ],
         },
       });

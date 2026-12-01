@@ -27,11 +27,21 @@ const EMBEDDING_API_FORMATS: readonly GatewayApiFormat[] = [
   "openai.embeddings",
 ];
 
+// Model Studio's decision models speak TypeSafe System One (`/compatible-mode/v1/systemone`)
+// with max_output_tokens = 0 rather than OpenAI chat/responses/decisions or Anthropic Messages.
+const SYSTEM_ONE_DECISION_MODEL = /^decision-model(?:-|$)/i;
+
 // API contract: https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models
 const modelItemSchema = z.object({
   model: z.string(),
   name: z.string().nullish().catch(null),
   published_time: z.string().nullish().catch(null),
+  model_info: z
+    .object({
+      max_output_tokens: z.number().int().nonnegative().nullish().catch(null),
+    })
+    .nullish()
+    .catch(null),
   inference_offline_info: z
     .object({
       offline_time: z.string().nullish().catch(null),
@@ -117,7 +127,10 @@ export const alibabaCloudModelDiscoveryAdapter: ModelDiscoveryAdapter = {
       }
     };
 
-    appendModels(chatResult.models, CHAT_API_FORMATS);
+    appendModels(
+      chatResult.models.filter((item) => !isNonGenerativeDecisionModel(item)),
+      CHAT_API_FORMATS,
+    );
     appendModels(embeddingResult.models, EMBEDDING_API_FORMATS);
 
     const expiries = entries.flatMap(({ offlineAt }) =>
@@ -167,6 +180,13 @@ async function fetchModelPages(params: {
     }
   }
   return { success: false, error: "provider_error" };
+}
+
+function isNonGenerativeDecisionModel(item: AlibabaModelItem) {
+  return (
+    SYSTEM_ONE_DECISION_MODEL.test(item.model) ||
+    item.model_info?.max_output_tokens === 0
+  );
 }
 
 function toCreatedAt(publishedTime: string | null | undefined) {
