@@ -273,26 +273,39 @@ function FloatingController({
       {children({
         getTriggerProps: (triggerProps) => {
           const referenceProps = getReferenceProps(triggerProps);
-          return {
+          const triggerPropsWithRef = {
             ...referenceProps,
             ref: getTriggerRef(triggerProps?.ref),
+          };
+          // Tooltips must not own click. Callers often set onClick beside
+          // getTriggerProps, and an extra handler here replaces that action.
+          if (
+            !enabled ||
+            interaction !== "hover" ||
+            overlayRole !== "dialog"
+          ) {
+            return triggerPropsWithRef;
+          }
+          return {
+            ...triggerPropsWithRef,
             onClick: (event: React.MouseEvent<HTMLElement>) => {
+              callMergedClickHandler(referenceProps.onClick, event);
               if (
-                shouldOpenHoverCardOnClick(event, {
+                !shouldOpenHoverCardOnClick(event, {
                   enabled,
                   interaction,
                   role: overlayRole,
                 })
               ) {
-                // A mouse-enter open event keeps pointer-leave closing on the
-                // hover path. A click event would make useHover ignore leave.
-                context.onOpenChange(
-                  true,
-                  new MouseEvent("mouseenter"),
-                  "hover",
-                );
+                return;
               }
-              callMergedClickHandler(referenceProps.onClick, event);
+              // A mouse-enter open event keeps pointer-leave closing on the
+              // hover path. A click event would make useHover ignore leave.
+              context.onOpenChange(
+                true,
+                new MouseEvent("mouseenter"),
+                "hover",
+              );
             },
           };
         },
