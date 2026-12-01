@@ -180,6 +180,7 @@ const mocks = vi.hoisted(() => ({
   canUpdateOrgSettings: true,
   aiFeaturesEnabled: true,
   createProjectApiKey: vi.fn(),
+  uiCustomization: null as { hideBookACall: boolean } | null,
 }));
 
 vi.mock("@/src/env.mjs", () => ({ env: mocks.env }));
@@ -213,6 +214,10 @@ vi.mock("@/src/utils/api", () => ({
       },
     },
   },
+}));
+
+vi.mock("@/src/ee/features/ui-customization/useUiCustomization", () => ({
+  useUiCustomization: () => mocks.uiCustomization,
 }));
 
 vi.mock("@/src/features/projects/hooks", () => ({
@@ -308,6 +313,7 @@ describe("V4MigrationDetailsContent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "US";
+    mocks.uiCustomization = null;
     mocks.routerPush.mockResolvedValue(true);
     mocks.submitAgentMessage.mockResolvedValue(undefined);
     mocks.migrationData.evals = { status: "loaded", count: 0 };
@@ -1217,6 +1223,23 @@ describe("V4MigrationDetailsContent", () => {
     render(<V4MigrationDetailsContent projectId="project-1" />);
 
     expect(screen.queryByText("Walkthrough video")).not.toBeInTheDocument();
+  });
+
+  it("hides Book a call in the help footer when the instance hides it", () => {
+    const { unmount } = render(
+      <V4MigrationDetailsContent projectId="project-1" />,
+    );
+    expect(
+      screen.getByRole("link", { name: "Book a call" }),
+    ).toBeInTheDocument();
+    unmount();
+
+    mocks.uiCustomization = { hideBookACall: true };
+    render(<V4MigrationDetailsContent projectId="project-1" />);
+    expect(screen.queryByText("Book a call")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Email an engineer" }),
+    ).toBeInTheDocument();
   });
 
   it("shows the preview-toggle section only when the session can toggle v4", () => {
