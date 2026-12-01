@@ -89,7 +89,7 @@ assert_file_contains \
 
 assert_file_contains \
   "$repo_copy/.env.test" \
-  'DATABASE_URL="postgresql://postgres:postgres@localhost:5432/langfuse_test"' \
+  'DATABASE_URL="postgresql://postgres:postgres@localhost:5432/langfuse_test?connection_limit=5"' \
   "setup.sh should preserve the existing .env.test on rerun"
 
 assert_file_contains \
