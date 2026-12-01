@@ -1,4 +1,8 @@
-import type { SpanIO, ToolDefinition } from "../../../../types";
+import type {
+  NormalizedMessage,
+  SpanIO,
+  ToolDefinition,
+} from "../../../../types";
 
 import type { NormalizedIOFixture } from "../../__tests__/fixture-types";
 
@@ -642,6 +646,83 @@ export const capturedTraceFixtures: NormalizedIOFixture[] = [
             },
           ],
           source: "output",
+        },
+      ],
+      toolDefinitions: [],
+    },
+  },
+];
+
+// AI SDK generateText result objects logged as observation output: the answer sits under a top-level `text`.
+const userQuestion: NormalizedMessage = {
+  source: "input",
+  role: "user",
+  parts: [{ type: "text", text: "When does order 42 ship?" }],
+};
+export const aiSdkResultTextFixtures: NormalizedIOFixture[] = [
+  {
+    name: "keeps a result object's text beside its tool calls",
+    spanIO: {
+      input: [{ role: "user", content: "When does order 42 ship?" }],
+      output: {
+        text: "Let me check the order.",
+        toolCalls: [
+          {
+            toolCallId: "call_1",
+            toolName: "lookup_order",
+            args: { id: "42" },
+          },
+        ],
+      },
+      metadata: undefined,
+    },
+    expected: {
+      messages: [
+        userQuestion,
+        {
+          source: "output",
+          role: "assistant",
+          parts: [
+            { type: "text", text: "Let me check the order." },
+            {
+              type: "tool-call",
+              toolCallId: "call_1",
+              toolName: "lookup_order",
+              input: { id: "42" },
+            },
+          ],
+        },
+      ],
+      toolDefinitions: [],
+    },
+  },
+  {
+    name: "reads a result object's text and reasoning when it has no tool calls",
+    spanIO: {
+      input: [{ role: "user", content: "When does order 42 ship?" }],
+      output: {
+        text: "Order 42 ships on Monday.",
+        reasoningText: "The order record shows a Monday dispatch.",
+        toolCalls: [],
+      },
+      metadata: undefined,
+    },
+    expected: {
+      messages: [
+        userQuestion,
+        {
+          source: "output",
+          role: "assistant",
+          parts: [
+            {
+              type: "reasoning",
+              content: {
+                kind: "text",
+                text: "The order record shows a Monday dispatch.",
+              },
+            },
+            { type: "text", text: "Order 42 ships on Monday." },
+          ],
         },
       ],
       toolDefinitions: [],
