@@ -194,7 +194,8 @@ overrides:
   # still declare ^10 at their latest releases, which resolves to 10.2.6.
   # Those packages only call Minimatch#match / minimatch(). 3.x and 9.x stay
   # put: glob 10 and eslint-plugin-react depend on the older APIs.
-  "minimatch@10": 11.0.1
+  # CVE-2026-140008: quadratic wildcard compile time, fixed in 11.0.7.
+  "minimatch@10": 11.0.7
   # next-auth 4.24.x caps its optional nodemailer peer at ^7 but contains no
   # nodemailer imports (we pass a custom sendVerificationRequest); without this
   # pnpm auto-installs a second, unused nodemailer@7 instance for web.
