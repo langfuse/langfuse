@@ -445,6 +445,22 @@ describe("chbApiClient", () => {
       expect(attachedPlan.scheduled).toBeUndefined();
     });
 
+    it("drops a scheduled object that is missing its type instead of failing the read", async () => {
+      onChb(
+        jsonResponse(200, {
+          id: "plan_1",
+          scheduled: { when: "billing_cycle_end" },
+        }),
+      );
+
+      const attachedPlan = await client().getAttachedPlan({
+        chOrganizationId: CH_ORG_ID,
+      });
+
+      expect(attachedPlan.id).toBe("plan_1");
+      expect(attachedPlan.scheduled).toBeNull();
+    });
+
     it("parses a bill without usage instead of failing the whole batch", async () => {
       onChb(
         jsonResponse(200, [

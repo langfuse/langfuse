@@ -44,7 +44,8 @@ export class ChbPaymentRequiredError extends ChbApiError {
 
 // A pending change on the attached plan, as GET /attachedplan reports it.
 // Kept permissive (no discriminated union) because this is a read path that
-// renders the billing page: an unknown type must degrade, not throw.
+// renders the billing page: an unknown or incomplete payload must degrade,
+// not throw.
 const ChbAttachedPlanScheduledSchema = z.object({
   type: z.string(), // "upgrade" | "downgrade" | "cancel"
   planCode: z.string().nullish(), // upgrade / downgrade target
@@ -77,7 +78,7 @@ const ChbAttachedPlanSchema = z.object({
         .nullish(),
     })
     .nullish(),
-  scheduled: ChbAttachedPlanScheduledSchema.nullish(),
+  scheduled: ChbAttachedPlanScheduledSchema.nullish().catch(null),
 });
 export type ChbAttachedPlan = z.infer<typeof ChbAttachedPlanSchema>;
 
