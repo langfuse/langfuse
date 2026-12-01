@@ -17,6 +17,7 @@ import {
   useCallback,
 } from "react";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
+import { getDefaultObservationTypes } from "./defaultObservationTypes";
 import {
   type UseSidebarFilterStateOptions,
   useSidebarFilterState,
@@ -41,6 +42,7 @@ import {
   DEFAULT_SIDEBAR_IMPLICIT_ENVIRONMENT_CONFIG,
   type ObservationLevelType,
   type FilterState,
+  getGenerationLikeTypes,
   BatchExportTableName,
   type ObservationType,
   TableViewPresetTableName,
@@ -316,16 +318,10 @@ export default function ObservationsTable({
             column: "type",
             type: "stringOptions",
             operator: "any of",
-            value: [
-              "GENERATION",
-              "AGENT",
-              "TOOL",
-              "CHAIN",
-              "RETRIEVER",
-              "EVALUATOR",
-              "EMBEDDING",
-              "GUARDRAIL",
-            ],
+            value: getDefaultObservationTypes(getGenerationLikeTypes(), {
+              promptName,
+              promptVersion,
+            }),
           },
         ]
       : [],
