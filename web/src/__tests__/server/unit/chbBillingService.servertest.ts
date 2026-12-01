@@ -279,7 +279,7 @@ describe("chbBillingService", () => {
         name: "Org",
         email: "user@example.com",
         planCode: "LANGFUSE_PRO",
-        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing`,
+        returnUrl: `https://cloud.langfuse.com/organization/${ORG_ID}/settings/billing?checkout=return`,
         idempotencyKey: `chb.checkout.create:orgId=${ORG_ID}:planCode=LANGFUSE_PRO:op=op-checkout`,
       });
       // Claimed with the guarded statement, never a blind read-then-write.

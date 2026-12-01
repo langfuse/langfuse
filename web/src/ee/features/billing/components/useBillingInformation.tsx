@@ -140,7 +140,7 @@ export const useBillingInformation = (): UseBillingInformationResult => {
  * webhook changed it behind the page. The session carries the plan and the
  * attached-plan id the billing page gates on; the billing queries carry
  * payment and period state and are refetched only once a plan is attached.
- * Resolves to whether the organization now has an attached plan.
+ * Resolves to the organization's refreshed ClickHouse Billing block, if any.
  */
 export const useRefreshChbBillingState = (orgId: string | undefined) => {
   const { update: updateSession } = useSession();
@@ -148,11 +148,9 @@ export const useRefreshChbBillingState = (orgId: string | undefined) => {
 
   return async () => {
     const session = await updateSession();
-    const hasAttachedPlan = Boolean(
-      session?.user?.organizations.find((org) => org.id === orgId)?.cloudConfig
-        ?.clickhouse?.attachedPlanId,
-    );
-    if (hasAttachedPlan) await utils.cloudBilling.invalidate();
-    return hasAttachedPlan;
+    const chb = session?.user?.organizations.find((org) => org.id === orgId)
+      ?.cloudConfig?.clickhouse;
+    if (chb?.attachedPlanId) await utils.cloudBilling.invalidate();
+    return chb;
   };
 };
