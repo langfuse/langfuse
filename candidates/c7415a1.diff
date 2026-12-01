@@ -1,0 +1,80 @@
+diff --git a/packages/shared/src/server/query-ast/binds.test.ts b/packages/shared/src/server/query-ast/binds.test.ts
+--- a/packages/shared/src/server/query-ast/binds.test.ts
++++ b/packages/shared/src/server/query-ast/binds.test.ts
+@@ -961,6 +961,40 @@ describe("typed params from the column registry", () => {
+     );
+   });
+ 
++  it("binds distinct Map values as separate placeholders, and equal ones as one", () => {
++    const mapOf = (k: string) =>
++      typedValue<Record<string, string>>(
++        new Map([["k", k]]),
++        "Map(String, String)",
++      );
++    const { sql, params } = compile(
++      getClickhouseKysely()
++        .selectFrom("scores")
++        .select("id")
++        .where((eb) =>
++          eb.or([
++            eb("metadata", "=", { k: "a" }),
++            eb("metadata", "=", { k: "b" }),
++            eb("metadata", "=", { k: "a" }),
++            eb("metadata", "=", mapOf("a")),
++            eb("metadata", "=", mapOf("b")),
++          ]),
++        ),
++    );
++    const names = [
++      ...sql.matchAll(/metadata = \{(p\d+):Map\(String, String\)\}/g),
++    ].map(([, name]) => name);
++    expect(names.map((name) => params[name])).toEqual([
++      { k: "a" },
++      { k: "b" },
++      { k: "a" },
++      new Map([["k", "a"]]),
++      new Map([["k", "b"]]),
++    ]);
++    expect(names[2]).toBe(names[0]);
++    expect(new Set(names).size).toBe(4);
++  });
++
+   it("interns the same typed value to one placeholder across UNION branches", () => {
+     const { sql, params } = compile(
+       getClickhouseKysely()
+diff --git a/packages/shared/src/server/query-ast/compiler.ts b/packages/shared/src/server/query-ast/compiler.ts
+--- a/packages/shared/src/server/query-ast/compiler.ts
++++ b/packages/shared/src/server/query-ast/compiler.ts
+@@ -142,7 +142,8 @@ const DATE_WRAPPER_FNS = new Set([
+ 
+ // Interning key for a bound value: equal keys share one placeholder within a
+ // compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
+-// → `t:["b",2]` bind as two placeholders.
++// → `t:["b",2]` bind as two placeholders. The client sends a `Map` or any
++// other object as its entries in order, so both key on those entries.
+ function canonicalParamValue(value: unknown): string {
+   if (value instanceof TypedParam) {
+     return `typed:${canonicalParamValue(value.value)}`;
+@@ -154,9 +155,22 @@ function canonicalParamValue(value: unknown): string {
+   if (Array.isArray(value)) {
+     return `a:${JSON.stringify(value)}`;
+   }
++  if (value instanceof Map) return `m:${canonicalEntries(value)}`;
++  if (value !== null && typeof value === "object") {
++    return `o:${canonicalEntries(Object.entries(value))}`;
++  }
+   return `${typeof value}:${String(value)}`;
+ }
+ 
++function canonicalEntries(entries: Iterable<[unknown, unknown]>): string {
++  return JSON.stringify(
++    Array.from(entries, ([key, entry]) => [
++      canonicalParamValue(key),
++      canonicalParamValue(entry),
++    ]),
++  );
++}
++
+ // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
+ // `DateTime64`.
+ const DATETIME_BIND = /^DateTime\(/;

@@ -1,0 +1,68 @@
+diff --git a/packages/shared/src/server/query-ast/binds.test.ts b/packages/shared/src/server/query-ast/binds.test.ts
+--- a/packages/shared/src/server/query-ast/binds.test.ts
++++ b/packages/shared/src/server/query-ast/binds.test.ts
+@@ -961,6 +961,31 @@ describe("typed params from the column registry", () => {
+     );
+   });
+ 
++  it("binds distinct objects against a Map column as separate placeholders", () => {
++    const { sql, params } = compile(
++      getClickhouseKysely()
++        .selectFrom("scores")
++        .select("id")
++        .where((eb) =>
++          eb.or([
++            eb("metadata", "=", { k: "a" }),
++            eb("metadata", "=", { k: "b" }),
++            eb("metadata", "=", { k: "a" }),
++          ]),
++        ),
++    );
++    const names = [
++      ...sql.matchAll(/metadata = \{(p\d+):Map\(String, String\)\}/g),
++    ].map(([, name]) => name);
++    expect(names.map((name) => params[name])).toEqual([
++      { k: "a" },
++      { k: "b" },
++      { k: "a" },
++    ]);
++    expect(names[0]).toBe(names[2]);
++    expect(names[0]).not.toBe(names[1]);
++  });
++
+   it("interns the same typed value to one placeholder across UNION branches", () => {
+     const { sql, params } = compile(
+       getClickhouseKysely()
+diff --git a/packages/shared/src/server/query-ast/compiler.ts b/packages/shared/src/server/query-ast/compiler.ts
+--- a/packages/shared/src/server/query-ast/compiler.ts
++++ b/packages/shared/src/server/query-ast/compiler.ts
+@@ -142,7 +142,11 @@ const DATE_WRAPPER_FNS = new Set([
+ 
+ // Interning key for a bound value: equal keys share one placeholder within a
+ // compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
+-// → `t:["b",2]` bind as two placeholders.
++// → `t:["b",2]` bind as two placeholders. A `Map(…)` value, a JS `Map` or a
++// plain object, keys by its entries in the order the client writes them into
++// the map literal: `{ k: "a" }` → `m:[["string:k","string:a"]]`. Each entry
++// keys like a value of its own, so a bigint (which `JSON.stringify` rejects)
++// or a nested `Date` stays distinct.
+ function canonicalParamValue(value: unknown): string {
+   if (value instanceof TypedParam) {
+     return `typed:${canonicalParamValue(value.value)}`;
+@@ -154,6 +158,16 @@ function canonicalParamValue(value: unknown): string {
+   if (Array.isArray(value)) {
+     return `a:${JSON.stringify(value)}`;
+   }
++  if (typeof value === "object" && value !== null) {
++    const entries: [unknown, unknown][] =
++      value instanceof Map ? [...value.entries()] : Object.entries(value);
++    return `m:${JSON.stringify(
++      entries.map(([key, entry]) => [
++        canonicalParamValue(key),
++        canonicalParamValue(entry),
++      ]),
++    )}`;
++  }
+   return `${typeof value}:${String(value)}`;
+ }
+ 

@@ -1,0 +1,63 @@
+diff --git a/packages/shared/src/server/query-ast/binds.test.ts b/packages/shared/src/server/query-ast/binds.test.ts
+--- a/packages/shared/src/server/query-ast/binds.test.ts
++++ b/packages/shared/src/server/query-ast/binds.test.ts
+@@ -961,6 +961,31 @@ describe("typed params from the column registry", () => {
+     );
+   });
+ 
++  it("binds different Map values as separate placeholders and equal ones as one", () => {
++    const { sql, params } = compile(
++      getClickhouseKysely()
++        .selectFrom("scores")
++        .select("id")
++        .where((eb) =>
++          eb.or([
++            eb("metadata", "=", { k: "a" }),
++            eb("metadata", "=", { k: "b" }),
++            eb("metadata", "=", { k: "a" }),
++          ]),
++        ),
++    );
++    const names = [
++      ...sql.matchAll(/metadata = \{(p\d+):Map\(String, String\)\}/g),
++    ].map(([, name]) => name);
++    expect(names.map((name) => params[name])).toEqual([
++      { k: "a" },
++      { k: "b" },
++      { k: "a" },
++    ]);
++    expect(names[0]).toBe(names[2]);
++    expect(names[1]).not.toBe(names[0]);
++  });
++
+   it("interns the same typed value to one placeholder across UNION branches", () => {
+     const { sql, params } = compile(
+       getClickhouseKysely()
+diff --git a/packages/shared/src/server/query-ast/compiler.ts b/packages/shared/src/server/query-ast/compiler.ts
+--- a/packages/shared/src/server/query-ast/compiler.ts
++++ b/packages/shared/src/server/query-ast/compiler.ts
+@@ -154,9 +154,24 @@ function canonicalParamValue(value: unknown): string {
+   if (Array.isArray(value)) {
+     return `a:${JSON.stringify(value)}`;
+   }
++  // A `Map(…)` value. The client sends a JS Map, or any other object, as its
++  // entries in iteration order, so the key keeps that order.
++  if (value instanceof Map) return `m:${canonicalEntries(value.entries())}`;
++  if (typeof value === "object" && value !== null) {
++    return `m:${canonicalEntries(Object.entries(value))}`;
++  }
+   return `${typeof value}:${String(value)}`;
+ }
+ 
++function canonicalEntries(entries: Iterable<[unknown, unknown]>): string {
++  return JSON.stringify(
++    Array.from(entries, ([key, entry]) => [
++      canonicalParamValue(key),
++      canonicalParamValue(entry),
++    ]),
++  );
++}
++
+ // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
+ // `DateTime64`.
+ const DATETIME_BIND = /^DateTime\(/;

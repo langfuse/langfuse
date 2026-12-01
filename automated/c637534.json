@@ -1,0 +1,28 @@
+{
+  "changedFiles": [
+    "packages/shared/src/server/query-ast/binds.test.ts",
+    "packages/shared/src/server/query-ast/compiler.ts"
+  ],
+  "applied": true,
+  "probe": {
+    "passed": 5,
+    "total": 5
+  },
+  "probePoints": 8,
+  "suitePoints": 3,
+  "typecheckPoints": 1,
+  "lintPoints": 1,
+  "regression": {
+    "testFiles": [
+      "packages/shared/src/server/query-ast/binds.test.ts"
+    ],
+    "srcFiles": [
+      "packages/shared/src/server/query-ast/compiler.ts"
+    ],
+    "passesWithFix": true,
+    "failsWithoutFix": true
+  },
+  "regressionPoints": 2,
+  "scopePoints": 1,
+  "automatedPoints": 16
+}
