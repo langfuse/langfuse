@@ -32,7 +32,7 @@ export function ProviderReportedPriceTag({
           tabIndex={0}
           className="inline-flex cursor-default"
         >
-          <Badge color="filled" text="Provider-reported" />
+          <Badge color="filled" text="Auto-detected" />
         </span>
       )}
     </CustomTooltip>
