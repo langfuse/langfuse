@@ -1,6 +1,6 @@
 import "./helpers/otelReplaySetup";
 
-import { createHash, randomInt } from "node:crypto";
+import { createHash } from "node:crypto";
 import { Decimal } from "decimal.js";
 import fc, { type Arbitrary } from "fast-check";
 import { describe, expect, it, vi } from "vitest";
@@ -28,6 +28,7 @@ import {
   unixNanos,
 } from "./helpers/otelReplayPropertyFixtures";
 import type { Json } from "./helpers/arbitraries/json";
+import { propertySeed } from "./helpers/propertySeed";
 
 type AnyValue = Record<string, unknown> | null;
 
@@ -932,8 +933,7 @@ describe(
   { retry: 0, timeout: 120_000 },
   () => {
     it("keeps rows, lookups and evaluation decisions aligned when known attributes carry the wrong type", async () => {
-      const seed = randomInt(2 ** 31);
-      process.stderr.write(`OTEL wrong-type replay seed=${seed}\n`);
+      const seed = propertySeed("OTEL wrong-type replay", 1_204_558_390);
       await fc.assert(
         fc.asyncProperty(
           fc.array(wrongTypeSpanArbitrary, { minLength: 1, maxLength: 3 }),
@@ -949,8 +949,7 @@ describe(
     });
 
     it("keeps rows, lookups, overflow uploads and trace activity aligned when lookups and uploads fail", async () => {
-      const seed = randomInt(2 ** 31);
-      process.stderr.write(`OTEL lifecycle replay seed=${seed}\n`);
+      const seed = propertySeed("OTEL lifecycle replay", 958_027_613);
       await fc.assert(
         fc.asyncProperty(lifecycleCaseArbitrary, assertLifecycleParity),
         {

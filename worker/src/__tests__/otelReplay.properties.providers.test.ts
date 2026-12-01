@@ -1,6 +1,5 @@
 import "./helpers/otelReplaySetup";
 
-import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import fc, { type Arbitrary } from "fast-check";
 import { isDeepStrictEqual } from "node:util";
@@ -21,6 +20,7 @@ import {
   paddedHex,
 } from "./helpers/otelReplayPropertyFixtures";
 import { type Json, recursiveJsonArbitrary } from "./helpers/arbitraries/json";
+import { propertySeed } from "./helpers/propertySeed";
 import {
   attributeKeysNamedIn,
   objectKeysReadBy,
@@ -1112,8 +1112,8 @@ const processorAttributeReplayArbitrary: Arbitrary<ProviderReplaySeed> =
   });
 
 // Spans the two paths must read the same way: one without attributes, model
-// parameters encoded three times, an integer above 2^53, and a generation
-// whose prompt version is the number 1e21.
+// parameters encoded three times, an integer above 2^53, a generation whose
+// prompt version is the number 1e21, and a request model that is JSON text.
 const directedEvaluationExamples: ProviderReplaySeed[][] = [
   [genericProviderSeed([])],
   ...[
@@ -1133,6 +1133,7 @@ const directedEvaluationExamples: ProviderReplaySeed[][] = [
       scope: "ai",
     },
   ],
+  [genericProviderSeed([{ key: "gen_ai.request.model", value: "[]" }])],
 ];
 
 // Rust strings cannot hold a lone surrogate, and a `__proto__` key is lost
@@ -1247,8 +1248,7 @@ describe(
   { retry: 0, timeout: 120_000 },
   () => {
     it("stores the same row and gives evaluation the same observation for the attributes the TypeScript processor reads", async () => {
-      const seed = randomInt(2 ** 31);
-      process.stderr.write(`OTEL attribute replay seed=${seed}\n`);
+      const seed = propertySeed("OTEL attribute replay", 1_873_406_251);
       await fc.assert(
         fc.asyncProperty(
           fc.array(
@@ -1270,8 +1270,7 @@ describe(
     });
 
     it("keeps provider fallback and serialized-value parity", async () => {
-      const seed = randomInt(2 ** 31);
-      process.stderr.write(`OTEL provider replay seed=${seed}\n`);
+      const seed = propertySeed("OTEL provider replay", 736_190_482);
       await fc.assert(
         fc.asyncProperty(
           fc.array(

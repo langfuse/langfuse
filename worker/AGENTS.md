@@ -130,6 +130,7 @@
 - Keep tests independent; no ordering assumptions.
 - Before enabling `isolate: false`, make every file restore its timers, environment/global stubs, spies, listeners, mutable module state, and pending work in `afterAll`. Delete only its own database rows and Redis keys; close private clients while keeping reused singletons open. Module mocks need an explicit reset contract or file isolation.
 - Verify reused workers with at least two recorded shuffle seeds and one worker (`--sequence.shuffle.files --sequence.seed=<seed> --maxWorkers=1`). Order-dependent failures must stay red; fix the leak without retries or wider timeouts.
+- fast-check properties in gating tests take a checked-in seed through `propertySeed` (`src/__tests__/helpers/propertySeed.ts`; `FAST_CHECK_SEED` overrides it), never a random one; add each fixed counterexample as a directed example, and leave random seeds to `.github/workflows/property-exploration.yml`.
 - Avoid editing `dist/*` directly.
 - Coordinate shared changes with `../packages/shared`.
 - Changes to `src/features/blobstorage/` (export pipeline, enrichment logic,
