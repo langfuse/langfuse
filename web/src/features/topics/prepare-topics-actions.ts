@@ -27,8 +27,14 @@ type TopicAction = {
 
 export const NO_WRITE_ACCESS = "You need permission to edit Topics.";
 
-function createDisabledReason(state: AutomaticProcessingState) {
+function createDisabledReason(
+  state: AutomaticProcessingState,
+  kind: "live maps" | "snapshots",
+) {
   if (state.status === "unconfigured") return "Set up Topics first.";
+  if (state.status === "paused") return "Topics is paused.";
+  if (state.status === "off")
+    return `Turn on Topics in Settings to create ${kind}.`;
   return undefined;
 }
 
@@ -51,7 +57,7 @@ export function refreshMapDisabledReason({
   if (!canWrite) return NO_WRITE_ACCESS;
   if (state.status === "paused") return "Topics is paused.";
   if (state.status !== "on")
-    return "Turn on automatic processing to refresh this map.";
+    return "Turn on Topics in Settings to refresh this map.";
   if (rule.enabled === false)
     return "Turn on live updates to refresh this map.";
   if (setupActive) return "This map's first topics are still being built.";
@@ -158,7 +164,7 @@ export function prepareTopicsActions({
         onSelect: onNewMap,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : (createDisabledReason(state) ?? mapDisabledReason),
+          : (createDisabledReason(state, "live maps") ?? mapDisabledReason),
       }
     : null;
   const newSnapshot = onNewSnapshot
@@ -166,7 +172,7 @@ export function prepareTopicsActions({
         onSelect: onNewSnapshot,
         disabledReason: !canWrite
           ? NO_WRITE_ACCESS
-          : createDisabledReason(state),
+          : createDisabledReason(state, "snapshots"),
       }
     : null;
   if (!mapPickerShown) {

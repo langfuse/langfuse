@@ -42,7 +42,6 @@ import {
 } from "./TopicsResultsViewSelect";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
-import { AutomaticProcessingDialogController } from "./AutomaticProcessingDialogController";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
 import { TopicSetupFlowController } from "./TopicSetupFlowController";
 import { TopicSetupNotice } from "./TopicSetupNotice";
@@ -252,44 +251,37 @@ function TopicsWorkspaceView({
       settings={modelSettings.configure.settings}
     >
       {({ openDialog: openConfigure }) => (
-        <AutomaticProcessingDialogController
-          {...modelSettings.automaticProcessing.dialog}
+        <ConfirmationDialogController<TopicDeleteTarget>
+          title={(target) =>
+            target.kind === "rule" ? "Delete live map" : "Delete snapshot"
+          }
+          text={(target) =>
+            target.kind === "rule"
+              ? `This stops live updates and permanently deletes “${target.name}” along with its clustering runs. Existing trace summaries and facets stay intact.`
+              : `This permanently deletes the snapshot “${target.name}” and its clustering runs. Existing trace summaries and facets stay intact.`
+          }
+          confirmationText={(target) => target.name}
+          confirmLabel="Delete"
+          variant="destructive"
+          error={(deleteRule.error ?? deleteAnalysis.error)?.message}
+          onAfterDismiss={() => {
+            deleteRule.reset();
+            deleteAnalysis.reset();
+          }}
+          onConfirm={confirmDeleteMap}
         >
-          {({ openDialog: openAutomaticProcessing }) => (
-            <ConfirmationDialogController<TopicDeleteTarget>
-              title={(target) =>
-                target.kind === "rule" ? "Delete live map" : "Delete snapshot"
-              }
-              text={(target) =>
-                target.kind === "rule"
-                  ? `This stops live updates and permanently deletes “${target.name}” along with its clustering runs. Existing trace summaries and facets stay intact.`
-                  : `This permanently deletes the snapshot “${target.name}” and its clustering runs. Existing trace summaries and facets stay intact.`
-              }
-              confirmationText={(target) => target.name}
-              confirmLabel="Delete"
-              variant="destructive"
-              error={(deleteRule.error ?? deleteAnalysis.error)?.message}
-              onAfterDismiss={() => {
-                deleteRule.reset();
-                deleteAnalysis.reset();
-              }}
-              onConfirm={confirmDeleteMap}
-            >
-              {({ openDialog: openDeleteDialog }) => (
-                <TopicsWorkspaceContent
-                  projectId={projectId}
-                  facets={facets}
-                  canWrite={canWrite}
-                  modelSettings={modelSettings}
-                  openConfigure={openConfigure}
-                  openSetup={openSetup}
-                  openAutomaticProcessing={openAutomaticProcessing}
-                  openDeleteDialog={openDeleteDialog}
-                />
-              )}
-            </ConfirmationDialogController>
+          {({ openDialog: openDeleteDialog }) => (
+            <TopicsWorkspaceContent
+              projectId={projectId}
+              facets={facets}
+              canWrite={canWrite}
+              modelSettings={modelSettings}
+              openConfigure={openConfigure}
+              openSetup={openSetup}
+              openDeleteDialog={openDeleteDialog}
+            />
           )}
-        </AutomaticProcessingDialogController>
+        </ConfirmationDialogController>
       )}
     </ConfigureTopicsDialogController>
   );
@@ -297,7 +289,6 @@ function TopicsWorkspaceView({
 
 type TopicsWorkspaceContentProps = TopicsWorkspaceViewProps & {
   openConfigure: () => void;
-  openAutomaticProcessing: (initialEnabled: boolean) => void;
   openDeleteDialog: (target: TopicDeleteTarget) => void;
 };
 
@@ -308,7 +299,6 @@ function TopicsWorkspaceContent({
   modelSettings,
   openConfigure,
   openSetup,
-  openAutomaticProcessing,
   openDeleteDialog,
 }: TopicsWorkspaceContentProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -575,9 +565,6 @@ function TopicsWorkspaceContent({
     setHistoryOpen(true);
   }
   const automaticProcessing = modelSettings.automaticProcessing;
-  function turnAutomaticProcessingBackOn() {
-    openAutomaticProcessing(true);
-  }
 
   const mapCount =
     (maps.data?.rules.length ?? 0) + (maps.data?.analyses.length ?? 0);
@@ -882,7 +869,7 @@ function TopicsWorkspaceContent({
                   onStart={openSetup}
                   startBlockedReason={setupBlockedReason}
                   onKeepOff={automaticProcessing.clearPause}
-                  onTurnBackOn={turnAutomaticProcessingBackOn}
+                  onTurnBackOn={openConfigure}
                   showOnboarding={landingShown}
                 />
                 {waitingForTraces ? (

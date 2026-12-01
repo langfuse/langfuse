@@ -445,3 +445,32 @@ export const TestRefreshCooldown = meta.story({
     );
   },
 });
+
+export const TestRefreshWhileTopicsOff = meta.story({
+  name: "(Test) Refresh says why while Topics is off",
+  args: {
+    refreshDisabledReason: refreshMapDisabledReason({
+      canWrite: true,
+      state: { status: "off" },
+      rule: { enabled: true, refresh: { availableAt: null, running: false } },
+      setupActive: false,
+      now,
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const picker = await openPicker(canvasElement);
+    await userEvent.click(
+      picker.getByRole("button", { name: "Actions for All traces" }),
+    );
+    const body = within(canvasElement.ownerDocument.body);
+    const refreshItem = await body.findByRole("menuitem", {
+      name: /^Refresh/,
+    });
+    await expect(refreshItem).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() =>
+      expect(
+        body.getByText("Turn on Topics in Settings to refresh this map."),
+      ).toBeVisible(),
+    );
+  },
+});

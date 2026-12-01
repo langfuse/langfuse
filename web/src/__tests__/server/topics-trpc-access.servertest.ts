@@ -343,9 +343,19 @@ describe("Topics tRPC access", () => {
           }),
         ).rejects.toThrow("Facet not found in this project."),
       saveRule: async () => {
+        // Topics is off in this fixture, so creating is refused before facets are read.
         await expect(
           admin.saveRule({
             projectId,
+            name: "Foreign facet",
+            filter: [],
+            facetIds: [b.facetId],
+          }),
+        ).rejects.toThrow("Turn on Topics in Settings to create live maps.");
+        await expect(
+          admin.saveRule({
+            projectId,
+            id: a.ruleId,
             name: "Foreign facet",
             filter: [],
             facetIds: [b.facetId],
