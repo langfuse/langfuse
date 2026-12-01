@@ -200,7 +200,7 @@ types:
         docs: Config object of the most recent prompt version that matches the filters (if any are provided)
 
   PromptMetaV3:
-    docs: A prompt name with fields of its latest version. Filters select prompts with at least one matching version; the fields always describe the latest version.
+    docs: A prompt with its latest and production version. Filters select prompts with at least one matching version; the returned fields always describe the latest and the production version. Fetch a version with `GET /api/public/v2/prompts/{promptName}` for its content and config.
     properties:
       name: string
       type:
@@ -211,13 +211,12 @@ types:
         docs: Tags of the prompt. Tags are shared across all versions.
       latestVersion: integer
       latestVersionCreatedAt: datetime
-      latestVersionLastUpdatedAt: datetime
-      latestConfig:
-        type: unknown
-        docs: Config object of the latest version.
       productionVersion:
         type: nullable<integer>
         docs: Version assigned the production label, or null when no version is assigned.
+      productionVersionCreatedAt:
+        type: nullable<datetime>
+        docs: Creation time of the production version, or null when no version is assigned.
 
   CreatePromptRequest:
     discriminated: false

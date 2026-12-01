@@ -182,12 +182,11 @@ export const getPromptsMetaWithCursor = async (
       latest.tags,
       latest.version AS "latestVersion",
       latest.created_at AS "latestVersionCreatedAt",
-      latest.updated_at AS "latestVersionLastUpdatedAt",
-      latest.config AS "latestConfig",
-      production.version AS "productionVersion"
+      production.version AS "productionVersion",
+      production.created_at AS "productionVersionCreatedAt"
     FROM page_names n
     CROSS JOIN LATERAL (
-      SELECT p.type, p.tags, p.version, p.created_at, p.updated_at, p.config
+      SELECT p.type, p.tags, p.version, p.created_at
       FROM prompts p
       WHERE p."project_id" = ${projectId}
         AND p.name = n.name
@@ -195,7 +194,7 @@ export const getPromptsMetaWithCursor = async (
       LIMIT 1
     ) latest
     LEFT JOIN LATERAL (
-      SELECT p.version
+      SELECT p.version, p.created_at
       FROM prompts p
       WHERE p."project_id" = ${projectId}
         AND p.name = n.name
@@ -251,9 +250,9 @@ type PromptsMetaV3 = {
   tags: string[];
   latestVersion: number;
   latestVersionCreatedAt: Date;
-  latestVersionLastUpdatedAt: Date;
-  latestConfig: unknown; // json object
+  // Both production fields are null when no version carries the production label.
   productionVersion: number | null;
+  productionVersionCreatedAt: Date | null;
 };
 
 export type PromptsMetaCursorResponse = {
