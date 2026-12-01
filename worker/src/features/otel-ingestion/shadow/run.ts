@@ -301,6 +301,7 @@ async function runRust(sample: Sample): Promise<RustRun> {
         { name: SHADOW_RUN, startNewTrace: true },
         async (span): Promise<RustRun> => {
           span.setAttribute("fileKey", sample.context.fileKey);
+          span.setAttribute("input_bytes", sample.input.byteLength);
           const { writes, recorded } = shadowRustWrites(writer);
           const startedAt = performance.now();
           let failedAt: RustRun["failedAt"] = "prepare";
