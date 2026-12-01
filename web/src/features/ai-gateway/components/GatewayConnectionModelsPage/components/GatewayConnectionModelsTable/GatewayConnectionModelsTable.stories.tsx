@@ -197,7 +197,7 @@ export const FiltersByApiFormats = meta.story({
     const body = within(canvasElement.ownerDocument.body);
 
     await userEvent.click(
-      canvas.getByRole("combobox", { name: "API formats" }),
+      canvas.getByRole("combobox", { name: "Filter by api formats" }),
     );
     await userEvent.click(
       body.getByRole("option", { name: "OpenAI Decisions" }),
@@ -213,8 +213,8 @@ export const FiltersByApiFormats = meta.story({
     );
 
     await expect(
-      canvas.getByRole("combobox", { name: "API formats" }),
-    ).toHaveTextContent("2 formats");
+      canvas.getByRole("combobox", { name: "Filter by api formats" }),
+    ).toHaveTextContent("OpenAI Decisions, Anthropic Messages");
     await expect(canvas.getByText("anthropic/claude-sonnet-5")).toBeVisible();
     await expect(canvas.getByText("openai/gpt-6-luna-decisions")).toBeVisible();
   },

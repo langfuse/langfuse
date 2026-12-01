@@ -66,15 +66,15 @@ function ConnectionModelsContent({
 }: ConnectionModelsContentProps) {
   const { connectionQuery, modelsQuery, retryQueries } = connectionModels;
   const connection = connectionQuery.data;
-  const toolbarItems = (
-    <>
-      {filter}
-      <div className="ml-auto">
-        <RefreshModelsButton connectionModels={connectionModels} />
-      </div>
-    </>
+  const refreshAction = (
+    <RefreshModelsButton connectionModels={connectionModels} />
   );
-  const filters = <div className="flex items-center gap-2">{toolbarItems}</div>;
+  const filters = (
+    <div className="flex items-center gap-2">
+      {filter}
+      <div className="ml-auto">{refreshAction}</div>
+    </div>
+  );
 
   if (!connection && connectionQuery.isError) {
     return (
@@ -85,7 +85,9 @@ function ConnectionModelsContent({
     );
   }
   if (!connection || modelsQuery.isPending) {
-    return <ConnectionModelsSkeleton filters={toolbarItems} />;
+    return (
+      <ConnectionModelsSkeleton filters={filter} actions={refreshAction} />
+    );
   }
   if (modelsQuery.isError || !modelsQuery.data) {
     return (

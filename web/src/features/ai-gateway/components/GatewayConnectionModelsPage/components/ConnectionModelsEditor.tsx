@@ -1,10 +1,8 @@
-import { type ReactNode, useMemo } from "react";
-import { Plus } from "@langfuse/icons";
+import { type ReactNode } from "react";
+import { Plus, RefreshCw } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { AddCustomModelDialogController } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/AddCustomModelDialogController/AddCustomModelDialogController";
-import { RefreshModelsButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/RefreshModelsButton/RefreshModelsButton";
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
 import { useGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayModelAccess";
@@ -42,7 +40,14 @@ export function ConnectionModelsEditor({
   onPriceFilterChange,
   onSetModelPrice,
 }: ConnectionModelsEditorProps) {
-  const { isSaving, removeCustomModel, setModelsEnabled } = connectionModels;
+  const {
+    connectionQuery,
+    isRetrying,
+    isSaving,
+    removeCustomModel,
+    retryDiscovery,
+    setModelsEnabled,
+  } = connectionModels;
   const modelAccess = useGatewayModelAccess({
     organizationId,
     connectionId: connection.id,
@@ -60,72 +65,69 @@ export function ConnectionModelsEditor({
   const tableModelPrices = isProviderReportedPricing
     ? ("provider-reported" as const)
     : getTableModelPrices(modelPrices);
-  const toolbarActions = useMemo(
-    () => (
-      <>
-        <AddCustomModelDialogController
-          organizationId={organizationId}
-          connectionId={connection.id}
-          onRequestSetPrice={onSetModelPrice}
-        >
-          {({ openDialog }) => (
-            <Button
-              type="button"
-              variant="outline"
-              icon={Plus}
-              text="Custom model"
-              disabled={isSaving}
-              onClick={openDialog}
-            />
-          )}
-        </AddCustomModelDialogController>
-        <RefreshModelsButton connectionModels={connectionModels} />
-      </>
-    ),
-    [
-      organizationId,
-      connection.id,
-      isSaving,
-      connectionModels,
-      onSetModelPrice,
-    ],
-  );
 
   function handleRetryModelPrices() {
     modelPrices.refetch();
   }
 
   return (
-    <>
-      {modelPrices.isError ? (
-        <Banner
-          variant="error"
-          title="Model prices could not be loaded"
-          actions={[{ text: "Retry", onClick: handleRetryModelPrices }]}
-        >
-          Model prices could not be loaded for this connection. Retry to see
-          prices and filter unpriced models.
-        </Banner>
-      ) : null}
-      <GatewayConnectionModelsTable
-        connectionName={connection.name}
-        provider={connection.provider}
-        models={models}
-        modelApiFormats={modelApiFormats}
-        modelPrices={tableModelPrices}
-        priceFilter={priceFilter}
-        onPriceFilterChange={onPriceFilterChange}
-        onSetModelPrice={onSetModelPrice}
-        customModels={connection.customModels}
-        modelAccessStore={modelAccess.store}
-        isSaving={isSaving}
-        filters={filters}
-        toolbarActions={toolbarActions}
-        onToggleModel={modelAccess.toggleModel}
-        onRemoveCustomModel={removeCustomModel}
-        onSetModelsEnabled={setModelsEnabled}
-      />
-    </>
+    <AddCustomModelDialogController
+      organizationId={organizationId}
+      connectionId={connection.id}
+      onRequestSetPrice={onSetModelPrice}
+    >
+      {({ openDialog: openAddCustomModelDialog }) => (
+        <>
+          {modelPrices.isError ? (
+            <Banner
+              variant="error"
+              title="Model prices could not be loaded"
+              actions={[{ text: "Retry", onClick: handleRetryModelPrices }]}
+            >
+              Model prices could not be loaded for this connection. Retry to see
+              prices and filter unpriced models.
+            </Banner>
+          ) : null}
+          <GatewayConnectionModelsTable
+            connectionName={connection.name}
+            provider={connection.provider}
+            models={models}
+            modelApiFormats={modelApiFormats}
+            modelPrices={tableModelPrices}
+            priceFilter={priceFilter}
+            onPriceFilterChange={onPriceFilterChange}
+            onSetModelPrice={onSetModelPrice}
+            customModels={connection.customModels}
+            modelAccessStore={modelAccess.store}
+            isSaving={isSaving}
+            filters={filters}
+            toolbarActions={[
+              {
+                id: "addCustomModel",
+                label: "Custom model",
+                variant: "outline",
+                icon: <Plus size="base" />,
+                disabled: isSaving,
+                onClick: openAddCustomModelDialog,
+              },
+              {
+                id: "refreshModels",
+                label: "Refresh",
+                variant: "outline",
+                icon: <RefreshCw size="base" />,
+                title: "Refresh models for this connection",
+                loading: isRetrying,
+                disabled: !connectionQuery.data,
+                onClick: retryDiscovery,
+              },
+            ]}
+            onToggleModel={modelAccess.toggleModel}
+            onRemoveCustomModel={removeCustomModel}
+            onSetModelsEnabled={setModelsEnabled}
+          />
+        </>
+      )}
+    </AddCustomModelDialogController>
   );
 }
 
