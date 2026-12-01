@@ -91,7 +91,7 @@ service:
       docs: |
         Get a list of prompt names with versions and labels.
 
-        [`GET /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts) replaces this endpoint. It uses cursor-based pagination and returns each prompt's latest and production version instead of all versions and labels, which stays fast on large projects.
+        Unlike this endpoint, [`GET /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts) uses cursor-based pagination and returns each prompt's latest and production version instead of all versions and labels.
       method: GET
       path: /v2/prompts
       request:
