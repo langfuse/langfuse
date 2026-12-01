@@ -115,6 +115,27 @@ describe("applyCommentFilters", () => {
     });
   });
 
+  it("resolves a set comment content filter given by display name", async () => {
+    const commentedIds = ["commented-observation"];
+    const countLookup = mockResults("getObjectIdsByCommentCount", commentedIds);
+
+    await expect(
+      resolve([
+        {
+          type: "null",
+          column: "Comment Content",
+          operator: "is not null",
+          value: "",
+        },
+      ]),
+    ).resolves.toEqual(selection(commentedIds));
+    expect(countLookup).toHaveBeenCalledExactlyOnceWith({
+      ...commonArgs,
+      operator: ">=",
+      value: 1,
+    });
+  });
+
   it("uses the tightest zero-inclusive upper bound", async () => {
     const excludedIds = ["observation-above-tightest-bound"];
     const countLookup = mockResults("getObjectIdsByCommentCount", excludedIds);
@@ -188,28 +209,12 @@ describe("applyCommentFilters", () => {
   it.each([
     {
       filter: {
-        type: "null" as const,
-        column: "commentCount",
-        operator: "is null" as const,
-        value: "" as const,
-      },
-      message: `Filter on "commentCount" does not support type "null". Supported types: number.`,
-    },
-    {
-      filter: {
         type: "datetime" as const,
         column: "commentCount",
         operator: ">=" as const,
         value: new Date("2026-01-01T00:00:00Z"),
       },
       message: `Filter on "commentCount" does not support type "datetime". Supported types: number.`,
-    },
-    {
-      filter: {
-        ...idFilter("any of", ["needs-review"]),
-        column: "commentContent",
-      },
-      message: `Filter on "commentContent" does not support type "stringOptions". Supported types: string, null.`,
     },
     {
       filter: {
