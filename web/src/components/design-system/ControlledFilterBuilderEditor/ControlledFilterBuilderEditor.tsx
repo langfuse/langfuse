@@ -166,19 +166,7 @@ export function ControlledFilterBuilderEditor({
 
   const parseFilter = (filter: FilterDraft) => {
     const parsed = singleFilter.safeParse(filter);
-    if (!parsed.success) return undefined;
-    const column = findColumn(parsed.data.column);
-    if (
-      column?.type !== parsed.data.type &&
-      !(
-        column?.type === "stringObject" &&
-        column.numericValues &&
-        parsed.data.type === "numberObject"
-      )
-    ) {
-      return undefined;
-    }
-    return parsed.data;
+    return parsed.success ? parsed.data : undefined;
   };
 
   const updateDraft = (
