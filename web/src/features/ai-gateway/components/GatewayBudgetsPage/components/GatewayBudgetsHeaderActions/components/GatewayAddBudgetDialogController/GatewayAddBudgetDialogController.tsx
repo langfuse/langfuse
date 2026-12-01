@@ -10,6 +10,8 @@ import {
 import { useAddGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useAddGatewayBudgets";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 const TARGET_OPTION_LIMIT = 50;
@@ -48,8 +50,11 @@ export function GatewayAddBudgetDialogController({
   organizationId,
   children,
 }: GatewayAddBudgetDialogControllerProps) {
-  const { spendBudgetUnavailableReason } =
+  const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
+  const modelsHref = canManageGateway
+    ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
+    : undefined;
   const { addBudgets, mutation } = useAddGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
 
@@ -65,6 +70,7 @@ export function GatewayAddBudgetDialogController({
             .map((row) => toTargetOption(state.targetType, row))
             .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
+          modelsHref={modelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }
