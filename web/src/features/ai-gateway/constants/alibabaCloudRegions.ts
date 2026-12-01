@@ -17,8 +17,8 @@ export type AlibabaCloudRegion = (typeof ALIBABA_CLOUD_REGIONS)[number];
 export const ALIBABA_CLOUD_DEFAULT_REGION: AlibabaCloudRegion =
   "ap-southeast-1";
 
-// Kept in sync with `ai-gateway/src/resolution/alibaba_cloud.rs`: the workspace
-// ID becomes a DNS label of `{workspaceId}.{region}.maas.aliyuncs.com`.
+// Kept in sync with the gateway's `is_workspace_id` check in `alibaba_cloud.rs`:
+// the workspace ID becomes a DNS label of `{workspaceId}.{region}.maas.aliyuncs.com`.
 export const ALIBABA_CLOUD_WORKSPACE_ID_PATTERN =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
