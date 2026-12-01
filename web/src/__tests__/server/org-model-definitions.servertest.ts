@@ -1,5 +1,6 @@
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
@@ -30,7 +31,7 @@ import {
   getObservationsTableWithModelData,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 type ModelOwner =
   | { scope: "LANGFUSE" }
@@ -820,6 +821,82 @@ describe("organization model definitions", () => {
           modelName: orgBName,
         }),
       ).toBeNull();
+    });
+
+    it("caches org price lookups in Redis and invalidates on org model writes", async () => {
+      const previousCacheFlag = sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED;
+      sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = "true";
+      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const cachedModel = `cached-org-model-${suffix}`;
+      let createdId: string | undefined;
+
+      try {
+        // First lookup caches `sharedName` (hit) and `cachedModel` (NOT_FOUND).
+        const before = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName, cachedModel],
+        });
+        expect(before[sharedName]?.modelId).toBe(ids.orgAShared);
+        expect(before[cachedModel]).toBeUndefined();
+
+        // Warm repeat hit returns the same values from Redis without hitting Postgres.
+        const queryRawSpy = vi.spyOn(prisma, "$queryRaw");
+        try {
+          const warm = await callerA.aiGateway.getModelPrices({
+            orgId: orgA.orgId,
+            models: [sharedName, cachedModel],
+          });
+          expect(warm).toEqual(before);
+          expect(queryRawSpy).not.toHaveBeenCalled();
+        } finally {
+          queryRawSpy.mockRestore();
+        }
+
+        // Creating an org definition rotates the org epoch so the new price appears immediately.
+        const created = await callerA.organizationModels.upsert({
+          orgId: orgA.orgId,
+          modelId: null,
+          modelName: cachedModel,
+          matchPattern: exact(cachedModel),
+          pricingTiers: [
+            {
+              name: "Standard",
+              isDefault: true,
+              priority: 0,
+              conditions: [],
+              prices: { input: 0.000001, output: 0.000002 },
+            },
+          ],
+        });
+        createdId = created.id;
+
+        const afterCreate = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName, cachedModel],
+        });
+        expect(afterCreate[cachedModel]).toEqual({
+          modelId: created.id,
+          prices: { input: 0.000001, output: 0.000002 },
+        });
+
+        // Deleting rotates the org epoch again so the model returns to unpriced immediately.
+        await callerA.organizationModels.delete({
+          orgId: orgA.orgId,
+          modelId: created.id,
+        });
+        createdId = undefined;
+
+        const afterDelete = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [cachedModel],
+        });
+        expect(afterDelete[cachedModel]).toBeUndefined();
+      } finally {
+        if (createdId) {
+          await prisma.model.deleteMany({ where: { id: createdId } });
+        }
+        sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = previousCacheFlag;
+      }
     });
   });
 });
