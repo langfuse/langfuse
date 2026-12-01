@@ -84,13 +84,13 @@ describe("MCP protocol versions", () => {
 
         const result = await client.callTool({
           name: "listPrompts",
-          arguments: { page: 1, limit: 1 },
+          arguments: { limit: 1 },
         });
         expect(result.isError).toBeFalsy();
         expect(result.content).toEqual([
           expect.objectContaining({
             type: "text",
-            text: expect.stringContaining('"totalItems": 0'),
+            text: expect.stringContaining('"limit": 1'),
           }),
         ]);
 

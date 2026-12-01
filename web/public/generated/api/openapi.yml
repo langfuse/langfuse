@@ -5391,9 +5391,183 @@ paths:
             application/json:
               schema: {}
       security: *ref_0
+  /api/public/v3/prompts:
+    get:
+      description: >-
+        Get a list of prompts with their latest version, production version and
+        shared tags.
+      operationId: prompts_listV3
+      tags:
+        - Prompts
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: label
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: tag
+          in: query
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: version
+          in: query
+          description: Only include prompts that have this version number.
+          required: false
+          schema:
+            type: integer
+            nullable: true
+        - name: cursor
+          in: query
+          description: >-
+            cursor from the previous response's meta.cursor, omit for the first
+            page
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: limit
+          in: query
+          description: limit of items per page, between 1 and 100. Defaults to 10.
+          required: false
+          schema:
+            type: integer
+            nullable: true
+        - name: fromUpdatedAt
+          in: query
+          description: >-
+            Optional filter to only include prompt versions created/updated on
+            or after a certain datetime (ISO 8601)
+          required: false
+          schema:
+            type: string
+            format: date-time
+            nullable: true
+        - name: toUpdatedAt
+          in: query
+          description: >-
+            Optional filter to only include prompt versions created/updated
+            before a certain datetime (ISO 8601)
+          required: false
+          schema:
+            type: string
+            format: date-time
+            nullable: true
+        - name: filter
+          in: query
+          description: >-
+            JSON string containing an array of filter conditions, combined with
+            AND.
+
+            When provided, this takes precedence over name, version,
+
+            label, tag, fromUpdatedAt, and toUpdatedAt. An empty array applies
+            no
+
+            filters. Project scoping and pagination always apply.
+
+
+            Each condition requires `type`, `column`, `operator`, and `value`.
+
+            Supported types and columns:
+
+            - `string`: `id`, `name`, `type`. Operators: `=`, `contains`, `does
+            not contain`, `starts with`, `ends with`, `is not empty`.
+
+            - `stringOptions`: `id`, `name`, `type`. Operators: `any of`, `none
+            of`. Value: non-empty string array.
+
+            - `number`: `version`. Operators: `=`, `>`, `<`, `>=`, `<=`. Value:
+            number.
+
+            - `datetime`: `createdAt`, `updatedAt`. Operators: `>`, `<`, `>=`,
+            `<=`. Value: ISO 8601 timestamp.
+
+            - `arrayOptions`: `labels`, `tags`. Operators: `any of`, `all of`,
+            `none of`. Value: non-empty string array.
+
+            - `stringObject`: `config`. Requires an additional `key` field.
+            Operators: `=`, `contains`, `does not contain`, `starts with`, `ends
+            with`, `is set`, `is not set`. Value: string (use an empty string
+            for key-presence operators).
+
+
+            String equality is case-sensitive. String search operators use
+
+            case-insensitive SQL pattern matching: `%` matches any sequence and
+
+            `_` matches a single character. A backslash escapes these
+            characters;
+
+            JSON-escape the backslash in the filter value. Asterisks are
+            literal.
+
+            For config, an empty search value is treated as `is set`.
+
+
+            Filters select prompts with at least one matching version. The
+
+            returned fields always describe each prompt's latest and production
+
+            version, whether or not those versions match.
+
+
+            Example: [{"type":"string","column":"name","operator":"starts
+            with","value":"tools/"},{"type":"string","column":"name","operator":"ends
+            with","value":"/description"}]
+          required: false
+          schema:
+            type: string
+            nullable: true
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromptMetaListV3Response'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+      security: *ref_0
   /api/public/v2/prompts:
     get:
-      description: Get a list of prompt names with versions and labels
+      description: >-
+        **Deprecated:** This endpoint will be removed in the next major Langfuse
+        version. Use `GET /api/public/v3/prompts` instead.
+
+
+        Get a list of prompt names with versions and labels
       operationId: prompts_list
       tags:
         - Prompts
@@ -5425,7 +5599,7 @@ paths:
             nullable: true
         - name: limit
           in: query
-          description: limit of items per page
+          description: limit of items per page, between 1 and 100. Defaults to 10.
           required: false
           schema:
             type: integer
@@ -5548,6 +5722,7 @@ paths:
             application/json:
               schema: {}
       security: *ref_0
+      deprecated: true
     post:
       description: Create a new version for the prompt with the given `name`
       operationId: prompts_create
@@ -14579,6 +14754,29 @@ components:
       required:
         - data
         - meta
+    PromptMetaListV3Meta:
+      title: PromptMetaListV3Meta
+      type: object
+      properties:
+        limit:
+          type: integer
+      required:
+        - limit
+      allOf:
+        - $ref: '#/components/schemas/utilsCursorMetaResponse'
+    PromptMetaListV3Response:
+      title: PromptMetaListV3Response
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PromptMetaV3'
+        meta:
+          $ref: '#/components/schemas/PromptMetaListV3Meta'
+      required:
+        - data
+        - meta
     PromptMeta:
       title: PromptMeta
       type: object
@@ -14615,6 +14813,51 @@ components:
         - tags
         - lastUpdatedAt
         - lastConfig
+    PromptMetaV3:
+      title: PromptMetaV3
+      type: object
+      description: >-
+        A prompt with its latest and production version. Filters select prompts
+        with at least one matching version; the returned fields always describe
+        the latest and the production version. Fetch a version with `GET
+        /api/public/v2/prompts/{promptName}` for its content and config.
+      properties:
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/PromptType'
+          description: Indicates whether the latest version is a text or chat prompt.
+        tags:
+          type: array
+          items:
+            type: string
+          description: Tags of the prompt. Tags are shared across all versions.
+        latestVersion:
+          type: integer
+        latestVersionCreatedAt:
+          type: string
+          format: date-time
+        productionVersion:
+          type: integer
+          nullable: true
+          description: >-
+            Version assigned the production label, or null when no version is
+            assigned.
+        productionVersionCreatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Creation time of the production version, or null when no version is
+            assigned.
+      required:
+        - name
+        - type
+        - tags
+        - latestVersion
+        - latestVersionCreatedAt
+        - productionVersion
+        - productionVersionCreatedAt
     CreatePromptRequest:
       title: CreatePromptRequest
       oneOf:

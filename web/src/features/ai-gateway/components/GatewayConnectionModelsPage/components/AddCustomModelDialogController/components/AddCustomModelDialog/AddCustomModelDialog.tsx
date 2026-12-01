@@ -11,18 +11,26 @@ import {
 } from "@/src/features/ai-gateway/components/ConnectionSelect/ConnectionSelect";
 import type { RouterOutputs } from "@/src/utils/api";
 
+export type CustomModelPriceStatus = "unknown" | "priced" | "missing";
+
 export type AddCustomModelDialogProps = {
   connections: ReadonlyArray<ConnectionSelectOption>;
   connectionId: string;
   onConnectionChange: (connectionId: string) => void;
+  modelId: string;
+  onModelIdChange: (modelId: string) => void;
   /** Models the selected connection already lists; undefined until they load. */
   existingModels: string[] | undefined;
   existingModelsFailed: boolean;
+  /** Whether an organization or Langfuse price matches the entered model ID. */
+  modelPriceStatus?: CustomModelPriceStatus;
+  /** Whether the user can open the price form after adding an unpriced model. */
+  canSetPrice?: boolean;
   isAdding: boolean;
   isTesting: boolean;
   /** Resolves to whether the model was added; the dialog closes only then. */
   onAdd: (model: string) => Promise<boolean>;
-  onAdded: () => void;
+  onAdded: (result: { model: string; setPrice: boolean }) => void;
   onTest: (model: string) => Promise<CustomModelTestResult | undefined>;
 };
 
@@ -30,15 +38,18 @@ export function AddCustomModelDialog({
   connections,
   connectionId,
   onConnectionChange,
+  modelId,
+  onModelIdChange,
   existingModels,
   existingModelsFailed,
+  modelPriceStatus = "unknown",
+  canSetPrice = false,
   isAdding,
   isTesting,
   onAdd,
   onAdded,
   onTest,
 }: AddCustomModelDialogProps) {
-  const [modelId, setModelId] = useState("");
   const [test, setTest] = useState<{
     connectionId: string;
     model: string;
@@ -46,6 +57,12 @@ export function AddCustomModelDialog({
   }>();
   const model = modelId.trim();
   const isDuplicate = existingModels?.includes(model) ?? false;
+  const showNoPriceWarning =
+    model.length > 0 && !isDuplicate && modelPriceStatus === "missing";
+  const shouldSetPriceAfterAdd = showNoPriceWarning && canSetPrice;
+  const noPriceHint = canSetPrice
+    ? "You can set one in the next step, or later from the model list."
+    : "Cost won't be tracked until an organization price is configured.";
   // A result only applies to the connection and model ID it was sent for.
   const testResult =
     test?.connectionId === connectionId && test.model === model
@@ -60,11 +77,13 @@ export function AddCustomModelDialog({
   });
 
   async function handleAdd() {
-    if (await onAdd(model)) onAdded();
+    if (await onAdd(model)) {
+      onAdded({ model, setPrice: shouldSetPriceAfterAdd });
+    }
   }
 
   function handleModelIdChange(event: ChangeEvent<HTMLInputElement>) {
-    setModelId(event.target.value);
+    onModelIdChange(event.target.value);
   }
 
   async function handleTest() {
@@ -78,7 +97,7 @@ export function AddCustomModelDialog({
       size="md"
       actions={[
         {
-          label: "Add model",
+          label: shouldSetPriceAfterAdd ? "Add and set price" : "Add model",
           onClick: handleAdd,
           loading: isAdding,
           disabled: addDisabledReason !== undefined,
@@ -145,6 +164,12 @@ export function AddCustomModelDialog({
           </div>
           {testResult ? <CustomModelTestOutcome result={testResult} /> : null}
         </div>
+        {showNoPriceWarning ? (
+          <Banner variant="warning">
+            <span className="font-bold">No price found for this model.</span>{" "}
+            {noPriceHint}
+          </Banner>
+        ) : null}
       </Dialog.Body>
     </Dialog>
   );
