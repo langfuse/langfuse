@@ -142,7 +142,7 @@ describe("getAzureEntraAccessToken", () => {
     expect(refreshed).toBe(`token-${AZURE_FOUNDRY_TOKEN_SCOPE}-3`);
   });
 
-  it("backs off for 30s on failure unless bypassFailureBackoff is set, and classifies credential vs transient errors", async () => {
+  it("backs off for 30s on failure unless forceRefresh is set, and forceRefresh replaces cached tokens", async () => {
     const getTokenSpy = vi
       .spyOn(ClientSecretCredential.prototype, "getToken")
       .mockRejectedValueOnce(
@@ -178,18 +178,52 @@ describe("getAzureEntraAccessToken", () => {
     ).rejects.toBe(err1);
     expect(getTokenSpy).toHaveBeenCalledTimes(1);
 
-    // Interactive tests bypass backoff.
+    // Interactive tests bypass backoff and fetch a fresh token.
     getTokenSpy.mockRejectedValueOnce(new Error("ECONNRESET"));
     const err2 = await getAzureEntraAccessToken({
       credential,
       scope: AZURE_FOUNDRY_TOKEN_SCOPE,
-      bypassFailureBackoff: true,
+      forceRefresh: true,
     }).catch((e: unknown) => e);
     expect(err2).toMatchObject({
       status: null,
       isCredentialError: false,
     });
     expect(getTokenSpy).toHaveBeenCalledTimes(2);
+
+    // forceRefresh also bypasses a still-valid cached token (e.g. after RBAC changes).
+    getTokenSpy
+      .mockResolvedValueOnce({
+        token: "pre-rbac-token",
+        expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
+      })
+      .mockResolvedValueOnce({
+        token: "post-rbac-token",
+        expiresOnTimestamp: Date.now() + 60 * 60 * 1000,
+      });
+
+    await expect(
+      getAzureEntraAccessToken({
+        credential,
+        scope: AZURE_FOUNDRY_TOKEN_SCOPE,
+        forceRefresh: true,
+      }),
+    ).resolves.toBe("pre-rbac-token");
+    await expect(
+      getAzureEntraAccessToken({
+        credential,
+        scope: AZURE_FOUNDRY_TOKEN_SCOPE,
+        forceRefresh: true,
+      }),
+    ).resolves.toBe("post-rbac-token");
+    // Subsequent cached lookups serve the refreshed token.
+    await expect(
+      getAzureEntraAccessToken({
+        credential,
+        scope: AZURE_FOUNDRY_TOKEN_SCOPE,
+      }),
+    ).resolves.toBe("post-rbac-token");
+    expect(getTokenSpy).toHaveBeenCalledTimes(4);
   });
 
   it("falls back to real ManagedIdentityCredential when AKS workload-identity env vars are absent", async () => {

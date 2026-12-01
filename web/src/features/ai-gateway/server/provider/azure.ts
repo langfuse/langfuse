@@ -130,7 +130,7 @@ export async function getGatewayAzureAccessToken(params: {
   credential: string;
   baseURL: string | null;
   scope?: string;
-  bypassFailureBackoff?: boolean;
+  forceRefresh?: boolean;
 }): Promise<string> {
   const parsed = assertGatewayAzureCredentialAllowed({
     credential: params.credential,
@@ -142,7 +142,7 @@ export async function getGatewayAzureAccessToken(params: {
   return getAzureEntraAccessToken({
     credential: parsed,
     scope: params.scope ?? AZURE_FOUNDRY_TOKEN_SCOPE,
-    bypassFailureBackoff: params.bypassFailureBackoff,
+    forceRefresh: params.forceRefresh,
   });
 }
 

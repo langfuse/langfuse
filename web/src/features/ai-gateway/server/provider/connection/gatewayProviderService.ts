@@ -932,7 +932,7 @@ async function validateGatewayCredential(
       bearerToken = await getGatewayAzureAccessToken({
         credential: params.credential,
         baseURL: params.baseURL,
-        bypassFailureBackoff: true,
+        forceRefresh: true,
       });
     } catch (error) {
       rethrowAzureEntraValidationError(error);

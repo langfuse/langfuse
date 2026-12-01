@@ -59,26 +59,27 @@ export class AzureEntraTokenExchangeError extends Error {
 export async function getAzureEntraAccessToken(params: {
   credential: AzureEntraCredential;
   scope: string;
-  /** Interactive connection tests bypass failure backoff so retries run immediately. */
-  bypassFailureBackoff?: boolean;
+  /** Interactive connection tests force a fresh token so newly assigned RBAC roles take effect immediately. */
+  forceRefresh?: boolean;
 }): Promise<string> {
   const cacheKey = getTokenCacheKey(params.credential, params.scope);
   const now = Date.now();
   const entry = tokenCache.get(cacheKey);
-  const valid = getValidToken(entry, now);
+  const previousValid = getValidToken(entry, now);
+  const valid = params.forceRefresh ? undefined : previousValid;
 
   if (valid && !needsRefresh(valid, now)) {
     touchCacheEntry(cacheKey, entry!);
     return valid.token;
   }
 
-  if (entry?.inFlight) {
+  if (!params.forceRefresh && entry?.inFlight) {
     if (valid) return valid.token;
     return (await entry.inFlight).token;
   }
 
   if (
-    !params.bypassFailureBackoff &&
+    !params.forceRefresh &&
     entry?.failure &&
     now < entry.failure.retryAfter
   ) {
@@ -97,7 +98,7 @@ export async function getAzureEntraAccessToken(params: {
       const wrapped = toAzureEntraTokenExchangeError(error);
       if (tokenCache.get(cacheKey)?.inFlight === inFlight) {
         storeCacheEntry(cacheKey, {
-          cached: valid,
+          cached: previousValid,
           failure: {
             error: wrapped,
             retryAfter: Date.now() + FAILURE_BACKOFF_MS,
@@ -110,7 +111,7 @@ export async function getAzureEntraAccessToken(params: {
   // Callers served from a still-valid cached token do not await the background refresh.
   inFlight.catch(() => {});
 
-  storeCacheEntry(cacheKey, { cached: valid, inFlight });
+  storeCacheEntry(cacheKey, { cached: previousValid, inFlight });
   if (valid) return valid.token;
   return (await inFlight).token;
 }
