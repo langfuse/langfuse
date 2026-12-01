@@ -200,7 +200,7 @@ function enforceProjectAuthz(
   const project = getProjectId(context, req);
   if (!project.success) return project;
   addUserToSpan({ projectId: project.projectId }, span);
-  logIncorrectProjectIds(context, req, project.projectId, span);
+  recordProjectIds(context, req, project.projectId, span);
 
   if (!ownsProject(context.principal, project.projectId)) {
     return notFoundError("Project not found or you don't have access to it");
@@ -273,8 +273,8 @@ function getProjectId(
   return { success: true, projectId };
 }
 
-/** logIncorrectProjectIds tags the span with every project id the request carries, counts the request, and warns when one differs from the resolved project. */
-function logIncorrectProjectIds(
+/** recordProjectIds tags the span with every project id the request carries, counts the request, and warns when one differs from the resolved project. */
+function recordProjectIds(
   context: AuthorizationContext,
   req: NextApiRequest,
   projectId: string,
