@@ -27,6 +27,11 @@ on:
           - prod-hipaa
           - prod-jp
         required: true
+      ref:
+        description: "Optional branch, tag, or commit SHA to deploy (defaults to workflow branch; non-main/production refs on prod-* require Repo Admin)"
+        type: string
+        required: false
+        default: ""
 
 permissions: {}
 
@@ -119,6 +124,7 @@ jobs:
     with:
       service: ${{ matrix.service }}
       environment: ${{ matrix.environment }}
+      ref: ${{ inputs.ref || '' }}
 
   notify-slack-on-failure:
     needs: [affected-services, affected-environments, ecs-deploy]

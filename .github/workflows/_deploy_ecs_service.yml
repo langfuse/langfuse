@@ -10,6 +10,11 @@ on:
         type: string
         description: Name of the service to be deployed, e.g. web-ingestion, web, worker, or ai-gateway.
         required: true
+      ref:
+        type: string
+        description: Optional branch, tag, or commit SHA to deploy (defaults to workflow ref).
+        required: false
+        default: ""
     # Environment secrets don't auto-resolve in reusable workflows.
     # See: https://github.com/actions/runner/issues/3206
     secrets:
@@ -31,6 +36,70 @@ jobs:
       BASE_IMAGE: registry1.dso.mil/ironbank/redhat/ubi/ubi9:9.9
       MICRO_BASE_IMAGE: registry1.dso.mil/ironbank/redhat/ubi/ubi9-micro:9.9
     steps:
+      - name: Authorize deploy ref
+        id: authorize
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          TARGET_REF: ${{ inputs.ref }}
+        with:
+          script: |
+            const environment = (process.env.DEPLOY_ENVIRONMENT || "").trim();
+            const rawRef = (process.env.TARGET_REF || "").trim();
+            const isNonProdEnv = environment === "staging" || environment === "preview";
+            const isProtectedWorkflowRef =
+              context.ref === "refs/heads/main" ||
+              context.ref === "refs/heads/production";
+            const isProtectedTargetRef =
+              rawRef === "" ||
+              rawRef === "main" ||
+              rawRef === "refs/heads/main" ||
+              rawRef === "production" ||
+              rawRef === "refs/heads/production";
+
+            if (!isNonProdEnv) {
+              if (!isProtectedWorkflowRef) {
+                core.setFailed(
+                  `Deploying to '${environment}' is only allowed from workflows running on 'main' or 'production' (got '${context.ref}'). Dispatch from 'main' and pass the branch in the 'ref' input instead.`
+                );
+                return;
+              }
+
+              if (!isProtectedTargetRef) {
+                const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  username: context.actor,
+                });
+                if (data.permission !== "admin") {
+                  core.setFailed(
+                    `Deploying non-main/production ref '${rawRef}' to '${environment}' requires temporary Repository Admin access (actor '${context.actor}' has '${data.permission}'). Request break-glass Admin via ConductorOne and retry.`
+                  );
+                  return;
+                }
+                core.notice(
+                  `Break-glass branch deploy authorized: admin '${context.actor}' deploying ref '${rawRef}' to '${environment}'.`
+                );
+              }
+            }
+
+            let resolvedSha = context.sha;
+            if (rawRef !== "") {
+              const apiRef =
+                rawRef === "main"
+                  ? "refs/heads/main"
+                  : rawRef === "production"
+                    ? "refs/heads/production"
+                    : rawRef;
+              const { data: commit } = await github.rest.repos.getCommit({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: apiRef,
+              });
+              resolvedSha = commit.sha;
+            }
+
+            core.setOutput("sha", resolvedSha);
       - name: Get app name
         uses: winterjung/split@a211a1c46e35fcdc4097d59dd6282d4a9859651b # v2
         id: split
@@ -40,10 +109,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ steps.authorize.outputs.sha }}
           persist-credentials: false
       - name: Authenticate with AWS
-        # Short-lived credentials via GitHub OIDC. The role trusts only this
-        # workflow file, run from any branch.
+        # Short-lived credentials via GitHub OIDC. Production roles trust only
+        # this workflow running from `production` or `main`; staging allows any branch.
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
@@ -62,7 +132,7 @@ jobs:
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
           REPOSITORY: ${{ inputs.service == 'ai-gateway' && 'ai-gateway' || steps.split.outputs._0 }}
-          IMAGE_TAG: ${{ github.sha }}-${{ inputs.service }}
+          IMAGE_TAG: ${{ steps.authorize.outputs.sha }}-${{ inputs.service }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
@@ -92,7 +162,7 @@ jobs:
         if: ${{ inputs.service == 'ai-gateway' && steps.image.outputs.exists != 'true' }}
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          BUILD_ID: ${{ github.sha }}
+          BUILD_ID: ${{ steps.authorize.outputs.sha }}
         run: |
           docker build \
             --pull \
@@ -109,7 +179,7 @@ jobs:
         if: ${{ inputs.service != 'ai-gateway' && steps.image.outputs.exists != 'true' }}
         env:
           IMAGE: ${{ steps.image.outputs.image }}
-          BUILD_ID: ${{ github.sha }}
+          BUILD_ID: ${{ steps.authorize.outputs.sha }}
           STEPS_SPLIT_OUTPUTS__0: ${{ steps.split.outputs._0 }}
           VARS_NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: ${{ vars.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION }}
           VARS_NEXT_LANGFUSE_TRACING_SAMPLE_RATE: ${{ vars.NEXT_LANGFUSE_TRACING_SAMPLE_RATE }}
@@ -183,7 +253,7 @@ jobs:
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
         with:
-          release: ${{ github.sha }}
+          release: ${{ steps.authorize.outputs.sha }}
           # Match the environment tag on REAL browser events — the web client
           # inits Sentry with `environment: NEXT_PUBLIC_SENTRY_ENVIRONMENT`
           # (baked from this same var in the Docker build above), which may be a
