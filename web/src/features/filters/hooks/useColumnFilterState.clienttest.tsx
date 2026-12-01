@@ -70,8 +70,13 @@ it("keeps rapid edits visible while an older URL replacement finishes", async ()
   });
 
   await act(async () => {
-    Router.query.columnFilters = JSON.stringify(expected);
     finishNextWrite(true);
   });
   expect(result.current.columnFilters).toEqual(expected);
+
+  Router.query.columnFilters = JSON.stringify(expected);
+  rerender();
+  Router.query.columnFilters = JSON.stringify({});
+  rerender();
+  expect(result.current.columnFilters).toEqual({});
 });

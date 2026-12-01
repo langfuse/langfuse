@@ -148,21 +148,21 @@ export const useQueryFilterState = (
 ) => {
   const peekContext = usePeekTableState();
   const router = useRouter();
-  const [pendingFilters, setPendingFilters] = useState<FilterState>();
-  const queuedWrite = useRef<
-    | {
-        filter: string | null | undefined;
-        path: string;
-      }
-    | undefined
-  >(undefined);
+  type Edit = {
+    filters: FilterState;
+    encoded: string | null | undefined;
+    path: string;
+    settled: boolean;
+  };
+  const [pendingEdit, setPendingEdit] = useState<Edit>();
+  const queuedWrite = useRef<Edit | undefined>(undefined);
   const writing = useRef(false);
   const path = router?.asPath.split(/[?#]/, 1)[0];
 
   useEffect(() => {
     const reset = () => {
       queuedWrite.current = undefined;
-      setPendingFilters(undefined);
+      setPendingEdit(undefined);
     };
     reset();
     window.addEventListener("popstate", reset);
@@ -199,6 +199,17 @@ export const useQueryFilterState = (
     "filter",
     withDefault(getCommaArrayParam(table), sessionFilterState),
   );
+  useEffect(() => {
+    // Next can resolve navigation before the query-param reader rerenders.
+    if (
+      pendingEdit?.settled &&
+      pendingEdit.encoded === getCommaArrayParam(table).encode(filterState)
+    ) {
+      setPendingEdit((current) =>
+        current === pendingEdit ? undefined : current,
+      );
+    }
+  }, [filterState, pendingEdit, table]);
 
   if (peekContext) {
     const setState = (newFilters: FilterState) => {
@@ -217,11 +228,14 @@ export const useQueryFilterState = (
       return;
     }
     if (!router.isReady) return;
-    setPendingFilters(newState);
-    queuedWrite.current = {
-      filter: getCommaArrayParam(table).encode(newState),
+    const edit = {
+      filters: newState,
+      encoded: getCommaArrayParam(table).encode(newState),
       path,
+      settled: false,
     };
+    setPendingEdit(edit);
+    queuedWrite.current = edit;
     if (writing.current) return;
     writing.current = true;
 
@@ -232,34 +246,40 @@ export const useQueryFilterState = (
         while (queuedWrite.current) {
           const next = queuedWrite.current;
           queuedWrite.current = undefined;
-          if (Router.asPath.split(/[?#]/, 1)[0] !== next.path) continue;
-          if (Router.query.filter === next.filter) continue;
-          const query = { ...Router.query };
-          if (next.filter == null) delete query.filter;
-          else query.filter = next.filter;
-          try {
-            const method = table === "dashboard" ? "replace" : "push";
-            await Router[method](
-              {
-                pathname: Router.pathname,
-                query,
-                hash: Router.asPath.split("#")[1],
-              },
-              undefined,
-              { shallow: true, scroll: false },
-            );
-          } catch {
-            // A failed navigation must not prevent the latest edit from flushing.
+          let succeeded = false;
+          if (Router.asPath.split(/[?#]/, 1)[0] === next.path) {
+            succeeded = Router.query.filter === next.encoded;
+            if (!succeeded) {
+              const query = { ...Router.query };
+              if (next.encoded == null) delete query.filter;
+              else query.filter = next.encoded;
+              const method = table === "dashboard" ? "replace" : "push";
+              succeeded = await Router[method](
+                {
+                  pathname: Router.pathname,
+                  query,
+                  hash: Router.asPath.split("#")[1],
+                },
+                undefined,
+                { shallow: true, scroll: false },
+              ).catch(() => false);
+            }
           }
+          setPendingEdit((current) => {
+            if (current !== next) return current;
+            return succeeded ? { ...next, settled: true } : undefined;
+          });
         }
       } finally {
         writing.current = false;
-        setPendingFilters(undefined);
       }
     })();
   };
 
-  return [pendingFilters ?? filterState, setFilterStateWithSession] as const;
+  return [
+    pendingEdit?.filters ?? filterState,
+    setFilterStateWithSession,
+  ] as const;
 };
 
 const tableCols = {

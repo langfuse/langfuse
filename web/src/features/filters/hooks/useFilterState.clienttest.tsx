@@ -4,6 +4,8 @@ import { expect, it, vi } from "vitest";
 import type * as QueryParams from "use-query-params";
 import { useQueryFilterState } from "./useFilterState";
 
+let observedFilter = "";
+
 vi.mock("next/router", () => {
   const router = {
     asPath: "/project/test",
@@ -19,21 +21,24 @@ vi.mock("next/compat/router", () => ({ useRouter: () => Router }));
 
 vi.mock("use-query-params", async (importOriginal) => ({
   ...(await importOriginal<typeof QueryParams>()),
-  useQueryParam: () => [[], vi.fn()],
+  useQueryParam: (_: string, config: QueryParams.QueryParamConfig<unknown>) => [
+    config.decode(observedFilter),
+    vi.fn(),
+  ],
 }));
 
 vi.mock("@/src/components/table/peek/contexts/PeekTableStateProvider", () => ({
   usePeekTableState: () => undefined,
 }));
 
-it("writes a revert after the earlier selection finishes", async () => {
+it("keeps a revert visible until the URL reader observes it", async () => {
   let finishSelection!: (success: boolean) => void;
   const replace = vi.mocked(Router.replace);
   replace.mockImplementationOnce(
     () => new Promise((resolve) => (finishSelection = resolve)),
   );
   replace.mockResolvedValueOnce(true);
-  const { result } = renderHook(() =>
+  const { result, rerender } = renderHook(() =>
     useQueryFilterState([], "dashboard", "test"),
   );
 
@@ -52,8 +57,16 @@ it("writes a revert after the earlier selection finishes", async () => {
   expect(result.current[0]).toEqual([]);
   expect(replace).toHaveBeenCalledTimes(1);
 
+  const firstWrite = replace.mock.calls[0]?.[0];
+  if (typeof firstWrite !== "object" || typeof firstWrite.query !== "object") {
+    throw new TypeError("Expected a URL object");
+  }
+  const intermediate = firstWrite.query?.filter;
+  if (typeof intermediate !== "string")
+    throw new TypeError("Expected a filter");
   await act(async () => {
-    Router.query.filter = "intermediate-selection";
+    Router.query.filter = intermediate;
+    observedFilter = intermediate;
     finishSelection(true);
   });
   expect(replace).toHaveBeenCalledTimes(2);
@@ -61,4 +74,10 @@ it("writes a revert after the earlier selection finishes", async () => {
     query: { projectId: "test", filter: "" },
   });
   expect(result.current[0]).toEqual([]);
+
+  observedFilter = "";
+  rerender();
+  observedFilter = intermediate;
+  rerender();
+  expect(result.current[0]).toHaveLength(1);
 });

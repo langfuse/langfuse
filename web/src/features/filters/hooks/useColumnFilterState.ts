@@ -4,6 +4,12 @@ import Router, { useRouter } from "next/router";
 import { useQueryParam, JsonParam, withDefault } from "use-query-params";
 
 type ColumnFilters = Record<string, FilterState>;
+type Edit = {
+  path: string;
+  filters: ColumnFilters;
+  encoded: string;
+  settled: boolean;
+};
 
 const columnFiltersParam = withDefault(JsonParam, {} as ColumnFilters);
 
@@ -17,19 +23,18 @@ export const useColumnFilterState = () => {
   const [urlFilters] = useQueryParam("columnFilters", columnFiltersParam);
   const router = useRouter();
   const path = router.asPath.split(/[?#]/, 1)[0];
-  const [pendingFilters, setPendingFilters] = useState<ColumnFilters>();
-  const latestEdit = useRef<{ path: string; filters: ColumnFilters }>(
-    undefined,
-  );
-  const queuedWrite = useRef<typeof latestEdit.current>(undefined);
+  const [pendingEdit, setPendingEdit] = useState<Edit>();
+  const latestEdit = useRef<Edit | undefined>(undefined);
+  const queuedWrite = useRef<Edit | undefined>(undefined);
   const writing = useRef(false);
-  const columnFiltersState = pendingFilters ?? (urlFilters as ColumnFilters);
+  const columnFiltersState =
+    pendingEdit?.filters ?? (urlFilters as ColumnFilters);
 
   useEffect(() => {
     const reset = () => {
       latestEdit.current = undefined;
       queuedWrite.current = undefined;
-      setPendingFilters(undefined);
+      setPendingEdit(undefined);
     };
     reset();
     window.addEventListener("popstate", reset);
@@ -40,6 +45,18 @@ export const useColumnFilterState = () => {
     };
   }, [path]);
 
+  useEffect(() => {
+    if (
+      pendingEdit?.settled &&
+      pendingEdit.encoded === JSON.stringify(urlFilters)
+    ) {
+      if (latestEdit.current === pendingEdit) latestEdit.current = undefined;
+      setPendingEdit((current) =>
+        current === pendingEdit ? undefined : current,
+      );
+    }
+  }, [urlFilters, pendingEdit]);
+
   const updateColumnFilters = (columnId: string, filters: FilterState) => {
     if (!router.isReady) return;
     const current = latestEdit.current;
@@ -48,10 +65,15 @@ export const useColumnFilterState = () => {
       [columnId]: filters,
     };
     if (filters.length === 0) delete nextFilters[columnId];
-    const edit = { path, filters: nextFilters };
+    const edit = {
+      path,
+      filters: nextFilters,
+      encoded: JSON.stringify(nextFilters),
+      settled: false,
+    };
     latestEdit.current = edit;
     queuedWrite.current = edit;
-    setPendingFilters(nextFilters);
+    setPendingEdit(edit);
     if (writing.current) return;
     writing.current = true;
 
@@ -60,27 +82,29 @@ export const useColumnFilterState = () => {
         while (queuedWrite.current) {
           const next = queuedWrite.current;
           queuedWrite.current = undefined;
-          if (Router.asPath.split(/[?#]/, 1)[0] !== next.path) continue;
-          const encoded = JSON.stringify(next.filters);
-          if (Router.query.columnFilters === encoded) continue;
-          try {
-            await Router.replace(
-              {
-                pathname: Router.pathname,
-                query: { ...Router.query, columnFilters: encoded },
-                hash: Router.asPath.split("#")[1],
-              },
-              undefined,
-              { shallow: true, scroll: false },
-            );
-          } catch {
-            // A failed write must not block a newer edit.
+          let succeeded = false;
+          if (Router.asPath.split(/[?#]/, 1)[0] === next.path) {
+            succeeded = Router.query.columnFilters === next.encoded;
+            if (!succeeded) {
+              succeeded = await Router.replace(
+                {
+                  pathname: Router.pathname,
+                  query: { ...Router.query, columnFilters: next.encoded },
+                  hash: Router.asPath.split("#")[1],
+                },
+                undefined,
+                { shallow: true, scroll: false },
+              ).catch(() => false);
+            }
+          }
+          if (latestEdit.current === next) {
+            const settled = succeeded ? { ...next, settled: true } : undefined;
+            latestEdit.current = settled;
+            setPendingEdit((current) => (current === next ? settled : current));
           }
         }
       } finally {
         writing.current = false;
-        latestEdit.current = undefined;
-        setPendingFilters(undefined);
       }
     })();
   };
