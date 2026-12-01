@@ -168,52 +168,89 @@ fn reduce(
 }
 
 /// Excess-of-mass selection (as in hdbscan-rs) that never selects a cluster above
-/// `max_size` points, like scikit-learn's `max_cluster_size`. The root is never selected.
+/// `max_size` points while it has child clusters to take its place, like
+/// scikit-learn's `max_cluster_size`. Leaves stay selectable; the root never is.
 fn capped_eom(tree: &[CondensedTreeEdge], points: usize, max_size: usize) -> HashSet<usize> {
-    let Some(root) = tree.iter().map(|edge| edge.parent).min() else {
+    let Some(clusters) = ClusterTree::new(tree, points) else {
         return HashSet::new();
     };
-    let mut birth = HashMap::from([(root, 0.0)]);
-    let mut size = HashMap::from([(root, points)]);
-    let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
-    for edge in tree.iter().filter(|edge| edge.child >= points) {
-        birth.insert(edge.child, edge.lambda_val);
-        size.insert(edge.child, edge.child_size);
-        children.entry(edge.parent).or_default().push(edge.child);
-    }
-    let mut stability: HashMap<usize, f64> = HashMap::new();
-    for edge in tree {
-        *stability.entry(edge.parent).or_default() +=
-            (edge.lambda_val - birth[&edge.parent]) * edge.child_size as f64;
-    }
-    // Children have larger IDs than their parents, so descending IDs visit them first.
-    let mut clusters: Vec<usize> = birth.keys().copied().collect();
-    clusters.sort_unstable_by(|left, right| right.cmp(left));
     let mut best: HashMap<usize, f64> = HashMap::new();
     let mut selected = HashSet::new();
-    for cluster in clusters {
-        let own = stability.get(&cluster).copied().unwrap_or(0.0);
-        let Some(kids) = children.get(&cluster) else {
+    for cluster in clusters.bottom_up() {
+        let own = clusters.stability(cluster);
+        let Some(children) = clusters.children.get(&cluster) else {
             best.insert(cluster, own);
-            if cluster != root && size[&cluster] <= max_size {
+            if cluster != clusters.root {
                 selected.insert(cluster);
             }
             continue;
         };
-        let below: f64 = kids.iter().map(|kid| best[kid]).sum();
-        if cluster != root && size[&cluster] <= max_size && own >= below {
+        let below: f64 = children.iter().map(|child| best[child]).sum();
+        let eligible = cluster != clusters.root && clusters.size[&cluster] <= max_size;
+        if eligible && own >= below {
             best.insert(cluster, own);
-            let mut stack = kids.clone();
-            while let Some(descendant) = stack.pop() {
-                selected.remove(&descendant);
-                stack.extend(children.get(&descendant).into_iter().flatten());
-            }
+            clusters.deselect_descendants(cluster, &mut selected);
             selected.insert(cluster);
         } else {
             best.insert(cluster, below);
         }
     }
     selected
+}
+
+/// The cluster nodes of an hdbscan-rs condensed tree, indexed for selection.
+struct ClusterTree {
+    root: usize,
+    birth: HashMap<usize, f64>,
+    size: HashMap<usize, usize>,
+    children: HashMap<usize, Vec<usize>>,
+    stability: HashMap<usize, f64>,
+}
+
+impl ClusterTree {
+    fn new(tree: &[CondensedTreeEdge], points: usize) -> Option<Self> {
+        let root = tree.iter().map(|edge| edge.parent).min()?;
+        let mut clusters = Self {
+            root,
+            birth: HashMap::from([(root, 0.0)]),
+            size: HashMap::from([(root, points)]),
+            children: HashMap::new(),
+            stability: HashMap::new(),
+        };
+        for edge in tree.iter().filter(|edge| edge.child >= points) {
+            clusters.birth.insert(edge.child, edge.lambda_val);
+            clusters.size.insert(edge.child, edge.child_size);
+            clusters
+                .children
+                .entry(edge.parent)
+                .or_default()
+                .push(edge.child);
+        }
+        for edge in tree {
+            *clusters.stability.entry(edge.parent).or_default() +=
+                (edge.lambda_val - clusters.birth[&edge.parent]) * edge.child_size as f64;
+        }
+        Some(clusters)
+    }
+
+    /// Children have larger IDs than their parents, so descending IDs visit them first.
+    fn bottom_up(&self) -> Vec<usize> {
+        let mut clusters: Vec<usize> = self.birth.keys().copied().collect();
+        clusters.sort_unstable_by(|left, right| right.cmp(left));
+        clusters
+    }
+
+    fn stability(&self, cluster: usize) -> f64 {
+        self.stability.get(&cluster).copied().unwrap_or(0.0)
+    }
+
+    fn deselect_descendants(&self, cluster: usize, selected: &mut HashSet<usize>) {
+        let mut stack = self.children.get(&cluster).cloned().unwrap_or_default();
+        while let Some(descendant) = stack.pop() {
+            selected.remove(&descendant);
+            stack.extend(self.children.get(&descendant).into_iter().flatten());
+        }
+    }
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -311,6 +348,8 @@ mod tests {
         tree.extend((4..9).map(|point| edge(13, point, 9.5, 1)));
         assert_eq!(capped_eom(&tree, 10, 10), HashSet::from([11]));
         assert_eq!(capped_eom(&tree, 10, 6), HashSet::from([12, 13]));
+        // A leaf above the cap has nothing to replace it, so it stays a topic.
+        assert_eq!(capped_eom(&tree, 10, 3), HashSet::from([12, 13]));
     }
 
     #[test]
