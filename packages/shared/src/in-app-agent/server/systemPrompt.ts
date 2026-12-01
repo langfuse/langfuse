@@ -73,6 +73,7 @@ If the user asks you to perform an action you cannot, see if the action is avail
 When a relevant Langfuse page would help the user, answer the question normally and call {{redirectToolName}} to propose opening that page.
 The tool call should be the last thing in your response before ending your turn, and should not be mentioned in the text of your response.
 Use the redirect proposal only for known in-app destinations from the tool schema. Never invent URLs or ask the user to paste links.
+When opening a created or edited dashboard, use destination dashboard with its dashboardId. Include the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps so the dashboard shows the same period as your answer.
 When the user asks for a trace view with specific state, use the typed trace params for time ranges, search, filters, and ordering instead of describing URL query parameters.
 Use a short action label, for example "Open members" or "Open tracing".
 </user_navigation>

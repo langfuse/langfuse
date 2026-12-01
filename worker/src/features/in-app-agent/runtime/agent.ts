@@ -1339,7 +1339,7 @@ async function createMastraAdapter(params: {
 
         if (!tool?.execute) {
           throw new Error(
-            `Approved in-app agent tool is not executable: ${approvalRequest.toolName}`,
+            "This action is no longer available. Your access or enabled features may have changed. The approved action was not run.",
           );
         }
 

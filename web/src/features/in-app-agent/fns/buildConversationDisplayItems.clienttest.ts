@@ -76,6 +76,60 @@ function outline(items: ConversationDisplayItem[]) {
 }
 
 describe("buildConversationDisplayItems", () => {
+  it("explains a failed action when a settled turn only offers navigation", () => {
+    const failedAction = toolGroupMessage("failed-save", [
+      {
+        type: "tool",
+        name: "langfuse_saveDashboardWidget",
+        status: "failed",
+        args: "{}",
+        error:
+          "Internal implementation details must stay in the activity drawer",
+      },
+    ]);
+    const redirect: InAppAgentWindowMessage = {
+      id: "open-widget",
+      role: "assistant",
+      content: {
+        type: "redirectAction",
+        label: "Open widget",
+        href: "/project/project-1/widgets/widget-1",
+      },
+    };
+    const transcript = [userMessage, failedAction, redirect];
+    const settled = buildConversationDisplayItems(transcript, false);
+
+    expect(settled.at(-1)).toMatchObject({
+      type: "assistant",
+      isFinalAnswer: true,
+      message: {
+        content: {
+          type: "text",
+          text: "An action could not be completed. Open the activity details for more information.",
+          redirectAction: redirect.content,
+        },
+      },
+    });
+    expect(settled.find((item) => item.type === "activity")).toMatchObject({
+      messages: [failedAction],
+    });
+    expect(buildConversationDisplayItems(transcript, true).at(-1)?.type).toBe(
+      "activity",
+    );
+    expect(
+      buildConversationDisplayItems([userMessage, redirect], false).at(-1),
+    ).toMatchObject({ message: redirect });
+    expect(
+      buildConversationDisplayItems([...transcript, answerMessage], false).at(
+        -1,
+      ),
+    ).toMatchObject({
+      message: {
+        content: answerMessage.content,
+      },
+    });
+  });
+
   it.each([
     ["pending", { id: "approval-1", status: "pending" }],
     ["submitting", { id: "approval-1", status: "submitting" }],

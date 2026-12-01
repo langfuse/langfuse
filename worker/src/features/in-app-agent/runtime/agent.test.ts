@@ -1419,6 +1419,53 @@ describe("createAgUiStream", () => {
       href: "/project/project-1/widgets/widget-1",
     });
 
+    await expect(
+      redirectTool?.execute?.({
+        label: "Open the analyzed dashboard",
+        destination: "dashboard",
+        params: {
+          dashboardId: "dashboard/with?reserved#characters",
+          timeRange: {
+            from: "2026-11-01T00:00:00Z",
+            to: "2026-11-30T00:00:00Z",
+          },
+        },
+      }),
+    ).resolves.toEqual({
+      type: "redirectAction",
+      label: "Open the analyzed dashboard",
+      href: "/project/project-1/dashboards/dashboard%2Fwith%3Freserved%23characters?dateRange=1793491200000-1795996800000",
+    });
+
+    for (const params of [
+      {},
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "not-a-date", to: "2026-11-30T00:00:00Z" },
+      },
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "2026-11-01T00:00:00Z" },
+      },
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "2026-11-30T00:00:00Z", to: "2026-11-01T00:00:00Z" },
+      },
+      {
+        dashboardId: "dashboard-1",
+        timeRange: { from: "2026-11-01T00:00:00Z", to: "2026-11-01T00:00:00Z" },
+      },
+      { dashboardId: "dashboard-1", timeRange: { preset: "last14Days" } },
+    ]) {
+      await expect(
+        redirectTool?.execute?.({
+          label: "Open dashboard",
+          destination: "dashboard",
+          params,
+        }),
+      ).resolves.toMatchObject({ error: true });
+    }
+
     // Destinations without params receive {}; required params still reject it.
     await expect(
       redirectTool?.execute?.({
