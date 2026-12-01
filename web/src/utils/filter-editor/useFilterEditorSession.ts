@@ -27,12 +27,18 @@ export function useFilterEditorSession({
   preserveIncompleteEdits?: boolean;
   resetOnAppliedFiltersChange?: boolean;
 }) {
-  const [session, setSession] = useState<EditorSession>(() => ({
-    pickerState: { status: "closed" },
-    version: 0,
-    appliedFilters,
-    editorFilters,
-  }));
+  const [session, setSession] = useState<EditorSession>(() => {
+    const hasExplicitSeed =
+      editorFilters !== undefined && !isEqual(initialFilters, editorFilters);
+    const seed = initialFilters.length > 0 ? initialFilters : [{}];
+    return {
+      draft: hasExplicitSeed ? seed : undefined,
+      pickerState: { status: "closed" },
+      version: 0,
+      appliedFilters,
+      editorFilters,
+    };
+  });
 
   const editorFiltersChanged = !isEqual(session.editorFilters, editorFilters);
   const appliedFiltersChanged = !isEqual(

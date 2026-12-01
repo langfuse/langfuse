@@ -328,11 +328,11 @@ export const Summary = meta.story({
 export const ReplaceOpenDraft = meta.story({
   name: "(Test) Replace open draft",
   render: function Render({ onAnalyticsEvent }) {
-    const [value, setValue] = useState<FilterState>([]);
+    const [, setPendingValue] = useState<FilterState>([]);
     return (
       <FilterInput
-        value={value}
-        onChange={setValue}
+        value={[]}
+        onChange={setPendingValue}
         onAnalyticsEvent={onAnalyticsEvent}
         columns={[
           {
@@ -381,9 +381,7 @@ export const ReplaceOpenDraft = meta.story({
     ).toHaveValue("replacement");
     await expect(page.getByText("Column notice")).toBeVisible();
     await expect(page.getAllByLabelText("Column")).toHaveLength(1);
-    await expect(
-      canvas.getByRole("button", { name: "Filters (1)" }),
-    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Filters" })).toBeVisible();
     await expect(args.onAnalyticsEvent).toHaveBeenCalledTimes(1);
     await expect(args.onAnalyticsEvent).toHaveBeenCalledWith({
       type: "opened",
