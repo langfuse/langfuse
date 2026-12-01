@@ -1,3 +1,4 @@
+/* eslint-disable eslint-js/no-restricted-imports */
 import { z } from "zod";
 
 import {

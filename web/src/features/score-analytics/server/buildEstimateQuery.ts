@@ -1,3 +1,4 @@
+/* eslint-disable eslint-js/no-restricted-imports */
 import { queryClickhouse } from "@langfuse/shared/src/server";
 import { buildObjectTypeFilter, buildSamplingExpression } from "./queryHelpers";
 

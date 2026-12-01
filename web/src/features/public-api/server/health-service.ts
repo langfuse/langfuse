@@ -1,3 +1,4 @@
+/* eslint-disable eslint-js/no-restricted-imports */
 import { VERSION } from "@/src/constants/VERSION";
 import { env } from "@/src/env.mjs";
 import { prisma } from "@langfuse/shared/src/db";

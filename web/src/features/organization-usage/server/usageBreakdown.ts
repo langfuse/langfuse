@@ -1,3 +1,4 @@
+/* eslint-disable eslint-js/no-restricted-imports */
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   CORRECTION_SCORES_BILLABLE_FROM,

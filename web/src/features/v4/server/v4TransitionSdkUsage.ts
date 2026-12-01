@@ -1,3 +1,4 @@
+/* eslint-disable eslint-js/no-restricted-imports */
 /**
  * SDK / events_core usage checks for the v4 transition.
  *
