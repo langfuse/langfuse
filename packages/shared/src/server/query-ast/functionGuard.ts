@@ -21,10 +21,10 @@ import { ALLOWED_FUNCTIONS } from "./functions";
 import { ParametricAggregateNode, walkNodes } from "./nodes";
 
 /**
- * Functions that read another relation or server state. Matched
- * case-insensitively, and denied even when the allowlist in `functions.ts`
- * names them. Prefixes cover ClickHouse's typed and `OrNull`/`OrDefault`
- * variants (`dictGetString`, `joinGetOrNull`, `currentDatabase`).
+ * Functions that read another relation or server state, denied even when the
+ * allowlist in `functions.ts` names them. Names are compared without case
+ * and underscores, so `query_id` matches `queryid`. Prefixes cover typed and
+ * `OrNull`/`OrDefault` variants (`dictGetString`, `joinGetOrNull`).
  */
 const DENIED_PREFIXES: readonly string[] = [
   "cluster",
@@ -49,12 +49,14 @@ const DENIED_PREFIXES: readonly string[] = [
 // Exact names, lowercased: server state or table metadata with no shared prefix.
 const DENIED_NAMES: ReadonlySet<string> = new Set([
   "catboostevaluate",
+  "database",
   "fqdn",
   "getclienthttpheader",
   "hascolumnintable",
   "hostname",
   "initialqueryid",
   "queryid",
+  "schema",
   "serveruuid",
   "shardcount",
   "shardnum",
@@ -74,10 +76,10 @@ const DENIED_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 function isDenied(name: string): boolean {
-  const lower = name.toLowerCase();
+  const canonical = name.toLowerCase().replace(/_/g, "");
   return (
-    DENIED_NAMES.has(lower) ||
-    DENIED_PREFIXES.some((prefix) => lower.startsWith(prefix))
+    DENIED_NAMES.has(canonical) ||
+    DENIED_PREFIXES.some((prefix) => canonical.startsWith(prefix))
   );
 }
 

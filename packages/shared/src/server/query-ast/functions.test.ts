@@ -51,6 +51,9 @@ describe("function allowlist", () => {
     "urlCluster",
     "in",
     "globalIn",
+    "query_id",
+    "database",
+    "current_database",
   ])("denies %s", (fn) => {
     const query = db
       .selectFrom("traces as t")
