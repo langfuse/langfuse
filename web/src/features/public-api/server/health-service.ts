@@ -1,4 +1,4 @@
-/* eslint-disable no-restricted-imports */
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { VERSION } from "@/src/constants/VERSION";
 import { env } from "@/src/env.mjs";
 import { prisma } from "@langfuse/shared/src/db";

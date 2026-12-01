@@ -1,4 +1,4 @@
-/* eslint-disable no-restricted-imports */
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { once } from "node:events";
 import type { NextApiRequest, NextApiResponse } from "next";
 import * as z from "zod/v4";

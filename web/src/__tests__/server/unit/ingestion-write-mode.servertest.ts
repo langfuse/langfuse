@@ -1,4 +1,3 @@
-/* eslint-disable eslint-js/no-restricted-syntax */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { createMocks } from "node-mocks-http";

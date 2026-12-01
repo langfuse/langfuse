@@ -857,85 +857,19 @@ export default defineConfig({
             message:
               "Use the notifications feature's typed toast helpers. Every toast must declare its static operation and errors/warnings must declare origin and category.",
           },
-          {
-            selector:
-              "ImportExpression[source.value=/^@langfuse\\/shared\\/src\\/server(\\/queries\\/clickhouse-sql)?$/]",
-            message:
-              "Dynamic imports of the ClickHouse query layer bypass the static import rule. Import statically, or read through the query AST.",
-          },
-          {
-            selector:
-              "CallExpression[callee.name='require'][arguments.0.value=/^@langfuse\\/shared\\/src\\/server(\\/queries\\/clickhouse-sql)?$/]",
-            message:
-              "Dynamic imports of the ClickHouse query layer bypass the static import rule. Import statically, or read through the query AST.",
-          },
         ],
       },
     },
     {
-      // The barrel re-exports the builders, so the rule matches named imports
-      // from the barrel as well as the module path.
+      // Flags new uses of the legacy ClickHouse builders and raw SQL entry points.
       files: ["src/**/*.{ts,tsx}"],
       excludeFiles: [
         "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
         "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
       ],
+      jsPlugins: ["@repo/eslint-plugin"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          {
-            patterns: [
-              {
-                regex: "^@langfuse/shared/src/server$",
-                importNames: [
-                  "queryClickhouse",
-                  "queryClickhouseStream",
-                  "queryClickhouseStreamRawText",
-                  "queryClickhouseExecRaw",
-                  "queryClickhouseWithProgress",
-                  "commandClickhouse",
-                ],
-                message:
-                  "Raw ClickHouse SQL is not allowed in new code. Read through the query AST (compileClickhouseQuery) or an existing repository function.",
-              },
-              {
-                regex: "^@langfuse/shared/src/server$",
-                importNames: [
-                  "FilterList",
-                  "StringFilter",
-                  "DateTimeFilter",
-                  "StringOptionsFilter",
-                  "CategoryOptionsFilter",
-                  "NumberFilter",
-                  "ArrayOptionsFilter",
-                  "BooleanFilter",
-                  "NumberObjectFilter",
-                  "StringObjectFilter",
-                  "NullFilter",
-                  "createFilterFromFilterState",
-                  "orderByToClickhouseSql",
-                  "orderByToEntries",
-                  "clickhouseSearchCondition",
-                  "CTEQueryBuilder",
-                  "EventsAggQueryBuilder",
-                  "EventsAggregationQueryBuilder",
-                  "EventsSessionAggregationQueryBuilder",
-                  "EventsQueryBuilder",
-                  "ExperimentsAggregationQueryBuilder",
-                  "SplitQueryBuilder",
-                ],
-                message:
-                  "The legacy ClickHouse filter builders are not allowed in new code. Use the query AST (compileClickhouseQuery) instead.",
-              },
-              {
-                regex:
-                  "^@langfuse/shared/src/server/queries/clickhouse-sql(/|$)",
-                message:
-                  "The legacy ClickHouse query builders are not allowed in new code. Use the query AST (compileClickhouseQuery) instead.",
-              },
-            ],
-          },
-        ],
+        "@repo/no-restricted-clickhouse-imports": "error",
       },
     },
   ],

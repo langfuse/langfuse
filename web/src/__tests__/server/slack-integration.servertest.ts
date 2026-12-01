@@ -1,4 +1,3 @@
-/* eslint-disable eslint-js/no-restricted-syntax */
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type { Mock } from "vitest";

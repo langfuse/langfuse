@@ -1,4 +1,3 @@
-/* eslint-disable eslint-js/no-restricted-syntax */
 import { createRequire } from "node:module";
 import { afterEach, expect, it, vi } from "vitest";
 

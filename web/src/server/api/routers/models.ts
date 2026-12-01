@@ -1,4 +1,4 @@
-/* eslint-disable no-restricted-imports */
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { z } from "zod";
 
 import { queryClickhouse } from "@langfuse/shared/src/server";

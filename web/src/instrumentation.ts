@@ -1,4 +1,4 @@
-/* eslint-disable eslint-js/no-restricted-syntax */
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 // See: https://vercel.com/docs/observability/otel-overview
 export async function register() {
   // This variable is set in the .env file or environment variables

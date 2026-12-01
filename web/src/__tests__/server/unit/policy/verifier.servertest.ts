@@ -1,4 +1,3 @@
-/* eslint-disable eslint-js/no-restricted-syntax */
 import { describe, expect, it, vi } from "vitest";
 
 import { InternalServerError } from "@langfuse/shared";
