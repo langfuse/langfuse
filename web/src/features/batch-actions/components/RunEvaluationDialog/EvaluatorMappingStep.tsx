@@ -3,7 +3,7 @@ import { useStore } from "zustand";
 import type { ReactNode } from "react";
 
 import { Card, CardContent } from "@/src/components/ui/card";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import type {
   RuleEvaluatorOption,

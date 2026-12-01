@@ -3,7 +3,7 @@ import { Building2, Plug } from "@langfuse/icons";
 
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 import Header from "@/src/components/layouts/header";
 import { LlmConnectionEmptyState } from "@/src/features/public-api/components/LlmConnectionEmptyState/LlmConnectionEmptyState";
 import { ConnectedLLMApiKeySettingsTable } from "./LLMApiKeySettingsTable/ConnectedLLMApiKeySettingsTable";

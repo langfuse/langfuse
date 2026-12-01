@@ -1,5 +1,5 @@
 import { Slider } from "@/src/components/ui/Slider";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 import {
   SAMPLING_SLIDER_MIN,
   SAMPLING_SLIDER_STEP,

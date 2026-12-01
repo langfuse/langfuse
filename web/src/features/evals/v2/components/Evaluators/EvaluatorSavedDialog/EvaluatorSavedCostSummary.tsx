@@ -3,7 +3,7 @@ import {
   EvalTemplateTypeEnum,
   TopicsTargetObject,
 } from "@langfuse/shared";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 import { Slider } from "@/src/components/ui/Slider";
 import {
   SAMPLING_SLIDER_MIN,

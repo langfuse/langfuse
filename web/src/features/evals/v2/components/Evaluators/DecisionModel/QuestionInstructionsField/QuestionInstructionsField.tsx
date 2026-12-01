@@ -1,7 +1,7 @@
 import { useId, useRef } from "react";
 import { TriangleAlert } from "@langfuse/icons";
 
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
 import { extractReferencedStateKeys } from "@/src/features/evals/v2/types/decisionModel";

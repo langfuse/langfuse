@@ -21,7 +21,7 @@ import type {
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 
 export function RuleEvaluatorsStep({
   projectId,

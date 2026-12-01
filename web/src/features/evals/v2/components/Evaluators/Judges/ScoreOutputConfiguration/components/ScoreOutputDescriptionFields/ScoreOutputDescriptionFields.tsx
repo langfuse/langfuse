@@ -3,7 +3,7 @@ import { ChevronDown } from "@langfuse/icons";
 
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
 import { cn } from "@/src/utils/tailwind";
 import {
   DEFAULT_REASONING_DESCRIPTION,
