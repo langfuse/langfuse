@@ -26,6 +26,10 @@ import {
   operatorIssue,
   type FieldRegistry,
 } from "./fields";
+import {
+  isNumericMetadataLiteral,
+  metadataNumberLiteral,
+} from "./number-literal";
 import { NEEDS_QUOTES, quote, unquote } from "./quoting";
 
 // Re-exported for back-compat: quoting primitives now live in the shared
@@ -357,6 +361,11 @@ function parseUnscopedTermNode(
   // out as "Unknown field" above.
 
   const key = ref === null ? keyRaw : canonicalKey(ref);
+  // Quotes on a metadata equality value pick text over number matching, on
+  // views that compare metadata numbers, and only for a value that would
+  // otherwise read as a number (`:="2"`); everywhere else they only delimit.
+  const quotesMatter = (quoted: boolean, value: string | undefined) =>
+    quoted && value !== undefined && isNumericMetadataLiteral(ref, value);
 
   // Op×field validity comes from the shared table so parser, validator, and
   // adapter agree (fields.operatorIssue).
@@ -405,6 +414,26 @@ function parseUnscopedTermNode(
         message: `Missing grouped value after "${keyRaw}:("`,
       });
     }
+    // A single grouped metadata value (`metadata.k:(2)`) is the same strict
+    // equality as `metadata.k:=2`, so it parses and serializes as one.
+    if (
+      ref?.type === "metadata" &&
+      group.values.length === 1 &&
+      group.valueOp === "or"
+    ) {
+      pushOpIssue("exact");
+      return {
+        kind: "filter",
+        key,
+        rawKey: keyRaw,
+        op: "exact",
+        values: group.values,
+        ...(quotesMatter(group.quoted, group.values[0])
+          ? { quoted: true }
+          : {}),
+        span,
+      };
+    }
     pushOpIssue("=", group.valueOp);
     return {
       kind: "filter",
@@ -440,6 +469,7 @@ function parseUnscopedTermNode(
         rawKey: keyRaw,
         op,
         values: value.length > 0 || quoted ? [value] : [],
+        ...(op === "exact" && quotesMatter(quoted, value) ? { quoted } : {}),
         span,
       };
     }
@@ -477,6 +507,7 @@ function parseUnscopedTermNode(
   }
 
   const values: string[] = [];
+  let anyQuoted = false;
   for (const seg of segments) {
     const { value, quoted } = unquote(seg.text);
     // A quoted empty string ("") is an intentional empty value (e.g. a filter
@@ -490,17 +521,38 @@ function parseUnscopedTermNode(
       });
       continue;
     }
+    if (quoted) anyQuoted = true;
     values.push(value);
   }
-  pushOpIssue("=");
-  return { kind: "filter", key, rawKey: keyRaw, op: "=", values, span };
+  // Metadata has no contains default: a single bare value is the same strict
+  // equality as `:=`, so it parses (and serializes) as `metadata.k:=v`.
+  const metadataEquality =
+    ref?.type === "metadata" && segments.length === 1 && values.length === 1;
+  const op: CompareOp = metadataEquality ? "exact" : "=";
+  pushOpIssue(op);
+  return {
+    kind: "filter",
+    key,
+    rawKey: keyRaw,
+    op,
+    values,
+    ...(metadataEquality && quotesMatter(anyQuoted, values[0])
+      ? { quoted: true }
+      : {}),
+    span,
+  };
 }
 
+/**
+ * The values of a `key:(a OR b)` group, how they combine, and whether any was
+ * quoted. Malformed groups (nested parens, commas, a dangling or missing
+ * separator) push a diagnostic and keep the values they could read.
+ */
 function parseGroupedValues(
   raw: string,
   offset: number,
   diagnostics: Diagnostic[],
-): { values: string[]; valueOp: "or" | "and" } {
+): { values: string[]; valueOp: "or" | "and"; quoted: boolean } {
   const innerEnd = raw.endsWith(")") ? raw.length - 1 : raw.length;
   const inner = raw.slice(1, innerEnd);
   const localDiagnostics: Diagnostic[] = [];
@@ -514,6 +566,7 @@ function parseGroupedValues(
   }
 
   const values: string[] = [];
+  let anyQuoted = false;
   let valueOp: "or" | "and" = "or";
   let sawSeparator: "or" | "and" | null = null;
   let expectValue = true;
@@ -594,6 +647,7 @@ function parseGroupedValues(
             "Separate grouped values with uppercase OR or AND, not commas",
         });
       }
+      if (quoted) anyQuoted = true;
       values.push(value);
     }
     expectValue = false;
@@ -613,7 +667,7 @@ function parseGroupedValues(
     });
   }
 
-  return { values, valueOp };
+  return { values, valueOp, quoted: anyQuoted };
 }
 
 // ---- parser ----
@@ -1004,6 +1058,11 @@ function serializeFilter(node: FilterNode): string {
   return node.target ? `${serializeTarget(node.target)}${text}` : text;
 }
 
+/**
+ * A filter without its target prefix: a grouped list `key:(a OR b)`, a glob
+ * `key:*v*`, a single value after its operator prefix `key:>=v`, or a bare
+ * comma list `key:a,b`.
+ */
 function serializeBareFilter(node: FilterNode): string {
   // Prefer the user's typed key (alias/casing) — surgery fallbacks shouldn't
   // canonicalize untouched filters.
@@ -1026,7 +1085,30 @@ function serializeBareFilter(node: FilterNode): string {
     })();
     return `${key}:${wrapped}`;
   }
-  return `${key}:${OP_SYMBOL[node.op] ?? ""}${node.values.map(serializeValue).join(",")}`;
+  const prefix = OP_SYMBOL[node.op] ?? "";
+  const [only, ...rest] = node.values;
+  if (prefix !== "" && only !== undefined && rest.length === 0) {
+    return `${key}:${prefix}${serializeOperand(only, node.quoted === true)}`;
+  }
+  return `${key}:${prefix}${node.values.map(serializeValue).join(",")}`;
+}
+
+/**
+ * A single value after an operator prefix (`:=`, `:>`, …), for any field.
+ * Quoted stays quoted (`metadata.k:="2"` matches text); an unquoted number
+ * literal stays bare, `-` included.
+ */
+export function serializeOperand(value: string, quoted: boolean): string {
+  return quoted ? quote(value) : serializeMetadataValue(value);
+}
+
+/**
+ * A metadata value after `key:` or an operator prefix. A number literal stays
+ * bare even with a leading `-`: the colon or prefix already ends the operator,
+ * and quoting `-1` would turn a numeric metadata equality into a text one.
+ */
+function serializeMetadataValue(value: string): string {
+  return metadataNumberLiteral(value) !== null ? value : serializeValue(value);
 }
 
 function sameFieldOrGroup(node: ASTNode): FilterNode[] | null {

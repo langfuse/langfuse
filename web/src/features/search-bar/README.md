@@ -35,8 +35,9 @@ state remain canonical; both editors update the same state.
   `statusMessage:chat` bare (contains default), `statusMessage:=chat` exact
   (quote a literal `*`, e.g. `statusMessage:"a*b"`). `name:`/`id:` work the same
   way (bare = contains, `:=` = exact) but still suggest observed values.
-- `metadata.attempt:>2` compares a metadata value as a number (`<`, `>=`, `<=` too) on registries with `numericMetadata` (Events); `metadata.k:v` stays a text match, and a negated comparison is rejected
-- `metadata.region:eu`, `scores.accuracy:>0.8` — `scores.` is level-agnostic
+- metadata operators, in the order the bar suggests them: `metadata.region:=eu` equals, `metadata.region:eu*` starts with, `metadata.region:*eu*` contains, `metadata.region:*eu` ends with. A bare `metadata.region:eu` or a single grouped `metadata.region:(eu)` is the same equality and is written back as `:=eu`. Negated equality is rejected (use `-metadata.region:*eu*`).
+- on registries with `numericMetadata` (Events) metadata also compares as a number: `metadata.attempt:>2` (`<`, `>=`, `<=` too; negation is rejected), and equality on an unquoted plain decimal of at most 15 significant digits (`metadata.attempt:=2` matches stored `"2"` and `"2.0"`). A quoted value (`metadata.attempt:="2"`) and anything else (`007`, `1e3`, `0.0000001`, 16+ digit ids) match as exact text (`metadataNumberLiteral`). Other registries match metadata equality as text, quoted or not.
+- `scores.accuracy:>0.8` — `scores.` is level-agnostic
   (matches a score at observation OR trace level, LFE-10596). The legacy
   `traceScores.` namespace (trace-only) still parses/lowers so saved queries
   and URLs keep working, but it is no longer offered in suggestions.
@@ -380,10 +381,7 @@ analysis is deferred (until CH26), so `metadata.` completions are fed
   shape, `gen_ai.request.model`); object-valued keys are suggested with type
   `object` and their nested content matches via contains
   (`metadata.scope:*value*`).
-- **Types are display-only.** Metadata filters always lower to `stringObject`
-  (numeric metadata comparisons are rejected by `operatorIssue`); a key
-  observed with more than one type — or only ever `null` — drops its hint
-  instead of showing a wrong one (`mixed` is absorbing).
+- **Types are display-only.** Whether a metadata filter compares text or numbers follows the typed syntax (see the syntax list above), never the observed type; a key observed with more than one type — or only ever `null` — drops its hint instead of showing a wrong one (`mixed` is absorbing).
 - **Bounded on every axis**: 30 sampled rows per fetch, key length ≤ 100
   chars, ≤ 200 keys per project (first-observed wins), ≤ 5 values per key,
   value length ≤ 60 chars, ≤ 1024 values per project, ≤ 20 projects

@@ -26,6 +26,10 @@ import {
   type FieldRegistry,
 } from "./fields";
 import { serialize } from "./langQ";
+import {
+  isNumericMetadataLiteral,
+  metadataNumberLiteral,
+} from "./number-literal";
 import { quoteIfNeeded } from "./quoting";
 import { supportsFilterTarget, targetReference } from "./targeting";
 
@@ -226,11 +230,18 @@ function lowerSingle(
       }
       const op = STRING_OP_SYMBOL[filter.operator];
       if (op === undefined) return null;
-      // Mirror the `string` carve-out: metadata only supports
-      // exact/contains/starts/ends (no contains-default ambiguity), so equality
-      // reads as the bare `metadata.key:value` the user typed and the README
-      // documents — not the explicit `metadata.key:=value` `exact` would emit.
-      if (op === "exact") return filterNode(key, "=", [filter.value]);
+      // Equality is written `metadata.k:=v`. On a view that compares
+      // metadata numbers, a value that reads as a number is quoted
+      // (`metadata.k:="2"`) so it reparses as text equality.
+      if (op === "exact") {
+        const node = filterNode(key, op, [filter.value]);
+        return isNumericMetadataLiteral(
+          registry.resolveField(key),
+          filter.value,
+        )
+          ? { ...node, quoted: true }
+          : node;
+      }
       return filterNode(key, op, [filter.value]);
     }
     case "numberObject": {
@@ -238,9 +249,17 @@ function lowerSingle(
         registry.numericMetadata &&
         registry.columnIdOf(filter.column) === "metadata"
       ) {
-        // The bar writes only comparisons on metadata: `metadata.k:v` is a
-        // text match, so a numeric `=` stays with the sidebar (skipped).
-        if (filter.operator === "=") return null;
+        // Numeric `=` is written `metadata.k:=2`, which reads back as a number
+        // only for a plain decimal literal; any other number (`1e+21`) has no
+        // bar form and stays with the sidebar (skipped).
+        if (filter.operator === "=") {
+          const text = String(filter.value);
+          return metadataNumberLiteral(text) === null
+            ? null
+            : filterNode(`metadata.${quoteIfNeeded(filter.key)}`, "exact", [
+                text,
+              ]);
+        }
         return filterNode(
           `metadata.${quoteIfNeeded(filter.key)}`,
           filter.operator,

@@ -176,7 +176,7 @@ describe("langQ parser", () => {
     expect(strip(parse("metadata.Region:eu").ast)).toEqual({
       kind: "filter",
       key: "metadata.Region",
-      op: "=",
+      op: "exact",
       values: ["eu"],
     });
   });
@@ -359,6 +359,12 @@ describe("langQ serializer", () => {
       const second = parse(canonical);
       expect(strip(second.ast)).toEqual(strip(first.ast));
     }
+  });
+
+  it("drops quotes on a metadata equality value that does not read as a number", () => {
+    expect(serialize(parse('metadata.attempt:"eu"').ast)).toBe(
+      "metadata.attempt:=eu",
+    );
   });
 
   it("escaped quotes and backslashes round-trip", () => {

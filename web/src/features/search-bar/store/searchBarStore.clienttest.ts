@@ -138,6 +138,17 @@ describe("searchBarStore (draft-only)", () => {
     expect(store.getState().draft).toBe("statusMessage:foo");
   });
 
+  it("resetTo re-seeds when only the quotes of a metadata equality differ (text vs number)", () => {
+    const store = createSearchBarStore();
+    store.getState().actions.setDraft("metadata.attempt:=2");
+    store.getState().actions.resetTo('metadata.attempt:="2"');
+    expect(store.getState().draft).toBe('metadata.attempt:="2"');
+    // Quotes around a value that is no number change nothing: keep the draft.
+    store.getState().actions.setDraft('metadata.region:="eu"');
+    store.getState().actions.resetTo("metadata.region:=eu");
+    expect(store.getState().draft).toBe('metadata.region:="eu"');
+  });
+
   it("resetTo Number-normalizes a numeric score value (not categorical)", () => {
     // accuracy is numeric → `scores.accuracy:2.0` lowers + re-derives to `:2`;
     // keep the typed `.0`, mirroring `latency:2.0`.

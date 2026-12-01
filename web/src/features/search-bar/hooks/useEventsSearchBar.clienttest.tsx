@@ -331,13 +331,13 @@ describe("useEventsSearchBar.commit", () => {
     ]);
   });
 
-  it("keeps a hidden numeric metadata equality when its key's visible comparison is unchanged", () => {
+  it("keeps a hidden numeric metadata equality the bar cannot write when its key's visible comparison is unchanged", () => {
     const equality: FilterState[number] = {
       column: "metadata",
       type: "numberObject",
       key: "attempt",
       operator: "=",
-      value: 3,
+      value: 1e21,
     };
     const { result, setFilterState } = setup({
       filterState: [

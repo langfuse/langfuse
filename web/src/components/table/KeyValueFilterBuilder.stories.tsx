@@ -315,3 +315,53 @@ export const TestReplacesFilledValue = meta.story({
     ).not.toBeInTheDocument();
   },
 });
+
+export const TestFlagsNonNumericValue = meta.story({
+  name: "(Test) Flags a value that is not a number",
+  args: {
+    mode: "string",
+    numericValues: true,
+    activeFilters: [
+      { key: "attempt", valueType: "number", operator: ">", value: "2" },
+      { key: "zip", valueType: "number", operator: "=", value: "7" },
+    ],
+    onChange: fn(),
+  },
+  render: (args) => {
+    const [filters, setFilters] = useState<StringKeyValueFilterEntry[]>(
+      args.activeFilters as StringKeyValueFilterEntry[],
+    );
+    return (
+      <div className="w-80">
+        <KeyValueFilterBuilder
+          mode="string"
+          numericValues
+          activeFilters={filters}
+          onChange={setFilters}
+        />
+      </div>
+    );
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const comparison = canvas.getByDisplayValue("2");
+    const equality = canvas.getByDisplayValue("7");
+
+    // The error shows once the input loses focus, not while typing.
+    await userEvent.clear(comparison);
+    await userEvent.type(comparison, "abc");
+    await expect(
+      canvas.queryByText("Expects a number"),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvasElement);
+    await expect(canvas.getAllByText("Expects a number")).toHaveLength(1);
+    await expect(comparison).toHaveAttribute("aria-invalid", "true");
+
+    // Equality takes only a plain decimal: `007` would match "7" as a number.
+    await userEvent.clear(equality);
+    await userEvent.type(equality, "007");
+    await userEvent.click(canvasElement);
+    await expect(canvas.getAllByText("Expects a number")).toHaveLength(2);
+    await expect(equality).toHaveAttribute("aria-invalid", "true");
+  },
+});

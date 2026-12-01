@@ -7,6 +7,7 @@ import type {
 } from "@langfuse/shared";
 import type { FilterConfig } from "./filter-config";
 import { partitionNoneOfEnvironmentValues } from "./managedEnvironmentPolicy";
+import { metadataNumberLiteral } from "@/src/features/search-bar/lib/number-literal";
 
 // Pure FilterState transitions behind the sidebar's facet interactions.
 // No React: every function maps (context, current state, user input) to the
@@ -123,7 +124,7 @@ export const isStringKeyValueTextEntry = (
 ): entry is StringKeyValueTextEntry => entry.valueType !== "number";
 
 /** `value` as a finite number, or null when it is blank or does not parse. */
-export const parseNumericEntryValue = (value: string): number | null => {
+const parseNumericEntryValue = (value: string): number | null => {
   // Number("") and Number(" ") are 0, so blank text is checked first.
   if (value.trim() === "") return null;
   const parsed = Number(value);
@@ -131,16 +132,49 @@ export const parseNumericEntryValue = (value: string): number | null => {
 };
 
 /**
+ * An equality row's value as its number: a plain decimal
+ * (`metadataNumberLiteral`: `007` or a 17-digit id would match other text),
+ * where one trailing point after an integer is a typing step (`2.` on the
+ * way to `2.5`; `2.5.` is no number). Also the exact text a stored number
+ * renders as (`1e+21`), so an applied filter from a URL or saved view
+ * survives edits to other rows.
+ */
+const parseNumericEqualityValue = (value: string): number | null => {
+  const text = value.trim();
+  const integerStep = /^[^.]*\.$/.test(text);
+  const literal = metadataNumberLiteral(integerStep ? text.slice(0, -1) : text);
+  if (literal !== null) return literal;
+  const parsed = parseNumericEntryValue(text);
+  return parsed !== null && String(parsed) === text ? parsed : null;
+};
+
+/**
+ * A numeric key/value row's value as its number, or null while it is not one.
+ * Equality takes only a plain decimal (parseNumericEqualityValue);
+ * comparisons take any finite number.
+ */
+export const parseNumericRowValue = (
+  operator: NumericKeyValueFilterEntry["operator"],
+  value: string,
+): number | null =>
+  operator === "="
+    ? parseNumericEqualityValue(value)
+    : parseNumericEntryValue(value);
+
+/**
  * The text a numeric row's input shows: what the user typed while it still
- * parses to the applied value (`"2."` for an applied `"2"`, so a decimal can
- * be typed key by key), else the applied value.
+ * parses, under the row's operator, to the applied value (`"2."` for an
+ * applied `"2"`, so a decimal can be typed key by key), else the applied
+ * value (`.5` typed under `>` shows `0.5` once the row switches to `=`).
  */
 export const numericRowText = (
+  operator: NumericKeyValueFilterEntry["operator"],
   applied: string,
   typed: string | undefined,
 ): string =>
   typed !== undefined &&
-  parseNumericEntryValue(typed) === parseNumericEntryValue(applied)
+  parseNumericRowValue(operator, typed) ===
+    parseNumericRowValue(operator, applied)
     ? typed
     : applied;
 
@@ -917,7 +951,7 @@ function stringFacetRowToFilters(
   if (!entry.key) return [];
   const target = entry.target ? { target: entry.target } : {};
   if (entry.valueType === "number") {
-    const value = parseNumericEntryValue(entry.value);
+    const value = parseNumericRowValue(entry.operator, entry.value);
     if (value === null) return [];
     return [
       {

@@ -588,6 +588,66 @@ describe("planInputCompletions", () => {
     ]);
   });
 
+  it("offers metadata match operators equality first", () => {
+    const ops = plan("metadata.region:e", 17)?.sections.find(
+      (s) => s.title === SECTION_MATCH_OPS,
+    );
+    expect(
+      ops?.options.map((o) => [o.label, "detail" in o ? o.detail : undefined]),
+    ).toEqual([
+      ["=e", "equals"],
+      ["e*", "starts with"],
+      ["*e*", "contains"],
+      ["*e", "ends with"],
+    ]);
+  });
+
+  it("keeps a picked negative metadata number numeric, as typed", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "-1" }] };
+    const p = plan("metadata.attempt:", 17, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const exact = plan("metadata.attempt:-1", 19, { observed })
+      ?.sections.find((s) => s.title === SECTION_MATCH_OPS)
+      ?.options.find((o) => o.id === "vop:exact");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      "metadata.attempt:",
+      p!,
+    );
+    expect(picked.next).toBe("metadata.attempt:-1 ");
+    expect(exact && "insert" in exact && exact.insert).toBe("=-1");
+  });
+
+  it("keeps a quoted metadata number quoted when a suggestion is picked", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "12" }] };
+    const text = 'metadata.attempt:"1';
+    const p = plan(text, text.length, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      text,
+      p!,
+    );
+    const exact = plan('metadata.attempt:"2"', 20, { observed })
+      ?.sections.find((s) => s.title === SECTION_MATCH_OPS)
+      ?.options.find((o) => o.id === "vop:exact");
+    expect(picked.next).toBe('metadata.attempt:"12" ');
+    expect(exact && "insert" in exact && exact.insert).toBe('="2"');
+  });
+
+  it("keeps a quoted metadata number quoted when picked inside a group", () => {
+    const observed = { ...OBSERVED, "metadata.attempt": [{ value: "12" }] };
+    const text = 'metadata.attempt:("1';
+    const p = plan(text, text.length, { observed });
+    const value = flattenOptions(p).find((o) => o.kind === "value");
+    const picked = applyPick(
+      value as Exclude<CompletionOption, { kind: "recent" | "preset" }>,
+      text,
+      p!,
+    );
+    expect(picked.next).toBe('metadata.attempt:("12"');
+  });
+
   it("offers scoped full-text rewrites for free text, default scope first", () => {
     const p = plan("refund", 6);
     const opts = flattenOptions(p);
