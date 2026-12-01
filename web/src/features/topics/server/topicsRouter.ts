@@ -38,6 +38,8 @@ import {
   createTopicFacetVersion,
   getTopicRule,
   saveTopicRule,
+  deleteTopicRule,
+  deleteTopicAnalysis,
   getTopicRun,
   readTopicMapAssignments,
   selectTopicMapMatches,
@@ -594,6 +596,32 @@ export const topicsRouter = createTRPCRouter({
         after: rule,
       });
       return rule;
+    }),
+  deleteRule: topicsWriteProcedure
+    .input(projectInput.extend({ id: topicIdSchema }))
+    .mutation(async ({ input, ctx }) => {
+      const deleted = await deleteTopicRule(input.projectId, input.id);
+      await auditLog({
+        session: ctx.session,
+        resourceType: JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE,
+        resourceId: deleted.id,
+        action: "delete",
+        before: deleted,
+      });
+      return { id: deleted.id };
+    }),
+  deleteAnalysis: topicsWriteProcedure
+    .input(projectInput.extend({ id: topicIdSchema }))
+    .mutation(async ({ input, ctx }) => {
+      const deleted = await deleteTopicAnalysis(input.projectId, input.id);
+      await auditLog({
+        session: ctx.session,
+        resourceType: "batchAction",
+        resourceId: deleted.id,
+        action: "delete",
+        before: deleted,
+      });
+      return { id: deleted.id };
     }),
   modelSettings: topicsProcedure.query(({ input }) =>
     readTopicsModelSettings(input.projectId),

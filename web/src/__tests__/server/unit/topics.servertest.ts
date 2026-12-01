@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => ({
   listTopicRules: vi.fn(),
   getTopicRule: vi.fn(),
   saveTopicRule: vi.fn(),
+  deleteTopicRule: vi.fn(),
+  deleteTopicAnalysis: vi.fn(),
   getTopicRun: vi.fn(),
   getTopicRuns: vi.fn(),
   readTopicMapAssignments: vi.fn(),
@@ -307,6 +309,17 @@ describe("Topics access without topics:read", () => {
       outside().setAutomaticProcessing({ projectId, enabled: true }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(mocks.setTopicsAutomaticProcessing).not.toHaveBeenCalled();
+  });
+
+  it("rejects deleting a rule or snapshot before touching storage", async () => {
+    await expect(
+      outside().deleteRule({ projectId, id: "rule-a" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      outside().deleteAnalysis({ projectId, id: "execution-a" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.deleteTopicRule).not.toHaveBeenCalled();
+    expect(mocks.deleteTopicAnalysis).not.toHaveBeenCalled();
   });
 });
 
