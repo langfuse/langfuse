@@ -94,6 +94,7 @@ type FilterBuilderAnalyticsEvent =
       column: string;
       filterType: FilterState[number]["type"];
       operator: FilterState[number]["operator"];
+      hasKey: boolean;
       valueCount: number;
       conditionCount: number;
       columnConditionCount: number;
@@ -160,6 +161,8 @@ export function ControlledFilterBuilderEditor({
           column: applied.column,
           filterType: applied.type,
           operator: applied.operator,
+          // Keys can contain customer data; only record whether one was used.
+          hasKey: "key" in applied && Boolean(applied.key),
           valueCount: Array.isArray(applied.value) ? applied.value.length : 1,
           conditionCount: validFilters.length,
           columnConditionCount: validFilters.filter(
