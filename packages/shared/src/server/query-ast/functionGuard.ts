@@ -29,8 +29,7 @@ import { ParametricAggregateNode, walkNodes } from "./nodes";
 const DENIED_PREFIXES: readonly string[] = [
   "cluster",
   "current",
-  "dictget",
-  "dicthas",
+  "dict",
   "file",
   "getmacro",
   "getserverport",
@@ -45,10 +44,24 @@ const DENIED_PREFIXES: readonly string[] = [
   "s3",
   "sleep",
   "sqlite",
-  "url",
 ];
 
-const DENIED_NAMES: ReadonlySet<string> = new Set(["user"]);
+// Exact names, lowercased: server state or table metadata with no shared prefix.
+const DENIED_NAMES: ReadonlySet<string> = new Set([
+  "catboostevaluate",
+  "fqdn",
+  "getclienthttpheader",
+  "hascolumnintable",
+  "hostname",
+  "initialqueryid",
+  "queryid",
+  "serveruuid",
+  "shardcount",
+  "shardnum",
+  "uptime",
+  "user",
+  "version",
+]);
 
 function isDenied(name: string): boolean {
   const lower = name.toLowerCase();

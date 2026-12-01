@@ -46,6 +46,8 @@ describe("function allowlist", () => {
     "currentDatabase",
     "getSetting",
     "user",
+    "dictIsIn",
+    "hostName",
   ])("denies %s", (fn) => {
     const query = db
       .selectFrom("traces as t")
