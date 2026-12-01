@@ -748,7 +748,7 @@ describeWithClickhouse("golden: observations public API filters family", () => {
       },
     ],
     [
-      "metadata stringObject = (events_core)",
+      "metadata stringObject = (trace fallback)",
       {
         column: "metadata",
         type: "stringObject",

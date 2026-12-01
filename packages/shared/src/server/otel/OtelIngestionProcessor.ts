@@ -223,6 +223,7 @@ interface CreateTraceEventParams {
   attributes: Record<string, unknown>;
   resourceAttributes: Record<string, unknown>;
   resourceAttributeMetadata: Record<string, unknown>;
+  traceAttributeMetadata: Record<string, unknown>;
   spanAttributeMetadata: Record<string, unknown>;
   scopeSpan: any;
   scopeAttributes: Record<string, unknown>;
@@ -241,6 +242,7 @@ interface CreateObservationEventParams {
   attributes: Record<string, unknown>;
   resourceAttributes: Record<string, unknown>;
   resourceAttributeMetadata: Record<string, unknown>;
+  traceAttributeMetadata: Record<string, unknown>;
   spanAttributeMetadata: Record<string, unknown>;
   scopeSpan: any;
   scopeAttributes: Record<string, unknown>;
@@ -1052,6 +1054,12 @@ export class OtelIngestionProcessor {
     });
     if (!timestamps) return events;
     const { startTimeISO, endTimeISO } = timestamps;
+    const traceAttributeMetadata = this.extractMetadata(
+      attributes,
+      "trace",
+      span,
+      decodeMetadataValues,
+    );
 
     const isRootSpan =
       !parentObservationId ||
@@ -1067,6 +1075,7 @@ export class OtelIngestionProcessor {
         attributes,
         resourceAttributes,
         resourceAttributeMetadata,
+        traceAttributeMetadata,
         spanAttributeMetadata,
         scopeSpan,
         scopeAttributes,
@@ -1091,6 +1100,7 @@ export class OtelIngestionProcessor {
       attributes,
       resourceAttributes,
       resourceAttributeMetadata,
+      traceAttributeMetadata,
       spanAttributeMetadata,
       scopeSpan,
       scopeAttributes,
@@ -1110,6 +1120,7 @@ export class OtelIngestionProcessor {
       attributes,
       resourceAttributes,
       resourceAttributeMetadata,
+      traceAttributeMetadata,
       spanAttributeMetadata,
       scopeSpan,
       scopeAttributes,
@@ -1146,12 +1157,7 @@ export class OtelIngestionProcessor {
           this.extractName(span.name, attributes),
         metadata: {
           ...resourceAttributeMetadata,
-          ...this.extractMetadata(
-            attributes,
-            "trace",
-            span,
-            decodeMetadataValues,
-          ),
+          ...traceAttributeMetadata,
           ...spanAttributeMetadata,
           ...(isLangfuseSDKSpans ? {} : { attributes: filteredAttributes }),
           resourceAttributes,
@@ -1192,12 +1198,7 @@ export class OtelIngestionProcessor {
         name: attributes[LangfuseOtelSpanAttributes.TRACE_NAME] as string,
         metadata: {
           ...resourceAttributeMetadata,
-          ...this.extractMetadata(
-            attributes,
-            "trace",
-            span,
-            decodeMetadataValues,
-          ),
+          ...traceAttributeMetadata,
           // removed to not remove trace metadata->attributes through subsequent observations
           // ...(isLangfuseSDKSpans
           //   ? {}
@@ -1275,6 +1276,7 @@ export class OtelIngestionProcessor {
       attributes,
       resourceAttributes,
       resourceAttributeMetadata,
+      traceAttributeMetadata,
       spanAttributeMetadata,
       scopeSpan,
       scopeAttributes,
@@ -1301,6 +1303,7 @@ export class OtelIngestionProcessor {
 
     const metadata = {
       ...resourceAttributeMetadata,
+      ...traceAttributeMetadata,
       ...spanAttributeMetadata,
       ...(isLangfuseSDKSpans ? {} : { attributes: filteredAttributes }),
       resourceAttributes,

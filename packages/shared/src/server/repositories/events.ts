@@ -96,6 +96,7 @@ import {
 } from "../queries/createGenerationsQuery";
 
 import {
+  addTraceMetadataFallback,
   buildEventsObservationRowSelection,
   rowConditionClause,
   withoutPositionInTrace,
@@ -1064,7 +1065,11 @@ async function getObservationsFromEventsTableInternal<T>(
       return 1;
     })();
 
-    const qualifyingObsBuilder = new EventsQueryBuilder({ projectId })
+    const qualifyingObsBuilder = addTraceMetadataFallback(
+      new EventsQueryBuilder({ projectId }),
+      projectId,
+      rowConditions,
+    )
       .selectRaw(
         "e.span_id",
         `ROW_NUMBER() OVER (PARTITION BY e.trace_id ORDER BY e.start_time ${direction}, e.event_ts ${direction}, e.span_id ${direction}) as _rn`,
@@ -1731,7 +1736,11 @@ function buildObservationsQueryComponents(
     allowUnindexedIoFilters: options.allowUnindexedIoFilters,
   });
 
-  const queryBuilder = new EventsQueryBuilder({ projectId })
+  const queryBuilder = addTraceMetadataFallback(
+    new EventsQueryBuilder({ projectId }),
+    projectId,
+    filter,
+  )
     .when(filter.requiresEventsFull, (b) => b.forceFullTable())
     .where(rowConditionClause(filter.events));
 

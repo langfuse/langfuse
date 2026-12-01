@@ -23,6 +23,7 @@ import type { CompiledEventsCondition } from "../../repositories/events-predicat
 import { EVENTS_FIELD_LOWERINGS } from "../../repositories/events-predicate-fields";
 import {
   compileEventsRowConditions,
+  type EventsRowConditions,
   type StartTimeBounds,
 } from "./events-observation-row-selection";
 import { isFtsAcceleratedIoOperator } from "./fts";
@@ -54,10 +55,10 @@ export type PublicApiObservationsFilter = {
    */
   events?: CompiledEventsCondition;
   /**
-   * Whether the query must read `events_full`. Equals
-   * `events?.requiresEventsFull`; hosts read this one.
+   * Whether the query must read `events_full`, including for trace metadata.
    */
   requiresEventsFull: boolean;
+  traceMetadataConditions: EventsRowConditions["traceMetadataConditions"];
   /**
    * The `startTime` bounds (epoch ms) every matching row lies within. `events`
    * already applies them; the v2 scan only plans its windows from them.
@@ -234,9 +235,10 @@ export function compilePublicApiObservationsFilter({
     ),
   ];
 
-  const { events, requiresEventsFull, startTime } = compileEventsRowConditions({
-    projectId,
-    filter: conditions,
-  });
-  return { events, requiresEventsFull, startTime };
+  const { events, requiresEventsFull, traceMetadataConditions, startTime } =
+    compileEventsRowConditions({
+      projectId,
+      filter: conditions,
+    });
+  return { events, requiresEventsFull, traceMetadataConditions, startTime };
 }

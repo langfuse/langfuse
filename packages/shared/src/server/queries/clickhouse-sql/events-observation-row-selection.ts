@@ -1,5 +1,6 @@
 import { eventsTableCols } from "../../../eventsTable";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { FTS_MATCH_OPERATOR } from "../../../interfaces/filters";
 import type { OrderByState } from "../../../interfaces/orderBy";
 import {
   hasValidTracingSearchTypes,
@@ -21,6 +22,7 @@ import {
 import { findUiColumnMapping } from "../../../tableDefinitions/types";
 import type { FilterCondition } from "../../../types";
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
+import { OBSERVATIONS_TO_TRACE_INTERVAL } from "../../repositories/constants";
 import {
   compileEventsPredicate,
   compileEventsSearch,
@@ -30,9 +32,11 @@ import {
   eventsTableUiColumnDefinitions,
   TRACE_SCORES_JOIN_ALIAS,
 } from "../../tableMappings/mapEventsTable";
+import { FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS } from "../../utils/searchText";
 import {
   BooleanObjectFilter,
   CategoryOptionsFilter,
+  type ClickhouseFilter,
   type Filter,
   FilterList,
   NumberObjectFilter,
@@ -250,12 +254,62 @@ export type EventsRowConditions = {
   events?: CompiledEventsCondition;
   search?: CompiledEventsCondition;
   requiresEventsFull: boolean;
+  traceMetadataConditions: ClickhouseFilter[];
   /** The `startTime` bounds of the events filters ({@link startTimeBoundsOf}). */
   startTime: StartTimeBounds;
 };
 
 /** `startTime` bounds in epoch ms; a missing side is unbounded. */
 export type StartTimeBounds = { from?: number; to?: number };
+
+type StringMetadataCondition = Extract<
+  PredicateCondition,
+  { type: "stringObject" }
+>;
+
+function isTraceMetadataCondition(
+  condition: PredicateCondition,
+): condition is StringMetadataCondition {
+  return (
+    condition.type === "stringObject" &&
+    resolvePredicateSourceField(eventsPredicateSource, condition.field.id)
+      ?.id === "metadata"
+  );
+}
+
+function traceMetadataCondition(
+  condition: StringMetadataCondition,
+  index: number,
+): ClickhouseFilter {
+  const names = "arrayConcat(e.metadata_names, tm.metadata_names)";
+  const values = "arrayConcat(e.metadata_values, tm.metadata_values)";
+  const keyParam = `traceMetadataKey${index}`;
+  const valueParam = `traceMetadataValue${index}`;
+  const key = `{${keyParam}: String}`;
+  const value = `{${valueParam}: String}`;
+  const present = `has(${names}, ${key})`;
+  const entry = `${values}[indexOf(${names}, ${key})]`;
+  const params = {
+    [keyParam]: condition.field.key,
+    [valueParam]: condition.value,
+  };
+  if (condition.op === "is set" || condition.op === "is not set") {
+    return {
+      query: condition.op === "is set" ? present : `NOT (${present})`,
+      params: { [keyParam]: condition.field.key },
+    };
+  }
+  // Search the observation's value first, even when the trace value also matches.
+  const comparisons = {
+    "=": `${entry} = ${value}`,
+    contains: `position(${entry}, ${value}) > 0`,
+    "does not contain": `position(${entry}, ${value}) = 0`,
+    "starts with": `startsWith(${entry}, ${value})`,
+    "ends with": `endsWith(${entry}, ${value})`,
+    [FTS_MATCH_OPERATOR]: `hasAllTokens(${values}, arraySlice(arrayDistinct(tokens(${value})), 1, ${FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS})) AND position(${entry}, ${value}) > 0`,
+  };
+  return { query: `(${present} AND ${comparisons[condition.op]})`, params };
+}
 
 /** The conditions of `predicate`, a conjunction `fromFilterState` built. */
 const predicateConditions = (predicate: PredicateAnd): PredicateCondition[] =>
@@ -293,11 +347,62 @@ const startTimeBoundsOf = (
 
 /** The lower `startTime` bound of `rowConditions` as ClickHouse text, if any. */
 export const startTimeFromOf = (
-  rowConditions: EventsRowConditions,
+  rowConditions: Pick<EventsRowConditions, "startTime">,
 ): string | null =>
   rowConditions.startTime.from === undefined
     ? null
     : convertDateToClickhouseDateTime(new Date(rowConditions.startTime.from));
+
+export function addTraceMetadataFallback(
+  builder: EventsQueryBuilder,
+  projectId: string,
+  conditions: Pick<
+    EventsRowConditions,
+    "startTime" | "traceMetadataConditions"
+  >,
+): EventsQueryBuilder {
+  if (conditions.traceMetadataConditions.length === 0) return builder;
+  const from = startTimeFromOf(conditions);
+  const to = conditions.startTime.to;
+  builder
+    .withCTE("trace_metadata", {
+      query: `
+        SELECT trace_id, project_id,
+          tupleElement(root, 1) AS metadata_names,
+          tupleElement(root, 2) AS metadata_values
+        FROM (
+          SELECT r.trace_id AS trace_id, r.project_id AS project_id,
+            argMax(
+              tuple(r.metadata_names, r.metadata_values, r.is_deleted),
+              tuple(r.event_ts, r.span_id)
+            ) AS root
+          FROM events_full AS r
+          WHERE r.project_id = {traceMetadataProjectId: String}
+            AND (r.parent_span_id = '' OR r.is_app_root = true)
+            ${from ? `AND r.start_time >= {traceMetadataFrom: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
+            ${to === undefined ? "" : "AND r.start_time <= {traceMetadataTo: DateTime64(3)}"}
+          GROUP BY r.trace_id, r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
+      `,
+      params: {
+        traceMetadataProjectId: projectId,
+        ...(from ? { traceMetadataFrom: from } : {}),
+        ...(to === undefined
+          ? {}
+          : { traceMetadataTo: convertDateToClickhouseDateTime(new Date(to)) }),
+      },
+    })
+    .leftJoin(
+      "trace_metadata AS tm",
+      "ON tm.project_id = e.project_id AND tm.trace_id = e.trace_id",
+    )
+    .forceFullTable();
+  for (const condition of conditions.traceMetadataConditions) {
+    builder.where(condition);
+  }
+  return builder;
+}
 
 /** `condition` as a WHERE clause of the raw-SQL builders; none without one. */
 export const rowConditionClause = (
@@ -340,9 +445,19 @@ export const compileEventsRowConditions = ({
     searchQuery,
     searchType,
   });
+  const conditions = predicateConditions(predicate);
+  const metadata = conditions.filter(isTraceMetadataCondition);
+  // Validate metadata leaves with the standard compiler. Their fallback
+  // expressions are rendered by the host, which owns the joined relation.
+  for (const condition of metadata)
+    compileEventsPredicate(condition, projectId);
+  const ordinary = predicate.children.filter(
+    (child) => child.kind !== "condition" || !isTraceMetadataCondition(child),
+  );
+  const traceMetadataConditions = metadata.map(traceMetadataCondition);
   const events =
-    predicate.children.length > 0
-      ? compileEventsPredicate(predicate, projectId)
+    ordinary.length > 0
+      ? compileEventsPredicate({ ...predicate, children: ordinary }, projectId)
       : undefined;
   const compiledSearch = search
     ? compileEventsSearch(search, projectId)
@@ -351,9 +466,12 @@ export const compileEventsRowConditions = ({
     events,
     search: compiledSearch,
     requiresEventsFull: Boolean(
-      events?.requiresEventsFull || compiledSearch?.requiresEventsFull,
+      traceMetadataConditions.length ||
+      events?.requiresEventsFull ||
+      compiledSearch?.requiresEventsFull,
     ),
-    startTime: startTimeBoundsOf(predicateConditions(predicate)),
+    traceMetadataConditions,
+    startTime: startTimeBoundsOf(conditions),
   };
 };
 
@@ -481,7 +599,11 @@ const buildEventsObservationRowSelectionInternal = (
     hasObservationScoreFilter ||
     ordersByTraceScore ||
     includeScoreProjection;
-  const queryBuilder = new EventsQueryBuilder({ projectId });
+  const queryBuilder = addTraceMetadataFallback(
+    new EventsQueryBuilder({ projectId }),
+    projectId,
+    rowConditions,
+  );
 
   if (needsObservationScores) {
     queryBuilder

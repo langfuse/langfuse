@@ -6052,80 +6052,30 @@ exports[`golden: events row-selection planner family > planner filter=metadata =
       "param5": 50,
     },
     "route": "unknown",
-    "sql": "SELECT
-    e.span_id AS id,
-    e.trace_id AS trace_id,
-    e.project_id AS project_id,
-    e.environment AS environment,
-    e.type AS type,
-    e.parent_span_id AS parent_observation_id,
-    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
-    e.name AS name,
-    e.level AS level,
-    e.status_message AS status_message,
-    e.version AS version,
-    e.bookmarked AS bookmarked,
-    e.public AS public,
-    e.user_id AS user_id,
-    e.session_id AS session_id,
-    ifNull(
-        coalesce(
-            nullIf(e.trace_name, ''),
-            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
-        ),
-        ''
-    ) AS trace_name,
-    e.start_time AS start_time,
-    e.end_time AS end_time,
-    e.completion_start_time AS completion_start_time,
-    e.created_at AS created_at,
-    e.updated_at AS updated_at,
-    e.provided_model_name AS provided_model_name,
-    e.model_id AS internal_model_id,
-    e.model_parameters AS model_parameters,
-    e.provided_usage_details AS provided_usage_details,
-    e.usage_details AS usage_details,
-    e.provided_cost_details AS provided_cost_details,
-    e.cost_details AS cost_details,
-    e.total_cost AS total_cost,
-    e.prompt_id AS prompt_id,
-    e.prompt_name AS prompt_name,
-    e.prompt_version AS prompt_version,
-    e.tool_definitions AS tool_definitions,
-    e.tool_calls AS tool_calls,
-    e.tool_call_names AS tool_call_names,
-    e.usage_pricing_tier_id AS usage_pricing_tier_id,
-    e.usage_pricing_tier_name AS usage_pricing_tier_name,
-    e.tags AS tags,
-    e.release AS release,
-    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
-    if(
-        isNull(e.completion_start_time),
-        NULL,
-        dateDiff('millisecond', e.start_time, e.completion_start_time)
-    ) AS time_to_first_token
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String}))
-LIMIT {param5:Int32}",
-  },
-]
-`;
-
-exports[`golden: events row-selection planner family > planner filter=metadata contains 1`] = `
-[
-  {
-    "fn": "queryClickhouse",
-    "params": {
-      "param1": "golden-project",
-      "param2": "golden-project",
-      "param3": "env",
-      "param4": "%needle%",
-      "param5": "needle",
-      "param6": 50,
-    },
-    "route": "unknown",
-    "sql": "SELECT
+    "sql": "WITH
+    trace_metadata AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            tupleElement(root, 1) AS metadata_names,
+            tupleElement(root, 2) AS metadata_values
+        FROM
+        (
+            SELECT
+                r.trace_id AS trace_id,
+                r.project_id AS project_id,
+                argMax(tuple(r.metadata_names, r.metadata_values, r.is_deleted), tuple(r.event_ts, r.span_id)) AS root
+            FROM events_full AS r
+            WHERE (r.project_id = {param1:String})
+                AND ((r.parent_span_id = '') OR (r.is_app_root = true))
+            GROUP BY
+                r.trace_id,
+                r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
+    )
+SELECT
     e.span_id AS id,
     e.trace_id AS trace_id,
     e.project_id AS project_id,
@@ -6178,9 +6128,106 @@ exports[`golden: events row-selection planner family > planner filter=metadata c
         dateDiff('millisecond', e.start_time, e.completion_start_time)
     ) AS time_to_first_token
 FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND like(arrayStringConcat(e.metadata_values), {param4:String}) AND (position(e.metadata_values[indexOf(e.metadata_names, {param3:String})], {param5:String}) > 0))
-LIMIT {param6:Int32}",
+LEFT JOIN trace_metadata AS tm ON (tm.project_id = e.project_id) AND (tm.trace_id = e.trace_id)
+WHERE (e.project_id = {param2:String})
+    AND (has(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String}) AND ((arrayConcat(e.metadata_values, tm.metadata_values)[indexOf(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String})]) = {param4:String}))
+LIMIT {param5:Int32}",
+  },
+]
+`;
+
+exports[`golden: events row-selection planner family > planner filter=metadata contains 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-project",
+      "param3": "env",
+      "param4": "needle",
+      "param5": 50,
+    },
+    "route": "unknown",
+    "sql": "WITH
+    trace_metadata AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            tupleElement(root, 1) AS metadata_names,
+            tupleElement(root, 2) AS metadata_values
+        FROM
+        (
+            SELECT
+                r.trace_id AS trace_id,
+                r.project_id AS project_id,
+                argMax(tuple(r.metadata_names, r.metadata_values, r.is_deleted), tuple(r.event_ts, r.span_id)) AS root
+            FROM events_full AS r
+            WHERE (r.project_id = {param1:String})
+                AND ((r.parent_span_id = '') OR (r.is_app_root = true))
+            GROUP BY
+                r.trace_id,
+                r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
+    )
+SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.environment AS environment,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    toBool(((e.parent_span_id = '') OR (e.is_app_root = true))) AS is_root_observation,
+    e.name AS name,
+    e.level AS level,
+    e.status_message AS status_message,
+    e.version AS version,
+    e.bookmarked AS bookmarked,
+    e.public AS public,
+    e.user_id AS user_id,
+    e.session_id AS session_id,
+    ifNull(
+        coalesce(
+            nullIf(e.trace_name, ''),
+            if(((e.parent_span_id = '') OR (e.is_app_root = true)), nullIf(e.name, ''), NULL)
+        ),
+        ''
+    ) AS trace_name,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    e.completion_start_time AS completion_start_time,
+    e.created_at AS created_at,
+    e.updated_at AS updated_at,
+    e.provided_model_name AS provided_model_name,
+    e.model_id AS internal_model_id,
+    e.model_parameters AS model_parameters,
+    e.provided_usage_details AS provided_usage_details,
+    e.usage_details AS usage_details,
+    e.provided_cost_details AS provided_cost_details,
+    e.cost_details AS cost_details,
+    e.total_cost AS total_cost,
+    e.prompt_id AS prompt_id,
+    e.prompt_name AS prompt_name,
+    e.prompt_version AS prompt_version,
+    e.tool_definitions AS tool_definitions,
+    e.tool_calls AS tool_calls,
+    e.tool_call_names AS tool_call_names,
+    e.usage_pricing_tier_id AS usage_pricing_tier_id,
+    e.usage_pricing_tier_name AS usage_pricing_tier_name,
+    e.tags AS tags,
+    e.release AS release,
+    if(isNull(e.end_time), NULL, dateDiff('millisecond', e.start_time, e.end_time)) AS latency,
+    if(
+        isNull(e.completion_start_time),
+        NULL,
+        dateDiff('millisecond', e.start_time, e.completion_start_time)
+    ) AS time_to_first_token
+FROM events_full AS e
+LEFT JOIN trace_metadata AS tm ON (tm.project_id = e.project_id) AND (tm.trace_id = e.trace_id)
+WHERE (e.project_id = {param2:String})
+    AND (has(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String}) AND (position(arrayConcat(e.metadata_values, tm.metadata_values)[indexOf(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String})], {param4:String}) > 0))
+LIMIT {param5:Int32}",
   },
 ]
 `;
@@ -9432,7 +9479,7 @@ LIMIT {param5:Int32}",
 ]
 `;
 
-exports[`golden: observations public API filters family > getObservationsV2FromEventsTableForPublicApi advanced=metadata stringObject = (events_core) 1`] = `
+exports[`golden: observations public API filters family > getObservationsV2FromEventsTableForPublicApi advanced=metadata stringObject = (trace fallback) 1`] = `
 [
   {
     "fn": "queryClickhouse",
@@ -9444,7 +9491,30 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
       "param5": 51,
     },
     "route": "unknown",
-    "sql": "SELECT
+    "sql": "WITH
+    trace_metadata AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            tupleElement(root, 1) AS metadata_names,
+            tupleElement(root, 2) AS metadata_values
+        FROM
+        (
+            SELECT
+                r.trace_id AS trace_id,
+                r.project_id AS project_id,
+                argMax(tuple(r.metadata_names, r.metadata_values, r.is_deleted), tuple(r.event_ts, r.span_id)) AS root
+            FROM events_full AS r
+            WHERE (r.project_id = {param1:String})
+                AND ((r.parent_span_id = '') OR (r.is_app_root = true))
+            GROUP BY
+                r.trace_id,
+                r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
+    )
+SELECT
     e.span_id AS id,
     e.trace_id AS trace_id,
     e.project_id AS project_id,
@@ -9452,9 +9522,10 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
     e.parent_span_id AS parent_observation_id,
     e.start_time AS start_time,
     e.end_time AS end_time
-FROM events_core AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String}))
+FROM events_full AS e
+LEFT JOIN trace_metadata AS tm ON (tm.project_id = e.project_id) AND (tm.trace_id = e.trace_id)
+WHERE (e.project_id = {param2:String})
+    AND (has(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String}) AND ((arrayConcat(e.metadata_values, tm.metadata_values)[indexOf(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String})]) = {param4:String}))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
@@ -9474,12 +9545,34 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
       "param1": "golden-project",
       "param2": "golden-project",
       "param3": "env",
-      "param4": "%needle%",
-      "param5": "needle",
-      "param6": 51,
+      "param4": "needle",
+      "param5": 51,
     },
     "route": "unknown",
-    "sql": "SELECT
+    "sql": "WITH
+    trace_metadata AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            tupleElement(root, 1) AS metadata_names,
+            tupleElement(root, 2) AS metadata_values
+        FROM
+        (
+            SELECT
+                r.trace_id AS trace_id,
+                r.project_id AS project_id,
+                argMax(tuple(r.metadata_names, r.metadata_values, r.is_deleted), tuple(r.event_ts, r.span_id)) AS root
+            FROM events_full AS r
+            WHERE (r.project_id = {param1:String})
+                AND ((r.parent_span_id = '') OR (r.is_app_root = true))
+            GROUP BY
+                r.trace_id,
+                r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
+    )
+SELECT
     e.span_id AS id,
     e.trace_id AS trace_id,
     e.project_id AS project_id,
@@ -9488,15 +9581,16 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
     e.start_time AS start_time,
     e.end_time AS end_time
 FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND like(arrayStringConcat(e.metadata_values), {param4:String}) AND (position(e.metadata_values[indexOf(e.metadata_names, {param3:String})], {param5:String}) > 0))
+LEFT JOIN trace_metadata AS tm ON (tm.project_id = e.project_id) AND (tm.trace_id = e.trace_id)
+WHERE (e.project_id = {param2:String})
+    AND (has(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String}) AND (position(arrayConcat(e.metadata_values, tm.metadata_values)[indexOf(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String})], {param4:String}) > 0))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
     e.start_time DESC,
     xxHash32(e.trace_id) DESC,
     e.span_id DESC
-LIMIT {param6:Int32}",
+LIMIT {param5:Int32}",
   },
 ]
 `;
@@ -9833,67 +9927,48 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
     },
     "route": "unknown",
     "sql": "WITH
-    base AS
+    trace_metadata AS
     (
         SELECT
-            e.span_id AS id,
-            e.trace_id AS trace_id,
-            e.project_id AS project_id,
-            e.type AS type,
-            e.parent_span_id AS parent_observation_id,
-            e.start_time AS start_time,
-            e.end_time AS end_time
-        FROM events_core AS e
-        WHERE (e.project_id = {param1:String})
-            AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param4:String})), 1, 64)) AND ((e.metadata_values[indexOf(e.metadata_names, {param3:String})]) = {param4:String}))
-        ORDER BY
-            e.project_id DESC,
-            toStartOfMinute(e.start_time) DESC,
-            e.start_time DESC,
-            xxHash32(e.trace_id) DESC,
-            e.span_id DESC
-        LIMIT {param5:Int32}
-    ),
-    io AS
-    (
-        SELECT
-            e.span_id AS _io_id,
-            e.trace_id AS _io_trace_id,
-            e.start_time AS _io_start_time,
-            mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata
-        FROM events_full AS e
-        WHERE (e.project_id = {param1:String})
-            AND (e.start_time >= (((
-                SELECT (min(start_time), max(start_time))
-                FROM base
-            )).1))
-            AND (e.start_time <= (((
-                SELECT (min(start_time), max(start_time))
-                FROM base
-            )).2))
-            AND ((e.start_time, e.trace_id, e.span_id) IN (
-                SELECT
-                    start_time,
-                    trace_id,
-                    id
-                FROM base
-            ))
+            trace_id,
+            project_id,
+            tupleElement(root, 1) AS metadata_names,
+            tupleElement(root, 2) AS metadata_values
+        FROM
+        (
+            SELECT
+                r.trace_id AS trace_id,
+                r.project_id AS project_id,
+                argMax(tuple(r.metadata_names, r.metadata_values, r.is_deleted), tuple(r.event_ts, r.span_id)) AS root
+            FROM events_full AS r
+            WHERE (r.project_id = {param1:String})
+                AND ((r.parent_span_id = '') OR (r.is_app_root = true))
+            GROUP BY
+                r.trace_id,
+                r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
     )
 SELECT
-    b.id AS id,
-    b.trace_id AS trace_id,
-    b.start_time AS start_time,
-    b.end_time AS end_time,
-    b.project_id AS project_id,
-    b.parent_observation_id AS parent_observation_id,
-    b.type AS type,
-    i.metadata AS metadata
-FROM base AS b
-ANY LEFT JOIN io AS i ON (b.start_time = i._io_start_time) AND (b.trace_id = i._io_trace_id) AND (b.id = i._io_id)
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.project_id AS project_id,
+    e.type AS type,
+    e.parent_span_id AS parent_observation_id,
+    e.start_time AS start_time,
+    e.end_time AS end_time,
+    mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata
+FROM events_full AS e
+LEFT JOIN trace_metadata AS tm ON (tm.project_id = e.project_id) AND (tm.trace_id = e.trace_id)
+WHERE (e.project_id = {param2:String})
+    AND (has(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String}) AND ((arrayConcat(e.metadata_values, tm.metadata_values)[indexOf(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String})]) = {param4:String}))
 ORDER BY
-    b.start_time DESC,
-    xxHash32(b.trace_id) DESC,
-    b.id DESC",
+    e.project_id DESC,
+    toStartOfMinute(e.start_time) DESC,
+    e.start_time DESC,
+    xxHash32(e.trace_id) DESC,
+    e.span_id DESC
+LIMIT {param5:Int32}",
   },
 ]
 `;
@@ -9906,12 +9981,34 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
       "param1": "golden-project",
       "param2": "golden-project",
       "param3": "env",
-      "param4": "%needle%",
-      "param5": "needle",
-      "param6": 51,
+      "param4": "needle",
+      "param5": 51,
     },
     "route": "unknown",
-    "sql": "SELECT
+    "sql": "WITH
+    trace_metadata AS
+    (
+        SELECT
+            trace_id,
+            project_id,
+            tupleElement(root, 1) AS metadata_names,
+            tupleElement(root, 2) AS metadata_values
+        FROM
+        (
+            SELECT
+                r.trace_id AS trace_id,
+                r.project_id AS project_id,
+                argMax(tuple(r.metadata_names, r.metadata_values, r.is_deleted), tuple(r.event_ts, r.span_id)) AS root
+            FROM events_full AS r
+            WHERE (r.project_id = {param1:String})
+                AND ((r.parent_span_id = '') OR (r.is_app_root = true))
+            GROUP BY
+                r.trace_id,
+                r.project_id
+        )
+        WHERE tupleElement(root, 3) = 0
+    )
+SELECT
     e.span_id AS id,
     e.trace_id AS trace_id,
     e.project_id AS project_id,
@@ -9921,15 +10018,16 @@ exports[`golden: observations public API filters family > getObservationsV2FromE
     e.end_time AS end_time,
     mapFromArrays(arrayReverse(e.metadata_names), arrayReverse(e.metadata_values)) AS metadata
 FROM events_full AS e
-WHERE (e.project_id = {param1:String})
-    AND ((e.project_id = {param2:String}) AND has(e.metadata_names, {param3:String}) AND like(arrayStringConcat(e.metadata_values), {param4:String}) AND (position(e.metadata_values[indexOf(e.metadata_names, {param3:String})], {param5:String}) > 0))
+LEFT JOIN trace_metadata AS tm ON (tm.project_id = e.project_id) AND (tm.trace_id = e.trace_id)
+WHERE (e.project_id = {param2:String})
+    AND (has(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String}) AND (position(arrayConcat(e.metadata_values, tm.metadata_values)[indexOf(arrayConcat(e.metadata_names, tm.metadata_names), {param3:String})], {param4:String}) > 0))
 ORDER BY
     e.project_id DESC,
     toStartOfMinute(e.start_time) DESC,
     e.start_time DESC,
     xxHash32(e.trace_id) DESC,
     e.span_id DESC
-LIMIT {param6:Int32}",
+LIMIT {param5:Int32}",
   },
 ]
 `;

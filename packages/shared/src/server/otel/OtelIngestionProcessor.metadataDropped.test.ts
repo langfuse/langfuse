@@ -112,6 +112,31 @@ const getObservations = async (path: "v3" | "v4", batch: ResourceSpan[]) => {
     .map((event) => event.body);
 };
 
+it("retains trace metadata on legacy observations without overwriting span metadata", async () => {
+  const [observation] = await getObservations(
+    "v3",
+    buildBatch([
+      {
+        key: "langfuse.trace.metadata.cohort",
+        value: { stringValue: "control" },
+      },
+      {
+        key: "langfuse.trace.metadata.source",
+        value: { stringValue: "trace" },
+      },
+      {
+        key: "langfuse.observation.metadata.source",
+        value: { stringValue: "span" },
+      },
+    ]),
+  );
+
+  expect(observation?.metadata).toMatchObject({
+    cohort: "control",
+    source: "span",
+  });
+});
+
 const rawEmptyAttributes = (prefix: string) => [
   { key: `${prefix}.missing`, value: undefined },
   { key: `${prefix}.null`, value: null },
