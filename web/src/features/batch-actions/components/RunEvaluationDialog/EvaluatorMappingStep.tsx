@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 
 import { Card, CardContent } from "@/src/components/ui/card";
 import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import type {
   RuleEvaluatorOption,
@@ -133,7 +132,7 @@ function EvaluatorMappingStepWithCosts({
             </p>
           </div>
         ) : costEstimate.status === "estimating" ? (
-          <Skeleton className="ml-auto h-5 w-28" />
+          <div className="bg-skeleton ml-auto h-5 w-28 rounded-md" />
         ) : (
           <div>
             <p className="font-mono font-bold">Unavailable</p>

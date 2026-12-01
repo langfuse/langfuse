@@ -11,5 +11,8 @@ export function useInvalidateGatewayBudgets(organizationId: string) {
       }),
       utils.aiGateway.listApiKeys.invalidate({ orgId: organizationId }),
       utils.aiGateway.getApiKeysSpend.invalidate({ orgId: organizationId }),
+      utils.aiGateway.getBudgetStatus.invalidate({
+        orgId: organizationId,
+      }),
     ]);
 }

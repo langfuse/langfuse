@@ -1,5 +1,124 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`golden: events AI gateway family > getGatewayApiKeysLastUsedAtFromEvents 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": [
+        "golden-key",
+        "golden-key-b",
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.ingestion_api_key AS api_key_id,
+    max(e.start_time) AS last_used_at
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND (e.ingestion_api_key IN ({param3:Array(String)}))
+GROUP BY e.ingestion_api_key",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewaySpendSinceFromEvents scope=API_KEY 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": [
+        "golden-subject",
+        "golden-subject-b",
+      ],
+      "param4": [
+        1764547200000,
+        1767225600000,
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.ingestion_api_key AS subject_id,
+    toString(sum(e.total_cost)) AS spend
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND (e.ingestion_api_key IN ({param3:Array(String)}))
+    AND (toUnixTimestamp64Milli(e.start_time) >= arrayElement({param4:Array(Int64)}, indexOf({param3:Array(String)}, subject_id)))
+GROUP BY e.ingestion_api_key",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewaySpendSinceFromEvents scope=ORGANIZATION 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": [
+        "golden-subject",
+        "golden-subject-b",
+      ],
+      "param4": [
+        1764547200000,
+        1767225600000,
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.project_id AS subject_id,
+    toString(sum(e.total_cost)) AS spend
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND (e.project_id IN ({param3:Array(String)}))
+    AND (toUnixTimestamp64Milli(e.start_time) >= arrayElement({param4:Array(Int64)}, indexOf({param3:Array(String)}, subject_id)))
+GROUP BY e.project_id",
+  },
+]
+`;
+
+exports[`golden: events AI gateway family > getGatewaySpendSinceFromEvents scope=USER 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2025-12-01 00:00:00.000",
+      "param3": [
+        "golden-subject",
+        "golden-subject-b",
+      ],
+      "param4": [
+        1764547200000,
+        1767225600000,
+      ],
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.metadata_values[indexOf(e.metadata_names, 'langfuse.gateway.api_key.owner.user_id')] AS subject_id,
+    toString(sum(e.total_cost)) AS spend
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (e.start_time >= {param2:DateTime64(6)})
+    AND (e.service_name = 'langfuse-ai-gateway')
+    AND ((e.metadata_values[indexOf(e.metadata_names, 'langfuse.gateway.api_key.owner.user_id')]) IN ({param3:Array(String)}))
+    AND (toUnixTimestamp64Milli(e.start_time) >= arrayElement({param4:Array(Int64)}, indexOf({param3:Array(String)}, subject_id)))
+GROUP BY e.metadata_values[indexOf(e.metadata_names, 'langfuse.gateway.api_key.owner.user_id')]",
+  },
+]
+`;
+
 exports[`golden: events IO payload reads family > getObservationFullIOForSessionFromEventsTable 1`] = `
 [
   {
@@ -4130,6 +4249,9 @@ exports[`golden: events metadata map and session resolution > getEventsDispatchE
       "param1": [
         "golden-project",
       ],
+      "param10": [
+        1767225720000,
+      ],
       "param2": [
         "golden-trace",
       ],
@@ -4141,21 +4263,19 @@ exports[`golden: events metadata map and session resolution > getEventsDispatchE
           ],
         },
       ],
-      "param4": 1764547080000,
-      "param5": 1767225720000,
-      "param6": [
+      "param4": "golden-project",
+      "param5": 1764547080000,
+      "param6": 1767225720000,
+      "param7": [
         "golden-project",
       ],
-      "param7": [
+      "param8": [
         [
           "golden-trace",
         ],
       ],
-      "param8": [
-        1764547080000,
-      ],
       "param9": [
-        1767225720000,
+        1764547080000,
       ],
     },
     "route": "unknown",
@@ -4186,9 +4306,8 @@ WHERE (e.project_id IN ({param1:Array(String)}))
     AND (xxHash32(e.trace_id) IN (
         SELECT arrayJoin(arrayMap(id -> xxHash32(id), {param2:Array(String)}))
     ))
-    AND (e.start_time >= fromUnixTimestamp64Milli({param4:Int64}))
-    AND (e.start_time <= fromUnixTimestamp64Milli({param5:Int64}))
-    AND (arrayExists((group_project_id, group_trace_ids, min_ms, max_ms) -> ((e.project_id = group_project_id) AND has(group_trace_ids, e.trace_id) AND ((e.start_time >= fromUnixTimestamp64Milli(min_ms)) AND (e.start_time <= fromUnixTimestamp64Milli(max_ms)))), {param6:Array(String)}, {param7:Array(Array(String))}, {param8:Array(Int64)}, {param9:Array(Int64)}))
+    AND ((e.project_id = {param4:String}) AND (e.start_time >= fromUnixTimestamp64Milli({param5:Int64})) AND (e.start_time <= fromUnixTimestamp64Milli({param6:Int64})))
+    AND (arrayExists((group_project_id, group_trace_ids, min_ms, max_ms) -> ((e.project_id = group_project_id) AND has(group_trace_ids, e.trace_id) AND ((e.start_time >= fromUnixTimestamp64Milli(min_ms)) AND (e.start_time <= fromUnixTimestamp64Milli(max_ms)))), {param7:Array(String)}, {param8:Array(Array(String))}, {param9:Array(Int64)}, {param10:Array(Int64)}))
 ORDER BY
     e.project_id ASC,
     e.trace_id ASC",

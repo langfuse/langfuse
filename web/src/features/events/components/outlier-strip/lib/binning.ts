@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { format } from "date-fns";
 import {
   compactNumberFormatter,

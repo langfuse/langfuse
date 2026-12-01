@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { type EmbeddingModel, type LanguageModel } from "ai";

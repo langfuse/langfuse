@@ -204,7 +204,7 @@ in the Cloud Agents dashboard; Linear MCP OAuth does not complete in Cloud.
 After local verification, a Cursor agent should open a same-repo reviewable
 PR (not a draft), apply the GitHub `cursor` label, and test its
 `pr-<N>.preview.langfuse.com` deployment.
-Use Linear's git branch name (`lfe-XXXX-short-title`), not a `cursor/` prefix.
+Follow the [Git workflow branch guidance](.agents/skills/git-workflow/SKILL.md#branch-names), including its tracker-free fallback. Do not require a tracker lookup just to name a branch, and never use a `cursor/` prefix.
 When handing work to a human, give a one-sentence TL;DR, a preview URL with
 exact test steps (including how to seed or hit the same path on
 `http://localhost:3000`), and proof of the fix for user-visible changes
@@ -504,7 +504,7 @@ You can use the staging environment end-to-end with the Langfuse integrations or
 
 ## Production environment
 
-The default-branch PR and approval policy also covers release version commits. The current `pnpm run release` command creates and pushes a commit on its release branch; do not run it on `main` until that path is migrated to an approved PR or explicitly configured GitHub App flow. The promotion workflows below write `production`, whose rules and approved automation identity must be checked separately; their existence does not grant a default-branch bypass.
+The default-branch PR and approval policy also covers release version commits. `pnpm run release` runs local preflight checks and dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) instead of pushing directly from a local machine. The promotion workflows below write `production`, whose rules and approved automation identity must be checked separately; their existence does not grant a default-branch bypass.
 
 We run two separate release/deployment processes:
 
@@ -512,7 +512,7 @@ We run two separate release/deployment processes:
    - Every commit on the `production` branch triggers an ECS deployment to Langfuse Cloud.
    - To deploy current `main` to Langfuse Cloud, promote `main` to `production` via [`promote-main-to-production.yml`](.github/workflows/promote-main-to-production.yml) (instead of force pushing from a local machine).
 2. **Open-source release (less frequent):**
-   - The open-source Docker release process is handled via [`release.yml`](.github/workflows/release.yml) for self-hosted production users.
+   - Cut a release via `pnpm run release` (or **Actions** -> **Cut Release** -> **Run workflow**), which dispatches [`cut-release.yml`](.github/workflows/cut-release.yml) to bump versions, push the `vX.Y.Z` tag, and create the GitHub Release; that tag triggers Docker image builds in [`pipeline.yml`](.github/workflows/pipeline.yml) and Cloud promotion in [`release.yml`](.github/workflows/release.yml) for `main` releases.
 
 You can trigger the Langfuse Cloud promotion in either way:
 

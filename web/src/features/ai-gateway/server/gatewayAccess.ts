@@ -1,14 +1,13 @@
 import type { Session } from "next-auth";
 
+import { env } from "@/src/env.mjs";
+import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
 } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import type { AuthedSession } from "@/src/server/api/trpc";
-import {
-  requireGatewayEnabledForOrganization,
-  requireGatewayGuardrailsEnabledForOrganization,
-} from "./availability";
+import { requireGatewayEnabledForOrganization } from "./availability";
 import type { GatewayUsageScope } from "./gatewayUsageScope";
 
 export function requireGatewayAdmin(params: {
@@ -23,25 +22,36 @@ export function requireGatewayAdmin(params: {
   });
 }
 
-/** Admits organization OWNER and ADMIN when guardrails are enabled in this environment. */
-export function requireGatewayGuardrailsAdmin(params: {
+/** Admits organization members with gateway read access, excluding read-only demo viewers. */
+export function requireGatewayRead(params: {
   session: Session;
   orgId: string;
 }) {
-  requireGatewayGuardrailsEnabledForOrganization(params.orgId);
-  throwIfNoOrganizationAccess({
+  requireGatewayEnabledForOrganization(params.orgId);
+  const canManageGateway = hasOrganizationAccess({
     session: params.session,
     organizationId: params.orgId,
     scope: "gateway:manage",
   });
-}
-
-/** Admits organization members with gateway read access when guardrails are enabled. */
-export function requireGatewayGuardrailsRead(params: {
-  session: Session;
-  orgId: string;
-}) {
-  requireGatewayGuardrailsEnabledForOrganization(params.orgId);
+  const canReadGateway = hasOrganizationAccess({
+    session: params.session,
+    organizationId: params.orgId,
+    scope: "gateway:read",
+  });
+  if (
+    !canReadGatewayModels({
+      organizationId: params.orgId,
+      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
+      canReadGateway,
+      canManageGateway,
+    })
+  ) {
+    throwIfNoOrganizationAccess({
+      session: params.session,
+      organizationId: params.orgId,
+      scope: "gateway:manage",
+    });
+  }
   throwIfNoOrganizationAccess({
     session: params.session,
     organizationId: params.orgId,

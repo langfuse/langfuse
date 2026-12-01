@@ -171,73 +171,28 @@ impl ProtocolCapture {
     }
 }
 
-/// The top-level members of a request in `api_format` that hold the conversation
-/// guardrails scan.
-pub(crate) fn guardrail_members(api_format: ApiFormat) -> &'static [&'static str] {
+/// Where requests in `api_format` carry the conversation, for input guardrails.
+pub(crate) fn request_spec(api_format: ApiFormat) -> &'static crate::guardrails::spec::RequestSpec {
     match api_format {
-        ApiFormat::OpenAiChatCompletions => openai_chat_completions::GUARDRAIL_MEMBERS,
-        ApiFormat::OpenAiResponses => openai_responses::GUARDRAIL_MEMBERS,
-        ApiFormat::AnthropicMessages => anthropic_messages::GUARDRAIL_MEMBERS,
-        ApiFormat::OpenAiEmbeddings => openai_embeddings::GUARDRAIL_MEMBERS,
-        ApiFormat::OpenAiDecisions => openai_decisions::GUARDRAIL_MEMBERS,
+        ApiFormat::OpenAiChatCompletions => &openai_chat_completions::REQUEST,
+        ApiFormat::OpenAiResponses => &openai_responses::REQUEST,
+        ApiFormat::AnthropicMessages => &anthropic_messages::REQUEST,
+        ApiFormat::OpenAiEmbeddings => &openai_embeddings::REQUEST,
+        ApiFormat::OpenAiDecisions => &openai_decisions::REQUEST,
     }
 }
 
-/// Finds the request's last turn in the members of [`guardrail_members`] that
-/// `member` returns.
-pub(crate) fn guardrail_turn<'a>(
+/// Where an API format's responses carry model text, for output guardrails.
+pub(crate) fn response_spec(
     api_format: ApiFormat,
-    member: impl Fn(&str) -> Option<&'a str>,
-) -> Result<crate::guardrails::text::LastTurn, crate::guardrails::text::Unreadable> {
+) -> Option<&'static crate::guardrails::spec::ResponseSpec> {
     match api_format {
-        ApiFormat::OpenAiChatCompletions => openai_chat_completions::guardrail_turn(member),
-        ApiFormat::OpenAiResponses => openai_responses::guardrail_turn(member),
-        ApiFormat::AnthropicMessages => anthropic_messages::guardrail_turn(member),
-        ApiFormat::OpenAiEmbeddings => Ok(openai_embeddings::guardrail_turn(member)),
-        ApiFormat::OpenAiDecisions => Ok(openai_decisions::guardrail_turn(member)),
-    }
-}
-
-/// Extracts model output text blocks from a non-streaming JSON provider response.
-pub(crate) fn extract_response_json(
-    api_format: ApiFormat,
-    value: &Value,
-    blocks: &mut Vec<crate::guardrails::response::ResponseBlock>,
-) -> Result<(), crate::guardrails::text::Unreadable> {
-    match api_format {
-        ApiFormat::OpenAiChatCompletions => {
-            openai_chat_completions::extract_response_json(value, blocks)
-        }
-        ApiFormat::AnthropicMessages => anthropic_messages::extract_response_json(value, blocks),
-        ApiFormat::OpenAiResponses => openai_responses::extract_response_json(value, blocks),
+        ApiFormat::OpenAiChatCompletions => Some(&openai_chat_completions::RESPONSE),
+        ApiFormat::AnthropicMessages => Some(&anthropic_messages::RESPONSE),
+        ApiFormat::OpenAiResponses => Some(&openai_responses::RESPONSE),
         // Decisions and Embeddings routes skip response guardrails in `Route::evaluates_response_guardrails`;
         // fail closed if invoked directly.
-        ApiFormat::OpenAiDecisions | ApiFormat::OpenAiEmbeddings => {
-            Err(crate::guardrails::text::Unreadable)
-        }
-    }
-}
-
-/// Extracts model output text deltas/summaries from one parsed SSE event frame.
-pub(crate) fn extract_response_sse(
-    api_format: ApiFormat,
-    frame_idx: usize,
-    value: &Value,
-    collector: &mut crate::guardrails::response::StreamCollector,
-) -> Result<(), crate::guardrails::text::Unreadable> {
-    match api_format {
-        ApiFormat::OpenAiChatCompletions => {
-            openai_chat_completions::extract_response_sse(frame_idx, value, collector)
-        }
-        ApiFormat::AnthropicMessages => {
-            anthropic_messages::extract_response_sse(frame_idx, value, collector)
-        }
-        ApiFormat::OpenAiResponses => {
-            openai_responses::extract_response_sse(frame_idx, value, collector)
-        }
-        ApiFormat::OpenAiDecisions | ApiFormat::OpenAiEmbeddings => {
-            Err(crate::guardrails::text::Unreadable)
-        }
+        ApiFormat::OpenAiDecisions | ApiFormat::OpenAiEmbeddings => None,
     }
 }
 
@@ -263,6 +218,7 @@ pub(crate) struct ExecutionCapture {
     parse_growth: Option<ResponseParseGrowth>,
     parse_reservation: Option<Box<dyn Send + Sync>>,
     rejection: Option<GatewayRejection>,
+    suppress_input: bool,
     suppress_output: bool,
 }
 
@@ -290,6 +246,7 @@ impl ExecutionCapture {
             parse_growth: None,
             parse_reservation: None,
             rejection: None,
+            suppress_input: false,
             suppress_output: false,
         }
     }
@@ -360,6 +317,7 @@ impl ExecutionCapture {
             parse_growth: None,
             parse_reservation: None,
             rejection: None,
+            suppress_input: false,
             suppress_output: false,
         }
     }
@@ -431,6 +389,13 @@ impl ExecutionCapture {
     /// guardrail block) so `finish` still records upstream usage and charges spend.
     pub(crate) fn record_rejection(&mut self, rejection: GatewayRejection) {
         self.rejection = Some(rejection);
+    }
+
+    /// Drops captured request input while preserving requested model, parameters,
+    /// and request metadata so refused requests on keys with `REDACT`/`ENFORCE`
+    /// guardrails do not persist unredacted input in FULL ingestion.
+    pub(crate) fn suppress_input(&mut self) {
+        self.suppress_input = true;
     }
 
     /// Drops captured model output while preserving usage, model, and status
@@ -514,6 +479,15 @@ impl ExecutionCapture {
 
     fn take_facts(&mut self, outcome: RelayOutcome) -> Option<InferenceFacts> {
         let (api_format, mut inference) = self.protocol.take()?.into_facts();
+        // Only replace a captured input so USAGE mode and existing omissions
+        // (size_limit, content_encoding) stay unchanged.
+        if self.suppress_input && inference.input.take().is_some() {
+            inference.input_complete = false;
+            inference.input_omission = Some(InputOmission {
+                reason: InputOmissionReason::Guardrail,
+                body_bytes: self.request_body_bytes,
+            });
+        }
         if self.suppress_output {
             inference.output = None;
             inference.output_complete = false;
