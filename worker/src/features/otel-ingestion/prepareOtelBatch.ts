@@ -15,6 +15,7 @@ import {
   applyIngestionMasking,
   isIngestionMaskingEnabled,
 } from "@langfuse/shared/src/server/ee/ingestionMasking";
+import { measureShadowCpu, type ShadowDecodeCpu } from "./shadow/threadCpu";
 
 /** Limits synchronous marker scanning so small marker-free inputs avoid a native task and copy. */
 const MAX_SYNC_MEDIA_CHECK_BYTES = 128 * 1024;
@@ -181,6 +182,7 @@ export async function prepareOtelBatch(params: {
 export async function parsePreparedOtelBatch(
   prepared: { batch?: EarlyOtelBatch; sourceUnchanged: boolean },
   downloadedBytes: Uint8Array,
+  shadowCpu?: ShadowDecodeCpu,
 ): Promise<{ resourceSpans: ResourceSpan[]; batch?: EarlyOtelBatch }> {
   let batch: EarlyOtelBatch | undefined = prepared.batch;
   try {
@@ -201,7 +203,9 @@ export async function parsePreparedOtelBatch(
       );
     }
     return measureOtelMainThread("input_json", () => ({
-      resourceSpans: JSON.parse(json.toString("utf8")),
+      resourceSpans: measureShadowCpu(shadowCpu, "parseMs", () =>
+        JSON.parse(json.toString("utf8")),
+      ),
       batch,
     }));
   } catch (error) {

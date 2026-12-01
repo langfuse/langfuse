@@ -29,12 +29,14 @@ import {
   type ShadowRowKey,
   storedStartTime,
 } from "./verifyRows";
+import type { ShadowDecodeCpu } from "./threadCpu";
 
 const SHADOW_RUN = "otel-rust-shadow";
 const METRIC_PREFIX = "langfuse.ingestion.otel.shadow.";
 
 type Sample = {
   input: Buffer;
+  cpu: ShadowDecodeCpu;
   context: Omit<OtelProcessingContext, "now">;
   /** The time TypeScript gave spans without a start and end time. */
   fallbackTime: string;
@@ -156,7 +158,7 @@ export async function withOtelShadow(sample: Sample, direct: DirectStep) {
   const startedAt = performance.now();
   let error: string | undefined;
   try {
-    return await processOtelEvents(step);
+    return await processOtelEvents({ ...step, shadowCpu: sample.cpu });
   } catch (failure) {
     error = errorClass(failure);
     throw failure;
@@ -396,6 +398,17 @@ function report(
 ): void {
   const { projectId, fileKey } = sample.context;
   const bothOk = typeScript.error === undefined && rust.failedAt === undefined;
+  const { parseMs, assembleMs } = sample.cpu;
+  if (bothOk && parseMs !== undefined && assembleMs !== undefined) {
+    const totalMs = parseMs + assembleMs;
+    recordDistribution(`${METRIC_PREFIX}ts_decode_thread_cpu_ms`, totalMs);
+    logger.info("OTEL TypeScript decode and event assembly", {
+      fileKey,
+      parse_thread_cpu_ms: parseMs,
+      assemble_thread_cpu_ms: assembleMs,
+      thread_cpu_ms: totalMs,
+    });
+  }
   // A failed side stopped part-way, so its writes say nothing about parity.
   // The same holds for a span TypeScript skipped, and for evaluation writes
   // after one of TypeScript's failed.
