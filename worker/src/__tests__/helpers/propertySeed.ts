@@ -3,8 +3,9 @@ const PROPERTY_SEED_ENV = "FAST_CHECK_SEED";
 /**
  * Returns the fast-check seed for one property: its checked-in seed, or the
  * `FAST_CHECK_SEED` override. Gating CI must replay the same inputs on every
- * run; new seeds are explored by the scheduled `property-exploration` workflow,
- * and a seed it reports reproduces locally with `FAST_CHECK_SEED=<seed>`.
+ * run. The scheduled property-exploration workflow runs every test file that
+ * imports this helper with one random seed; a failing file reproduces locally
+ * with `FAST_CHECK_SEED=<seed>`.
  */
 export function propertySeed(label: string, checkedInSeed: number): number {
   const override = process.env[PROPERTY_SEED_ENV]?.trim();

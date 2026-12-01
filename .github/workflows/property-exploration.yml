@@ -1,10 +1,12 @@
 name: Property exploration
 
-# Gating CI replays the OTEL replay property suites with checked-in seeds so
-# a run never fails on inputs nobody has seen before. This workflow keeps
-# exploring: each run draws a new seed, prints it, and opens (or comments on)
-# one tracking issue when a property fails. Reproduce locally with
-# `FAST_CHECK_SEED=<seed> pnpm --filter=worker run test otelReplay.properties`.
+# Gating CI replays fast-check properties with the checked-in seeds passed to
+# `propertySeed`, so a run never fails on inputs nobody has seen before. This
+# workflow keeps exploring: each run draws a new seed, runs every worker test
+# file that imports `propertySeed` with it, prints it, and opens (or comments
+# on) one tracking issue when a property fails. Every property in a run gets
+# the same seed, so the failing file alone reproduces locally with
+# `FAST_CHECK_SEED=<seed> pnpm --filter=worker run test <failing file>`.
 
 on:
   schedule:
@@ -36,6 +38,7 @@ jobs:
       contents: read # checkout only
     outputs:
       seed: ${{ steps.seed.outputs.seed }}
+      suites: ${{ steps.suites.outputs.suites }}
       suite-outcome: ${{ steps.suite.outcome }}
     env:
       NODE_ENV: test
@@ -52,14 +55,27 @@ jobs:
           fi
           echo "seed=$seed" >> "$GITHUB_OUTPUT"
           echo "FAST_CHECK_SEED=$seed"
-          {
-            echo "### Property exploration seed"
-            echo
-            echo "\`FAST_CHECK_SEED=$seed pnpm --filter=worker run test otelReplay.properties\`"
-          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Find suites that use propertySeed
+        id: suites
+        env:
+          SEED: ${{ steps.seed.outputs.seed }}
+        run: |
+          suites="$(cd worker && grep -rlE --include='*.test.ts' 'from "(\./|\.\./)+helpers/propertySeed"' src | sort | tr '\n' ' ')"
+          if [ -z "$suites" ]; then
+            echo "::error::no worker test file imports propertySeed"
+            exit 1
+          fi
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Property exploration"
+            echo
+            echo "Reproduce a failing file with \`FAST_CHECK_SEED=$SEED pnpm --filter=worker run test <failing file>\`."
+            echo
+            for suite in $suites; do echo "- \`$suite\`"; done
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
         with:
           install: false
@@ -111,8 +127,11 @@ jobs:
         run: pnpm --filter=shared ch:dev-tables
       - name: Run property suites with the exploration seed
         id: suite
-        run: pnpm --filter=worker run test otelReplay.properties
+        run: |
+          read -ra suites <<< "$SUITES"
+          pnpm --filter=worker run test "${suites[@]}"
         env:
+          SUITES: ${{ steps.suites.outputs.suites }}
           FAST_CHECK_SEED: ${{ steps.seed.outputs.seed }}
           LANGFUSE_NATIVE_FAIL_IF_CLICKHOUSE_UNAVAILABLE: "1"
 
@@ -130,10 +149,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SEED: ${{ needs.explore.outputs.seed }}
+          SUITES: ${{ needs.explore.outputs.suites }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title="Property exploration found a failing OTEL replay seed"
-          body="$(printf 'Run: %s\n\nReproduce: `FAST_CHECK_SEED=%s pnpm --filter=worker run test otelReplay.properties`\n\nOnce fixed, add the shrunk counterexample from the run log as a directed example in the failing suite.' "$RUN_URL" "${SEED:-unknown}")"
+          title="Property exploration found a failing fast-check seed"
+          body="$(printf 'Run: %s\n\nExplored suites: %s\n\nReproduce with `FAST_CHECK_SEED=%s pnpm --filter=worker run test <failing file>`; the run log names the failing file and property.\n\nOnce fixed, add the shrunk counterexample from the run log as a directed example in the failing suite.' "$RUN_URL" "${SUITES:-unknown}" "${SEED:-unknown}")"
           # No pipeline: under the default `bash -e`, a failed lookup must stop
           # the step instead of reading as "no open issue".
           existing="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
