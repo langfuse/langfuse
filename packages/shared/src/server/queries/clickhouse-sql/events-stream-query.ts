@@ -355,7 +355,7 @@ type ScoresTableBuilder = ExpressionBuilder<ClickHouseDatabase, "scores">;
  * `scoreTimestampLowerBound` (query-fragments.ts): `startTimeFrom` binds as
  * the legacy `DateTime64(3)` text, and the lookback stays SQL arithmetic.
  */
-const scoreTimestampLowerBound = (
+const scoreTimestampLowerBoundCondition = (
   eb: ScoresTableBuilder,
   startTimeFrom: string,
   lookback: ReadonlyArray<Expression<IntervalValue>>,
@@ -395,7 +395,7 @@ function observationScoresAggregate(
         .select((inner) => inner.fn.avg("value").as("avg_value"))
         .$if(startTimeFrom !== null, (inner) =>
           inner.where((web) =>
-            scoreTimestampLowerBound(web, startTimeFrom!, [
+            scoreTimestampLowerBoundCondition(web, startTimeFrom!, [
               interval(SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS, "hour"),
             ]),
           ),
@@ -445,7 +445,7 @@ function traceScoresAggregate(
         .where("observation_id", "is", null)
         .$if(startTimeFrom !== null, (inner) =>
           inner.where((web) =>
-            scoreTimestampLowerBound(web, startTimeFrom!, [
+            scoreTimestampLowerBoundCondition(web, startTimeFrom!, [
               interval(OBSERVATIONS_TO_TRACE_INTERVAL_DAYS, "day"),
               interval(SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS, "hour"),
             ]),
