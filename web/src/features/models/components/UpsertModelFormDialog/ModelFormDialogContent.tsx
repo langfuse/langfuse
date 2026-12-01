@@ -1,4 +1,3 @@
-import * as DialogPrimitive from "@radix-ui/react-dialog";
 import cloneDeep from "lodash/cloneDeep";
 import isEqual from "lodash/isEqual";
 import { useId, useImperativeHandle, useRef, useState, type Ref } from "react";
@@ -7,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import {
   Form,
   FormControl,
@@ -53,8 +53,8 @@ export function ModelFormDialogContent({
 }) {
   const formId = useId();
   const [formError, setFormError] = useState<string | null>(null);
-  const [showDiscardDialog, setShowDiscardDialog] = useState(false);
   const allowCloseRef = useRef(false);
+  const openDiscardDialogRef = useRef<(() => void) | null>(null);
   const form = useForm({
     resolver: zodResolver(FormUpsertModelSchema),
     defaultValues: buildFormValues(source),
@@ -67,15 +67,9 @@ export function ModelFormDialogContent({
     if (!isDirty || !onDiscard) {
       return true;
     }
-    setShowDiscardDialog(true);
+    openDiscardDialogRef.current?.();
     return false;
   });
-
-  const handleConfirmDiscard = () => {
-    setShowDiscardDialog(false);
-    allowCloseRef.current = true;
-    onDiscard?.();
-  };
 
   const handleSubmit = async (values: FormUpsertModel) => {
     setFormError(null);
@@ -204,24 +198,33 @@ export function ModelFormDialogContent({
           </div>
         ) : null}
       </Dialog>
-      <DialogPrimitive.Root
-        open={showDiscardDialog}
-        onOpenChange={setShowDiscardDialog}
+      {/* Sibling of the outer Dialog so its Root does not capture the form's Portal. */}
+      <DialogController
+        renderDialog={({ closeDialog }) => (
+          <Dialog
+            title="Discard unsaved changes?"
+            size="sm"
+            closeLabel="Keep editing"
+            text="Your unsaved changes to this model definition will be lost."
+            actions={[
+              {
+                label: "Discard",
+                variant: "destructive",
+                onClick: () => {
+                  closeDialog();
+                  allowCloseRef.current = true;
+                  onDiscard?.();
+                },
+              },
+            ]}
+          />
+        )}
       >
-        <Dialog
-          title="Discard unsaved changes?"
-          size="sm"
-          closeLabel="Keep editing"
-          text="Your unsaved changes to this model definition will be lost."
-          actions={[
-            {
-              label: "Discard",
-              variant: "destructive",
-              onClick: handleConfirmDiscard,
-            },
-          ]}
-        />
-      </DialogPrimitive.Root>
+        {({ openDialog }) => {
+          openDiscardDialogRef.current = openDialog;
+          return null;
+        }}
+      </DialogController>
     </>
   );
 }
