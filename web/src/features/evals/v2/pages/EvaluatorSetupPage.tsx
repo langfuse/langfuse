@@ -1054,7 +1054,7 @@ export function EvaluatorSetupPage(
                 timeRange={timeRange}
                 setTimeRange={setTimeRange}
               />
-              <EvaluatorSetupFeedbackBanner />
+              {traceEvalsAvailable ? <EvaluatorSetupFeedbackBanner /> : null}
               {initialEvaluator?.blockedAt && !draftResolvesEvaluatorBlock ? (
                 <div className="mx-3 mt-3">
                   <EvaluatorBlockedBanner
