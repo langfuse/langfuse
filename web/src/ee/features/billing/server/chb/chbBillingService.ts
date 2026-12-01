@@ -243,10 +243,12 @@ export class ChbBillingService {
       });
     }
     if (parsedOrg.cloudConfig?.clickhouse?.attachedPlanId) {
+      // Reached from a billing page whose session predates the webhook that
+      // attached the plan. The client refreshes its session on this code.
       throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
+        code: "CONFLICT",
         message:
-          "Organization already has an active attached plan; use changePlan instead of checkout",
+          "Your organization already has an active plan. Reload the page to see it, then use Change plan to switch plans.",
       });
     }
 
