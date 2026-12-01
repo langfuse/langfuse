@@ -99,7 +99,7 @@ With TypeScript as the direct writer, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` 
 
 The Rust verifier runs `small_inline_media` on the libuv pool. It checks sub-1 KiB data URIs in message content and in strings inside array-valued message fields. The URI must end at a double quote or the end of the string. Direct `messages[].content` also permits a newline. An unpadded URI followed by a line starting with a base64 character stays flagged because that line could continue the attachment.
 
-The verifier uses the ingestion decoder to derive each reference from the original media bytes. It accepts a difference only when those replacements reproduce the entire stored Rust input byte for byte. Rust logs the rule and file key for each explained row. Other changed columns still count toward `different`.
+The verifier uses the ingestion decoder to derive each reference from the original media bytes. It accepts a difference only when those replacements reproduce the entire stored Rust input byte for byte. The worker logs one summary per compared file with the file key and the number of rows each rule explains. Other changed columns still count toward `different`.
 
 For `duration_ms`, compare only batches tagged `side_effects:none` and `write_mode:events_only`.
 

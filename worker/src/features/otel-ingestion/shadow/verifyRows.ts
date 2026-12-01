@@ -46,6 +46,7 @@ type Comparison = {
   missing_ts: number;
   missing_rust: number;
   different: number;
+  matchedRules: string[];
   changedColumns: string[];
   exampleSpanIds: string[];
   readError?: string;
@@ -58,7 +59,10 @@ type StoredDifference = [
   tsHash: string,
   rustHash: string,
 ];
-type StoredComparison = Omit<Comparison, "different" | "changedColumns"> & {
+type StoredComparison = Omit<
+  Comparison,
+  "different" | "changedColumns" | "matchedRules"
+> & {
   differences: StoredDifference[];
 };
 
@@ -357,6 +361,7 @@ const nothingFound = (file: string): Comparison => ({
   missing_ts: 0,
   missing_rust: 0,
   different: 0,
+  matchedRules: [],
   changedColumns: [],
   exampleSpanIds: [],
 });
@@ -436,7 +441,7 @@ async function explainInputDifferences(files: StoredComparison[]) {
       rows: [id],
     })),
   );
-  const explained = new Set<StoredDifference>();
+  const explained = new Map<StoredDifference, string>();
   if (!read) return explained;
 
   try {
@@ -446,9 +451,8 @@ async function explainInputDifferences(files: StoredComparison[]) {
       const ts = values.get(inputKey(file, id, "ts", tsHash));
       const rust = values.get(inputKey(file, id, "rust", rustHash));
       if (ts && rust) {
-        if (await shadowInputMismatchRule(file, ts, rust)) {
-          explained.add(difference);
-        }
+        const rule = await shadowInputMismatchRule(ts, rust);
+        if (rule) explained.set(difference, rule);
       }
     }
   } catch (error) {
@@ -461,17 +465,19 @@ async function explainInputDifferences(files: StoredComparison[]) {
 
 function summarizeComparison(
   { differences, ...counts }: StoredComparison,
-  explained: Set<StoredDifference>,
+  explained: Map<StoredDifference, string>,
 ): Comparison {
   const summary: Comparison = {
     ...counts,
     different: 0,
+    matchedRules: [],
     changedColumns: [],
   };
   for (const difference of differences) {
     const [id, columns] = difference;
-    const isExplained = explained.has(difference);
-    const remaining = isExplained
+    const rule = explained.get(difference);
+    if (rule) summary.matchedRules.push(rule);
+    const remaining = rule
       ? columns.filter((name) => name !== "input")
       : columns;
     if (remaining.length > 0) {
@@ -518,6 +524,7 @@ function totalsByFile(found: Comparison[]): Map<string, Comparison> {
       missing_ts: total.missing_ts + read.missing_ts,
       missing_rust: total.missing_rust + read.missing_rust,
       different: total.different + read.different,
+      matchedRules: total.matchedRules.concat(read.matchedRules),
       changedColumns: total.changedColumns.concat(read.changedColumns),
       exampleSpanIds: total.exampleSpanIds.concat(read.exampleSpanIds),
       readError: total.readError ?? read.readError,
@@ -547,6 +554,11 @@ function reportFile(
   const changedColumns = [...new Set(total.changedColumns)];
   for (const column of changedColumns) {
     recordIncrement(`${METRIC}.changed_column`, 1, { column });
+  }
+  if (total.matchedRules.length > 0) {
+    const rules: Record<string, number> = {};
+    for (const rule of total.matchedRules) rules[rule] = (rules[rule] ?? 0) + 1;
+    logger.info("OTEL shadow input differences explained", { fileKey, rules });
   }
   if (unmatched > 0) {
     logger.warn("OTEL shadow rows differ", {
