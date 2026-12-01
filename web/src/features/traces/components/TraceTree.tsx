@@ -158,12 +158,21 @@ function TraceTreeRow({
   commentCount: number | undefined;
   onHover: () => void;
 }) {
-  const { isEmbedded, preferredObservationId } = useTracePresentation();
+  const { isEmbedded, preferredObservationId, matchingObservationIds } =
+    useTracePresentation();
   const isSelectedObservation =
     isEmbedded &&
     preferredObservationId != null &&
     node.type !== "TRACE" &&
     (node.observationId ?? node.id) === preferredObservationId;
+  const isMatchingObservation = matchingObservationIds?.has(node.id) === true;
+  const matchSurfaceClassName = isMatchingObservation
+    ? "bg-light-blue/50 text-foreground"
+    : undefined;
+  const isDimmed =
+    matchingObservationIds != null &&
+    !isSelectedObservation &&
+    !isMatchingObservation;
   return (
     <VirtualizedTreeNodeWrapper
       metadata={treeMetadata}
@@ -174,8 +183,11 @@ function TraceTreeRow({
       isSelected={isSelected}
       onSelect={onSelect}
       surfaceClassName={
-        isSelectedObservation ? "bg-light-blue text-foreground" : undefined
+        isSelectedObservation
+          ? "bg-light-blue text-foreground"
+          : matchSurfaceClassName
       }
+      className={isDimmed ? "opacity-50" : undefined}
     >
       <SpanContent
         node={node}
