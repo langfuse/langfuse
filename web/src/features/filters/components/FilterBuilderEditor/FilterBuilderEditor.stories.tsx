@@ -25,19 +25,96 @@ const meta = preview.meta({
   render: function Render(args) {
     const [value, setValue] = useState(args.value);
     return (
-      <FilterBuilderEditor
-        {...args}
-        value={value}
-        onChange={(filters) => {
-          setValue(filters);
-          args.onChange(filters);
-        }}
-      />
+      <div className={args.layout === "indented" ? "max-w-md" : "max-w-xl"}>
+        <FilterBuilderEditor
+          {...args}
+          value={value}
+          onChange={(filters) => {
+            setValue(filters);
+            args.onChange(filters);
+          }}
+        />
+      </div>
     );
   },
 });
 
 export const Default = meta.story({ args: defaultArgs });
+
+export const CompactWithFilters = meta.story({
+  name: "(Test) Compact with filters keeps its grid stable",
+  args: {
+    ...defaultArgs,
+    value: [
+      { column: "Name", type: "string", operator: "contains", value: "chat" },
+      {
+        column: "Tags",
+        type: "arrayOptions",
+        operator: "any of",
+        value: ["production", "staging"],
+      },
+    ],
+  },
+  play: async ({ canvasElement }) => {
+    await canvasElement.ownerDocument.fonts.ready;
+    const canvas = within(canvasElement);
+    const existingControls = [
+      ...canvas.getAllByRole("combobox", { name: "Column" }),
+      ...canvas.getAllByRole("combobox", { name: "Operator" }),
+      canvas.getByRole("textbox", { name: "Value" }),
+    ];
+    const before = existingControls.map((control) => {
+      const { x, width } = control.getBoundingClientRect();
+      return { x, width };
+    });
+
+    await userEvent.click(canvas.getByRole("button", { name: "Add filter" }));
+    await expect(
+      canvas.getAllByRole("combobox", { name: "Column" }),
+    ).toHaveLength(3);
+    for (const [index, control] of existingControls.entries()) {
+      const { x, width } = control.getBoundingClientRect();
+      await expect(x).toBeCloseTo(before[index].x, 1);
+      await expect(width).toBeCloseTo(before[index].width, 1);
+    }
+  },
+});
+
+export const DashboardEmpty = meta.story({
+  args: { ...defaultArgs, layout: "indented" },
+});
+
+export const DashboardWithFilters = meta.story({
+  args: {
+    ...defaultArgs,
+    layout: "indented",
+    columns: [
+      ...defaultArgs.columns,
+      {
+        id: "metadata",
+        name: "Metadata",
+        internal: "metadata",
+        type: "booleanObject",
+        keyOptions: ["attributes.langfuse.evaluation"],
+      },
+    ],
+    value: [
+      {
+        column: "Tags",
+        type: "arrayOptions",
+        operator: "any of",
+        value: ["production", "staging"],
+      },
+      {
+        column: "Metadata",
+        type: "booleanObject",
+        key: "attributes.langfuse.evaluation",
+        operator: "=",
+        value: false,
+      },
+    ],
+  },
+});
 
 export const NumericMetadata = meta.story({
   name: "(Test) Preserve numeric metadata filters",

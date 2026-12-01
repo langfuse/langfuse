@@ -213,7 +213,7 @@ export function ControlledSelectInput<V extends string>({
               title={value?.label}
               className={cn(
                 "min-w-0 flex-1 truncate text-left",
-                muted && "text-muted-foreground",
+                (muted || !value) && "text-muted-foreground",
               )}
             >
               {value?.label ?? placeholder}

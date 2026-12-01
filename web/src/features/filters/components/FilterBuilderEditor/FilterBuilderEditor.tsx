@@ -13,7 +13,7 @@ export function FilterBuilderEditor({
   ...props
 }: Pick<
   ControlledEditorProps,
-  "columns" | "operators" | "disabled" | "onAnalyticsEvent"
+  "columns" | "layout" | "operators" | "disabled" | "onAnalyticsEvent"
 > & {
   value: FilterState;
   onChange: (filters: FilterState) => void;

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { startCase } from "lodash";
+import { type ComponentProps } from "react";
 import { useFilterEditorSession } from "@/src/features/filters/hooks/useFilterEditorSession";
 
 import {
@@ -36,6 +37,7 @@ type MetricsFilterBuilderProps = {
   columnsWithCustomSelect: string[];
   stringObjectValueOptions?: Record<string, SingleValueOption[]>;
   onStringObjectKeyChange?: (key: string) => void;
+  layout?: ComponentProps<typeof ControlledFilterBuilderEditor>["layout"];
   filters: FilterState;
   onChange: (filters: FilterState) => void;
 };
@@ -51,6 +53,7 @@ function MetricsFilterEditor({
   columnsWithCustomSelect,
   stringObjectValueOptions,
   onStringObjectKeyChange,
+  layout,
   filters,
   onChange,
 }: MetricsFilterBuilderProps) {
@@ -88,6 +91,7 @@ function MetricsFilterEditor({
         </Banner>
       )}
       <ControlledFilterBuilderEditor
+        layout={layout}
         columns={columns.map((column) => ({
           ...column,
           allowCustomValues: columnsWithCustomSelect.includes(column.id),

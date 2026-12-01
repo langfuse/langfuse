@@ -3,6 +3,7 @@ import { parseOperatorSelectValue } from "@/src/features/filters/fns/parseOperat
 import { textAndNumericOperatorOptions } from "@/src/features/filters/fns/textAndNumericOperatorOptions";
 import { useState, type ReactNode } from "react";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
+import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { Plus, X } from "@langfuse/icons";
 import {
   filterOperators,
@@ -12,9 +13,11 @@ import {
   type FilterState,
 } from "@langfuse/shared";
 import { Input } from "@/src/components/design-system/Input/Input";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "@/src/components/design-system/ControlledSelectInput/ControlledSelectInput";
+import { SelectControl } from "@/src/components/design-system/SelectControl/SelectControl";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
 type Option = { value: string; label: string; secondaryLabel?: string };
@@ -105,6 +108,7 @@ export function ControlledFilterBuilderEditor({
   pickerState,
   onPickerStateChange,
   columns,
+  layout = "compact",
   operators: operatorOverrides,
   disabled,
   onAnalyticsEvent,
@@ -117,11 +121,13 @@ export function ControlledFilterBuilderEditor({
     result: { validFilters: FilterState },
   ) => void;
   columns: readonly FilterBuilderColumn[];
+  layout?: "compact" | "indented";
   operators?: Partial<Record<keyof typeof filterOperators, readonly string[]>>;
   disabled?: boolean;
   onAnalyticsEvent?: (event: FilterBuilderAnalyticsEvent) => void;
 }) {
   const [optionLayer, setOptionLayer] = useState<HTMLDivElement | null>(null);
+  const inheritedPopoverLayer = useLayerContainer("popover");
   const picker = pickerState.status === "open" ? pickerState : null;
   const findColumn = (identifier: string | undefined) =>
     columns.find((column) => column.name === identifier) ??
@@ -177,12 +183,16 @@ export function ControlledFilterBuilderEditor({
     onDraftChange(next, { validFilters });
   };
 
+  const addFilter = () => updateDraft([...draft, {}], { type: "add" });
+
   return (
     <fieldset
       disabled={disabled}
-      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[fit-content(25%)_fit-content(20%)_fit-content(20%)_minmax(0,1fr)_2rem] gap-y-2"
+      className="ph-no-capture @container/filter-editor grid min-w-0 grid-cols-[min(25%,9rem)_fit-content(20%)_fit-content(35%)_minmax(0,1fr)_2rem] gap-y-2"
     >
-      <PopoverLayerProvider container={optionLayer}>
+      <PopoverLayerProvider
+        container={layout === "indented" ? inheritedPopoverLayer : optionLayer}
+      >
         {draft.map((filter, index) => (
           <FilterRow
             key={index}
@@ -190,6 +200,7 @@ export function ControlledFilterBuilderEditor({
             filter={filter}
             column={findColumn(filter.column)}
             columns={columns}
+            layout={layout}
             getOperators={getOperators}
             picker={picker?.rowIndex === index ? picker : null}
             setPickerState={onPickerStateChange}
@@ -208,24 +219,39 @@ export function ControlledFilterBuilderEditor({
             }}
           />
         ))}
-        <div
-          className={
-            draft.length > 0
-              ? "col-span-full border-t pt-2"
-              : "col-span-full border-t-0"
-          }
-        >
-          <button
-            type="button"
-            className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
-            onClick={() => updateDraft([...draft, {}], { type: "add" })}
+        {layout === "indented" ? (
+          <div className="col-span-full pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              text="Add filter"
+              icon={Plus}
+              onClick={addFilter}
+            />
+          </div>
+        ) : (
+          <div
+            className={
+              draft.length > 0
+                ? "col-span-full border-t pt-2"
+                : "col-span-full border-t-0"
+            }
           >
-            <Plus size="base" color="default" />
-            Add filter
-          </button>
-        </div>
+            <button
+              type="button"
+              className="hover:bg-accent focus-visible:ring-ring flex cursor-pointer items-center gap-1.5 rounded-sm px-2 py-1 text-sm focus-visible:ring-2"
+              onClick={addFilter}
+            >
+              <Plus size="base" color="default" />
+              Add filter
+            </button>
+          </div>
+        )}
       </PopoverLayerProvider>
-      <div ref={setOptionLayer} className="contents" />
+      {layout === "compact" && (
+        <div ref={setOptionLayer} className="contents" />
+      )}
     </fieldset>
   );
 }
@@ -239,14 +265,32 @@ const filterRowFieldWidths = {
     "col-span-2 col-start-1 min-w-0 @min-[32rem]/filter-editor:col-span-1 @min-[32rem]/filter-editor:col-start-4 @min-[32rem]/filter-editor:row-start-1 @min-[32rem]/filter-editor:pr-2",
 };
 
+const indentedFilterRowFieldWidths = {
+  column: "col-span-2 col-start-2 row-start-1 min-w-0",
+  columnWithKey: "col-start-2 row-start-1 min-w-0",
+  key: "col-start-3 row-start-1 min-w-0",
+  operator:
+    "relative col-start-2 row-start-2 ml-6 min-w-0 before:pointer-events-none before:absolute before:-top-2 before:right-full before:bottom-1/2 before:w-3 before:rounded-bl-md before:border-b before:border-l before:border-border/60",
+  value: "col-start-3 row-start-2 min-w-0",
+};
+
 function FilterRowField({
   children,
   width = "column",
+  layout,
+  hasKey,
 }: {
   children: ReactNode;
   width?: keyof typeof filterRowFieldWidths;
+  layout: "compact" | "indented";
+  hasKey?: boolean;
 }) {
-  return <div className={filterRowFieldWidths[width]}>{children}</div>;
+  const indentedWidth = width === "column" && hasKey ? "columnWithKey" : width;
+  const className =
+    layout === "indented"
+      ? indentedFilterRowFieldWidths[indentedWidth]
+      : filterRowFieldWidths[width];
+  return <div className={className}>{children}</div>;
 }
 
 function operatorNeedsNoValue(operator: FilterDraft["operator"]) {
@@ -262,6 +306,7 @@ function FilterRow({
   filter,
   column,
   columns,
+  layout,
   getOperators,
   picker,
   setPickerState,
@@ -272,6 +317,7 @@ function FilterRow({
   filter: FilterDraft;
   column: FilterBuilderColumn | undefined;
   columns: readonly FilterBuilderColumn[];
+  layout: "compact" | "indented";
   getOperators: (
     type: keyof typeof filterOperators,
   ) => readonly NonNullable<FilterDraft["operator"]>[];
@@ -341,6 +387,9 @@ function FilterRow({
   const suggestStringObject = suggestedValues !== undefined;
   const categoryColumn =
     column?.type === "categoryOptions" ? column : undefined;
+  const hasKey = Boolean(
+    objectColumn || categoryColumn || filter.type === "positionInTrace",
+  );
 
   const changeColumn = ({ value: name }: Option) => {
     const selected = columns.find((column) => column.name === name);
@@ -390,8 +439,19 @@ function FilterRow({
 
   return (
     <>
-      <div className="col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0">
-        <FilterRowField>
+      <div
+        className={
+          layout === "indented"
+            ? "col-span-full grid min-w-0 grid-cols-[3rem_minmax(7rem,1fr)_minmax(0,2fr)_2rem] items-center gap-2"
+            : "col-span-full grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] items-center gap-2 @min-[32rem]/filter-editor:grid-cols-subgrid @min-[32rem]/filter-editor:gap-0"
+        }
+      >
+        {layout === "indented" && (
+          <span className="text-muted-foreground col-start-1 row-start-1 text-sm">
+            {index === 0 ? "Where" : "And"}
+          </span>
+        )}
+        <FilterRowField layout={layout} hasKey={hasKey}>
           <ControlledSelectInput
             aria-label="Column"
             placeholder="Column"
@@ -415,7 +475,7 @@ function FilterRow({
           />
         </FilterRowField>
         {suggestStringObject && (
-          <FilterRowField width="key">
+          <FilterRowField width="key" layout={layout}>
             <ControlledSelectInput
               aria-label="Key"
               placeholder="Key"
@@ -440,7 +500,7 @@ function FilterRow({
           </FilterRowField>
         )}
         {!suggestStringObject && (categoryColumn || keyOptions.length > 0) && (
-          <FilterRowField width="key">
+          <FilterRowField width="key" layout={layout}>
             <ControlledSelectInput
               search={false}
               aria-label={keyLabel}
@@ -465,7 +525,7 @@ function FilterRow({
           </FilterRowField>
         )}
         {!suggestStringObject && objectColumn && keyOptions.length === 0 && (
-          <FilterRowField width="key">
+          <FilterRowField width="key" layout={layout}>
             <Input
               aria-label={keyLabel}
               placeholder={keyLabel}
@@ -478,7 +538,7 @@ function FilterRow({
           </FilterRowField>
         )}
         {filter.type === "positionInTrace" && (
-          <FilterRowField width="key">
+          <FilterRowField width="key" layout={layout}>
             <ControlledSelectInput
               search={false}
               aria-label="Position"
@@ -507,33 +567,50 @@ function FilterRow({
             />
           </FilterRowField>
         )}
-        <FilterRowField width="operator">
-          <ControlledSelectInput
-            search={false}
-            aria-label="Operator"
-            openState={pickerState("operator").openState}
-            placeholder="Operator"
-            {...fixedOptions(
-              operatorOptions,
-              operatorSelectValue(
-                !!numericObjectValues && filter.type === "numberObject",
-                filter.operator ?? "",
-              ),
+        <FilterRowField width="operator" layout={layout}>
+          <div className="grid grid-cols-[minmax(0,1fr)] [&>*]:col-start-1 [&>*]:row-start-1">
+            {layout === "compact" && (
+              <div aria-hidden className="invisible">
+                <SelectControl>
+                  <span className="whitespace-nowrap">Operator</span>
+                </SelectControl>
+              </div>
             )}
-            disabled={!column || operatorOptions.length === 0}
-            onValueChange={changeOperator}
-          />
+            <ControlledSelectInput
+              search={false}
+              aria-label="Operator"
+              dropdownWidth="wide"
+              openState={pickerState("operator").openState}
+              placeholder={layout === "indented" && !column ? "" : "Operator"}
+              {...fixedOptions(
+                operatorOptions,
+                operatorSelectValue(
+                  !!numericObjectValues && filter.type === "numberObject",
+                  filter.operator ?? "",
+                ),
+              )}
+              disabled={!column || operatorOptions.length === 0}
+              onValueChange={changeOperator}
+            />
+          </div>
         </FilterRowField>
-        <FilterValueFields
-          filter={filter}
-          column={column}
-          picker={pickerState("value")}
-          onValueChange={(value) => updateRow({ ...filter, value })}
-        />
+        {!column ? (
+          <FilterRowField width="value" layout={layout}>
+            <Input aria-label="Value" disabled />
+          </FilterRowField>
+        ) : (
+          <FilterValueFields
+            layout={layout}
+            filter={filter}
+            column={column}
+            picker={pickerState("value")}
+            onValueChange={(value) => updateRow({ ...filter, value })}
+          />
+        )}
         <button
           type="button"
           aria-label={`Remove filter ${index + 1}`}
-          className="hover:bg-accent focus-visible:ring-ring col-start-3 row-start-1 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 @min-[32rem]/filter-editor:col-start-5"
+          className={`hover:bg-accent focus-visible:ring-ring row-start-1 grid size-8 cursor-pointer place-items-center rounded-sm focus-visible:ring-2 ${layout === "indented" ? "col-start-4" : "col-start-3 @min-[32rem]/filter-editor:col-start-5"}`}
           onClick={onRemove}
         >
           <X size="base" color="default" />
@@ -555,11 +632,13 @@ function customOption(query: string) {
 }
 
 function FilterValueFields({
+  layout,
   filter,
   column,
   picker,
   onValueChange,
 }: {
+  layout: "compact" | "indented";
   filter: FilterDraft;
   column: FilterBuilderColumn | undefined;
   picker: {
@@ -645,7 +724,7 @@ function FilterValueFields({
     <>
       {(filter.type === "string" || filter.type === "stringObject") &&
         !operatorNeedsNoValue(filter.operator) && (
-          <FilterRowField width="value">
+          <FilterRowField width="value" layout={layout}>
             {suggestStringValue ? (
               <ControlledSelectInput
                 aria-label="Value"
@@ -686,7 +765,7 @@ function FilterValueFields({
       {(filter.type === "number" ||
         filter.type === "numberObject" ||
         (filter.type === "positionInTrace" && needsOrdinal)) && (
-        <FilterRowField width="value">
+        <FilterRowField width="value" layout={layout}>
           <Input
             aria-label="Value"
             placeholder="Value"
@@ -711,7 +790,7 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {filter.type === "datetime" && (
-        <FilterRowField width="value">
+        <FilterRowField width="value" layout={layout}>
           <Input
             aria-label="Date and time"
             type="datetime-local"
@@ -732,7 +811,7 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {(filter.type === "booleanObject" || filter.type === "boolean") && (
-        <FilterRowField width="value">
+        <FilterRowField width="value" layout={layout}>
           <ControlledSelectInput
             search={false}
             aria-label="Value"
@@ -751,7 +830,7 @@ function FilterValueFields({
         </FilterRowField>
       )}
       {valueOptions && (
-        <FilterRowField width="value">
+        <FilterRowField width="value" layout={layout}>
           <ControlledMultiSelectTagInput
             dropdownWidth="wide"
             openState={picker.openState}
