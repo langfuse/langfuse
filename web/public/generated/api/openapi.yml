@@ -5555,15 +5555,18 @@ paths:
   /api/public/v2/prompts:
     get:
       description: >-
+        **Deprecated:** This endpoint will be removed in the next major Langfuse
+        version. Use `GET /api/public/v3/prompts` instead.
+
+
         Get a list of prompt names with versions and labels.
 
 
-        Prefer [`GET
+        [`GET
         /api/public/v3/prompts`](https://api.reference.langfuse.com/#tag/prompts/GET/api/public/v3/prompts)
-        for new integrations. It uses cursor-based pagination and returns each
+        replaces this endpoint. It uses cursor-based pagination and returns each
         prompt's latest and production version instead of all versions and
-        labels, which stays fast on large projects. This endpoint will be
-        deprecated in the future.
+        labels, which stays fast on large projects.
       operationId: prompts_list
       tags:
         - Prompts
@@ -5718,6 +5721,7 @@ paths:
             application/json:
               schema: {}
       security: *ref_0
+      deprecated: true
     post:
       description: Create a new version for the prompt with the given `name`
       operationId: prompts_create
