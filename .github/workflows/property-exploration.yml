@@ -134,8 +134,10 @@ jobs:
         run: |
           title="Property exploration found a failing OTEL replay seed"
           body="$(printf 'Run: %s\n\nReproduce: `FAST_CHECK_SEED=%s pnpm --filter=worker run test otelReplay.properties`\n\nOnce fixed, add the shrunk counterexample from the run log as a directed example in the failing suite.' "$RUN_URL" "${SEED:-unknown}")"
+          # No pipeline: under the default `bash -e`, a failed lookup must stop
+          # the step instead of reading as "no open issue".
           existing="$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
-            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+            --jq "map(select(.title == \"$title\")) | first | .number // empty")"
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else
