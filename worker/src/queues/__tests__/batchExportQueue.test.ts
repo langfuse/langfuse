@@ -33,10 +33,7 @@ vi.mock("../../features/batchExport/handleBatchExportJob", () => ({
   BatchExportUserBusyError: mocks.BatchExportUserBusyError,
 }));
 
-import {
-  BATCH_EXPORT_STORAGE_UNAVAILABLE_MESSAGE,
-  batchExportQueueProcessor,
-} from "../batchExportQueue";
+import { batchExportQueueProcessor } from "../batchExportQueue";
 
 const job = {
   data: { payload: { projectId: "project-1", batchExportId: "export-1" } },
@@ -140,7 +137,7 @@ describe("batchExportQueueProcessor", () => {
     ],
     [
       new ServiceUnavailableError("getaddrinfo ENOTFOUND bucket.internal"),
-      BATCH_EXPORT_STORAGE_UNAVAILABLE_MESSAGE,
+      "The export storage is temporarily unavailable.",
     ],
   ])("shows only a curated message for %s", async (error, expectedLog) => {
     mocks.handleBatchExportJob.mockRejectedValue(error);
