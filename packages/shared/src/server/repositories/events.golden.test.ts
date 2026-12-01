@@ -77,6 +77,7 @@ import { getEventsDispatchEventStream } from "./events-dispatch";
 import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/event-query-builder";
 import { buildEventsBlobExportStreamQuery } from "../queries/clickhouse-sql/events-stream-query";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { QueryCompileError } from "../query-ast/errors";
 import type { FilterState } from "../../types";
 import type { OrderByState } from "../../interfaces/orderBy";
 import type { TracingSearchType } from "../../interfaces/search";
@@ -1554,7 +1555,7 @@ describeWithClickhouse("golden: events row-selection planner family", () => {
       captureRowSelection([
         { column: "commentCount", type: "number", operator: ">", value: 0 },
       ]),
-    ).rejects.toThrow(InvalidRequestError);
+    ).rejects.toThrow(QueryCompileError);
     expect(capturedQueries).toHaveLength(0);
   });
 
