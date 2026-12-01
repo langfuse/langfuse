@@ -36,16 +36,23 @@ export function useFilterEditorSession({
     latestFilters: FilterState;
     draft: Draft;
   }>();
-  const awaitingAppliedFilters =
-    pendingEdit !== undefined &&
-    !isEqual(pendingEdit.latestFilters, appliedFilters) &&
-    pendingEdit.previousFilters.some((filters) =>
+  const appliedIndex =
+    pendingEdit?.previousFilters.findIndex((filters) =>
       isEqual(filters, appliedFilters),
-    );
+    ) ?? -1;
+  const awaitingAppliedFilters = pendingEdit !== undefined && appliedIndex >= 0;
 
   useLayoutEffect(() => {
-    if (pendingEdit && !awaitingAppliedFilters) setPendingEdit(undefined);
-  }, [pendingEdit, awaitingAppliedFilters]);
+    if (!pendingEdit || appliedIndex === 0) return;
+    setPendingEdit(
+      appliedIndex < 0
+        ? undefined
+        : {
+            ...pendingEdit,
+            previousFilters: pendingEdit.previousFilters.slice(appliedIndex),
+          },
+    );
+  }, [pendingEdit, appliedIndex]);
 
   let filters = editorFilters ?? uncontrolledFilters;
   if (replacement && isEqual(replacement.replaces, editorFilters)) {
@@ -83,11 +90,22 @@ export function useFilterEditorSession({
       } else {
         // A URL update for an earlier click can arrive while a newer edit is pending.
         setPendingEdit((current) => {
+          if (
+            current?.previousFilters.some((filters) =>
+              isEqual(filters, appliedFilters),
+            )
+          ) {
+            const previousFilters = isEqual(current.latestFilters, validFilters)
+              ? current.previousFilters
+              : [...current.previousFilters, current.latestFilters];
+            return {
+              previousFilters,
+              latestFilters: validFilters,
+              draft: next,
+            };
+          }
           if (isEqual(appliedFilters, validFilters)) return undefined;
-          const previousFilters =
-            current && awaitingAppliedFilters
-              ? [...current.previousFilters, current.latestFilters]
-              : [appliedFilters];
+          const previousFilters = [appliedFilters];
           return { previousFilters, latestFilters: validFilters, draft: next };
         });
       }
