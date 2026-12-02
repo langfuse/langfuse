@@ -3,8 +3,8 @@
 import type { ReactNode, ComponentProps } from "react";
 import { truncateWithSuffix } from "@langfuse/shared";
 
-import type { CartesianPlot } from "@/src/components/design-system/charts/internal/CartesianLayout";
-import { CartesianLayout } from "./CartesianLayout";
+import type { CartesianPlot } from "@/src/components/design-system/charts/internal/CartesianLayout.pure";
+import { CartesianLayout } from "./CartesianLayout.pure";
 import { ChartContainer } from "./ChartContainer";
 import { X_AXIS_LABEL_CHARACTER_WIDTH } from "@/src/components/design-system/charts/constants";
 import { estimateChartLabelWidth } from "./fns/estimateChartLabelWidth";
