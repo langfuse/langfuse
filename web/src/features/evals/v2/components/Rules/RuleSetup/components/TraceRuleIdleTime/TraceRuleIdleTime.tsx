@@ -4,9 +4,8 @@ import { TRPCClientError } from "@trpc/client";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
-import { Button } from "@/src/components/ui/button";
 import { PopoverController } from "@/src/components/ui/popover";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import { api } from "@/src/utils/api";
 import { cn } from "@/src/utils/tailwind";
 
@@ -139,13 +138,12 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
       >
         {({ Trigger }) => (
           <Trigger asChild>
-            <Button
+            <button
               type="button"
-              variant="outline"
               disabled={settings.isPending}
               aria-label="Project-level idle time"
               className={cn(
-                selectTriggerClassName,
+                selectTriggerButtonClassName,
                 "h-auto min-h-8 w-auto max-w-full min-w-0 justify-start",
               )}
             >
@@ -156,7 +154,7 @@ export function TraceRuleIdleTime({ projectId }: { projectId: string }) {
                 <Badge color="filled" text="Project-level idle time" />
               </span>
               <DropdownIndicator />
-            </Button>
+            </button>
           </Trigger>
         )}
       </PopoverController>
