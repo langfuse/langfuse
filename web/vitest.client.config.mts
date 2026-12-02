@@ -15,7 +15,7 @@ export default mergeConfig(sharedConfig, {
           exclude: ["**/node_modules/**", "**/.next/**", "**/dist/**"],
           environment: "jsdom",
           // Let jsdom supply browser storage instead of Node's Web Storage globals.
-          execArgv: ["--no-webstorage"],
+          execArgv: ["--no-experimental-webstorage"],
           setupFiles: [
             "@testing-library/jest-dom/vitest",
             "./src/__tests__/flush-focus-scope-timers.ts",
