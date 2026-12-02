@@ -1,5 +1,8 @@
 import { type DashboardPlacement } from "./components/DashboardGrid";
 
+// Vertical compaction settles collisions against content-sized rows during dragging.
+export const dashboardGridCompactType = "vertical" as const;
+
 type GridItem = { i: string; x: number; y: number; w: number; h: number };
 
 /** Markdown uses measured pixels while charts retain their saved grid sizing. */

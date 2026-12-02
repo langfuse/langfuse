@@ -1,6 +1,7 @@
 import { Responsive } from "react-grid-layout";
 import {
   contentSizedGridLayout,
+  dashboardGridCompactType,
   persistedGridLayout,
 } from "../dashboardGridContentHeight";
 import "react-grid-layout/css/styles.css";
@@ -281,7 +282,7 @@ export function DashboardGrid({
           rowHeight={rowHeight}
           isDraggable={canEdit}
           isResizable={canEdit}
-          compactType={null}
+          compactType={dashboardGridCompactType}
           onDragStop={handleLayoutChange} // Save immediately when drag stops
           onResizeStop={handleLayoutChange} // Save immediately when resize stops
           draggableHandle=".drag-handle"
