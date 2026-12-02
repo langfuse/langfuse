@@ -84,6 +84,53 @@ export const StorageProviderFields = ({
         label: "IAM role",
       };
 
+  const bucketNameDescription = ((): string => {
+    if (integrationType === "AZURE_BLOB_STORAGE") {
+      return "Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only)";
+    }
+    if (isGcsDefaultCredentials) {
+      return "GCS bucket name. With default credentials it must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS";
+    }
+    if (isGcs) {
+      return "GCS bucket name";
+    }
+    return "The S3 bucket name";
+  })();
+
+  const accessKeyIdDescription = ((): string => {
+    if (integrationType === "AZURE_BLOB_STORAGE") {
+      return "Your Azure storage account name";
+    }
+    if (integrationType === "S3") {
+      return isSelfHosted
+        ? "Your AWS IAM user access key ID. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
+        : "Your AWS IAM user access key ID";
+    }
+    return "Access key for your S3-compatible storage";
+  })();
+
+  const secretAccessKeyDescription = ((): string => {
+    if (integrationType === "AZURE_BLOB_STORAGE") {
+      return "Your Azure storage account access key";
+    }
+    if (integrationType === "S3") {
+      return isSelfHosted
+        ? "Your AWS IAM user secret access key. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
+        : "Your AWS IAM user secret access key";
+    }
+    return "Secret key for your S3-compatible storage";
+  })();
+
+  const exportPrefixDescription = ((): string => {
+    if (integrationType === "AZURE_BLOB_STORAGE") {
+      return 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")';
+    }
+    if (integrationType === "S3") {
+      return 'Optional prefix path for exported files in your S3 bucket (e.g., "langfuse-exports/")';
+    }
+    return 'Optional prefix path for exported files (e.g., "langfuse-exports/")';
+  })();
+
   return (
     <>
       <FormField
@@ -151,20 +198,7 @@ export const StorageProviderFields = ({
             <FormControl>
               <Input {...field} />
             </FormControl>
-            <FormDescription>
-              {(() => {
-                if (integrationType === "AZURE_BLOB_STORAGE") {
-                  return "Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only)";
-                }
-                if (isGcsDefaultCredentials) {
-                  return "GCS bucket name. With default credentials it must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS";
-                }
-                if (isGcs) {
-                  return "GCS bucket name";
-                }
-                return "The S3 bucket name";
-              })()}
-            </FormDescription>
+            <FormDescription>{bucketNameDescription}</FormDescription>
             <FormMessage />
           </FormItem>
         )}
@@ -391,19 +425,7 @@ export const StorageProviderFields = ({
               <FormControl>
                 <Input {...field} />
               </FormControl>
-              <FormDescription>
-                {(() => {
-                  if (integrationType === "AZURE_BLOB_STORAGE") {
-                    return "Your Azure storage account name";
-                  }
-                  if (integrationType === "S3") {
-                    return isSelfHosted
-                      ? "Your AWS IAM user access key ID. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
-                      : "Your AWS IAM user access key ID";
-                  }
-                  return "Access key for your S3-compatible storage";
-                })()}
-              </FormDescription>
+              <FormDescription>{accessKeyIdDescription}</FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -437,19 +459,7 @@ export const StorageProviderFields = ({
                   value={field.value || ""}
                 />
               </FormControl>
-              <FormDescription>
-                {(() => {
-                  if (integrationType === "AZURE_BLOB_STORAGE") {
-                    return "Your Azure storage account access key";
-                  }
-                  if (integrationType === "S3") {
-                    return isSelfHosted
-                      ? "Your AWS IAM user secret access key. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
-                      : "Your AWS IAM user secret access key";
-                  }
-                  return "Secret key for your S3-compatible storage";
-                })()}
-              </FormDescription>
+              <FormDescription>{secretAccessKeyDescription}</FormDescription>
               <FormMessage />
             </FormItem>
           )}
@@ -465,17 +475,7 @@ export const StorageProviderFields = ({
             <FormControl>
               <Input {...field} />
             </FormControl>
-            <FormDescription>
-              {(() => {
-                if (integrationType === "AZURE_BLOB_STORAGE") {
-                  return 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")';
-                }
-                if (integrationType === "S3") {
-                  return 'Optional prefix path for exported files in your S3 bucket (e.g., "langfuse-exports/")';
-                }
-                return 'Optional prefix path for exported files (e.g., "langfuse-exports/")';
-              })()}
-            </FormDescription>
+            <FormDescription>{exportPrefixDescription}</FormDescription>
             <FormMessage />
           </FormItem>
         )}
