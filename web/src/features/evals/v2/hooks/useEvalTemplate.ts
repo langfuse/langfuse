@@ -18,7 +18,8 @@ export function useEvalTemplate({
   evaluatorId: string | null;
   enabled: boolean;
 }) {
-  const sessionStatus = useSession().status;
+  const session = useSession();
+  const hasSessionData = Boolean(session.data);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const projectEvaluator = api.evalsV2.get.useQuery(
     { projectId, evaluatorId: evaluatorId ?? "" },
@@ -27,10 +28,14 @@ export function useEvalTemplate({
   const managedTemplate = templateKey
     ? managedEvaluatorTemplateService.get(templateKey)
     : null;
+  // Wait on a cold session load so trace-default templates do not freeze an
+  // Observations draft before trace-eval access resolves, while keeping the
+  // setup form mounted during `session.update()` rechecks that retain data.
   const waitingForTraceAccess = Boolean(
     managedTemplate &&
     managedTemplateDefaultsToTraces(managedTemplate) &&
-    sessionStatus === "loading",
+    session.status === "loading" &&
+    !hasSessionData,
   );
   const draft = (() => {
     if (managedTemplate) {
