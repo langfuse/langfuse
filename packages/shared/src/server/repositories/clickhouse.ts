@@ -1,11 +1,15 @@
 import { type Readable } from "stream";
 import { env } from "../../env";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   convertDateToClickhouseDateTime,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   PreferredClickhouseService,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EXCEPTION_TAG_HEADER_NAME,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   resolveClickhouseService,
 } from "../clickhouse/client";
 import { ClickhouseExecExceptionTagTransform } from "./clickhouseExecExceptionTag";
@@ -35,22 +39,29 @@ import {
   RESOURCE_LIMIT_ERROR_MESSAGE,
   RESULT_SIZE_LIMIT_ERROR_MESSAGE,
 } from "../../errors/errorMessages";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildClickHouseLogComment,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   normalizeClickHouseQueryTags,
   type ClickHouseQueryTags,
   type NormalizedClickHouseQueryTags,
 } from "../clickhouse/queryTags";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CLICKHOUSE_NETWORK_ERROR_PATTERNS,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CLICKHOUSE_RESOURCE_ERROR_OUTCOMES,
   type ClickHouseQueryOutcome,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickHouseQueryErrorCode,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickHouseQueryShape,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickHouseQueryTableLabel,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   recordClickHouseQueryOutcome,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   recordClickHouseQueryElapsed,
 } from "../clickhouse/queryOutcome";
 

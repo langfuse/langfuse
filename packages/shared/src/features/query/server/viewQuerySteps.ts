@@ -51,9 +51,10 @@ import {
   type IntervalValue,
 } from "../../../server/query-ast/extensions";
 import { type QueryLevel } from "./registryEntry";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   getCompatibleFilterTypes,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   isFilterColumnType,
   type CompatibleFilterType,
   type FilterColumnType,

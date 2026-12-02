@@ -5,15 +5,18 @@ import { tracesTableUiColumnDefinitions } from "../tableMappings/mapTracesTable"
 import { tracesTableCols } from "../../tableDefinitions/tracesTable";
 import { findUiColumnMapping } from "../../tableDefinitions/types";
 import { FilterState } from "../../types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   getProjectIdDefaultFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   createFilterFromFilterState,
 } from "../queries/clickhouse-sql/factory";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -37,18 +40,20 @@ import { TracingSearchType } from "../../interfaces/search";
 import { ObservationLevelType } from "../../domain/observations";
 import { TraceDomain } from "../../domain/traces";
 import { ClickHouseClientConfigOptions } from "@clickhouse/client";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   shouldSkipObservationsFinal,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   shouldSkipScoresDedup,
 } from "../queries/clickhouse-sql/query-options";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import type { TraceDeleteBatchActionCursor } from "../../features/batchAction/types";
 import { traceDeleteCutoffFilter } from "../../features/batchAction/traceDeletePredicate";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   planScoreFilterPushdown,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   resolveScoreDataRequirement,
 } from "../queries/clickhouse-sql/score-filter-pushdown";
 

@@ -95,9 +95,10 @@ import {
 } from "kysely";
 
 import { filterOperators } from "../../interfaces/filters";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EVENTS_CORE_TRUNCATION_LIMIT,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   metadataFilterIsEventsCoreSafe,
 } from "../queries/clickhouse-sql/events-core-truncation";
 import { QueryCompileError } from "./errors";

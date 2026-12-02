@@ -2,9 +2,10 @@ import * as opentelemetry from "@opentelemetry/api";
 import type { IncomingHttpHeaders } from "http";
 import { env } from "../env";
 import { getProjectSize } from "./projectSize";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CLICKHOUSE_QUERY_TAG_BAGGAGE_KEYS,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CLICKHOUSE_ROUTE_CONTEXT_KEY,
   type ClickHouseQuerySurface,
 } from "./clickhouse/queryTags";

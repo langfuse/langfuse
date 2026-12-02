@@ -8,8 +8,8 @@ import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { UnauthorizedError } from "../../errors/UnauthorizedError";
 import { type AuthHeaderValidVerificationResultIngestion } from "../auth/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   getClickhouseEntityType,
   type IngestionEntityTypes,
 } from "../clickhouse/schemaUtils";

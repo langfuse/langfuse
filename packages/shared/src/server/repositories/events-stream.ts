@@ -3,7 +3,6 @@ import { normalizeEventsTraceName } from "../../eventsTable";
 import type { FilterCondition } from "../../types";
 import type { TracingSearchType } from "../../interfaces/search";
 import type { EventsStreamCursor } from "../../domain/eventsStreamCursor";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import type { EventsQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { groupEventsObservationFilters } from "../queries/clickhouse-sql/events-observation-row-selection";
