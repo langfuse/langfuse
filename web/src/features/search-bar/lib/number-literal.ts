@@ -1,8 +1,9 @@
-// When a metadata equality value counts as a number. Metadata values are
-// stored as text, so `=` compares as a number only for a value that reads the
-// same as text and as a double: the search bar and the sidebar facet both ask
-// this module. Rejects anything that would match more than the user wrote
-// (`007` matching "7") or less precisely (a 17-digit id rounded to a double).
+// When a search bar metadata equality value counts as a number. Metadata
+// values are stored as text, so an unquoted `=` compares as a number only for
+// a value that reads the same as text and as a double. Rejects anything that
+// would match more than the user wrote (`007` matching "7") or less precisely
+// (a 17-digit id rounded to a double). The sidebar facet's "equals (number)"
+// is an explicit pick and takes any finite number instead.
 
 import type { FilterNode } from "./ast";
 import type { FieldRef } from "./fields";

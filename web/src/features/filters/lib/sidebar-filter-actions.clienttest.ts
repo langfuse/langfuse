@@ -18,7 +18,6 @@ import {
   deriveOperatorChange,
   isStringKeyValueTextEntry,
   numericRowText,
-  parseNumericRowValue,
   removeColumnFiltersOfType,
   removeTextFilterEntry,
   stringFacetRowsOf,
@@ -849,8 +848,9 @@ describe("keyed facet transitions", () => {
       { key: "attempt", valueType: "number", operator: ">", value: "2.5" },
       { key: "draft", valueType: "number", operator: ">", value: "abc" },
       { key: "count", valueType: "number", operator: "=", value: "3" },
-      // Numeric equality takes plain decimals only (metadataNumberLiteral).
+      // "equals (number)" is an explicit pick: any finite number applies.
       { key: "zip", valueType: "number", operator: "=", value: "007" },
+      { key: "word", valueType: "number", operator: "=", value: "abc" },
     ];
     expect(
       applyKeyedFilterEntries(current, "metadata", {
@@ -880,6 +880,13 @@ describe("keyed facet transitions", () => {
         key: "count",
         value: 3,
       },
+      {
+        column: "metadata",
+        type: "numberObject",
+        operator: "=",
+        key: "zip",
+        value: 7,
+      },
     ]);
     // A text-only facet takes text rows only and leaves numberObject filters
     // alone.
@@ -908,21 +915,16 @@ describe("keyed facet transitions", () => {
         numericValues: true,
       });
       const [row] = stringFacetRowsOf(applied, "metadata", true);
-      return numericRowText(operator, row!.value, value);
+      return numericRowText(row!.value, value);
     };
     expect(typed("2.")).toBe("2.");
     // Equality stays applied while a decimal is typed (`2.` on the way to `2.5`).
     expect(typed("2.", "=")).toBe("2.");
-    // Only an integer takes a trailing point: `2.5.` is not a number.
-    expect(parseNumericRowValue("=", "2.5.")).toBeNull();
     expect(typed("0.0")).toBe("0.0");
     expect(typed("1e3")).toBe("1e3");
     // A value changed outside the row (URL, search bar) wins over stale text.
-    expect(numericRowText(">", "3", "2.")).toBe("3");
-    expect(numericRowText(">", "3", undefined)).toBe("3");
-    // Text typed under a comparison that equality does not take shows the
-    // applied value after a switch to equals.
-    expect(numericRowText("=", "0.5", ".5")).toBe("0.5");
+    expect(numericRowText("3", "2.")).toBe("3");
+    expect(numericRowText("3", undefined)).toBe("3");
   });
 
   it("keeps a stored numeric metadata equality on a number with no plain decimal form", () => {

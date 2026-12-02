@@ -357,9 +357,13 @@ export const TestFlagsNonNumericValue = meta.story({
     await expect(canvas.getAllByText("Expects a number")).toHaveLength(1);
     await expect(comparison).toHaveAttribute("aria-invalid", "true");
 
-    // Equality takes only a plain decimal: `007` would match "7" as a number.
+    // Equality takes any finite number (`007` is 7) and flags anything else.
     await userEvent.clear(equality);
     await userEvent.type(equality, "007");
+    await userEvent.click(canvasElement);
+    await expect(canvas.getAllByText("Expects a number")).toHaveLength(1);
+    await userEvent.clear(equality);
+    await userEvent.type(equality, "7x");
     await userEvent.click(canvasElement);
     await expect(canvas.getAllByText("Expects a number")).toHaveLength(2);
     await expect(equality).toHaveAttribute("aria-invalid", "true");

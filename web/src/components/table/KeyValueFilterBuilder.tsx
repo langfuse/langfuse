@@ -16,7 +16,7 @@ import { rankFacetOptions } from "@/src/features/filters/lib/facet-display";
 import {
   isStringPresenceOperator,
   numericRowText,
-  parseNumericRowValue,
+  parseNumericEntryValue,
 } from "@/src/features/filters/lib/sidebar-filter-actions";
 import { Plus, X } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
@@ -128,8 +128,8 @@ export const stringRowOperatorOptions = (numericValues: boolean) =>
     : STRING_OPERATOR_OPTIONS;
 
 /**
- * "Expects a number" for a numeric row whose text is not a number its
- * operator takes (`abc`; `007` on equals, see parseNumericRowValue); undefined
+ * "Expects a number" for a numeric row whose text is not a finite number
+ * (`abc`, see parseNumericEntryValue); undefined
  * for a text row or a blank value, which is a plain draft.
  */
 const numericRowError = (
@@ -138,7 +138,7 @@ const numericRowError = (
 ): string | undefined =>
   filter.valueType === "number" &&
   text.trim() !== "" &&
-  parseNumericRowValue(filter.operator, text) === null
+  parseNumericEntryValue(text) === null
     ? "Expects a number"
     : undefined;
 
@@ -456,7 +456,7 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
     if (isStringPresenceOperator(filter.operator)) return true;
     if (Array.isArray(filter.value)) return filter.value.length > 0;
     if ("valueType" in filter && filter.valueType === "number") {
-      return parseNumericRowValue(filter.operator, filter.value) !== null;
+      return parseNumericEntryValue(filter.value) !== null;
     }
     if (typeof filter.value === "string") return filter.value.trim() !== "";
     return true;
@@ -525,7 +525,7 @@ export function KeyValueFilterBuilder(props: KeyValueFilterBuilderProps) {
           "valueType" in filter && filter.valueType === "number";
         // The string facet's value input text (the typed text on a numeric row).
         const valueText = isNumericRow
-          ? numericRowText(filter.operator, filter.value, typedNumbers[index])
+          ? numericRowText(filter.value, typedNumbers[index])
           : (filter.value as string);
         const availableValuesForKey = filter.key
           ? (availableValues[filter.key] ?? [])
