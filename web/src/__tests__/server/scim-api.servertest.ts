@@ -1412,6 +1412,130 @@ describe("SCIM API", () => {
       });
     });
 
+    describe("IdP provisioning", () => {
+      const auth = () => createBasicAuthHeader(orgApiKey, orgSecretKey);
+      const patchSchema = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+
+      const membershipRole = (userId: string) =>
+        prisma.organizationMembership
+          .findFirst({ where: { userId, orgId } })
+          .then((membership) => membership?.role);
+
+      const patchUser = (userId: string, Operations: unknown[]) =>
+        makeAPICall(
+          "PATCH",
+          `/api/public/scim/Users/${userId}`,
+          { schemas: [patchSchema], Operations },
+          auth(),
+        );
+
+      it("follows Okta: create, pathless role push, pathless deactivate", async () => {
+        const email = `okta.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            userName: email,
+            name: { givenName: "Okta", familyName: "User" },
+            emails: [{ primary: true, value: email, type: "work" }],
+            displayName: "Okta User",
+            active: true,
+            password: "placeholder",
+            roles: ["VIEWER"],
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        expect(await membershipRole(testUserId)).toBe("VIEWER");
+
+        const listed = await makeAPICall<{ totalResults: number }>(
+          "GET",
+          `/api/public/scim/Users?filter=${encodeURIComponent(`userName eq "${email}"`)}`,
+          undefined,
+          auth(),
+        );
+        expect(listed.status).toBe(200);
+        expect(listed.body.totalResults).toBe(1);
+
+        const rolePush = await patchUser(testUserId, [
+          { op: "replace", value: { roles: ["ADMIN"] } },
+        ]);
+        expect(rolePush.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("ADMIN");
+
+        const deactivated = await patchUser(testUserId, [
+          { op: "replace", value: { active: false } },
+        ]);
+        expect(deactivated.status).toBe(204);
+        expect(await membershipRole(testUserId)).toBeUndefined();
+      });
+
+      it("follows Entra: ignore profile patch, set the app role, disable with active as a string", async () => {
+        const email = `entra.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            externalId: randomUUID(),
+            userName: email,
+            active: true,
+            displayName: "Entra User",
+            name: { givenName: "Entra", familyName: "User" },
+            emails: [{ primary: true, type: "work", value: email }],
+            roles: [{ value: "MEMBER" }],
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        expect(await membershipRole(testUserId)).toBe("MEMBER");
+
+        const profile = await patchUser(testUserId, [
+          { op: "Replace", path: "displayName", value: "Pvlo" },
+          {
+            op: "Replace",
+            path: 'emails[type eq "work"].value',
+            value: email,
+          },
+          { op: "Replace", path: "name.givenName", value: "Gtfd" },
+          { op: "Replace", path: "name.familyName", value: "Pkqf" },
+          { op: "Replace", path: "externalId", value: "Eqpj" },
+          {
+            op: "Replace",
+            path: "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber",
+            value: "Eqpj",
+          },
+        ]);
+        expect(profile.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("MEMBER");
+
+        const appRole = await patchUser(testUserId, [
+          {
+            op: "Add",
+            path: 'roles[primary eq "True"].value',
+            value: "ADMIN",
+          },
+        ]);
+        expect(appRole.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("ADMIN");
+
+        const stillActive = await patchUser(testUserId, [
+          { op: "replace", path: "active", value: true },
+        ]);
+        expect(stillActive.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("ADMIN");
+
+        const disabled = await patchUser(testUserId, [
+          { op: "Replace", path: "active", value: "False" },
+        ]);
+        expect(disabled.status).toBe(204);
+        expect(await membershipRole(testUserId)).toBeUndefined();
+      });
+    });
+
     describe("Last OWNER protection", () => {
       // Each scenario needs a fresh organization with exactly one OWNER so we
       // can exercise the guard without interfering with the seeded OWNER on

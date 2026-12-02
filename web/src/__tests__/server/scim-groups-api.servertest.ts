@@ -493,6 +493,56 @@ describe("SCIM Groups API", () => {
       );
       expect(res.status).toBe(400);
     });
+
+    it("follows Okta: add members, then remove one by filter", async () => {
+      const created = await createGroup({ displayName: uniqueName("okta") });
+      expect(created.status).toBe(201);
+
+      const added = await patchGroup(created.body.id, [
+        {
+          op: "add",
+          path: "members",
+          value: [
+            { value: alice, display: "alice@example.com" },
+            { value: bob, display: "bob@example.com" },
+          ],
+        },
+      ]);
+      expect(added.status).toBe(200);
+      expect(memberIds(added.body)).toEqual([alice, bob].sort());
+
+      const removed = await patchGroup(created.body.id, [
+        { op: "remove", path: `members[value eq "${alice}"]` },
+      ]);
+      expect(removed.status).toBe(200);
+      expect(memberIds(removed.body)).toEqual([bob]);
+    });
+
+    it("follows Entra: add a member, then remove only that member", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("entra"),
+        members: [{ value: alice }, { value: carol }],
+      });
+      expect(created.status).toBe(201);
+
+      const added = await patchGroup(created.body.id, [
+        { op: "Add", path: "members", value: [{ value: bob }] },
+      ]);
+      expect(added.status).toBe(200);
+      expect(memberIds(added.body)).toEqual([alice, bob, carol].sort());
+
+      const removed = await patchGroup(created.body.id, [
+        { op: "Remove", path: "members", value: [{ value: bob }] },
+      ]);
+      expect(removed.status).toBe(200);
+      expect(memberIds(removed.body)).toEqual([alice, carol].sort());
+
+      const flagged = await patchGroup(created.body.id, [
+        { op: "remove", path: `members[value eq "${alice}"]` },
+      ]);
+      expect(flagged.status).toBe(200);
+      expect(memberIds(flagged.body)).toEqual([carol]);
+    });
   });
 
   describe("PUT /Groups/{id}", () => {
