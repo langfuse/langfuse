@@ -54,13 +54,16 @@ if [ "$(node -p 'process.versions.node.split(".")[0]')" != "$required_node_major
   exit 1
 fi
 
-# The orb uses system Node across agent shells. Installing into /usr also
-# supplies the target of an existing /usr/local/bin/corepack symlink.
-if [[ "$(node -p 'process.execPath')" == /usr/bin/node ]] && ! command -v pnpm >/dev/null 2>&1; then
-  if [[ ! -x /usr/bin/corepack ]]; then
-    sudo /usr/bin/npm install --global --prefix /usr corepack@0.36.0
+# Orb shells need a system-wide pnpm to keep using the pin after setup exits.
+required_pnpm_version="$(node -p "require('./package.json').devEngines.packageManager.version")"
+if [[ "$(node -p 'process.execPath')" == /usr/bin/node && "$(pnpm --version 2>/dev/null)" != "$required_pnpm_version" ]]; then
+  if [[ "$(/usr/bin/corepack pnpm --version 2>/dev/null)" == "$required_pnpm_version" ]]; then
+    sudo /usr/bin/corepack enable --install-directory /usr/local/bin pnpm
+  else
+    pnpm_dir=/usr/local/share/langfuse/pnpm
+    sudo /usr/bin/npm install --prefix "$pnpm_dir" --no-save "pnpm@$required_pnpm_version"
+    sudo ln -sf "$pnpm_dir/node_modules/.bin/pnpm" /usr/local/bin/pnpm
   fi
-  sudo /usr/bin/corepack enable --install-directory /usr/local/bin pnpm
 fi
 
 export CODEX_SERVICES_ROOT="${CODEX_SERVICES_ROOT:-/tmp/langfuse-services}"

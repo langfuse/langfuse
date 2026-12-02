@@ -14,7 +14,11 @@ if [[ ! -w "$pnpm_prefix/bin" ]]; then
 fi
 mkdir -p "$pnpm_prefix/bin"
 export PATH="$pnpm_prefix/bin:$PATH"
-if ! command -v corepack >/dev/null 2>&1; then
-  npm install --global --prefix "$pnpm_prefix" corepack@0.36.0
+if [[ "$(corepack pnpm --version 2>/dev/null)" == "$required_pnpm_version" ]]; then
+  corepack enable --install-directory "$pnpm_prefix/bin" pnpm
+else
+  # Install separately so npm doesn't collide with an existing pnpm binary.
+  pnpm_dir="$pnpm_prefix/share/langfuse/pnpm"
+  npm install --prefix "$pnpm_dir" --no-save "pnpm@$required_pnpm_version" || return 1
+  ln -sf "$pnpm_dir/node_modules/.bin/pnpm" "$pnpm_prefix/bin/pnpm"
 fi
-corepack enable --install-directory "$pnpm_prefix/bin" pnpm
