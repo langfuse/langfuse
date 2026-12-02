@@ -122,7 +122,7 @@ function SidebarOrganizationSwitcher({
           >
             <span
               ref={nameRef}
-              className="ph-no-capture min-w-0 truncate py-0.5 leading-none font-medium"
+              className="ph-no-capture min-w-0 truncate py-0.5 leading-none font-bold"
               title={organization.name}
             >
               {organization.name}

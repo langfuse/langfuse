@@ -125,7 +125,7 @@ export function DecisionModelQuestionList({
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="text-muted-foreground flex items-baseline gap-1.5 text-sm font-medium">
+      <div className="text-muted-foreground flex items-baseline gap-1.5 text-sm font-bold">
         <Label>Questions</Label>
         <InfoHint
           label="About questions"

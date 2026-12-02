@@ -31,16 +31,7 @@
     var(--font-plex-mono, "IBM Plex Mono"), ui-monospace, SFMono-Regular, Menlo,
     Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 
-  /* Weight ROLES — three weights exist in this app: regular, medium and bold.
-     All are font-relative, so components never hardcode numbers.
-     Each role uses Tailwind's built-in name, so the `font-normal`,
-     `font-medium` and `font-bold` utilities ARE the roles; `--font-weight-bold`
-     deliberately overrides the built-in 700. Medium is for names that
-     identify an entity, e.g. the org and project switchers. font-semibold /
-     raw numbers are drift. The numbers are tuned to IBM Plex Sans
-     (public/fonts/README.md). */
   --font-weight-normal: 400;
-  --font-weight-medium: 480;
   --font-weight-bold: 540;
 }
 
@@ -266,6 +257,22 @@
   --text-3xl: 1.5rem;
   --text-3xl--line-height: 1.25;
   --text-3xl--font-weight: var(--font-weight-normal);
+
+  /* Bold weight per text size, applied by `@utility text-*` below. */
+  --bold-weight-2xs: 540;
+  --bold-weight-xs: 540;
+  --bold-weight-sm: 540;
+  --bold-weight-base: 540;
+  --bold-weight-lg: 500;
+  --bold-weight-xl: 500;
+  --bold-weight-2xl: 500;
+  --bold-weight-3xl: 500;
+  --bold-weight-4xl: 500;
+  --bold-weight-5xl: 500;
+  --bold-weight-6xl: 500;
+  --bold-weight-7xl: 500;
+  --bold-weight-8xl: 500;
+  --bold-weight-9xl: 500;
 
   --animate-rainbow: rainbow var(--speed, 2s) infinite linear;
   --animate-accordion-down: accordion-down 0.2s ease-out;
@@ -882,6 +889,13 @@
     touch-action: pan-x pan-y;
   }
 
+  /* The browser's bold is 700, outside the weight roles. */
+  b,
+  strong,
+  th {
+    font-weight: var(--font-weight-bold);
+  }
+
   body {
     @apply bg-background text-foreground;
     font-weight: var(--font-weight-normal);
@@ -984,6 +998,11 @@
     border-right: 2px solid currentColor !important;
     border-bottom: 2px solid currentColor !important;
   }
+}
+
+/* Adds to Tailwind's `text-*` utilities, does not replace them. */
+@utility text-* {
+  --font-weight-bold: --value(--bold-weight-*);
 }
 
 @utility bg-skeleton {

@@ -35,7 +35,7 @@ export function MultiSectionJsonViewerHeader({
         padding: "6px 8px",
         cursor: "pointer",
         userSelect: "none",
-        fontWeight: 500,
+        fontWeight: "var(--font-weight-bold)",
       }}
       onClick={() => context.setExpanded(!context.isExpanded)}
     >
@@ -60,7 +60,7 @@ export function MultiSectionJsonViewerHeader({
         style={{
           marginLeft: "8px",
           color: "#6b7280",
-          fontWeight: 400,
+          fontWeight: "var(--font-weight-normal)",
           fontSize: "0.65rem",
         }}
       >

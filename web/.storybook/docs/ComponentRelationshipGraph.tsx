@@ -629,7 +629,7 @@ export function ComponentRelationshipGraph() {
                       className={
                         node.id === highlightedNodeId
                           ? "fill-foreground text-[12px] font-bold"
-                          : "fill-foreground text-[11px] font-medium"
+                          : "fill-foreground text-[11px] font-bold"
                       }
                     >
                       {node.label}

@@ -65,7 +65,7 @@ export function ConnectionConnectedSummary({
         <div className="flex flex-col gap-0.5">
           <label
             htmlFor={switchId}
-            className="cursor-pointer leading-5 font-medium"
+            className="cursor-pointer leading-5 font-bold"
           >
             Disable models without a price
           </label>
