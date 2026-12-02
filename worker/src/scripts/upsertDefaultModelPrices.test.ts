@@ -209,7 +209,7 @@ describe("default OpenAI cache-write prices", () => {
     { modelName: "gpt-5.4-mini-2026-03-17", cacheWritePrice: 0.75e-6 },
     { modelName: "gpt-5.5-2026-04-23", cacheWritePrice: 5e-6 },
     { modelName: "gpt-4.1", cacheWritePrice: 2e-6 },
-    { modelName: "gpt-5.6-sol", cacheWritePrice: 5e-6 },
+    { modelName: "gpt-5.6-sol", cacheWritePrice: 6.25e-6 },
     { modelName: "gpt-6-sol", cacheWritePrice: 2.5e-6 },
   ])(
     "prices Responses API cache writes for $modelName",
