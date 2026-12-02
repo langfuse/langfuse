@@ -1,12 +1,13 @@
 import type { GatewaySpendLimitInterval } from "@langfuse/shared/src/db";
 
-const MONTHLY_EQUIVALENT_MULTIPLIER: Record<GatewaySpendLimitInterval, number> =
-  {
-    DAILY: 30,
-    WEEKLY: 30 / 7,
-    MONTHLY: 1,
-    TOTAL: 1,
-  };
+const MONTHLY_EQUIVALENT_MULTIPLIER: Record<
+  Exclude<GatewaySpendLimitInterval, "TOTAL">,
+  number
+> = {
+  DAILY: 30,
+  WEEKLY: 30 / 7,
+  MONTHLY: 1,
+};
 
 /** Higher value means more burst flexibility at the same normalized allowance. */
 const INTERVAL_PERMISSIVENESS_RANK: Record<GatewaySpendLimitInterval, number> =
@@ -25,8 +26,8 @@ type GroupSpendLimitCandidate = {
 
 /**
  * Picks the winning per-member budget when a user belongs to multiple groups
- * with budgets. The most permissive allowance wins so membership in a broad
- * group (e.g. All-Employees) never lowers a specialized group's allowance.
+ * with budgets. Any recurring budget outranks a one-time TOTAL cap so a
+ * lifetime group limit never caps a specialized recurring group for good.
  */
 export function pickEffectiveGroupSpendLimit<
   T extends GroupSpendLimitCandidate,
@@ -47,6 +48,12 @@ function comparePermissiveness(
   a: GroupSpendLimitCandidate,
   b: GroupSpendLimitCandidate,
 ): number {
+  const aRecurring = a.interval !== "TOTAL";
+  const bRecurring = b.interval !== "TOTAL";
+  if (aRecurring !== bRecurring) {
+    return aRecurring ? 1 : -1;
+  }
+
   const allowanceDiff = normalizedAllowance(a) - normalizedAllowance(b);
   if (allowanceDiff !== 0) return allowanceDiff;
 
@@ -66,5 +73,6 @@ function normalizedAllowance(limit: GroupSpendLimitCandidate): number {
     typeof limit.limitUsd === "number"
       ? limit.limitUsd
       : limit.limitUsd.toNumber();
+  if (limit.interval === "TOTAL") return usd;
   return usd * MONTHLY_EQUIVALENT_MULTIPLIER[limit.interval];
 }

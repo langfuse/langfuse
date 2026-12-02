@@ -23,6 +23,7 @@ import {
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
 } from "./gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
+import { GatewaySpendLimitRepository } from "./gatewaySpendLimitRepository";
 
 const REPORTED_USER_SELECT = { id: true, email: true, name: true } as const;
 
@@ -234,31 +235,14 @@ async function findReportedLimits(
   );
   let winningGroupLimitId: string | null = null;
   if (userId && !hasOwnUserLimit) {
-    const groupMemberships = await prisma.groupMembership.findMany({
-      where: {
-        organizationMembership: { orgId, userId },
-        group: {
-          orgId,
-          gatewaySpendLimits: {
-            some: { organizationId: orgId, scope: "GROUP" },
-          },
-        },
-      },
-      select: {
-        group: {
-          select: {
-            gatewaySpendLimits: {
-              where: { organizationId: orgId, scope: "GROUP" },
-              select: { id: true, interval: true, limitUsd: true },
-            },
-          },
-        },
-      },
+    const groupLimits = await new GatewaySpendLimitRepository(
+      prisma,
+    ).listGroupLimitsForUsers({
+      organizationId: orgId,
+      userIds: [userId],
     });
     const winningGroupLimit = pickEffectiveGroupSpendLimit(
-      groupMemberships.flatMap(
-        (membership) => membership.group.gatewaySpendLimits,
-      ),
+      groupLimits.map((entry) => entry.limit),
     );
     winningGroupLimitId = winningGroupLimit?.id ?? null;
   }

@@ -303,47 +303,16 @@ export class GatewaySpendLimitService {
     fallback: GatewaySpendLimitRecord | null;
   }) {
     const ownUserId = getKeyOwnerFilter(params.usageScope);
-
-    // Users without an explicit USER limit inherit their most permissive group budget before USER_DEFAULT.
-    const winningGroupByUserId = new Map<
-      string,
-      {
-        group: { id: string; displayName: string };
-        limit: GatewaySpendLimitRecord;
-      }
-    >();
-    if (params.scope === "USER") {
-      const userIdsWithoutOwnLimit = params.rows.flatMap(
-        ({ subjectId, limit }) => (limit === null ? [subjectId] : []),
-      );
-      if (userIdsWithoutOwnLimit.length > 0) {
-        const groupLimits = await this.repository.listGroupLimitsForUsers({
-          organizationId: params.organizationId,
-          userIds: userIdsWithoutOwnLimit,
-        });
-        const byUser = new Map<string, typeof groupLimits>();
-        for (const entry of groupLimits) {
-          const list = byUser.get(entry.userId);
-          if (list) list.push(entry);
-          else byUser.set(entry.userId, [entry]);
-        }
-        for (const [userId, entries] of byUser) {
-          const winner = pickEffectiveGroupSpendLimit(
-            entries.map((entry) => ({
-              ...entry.limit,
-              group: entry.group,
-              record: entry.limit,
-            })),
-          );
-          if (winner) {
-            winningGroupByUserId.set(userId, {
-              group: winner.group,
-              limit: winner.record,
-            });
-          }
-        }
-      }
-    }
+    const winningGroupByUserId =
+      params.scope === "USER"
+        ? await findWinningGroupLimitsByUser(
+            this.repository,
+            params.organizationId,
+            params.rows.flatMap(({ subjectId, limit }) =>
+              limit === null ? [subjectId] : [],
+            ),
+          )
+        : new Map<string, WinningGroupLimit>();
 
     const spendScope = params.scope === "GROUP" ? null : params.scope;
     const budgeted =
@@ -1286,16 +1255,53 @@ type GatewayExceededBudgetStatus =
       };
     };
 
+type WinningGroupLimit = {
+  group: { id: string; displayName: string };
+  limit: GatewaySpendLimitRecord;
+};
+
+async function findWinningGroupLimitsByUser(
+  repo: GatewaySpendLimitRepository,
+  organizationId: string,
+  userIds: string[],
+) {
+  const winners = new Map<string, WinningGroupLimit>();
+  if (userIds.length === 0) return winners;
+
+  const groupLimits = await repo.listGroupLimitsForUsers({
+    organizationId,
+    userIds,
+  });
+  const byUser = new Map<string, typeof groupLimits>();
+  for (const entry of groupLimits) {
+    const list = byUser.get(entry.userId);
+    if (list) list.push(entry);
+    else byUser.set(entry.userId, [entry]);
+  }
+  for (const [userId, entries] of byUser) {
+    const winner = pickEffectiveGroupSpendLimit(
+      entries.map((entry) => ({
+        ...entry.limit,
+        group: entry.group,
+        record: entry.limit,
+      })),
+    );
+    if (winner) {
+      winners.set(userId, { group: winner.group, limit: winner.record });
+    }
+  }
+  return winners;
+}
+
 async function findWinningGroupLimit(
   repo: GatewaySpendLimitRepository,
   organizationId: string,
   userId: string,
 ) {
-  const entries = await repo.listGroupLimitsForUsers({
-    organizationId,
-    userIds: [userId],
-  });
-  return pickEffectiveGroupSpendLimit(entries.map((entry) => entry.limit));
+  const winners = await findWinningGroupLimitsByUser(repo, organizationId, [
+    userId,
+  ]);
+  return winners.get(userId)?.limit ?? null;
 }
 
 /**

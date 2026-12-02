@@ -342,27 +342,22 @@ export class GatewaySpendLimitRepository {
                 scope: "GROUP",
               },
               select: GATEWAY_SPEND_LIMIT_SELECT,
-              orderBy: { createdAt: "asc" },
-              take: 1,
+              orderBy: { interval: "asc" },
             },
           },
         },
       },
     });
-    return memberships.flatMap((membership) => {
-      const limit = membership.group.gatewaySpendLimits[0];
-      if (!limit) return [];
-      return [
-        {
-          userId: membership.organizationMembership.userId,
-          group: {
-            id: membership.group.id,
-            displayName: membership.group.displayName,
-          },
-          limit,
+    return memberships.flatMap((membership) =>
+      membership.group.gatewaySpendLimits.map((limit) => ({
+        userId: membership.organizationMembership.userId,
+        group: {
+          id: membership.group.id,
+          displayName: membership.group.displayName,
         },
-      ];
-    });
+        limit,
+      })),
+    );
   }
 
   /** Distinct member user IDs belonging to any of `groupIds` in the organization. */

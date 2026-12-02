@@ -39,6 +39,7 @@ import {
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
 } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
+import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -54,6 +55,7 @@ type GatewayApiKeyAuthenticatorConfig = {
 
 export class GatewayApiKeyAuthenticator {
   private readonly repository: GatewayResolveRepository;
+  private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly guardrails: GatewayGuardrailService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
@@ -63,6 +65,7 @@ export class GatewayApiKeyAuthenticator {
     config: GatewayApiKeyAuthenticatorConfig = {},
   ) {
     this.repository = new GatewayResolveRepository(prisma);
+    this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
@@ -193,14 +196,15 @@ export class GatewayApiKeyAuthenticator {
       // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
       assertCanInvokeGateway(this.prisma, row, organizationId),
       row.userId && userOwnSpendLimits.length === 0
-        ? this.repository.findUserGroupSpendLimits({
+        ? this.spendLimits.listGroupLimitsForUsers({
             organizationId,
-            userId: row.userId,
+            userIds: [row.userId],
           })
         : Promise.resolve([]),
     ]);
-    const winningGroupLimit =
-      pickEffectiveGroupSpendLimit(userGroupSpendLimits);
+    const winningGroupLimit = pickEffectiveGroupSpendLimit(
+      userGroupSpendLimits.map((entry) => entry.limit),
+    );
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,

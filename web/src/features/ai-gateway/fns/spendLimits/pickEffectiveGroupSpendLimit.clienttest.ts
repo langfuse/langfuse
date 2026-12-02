@@ -15,7 +15,30 @@ describe("pickEffectiveGroupSpendLimit", () => {
     expect(picked?.id).toBe("g-large");
   });
 
-  it("compares across intervals by 30-day equivalent allowance and prefers burst flexibility on ties", () => {
+  it("always ranks recurring budgets above lifetime TOTAL caps regardless of amount", () => {
+    expect(
+      pickEffectiveGroupSpendLimit([
+        { id: "g-total", interval: "TOTAL", limitUsd: 500 },
+        { id: "g-monthly", interval: "MONTHLY", limitUsd: 400 },
+      ])?.id,
+    ).toBe("g-monthly");
+
+    expect(
+      pickEffectiveGroupSpendLimit([
+        { id: "g-total", interval: "TOTAL", limitUsd: 1000 },
+        { id: "g-daily", interval: "DAILY", limitUsd: 10 },
+      ])?.id,
+    ).toBe("g-daily");
+
+    expect(
+      pickEffectiveGroupSpendLimit([
+        { id: "g-total-small", interval: "TOTAL", limitUsd: 100 },
+        { id: "g-total-large", interval: "TOTAL", limitUsd: 500 },
+      ])?.id,
+    ).toBe("g-total-large");
+  });
+
+  it("compares across recurring intervals by 30-day equivalent allowance and prefers burst flexibility on ties", () => {
     // $20/day = $600/30d > $300/month
     expect(
       pickEffectiveGroupSpendLimit([
@@ -29,14 +52,6 @@ describe("pickEffectiveGroupSpendLimit", () => {
       pickEffectiveGroupSpendLimit([
         { id: "g-daily", interval: "DAILY", limitUsd: 10 },
         { id: "g-monthly", interval: "MONTHLY", limitUsd: 300 },
-      ])?.id,
-    ).toBe("g-monthly");
-
-    // $100/month == $100 total -> recurring MONTHLY beats lifetime TOTAL
-    expect(
-      pickEffectiveGroupSpendLimit([
-        { id: "g-total", interval: "TOTAL", limitUsd: 100 },
-        { id: "g-monthly", interval: "MONTHLY", limitUsd: 100 },
       ])?.id,
     ).toBe("g-monthly");
   });
