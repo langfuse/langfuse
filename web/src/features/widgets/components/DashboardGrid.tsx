@@ -12,72 +12,11 @@ import {
 } from "../components/PresetDashboardWidget";
 import type { ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type FilterState } from "@langfuse/shared";
-import { useState, useEffect, useLayoutEffect, useCallback } from "react";
-import { flushSync } from "react-dom";
-import {
-  initialWidthMemory,
-  reduceWidthSample,
-  reduceWidthSettle,
-  type WidthDecision,
-} from "@/src/features/widgets/dashboardGridWidth";
+import { useState, useEffect, useCallback } from "react";
+import { useDashboardGridWidth } from "@/src/features/widgets/hooks/useDashboardGridWidth";
 import { type ChartProps } from "@/src/features/widgets/chart-library/chart-props";
 
 export type DashboardPlacement = WidgetPlacement | PresetPlacement;
-
-function useDebouncedContainerWidth(delayMs: number) {
-  const [element, setElement] = useState<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState<number | null>(null);
-
-  useLayoutEffect(() => {
-    if (!element) return;
-
-    let memory = initialWidthMemory();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const publish = (next: number, sync: boolean) => {
-      const apply = () => setWidth(next);
-      if (sync) flushSync(apply);
-      else apply();
-    };
-
-    const applyDecision = (decision: WidthDecision, allowSync: boolean) => {
-      memory = decision.memory;
-      if (decision.publish !== null) {
-        publish(decision.publish, allowSync && decision.sync);
-      }
-      clearTimeout(timer);
-      timer = undefined;
-      if (!decision.armTimer) return;
-      timer = setTimeout(() => {
-        applyDecision(
-          reduceWidthSettle(
-            memory,
-            Math.round(element.clientWidth),
-            Date.now(),
-          ),
-          false,
-        );
-      }, delayMs);
-    };
-
-    const onSample = (allowSync: boolean) => {
-      applyDecision(
-        reduceWidthSample(memory, Math.round(element.clientWidth), Date.now()),
-        allowSync,
-      );
-    };
-
-    onSample(false);
-    const observer = new ResizeObserver(() => onSample(true));
-    observer.observe(element);
-    return () => {
-      clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, [element, delayMs]);
-
-  return { ref: setElement, width };
-}
 
 // Hook to detect screen size
 function useMediaQuery(query: string) {
@@ -157,16 +96,9 @@ export function DashboardGrid({
     },
     [],
   );
-  // Rows stay 16:9-proportional to column width, with a floor so tiles keep a
-  // usable height on narrow screens — below the floor, widget content (chart
-  // floors, table rows) no longer fits and tiles scroll internally; the grid
-  // grows vertically instead. (LFE-10813)
-  const MIN_ROW_HEIGHT = 58;
   // Matches the page padding (p-3) around the grid.
   const GRID_GAP = 12;
-  const { ref: containerRef, width } = useDebouncedContainerWidth(200);
-  const rowHeight =
-    width !== null ? Math.max(MIN_ROW_HEIGHT, ((width / 12) * 9) / 16) : 150;
+  const { ref: containerRef, width, rowHeight } = useDashboardGridWidth();
 
   // Detect if screen is medium or smaller (below 1024px). Exact complement of
   // Tailwind's `lg:` breakpoint: widget content uses `lg:` variants for its
