@@ -28,8 +28,8 @@ CREATE UNIQUE INDEX "gateway_spend_limits_organization_id_default_scope_key"
   ON "gateway_spend_limits"("organization_id", "scope")
   WHERE "api_key_id" IS NULL AND "user_id" IS NULL AND "group_id" IS NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_spend_limits_organization_id_group_id_interval_key"
-  ON "gateway_spend_limits"("organization_id", "group_id", "interval");
+CREATE UNIQUE INDEX IF NOT EXISTS "gateway_spend_limits_organization_id_group_id_key"
+  ON "gateway_spend_limits"("organization_id", "group_id");
 
 CREATE INDEX IF NOT EXISTS "gateway_spend_limits_group_id_idx"
   ON "gateway_spend_limits"("group_id");
