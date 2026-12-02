@@ -44,9 +44,7 @@ function widgetIllustration(widget: WidgetItem) {
   if (definition?.kind === "markdown") return "MARKDOWN";
   if (definition?.kind !== "multiQuery") return widget.chartType;
   const config = definition.config;
-  return "tabs" in config
-    ? (config.tabs[0]?.display.chartType ?? widget.chartType)
-    : config.display.chartType;
+  return config.display.chartType;
 }
 
 export type WidgetItem = {
@@ -88,9 +86,7 @@ function WidgetRow({
     if (widget.definition?.kind === "markdown") return "Markdown";
     if (widget.definition?.kind === "multiQuery") {
       const config = widget.definition.config;
-      return "tabs" in config
-        ? `${config.tabs.length} charts`
-        : `${config.queries.length} series`;
+      return `${config.queries.length} series`;
     }
     return `${getChartTypeDisplayName(widget.chartType as DashboardWidgetChartType)} · ${startCase(widget.view.toLowerCase())}`;
   })();

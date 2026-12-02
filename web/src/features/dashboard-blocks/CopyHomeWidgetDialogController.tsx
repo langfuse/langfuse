@@ -41,7 +41,7 @@ export function CopyHomeWidgetDialogController({
     try {
       const { widget } = await create.mutateAsync({
         projectId,
-        definition: { version: 2, kind: "multiQuery", config },
+        definition: { schemaVersion: 1, kind: "multiQuery", config },
       });
       if (!request.place(widget.id))
         await remove.mutateAsync({ projectId, widgetId: widget.id });

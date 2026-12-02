@@ -9,8 +9,6 @@ import {
 } from "@/src/features/dashboard/lib/buildTableFilterHref";
 import {
   type MultiQueryConfig,
-  type LegacyMultiQueryConfig,
-  flattenMultiQueryTab,
   singleChart,
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
@@ -26,34 +24,10 @@ import {
 import { MultiQueryResultView } from "./MultiQueryResultView";
 
 type ChartProps = MultiQueryWidgetContext & {
-  config: MultiQueryConfig | LegacyMultiQueryConfig;
+  config: MultiQueryConfig;
   actions?: DataCardActions;
 };
 export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
-  if ("tabs" in config)
-    return (
-      <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
-        {config.tabs.map((chart, index) => (
-          <div key={chart.id} className="min-h-80 shrink-0">
-            <SingleQueryChart
-              config={flattenMultiQueryTab(config, chart)}
-              actions={index === 0 ? actions : undefined}
-              {...context}
-            />
-          </div>
-        ))}
-      </div>
-    );
-  return <SingleQueryChart config={config} actions={actions} {...context} />;
-}
-function SingleQueryChart({
-  config,
-  actions,
-  ...context
-}: MultiQueryWidgetContext & {
-  config: MultiQueryConfig;
-  actions?: DataCardActions;
-}) {
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();

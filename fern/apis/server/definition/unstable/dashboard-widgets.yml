@@ -358,11 +358,10 @@ types:
         type: string
 
   WidgetDefinition:
-    docs: Read-only widget content. Version 2 charts contain one visualization with multiple queries and formulas. Version 1 chart definitions remain readable for conversion into separate widgets.
+    docs: Read-only widget content. schemaVersion identifies the complete widget definition contract, shared by every kind. Charts contain one visualization with multiple queries and formulas.
     discriminated: false
     union:
       - MultiQueryWidget
-      - LegacyMultiQueryWidget
       - MarkdownWidget
 
   DashboardWidgetRead:
@@ -420,7 +419,7 @@ types:
       filters: unknown
       chartConfig: unknown
 
-  WidgetDefinitionVersion:
+  WidgetSchemaVersion:
     type: integer
     validation:
       min: 1
@@ -437,27 +436,16 @@ types:
       - scores-numeric
       - scores-boolean
       - scores-categorical
-  WidgetDefinitionVersion2:
-    type: integer
-    validation:
-      min: 2
-      max: 2
   MarkdownWidget:
     properties:
-      version: WidgetDefinitionVersion
+      schemaVersion: WidgetSchemaVersion
       kind: literal<"markdown">
       config: DashboardMarkdownConfig
   MultiQueryWidget:
     properties:
-      version: WidgetDefinitionVersion2
+      schemaVersion: WidgetSchemaVersion
       kind: literal<"multiQuery">
       config: DashboardMultiQueryConfig
-  LegacyMultiQueryWidget:
-    docs: Prerelease multi-chart content. Render each tab as a separate chart until converted.
-    properties:
-      version: WidgetDefinitionVersion
-      kind: literal<"multiQuery">
-      config: LegacyDashboardMultiQueryConfig
   DashboardMarkdownConfig:
     properties:
       title: string
@@ -472,24 +460,6 @@ types:
         type: list<DashboardMultiQueryTabSource>
         docs: Between one and five independent source queries.
       display: DashboardMultiQueryDisplay
-      formulas:
-        type: optional<list<DashboardMultiQueryFormula>>
-        docs: Up to five calculations over metrics in this chart.
-  LegacyDashboardMultiQueryConfig:
-    properties:
-      title: string
-      description: string
-      tabs:
-        type: list<DashboardMultiQueryTab>
-        docs: One to nine independent prerelease chart definitions.
-  DashboardMultiQueryTab:
-    properties:
-      id: string
-      label: string
-      queries:
-        type: list<DashboardMultiQueryTabSource>
-        docs: Between one and five independent source queries.
-      display: LegacyDashboardMultiQueryDisplay
       formulas:
         type: optional<list<DashboardMultiQueryFormula>>
         docs: Up to five calculations over metrics in this chart.
@@ -558,12 +528,6 @@ types:
       timeBuckets:
         type: optional<DashboardTimeBuckets>
         docs: Use the dashboard's time interval or let the analytics query choose one.
-  LegacyDashboardMultiQueryDisplay:
-    extends: DashboardMultiQueryDisplay
-    properties:
-      subtotalMetric:
-        type: optional<string>
-        docs: A source.metric reference to a count or sum. The subtotal includes returned groups before table display filters.
   DashboardTimeBuckets:
     enum:
       - auto

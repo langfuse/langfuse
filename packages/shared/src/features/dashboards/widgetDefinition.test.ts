@@ -20,7 +20,7 @@ describe("saved widget definitions", () => {
   it("adapts a classic widget into the current editable format", () => {
     const saved = toWidgetDefinition(classic);
     expect(saved).toMatchObject({
-      version: 2,
+      schemaVersion: 1,
       kind: "multiQuery",
       config: {
         queries: [{ metrics: [{ measure: "totalCost", aggregation: "sum" }] }],
@@ -30,54 +30,42 @@ describe("saved widget definitions", () => {
     expect(toWidgetDefinition({ ...classic, definition: saved })).toEqual(
       saved,
     );
-    expect(
-      widgetDefinitionSchema.safeParse({ ...saved, version: 99 }).success,
-    ).toBe(false);
   });
 
-  it("retains every prerelease chart on read and rejects writing the tabbed format", () => {
-    const current = toWidgetDefinition(classic);
-    if (current.kind !== "multiQuery" || current.version !== 2)
-      throw new Error("Expected current chart");
-    const legacy = {
-      version: 1,
-      kind: "multiQuery",
-      config: {
-        title: "Old charts",
-        description: "",
-        tabs: ["Cost", "Other cost"].map((label, i) => ({
-          ...current.config,
-          id: `chart${i}`,
-          label,
-        })),
-      },
+  it("uses one schema generation for every kind and rejects unknown contracts", () => {
+    const chart = {
+      ...toWidgetDefinition(classic),
+      schemaVersion: 1,
     };
-    const saved = widgetDefinitionSchema.parse(legacy);
-    if (saved.kind !== "multiQuery" || saved.version !== 1)
-      throw new Error("Expected legacy chart");
-    expect(saved.config.tabs.map((chart) => chart.label)).toEqual([
-      "Cost",
-      "Other cost",
-    ]);
-    expect(widgetDefinitionSaveSchema.safeParse(legacy).success).toBe(false);
-    expect(() => toEditableWidgetDefinition(saved)).toThrow(
-      "Convert this widget to separate charts",
-    );
-    expect(
-      toEditableWidgetDefinition({
-        ...saved,
-        config: { ...saved.config, tabs: [saved.config.tabs[0]!] },
-      }),
-    ).toEqual({
-      ...current,
-      config: { ...current.config, title: "Old charts" },
-    });
+    const markdown = {
+      schemaVersion: 1,
+      kind: "markdown",
+      config: { title: "", content: "## Quality" },
+    };
+    for (const definition of [chart, markdown]) {
+      expect(widgetDefinitionSchema.parse(definition)).toEqual(definition);
+      expect(widgetDefinitionSaveSchema.parse(definition)).toEqual(definition);
+      expect(
+        toEditableWidgetDefinition(widgetDefinitionSchema.parse(definition)),
+      ).toEqual(definition);
+      expect(
+        widgetDefinitionSchema.safeParse({ ...definition, schemaVersion: 2 })
+          .success,
+      ).toBe(false);
+      const { schemaVersion: _schemaVersion, ...withoutVersion } = definition;
+      expect(widgetDefinitionSchema.safeParse(withoutVersion).success).toBe(
+        false,
+      );
+      expect(
+        widgetDefinitionSchema.safeParse({ ...definition, kind: "unknown" })
+          .success,
+      ).toBe(false);
+    }
   });
 
   it("opens queries with a retired measure or a broken formula so they can be repaired", () => {
     const saved = toWidgetDefinition(classic);
     if (saved.kind !== "multiQuery") throw new Error("Expected a chart");
-    if (saved.version !== 2) throw new Error("Expected current chart");
     const tab = saved.config;
     const source = tab.queries[0]!;
     const metric = source.metrics[0]!;

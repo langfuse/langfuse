@@ -562,7 +562,7 @@ export class DashboardService {
       throw new LangfuseNotFoundError("Dashboard widget not found");
     if (existingWidget?.definition != null)
       throw new LangfuseConflictError(
-        "This widget uses a versioned definition. Edit it with the widget editor to preserve its tabs and formulas.",
+        "This widget uses a versioned definition. Edit it with the widget editor to preserve its queries and formulas.",
       );
     const persistedMinVersion =
       existingWidget && existingWidget.view === input.view

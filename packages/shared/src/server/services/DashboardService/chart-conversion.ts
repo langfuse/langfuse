@@ -4,8 +4,7 @@ import { z } from "zod";
 import { Prisma, prisma } from "../../../db";
 import {
   DashboardDefinitionSchema,
-  DashboardDefinitionWidgetSchema,
-  widgetDefinitionSchema,
+  DashboardDefinitionPresetWidgetSchema,
   widgetDefinitionSaveSchema,
 } from "../../../features/dashboards";
 import { LangfuseConflictError } from "../../../errors/ConflictError";
@@ -17,19 +16,10 @@ import { WidgetDomainSchema } from "./types";
 export const ConvertWidgetToChartsInput = z
   .object({
     dashboardId: z.string(),
-    placement: DashboardDefinitionWidgetSchema,
-    expectedRevision: z.number().int().nonnegative().optional(),
+    placement: DashboardDefinitionPresetWidgetSchema,
     definitions: z.array(widgetDefinitionSaveSchema).min(1).max(20),
   })
   .superRefine((input, ctx) => {
-    if (
-      input.placement.type === "widget" &&
-      input.expectedRevision === undefined
-    )
-      ctx.addIssue({
-        code: "custom",
-        message: "The source widget revision is required.",
-      });
     if (
       input.definitions.some((definition) => definition.kind !== "multiQuery")
     )
@@ -39,7 +29,7 @@ export const ConvertWidgetToChartsInput = z
       });
   });
 
-/** Replace one placement; shared source widgets remain available to their other dashboards. */
+/** Replace a preset placement with independently editable saved charts. */
 export async function convertWidgetToCharts(
   projectId: string,
   input: z.infer<typeof ConvertWidgetToChartsInput>,
@@ -67,24 +57,6 @@ export async function convertWidgetToCharts(
       throw new LangfuseConflictError(
         "This card moved or changed. Reopen it before converting.",
       );
-    if (parsed.placement.type === "widget") {
-      const [source] = await tx.$queryRaw<
-        { definition: Prisma.JsonValue; revision: number }[]
-      >`
-        SELECT definition, revision FROM dashboard_widgets WHERE id=${parsed.placement.widgetId} AND project_id=${projectId} FOR UPDATE
-      `;
-      const definition = widgetDefinitionSchema.safeParse(source?.definition);
-      if (
-        !source ||
-        source.revision !== parsed.expectedRevision ||
-        !definition.success ||
-        definition.data.kind !== "multiQuery" ||
-        definition.data.version !== 1
-      )
-        throw new LangfuseConflictError(
-          "The source widget changed. Reopen it before converting.",
-        );
-    }
     const widgets = [];
     for (const [index, definition] of parsed.definitions.entries()) {
       widgets.push(

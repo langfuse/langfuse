@@ -10,14 +10,15 @@ This walkthrough describes the implementation as of December 2, 2026. Examples u
 
 There were already two tables:
 
-| Table | Responsibility | Main content |
-| --- | --- | --- |
-| `dashboards` | Dashboard metadata, filters, and layout | `definition` JSON containing placements |
-| `dashboard_widgets` | Reusable saved chart content | `view`, `metrics`, `dimensions`, `filters`, `chart_type`, `chart_config` |
+| Table               | Responsibility                          | Main content                                                             |
+| ------------------- | --------------------------------------- | ------------------------------------------------------------------------ |
+| `dashboards`        | Dashboard metadata, filters, and layout | `definition` JSON containing placements                                  |
+| `dashboard_widgets` | Reusable saved chart content            | `view`, `metrics`, `dimensions`, `filters`, `chart_type`, `chart_config` |
 
 A dashboard's `definition` could look like this:
 
 <!-- example: layout-before -->
+
 ```json
 {
   "widgets": [
@@ -41,6 +42,7 @@ These references are stored inside JSON. There is no separate placements table o
 The corresponding widget row held one query context:
 
 <!-- example: classic-row-before -->
+
 ```json
 {
   "id": "widget_traffic",
@@ -69,6 +71,7 @@ The `metrics` and `dimensions` fields were already arrays. That did not mean the
 Legacy Home cards are a second existing placement type. Their content is implemented by a preset component, rather than a saved widget row:
 
 <!-- example: preset-layout-before -->
+
 ```json
 {
   "widgets": [
@@ -101,9 +104,9 @@ Existing rows retain their old columns and get `definition = NULL`, `revision = 
 
 There are now two fields called `definition`, on different tables:
 
-| Field | Meaning |
-| --- | --- |
-| `dashboards.definition` | Placements: widget references, positions, and sizes |
+| Field                          | Meaning                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `dashboards.definition`        | Placements: widget references, positions, and sizes                             |
 | `dashboard_widgets.definition` | Versioned widget content: queries, display configuration, formulas, or Markdown |
 
 There is no new inline-content or `blocks` array in the production dashboard format. Earlier prototype formats are not the storage contract described here.
@@ -111,6 +114,7 @@ There is no new inline-content or `blocks` array in the production dashboard for
 A classic widget stays classic until it is saved through the new editor. Opening it can produce a new-style definition in memory without changing the database. Saving it upgrades the same widget ID. For the simple example above, the row becomes:
 
 <!-- example: rich-row-after -->
+
 ```json
 {
   "id": "widget_traffic",
@@ -132,7 +136,7 @@ A classic widget stays classic until it is saved through the new editor. Opening
   },
   "minVersion": 1,
   "definition": {
-    "version": 2,
+    "schemaVersion": 1,
     "kind": "multiQuery",
     "config": {
       "title": "Observations",
@@ -168,14 +172,15 @@ For a rich widget, `definition` is authoritative. The old columns are a derived 
 
 ## One chart, several queries, and a formula
 
-A current chart definition uses `kind: "multiQuery"` and `version: 2`. The name means multiple queries can feed one visualization; it does not mean one widget contains multiple tabs.
+A current chart definition uses `schemaVersion: 1` and `kind: "multiQuery"`. The name means multiple queries can feed one visualization; it does not mean one widget contains multiple tabs.
 
 Here is a complete definition for an error-rate chart:
 
-<!-- example: chart-v2 -->
+<!-- example: chart -->
+
 ```json
 {
-  "version": 2,
+  "schemaVersion": 1,
   "kind": "multiQuery",
   "config": {
     "title": "Error rate",
@@ -198,9 +203,7 @@ Here is a complete definition for an error-rate chart:
             "type": "stringOptions",
             "column": "level",
             "operator": "any of",
-            "value": [
-              "ERROR"
-            ]
+            "value": ["ERROR"]
           }
         ],
         "hidden": true
@@ -250,10 +253,11 @@ Dashboard time range, environment, and dashboard filters are supplied when rende
 
 Markdown uses the same widget table and the same placement shape. Its definition is:
 
-<!-- example: markdown-v1 -->
+<!-- example: markdown -->
+
 ```json
 {
-  "version": 1,
+  "schemaVersion": 1,
   "kind": "markdown",
   "config": {
     "title": "",
@@ -269,6 +273,7 @@ For a new unnamed Markdown widget, the service derives the row's `name` from the
 The old-column projection is intentionally limited:
 
 <!-- example: markdown-projection -->
+
 ```json
 {
   "name": "Quality",
@@ -291,92 +296,61 @@ An old binary can retain that text, but it does not acquire a Markdown renderer.
 
 Three numbers answer different questions:
 
-| Field | Question answered | What changes it? |
-| --- | --- | --- |
-| `definition.version` | How should this JSON be interpreted? | A change to the content format |
-| `dashboard_widgets.revision` | Am I saving over the same row state I originally loaded? | A guarded content save |
+| Field                          | Question answered                                                        | What changes it?                           |
+| ------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------ |
+| `definition.schemaVersion`     | Which whole-widget contract defines this JSON?                           | A breaking change to that contract         |
+| `dashboard_widgets.revision`   | Am I saving over the same row state I originally loaded?                 | A guarded content save                     |
 | `dashboard_widgets.minVersion` | What minimum analytics query-engine capability does this widget require? | The measures, dimensions, and filters used |
 
-A chart can remain on definition version 2 across hundreds of saves. Its revision advances while its format stays the same. A Markdown definition at version 1 is current; it is not older or less capable just because chart definitions use version 2. Readers interpret the pair `(kind, version)`.
+A widget can remain on schema version 1 across hundreds of saves. Its revision advances while its schema stays the same. Chart and Markdown definitions share **one contract version**. `kind` selects the content type within that contract; it does not have an independent version counter.
 
-`minVersion` is derived from query requirements across the chart's queries. Updates preserve an existing higher minimum. It is not the application release number, PostgreSQL migration number, or definition format version.
+A complete minimal chart under this contract looks like this:
 
-The current reader and writer support these combinations:
+<!-- example: minimal-chart -->
 
-| Stored content | Read | New save |
-| --- | --- | --- |
-| `definition: null` | Classic columns | Classic write path, or upgrade through the new editor |
-| `kind: "multiQuery", version: 1` | All saved tabs | Convert to v2 first; split if more than one tab |
-| `kind: "multiQuery", version: 2` | One chart | New editor or gated Halo tool |
-| `kind: "markdown", version: 1` | Markdown | New editor or gated Halo tool |
-
-### Why chart version 1 still exists
-
-An earlier rich chart format contained tabs. The reader still understands it:
-
-<!-- example: chart-v1 -->
 ```json
 {
-  "version": 1,
+  "schemaVersion": 1,
   "kind": "multiQuery",
   "config": {
-    "title": "Traffic",
-    "description": "Saved tabbed chart.",
-    "tabs": [
+    "title": "Observations",
+    "description": "Observation count over time.",
+    "queries": [
       {
-        "id": "over_time",
-        "label": "Over time",
-        "queries": [
-          {
-            "id": "A",
-            "label": "Observations",
-            "view": "observations",
-            "metrics": [
-              {
-                "id": "count",
-                "measure": "count",
-                "aggregation": "count"
-              }
-            ],
-            "dimensions": [],
-            "filters": []
-          }
+        "id": "A",
+        "label": "Observations",
+        "view": "observations",
+        "metrics": [
+          { "id": "count", "measure": "count", "aggregation": "count" }
         ],
-        "display": {
-          "chartType": "LINE_TIME_SERIES"
-        }
-      },
-      {
-        "id": "total",
-        "label": "Total",
-        "queries": [
-          {
-            "id": "A",
-            "label": "Observations",
-            "view": "observations",
-            "metrics": [
-              {
-                "id": "count",
-                "measure": "count",
-                "aggregation": "count"
-              }
-            ],
-            "dimensions": [],
-            "filters": []
-          }
-        ],
-        "display": {
-          "chartType": "NUMBER"
-        }
+        "dimensions": [],
+        "filters": []
       }
-    ]
+    ],
+    "display": { "chartType": "LINE_TIME_SERIES" }
   }
 }
 ```
 
-The current save contract accepts Markdown v1 and chart v2. It does not create new tabbed v1 charts. A one-tab chart can be flattened into v2. A multi-tab chart must be explicitly converted into separate widgets so that saving does not silently discard the other tabs.
+The Markdown example above uses the same `schemaVersion: 1`. We use `schemaVersion` instead of `widgetSchemaVersion` because it is already inside a widget definition, and instead of bare `version` to distinguish it from row revisions and query-engine versions.
 
-This version envelope gives a future query-builder format a place to evolve. For example, a future reader could dispatch a new chart version to a different validator and adapter while continuing to read v2. That future reader, migration policy, and writer must still be implemented: adding a version field is an extension point, not automatic forward compatibility.
+The versioning rules apply to the entire contract:
+
+- A breaking change increments `schemaVersion` for **all newly written definitions**, even when a particular kind's config did not change. A future query-builder replacement could therefore move both new chart and new Markdown writes to schema version 2.
+- A new optional field or a new kind is additive and does not by itself increment the version. An older reader may still be unable to render that unfamiliar kind; it must show an unsupported-widget state rather than guess or discard content.
+- Persisted records do not change versions just because the application upgrades. After this contract ships, readers and explicit migrations will need to account for supported older global schema versions.
+- `kind` stays stable: a chart does not become `multiQueryV2` when the schema changes.
+
+The old kind-specific `version` envelopes and saved tabbed-chart prototypes were never deployed. They are intentionally not accepted by this initial schema. There is no adapter or database backfill for those experimental JSON values. Existing classic widgets, whose `definition` is null, remain supported through their original query columns. Existing legacy Home presets remain supported and retain their explicit conversion flow.
+
+`minVersion` is derived from query requirements across the chart's queries. Updates preserve an existing higher minimum. It is not the application release number, PostgreSQL migration number, or widget schema version.
+
+| Stored content                         | Read               | Save                                                  |
+| -------------------------------------- | ------------------ | ----------------------------------------------------- |
+| `definition: null`                     | Classic columns    | Classic write path, or upgrade through the new editor |
+| `schemaVersion: 1, kind: "multiQuery"` | One chart          | New editor or gated Halo tool                         |
+| `schemaVersion: 1, kind: "markdown"`   | Markdown           | New editor or gated Halo tool                         |
+| Old experimental `version` envelopes   | Unsupported widget | Recreate using the current schema                     |
 
 Unknown or malformed saved definitions are returned with `invalid: true` and their stored fields preserved. The dashboard shows a broken-widget card in the original placement. It does not erase the JSON or silently remove the widget. Unsupported dashboard layouts are likewise rejected without rewriting them.
 
@@ -387,12 +361,13 @@ A new user-authored rich widget starts at revision 1. Upgrading a classic widget
 An update supplies the revision the editor loaded. This is the internal save-service input, not a public REST PATCH body:
 
 <!-- example: save-input -->
+
 ```json
 {
   "widgetId": "widget_traffic",
   "expectedRevision": 1,
   "definition": {
-    "version": 2,
+    "schemaVersion": 1,
     "kind": "multiQuery",
     "config": {
       "title": "Observations",
@@ -490,6 +465,7 @@ An existing cloned dashboard can keep its preset cards. Editing a tabbed card of
 For a four-chart, half-width card with no other content in this example, the converted layout can be:
 
 <!-- example: converted-layout -->
+
 ```json
 {
   "widgets": [
@@ -533,9 +509,9 @@ For a four-chart, half-width card with no other content in this example, the con
 }
 ```
 
-Each `widgetId` now points at an ordinary chart-v2 widget row. There is no special “converted Home card” content kind. The final row has an empty right-hand slot; later dashboard content is moved below the inserted rows rather than having the new charts appended at the dashboard's end.
+Each `widgetId` now points at an ordinary chart widget row using schema version 1. There is no special “converted Home card” content kind. The final row has an empty right-hand slot; later dashboard content is moved below the inserted rows rather than having the new charts appended at the dashboard's end.
 
-For a saved tabbed widget, conversion replaces this dashboard's placement without deleting the original shared widget from other dashboards. The service checks that the source placement still matches; saved-widget conversion also checks the source revision. A stale source rejects the conversion instead of partially inserting charts.
+The conversion service checks that the original preset placement still matches. A stale placement rejects the conversion instead of partially inserting charts. Preset conversion and the schema version of a saved widget are separate concerns.
 
 Managed dashboard rows have `projectId: null`. Eligible authors see the new curated layout, with chart and Markdown widget placements; other readers keep the original curated layout until rollout. Editing managed content follows a clone-first flow into project-owned content. The new curated layout is selected only when its referenced widgets are available.
 
@@ -544,6 +520,7 @@ Managed dashboard rows have `projectId: null`. Eligible authors see the new cura
 Storage and public API naming are related but not identical. For example, the public API represents the original placement as:
 
 <!-- example: public-placement -->
+
 ```json
 {
   "type": "widget",
@@ -577,7 +554,7 @@ The design therefore preserves the existing widget identity and placement model 
 - [Prisma schema](../../../../packages/shared/prisma/schema.prisma): the two existing tables and new widget fields.
 - [Migration](../../../../packages/shared/prisma/migrations/20261126230000_add_widget_definitions/migration.sql): additive columns, function, and trigger.
 - [Dashboard placement schemas](../../../../packages/shared/src/features/dashboards/index.ts): saved-widget and preset references.
-- [Widget definition schemas and adapters](../../../../packages/shared/src/features/dashboards/widgetDefinition.ts): format dispatch, classic adaptation, and tab flattening.
+- [Widget definition schemas and adapters](../../../../packages/shared/src/features/dashboards/widgetDefinition.ts): global schema version, kind dispatch, and classic adaptation.
 - [Chart configuration schemas](../../../../packages/shared/src/features/dashboards/multiQuery.ts): queries, formulas, display options, and validation.
 - [Widget save service](../../../../packages/shared/src/server/services/DashboardService/widget-definition-storage.ts): projection, revisions, locks, and transactional placement writes.
 - [Dashboard service](../../../../packages/shared/src/server/services/DashboardService/DashboardService.ts): classic-write guards and copying.

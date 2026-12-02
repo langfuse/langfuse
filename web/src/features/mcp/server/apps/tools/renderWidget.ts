@@ -100,7 +100,11 @@ const RenderWidgetBaseSchema = CreateDashboardWidgetBaseSchema.partial().extend(
     ...renderOptions,
     definition: z
       .object({
-        version: z.number().int().describe("2 for a chart, 1 for Markdown."),
+        schemaVersion: z
+          .literal(1)
+          .describe(
+            "Version of the complete widget definition contract, shared by every kind.",
+          ),
         kind: z.enum(["multiQuery", "markdown"]),
         config: z
           .looseObject({})
@@ -451,7 +455,7 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
   name: RENDER_WIDGET_TOOL_NAME,
   action: "metrics:read",
   description: [
-    "Render a saved Langfuse widget, including named tabs, multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
+    "Render a saved Langfuse widget, including multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
     "Use it whenever a metrics question is better answered visually, e.g. 'what is our average cost?', 'latency by model this week', or to show a saved dashboard widget (pass widgetId).",
     "For an unsaved multi-query chart or Markdown, pass definition with version, kind and config; it is rendered without saving. When available, read getDashboardWidgetGuide for examples and use saveDashboardWidget to save the same definition.",
     "For an ad-hoc chart pass a widget definition in the same shape as createDashboardWidget (view, metrics with agg, dimensions, filters, chartType, chartConfig); it is rendered, not saved. To save the chart, pass the same arguments to createDashboardWidget.",

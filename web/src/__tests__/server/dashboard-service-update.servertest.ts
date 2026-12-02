@@ -47,7 +47,7 @@ describe("DashboardService update methods", () => {
     `;
     await expect(legacyRename("Classic edit")).resolves.toBe(1);
     const definition = {
-      version: 1,
+      schemaVersion: 1,
       kind: "markdown",
       config: { title: "Note", content: "First draft" },
     };

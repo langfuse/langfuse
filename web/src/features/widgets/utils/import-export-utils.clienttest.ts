@@ -293,7 +293,7 @@ describe("parsePastedWidget", () => {
 
   it("retains a saved Markdown definition through export and clipboard import", () => {
     const definition = {
-      version: 1 as const,
+      schemaVersion: 1 as const,
       kind: "markdown" as const,
       config: {
         title: "Context",

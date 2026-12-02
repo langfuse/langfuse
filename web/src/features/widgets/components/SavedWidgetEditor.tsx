@@ -73,7 +73,7 @@ export function SavedWidgetEditor({
     adapted.definition ??
     (!widget && router.query.kind === "markdown"
       ? {
-          version: 1 as const,
+          schemaVersion: 1 as const,
           kind: "markdown" as const,
           config: { title: "", content: "" },
         }
@@ -113,10 +113,7 @@ export function SavedWidgetEditor({
     isResolved &&
     readPath !== "unknown" &&
     !capabilities.isPending &&
-    (!capabilities.data?.[widget.definition.kind] ||
-      (widget.definition.kind === "multiQuery" &&
-        widget.definition.version === 1 &&
-        widget.definition.config.tabs.length > 1))
+    !capabilities.data?.[widget.definition.kind]
   ) {
     return (
       <Page
@@ -223,21 +220,12 @@ export function SavedWidgetEditor({
               error={error}
               onPreview={() => {}}
               onSave={(config) =>
-                save({ version: 1, kind: "markdown", config })
+                save({ schemaVersion: 1, kind: "markdown", config })
               }
               onCancel={() => {
                 back();
               }}
             />
-          );
-        if (definition?.kind === "multiQuery" && definition.version === 1)
-          return (
-            <Dialog title="Convert this widget" noCapture>
-              <Dialog.Body>
-                Open this widget on a dashboard to split its charts into
-                separate widgets.
-              </Dialog.Body>
-            </Dialog>
           );
         return (
           <MultiQueryEditor
@@ -249,7 +237,7 @@ export function SavedWidgetEditor({
             savePending={mutation.isPending}
             saveError={error}
             onSave={(config) =>
-              save({ version: 2, kind: "multiQuery", config })
+              save({ schemaVersion: 1, kind: "multiQuery", config })
             }
             onCancel={() => {
               back();

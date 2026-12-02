@@ -113,7 +113,7 @@ describe("/api/public/unstable/dashboard-widgets API", () => {
       legacyTracesWidgetInput,
     );
     const definition = {
-      version: 1 as const,
+      schemaVersion: 1 as const,
       kind: "markdown" as const,
       config: { title: "Note", content: "Supported" },
     };
@@ -124,11 +124,15 @@ describe("/api/public/unstable/dashboard-widgets API", () => {
     const unreadable = await Promise.all(
       [
         {
-          version: 999,
+          schemaVersion: 999,
           kind: "markdown",
           config: { content: "Future content" },
         },
-        { version: 1, kind: "multiQuery", config: { tabs: "invalid" } },
+        {
+          schemaVersion: 1,
+          kind: "multiQuery",
+          config: { queries: "invalid" },
+        },
       ].map(async (stored, index) => {
         const widget = await DashboardService.createWidget(
           projectId,
@@ -253,7 +257,7 @@ describe("/api/public/unstable/dashboard-widgets API", () => {
   it("returns complete reusable widget definitions and rejects lossy classic writes", async () => {
     const { auth, projectId } = await createOrgProjectAndApiKey();
     const definition = {
-      version: 1 as const,
+      schemaVersion: 1 as const,
       kind: "markdown" as const,
       config: {
         title: "Saved note",

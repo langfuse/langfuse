@@ -48,7 +48,7 @@ export function HomeCardConversionDialog({
           onClick: () =>
             onConvert(
               charts.map((chart) => ({
-                version: 2,
+                schemaVersion: 1,
                 kind: "multiQuery",
                 config: chart.config,
               })),

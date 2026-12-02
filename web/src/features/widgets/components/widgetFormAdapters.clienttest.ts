@@ -770,8 +770,7 @@ describe("saved widget editor adaptation", () => {
       filters,
       chartType: "NUMBER",
     });
-    if (adapted.kind !== "multiQuery" || adapted.version !== 2)
-      throw new Error("Expected tabbed chart");
+    if (adapted.kind !== "multiQuery") throw new Error("Expected chart");
     expect(adapted.config.queries[0].filters).toEqual(filters);
   });
 
@@ -827,8 +826,7 @@ describe("saved widget editor adaptation", () => {
       chartType: "NUMBER",
     };
     const legacy = toSavedWidgetEditorDefinition(widget);
-    if (legacy.kind !== "multiQuery" || legacy.version !== 2)
-      throw new Error("Expected chart");
+    if (legacy.kind !== "multiQuery") throw new Error("Expected chart");
     expect(
       legacy.config.queries[0].filters.find(
         (filter) => filter.value === "release-1",
@@ -837,13 +835,17 @@ describe("saved widget editor adaptation", () => {
     const adapted = toSavedWidgetEditorDefinition({
       ...widget,
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "multiQuery",
-        config: { title: widget.name, description: "", tabs: [tab] },
+        config: {
+          title: widget.name,
+          description: "",
+          queries: tab.queries,
+          display: tab.display,
+        },
       },
     });
-    if (adapted.kind !== "multiQuery" || adapted.version !== 2)
-      throw new Error("Expected chart");
+    if (adapted.kind !== "multiQuery") throw new Error("Expected chart");
     const queries = adapted.config.queries;
     const context = {
       readPath: "v4" as const,

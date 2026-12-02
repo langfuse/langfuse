@@ -12,7 +12,11 @@ import type { McpFeatureModule } from "../tools";
 import { getDashboardAuthoringUser } from "./authoringAccess";
 
 const definitionInput = z.object({
-  version: z.number().int().describe("2 for a chart, 1 for Markdown."),
+  schemaVersion: z
+    .literal(1)
+    .describe(
+      "Version of the complete widget definition contract, shared by every kind.",
+    ),
   kind: z.enum(["multiQuery", "markdown"]),
   config: z
     .looseObject({})
@@ -137,7 +141,7 @@ const [guideTool, guideHandler] = defineTool({
       }),
       examples: {
         twoPopulations: {
-          version: 2,
+          schemaVersion: 1,
           kind: "multiQuery",
           config: {
             title: "Observations with each metadata key",
@@ -147,7 +151,7 @@ const [guideTool, guideHandler] = defineTool({
           },
         },
         coverage: {
-          version: 2,
+          schemaVersion: 1,
           kind: "multiQuery",
           config: {
             title: "Metadata coverage",
@@ -168,7 +172,7 @@ const [guideTool, guideHandler] = defineTool({
           },
         },
         section: {
-          version: 1,
+          schemaVersion: 1,
           kind: "markdown",
           config: {
             title: "",

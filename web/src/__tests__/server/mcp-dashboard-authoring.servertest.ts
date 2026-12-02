@@ -49,7 +49,7 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
   };
   expect(canCallTool(tool, approved)).toBe(true);
   const definition = {
-    version: 2,
+    schemaVersion: 1,
     kind: "multiQuery",
     config: {
       title: "Observation coverage",

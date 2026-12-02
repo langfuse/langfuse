@@ -60,11 +60,7 @@ export function DashboardBlockEditor({
   );
   const convert = api.dashboardWidgets.convertToCharts.useMutation({
     onSuccess: async (_result, variables) => {
-      onConversion?.(
-        "succeeded",
-        request.preset ? "home_card" : "saved_widget",
-        variables.definitions.length,
-      );
+      onConversion?.("succeeded", "home_card", variables.definitions.length);
       await Promise.all([
         utils.dashboard.invalidate(),
         utils.dashboardWidgets.invalidate(),
@@ -131,7 +127,9 @@ export function DashboardBlockEditor({
         }
         pending={mutation.isPending}
         error={error}
-        onSave={(config) => save({ version: 1, kind: "markdown", config })}
+        onSave={(config) =>
+          save({ schemaVersion: 1, kind: "markdown", config })
+        }
         onCancel={onCancel}
         onPreview={onPreview}
       />
@@ -174,13 +172,8 @@ export function DashboardBlockEditor({
       </Dialog>
     );
   }
-  const legacyConfig =
-    request.definition?.kind === "multiQuery" &&
-    request.definition.version === 1
-      ? request.definition.config
-      : undefined;
-  if ((recipe && !request.preset?.template) || legacyConfig) {
-    if (!sourcePlacement)
+  if (recipe && !request.preset?.template) {
+    if (sourcePlacement?.type !== "preset")
       return (
         <Dialog title="Conversion unavailable" closeLabel="Close" noCapture>
           <Dialog.Body>
@@ -191,20 +184,14 @@ export function DashboardBlockEditor({
     return (
       <HomeCardConversionDialog
         onOpened={(chartCount) =>
-          onConversion?.(
-            "opened",
-            request.preset ? "home_card" : "saved_widget",
-            chartCount,
-          )
+          onConversion?.("opened", "home_card", chartCount)
         }
-        config={
-          legacyConfig ?? {
-            ...recipe!.config,
-            tabs: recipe!.config.tabs.filter((tab) =>
-              recipe!.conversionTabIds.includes(tab.id),
-            ),
-          }
-        }
+        config={{
+          ...recipe.config,
+          tabs: recipe.config.tabs.filter((tab) =>
+            recipe.conversionTabIds.includes(tab.id),
+          ),
+        }}
         pending={convert.isPending}
         error={saveErrorMessage(convert.isError, convert.error?.data?.code)}
         onConvert={(definitions) => {
@@ -213,7 +200,6 @@ export function DashboardBlockEditor({
             projectId,
             dashboardId,
             placement: sourcePlacement,
-            expectedRevision: request.expectedRevision,
             definitions,
           });
         }}
@@ -221,8 +207,7 @@ export function DashboardBlockEditor({
     );
   }
   const savedConfig =
-    request.definition?.kind === "multiQuery" &&
-    request.definition.version === 2
+    request.definition?.kind === "multiQuery"
       ? request.definition.config
       : undefined;
   if (recipe && choosesChart && !chosenChart && recipe.config.tabs.length > 1)
@@ -247,7 +232,9 @@ export function DashboardBlockEditor({
       readPath={readPath}
       savePending={mutation.isPending}
       saveError={error}
-      onSave={(config) => save({ version: 2, kind: "multiQuery", config })}
+      onSave={(config) =>
+        save({ schemaVersion: 1, kind: "multiQuery", config })
+      }
       onCancel={onCancel}
     />
   );

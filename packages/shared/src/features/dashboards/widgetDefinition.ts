@@ -1,9 +1,7 @@
 import { z } from "zod";
 import {
-  legacyMultiQueryConfigSchema,
   multiQueryConfigSchema,
   multiQueryConfigSaveSchema,
-  flattenMultiQueryTab,
 } from "./multiQuery";
 import { persistedWidgetViewToQueryView } from "../query/types";
 import type { FilterState } from "../../types";
@@ -13,24 +11,18 @@ export const dashboardMarkdownConfigSchema = z.object({
   content: z.string().max(100_000),
 });
 
-const markdownDefinition = z.object({
-  version: z.literal(1),
+const definitionEnvelope = z.object({ schemaVersion: z.literal(1) });
+
+const markdownDefinition = definitionEnvelope.extend({
   kind: z.literal("markdown"),
   config: dashboardMarkdownConfigSchema,
 });
-const chartDefinition = z.object({
-  version: z.literal(2),
+const chartDefinition = definitionEnvelope.extend({
   kind: z.literal("multiQuery"),
   config: multiQueryConfigSchema,
 });
 
-const legacyChartDefinition = chartDefinition.extend({
-  version: z.literal(1),
-  config: legacyMultiQueryConfigSchema,
-});
-
-export const widgetDefinitionSchema = z.union([
-  legacyChartDefinition,
+export const widgetDefinitionSchema = z.discriminatedUnion("kind", [
   markdownDefinition,
   chartDefinition,
 ]);
@@ -43,24 +35,10 @@ export type EditableWidgetDefinition = z.infer<
   typeof widgetDefinitionSaveSchema
 >;
 
-/** A multi-chart record must be split before a single-widget write can preserve it. */
+/** Validate structurally readable content before saving it. */
 export function toEditableWidgetDefinition(
   definition: WidgetDefinition,
 ): EditableWidgetDefinition {
-  if (definition.kind === "multiQuery" && definition.version === 1) {
-    if (definition.config.tabs.length !== 1)
-      throw new Error(
-        "Convert this widget to separate charts on its dashboard before copying or importing it.",
-      );
-    return widgetDefinitionSaveSchema.parse({
-      version: 2,
-      kind: "multiQuery",
-      config: flattenMultiQueryTab(
-        definition.config,
-        definition.config.tabs[0],
-      ),
-    });
-  }
   return widgetDefinitionSaveSchema.parse(definition);
 }
 
@@ -89,7 +67,7 @@ export function toWidgetDefinition(widget: {
       widget.view as keyof typeof persistedWidgetViewToQueryView
     ] ?? widget.view;
   return widgetDefinitionSchema.parse({
-    version: 2,
+    schemaVersion: 1,
     kind: "multiQuery",
     config: {
       title: widget.name,

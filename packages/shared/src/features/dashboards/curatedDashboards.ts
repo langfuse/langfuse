@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-02T00:00:00.000Z";
+const publishedAt = "2026-12-02T13:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -47,7 +47,7 @@ const chart = (
   chartType: Chart["display"]["chartType"] = "LINE_TIME_SERIES",
   timeBuckets: Chart["display"]["timeBuckets"] = "dashboard",
 ): EditableWidgetDefinition => ({
-  version: 2,
+  schemaVersion: 1,
   kind: "multiQuery",
   config: {
     title,
@@ -62,7 +62,7 @@ const chart = (
   },
 });
 const note = (title: string, content: string): EditableWidgetDefinition => ({
-  version: 1,
+  schemaVersion: 1,
   kind: "markdown",
   config: { title: "", content: `## ${title}\n\n${content}` },
 });
@@ -421,7 +421,7 @@ for (const dashboard of catalog.dashboards) {
           ...widget,
           filters: singleFilterList.parse(widget.filters),
         });
-        if (definition.kind !== "multiQuery" || definition.version !== 2)
+        if (definition.kind !== "multiQuery")
           throw new Error("Curated charts must have a single visualization");
         return { key: widget.id, definition };
       }),

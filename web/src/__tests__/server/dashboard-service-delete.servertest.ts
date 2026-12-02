@@ -137,7 +137,7 @@ describe("dashboard.allDashboards", () => {
           DashboardService.saveWidgetDefinition(projectId, {
             dashboardId: unsupported.id,
             definition: {
-              version: 1,
+              schemaVersion: 1,
               kind: "markdown",
               config: { title: "", content: "Keep the saved layout" },
             },
@@ -156,7 +156,7 @@ describe("dashboard.allDashboards", () => {
             },
             definitions: [
               {
-                version: 2,
+                schemaVersion: 1,
                 kind: "multiQuery",
                 config: {
                   title: "Records",

@@ -1,8 +1,7 @@
 import {
   toWidgetDefinition,
-  flattenMultiQueryTab,
   getWidgetQueryView,
-  type MultiQueryTab,
+  type MultiQueryConfig,
   type WidgetDefinition,
 } from "@langfuse/shared/dashboards";
 import { partitionStoredUiTableFiltersToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
@@ -10,19 +9,9 @@ import { partitionStoredUiTableFiltersToView } from "@/src/features/dashboard/li
 export function toSavedWidgetEditorDefinition(
   widget: Parameters<typeof toWidgetDefinition>[0],
 ): WidgetDefinition {
-  const stored = toWidgetDefinition(widget);
-  const definition =
-    stored.kind === "multiQuery" &&
-    stored.version === 1 &&
-    stored.config.tabs.length === 1
-      ? {
-          version: 2 as const,
-          kind: "multiQuery" as const,
-          config: flattenMultiQueryTab(stored.config, stored.config.tabs[0]!),
-        }
-      : stored;
+  const definition = toWidgetDefinition(widget);
   if (definition.kind === "markdown") return definition;
-  const normalizeSource = (source: MultiQueryTab["queries"][number]) => {
+  const normalizeSource = (source: MultiQueryConfig["queries"][number]) => {
     const { mappedFilters, unsupportedFilters } =
       partitionStoredUiTableFiltersToView(
         getWidgetQueryView(source.view),
@@ -33,17 +22,6 @@ export function toSavedWidgetEditorDefinition(
       filters: [...mappedFilters, ...unsupportedFilters],
     };
   };
-  if (definition.version === 1)
-    return {
-      ...definition,
-      config: {
-        ...definition.config,
-        tabs: definition.config.tabs.map((tab) => ({
-          ...tab,
-          queries: tab.queries.map(normalizeSource),
-        })),
-      },
-    };
   return {
     ...definition,
     config: {

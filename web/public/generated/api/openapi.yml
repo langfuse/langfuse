@@ -16568,12 +16568,11 @@ components:
       title: unstableWidgetDefinition
       oneOf:
         - $ref: '#/components/schemas/unstableMultiQueryWidget'
-        - $ref: '#/components/schemas/unstableLegacyMultiQueryWidget'
         - $ref: '#/components/schemas/unstableMarkdownWidget'
       description: >-
-        Read-only widget content. Version 2 charts contain one visualization
-        with multiple queries and formulas. Version 1 chart definitions remain
-        readable for conversion into separate widgets.
+        Read-only widget content. schemaVersion identifies the complete widget
+        definition contract, shared by every kind. Charts contain one
+        visualization with multiple queries and formulas.
     unstableDashboardWidgetRead:
       title: unstableDashboardWidgetRead
       oneOf:
@@ -16676,8 +16675,8 @@ components:
         - chartConfig
       allOf:
         - $ref: '#/components/schemas/unstableDashboardWidgetMetadata'
-    unstableWidgetDefinitionVersion:
-      title: unstableWidgetDefinitionVersion
+    unstableWidgetSchemaVersion:
+      title: unstableWidgetSchemaVersion
       type: integer
       enum:
         - 1
@@ -16698,57 +16697,34 @@ components:
         scores;
 
         the legacy trace read path also includes text and correction scores.
-    unstableWidgetDefinitionVersion2:
-      title: unstableWidgetDefinitionVersion2
-      type: integer
-      enum:
-        - 2
     unstableMarkdownWidget:
       title: unstableMarkdownWidget
       type: object
       properties:
-        version:
-          $ref: '#/components/schemas/unstableWidgetDefinitionVersion'
+        schemaVersion:
+          $ref: '#/components/schemas/unstableWidgetSchemaVersion'
         kind:
           type: string
           const: markdown
         config:
           $ref: '#/components/schemas/unstableDashboardMarkdownConfig'
       required:
-        - version
+        - schemaVersion
         - kind
         - config
     unstableMultiQueryWidget:
       title: unstableMultiQueryWidget
       type: object
       properties:
-        version:
-          $ref: '#/components/schemas/unstableWidgetDefinitionVersion2'
+        schemaVersion:
+          $ref: '#/components/schemas/unstableWidgetSchemaVersion'
         kind:
           type: string
           const: multiQuery
         config:
           $ref: '#/components/schemas/unstableDashboardMultiQueryConfig'
       required:
-        - version
-        - kind
-        - config
-    unstableLegacyMultiQueryWidget:
-      title: unstableLegacyMultiQueryWidget
-      type: object
-      description: >-
-        Prerelease multi-chart content. Render each tab as a separate chart
-        until converted.
-      properties:
-        version:
-          $ref: '#/components/schemas/unstableWidgetDefinitionVersion'
-        kind:
-          type: string
-          const: multiQuery
-        config:
-          $ref: '#/components/schemas/unstableLegacyDashboardMultiQueryConfig'
-      required:
-        - version
+        - schemaVersion
         - kind
         - config
     unstableDashboardMarkdownConfig:
@@ -16787,49 +16763,6 @@ components:
       required:
         - title
         - description
-        - queries
-        - display
-    unstableLegacyDashboardMultiQueryConfig:
-      title: unstableLegacyDashboardMultiQueryConfig
-      type: object
-      properties:
-        title:
-          type: string
-        description:
-          type: string
-        tabs:
-          type: array
-          items:
-            $ref: '#/components/schemas/unstableDashboardMultiQueryTab'
-          description: One to nine independent prerelease chart definitions.
-      required:
-        - title
-        - description
-        - tabs
-    unstableDashboardMultiQueryTab:
-      title: unstableDashboardMultiQueryTab
-      type: object
-      properties:
-        id:
-          type: string
-        label:
-          type: string
-        queries:
-          type: array
-          items:
-            $ref: '#/components/schemas/unstableDashboardMultiQueryTabSource'
-          description: Between one and five independent source queries.
-        display:
-          $ref: '#/components/schemas/unstableLegacyDashboardMultiQueryDisplay'
-        formulas:
-          type: array
-          items:
-            $ref: '#/components/schemas/unstableDashboardMultiQueryFormula'
-          nullable: true
-          description: Up to five calculations over metrics in this chart.
-      required:
-        - id
-        - label
         - queries
         - display
     unstableDashboardMultiQueryFormula:
@@ -16985,18 +16918,6 @@ components:
             one.
       required:
         - chartType
-    unstableLegacyDashboardMultiQueryDisplay:
-      title: unstableLegacyDashboardMultiQueryDisplay
-      type: object
-      properties:
-        subtotalMetric:
-          type: string
-          nullable: true
-          description: >-
-            A source.metric reference to a count or sum. The subtotal includes
-            returned groups before table display filters.
-      allOf:
-        - $ref: '#/components/schemas/unstableDashboardMultiQueryDisplay'
     unstableDashboardTimeBuckets:
       title: unstableDashboardTimeBuckets
       type: string

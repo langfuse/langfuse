@@ -2,7 +2,6 @@ import { singleFilterList } from "@langfuse/shared";
 import {
   widgetDefinitionSchema,
   singleChart,
-  flattenMultiQueryTab,
 } from "@langfuse/shared/dashboards";
 import { executeQuery } from "@langfuse/shared/query/server";
 import { getEnvironmentsForProject } from "@langfuse/shared/src/server";
@@ -29,7 +28,7 @@ import {
 } from "../../../core/widget-payload";
 import { type WidgetTimeRange } from "../../../core/widget-time-ranges";
 
-/** Render every chart in a saved widget, including prerelease multi-chart definitions. */
+/** Render a saved chart or Markdown widget. */
 export async function renderRichWidget({
   widget,
   definition: rawDefinition,
@@ -81,109 +80,94 @@ export async function renderRichWidget({
       meta: { widget: payload },
     });
   }
-  const charts =
-    definition.version === 1
-      ? definition.config.tabs.map((tab) =>
-          flattenMultiQueryTab(definition.config, tab),
-        )
-      : [definition.config];
+  const config = definition.config;
   const environments = await getEnvironmentsForProject({
     projectId,
     fromTimestamp: window.fromTimestamp,
   });
-  const rendered = [];
-  for (const config of charts) {
-    const tab = singleChart(config);
-    const plan = buildMultiQueryPlan(tab, {
-      dateRange: { from: window.fromTimestamp, to: window.toTimestamp },
-      readPath: "v4",
-      filterState: convertSelectedEnvironmentsToFilter(
-        ["environment"],
-        environments
-          .map(({ environment }) => environment)
-          .filter(isEnvironmentVisibleByDefault),
-      ),
+  const tab = singleChart(config);
+  const plan = buildMultiQueryPlan(tab, {
+    dateRange: { from: window.fromTimestamp, to: window.toTimestamp },
+    readPath: "v4",
+    filterState: convertSelectedEnvironmentsToFilter(
+      ["environment"],
+      environments
+        .map(({ environment }) => environment)
+        .filter(isEnvironmentVisibleByDefault),
+    ),
+  });
+  const cache = new Map<string, Promise<Record<string, unknown>[]>>();
+  const results = [];
+  // Sequential execution bounds a tool call to one source (at most two score
+  // queries) in flight. Identical operands share results within the call.
+  for (const source of plan.queries) {
+    const key = JSON.stringify({
+      query: source.query,
+      version: source.version,
+      scores: source.homeScoreFilters,
     });
-    const cache = new Map<string, Promise<Record<string, unknown>[]>>();
-    const results = [];
-    // Sequential execution bounds a tool call to one source (at most two score
-    // queries) in flight. Identical operands share results within the call.
-    for (const source of plan.queries) {
-      const key = JSON.stringify({
-        query: source.query,
-        version: source.version,
-        scores: source.homeScoreFilters,
-      });
-      let request = cache.get(key);
-      if (!request) {
-        request = source.homeScoreFilters
-          ? getScoreAggregateV2({
-              projectId,
-              filter: singleFilterList.parse(
-                homeScoreInput(
-                  projectId,
-                  "v2",
-                  source.query,
-                  source.homeScoreFilters,
-                ).filter ?? [],
-              ),
-              executionOptions: { clickhouseSettings: MCP_CLICKHOUSE_SETTINGS },
-            }).then((rows) => homeScoreRows(source.query, rows))
-          : executeQuery(projectId, source.query, source.version, true, {
-              clickhouseSettings: MCP_CLICKHOUSE_SETTINGS,
-            });
-        cache.set(key, request);
-      }
-      try {
-        results.push({
-          data: await request,
-          isPending: false,
-          isError: false,
-          error: null,
-        });
-      } catch (error) {
-        results.push({
-          data: undefined,
-          isPending: false,
-          isError: true,
-          error: formatErrorForUser(error).message,
-        });
-      }
+    let request = cache.get(key);
+    if (!request) {
+      request = source.homeScoreFilters
+        ? getScoreAggregateV2({
+            projectId,
+            filter: singleFilterList.parse(
+              homeScoreInput(
+                projectId,
+                "v2",
+                source.query,
+                source.homeScoreFilters,
+              ).filter ?? [],
+            ),
+            executionOptions: { clickhouseSettings: MCP_CLICKHOUSE_SETTINGS },
+          }).then((rows) => homeScoreRows(source.query, rows))
+        : executeQuery(projectId, source.query, source.version, true, {
+            clickhouseSettings: MCP_CLICKHOUSE_SETTINGS,
+          });
+      cache.set(key, request);
     }
-    const result = normalizeMultiQueryResults(plan, results);
-    rendered.push({
+    try {
+      results.push({
+        data: await request,
+        isPending: false,
+        isError: false,
+        error: null,
+      });
+    } catch (error) {
+      results.push({
+        data: undefined,
+        isPending: false,
+        isError: true,
+        error: formatErrorForUser(error).message,
+      });
+    }
+  }
+  const result = normalizeMultiQueryResults(plan, results);
+  payload.rich = {
+    definition: {
+      schemaVersion: 1,
+      kind: "multiQuery",
       config: {
         ...config,
         queries: config.queries.map((source) => ({ ...source, filters: [] })),
       },
-      result,
-      warnings: plan.warnings,
-    });
-  }
-  const first = rendered[0]!;
-  payload.rich = {
-    definition: { version: 2, kind: "multiQuery", config: first.config },
-    result: first.result,
-    warnings: first.warnings,
-    charts: rendered,
+    },
+    result,
+    warnings: plan.warnings,
     ...dates,
   };
+  const computed = applyMultiQueryFormulas(singleChart(config), result, "v4");
   return appToolResult({
     text: JSON.stringify({
       title: definition.config.title,
       timeRange: window.label,
       ...dates,
-      charts: rendered.map(({ config, result, warnings }) => {
-        const computed = applyMultiQueryFormulas(
-          singleChart(config),
-          result,
-          "v4",
-        );
-        return {
+      charts: [
+        {
           title: config.title,
           chartType: config.display.chartType,
           status: computed.status,
-          warnings,
+          warnings: plan.warnings,
           failures: computed.failures,
           values: computed.values
             .slice(0, 100)
@@ -198,8 +182,8 @@ export async function renderRichWidget({
               }),
             ),
           valuesTruncated: computed.values.length > 100,
-        };
-      }),
+        },
+      ],
       url,
     }),
     meta: { widget: payload },

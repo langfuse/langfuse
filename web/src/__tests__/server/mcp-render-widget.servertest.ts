@@ -1,4 +1,3 @@
-import { prisma } from "@langfuse/shared/src/db";
 import {
   createOrgProjectAndApiKey,
   ClickHouseResourceError,
@@ -52,7 +51,7 @@ describe("renderWidget", () => {
       const result = (await handleRenderWidget(
         {
           definition: {
-            version: 2,
+            schemaVersion: 1,
             kind: "multiQuery",
             config: {
               title: "Partial results",
@@ -106,7 +105,7 @@ describe("renderWidget", () => {
       const error = await handleRenderWidget(
         {
           definition: {
-            version: 2,
+            schemaVersion: 1,
             kind: "multiQuery",
             config: {
               title: "Scores",
@@ -155,7 +154,7 @@ describe("renderWidget", () => {
     const { projectId } = await createOrgProjectAndApiKey();
     const { widget } = await DashboardService.saveWidgetDefinition(projectId, {
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: {
           title: "Explanation",
@@ -215,7 +214,7 @@ describe("renderWidget", () => {
     const { projectId } = await createOrgProjectAndApiKey();
     const { widget } = await DashboardService.saveWidgetDefinition(projectId, {
       definition: {
-        version: 2,
+        schemaVersion: 1,
         kind: "multiQuery",
         config: {
           title: "Observations plus 100",
@@ -251,7 +250,7 @@ describe("renderWidget", () => {
       context,
     )) as AppToolResult;
     const payload = result.meta.widget as WidgetPayload;
-    expect(payload.rich?.definition.version).toBe(2);
+    expect(payload.rich?.definition.schemaVersion).toBe(1);
     expect(payload.rich?.result?.status).toBe("complete");
     expect(payload.rich?.result?.values[0]?.value).toBe(0);
     const summary = JSON.parse(result.text);
@@ -262,64 +261,13 @@ describe("renderWidget", () => {
       expect.objectContaining({ series: "A + 100", value: 100 }),
     ]);
     const definition = payload.rich!.definition;
-    if (definition.kind !== "multiQuery" || definition.version !== 2)
+    if (definition.kind !== "multiQuery")
       throw new Error("Expected flat chart");
     const adHoc = (await handleRenderWidget(
       { definition },
       context,
     )) as AppToolResult;
     expect(JSON.parse(adHoc.text).charts[0].values[0].value).toBe(100);
-    await prisma.dashboardWidget.update({
-      where: { id: widget.id },
-      data: {
-        revision: { increment: 1 },
-        definition: {
-          version: 1,
-          kind: "multiQuery",
-          config: {
-            title: "Old widget",
-            description: "",
-            tabs: [100, 200].map((value) => ({
-              ...definition.config,
-              id: `chart${value}`,
-              label: `Plus ${value}`,
-              formulas: [
-                {
-                  id: "f",
-                  label: "",
-                  expression: `a.count + ${value}`,
-                  format: "number",
-                },
-              ],
-            })),
-          },
-        },
-      },
-    });
-    const legacy = (await handleRenderWidget(
-      { widgetId: widget.id },
-      context,
-    )) as AppToolResult;
-    expect(
-      JSON.parse(legacy.text).charts.map(
-        (chart: { values: { value: number }[] }) => chart.values[0]!.value,
-      ),
-    ).toEqual([100, 200]);
-    expect((legacy.meta.widget as WidgetPayload).rich?.charts).toHaveLength(2);
-    await expect(
-      DashboardService.saveWidgetDefinition(projectId, {
-        widgetId: widget.id,
-        expectedRevision: 2,
-        definition,
-      }),
-    ).rejects.toThrow(
-      "Convert this widget into separate charts before editing it",
-    );
-    const preserved = await prisma.dashboardWidget.findUniqueOrThrow({
-      where: { id: widget.id, projectId },
-    });
-    expect(preserved.revision).toBe(2);
-
     await expect(
       handleRenderWidget(
         { widgetId: widget.id },

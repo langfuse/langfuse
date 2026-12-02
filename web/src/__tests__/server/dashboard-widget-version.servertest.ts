@@ -381,7 +381,7 @@ describe("dashboard widget minVersion", () => {
 
     it("rejects copying unreadable managed widgets without changing the dashboard or creating a copy", async () => {
       const definition = {
-        version: 99,
+        schemaVersion: 99,
         kind: "future",
         config: { content: "Preserve this" },
       };
@@ -644,7 +644,7 @@ describe("dashboard widget minVersion", () => {
         {
           dashboardId: dashboard.id,
           definition: {
-            version: 1,
+            schemaVersion: 1,
             kind: "markdown",
             config: { title: "Notes", content: "Read by everyone" },
           },

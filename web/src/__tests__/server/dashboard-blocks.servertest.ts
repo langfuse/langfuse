@@ -110,7 +110,7 @@ describe("project dashboard blocks", () => {
       dashboardId: dashboard.id,
       beforePlacementId: "placement-2",
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: { title: "Section", content: "Before these charts" },
       },
@@ -140,7 +140,7 @@ describe("project dashboard blocks", () => {
     const created = await author.dashboardWidgets.saveDefinition({
       projectId,
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: { title: "Traffic overview", content: "Original explanation" },
       },
@@ -150,7 +150,7 @@ describe("project dashboard blocks", () => {
       widgetId: created.widget.id,
       expectedRevision: created.widget.revision,
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: {
           title: "",
@@ -164,7 +164,7 @@ describe("project dashboard blocks", () => {
     const namedFromContent = await author.dashboardWidgets.saveDefinition({
       projectId,
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: { title: "", content: "\n## Cost and usage\n\nExplanation" },
       },
@@ -176,7 +176,7 @@ describe("project dashboard blocks", () => {
       widgetId: created.widget.id,
       expectedRevision: edited.widget.revision,
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: { title: "Traffic summary", content: "Updated explanation" },
       },
@@ -188,7 +188,7 @@ describe("project dashboard blocks", () => {
     const source = await caller(projectId).dashboardWidgets.saveDefinition({
       projectId,
       definition: {
-        version: 1,
+        schemaVersion: 1,
         kind: "markdown",
         config: { title: "Section", content: "Managed text" },
       },
@@ -225,7 +225,7 @@ describe("project dashboard blocks", () => {
           revision: source.widget.revision ?? 0,
         },
         definition: {
-          version: 1 as const,
+          schemaVersion: 1 as const,
           kind: "markdown" as const,
           config: { title: "Custom section", content: "Project text" },
         },
@@ -279,7 +279,7 @@ describe("project dashboard blocks", () => {
         dashboardId: dashboard.id,
         beforePlacementId: "removed-placement",
         definition: {
-          version: 1,
+          schemaVersion: 1,
           kind: "markdown",
           config: { title: "Section", content: "Keep nearby" },
         },
@@ -300,7 +300,7 @@ describe("project dashboard blocks", () => {
   it("rejects insertion instructions on an existing widget save while allowing dashboard edit context", async () => {
     const author = caller(projectId);
     const definition = {
-      version: 2 as const,
+      schemaVersion: 1 as const,
       kind: "multiQuery" as const,
       config: multiQueryConfig,
     };
@@ -405,7 +405,7 @@ describe("project dashboard blocks", () => {
       "Usage by model",
       "Usage by type",
     ].map((title) => ({
-      version: 2 as const,
+      schemaVersion: 1 as const,
       kind: "multiQuery" as const,
       config: { ...multiQueryConfig, title },
     }));
@@ -490,7 +490,7 @@ describe("project dashboard blocks", () => {
     });
     for (const [index, widget] of converted.widgets.entries()) {
       expect(widget.definition).toMatchObject({
-        version: 2,
+        schemaVersion: 1,
         kind: "multiQuery",
         config: { title: definitions[index]!.config.title },
       });
@@ -500,104 +500,6 @@ describe("project dashboard blocks", () => {
     ).rejects.toThrow();
     expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
       before + 4,
-    );
-  });
-
-  it("converts only the selected placement of a tabbed saved widget and rejects stale revisions", async () => {
-    const author = caller(projectId);
-    const saved = await author.dashboardWidgets.saveDefinition({
-      projectId,
-      definition: {
-        version: 2,
-        kind: "multiQuery",
-        config: multiQueryConfig,
-      },
-    });
-    const oldDefinition = {
-      version: 1,
-      kind: "multiQuery",
-      config: {
-        title: "Old tabs",
-        description: "",
-        tabs: [
-          {
-            id: "first",
-            label: "First",
-            queries: multiQueryConfig.queries,
-            display: multiQueryConfig.display,
-          },
-          {
-            id: "second",
-            label: "Second",
-            queries: multiQueryConfig.queries,
-            display: multiQueryConfig.display,
-          },
-        ],
-      },
-    };
-    await prisma.dashboardWidget.update({
-      where: { id: saved.widget.id },
-      data: { definition: oldDefinition, revision: { increment: 1 } },
-    });
-    const placement = {
-      type: "widget" as const,
-      id: "old-chart",
-      widgetId: saved.widget.id,
-      x: 0,
-      y: 0,
-      x_size: 6,
-      y_size: 5,
-    };
-    const dashboards = await Promise.all(
-      ["Convert here", "Keep shared source"].map((name) =>
-        prisma.dashboard.create({
-          data: {
-            projectId,
-            name,
-            description: "",
-            definition: { widgets: [placement] },
-          },
-        }),
-      ),
-    );
-    const input = {
-      projectId,
-      dashboardId: dashboards[0]!.id,
-      placement,
-      expectedRevision: 1,
-      definitions: ["First", "Second"].map((title) => ({
-        version: 2 as const,
-        kind: "multiQuery" as const,
-        config: { ...multiQueryConfig, title },
-      })),
-    };
-    const before = await prisma.dashboardWidget.count({ where: { projectId } });
-    await expect(
-      author.dashboardWidgets.convertToCharts(input),
-    ).rejects.toThrow("source widget changed");
-    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
-      before,
-    );
-    await author.dashboardWidgets.convertToCharts({
-      ...input,
-      expectedRevision: 2,
-    });
-    expect(
-      (
-        await prisma.dashboard.findUniqueOrThrow({
-          where: { id: dashboards[1]!.id },
-        })
-      ).definition,
-    ).toEqual({ widgets: [placement] });
-    expect(
-      (
-        await prisma.dashboardWidget.findUniqueOrThrow({
-          where: { id: saved.widget.id },
-        })
-      ).definition,
-    ).toEqual(oldDefinition);
-    expect(await prisma.dashboardWidget.count({ where: { projectId } })).toBe(
-      before + 2,
     );
   });
 
@@ -622,7 +524,7 @@ describe("project dashboard blocks", () => {
       },
     });
     const definition = {
-      version: 2 as const,
+      schemaVersion: 1 as const,
       kind: "multiQuery" as const,
       config: multiQueryConfig,
     };
@@ -776,7 +678,7 @@ describe("project dashboard blocks", () => {
           if ("reason" in recipe) throw new Error(recipe.reason);
           for (const tab of recipe.config.tabs) {
             const definition = {
-              version: 2 as const,
+              schemaVersion: 1 as const,
               kind: "multiQuery" as const,
               config: flattenMultiQueryTab(recipe.config, tab),
             };
@@ -806,7 +708,7 @@ describe("project dashboard blocks", () => {
   it("keeps query errors readable while rejecting invalid edits", async () => {
     const author = caller(projectId);
     const definition = {
-      version: 2 as const,
+      schemaVersion: 1 as const,
       kind: "multiQuery" as const,
       config: multiQueryConfig,
     };
@@ -857,7 +759,7 @@ describe("project dashboard blocks", () => {
 
   it("keeps unreadable widget rows visible with their raw content and rejects lossy edits", async () => {
     const rawDefinition = {
-      version: 99,
+      schemaVersion: 99,
       kind: "future",
       config: { content: "Keep this" },
     };
@@ -902,7 +804,7 @@ describe("project dashboard blocks", () => {
         widgetId: row.id,
         expectedRevision: 1,
         definition: {
-          version: 1,
+          schemaVersion: 1,
           kind: "markdown",
           config: { title: "Replacement", content: "" },
         },

@@ -1,10 +1,7 @@
 import { type z } from "zod";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { type PostUnstableDashboardWidgetResponse } from "@/src/features/public-api/types/unstable-dashboard-widgets";
-import {
-  type MultiQueryConfig,
-  type WidgetDefinition as SavedWidgetDefinition,
-} from "@langfuse/shared/dashboards";
+import { type WidgetDefinition as SavedWidgetDefinition } from "@langfuse/shared/dashboards";
 import { type normalizeMultiQueryResults } from "@/src/features/dashboard-blocks/multi-query/multiQueryModel";
 import { type WidgetTimeRange } from "./widget-time-ranges";
 
@@ -30,11 +27,6 @@ export type WidgetDefinition = Omit<
 export type WidgetPayload = WidgetDefinition & {
   rich?: {
     definition: SavedWidgetDefinition;
-    charts?: {
-      config: MultiQueryConfig;
-      warnings: string[];
-      result: ReturnType<typeof normalizeMultiQueryResults>;
-    }[];
     warnings?: string[];
     result?: ReturnType<typeof normalizeMultiQueryResults>;
     from: string;

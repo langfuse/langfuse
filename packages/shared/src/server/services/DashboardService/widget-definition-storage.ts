@@ -282,14 +282,6 @@ export async function saveWidgetDefinition(
           !parsed.definition.config.title
         )
           data.name = existing.name;
-        if (
-          stored.data.kind === "multiQuery" &&
-          stored.data.version === 1 &&
-          stored.data.config.tabs.length > 1
-        )
-          throw new LangfuseConflictError(
-            "Convert this widget into separate charts before editing it.",
-          );
       }
       data.minVersion = Math.max(data.minVersion, existing.minVersion);
       const result = await tx.dashboardWidget.updateMany({

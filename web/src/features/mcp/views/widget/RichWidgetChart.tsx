@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { singleChart, flattenMultiQueryTab } from "@langfuse/shared/dashboards";
+import { singleChart } from "@langfuse/shared/dashboards";
 import { DashboardMarkdown } from "@/src/features/dashboard-blocks/DashboardMarkdown";
 import { MultiQueryResultView } from "@/src/features/dashboard-blocks/multi-query/MultiQueryResultView";
 import { applyMultiQueryFormulas } from "@/src/features/dashboard-blocks/multi-query/multiQueryFormulas";
@@ -17,9 +17,7 @@ export function RichWidgetChart({
   loading: boolean;
   onRefresh: () => void;
 }) {
-  const [hiddenByTab, setHiddenByTab] = useState<Record<string, Set<string>>>(
-    {},
-  );
+  const [hiddenSeries, setHiddenSeries] = useState(() => new Set<string>());
   if (rich.definition.kind === "markdown")
     return (
       <DashboardMarkdown
@@ -27,48 +25,7 @@ export function RichWidgetChart({
         content={rich.definition.config.content}
       />
     );
-  if (rich.charts && rich.charts.length > 1)
-    return (
-      <div className="flex flex-col gap-4">
-        {rich.charts.map((chart, index) => (
-          <RichWidgetChart
-            key={index}
-            payload={payload}
-            loading={loading}
-            onRefresh={onRefresh}
-            rich={{
-              ...rich,
-              definition: {
-                version: 2,
-                kind: "multiQuery",
-                config: chart.config,
-              },
-              charts: undefined,
-              result: chart.result,
-              warnings: chart.warnings,
-            }}
-          />
-        ))}
-      </div>
-    );
-  if (rich.definition.version === 1 && rich.definition.config.tabs.length > 1)
-    return (
-      <WidgetChartCard
-        title={rich.definition.config.title}
-        content={{
-          type: "error",
-          message: "Refresh to display each saved chart separately.",
-          onRetry: onRefresh,
-        }}
-      />
-    );
-  const config =
-    rich.definition.version === 1
-      ? flattenMultiQueryTab(
-          rich.definition.config,
-          rich.definition.config.tabs[0]!,
-        )
-      : rich.definition.config;
+  const config = rich.definition.config;
   const tab = singleChart(config);
   const raw = rich.result;
   if (!raw)
@@ -94,12 +51,12 @@ export function RichWidgetChart({
         config={tab}
         runtime={{
           result,
-          hiddenSeries: hiddenByTab[tab.id] ?? new Set(),
+          hiddenSeries,
           toggleSeries: (id) =>
-            setHiddenByTab((previous) => {
-              const next = new Set(previous[tab.id]);
+            setHiddenSeries((previous) => {
+              const next = new Set(previous);
               if (!next.delete(id)) next.add(id);
-              return { ...previous, [tab.id]: next };
+              return next;
             }),
           isV4: true,
           validationError: null,
