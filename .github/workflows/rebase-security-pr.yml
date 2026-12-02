@@ -161,19 +161,29 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HEAD_REF: ${{ steps.authorize.outputs.branch }}
+          HEAD_SHA: ${{ steps.authorize.outputs.head }}
           BASE_SHA: ${{ steps.repair.outputs.base }}
         run: |
           set -euo pipefail
           export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
           [[ -n "$GH_TOKEN" ]]
           [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$BASE_SHA" ]]
-          git -c core.hooksPath=/dev/null -c user.name='github-actions[bot]' \
-            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            -c commit.gpgsign=false commit --no-verify -m 'chore(deps): merge main into security upgrade'
-          # Normal push refuses concurrent branch changes; no history is rewritten.
+          # Commit the repaired tree directly on top of main (single parent) so the
+          # pushed commit diff only touches package.json/lockfile/workspace files and
+          # never introduces workflow-file diffs relative to its parent.
+          TREE_SHA="$(git write-tree)"
+          COMMIT_MSG="$(git log -1 --format=%B "$HEAD_SHA")"
+          COMMIT_SHA="$(
+            GIT_AUTHOR_NAME='github-actions[bot]' \
+            GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
+            GIT_COMMITTER_NAME='github-actions[bot]' \
+            GIT_COMMITTER_EMAIL='41898282+github-actions[bot]@users.noreply.github.com' \
+            git -c commit.gpgsign=false commit-tree "$TREE_SHA" -p "$BASE_SHA" -m "$COMMIT_MSG"
+          )"
+          # --force-with-lease refuses concurrent branch changes on HEAD_REF.
           git -c core.hooksPath=/dev/null -c credential.helper= \
             -c 'credential.https://github.com.helper=!gh auth git-credential' \
-            push origin "HEAD:refs/heads/$HEAD_REF"
+            push --force-with-lease="refs/heads/$HEAD_REF:$HEAD_SHA" origin "$COMMIT_SHA:refs/heads/$HEAD_REF"
 
   report:
     needs: repair
@@ -193,7 +203,7 @@ jobs:
             const message = process.env.RESULT !== 'success'
               ? 'Repair failed. Check the run for the reason; conflicting dependency edits need manual resolution. If a branch advanced, retry `/rebase-security-pr`.'
               : process.env.UPDATED === 'true'
-                ? 'Merged main into this PR, repaired and verified the lockfile, and pushed the same branch. CI will run again.'
+                ? 'Rebased this PR onto main, repaired and verified the lockfile, and pushed the updated branch. CI will run again.'
                 : 'This PR already includes main; no changes needed.';
             await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number,
               body: `${message}\n\n[Workflow run](${url})` });
