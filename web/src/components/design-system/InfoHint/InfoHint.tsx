@@ -3,6 +3,7 @@
 import { InfoIcon } from "@langfuse/icons";
 
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 
 export function InfoHint({
   label,
@@ -14,12 +15,12 @@ export function InfoHint({
   return (
     <CustomTooltip content={<div className="max-w-xs">{content}</div>}>
       {({ getTriggerProps }) => (
-        <InfoIcon
-          size="base"
-          color="muted"
-          __rawClassName="cursor-help"
-          aria-label={label}
+        <IconButton
           {...getTriggerProps()}
+          icon={InfoIcon}
+          label={label}
+          size="xs"
+          variant="ghost"
         />
       )}
     </CustomTooltip>

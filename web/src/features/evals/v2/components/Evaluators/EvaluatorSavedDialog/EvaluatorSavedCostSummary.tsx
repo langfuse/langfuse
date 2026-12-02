@@ -5,6 +5,7 @@ import {
 } from "@langfuse/shared";
 import { InfoIcon } from "@langfuse/icons";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Slider } from "@/src/components/ui/Slider";
 import {
@@ -149,12 +150,12 @@ export function EvaluatorSavedCostSummary({
                   }
                 >
                   {({ getTriggerProps }) => (
-                    <InfoIcon
-                      size="base"
-                      color="muted"
-                      __rawClassName="cursor-help"
-                      aria-label="How estimated LLM costs are calculated"
+                    <IconButton
                       {...getTriggerProps()}
+                      icon={InfoIcon}
+                      label="How estimated LLM costs are calculated"
+                      size="xs"
+                      variant="ghost"
                     />
                   )}
                 </CustomTooltip>
@@ -208,12 +209,12 @@ export function EvaluatorSavedCostSummary({
                   }
                 >
                   {({ getTriggerProps }) => (
-                    <InfoIcon
-                      size="base"
-                      color="muted"
-                      __rawClassName="cursor-help"
-                      aria-label="How estimated backfill costs are calculated"
+                    <IconButton
                       {...getTriggerProps()}
+                      icon={InfoIcon}
+                      label="How estimated backfill costs are calculated"
+                      size="xs"
+                      variant="ghost"
                     />
                   )}
                 </CustomTooltip>
