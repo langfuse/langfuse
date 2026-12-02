@@ -1,7 +1,6 @@
 "use client";
 
 import { InfoIcon } from "@langfuse/icons";
-import type { ReactNode } from "react";
 
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
@@ -10,7 +9,7 @@ export function InfoTooltip({
   content,
 }: {
   label: string;
-  content: ReactNode;
+  content: string;
 }) {
   return (
     <CustomTooltip content={<div className="max-w-xs">{content}</div>}>
