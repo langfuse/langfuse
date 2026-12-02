@@ -272,8 +272,8 @@ function buildMcpHarnessCommands(mcpUrl: string): McpHarnessCommand[] {
       icon: SiOpenai,
       // Codex sends HTTP MCP credentials only as a bearer token read from an environment variable.
       code: [
+        "# Add this export to your shell profile (for example ~/.zshrc or ~/.bashrc) so new terminals have it.",
         `export ${codexTokenEnvVar}="${GATEWAY_KEY_PLACEHOLDER}"`,
-        `echo "export ${codexTokenEnvVar}=\\"$${codexTokenEnvVar}\\"" >> ~/.zshrc`,
         shellCommand(
           `codex mcp add ${mcpServerName}`,
           `--url ${mcpUrl}`,
