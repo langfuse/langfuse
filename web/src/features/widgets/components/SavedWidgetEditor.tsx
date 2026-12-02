@@ -43,6 +43,7 @@ export function SavedWidgetEditor({
   const capture = usePostHogClientCapture();
   const { readPath, isResolved } = useReadPath();
   const capabilities = useDashboardBlockCapabilities(projectId, true);
+  const [isOpen, setIsOpen] = useState(true);
   const [fallbackRange] = useState(() => ({
     from: new Date(Date.now() - 30 * 86400000),
     to: new Date(),
@@ -78,12 +79,14 @@ export function SavedWidgetEditor({
           config: { title: "", content: "" },
         }
       : undefined);
-  const back = () =>
-    router.push(
+  const back = () => {
+    setIsOpen(false);
+    return router.push(
       dashboardId
         ? `/project/${projectId}/dashboards/${dashboardId}`
         : `/project/${projectId}/widgets`,
     );
+  };
   const editingOwnedWidget = widget?.owner === "PROJECT";
   const mutation = api.dashboardWidgets.saveDefinition.useMutation({
     onSuccess: async () => {
@@ -107,6 +110,9 @@ export function SavedWidgetEditor({
       definition: next,
     });
   const error = mutation.error?.message;
+  const dismiss = () => {
+    if (!mutation.isPending) back();
+  };
   if (
     widget?.definition &&
     router.isReady &&
@@ -200,9 +206,7 @@ export function SavedWidgetEditor({
           onSaved={() => {
             back();
           }}
-          onCancel={() => {
-            back();
-          }}
+          onCancel={dismiss}
         />
       );
     if (definition?.kind === "markdown")
@@ -215,9 +219,7 @@ export function SavedWidgetEditor({
           onSave={(config) =>
             save({ schemaVersion: 1, kind: "markdown", config })
           }
-          onCancel={() => {
-            back();
-          }}
+          onCancel={dismiss}
         />
       );
     return (
@@ -232,17 +234,15 @@ export function SavedWidgetEditor({
         onSave={(config) =>
           save({ schemaVersion: 1, kind: "multiQuery", config })
         }
-        onCancel={() => {
-          back();
-        }}
+        onCancel={dismiss}
       />
     );
   };
   return (
     <DialogPrimitive.Root
-      open
+      open={isOpen}
       onOpenChange={(open) => {
-        if (!open && !mutation.isPending) back();
+        if (!open) dismiss();
       }}
     >
       {renderEditor()}
