@@ -118,6 +118,27 @@ const TRACE_NAMES = [
   "naïve-summarize",
 ] as const;
 
+// The factory fills generation-only fields (model, prompt, usage, cost) and a
+// default metadata block. SPAN, EVENT and RETRIEVER rows must not carry them,
+// or the model, prompt and cost filters match them.
+const NON_GENERATION_DEFAULTS = {
+  metadata: {},
+  provided_model_name: null,
+  internal_model_id: null,
+  model_parameters: null,
+  total_cost: null,
+  prompt_id: null,
+  prompt_name: null,
+  prompt_version: null,
+  provided_usage_details: {},
+  provided_cost_details: {},
+  usage_details: {},
+  cost_details: {},
+  tool_definitions: {},
+  tool_calls: [],
+  tool_call_names: [],
+};
+
 // Models a production edge: an outdated SDK that only posts scores (e.g. a CI
 // eval job) while tracing runs through a current SDK. Detection must flag it,
 // but its key renders as plain text in the migration panel — events_core has
@@ -269,9 +290,7 @@ const run = async (
     });
     traces.push(trace);
 
-    // The `-g0` suffix keeps a GENERATION from sharing a v3 ORDER BY key with a
-    // SPAN or EVENT row that an earlier version wrote under the same id.
-    const obsId = `${traceId}-g0`;
+    const obsId = `${traceId}-o0`;
     const shapeChild = shape.type === "GENERATION" ? null : shape;
     const observation = createObservation({
       id: obsId,
@@ -286,7 +305,7 @@ const run = async (
       completion_start_time: timestamp + rng.int(90, 250),
       level: "DEFAULT",
       status_message: null,
-      input: JSON.stringify({ prompt: "Answer the question." }),
+      input: JSON.stringify({ prompt: content.question }),
       output: content.answer,
       created_at: Date.now(),
       updated_at: Date.now(),
@@ -296,6 +315,7 @@ const run = async (
 
     if (shapeChild) {
       const child = createObservation({
+        ...NON_GENERATION_DEFAULTS,
         id: `${traceId}-c0`,
         trace_id: traceId,
         project_id: ctx.projectId,
