@@ -25,13 +25,14 @@ import type {
   RuleEvaluatorOption,
   RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useProject } from "@/src/features/projects/hooks";
 import { prepareNameForSave } from "@/src/features/evals/v2/fns/prepareNameForSave";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
+import { getAnalyticsTargetObject } from "@/src/features/evals/v2/fns/getAnalyticsTargetObject";
 import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { resolveInitialRuleFilters } from "./resolveInitialRuleFilters";
@@ -69,7 +70,7 @@ export function CreateRuleDialogContent({
   onCreated?: () => void;
   onEvaluatorSearchChange: (search: string) => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const { isLangfuseCloud } = useLangfuseCloudRegion();
   const { organization } = useProject(projectId);
@@ -184,6 +185,10 @@ export function CreateRuleDialogContent({
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: true,
+      targetObject: getAnalyticsTargetObject(draft.targetObject),
+      evaluatorTypes: [
+        ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
+      ],
     });
     onCreated?.();
     if (successNotification === "toast") {

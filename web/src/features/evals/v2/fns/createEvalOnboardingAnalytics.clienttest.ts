@@ -1,14 +1,17 @@
 import type { EvalTemplateType } from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
+import type { EvalAnalyticsTargetObject } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
 import { createEvalOnboardingAnalytics } from "./createEvalOnboardingAnalytics";
 
 function setup() {
   const capture = vi.fn();
   let evaluatorType: EvalTemplateType = "LLM_AS_JUDGE";
+  let targetObject: EvalAnalyticsTargetObject = "observation";
   const analytics = createEvalOnboardingAnalytics({
     capture,
     getEvaluatorType: () => evaluatorType,
+    getTargetObject: () => targetObject,
   });
   return {
     analytics,
@@ -16,26 +19,38 @@ function setup() {
     setEvaluatorType: (type: EvalTemplateType) => {
       evaluatorType = type;
     },
+    setTargetObject: (target: EvalAnalyticsTargetObject) => {
+      targetObject = target;
+    },
   };
 }
 
 describe("createEvalOnboardingAnalytics", () => {
-  it("emits each step once, stamped with the evaluator type at the time", () => {
-    const { analytics, capture, setEvaluatorType } = setup();
+  it("emits each step once, stamped with the evaluator type and target at the time", () => {
+    const { analytics, capture, setEvaluatorType, setTargetObject } = setup();
 
     analytics.completeStep({ stepName: "evaluator_name_updated" });
     setEvaluatorType("CODE");
+    setTargetObject("trace_transcript");
     analytics.completeStep({ stepName: "evaluator_name_updated" });
     analytics.completeStep({ stepName: "evaluator_tested" });
 
     expect(capture.mock.calls).toEqual([
       [
         "eval:onboarding_step_completed",
-        { stepName: "evaluator_name_updated", evaluatorType: "LLM_AS_JUDGE" },
+        {
+          stepName: "evaluator_name_updated",
+          evaluatorType: "LLM_AS_JUDGE",
+          targetObject: "observation",
+        },
       ],
       [
         "eval:onboarding_step_completed",
-        { stepName: "evaluator_tested", evaluatorType: "CODE" },
+        {
+          stepName: "evaluator_tested",
+          evaluatorType: "CODE",
+          targetObject: "trace_transcript",
+        },
       ],
     ]);
   });
@@ -74,15 +89,16 @@ describe("createEvalOnboardingAnalytics", () => {
     analytics.completeOnboarding(execution);
     analytics.completeOnboarding(execution);
 
+    const context = {
+      evaluatorType: "LLM_AS_JUDGE",
+      targetObject: "observation",
+    };
     expect(capture.mock.calls).toEqual([
       [
         "eval:onboarding_step_completed",
-        { stepName: "execute", ...execution, evaluatorType: "LLM_AS_JUDGE" },
+        { stepName: "execute", ...execution, ...context },
       ],
-      [
-        "eval:onboarding_completed",
-        { ...execution, evaluatorType: "LLM_AS_JUDGE" },
-      ],
+      ["eval:onboarding_completed", { ...execution, ...context }],
     ]);
   });
 });
