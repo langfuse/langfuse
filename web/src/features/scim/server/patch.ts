@@ -3,7 +3,7 @@ import { InvalidRequestError } from "@langfuse/shared";
 
 const SCIM_PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
-export type ScimPatchOp = "add" | "remove" | "replace";
+type ScimPatchOp = "add" | "remove" | "replace";
 
 export type ScimPatchOperation = {
   op: ScimPatchOp;
