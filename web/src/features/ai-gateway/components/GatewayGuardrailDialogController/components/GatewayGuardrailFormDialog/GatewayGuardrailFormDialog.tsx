@@ -571,9 +571,10 @@ export function GatewayGuardrailFormDialog({
   const previewMatches = isCurrentRegexPreview
     ? (activeRegexPreview?.matches ?? [])
     : [];
-  const previewTruncated = isCurrentRegexPreview
-    ? Boolean(activeRegexPreview?.truncated)
-    : false;
+  const previewTruncated =
+    isCurrentRegexPreview &&
+    (Boolean(activeRegexPreview?.truncated) ||
+      testText.length > GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH);
 
   const toFormValues = (
     values: GuardrailFormSchemaValues,

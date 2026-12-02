@@ -673,6 +673,13 @@ fn collect_bounded_matches(
                         } else {
                             text.floor_char_boundary(matched.start().saturating_sub(1))
                         };
+                        let win_len = matched.end().saturating_sub(win_start);
+                        let next_steps =
+                            pikevm_steps.saturating_add(nfa_states.saturating_mul(win_len));
+                        if next_steps > MAX_PREVIEW_PIKEVM_STEPS {
+                            return (spans, true);
+                        }
+                        pikevm_steps = next_steps;
                         let (vm, vm_cache, caps) = match pikevm.as_mut() {
                             Some(t) => t,
                             None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
@@ -1080,6 +1087,15 @@ mod tests {
             .map(|m| String::from_utf16(&utf16[m.start..m.end]).unwrap())
             .collect();
         assert_eq!(hits, vec!["zürich", "기밀문서", "foo", "bar"]);
+
+        // Capture extraction also respects MAX_PREVIEW_PIKEVM_STEPS on large matches.
+        let heavy_capture = preview(
+            r"(?<__lf_match>a{2000}a*)",
+            &"a".repeat(4_000),
+            RULE_LIMIT_BYTES,
+        );
+        assert!(heavy_capture.valid);
+        assert!(heavy_capture.truncated);
 
         // Pathological leftmost-first alternation stops once the scan budget is exhausted.
         let mut alts = Vec::new();
