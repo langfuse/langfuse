@@ -97,12 +97,32 @@ const rule = createRule<[], Reason>({
   },
   defaultOptions: [],
   create(context) {
+    /** reportLayerImport flags every runtime name of a ClickHouse layer import, so a name added to a whitelisted line is caught too */
+    const reportLayerImport = (
+      node: TSESTree.ImportDeclaration | TSESTree.ExportNamedDeclaration,
+      kind: "rawSql" | "builder",
+    ) => {
+      if (node.specifiers.length === 0) {
+        context.report({ node, messageId: kind });
+        return;
+      }
+      for (const specifier of node.specifiers) {
+        if (
+          specifier.type === "ImportSpecifier" &&
+          specifier.importKind === "type"
+        ) {
+          continue;
+        }
+        context.report({ node: specifier, messageId: kind });
+      }
+    };
     return {
       ImportDeclaration(node) {
+        if (node.importKind === "type") return;
         const kind = moduleKind(String(node.source.value), context.filename);
         if (kind === undefined) return;
         if (kind === "rawSql" || kind === "builder") {
-          context.report({ node, messageId: kind });
+          reportLayerImport(node, kind);
           return;
         }
         for (const specifier of node.specifiers) {
@@ -118,10 +138,11 @@ const rule = createRule<[], Reason>({
       },
       ExportNamedDeclaration(node) {
         if (node.source === null || node.source === undefined) return;
+        if (node.exportKind === "type") return;
         const kind = moduleKind(String(node.source.value), context.filename);
         if (kind === undefined) return;
         if (kind === "rawSql" || kind === "builder") {
-          context.report({ node, messageId: kind });
+          reportLayerImport(node, kind);
           return;
         }
         for (const specifier of node.specifiers) {

@@ -37,6 +37,12 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       code: `import { ClickHouseClientManager } from "./clickhouseIdentifiers";`,
     },
     `import { prisma } from "@langfuse/shared/src/db";`,
+    `import type { clickhouseClient } from "../clickhouse/client";`,
+    `export type { clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";`,
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import { type clickhouseClient } from "../clickhouse/client";`,
+    },
     `import { createTrace } from "@langfuse/shared/src/server";`,
     `import { EVENTS_CORE_TRUNCATIONS } from "@langfuse/shared/src/server/query-ast/schema";`,
     `import Shared from "@langfuse/shared/src/server";`,
@@ -79,6 +85,16 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       filename: "/repo/packages/shared/src/server/repositories/example.ts",
       code: `import { clickhouseClient } from "../clickhouse/client";`,
       errors: [{ messageId: "rawSql" }],
+    },
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import "../clickhouse/client";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import { clickhouseClient, queryClickhouse } from "../clickhouse/client";`,
+      errors: [{ messageId: "rawSql" }, { messageId: "rawSql" }],
     },
     {
       code: `import { queryClickhouse } from "@langfuse/shared/src/server";`,
