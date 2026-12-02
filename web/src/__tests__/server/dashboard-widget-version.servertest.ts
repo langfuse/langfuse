@@ -361,12 +361,14 @@ describe("dashboard widget minVersion", () => {
         userId,
       );
 
-      const newWidgetId = await DashboardService.copyWidgetToProject({
-        sourceWidgetId: sourceWidget.id,
+      const { widgetId: newWidgetId } = await makeCaller(
+        false,
+        false,
+      ).dashboardWidgets.copyToProject({
+        widgetId: sourceWidget.id,
         projectId,
         dashboardId: dashboard.id,
         placementId,
-        userId: userId,
       });
 
       const copiedWidget = await DashboardService.getWidget(
@@ -377,6 +379,86 @@ describe("dashboard widget minVersion", () => {
       expect(copiedWidget).not.toBeNull();
       expect(copiedWidget!.minVersion).toBe(2);
       expect(copiedWidget!.owner).toBe("PROJECT");
+    });
+
+    it("only lets enabled authors copy managed rich widgets", async () => {
+      const definition = {
+        schemaVersion: 1,
+        kind: "markdown",
+        config: { title: "", content: "## Project context" },
+      };
+      const source = await prisma.dashboardWidget.create({
+        data: { ...baseWidgetInput, projectId: null, definition, revision: 1 },
+      });
+      const layout = {
+        widgets: [
+          {
+            type: "widget" as const,
+            id: "managed-placement",
+            widgetId: source.id,
+            x: 0,
+            y: 0,
+            x_size: 12,
+            y_size: 2,
+          },
+        ],
+      };
+      const dashboard = await prisma.dashboard.create({
+        data: {
+          projectId,
+          name: "Managed rich widget",
+          description: "",
+          definition: layout,
+        },
+      });
+      const input = {
+        widgetId: source.id,
+        projectId,
+        dashboardId: dashboard.id,
+        placementId: "managed-placement",
+      };
+      try {
+        const count = await prisma.dashboardWidget.count({
+          where: { projectId },
+        });
+        await expect(
+          makeCaller(false, false).dashboardWidgets.copyToProject(input),
+        ).rejects.toThrow(
+          "Widget authoring requires an employee account in Internal view.",
+        );
+        expect(
+          await prisma.dashboardWidget.count({ where: { projectId } }),
+        ).toBe(count);
+        expect(
+          (
+            await prisma.dashboard.findUniqueOrThrow({
+              where: { id: dashboard.id },
+            })
+          ).definition,
+        ).toEqual(layout);
+
+        const { widgetId } = await makeCaller(
+          false,
+          true,
+        ).dashboardWidgets.copyToProject(input);
+        expect(
+          await prisma.dashboardWidget.findUniqueOrThrow({
+            where: { id: widgetId },
+          }),
+        ).toMatchObject({ projectId, definition, revision: 1 });
+        expect(
+          (
+            await prisma.dashboard.findUniqueOrThrow({
+              where: { id: dashboard.id },
+            })
+          ).definition,
+        ).toEqual({
+          widgets: [{ ...layout.widgets[0], widgetId }],
+        });
+      } finally {
+        await prisma.dashboard.delete({ where: { id: dashboard.id } });
+        await prisma.dashboardWidget.delete({ where: { id: source.id } });
+      }
     });
 
     it("rejects copying unreadable managed widgets without changing the dashboard or creating a copy", async () => {
@@ -419,6 +501,7 @@ describe("dashboard widget minVersion", () => {
             projectId,
             dashboardId: dashboard.id,
             placementId: "managed-placement",
+            canAuthorDashboardBlocks: true,
           }),
         ).rejects.toMatchObject({ name: "LangfuseConflictError" });
         expect(

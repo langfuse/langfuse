@@ -49,6 +49,7 @@ import {
 } from "@/src/features/widgets/components/DashboardGrid";
 import {
   parsePastedWidget,
+  getWidgetImportAccessError,
   toWidgetCreateFields,
   type PastedWidgetParseResult,
   type WidgetExportSource,
@@ -770,6 +771,23 @@ function DashboardDetailView({
       // paste firing before the dashboard definition has loaded would
       // otherwise leave an orphan widget in the library.
       if (!dashboardDefinitionRef.current) return;
+      const accessError = getWidgetImportAccessError(
+        [parsed.widget],
+        authoringEnabled,
+      );
+      if (accessError) {
+        showErrorToast(
+          "Cannot paste widget",
+          accessError,
+          {
+            operation: "widget.paste",
+            errorOrigin: "frontend",
+            errorCategory: "permission",
+          },
+          "WARNING",
+        );
+        return;
+      }
       try {
         const result = parsed.widget.definition
           ? await saveDefinitionAsync({
@@ -827,6 +845,7 @@ function DashboardDetailView({
     },
     [
       capture,
+      authoringEnabled,
       createWidgetAsync,
       saveDefinitionAsync,
       deleteWidgetAsync,
@@ -985,10 +1004,27 @@ function DashboardDetailView({
   const handleDashboardImport = useCallback(
     async (imported: ParsedDashboardImport) => {
       if (!dashboardDefinitionRef.current) return;
-      try {
-        const widgetPlacements = imported.placements.flatMap((p) =>
-          p.type === "widget" ? [p] : [],
+      const widgetPlacements = imported.placements.flatMap((p) =>
+        p.type === "widget" ? [p] : [],
+      );
+      const accessError = getWidgetImportAccessError(
+        widgetPlacements.map((placement) => placement.widget),
+        authoringEnabled,
+      );
+      if (accessError) {
+        showErrorToast(
+          "Cannot import dashboard",
+          accessError,
+          {
+            operation: "dashboard.import",
+            errorOrigin: "frontend",
+            errorCategory: "permission",
+          },
+          "WARNING",
         );
+        return;
+      }
+      try {
         const settled = await Promise.allSettled(
           widgetPlacements.map(async (p) =>
             p.widget.definition
@@ -1130,6 +1166,7 @@ function DashboardDetailView({
       }
     },
     [
+      authoringEnabled,
       createWidgetAsync,
       saveDefinitionAsync,
       dashboardDefinitionRef,

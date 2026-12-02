@@ -2,6 +2,7 @@
 
 import {
   buildWidgetExport,
+  getWidgetImportAccessError,
   buildWidgetImportAllowedValues,
   importWidgetFile,
   parseImportedWidgetJson,
@@ -9,6 +10,25 @@ import {
   parsePastedWidget,
   WIDGET_FILE_FORMAT_VERSION,
 } from "./import-export-utils";
+
+describe("widget import access", () => {
+  it("rejects a mixed import before writes while allowing classic imports and authors", () => {
+    const classic = { definition: null };
+    const rich = {
+      definition: {
+        schemaVersion: 1 as const,
+        kind: "markdown" as const,
+        config: { title: "", content: "## Context" },
+      },
+    };
+    expect(getWidgetImportAccessError([classic, rich], false)).toBe(
+      "Widget authoring is available to employees in Internal view",
+    );
+    expect(getWidgetImportAccessError([rich], false)).toBeDefined();
+    expect(getWidgetImportAccessError([classic], false)).toBeUndefined();
+    expect(getWidgetImportAccessError([classic, rich], true)).toBeUndefined();
+  });
+});
 
 describe("parseAndNormalizeImportedWidget", () => {
   const baseWidget = {
