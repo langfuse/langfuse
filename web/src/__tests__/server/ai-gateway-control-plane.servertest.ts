@@ -3,7 +3,7 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import type { Session } from "next-auth";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
@@ -1297,6 +1297,103 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, { NEXT_PUBLIC_PREVIEW_PR_URL: originalPreviewPrUrl });
     }
+  });
+
+  describe("Bedrock IAM role setup reads", () => {
+    const storedExternalId = `lf-${"a".repeat(32)}`;
+    const originalCrossAccountRoleArn =
+      sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN;
+
+    beforeEach(() => {
+      sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN =
+        "arn:aws:iam::210987654321:role/langfuse-cross-account";
+    });
+
+    afterEach(() => {
+      sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN = originalCrossAccountRoleArn;
+    });
+
+    const createStoredExternalIds = async (organizationId: string) => {
+      const connection = await prisma.gatewayAiConnection.create({
+        data: {
+          organizationId,
+          name: "Bedrock-role",
+          provider: "BEDROCK",
+          encryptedCredential: encrypt("role-credential"),
+          displaySecret: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+          externalId: encrypt(storedExternalId),
+        },
+      });
+      const guardrail = await prisma.gatewayGuardrail.create({
+        data: {
+          organizationId,
+          name: "Bedrock-role guardrail",
+          type: "BEDROCK",
+          action: "ENFORCE",
+          externalId: encrypt(storedExternalId),
+        },
+      });
+      return { connectionId: connection.id, guardrailId: guardrail.id };
+    };
+
+    it("does not return another organization's external ID", async () => {
+      const tenantA = await prepare();
+      const tenantB = await prepare();
+      const { connectionId, guardrailId } = await createStoredExternalIds(
+        tenantA.org.id,
+      );
+      const nonce = randomUUID();
+
+      for (const ids of [{}, { connectionId }, { guardrailId }]) {
+        await expect(
+          tenantB.caller.aiGateway.getBedrockExternalId({
+            orgId: tenantA.org.id,
+            nonce,
+            ...ids,
+          }),
+        ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      }
+      await expect(
+        tenantB.caller.aiGateway.getBedrockCrossAccountRole({
+          orgId: tenantA.org.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      const ownExternalId = await tenantB.caller.aiGateway.getBedrockExternalId(
+        { orgId: tenantB.org.id, nonce },
+      );
+      expect(ownExternalId.externalId).not.toBe(storedExternalId);
+      for (const ids of [{ connectionId }, { guardrailId }]) {
+        await expect(
+          tenantB.caller.aiGateway.getBedrockExternalId({
+            orgId: tenantB.org.id,
+            nonce,
+            ...ids,
+          }),
+        ).resolves.toEqual(ownExternalId);
+      }
+    });
+
+    it("requires gateway:manage within the organization", async () => {
+      const setup = await prepare();
+      const { connectionId, guardrailId } = await createStoredExternalIds(
+        setup.org.id,
+      );
+      const member = await createCallerForOrganizationRole(setup, Role.MEMBER);
+
+      for (const ids of [{}, { connectionId }, { guardrailId }]) {
+        await expect(
+          member.aiGateway.getBedrockExternalId({
+            orgId: setup.org.id,
+            nonce: randomUUID(),
+            ...ids,
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+      await expect(
+        member.aiGateway.getBedrockCrossAccountRole({ orgId: setup.org.id }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
   });
 
   it("keeps official origins inside a configured host allowlist", async () => {

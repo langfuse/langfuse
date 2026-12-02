@@ -1,5 +1,4 @@
 import { useMemo } from "react";
-import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
 import {
@@ -10,16 +9,11 @@ import {
   createEmptyQuestion,
   getQuestionDraftErrors,
 } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { safeRandomUUID } from "@/src/utils/safe-random-uuid";
 
-export function DecisionModelQuestionsEditor({
-  store,
-}: {
-  store: EvaluatorSetupStore;
-}) {
-  const state = useStore(
-    store,
+export function DecisionModelQuestionsEditor() {
+  const state = useEvaluatorSetupStore(
     useShallow((state) => ({
       questions: state.questions,
       expandedQuestionId: state.expandedQuestionId,

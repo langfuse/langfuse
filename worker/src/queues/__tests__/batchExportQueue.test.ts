@@ -11,6 +11,12 @@ const mocks = vi.hoisted(() => ({
   handleBatchExportJob: vi.fn(),
   updateBatchExport: vi.fn().mockResolvedValue(undefined),
   BatchExportUserBusyError: class extends Error {},
+  getActiveTraceId: vi.fn<() => string | undefined>(),
+}));
+
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
+  getActiveTraceId: mocks.getActiveTraceId,
 }));
 
 vi.mock("@langfuse/shared/src/db", () => ({
@@ -78,6 +84,21 @@ describe("batchExportQueueProcessor", () => {
     expect(mocks.updateBatchExport).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ log: "An internal error occurred" }),
+      }),
+    );
+  });
+
+  it("names the trace in the failure log when one is recording", async () => {
+    mocks.getActiveTraceId.mockReturnValueOnce("trace-1");
+    rejectWithReadError("Timeout error.");
+
+    await batchExportQueueProcessor(job).catch(() => undefined);
+
+    expect(mocks.updateBatchExport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          log: "An internal error occurred (trace id: trace-1)",
+        }),
       }),
     );
   });

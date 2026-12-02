@@ -1323,6 +1323,7 @@ async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
         (ApiFormat::OpenAiChatCompletions, &openai, &bearer),
         (ApiFormat::OpenAiEmbeddings, &openai, &bearer),
         (ApiFormat::AnthropicMessages, &anthropic, &x_api_key),
+        (ApiFormat::AnthropicMessages, &anthropic, &bearer),
     ] {
         let body = azure_success(api_format.as_str(), base_url, auth);
         let web = FakeWeb::start(move |_| {
@@ -1354,7 +1355,6 @@ async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
         (ApiFormat::OpenAiResponses, anthropic.clone(), &bearer),
         (ApiFormat::AnthropicMessages, openai.clone(), &x_api_key),
         (ApiFormat::OpenAiResponses, openai.clone(), &x_api_key),
-        (ApiFormat::AnthropicMessages, anthropic.clone(), &bearer),
         (ApiFormat::OpenAiResponses, RESOURCE.to_owned(), &bearer),
         (
             ApiFormat::OpenAiResponses,
@@ -1552,6 +1552,148 @@ async fn vertex_connections_only_reach_the_openai_compatible_endpoint_of_their_l
     ] {
         let body = vertex_success("openai.chat-completions", base_url, &bearer);
         assert_invalid_context_for(body, ApiFormat::OpenAiChatCompletions).await;
+    }
+}
+
+fn alibaba_cloud_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("alibaba_cloud");
+    body
+}
+
+#[tokio::test]
+async fn alibaba_cloud_connections_route_legacy_and_workspace_hosts_per_format() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
+    for (api_format, base_url, auth) in [
+        (
+            ApiFormat::OpenAiResponses,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiEmbeddings,
+            "https://dashscope-us.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiResponses,
+            "https://llm-abc123.eu-central-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://llm-abc123.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://llm-abc123.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1",
+            &x_api_key,
+        ),
+    ] {
+        let body = alibaba_cloud_success(api_format.as_str(), base_url, auth);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "alibaba:qwen4-max",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "alibaba_cloud");
+        assert_eq!(context.connection().base_url(), base_url);
+        assert!(!context.connection().has_custom_base_url());
+    }
+}
+
+#[tokio::test]
+async fn alibaba_cloud_connections_reject_invalid_formats_hosts_and_auth() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
+    for (api_format, base_url, auth) in [
+        (
+            ApiFormat::OpenAiDecisions,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://eu-central-1.dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://llm-abc123.us-west-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://-bad.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://a.b.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://attacker.example/dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "http://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+    ] {
+        let body = alibaba_cloud_success(api_format.as_str(), base_url, auth);
+        assert_invalid_context_for(body, api_format).await;
     }
 }
 

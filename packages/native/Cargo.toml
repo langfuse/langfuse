@@ -25,6 +25,8 @@ napi = { version = "3", default-features = false, features = ["napi9", "serde-js
 napi-derive = "3"
 ndarray = "0.16"
 indexmap = { version = "2", features = ["serde"] }
+itoa = "1"
+minimal-lexical = "0.2.1"
 ryu-js = "=1.0.3"
 jiter = { version = "=0.17.0", default-features = false }
 num-bigint = "=0.4.8"
@@ -42,6 +44,9 @@ hstr = "=4.0.3"
 sha2 = { version = "0.10", features = ["asm"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }

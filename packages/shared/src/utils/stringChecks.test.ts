@@ -4,6 +4,7 @@ import {
   BLOB_STORAGE_REGION_INVALID_MESSAGE,
   normalizeBlobStorageRegion,
   truncate,
+  truncateWithSuffix,
 } from "./stringChecks";
 
 function hasLoneSurrogate(s: string): boolean {
@@ -50,6 +51,17 @@ describe("normalizeBlobStorageRegion", () => {
       BLOB_STORAGE_REGION_INVALID_MESSAGE,
     );
   });
+});
+
+describe("truncateWithSuffix", () => {
+  it.each(["🇩🇪", "👨‍👩‍👧‍👦", "1️⃣"])(
+    "keeps %s intact at the truncation boundary",
+    (emoji) => {
+      const options = { suffix: "…", limitIncludesSuffix: true };
+      expect(truncateWithSuffix(emoji, 1, options)).toBe(emoji);
+      expect(truncateWithSuffix(`${emoji}ab`, 2, options)).toBe(`${emoji}…`);
+    },
+  );
 });
 
 describe("truncate", () => {

@@ -38,10 +38,13 @@ const mocks = vi.hoisted(() => ({
   listTopicRules: vi.fn(),
   getTopicRule: vi.fn(),
   saveTopicRule: vi.fn(),
+  deleteTopicRule: vi.fn(),
+  deleteTopicAnalysis: vi.fn(),
   getTopicRun: vi.fn(),
   getTopicRuns: vi.fn(),
   readTopicMapAssignments: vi.fn(),
   getTopicsModels: vi.fn(),
+  getEnabledTopicsModels: vi.fn(),
   checkTopicsModelSettings: vi.fn(),
   saveTopicsSetup: vi.fn(),
   setTopicsAutomaticProcessing: vi.fn(),
@@ -211,6 +214,10 @@ afterEach(() => setCloudRegion(originalCloudRegion));
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Topics is on unless a test turns it off.
+  mocks.getEnabledTopicsModels.mockImplementation(
+    async (ids: string[]) => new Map(ids.map((id) => [id, {}])),
+  );
   setCloudRegion("EU");
   mocks.listTopicRules.mockResolvedValue([]);
   mocks.queryClickhouse.mockResolvedValue([]);
@@ -302,6 +309,17 @@ describe("Topics access without topics:read", () => {
       outside().setAutomaticProcessing({ projectId, enabled: true }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(mocks.setTopicsAutomaticProcessing).not.toHaveBeenCalled();
+  });
+
+  it("rejects deleting a rule or snapshot before touching storage", async () => {
+    await expect(
+      outside().deleteRule({ projectId, id: "rule-a" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(
+      outside().deleteAnalysis({ projectId, id: "execution-a" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mocks.deleteTopicRule).not.toHaveBeenCalled();
+    expect(mocks.deleteTopicAnalysis).not.toHaveBeenCalled();
   });
 });
 
@@ -1637,5 +1655,40 @@ describe("Topics analyses", () => {
       }),
     ).toEqual({ traceIds: [] });
     expect(mocks.queryClickhouse).not.toHaveBeenCalled();
+  });
+});
+
+describe("Topics creation while off", () => {
+  it("refuses new live maps and snapshots but still saves an existing map", async () => {
+    mocks.getEnabledTopicsModels.mockResolvedValue(new Map());
+    await expect(
+      caller().saveRule({
+        projectId,
+        name: "New",
+        filter: [],
+        facetIds: [facetId],
+      }),
+    ).rejects.toThrow("Turn on Topics in Settings to create live maps.");
+    await expect(
+      caller().startAnalysis({
+        projectId,
+        filter: [],
+        timeRange,
+        facets: selectedFacets,
+        label: "Snapshot",
+      }),
+    ).rejects.toThrow("Turn on Topics in Settings to create snapshots.");
+    expect(mocks.saveTopicRule).not.toHaveBeenCalled();
+    expect(mocks.createTopicExecution).not.toHaveBeenCalled();
+
+    mocks.saveTopicRule.mockResolvedValue({ id: "rule-a" });
+    await caller().saveRule({
+      projectId,
+      id: "rule-a",
+      name: "Renamed",
+      filter: [],
+      facetIds: [facetId],
+    });
+    expect(mocks.saveTopicRule).toHaveBeenCalledOnce();
   });
 });

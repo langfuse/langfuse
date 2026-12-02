@@ -13,6 +13,7 @@ type TopicStage =
   | "clustering"
   | "naming"
   | "assignment"
+  | "clustering_step"
   | "storage";
 export type TopicResult =
   | "generated"
@@ -259,6 +260,18 @@ export class TopicMetrics {
     const tags = { dimensions: String(dimensions) };
     recordIncrement("langfuse.topics.clustering_vectors", vectors, tags);
     recordDistribution("langfuse.topics.clustering_cohort_size", vectors, tags);
+  }
+
+  /** Native fit step durations, tagged by step, apart from the total clustering stage. */
+  clusteringSteps(steps: Record<string, number>, outcome: string): void {
+    for (const [step, durationMs] of Object.entries(steps))
+      recordDistribution("langfuse.topics.stage_duration_ms", durationMs, {
+        ...this.tags,
+        stage: "clustering_step",
+        step,
+        outcome,
+        unit: "milliseconds",
+      });
   }
 
   async measure<T>(

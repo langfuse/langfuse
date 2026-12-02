@@ -153,7 +153,7 @@ const readClickhouseSpend = async (
   if (!org.cloudConfig?.clickhouse?.attachedPlanId) {
     // Cancelled or never subscribed: nothing accrues, so nothing to alert on.
     logger.info(
-      `[CLOUD SPEND ALERTS] Org ${org.id} has no CHB attached plan, skipping`,
+      `[CLOUD SPEND ALERTS] Org ${org.id} (${chOrganizationId}) has no CHB attached plan, skipping`,
     );
     recordMissingBillingConfigSkip("missing_chb_attached_plan");
     return null;
@@ -162,7 +162,7 @@ const readClickhouseSpend = async (
   const client = getChbApiClient();
   if (!client) {
     logger.warn(
-      `[CLOUD SPEND ALERTS] CHB REST client is not configured, cannot read spend for org ${org.id}`,
+      `[CLOUD SPEND ALERTS] CHB REST client is not configured, cannot read spend for org ${org.id} (${chOrganizationId})`,
     );
     recordMissingBillingConfigSkip("chb_not_configured");
     return null;
@@ -192,7 +192,7 @@ const readClickhouseSpend = async (
     // after the fan-out read it, or it is newer than the warehouse's last
     // export. Either way nothing has accrued that we could compare.
     logger.info(
-      `[CLOUD SPEND ALERTS] CHB reports no open bill for org ${org.id}, skipping`,
+      `[CLOUD SPEND ALERTS] CHB reports no open bill for org ${org.id} (${chOrganizationId}), skipping`,
     );
     recordMissingBillingConfigSkip("chb_open_bill_not_found");
     return null;
@@ -202,13 +202,13 @@ const readClickhouseSpend = async (
   // reading of CHB's amount is observable in production, so a contract change
   // shows up here rather than as alerts that quietly stop matching reality.
   logger.info(
-    `[CLOUD SPEND ALERTS] Org ${org.id} CHB bill ${bill.id} reports accrued usage ${bill.usage?.amount} ${bill.usage?.currency ?? CHB_USAGE_CURRENCY} as of ${bill.usage?.asOf} and plan fee ${bill.plan ? `${bill.plan.amount} ${bill.plan.currency ?? CHB_USAGE_CURRENCY}` : "none"} for period ${bill.startDate} - ${bill.endDate}`,
+    `[CLOUD SPEND ALERTS] Org ${org.id} (${chOrganizationId}) CHB bill ${bill.id} reports accrued usage ${bill.usage?.amount} ${bill.usage?.currency ?? CHB_USAGE_CURRENCY} as of ${bill.usage?.asOf} and plan fee ${bill.plan ? `${bill.plan.amount} ${bill.plan.currency ?? CHB_USAGE_CURRENCY}` : "none"} for period ${bill.startDate} - ${bill.endDate}`,
   );
 
   const usageUSD = chbBillUsageAmountUSD(bill);
   if (usageUSD === null) {
     logger.warn(
-      `[CLOUD SPEND ALERTS] CHB reported no usable ${CHB_USAGE_CURRENCY} usage amount for org ${org.id}, skipping`,
+      `[CLOUD SPEND ALERTS] CHB reported no usable ${CHB_USAGE_CURRENCY} usage amount for org ${org.id} (${chOrganizationId}), skipping`,
     );
     recordMissingBillingConfigSkip("missing_chb_usage_amount");
     return null;
@@ -218,7 +218,7 @@ const readClickhouseSpend = async (
   if (planUSD === null) {
     // Usage alone would understate what the org owes and alert late.
     logger.warn(
-      `[CLOUD SPEND ALERTS] CHB reported no usable ${CHB_USAGE_CURRENCY} plan fee for org ${org.id}, skipping`,
+      `[CLOUD SPEND ALERTS] CHB reported no usable ${CHB_USAGE_CURRENCY} plan fee for org ${org.id} (${chOrganizationId}), skipping`,
     );
     recordMissingBillingConfigSkip("missing_chb_plan_amount");
     return null;
@@ -229,7 +229,7 @@ const readClickhouseSpend = async (
     // Without a period start an alert cannot be held to once per cycle, and
     // every run past the threshold would email the org's admins again.
     logger.warn(
-      `[CLOUD SPEND ALERTS] CHB reported no usable period start for org ${org.id}, skipping`,
+      `[CLOUD SPEND ALERTS] CHB reported no usable period start for org ${org.id} (${chOrganizationId}), skipping`,
     );
     recordMissingBillingConfigSkip("missing_chb_period_start");
     return null;
