@@ -6,6 +6,7 @@ import {
   traceException,
   logger,
   contextWithLangfuseProps,
+  addUserToSpan,
 } from "@langfuse/shared/src/server";
 import {
   BaseError,
@@ -290,6 +291,16 @@ export const createAuthedProjectAPIRoute = <
       };
       authzCtx = result.ctx;
     }
+
+    // Auth tags only its own child span; tag the request span so every public
+    // API route carries project, org and plan.
+    addUserToSpan({
+      projectId: auth.scope.projectId,
+      orgId: auth.scope.orgId,
+      plan: auth.scope.plan,
+      apiKeyId: auth.scope.apiKeyId,
+      publicKey: auth.scope.publicKey,
+    });
 
     // Before rate limiting, so callers over the legacy limits still get the 410.
     const v4CutoffRejection = applyV4RouteCutoff({

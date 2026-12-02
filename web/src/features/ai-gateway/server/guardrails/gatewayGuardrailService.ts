@@ -72,7 +72,9 @@ import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisi
 import {
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
+  foldContainsWord,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
+  GatewayGuardrailContainsListSchema,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
   GatewayRegexGuardrailConfigSchema,
@@ -465,39 +467,110 @@ export class GatewayGuardrailService {
     return { success: true as const };
   }
 
-  previewRegex(params: { pattern: string; text: string }) {
-    const parsed = GatewayGuardrailCustomRegexSchema.safeParse(params.pattern);
-    if (!parsed.success) {
+  previewRegex(params: {
+    presets?: readonly string[];
+    secretPrefixes?: readonly string[];
+    containsWords?: readonly string[];
+    customRegex?: string;
+    text: string;
+  }) {
+    if (params.customRegex !== undefined) {
+      const parsed = GatewayGuardrailCustomRegexSchema.safeParse(
+        params.customRegex,
+      );
+      if (!parsed.success) {
+        return {
+          valid: false,
+          error:
+            parsed.error.issues[0]?.message ??
+            "Enter a valid regular expression",
+          errorCode: undefined,
+          matches: [],
+          truncated: false,
+        };
+      }
+    }
+    let containsWords = params.containsWords;
+    if (containsWords && containsWords.length > 0) {
+      const parsed = GatewayGuardrailContainsListSchema.safeParse(
+        deduplicateContainsWords(containsWords),
+      );
+      if (!parsed.success) {
+        return {
+          valid: false,
+          error:
+            parsed.error.issues[0]?.message ?? "Enter valid words or phrases",
+          errorCode: undefined,
+          matches: [],
+          truncated: false,
+        };
+      }
+      containsWords = parsed.data;
+    }
+    const patterns = compileGuardrailConfigPatterns({
+      presets: params.presets ? [...new Set(params.presets)] : undefined,
+      secretPrefixes: params.secretPrefixes
+        ? [...new Set(params.secretPrefixes)]
+        : undefined,
+      containsWords,
+      customRegex: params.customRegex,
+    });
+    if (patterns.length === 0) {
       return {
-        valid: false,
-        error:
-          parsed.error.issues[0]?.message ?? "Enter a valid regular expression",
+        valid: true,
         errorCode: undefined,
         matches: [],
         truncated: false,
       };
     }
-    const result = previewRegexRule(
-      parsed.data,
-      params.text.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
+    const report = validateRegexRules(
+      patterns,
       GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
     );
-    if (!result.valid) {
+    if (!report.ok) {
+      const error =
+        report.rules.find((rule) => rule.error)?.error ?? report.set_error;
       return {
         valid: false,
-        error: result.error
-          ? formatRegexValidationError(result.error)
-          : "Enter a valid regular expression.",
-        errorCode: result.error?.code,
+        error: error
+          ? formatRegexValidationError(error)
+          : GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+        errorCode: error?.code,
         matches: [],
         truncated: false,
       };
     }
+    const boundedText = params.text.slice(
+      0,
+      GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH,
+    );
+    const matches: Array<{ start: number; end: number }> = [];
+    let truncated = false;
+    for (const pattern of patterns) {
+      const result = previewRegexRule(
+        pattern,
+        boundedText,
+        GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
+      );
+      if (!result.valid) {
+        return {
+          valid: false,
+          error: result.error
+            ? formatRegexValidationError(result.error)
+            : "Enter a valid regular expression.",
+          errorCode: result.error?.code,
+          matches: [],
+          truncated: false,
+        };
+      }
+      matches.push(...result.matches);
+      if (result.truncated) truncated = true;
+    }
     return {
       valid: true,
       errorCode: undefined,
-      matches: result.matches,
-      truncated: result.truncated,
+      matches,
+      truncated,
     };
   }
 
@@ -1220,8 +1293,12 @@ function isSameRegexRuleConfig(
     isSameStringSet(existing.presets, next.presets) &&
     isSameStringSet(existing.secretPrefixes, next.secretPrefixes ?? []) &&
     isSameStringSet(
-      existing.containsWords.map((word) => word.toLowerCase()),
-      (next.containsWords ?? []).map((word) => word.toLowerCase()),
+      existing.containsWords.map((word) =>
+        foldContainsWord(word.trim().normalize("NFC")),
+      ),
+      (next.containsWords ?? []).map((word) =>
+        foldContainsWord(word.trim().normalize("NFC")),
+      ),
     ) &&
     (existing.customRegex ?? undefined) === (next.customRegex ?? undefined)
   );
