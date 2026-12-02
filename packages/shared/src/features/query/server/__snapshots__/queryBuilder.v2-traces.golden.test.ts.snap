@@ -1806,7 +1806,55 @@ ORDER BY count_count DESC",
 ]
 `;
 
-exports[`golden: executeQuery v2 traces > filters > buildEventsTraces filter=metadata numberObject throws 1`] = `[InvalidRequestError: Invalid filter for field 'metadata': Metadata filters require type 'stringObject' with a 'key' property, not 'numberObject'. Example: {"column": "metadata", "type": "stringObject", "key": "environment", "operator": "=", "value": "production"}]`;
+exports[`golden: executeQuery v2 traces > filters > buildEventsTraces filter=metadata numberObject > 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "latency_ms",
+      "param3": 200,
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-04 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(count) AS count_count
+FROM
+(
+    SELECT
+        e.project_id,
+        e.trace_id,
+        uniq(e.trace_id) AS count
+    FROM events_core AS e
+    WHERE (e.project_id = {param1:String})
+        AND has(e.metadata_names, {param2:String})
+        AND (toFloat64OrNull(e.metadata_values[indexOf(e.metadata_names, {param2:String})]) > {param3:Float64})
+        AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+        AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
+        AND ((e.trace_id IN (
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param1:String})
+                AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+                AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
+        )) OR (NOT exists((
+            SELECT e.trace_id
+            FROM events_core AS e
+            WHERE (e.project_id = {param1:String})
+                AND ((e.parent_span_id = '') OR (e.is_app_root = true))
+                AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+                AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
+            LIMIT 1
+        ))))
+    GROUP BY
+        e.project_id,
+        e.trace_id
+) AS per_trace
+ORDER BY count_count DESC",
+  },
+]
+`;
 
 exports[`golden: executeQuery v2 traces > filters > buildEventsTraces filter=name contains 1`] = `
 [

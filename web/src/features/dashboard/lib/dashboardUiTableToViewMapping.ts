@@ -4,6 +4,8 @@ import { singleFilterList } from "@langfuse/shared";
 import {
   isNumericMetadataFilter,
   unsupportedFilterReason,
+  viewDeclarations,
+  viewHasMetadata,
   type ViewVersion,
   type views,
 } from "@langfuse/shared/query";
@@ -516,14 +518,15 @@ export const partitionWidgetUiTableFiltersToView = (
 ): PartitionedWidgetFilters =>
   partitionUiTableFiltersToView(view, filters, "editor");
 
-/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: the other views' servers reject `numberObject` metadata filters. */
+/** viewLowersNumericMetadata reports whether the view compares metadata as numbers: every v2 view with metadata does. */
 export const viewLowersNumericMetadata = (
   view: z.infer<typeof views>,
   viewVersion: ViewVersion,
-): boolean => viewVersion === "v2" && view === "observations";
+): boolean =>
+  viewVersion === "v2" && viewHasMetadata(viewDeclarations.v2[view]);
 
 export const UNSUPPORTED_NUMERIC_METADATA_REASON =
-  "Numeric metadata filters are only supported on observations view (v4).";
+  "Numeric metadata filters need a v4 view that has metadata.";
 
 /**
  * partitionWidgetQueryFiltersToView partitions editor rows for a query on the
