@@ -1,10 +1,14 @@
+import type { TopicFacetOutputDefinition } from "./index";
+
 export type BuiltInTopicFacetVersion = {
   version: number;
   prompt: string;
   /** Categories and clustering settings, for versions that define them. */
-  outputDefinition?: Record<string, unknown>;
+  outputDefinition?: TopicFacetOutputDefinition;
   /** Why to update to this version, as the update notice lists it. */
   changes: string[];
+  /** False ships a version unseen: no project gets or is offered it. Defaults to true. */
+  released?: boolean;
 };
 
 export type BuiltInTopicFacet = {
@@ -80,6 +84,50 @@ Examples:
 - Mixed: user praised the result but corrected a wrong answer.
 - Neutral: user gave a procedural request.`,
       },
+      {
+        version: 2,
+        released: false,
+        changes: [
+          "Filter results by sentiment category: Negative, Positive, Mixed or Neutral.",
+          "Topics are found within each category, so smaller groups such as negative feedback stay visible.",
+          "Neutral traces are hidden by default, so the view opens on the reactions that need attention.",
+        ],
+        outputDefinition: {
+          labels: {
+            description: "How the end user felt about the responses they got.",
+            categories: ["Negative", "Positive", "Mixed", "Neutral"],
+            shouldAllowMultipleMatches: false,
+            defaultHidden: ["Neutral"],
+          },
+          clusteringMode: "per_label",
+        },
+        prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
+
+Choose the label from Negative, Positive, Mixed, Neutral, and write summary in the format: "user <expression> <target>." without repeating the label prefix in summary.
+
+Decide the label in this order, looking at what the end user wrote in this run, above all their last message:
+1. Negative if the user shows dissatisfaction with the assistant, even calmly or in a few words: says its answer or fix is wrong or did not work ("still failing", "it gives a compile error", "not this"), corrects or overrides what it did ("no, I meant …", "do not do that"), repeats or tightens an earlier instruction, objects to how it answered ("too long, just say yes or no"), asks why it did something unexpected, or shows frustration, distrust, or giving up.
+2. Positive if the user approves the result ("perfect", "cool", "looks good", "good work"), shows relief or warmth, or thanks the assistant in a message that is mainly thanks ("thanks", "thank you and good night"). Approval stays Positive when a new request follows.
+3. Mixed if both 1 and 2 hold and both matter.
+4. Otherwise Neutral: requests, first instructions even when terse or strict, answers to the assistant's questions, factual questions, and a "thanks" that only opens the next request ("Thanks. Next, …").
+
+- Only text the end user wrote counts as a signal. Assistant, tool, and system text shows what the user reacts to.
+- A calm report of a problem the assistant did not cause, such as a bug the user brings in or a personal hardship, is not negative by itself.
+- Expression, pick the closest. Negative: reported that … failed, corrected, repeated an instruction after, objected to, complained about, questioned, gave up on. Positive: approved, praised, thanked the assistant for, was relieved by. Mixed: one Positive and one Negative expression joined by "but".
+- Target, pick the closest: a wrong or unsupported answer, a fix or action that did not work, an ignored instruction, an unwanted action, the answer's length or format, slow or repeated attempts, the result, the help overall.
+- Never name the task's subject, domain, product, code, files, data, people, or the user's circumstances. Those belong to other facets.
+- For Neutral, name only the kind of message (a procedural request, an answer to a question, a factual question), not its subject, so that neutral runs read alike.
+
+Status: not_applicable when the run has no end-user text, as in automated pipelines. insufficient_input when user text exists but is unreadable.
+
+Examples (label -> summary):
+- Negative -> user reported that a fix failed again.
+- Negative -> user objected to an unwanted action.
+- Negative -> user repeated an instruction the assistant ignored.
+- Positive -> user approved the result.
+- Mixed -> user praised the result but corrected a wrong answer.
+- Neutral -> user gave a procedural request.`,
+      },
     ],
   },
   {
@@ -123,6 +171,64 @@ Examples:
 - Not supported: explained that the requested export format is not available and offered no workaround.
 - Not supported: answered that filtering by a custom field is not possible and offered to build a broader filter instead.`,
       },
+      {
+        version: 2,
+        released: false,
+        changes: [
+          "Filter results by outcome category, such as Completed, Partial or Not supported.",
+          "Topics are found within each category, so smaller groups such as unsupported requests stay visible.",
+          "Completed traces are hidden by default, so the view opens on runs that did not fully succeed.",
+        ],
+        outputDefinition: {
+          labels: {
+            description: "Where the run ended and whether that is confirmed.",
+            categories: [
+              "Not supported",
+              "Partial",
+              "Needs input",
+              "Unconfirmed",
+              "Completed",
+              "Not completed",
+            ],
+            shouldAllowMultipleMatches: false,
+            defaultHidden: ["Completed"],
+          },
+          clusteringMode: "per_label",
+        },
+        prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
+
+Choose the label from Not supported, Partial, Needs input, Unconfirmed, Completed, Not completed, and write summary describing the concrete result without repeating the label prefix in summary:
+- Not supported: the main request needs something the assistant, its tools or the application cannot do, and the run shows it, including a correct "no" to a "can I …?" question and a run that only offers a workaround.
+- Partial: part of the request was delivered and part was not, including a delivered workaround that covers part of an unsupported request.
+- Needs input: the run ends waiting on the user for a clarification or an approval, and the request itself is possible.
+- Unconfirmed: the assistant says an action happened, but no result confirms it.
+- Completed: the request was possible, and the requested answer was given or a tool result confirms the requested action.
+- Not completed: the run stopped, was blocked, or was declined without delivering a possible request.
+
+Decide the label in this order, starting from the end of this run (the last assistant message and the last tool results):
+1. Not supported if the main request needs a capability that the assistant, its tools or the application lacks, and the run shows that. This includes a user who asks whether something is possible ("can I …?") and gets a correct "no", and a run that only offers a workaround for the user to choose or confirm.
+2. Partial if part of the request was delivered, including a delivered workaround that covers part of an unsupported request.
+3. Needs input if the run ends waiting on the user for a clarification or an approval, and the request itself is possible.
+4. Unconfirmed if the assistant says an action happened but no result confirms it.
+5. Completed if the requested answer was given or a tool result confirms the requested action.
+6. Otherwise Not completed.
+- Base the state on results, not on the assistant's words. A tool result confirms an action; a message saying "done" does not. A returned draft is a delivered draft, not a sent message.
+- For questions, explanations, and analyses, the delivered answer is the result.
+- Name the concrete deliverable or stopping point, not just the state. Mention remaining work only when the transcript shows it.
+- Say where the run stopped, not why something failed, unless the reason is itself the result, as with a declined request.
+- Use Not supported only when the transcript shows the capability is missing: the assistant states the limitation, or a tool rejects the unsupported option. A run that tries and fails, gives up, or attempts an unsupported option and returns a wrong or partial result is Not completed or Partial, not Not supported.
+- For Not supported, name the kind of capability that is missing (a chart type, an export format, a widget option, editing a read-only item), not the user's data.
+
+Status: applicable whenever the run has a final response or result, including failures. insufficient_input when no response or result survives. Do not use not_applicable.
+
+Examples (label -> summary):
+- Completed -> returned a SQL query that filters orders by signup month.
+- Unconfirmed -> said the meeting was booked, but no calendar tool result confirms it.
+- Needs input -> asked which of two accounts the transfer should come from.
+- Not completed -> stopped after the payments tool failed, without answering the user.
+- Not supported -> explained that the requested export format is not available and offered no workaround.
+- Not supported -> answered that filtering by a custom field is not possible and offered to build a broader filter instead.`,
+      },
     ],
   },
   {
@@ -163,14 +269,16 @@ Examples:
   },
 ];
 
-export const latestBuiltInTopicFacetVersion = (facet: BuiltInTopicFacet) =>
-  facet.versions[facet.versions.length - 1];
+/** The newest released version, as new projects get it and updates offer it. */
+export const latestReleasedBuiltInTopicFacetVersion = (
+  facet: BuiltInTopicFacet,
+) => facet.versions.filter(({ released }) => released !== false).at(-1)!;
 
-/** The newest version of each built-in facet, as new projects get it. */
+/** The newest released version of each built-in facet, as new projects get it. */
 export const DEFAULT_TOPIC_FACETS = BUILT_IN_TOPIC_FACETS.map((facet) => ({
   name: facet.name,
   description: facet.description,
-  prompt: latestBuiltInTopicFacetVersion(facet).prompt,
+  prompt: latestReleasedBuiltInTopicFacetVersion(facet).prompt,
 }));
 
 export type TopicFacetUpdate = {
@@ -190,7 +298,7 @@ export function resolveBuiltInTopicFacetUpdate(
 ): TopicFacetUpdate | null {
   const entry = catalog.find(({ name }) => name === facet.name);
   if (!entry) return null;
-  const latest = latestBuiltInTopicFacetVersion(entry);
+  const latest = latestReleasedBuiltInTopicFacetVersion(entry);
   if (facet.version >= latest.version) return null;
   return {
     facetId: facet.id,
@@ -198,7 +306,12 @@ export function resolveBuiltInTopicFacetUpdate(
     currentVersion: facet.version,
     latestVersion: latest.version,
     changes: entry.versions
-      .filter(({ version }) => version > facet.version)
+      .filter(
+        ({ version, released }) =>
+          version > facet.version &&
+          version <= latest.version &&
+          released !== false,
+      )
       .flatMap(({ changes }) => changes),
   };
 }

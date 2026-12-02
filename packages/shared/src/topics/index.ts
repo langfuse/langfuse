@@ -7,7 +7,7 @@ import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 export {
   BUILT_IN_TOPIC_FACETS,
   DEFAULT_TOPIC_FACETS,
-  latestBuiltInTopicFacetVersion,
+  latestReleasedBuiltInTopicFacetVersion,
   resolveBuiltInTopicFacetUpdate,
   type BuiltInTopicFacet,
   type BuiltInTopicFacetVersion,
@@ -416,11 +416,86 @@ export function reportedTopicSummaryState(
     : state;
 }
 
+export const topicFacetClusteringModeSchema = z.enum(["per_label", "global"]);
+export type TopicFacetClusteringMode = z.infer<
+  typeof topicFacetClusteringModeSchema
+>;
+
+export const topicFacetLabelsDefinitionSchema = z
+  .object({
+    description: z.string().trim().max(500).optional(),
+    categories: z
+      .array(z.string().trim().min(1).max(64))
+      .min(2, "Add at least 2 categories.")
+      .max(20, "Use at most 20 categories."),
+    shouldAllowMultipleMatches: z.literal(false).default(false),
+    defaultHidden: z.array(z.string().trim().min(1).max(64)).default([]),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    const categorySet = new Set<string>();
+    value.categories.forEach((category, index) => {
+      const normalized = category.toLowerCase();
+      if (seen.has(normalized)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Categories must be unique.",
+          path: ["categories", index],
+        });
+        return;
+      }
+      seen.add(normalized);
+      categorySet.add(category);
+    });
+    value.defaultHidden.forEach((label, index) => {
+      if (!categorySet.has(label)) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Default hidden labels must match a defined category.",
+          path: ["defaultHidden", index],
+        });
+      }
+    });
+  });
+export type TopicFacetLabelsDefinition = z.infer<
+  typeof topicFacetLabelsDefinitionSchema
+>;
+
+export const topicFacetOutputDefinitionSchema = z.object({
+  labels: topicFacetLabelsDefinitionSchema.optional(),
+  clusteringMode: topicFacetClusteringModeSchema.default("per_label"),
+});
+export type TopicFacetOutputDefinition = z.infer<
+  typeof topicFacetOutputDefinitionSchema
+>;
+
+/** Returns the primary single-select category label for a summary or topic, if any. */
+export function primaryTopicLabel(
+  labels: readonly string[] | undefined,
+): string | null {
+  return labels?.[0] ?? null;
+}
+
+/** Strips a redundant leading "<Label>: " prefix when displaying a summary alongside its label badge. */
+export function stripLeadingTopicLabel(
+  summary: string,
+  labels: readonly string[] | undefined,
+): string {
+  const label = primaryTopicLabel(labels);
+  if (!label) return summary;
+  const trimmed = summary.trim();
+  const prefix = `${label}:`;
+  if (trimmed.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase())
+    return summary;
+  return trimmed.slice(prefix.length).trimStart();
+}
+
 export interface TopicFacetVersion {
   projectId: string;
   facetId: string;
   version: number;
   prompt: string;
+  outputDefinition?: TopicFacetOutputDefinition | null;
   createdAt: string;
 }
 export interface TopicFacet {
@@ -454,6 +529,7 @@ export type TopicSummary = z.infer<typeof topicSourceSchema> & {
   unitStartTime: string;
   state: TopicSummaryState;
   summary: string;
+  labels?: string[];
   embedding: number[];
   transcriptId: string;
   transcriptVersion: string;
