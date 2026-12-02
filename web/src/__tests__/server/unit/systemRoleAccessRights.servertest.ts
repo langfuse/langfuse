@@ -171,6 +171,17 @@ describe("systemRoleAccessRights", () => {
     expect(viewerProjectActions).not.toContain("scores:save");
   });
 
+  it.each([
+    ["VIEWER", "MEMBER"],
+    ["MEMBER", "ADMIN"],
+    ["ADMIN", "OWNER"],
+  ] as const)("grants %s's project actions to %s", (lower, higher) => {
+    const missing = projectRoleAccessRights[lower].filter(
+      (action) => !projectRoleAccessRights[higher].includes(action),
+    );
+    expect(missing).toEqual([]);
+  });
+
   it("keys every definition by its own id", () => {
     for (const [key, definition] of Object.entries(systemRoleAccessRights)) {
       expect(definition.id).toBe(key);
