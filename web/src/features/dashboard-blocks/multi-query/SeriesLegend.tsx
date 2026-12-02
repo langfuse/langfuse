@@ -27,42 +27,22 @@ export function SeriesLegend({
   );
   const seriesCount = series.length;
 
-  // Observe the fixed result area, not the legend's content-driven height.
+  // The legend is one line: as many series as fit, the rest behind "+N".
   useLayoutEffect(() => {
     const root = container.current;
     const measurement = measurementRow.current;
-    const resultArea = root?.parentElement;
-    if (!root || !measurement || !resultArea) return;
+    if (!root || !measurement) return;
     const measure = () => {
       const items = Array.from(measurement.children) as HTMLElement[];
       const overflow = items.pop();
       const gap =
         Number.parseFloat(getComputedStyle(measurement).columnGap) || 0;
-      const rowHeight = Math.max(
-        overflow?.offsetHeight ?? 0,
-        ...items.map((item) => item.offsetHeight),
-      );
-      const maxRows = Math.min(
-        3,
-        Math.max(
-          1,
-          Math.floor((resultArea.clientHeight * 0.2 + gap) / (rowHeight + gap)),
-        ),
-      );
       const width = root.clientWidth;
-      if (width === 0 || rowHeight === 0) return;
-      const fits = (widths: number[]) => {
-        let rows = 1;
-        let used = 0;
-        for (const itemWidth of widths) {
-          if (used > 0 && used + gap + itemWidth > width) {
-            rows++;
-            used = 0;
-          }
-          used += (used > 0 ? gap : 0) + itemWidth;
-        }
-        return rows <= maxRows;
-      };
+      if (width === 0) return;
+      const fits = (widths: number[]) =>
+        widths.reduce((used, itemWidth) => used + itemWidth, 0) +
+          gap * (widths.length - 1) <=
+        width;
       const widths = items.map((item) => item.getBoundingClientRect().width);
       let count = widths.length;
       while (
@@ -80,7 +60,6 @@ export function SeriesLegend({
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(resultArea);
     observer.observe(root);
     for (const child of measurement.children) observer.observe(child);
     return () => observer.disconnect();
@@ -103,8 +82,8 @@ export function SeriesLegend({
       onClick={() => onToggle(item.id)}
       title={item.label}
       className={cn(
-        "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs focus-visible:ring-2",
-        expanded ? "w-full" : "max-w-[calc(100cqi_-_3rem)]",
+        "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 text-left text-xs focus-visible:ring-2",
+        expanded ? "w-full py-1" : "max-w-[calc(100cqi_-_3rem)] py-0.5",
         hidden.has(item.id) ? "text-muted-foreground" : "text-foreground",
       )}
     >
@@ -187,7 +166,7 @@ export function SeriesLegend({
                 {itemButton(item)}
               </span>
             ))}
-            <span className="shrink-0 px-1.5 py-1 text-xs">
+            <span className="shrink-0 px-1.5 py-0.5 text-xs">
               +{series.length}
             </span>
           </div>
@@ -205,7 +184,7 @@ export function SeriesLegend({
                 type="button"
                 aria-label="Show all chart series"
                 aria-expanded={open}
-                className="text-muted-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1.5 py-1 text-xs"
+                className="text-muted-foreground hover:bg-muted shrink-0 cursor-pointer rounded px-1.5 py-0.5 text-xs"
               >
                 +{series.length - visibleCount}
               </button>

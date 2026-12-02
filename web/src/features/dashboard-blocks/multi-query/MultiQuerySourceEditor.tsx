@@ -280,14 +280,6 @@ export function MultiQuerySourceEditor({
             }}
           />
         </EditorFieldRow>
-        {source.metrics.length > 1 && (
-          <EditorFieldRow label="Aggregate">
-            <p className="text-muted-foreground text-xs">
-              This saved query has several aggregates. They are preserved below.
-              For another aggregate, add a separate query.
-            </p>
-          </EditorFieldRow>
-        )}
         {source.metrics.map((metric, metricIndex) => (
           <EditorFieldRow
             key={metric.id}
