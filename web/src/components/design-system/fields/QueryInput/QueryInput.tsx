@@ -1964,9 +1964,8 @@ function QueryInputEditor({
                 size === "large" ? "top-1.25" : "top-0.75",
                 "bg-background text-muted-foreground font-sans text-xs",
                 "hover:text-foreground transition-colors",
-                // Match the app's focus ring (ring-ring) instead of the browser's
-                // default blue outline, like the shared Button used elsewhere.
-                "ring-offset-background focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden",
+                // Keyboard focus of an outline Button.
+                "focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3 focus-visible:outline-hidden",
               )}
             >
               <WandSparkles size="base" aria-hidden="true" />

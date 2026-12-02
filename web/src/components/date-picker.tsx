@@ -331,6 +331,9 @@ export function TimeRangePicker({
             variant="outline"
             className={cn(
               "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal",
+              // Callers pass a scrolling wrapper that hugs the trigger and would
+              // clip an outer focus halo.
+              "focus-visible:ring-inset",
               !timeRange && "text-muted-foreground",
               // Let the trigger shrink below content so the label truncates in
               // a tight header instead of widening the row.
