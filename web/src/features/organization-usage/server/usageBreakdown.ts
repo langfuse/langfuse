@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { type PrismaClient } from "@langfuse/shared/src/db";
 import {
   CORRECTION_SCORES_BILLABLE_FROM,

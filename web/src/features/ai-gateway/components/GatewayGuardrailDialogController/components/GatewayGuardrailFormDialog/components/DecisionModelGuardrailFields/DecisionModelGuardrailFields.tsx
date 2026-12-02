@@ -324,7 +324,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                   }
                   value={selectedPickerValue}
                   options={discoveredModelGroups}
-                  customOption={
+                  getAdditionalOption={() =>
                     connections && connections.length > 0
                       ? CUSTOM_MODEL_OPTION
                       : undefined
