@@ -1,5 +1,4 @@
 import {
-  assembleTranscript,
   assembleTranscriptContext,
   getObservationByIdFromEventsTable,
   getObservationsForTraceFromEventsTable,
@@ -83,14 +82,11 @@ export async function loadTraceTranscript(
     timestamp: Date;
     /** Use root observation I/O when no generation/tool transcript exists. */
     fallbackToRootIO?: boolean;
+    /** Measure the worker-stored V1 envelope against TRACE_TRANSCRIPT_MAX_CHARACTERS. */
+    checkSizeLimit?: { trace: TraceSizeLimitContext };
   } & (
-    | { context: "session"; filter?: FilterState; checkSizeLimit?: never }
-    | {
-        context: "other";
-        filter?: never;
-        /** Measure the worker-stored V1 envelope against TRACE_TRANSCRIPT_MAX_CHARACTERS. */
-        checkSizeLimit?: { trace: TraceSizeLimitContext };
-      }
+    | { context: "session"; filter?: FilterState }
+    | { context: "other"; filter?: never }
   ),
 ): Promise<{
   transcript: SessionTranscript | null;
@@ -187,14 +183,8 @@ export async function loadTraceTranscript(
     }
     return TRANSCRIPT_OBSERVATION_TYPES.has(o.type) ? [] : [o];
   });
-  const orderedObservations = orderObservations(observations);
-  const assembled = checkSizeLimit
-    ? assembleTranscriptContext(orderedObservations)
-    : null;
-  let transcript = checkSizeLimit
-    ? (assembled?.transcript ?? null)
-    : assembleTranscript(orderedObservations);
-  const executionIssues = assembled?.executionIssues ?? [];
+  const assembled = assembleTranscriptContext(orderObservations(observations));
+  let transcript = assembled?.transcript ?? null;
   if (!transcript && trace.fallbackToRootIO) {
     const root = structure.observations.find(
       (observation) =>
@@ -241,20 +231,19 @@ export async function loadTraceTranscript(
       }
     }
   }
-  const tooLarge = checkSizeLimit
-    ? isTraceTranscriptTooLarge({
-        transcript,
-        executionIssues,
-        trace: checkSizeLimit.trace,
-        fallbackTimestamp: trace.timestamp,
-      })
-    : undefined;
   return {
     transcript: withToolObservationStatus(transcript, contentById),
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
       content.totalCount > MAX_TRANSCRIPT_OBSERVATIONS,
-    ...(tooLarge !== undefined ? { tooLarge } : {}),
+    tooLarge: checkSizeLimit
+      ? isTraceTranscriptTooLarge({
+          transcript,
+          executionIssues: assembled?.executionIssues ?? [],
+          trace: checkSizeLimit.trace,
+          fallbackTimestamp: trace.timestamp,
+        })
+      : undefined,
   };
 }
 

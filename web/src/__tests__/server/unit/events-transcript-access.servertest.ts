@@ -221,7 +221,7 @@ describe("events transcript access", () => {
       projectId: "listed-project-id",
       traceId: "trace-id",
     });
-    expect("tooLarge" in uncheckedResult).toBe(false);
+    expect(uncheckedResult.tooLarge).toBeUndefined();
     expect(uncheckedResult.transcript).not.toBeNull();
 
     const smallResult = await caller.events.transcriptByTraceId({

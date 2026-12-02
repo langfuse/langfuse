@@ -591,27 +591,14 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const loaded = await loadTraceTranscript(
-            input.context === "other"
-              ? {
-                  projectId: input.projectId,
-                  traceId: input.traceId,
-                  timestamp,
-                  fallbackToRootIO: input.fallbackToRootIO,
-                  context: "other",
-                  ...(input.checkSizeLimit
-                    ? { checkSizeLimit: { trace: ctx.trace } }
-                    : {}),
-                }
-              : {
-                  projectId: input.projectId,
-                  traceId: input.traceId,
-                  timestamp,
-                  fallbackToRootIO: input.fallbackToRootIO,
-                  context: "session",
-                  filter: input.filter,
-                },
-          );
+          const loaded = await loadTraceTranscript({
+            ...input,
+            timestamp,
+            checkSizeLimit:
+              input.context === "other" && input.checkSizeLimit
+                ? { trace: ctx.trace }
+                : undefined,
+          });
           audit.refs(
             (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
@@ -619,13 +606,7 @@ export const eventsRouter = createTRPCRouter({
               ),
             ),
           );
-          return {
-            transcript: loaded.tooLarge ? null : loaded.transcript,
-            cutoff: loaded.cutoff,
-            ...(loaded.tooLarge !== undefined
-              ? { tooLarge: loaded.tooLarge }
-              : {}),
-          };
+          return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
         },
       );
     },

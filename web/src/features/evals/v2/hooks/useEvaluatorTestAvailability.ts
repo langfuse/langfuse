@@ -4,10 +4,23 @@ import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluato
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { getScoreOutputValidation } from "@/src/features/evals/v2/fns/scoreOutput/getScoreOutputValidation";
 import { useEvaluatorSetupSample } from "@/src/features/evals/v2/hooks/useEvaluatorSetupSample";
-import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import {
+  useEvaluatorTraceSample,
+  type TraceTranscriptUnavailableReason,
+} from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { selectHasValidModel } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
+
+const TRACE_TEST_UNAVAILABLE_MESSAGES: Record<
+  TraceTranscriptUnavailableReason,
+  string
+> = {
+  no_messages: "This trace has no messages to evaluate.",
+  too_large: "This trace transcript is too large to evaluate.",
+  too_many_observations:
+    "This trace has more observations than an evaluator test reads.",
+};
 
 export function useEvaluatorTestAvailability(projectId: string) {
   const sampleObject = useEvaluatorSetupSample(projectId);
@@ -52,11 +65,8 @@ export function useEvaluatorTestAvailability(projectId: string) {
   }
   if (isTraceTarget) {
     if (!selectedObservation) return "Select a sample trace first.";
-    if (traceSample.unavailableReason === "too_large") {
-      return "This trace transcript is too large to evaluate.";
-    }
-    if (traceSample.unavailableReason === "no_messages") {
-      return "This trace has no messages to evaluate.";
+    if (traceSample.unavailableReason) {
+      return TRACE_TEST_UNAVAILABLE_MESSAGES[traceSample.unavailableReason];
     }
     if (traceSample.error) {
       return `Couldn't load the selected trace: ${traceSample.error}`;

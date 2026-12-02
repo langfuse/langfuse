@@ -9,7 +9,10 @@ import type { SampleObservation } from "@/src/features/evals/v2/components/Evalu
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { api } from "@/src/utils/api";
 
-export type TraceTranscriptUnavailableReason = "no_messages" | "too_large";
+export type TraceTranscriptUnavailableReason =
+  | "no_messages"
+  | "too_large"
+  | "too_many_observations";
 
 /** The transcript of one sample's trace, keyed like the eval reads it. */
 export function useTraceSampleTranscript({
@@ -31,31 +34,31 @@ export function useTraceSampleTranscript({
     },
     { enabled: enabled && Boolean(sample?.traceId) },
   );
-  const tooLarge = query.isSuccess && query.data.tooLarge === true;
+  const hasMessages = (query.data?.transcript?.threads ?? []).some(
+    (thread) =>
+      (thread.conversationHistory?.length ?? 0) > 0 ||
+      thread.currentTurn.messages.length > 0,
+  );
+  let unavailableReason: TraceTranscriptUnavailableReason | null = null;
+  if (query.isSuccess) {
+    if (query.data.cutoff) unavailableReason = "too_many_observations";
+    else if (query.data.tooLarge) unavailableReason = "too_large";
+    else if (!hasMessages) unavailableReason = "no_messages";
+  }
   const sourceObject = useMemo(
     () =>
-      query.data?.transcript && !tooLarge
+      query.data?.transcript && !unavailableReason
         ? {
             [TRACE_TRANSCRIPT_EVAL_COLUMN]: toEvalVariables(
               query.data.transcript.threads,
             ),
           }
         : null,
-    [query.data, tooLarge],
+    [query.data, unavailableReason],
   );
-  const hasMessages = (query.data?.transcript?.threads ?? []).some(
-    (thread) =>
-      (thread.conversationHistory?.length ?? 0) > 0 ||
-      thread.currentTurn.messages.length > 0,
-  );
-  const hasNoMessages = query.isSuccess && !tooLarge && !hasMessages;
-  let unavailableReason: TraceTranscriptUnavailableReason | null = null;
-  if (tooLarge) unavailableReason = "too_large";
-  else if (hasNoMessages) unavailableReason = "no_messages";
 
   return {
     sourceObject,
-    cutoff: query.data?.cutoff ?? false,
     isPending: query.isPending && query.fetchStatus !== "idle",
     unavailableReason,
     error: query.error?.message ?? null,
