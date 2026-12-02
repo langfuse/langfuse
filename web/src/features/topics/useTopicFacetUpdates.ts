@@ -39,7 +39,7 @@ export function useTopicFacetUpdates(projectId: string) {
           phase: backfill.status,
           done: backfill.done,
           total: backfill.total,
-          deadlineAt: backfill.deadlineAt,
+          endsAt: backfill.expectedEndAt ?? backfill.deadlineAt,
           error: backfill.error,
         }
       : null;

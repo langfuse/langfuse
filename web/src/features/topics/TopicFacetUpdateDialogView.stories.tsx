@@ -1,4 +1,5 @@
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
+import { costEstimateFixture } from "@/.storybook/fixtures/topicCostEstimateFixture";
 import { fn } from "storybook/test";
 import preview from "../../../.storybook/preview";
 import { TopicFacetUpdateDialogView } from "./TopicFacetUpdateDialogView";
@@ -36,8 +37,14 @@ export const SingleUpdate = meta.story({
   args: {
     updates: [sentiment],
     maps,
-    perTraceUsd: 0.0026,
-    estimate: null,
+    costEstimate: {
+      estimate: costEstimateFixture({}, 0.0026),
+      modelPrice: null,
+      facetCount: 1,
+      starting: false,
+      error: null,
+      onStart: fn(),
+    },
     submitting: false,
     error: null,
     onSubmit: fn(),
@@ -58,8 +65,14 @@ export const TwoUpdatesNotEstimated = meta.story({
       },
     ],
     maps,
-    perTraceUsd: null,
-    estimate: { starting: false, onStart: fn() },
+    costEstimate: {
+      estimate: null,
+      modelPrice: null,
+      facetCount: 2,
+      starting: false,
+      error: null,
+      onStart: fn(),
+    },
     submitting: false,
     error: null,
     onSubmit: fn(),
