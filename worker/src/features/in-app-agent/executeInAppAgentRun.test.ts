@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createOrgProjectAndApiKey, logger } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { createOrgMembership } from "@langfuse/shared/memberships";
+import { replaceRolesForPrincipal } from "@langfuse/shared/rbac/server";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import { IN_APP_AGENT_TOOL_APPROVAL_EVENT_NAME } from "@langfuse/shared/in-app-agent";
 import { IN_APP_AGENT_RUN_MAX_DURATION_MS } from "@langfuse/shared/in-app-agent/server/tunables";
@@ -246,6 +247,7 @@ async function seedBackgroundRun(opts?: {
   status?: string;
   aiFeaturesEnabled?: boolean;
   alwaysAllowedTools?: string[];
+  supportAccess?: boolean;
 }) {
   const { projectId } = await createOrgProjectAndApiKey();
   const project = await prisma.project.findUniqueOrThrow({
@@ -261,11 +263,23 @@ async function seedBackgroundRun(opts?: {
   const user = await prisma.user.create({
     data: { email: `bg-${randomUUID()}@langfuse.com`, name: "bg-user" },
   });
-  await createOrgMembership(prisma, {
-    orgId: project.orgId,
-    userId: user.id,
-    role: "MEMBER",
-  });
+  if (opts?.supportAccess) {
+    // What a ConductorOne grant leaves behind: no membership, an expiring VIEWER assignment.
+    await replaceRolesForPrincipal(prisma, {
+      tenantId: OrganizationId(project.orgId),
+      ownerId: OrganizationId(project.orgId),
+      principalId: UserId(user.id),
+      roleId: SystemRoleId("VIEWER"),
+      tags: ["source:c1"],
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    });
+  } else {
+    await createOrgMembership(prisma, {
+      orgId: project.orgId,
+      userId: user.id,
+      role: "MEMBER",
+    });
+  }
   const conversation = await prisma.inAppAgentConversation.create({
     data: {
       id: createConversationId(),
@@ -1073,6 +1087,24 @@ describe("executeInAppAgentRun", () => {
     expect(unchanged.errorCode).toBe("agent_error");
     expect(unchanged.errorMessage).toBe("already terminal");
     expect(unchanged.finishedAt?.toISOString()).toBe(finishedAt.toISOString());
+  });
+
+  it("runs for a support access user as VIEWER with read-only tools", async () => {
+    const { projectId, run } = await seedBackgroundRun({
+      supportAccess: true,
+    });
+
+    scenarioRef.current = async ({ options }) => {
+      expect(options.langfuseMcp.toolPolicy.available).not.toContain(
+        "createTextPrompt",
+      );
+      await options.onComplete();
+      await options.onFinish();
+    };
+
+    await executeInAppAgentRun({ projectId, runId: run.id });
+
+    expect((await getRun(projectId, run.id)).status).toBe("SUCCEEDED");
   });
 
   it("fails revalidation at claim as FAILED (init_failed) when AI features are disabled", async () => {

@@ -282,7 +282,7 @@ function toAuditLogRecord(
     actor_email: actor.type === "SYSTEM" ? "" : (actor.email ?? ""),
     user_org_role: actor.type === "USER" ? (actor.orgRole ?? "") : "",
     user_project_role: actor.type === "USER" ? (actor.projectRole ?? "") : "",
-    support_access: actor.type === "USER" && actor.supportAccess === true,
+    support_access: actor.type !== "SYSTEM" && actor.supportAccess === true,
     resource_type: event.resourceType,
     resource_id: event.resourceId ?? "",
     resource_refs: event.resourceRefs,

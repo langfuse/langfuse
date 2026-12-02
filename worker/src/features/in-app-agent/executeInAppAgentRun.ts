@@ -1,5 +1,5 @@
-import { hasProjectAccessByRole, type Role } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
+import { hasProjectAccessByRole } from "@langfuse/shared";
+import { prisma, Role } from "@langfuse/shared/src/db";
 import {
   getLangfuseAIAwsProfile,
   getLangfuseAITraceSinkParams,
@@ -709,7 +709,25 @@ async function resolveUserProjectAccess(params: {
     where: { userId: params.userId, orgId: params.orgId },
   });
 
-  if (!orgMembership) return null;
+  if (!orgMembership) {
+    // ConductorOne support access has no membership, only an expiring VIEWER assignment tagged "source:c1".
+    const supportGrant = await prisma.roleAssignment.findFirst({
+      where: {
+        userId: params.userId,
+        orgId: params.orgId,
+        projectId: null,
+        tags: { has: "source:c1" },
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (!supportGrant) return null;
+    return {
+      projectRole: Role.VIEWER,
+      email: user.email,
+      v4BetaEnabled: user.v4BetaEnabled,
+    };
+  }
 
   const projectMembership = await prisma.projectMembership.findFirst({
     where: {

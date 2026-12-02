@@ -15,6 +15,10 @@ import {
 
 import { stageAccessEvent } from "@/src/ee/features/access-audit-log/server/stageAccessEvent";
 import {
+  getActiveSupportAccessGrants,
+  parseSupportAccess,
+} from "@/src/ee/features/support-access/server/supportAccess";
+import {
   canRecordAccessEvents,
   isAccessAuditLogEnabled,
   type AccessAuditOrg,
@@ -117,14 +121,23 @@ async function toApiKeyReaderActor(reader: ApiKeyReader) {
     where: { id: reader.apiKeyId },
     select: {
       createdByUserId: true,
-      createdByUser: { select: { name: true, email: true } },
+      createdByUser: {
+        select: { name: true, email: true, supportAccess: true },
+      },
     },
   });
   const userId = apiKey?.createdByUserId ?? undefined;
+  // A support user's Halo run reads through the grant, like their session.
+  const supportAccess =
+    userId !== undefined &&
+    getActiveSupportAccessGrants(
+      parseSupportAccess(apiKey?.createdByUser?.supportAccess ?? null),
+    ).some((grant) => grant.orgId === reader.orgId);
   return toApiKeyActor(
     reader.apiKeyId,
     userId,
     userId ? apiKey?.createdByUser : undefined,
+    supportAccess,
   );
 }
 
@@ -134,7 +147,9 @@ async function recordApiKeyAccess(
   request: () => AuditRequestContext | undefined,
   read: AccessRead | (() => AccessRead),
 ): Promise<void> {
-  if (!canRecordAccessEvents()) return;
+  const actor = await toApiKeyReaderActor(reader);
+  const supportAccess = actor.type === "API_KEY" && actor.supportAccess;
+  if (!canRecordAccessEvents({ supportAccess })) return;
   // Credentials without an org, such as the admin key, carry no opt-in.
   const auditOrg =
     reader.accessAuditLogEnabled === null
@@ -144,13 +159,15 @@ async function recordApiKeyAccess(
           plan: reader.plan,
           accessAuditLogEnabled: reader.accessAuditLogEnabled,
         };
-  if (!auditOrg || !isAccessAuditLogEnabled(auditOrg)) return;
+  if (!auditOrg || !isAccessAuditLogEnabled(auditOrg, { supportAccess })) {
+    return;
+  }
 
   await stageAccessEvent({
     ...(typeof read === "function" ? read() : read),
     orgId: auditOrg.orgId,
     projectId: reader.projectId,
-    actor: await toApiKeyReaderActor(reader),
+    actor,
     surface,
     request: request(),
   });

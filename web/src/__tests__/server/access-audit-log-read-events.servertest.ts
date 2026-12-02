@@ -314,6 +314,50 @@ describe("access events on the MCP getScore tool", () => {
     ]);
   });
 
+  it("records an in-app agent read by a support access user as support access", async () => {
+    const fixture = await setupOrg(false);
+    const user = await prisma.user.create({
+      data: {
+        email: `${randomUUID()}@example.com`,
+        name: "Support User",
+        supportAccess: {
+          [fixture.orgId]: {
+            role: "VIEWER",
+            expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          },
+        },
+      },
+    });
+    const apiKey = await createApiKey(prisma, {
+      tenant: OrganizationId(fixture.orgId),
+      scope: ProjectId(fixture.projectId),
+      role: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+      createdBy: UserId(user.id),
+      isInAppAgentKey: true,
+    });
+    const score = createTraceScore({ project_id: fixture.projectId });
+    await createScoresCh([score]);
+    const context: ServerContext = {
+      ...(await mcpContext(fixture)),
+      apiKeyId: apiKey.id,
+      publicKey: apiKey.publicKey,
+      inAppAgent: { permissions: "read" },
+    };
+
+    await handleGetScore({ scoreId: score.id }, context);
+
+    expect(await accessEvents(fixture.orgId)).toEqual([
+      expect.objectContaining({
+        surface: "mcp",
+        actor: expect.objectContaining({
+          type: "API_KEY",
+          userId: user.id,
+          supportAccess: true,
+        }),
+      }),
+    ]);
+  });
+
   it("fails the call when the event cannot be recorded", async () => {
     const fixture = await setupOrg(true);
     const score = createTraceScore({ project_id: fixture.projectId });

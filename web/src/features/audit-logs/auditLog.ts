@@ -374,6 +374,7 @@ export function toApiKeyActor(
   apiKeyId: string,
   userId: string | undefined,
   creator: { name?: string | null; email?: string | null } | null | undefined,
+  supportAccess = false,
 ): StagedAuditLogActor {
   const systemActor = getSystemAuditLogActorForApiKeyId(apiKeyId);
   if (systemActor) return systemActor;
@@ -383,6 +384,7 @@ export function toApiKeyActor(
     userId,
     name: creator?.name ?? undefined,
     email: creator?.email ?? undefined,
+    supportAccess: supportAccess || undefined,
   };
 }
 
