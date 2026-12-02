@@ -5,6 +5,7 @@ import type {
   Role,
 } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
+import type { GatewayBudgetStatus } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
 import {
   DEFAULT_GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
   type GatewaySpendBudgetAlertThreshold,
@@ -15,6 +16,10 @@ import {
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
+import {
+  searchGatewayGroups,
+  searchGatewayUsers,
+} from "@/src/features/ai-gateway/server/gatewayEntitySearch";
 import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "./gatewayDefaultSpendLimits";
 import type { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
 import { GATEWAY_SPEND_LIMIT_DTO_SELECT } from "./gatewaySpendLimitDto";
@@ -130,7 +135,8 @@ export class GatewaySpendLimitRepository {
     searchQuery?: string;
     userIds?: string[];
     groupIds?: string[];
-    budget: SubjectBudgetFilter;
+    status: GatewayBudgetStatus;
+    hasDefault: boolean;
     /** Without a page, all of them. */
     page?: { page: number; limit: number };
   }) {
@@ -148,6 +154,11 @@ export class GatewaySpendLimitRepository {
     };
 
     if (params.scope === "API_KEY") {
+      const keyBudgetWhere = toApiKeyBudgetWhere(
+        params.status,
+        params.hasDefault,
+      );
+      if (keyBudgetWhere === false) return { totalCount: 0, rows: [] };
       const ownerFilters = gatewayApiKeyOwnerFilter({
         organizationId: params.organizationId,
         userIds: params.userIds,
@@ -158,10 +169,7 @@ export class GatewaySpendLimitRepository {
         gatewayAssociation: { isNot: null },
         ...(params.searchQuery && gatewayApiKeySearch(params.searchQuery)),
         ...(ownerFilters.length > 0 && { AND: ownerFilters }),
-        ...(params.budget === "with" && { gatewaySpendLimits: { some: {} } }),
-        ...(params.budget === "without" && {
-          gatewaySpendLimits: { none: {} },
-        }),
+        ...(keyBudgetWhere ?? {}),
       };
       const [keys, totalCount] = await Promise.all([
         this.prisma.apiKey.findMany({
@@ -211,8 +219,10 @@ export class GatewaySpendLimitRepository {
     if (params.scope === "GROUP") {
       const groupBudgetWhere = toGroupBudgetWhere(
         params.organizationId,
-        params.budget,
+        params.status,
+        params.hasDefault,
       );
+      if (groupBudgetWhere === false) return { totalCount: 0, rows: [] };
       const where: Prisma.GroupWhereInput = {
         orgId: params.organizationId,
         ...(search && { displayName: search }),
@@ -265,15 +275,13 @@ export class GatewaySpendLimitRepository {
       };
     }
 
-    const userLimitWhere = {
-      organizationId: params.organizationId,
-      scope: "USER" as const,
-    };
     const userBudgetWhere = toUserBudgetWhere({
       organizationId: params.organizationId,
-      budget: params.budget,
-      limitWhere: userLimitWhere,
+      status: params.status,
+      hasDefault: params.hasDefault,
+      limitWhere: { organizationId: params.organizationId, scope: "USER" },
     });
+    if (userBudgetWhere === false) return { totalCount: 0, rows: [] };
     const userAndFilters: Prisma.OrganizationMembershipWhereInput[] = [];
     if (userBudgetWhere) userAndFilters.push(userBudgetWhere);
     if (params.groupIds && params.groupIds.length > 0) {
@@ -432,53 +440,17 @@ export class GatewaySpendLimitRepository {
     searchQuery?: string;
     limit: number;
   }) {
-    const search = params.searchQuery
-      ? ({
-          contains: escapeSqlLikePattern(params.searchQuery),
-          mode: "insensitive",
-        } as const)
-      : undefined;
-
     if (params.kind === "groups") {
-      const groups = await this.prisma.group.findMany({
-        where: {
-          orgId: params.organizationId,
-          ...(search && { displayName: search }),
-        },
-        select: {
-          id: true,
-          displayName: true,
-          _count: { select: { members: true } },
-        },
-        orderBy: [{ displayName: "asc" }, { id: "asc" }],
-        take: params.limit,
-      });
+      const groups = await searchGatewayGroups(this.prisma, params);
       return groups.map((group) => ({
         value: group.id,
-        label: group.displayName,
-        secondaryLabel: `${group._count.members} ${group._count.members === 1 ? "member" : "members"}`,
+        label: group.name,
+        secondaryLabel: `${group.memberCount} ${group.memberCount === 1 ? "member" : "members"}`,
       }));
     }
 
-    const memberships = await this.prisma.organizationMembership.findMany({
-      where: {
-        orgId: params.organizationId,
-        role: { in: params.memberRoles },
-        user: {
-          email: { not: null },
-          ...(search && { OR: [{ name: search }, { email: search }] }),
-        },
-      },
-      select: {
-        user: { select: { id: true, name: true, email: true } },
-      },
-      orderBy: [
-        { user: { name: { sort: "asc", nulls: "last" } } },
-        { userId: "asc" },
-      ],
-      take: params.limit,
-    });
-    return memberships.map(({ user }) => ({
+    const users = await searchGatewayUsers(this.prisma, params);
+    return users.map((user) => ({
       value: user.id,
       label: user.name || (user.email ?? user.id),
       secondaryLabel: user.name && user.email ? user.email : undefined,
@@ -633,95 +605,95 @@ export class GatewaySpendLimitRepository {
   }
 }
 
-type SubjectBudgetFilter =
-  | "any"
-  | "with"
-  | "without"
-  | "inherited"
-  | "unbudgeted"
-  | "withEffective"
-  | "withGroupTotal";
+function toApiKeyBudgetWhere(
+  status: GatewayBudgetStatus,
+  hasDefault: boolean,
+): Prisma.ApiKeyWhereInput | null | false {
+  switch (status) {
+    case "all":
+      return null;
+    case "budgeted":
+      return { gatewaySpendLimits: { some: {} } };
+    case "default":
+      return hasDefault ? { gatewaySpendLimits: { none: {} } } : false;
+    case "unlimited":
+      return hasDefault ? false : { gatewaySpendLimits: { none: {} } };
+    case "exceeded":
+      return hasDefault ? null : { gatewaySpendLimits: { some: {} } };
+  }
+}
 
 function toGroupBudgetWhere(
   organizationId: string,
-  budget: SubjectBudgetFilter,
-): Prisma.GroupWhereInput | null {
+  status: GatewayBudgetStatus,
+  hasDefault: boolean,
+): Prisma.GroupWhereInput | null | false {
   const anyGroupLimit = {
     organizationId,
     scope: { in: ["GROUP" as const, "GROUP_MEMBER_DEFAULT" as const] },
   };
-  const totalLimit = { organizationId, scope: "GROUP" as const };
-
-  switch (budget) {
-    case "any":
+  switch (status) {
+    case "all":
       return null;
-    case "with":
+    case "budgeted":
       return { gatewaySpendLimits: { some: anyGroupLimit } };
-    case "without":
-    case "unbudgeted":
-      return { gatewaySpendLimits: { none: anyGroupLimit } };
-    case "withGroupTotal":
-      return { gatewaySpendLimits: { some: totalLimit } };
-    case "inherited":
-    case "withEffective":
-      return null;
+    case "default":
+      return hasDefault
+        ? { gatewaySpendLimits: { none: anyGroupLimit } }
+        : false;
+    case "unlimited":
+      return hasDefault
+        ? false
+        : { gatewaySpendLimits: { none: anyGroupLimit } };
+    case "exceeded":
+      return {
+        gatewaySpendLimits: { some: { organizationId, scope: "GROUP" } },
+      };
   }
 }
 
 function toUserBudgetWhere(params: {
   organizationId: string;
-  budget: SubjectBudgetFilter;
+  status: GatewayBudgetStatus;
+  hasDefault: boolean;
   limitWhere: { organizationId: string; scope: "USER" };
-}): Prisma.OrganizationMembershipWhereInput | null {
-  const groupLimitWhere = {
-    organizationId: params.organizationId,
-    scope: "GROUP_MEMBER_DEFAULT" as const,
-  };
-  const hasGroupLimit: Prisma.OrganizationMembershipWhereInput = {
-    groupMemberships: {
-      some: {
-        group: {
-          orgId: params.organizationId,
-          gatewaySpendLimits: { some: groupLimitWhere },
+}): Prisma.OrganizationMembershipWhereInput | null | false {
+  const groupLimitFilter = {
+    group: {
+      orgId: params.organizationId,
+      gatewaySpendLimits: {
+        some: {
+          organizationId: params.organizationId,
+          scope: "GROUP_MEMBER_DEFAULT" as const,
         },
       },
     },
   };
-  const noGroupLimit: Prisma.OrganizationMembershipWhereInput = {
-    groupMemberships: {
-      none: {
-        group: {
-          orgId: params.organizationId,
-          gatewaySpendLimits: { some: groupLimitWhere },
-        },
-      },
-    },
+  const hasOwnLimit: Prisma.OrganizationMembershipWhereInput = {
+    user: { gatewaySpendLimits: { some: params.limitWhere } },
+  };
+  const noOwnLimit: Prisma.OrganizationMembershipWhereInput = {
+    user: { gatewaySpendLimits: { none: params.limitWhere } },
   };
 
-  switch (params.budget) {
-    case "any":
-    case "withGroupTotal":
+  switch (params.status) {
+    case "all":
       return null;
-    case "with":
-      return { user: { gatewaySpendLimits: { some: params.limitWhere } } };
-    case "without":
-      return { user: { gatewaySpendLimits: { none: params.limitWhere } } };
-    case "inherited":
-      return {
-        user: { gatewaySpendLimits: { none: params.limitWhere } },
-        ...hasGroupLimit,
-      };
-    case "unbudgeted":
-      return {
-        user: { gatewaySpendLimits: { none: params.limitWhere } },
-        ...noGroupLimit,
-      };
-    case "withEffective":
-      return {
-        OR: [
-          { user: { gatewaySpendLimits: { some: params.limitWhere } } },
-          hasGroupLimit,
-        ],
-      };
+    case "budgeted":
+      return hasOwnLimit;
+    case "default":
+      return params.hasDefault
+        ? noOwnLimit
+        : { ...noOwnLimit, groupMemberships: { some: groupLimitFilter } };
+    case "unlimited":
+      return params.hasDefault
+        ? false
+        : { ...noOwnLimit, groupMemberships: { none: groupLimitFilter } };
+    case "exceeded":
+      return params.hasDefault
+        ? null
+        : {
+            OR: [hasOwnLimit, { groupMemberships: { some: groupLimitFilter } }],
+          };
   }
 }

@@ -12,6 +12,10 @@ import {
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
+import {
+  searchGatewayGroups,
+  searchGatewayUsers,
+} from "@/src/features/ai-gateway/server/gatewayEntitySearch";
 import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 const GUARDRAIL_SELECT = {
@@ -400,49 +404,11 @@ export class GatewayGuardrailRepository {
     includeGroups?: boolean;
     limit: number;
   }) {
-    const search = params.searchQuery
-      ? ({
-          contains: escapeSqlLikePattern(params.searchQuery),
-          mode: "insensitive",
-        } as const)
-      : undefined;
-
-    const [groups, memberships, apiKeys] = await Promise.all([
+    const [groups, users, apiKeys] = await Promise.all([
       params.includeGroups === false
         ? Promise.resolve([])
-        : this.prisma.group.findMany({
-            where: {
-              orgId: params.organizationId,
-              ...(search && { displayName: search }),
-            },
-            select: {
-              id: true,
-              displayName: true,
-              _count: { select: { members: true } },
-            },
-            orderBy: [{ displayName: "asc" }, { id: "asc" }],
-            take: params.limit,
-          }),
-      this.prisma.organizationMembership.findMany({
-        where: {
-          orgId: params.organizationId,
-          role: { in: params.memberRoles },
-          user: {
-            email: { not: null },
-            ...(search && { OR: [{ name: search }, { email: search }] }),
-          },
-        },
-        select: {
-          user: {
-            select: { id: true, name: true, email: true },
-          },
-        },
-        orderBy: [
-          { user: { name: { sort: "asc", nulls: "last" } } },
-          { userId: "asc" },
-        ],
-        take: params.limit,
-      }),
+        : searchGatewayGroups(this.prisma, params),
+      searchGatewayUsers(this.prisma, params),
       this.prisma.apiKey.findMany({
         where: {
           ...gatewayApiKeyWhere({ organizationId: params.organizationId }),
@@ -463,16 +429,8 @@ export class GatewayGuardrailRepository {
     ]);
 
     return {
-      groups: groups.map((group) => ({
-        id: group.id,
-        name: group.displayName,
-        memberCount: group._count.members,
-      })),
-      users: memberships.map(({ user }) => ({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-      })),
+      groups,
+      users,
       apiKeys: apiKeys.map((apiKey) => ({
         id: apiKey.id,
         name: apiKey.note ?? apiKey.displaySecretKey,
