@@ -91,9 +91,10 @@ import {
   GatewayExternalGuardrailApiKeySchema,
   isExternalGuardrailType,
   guardrailScopeChecksOutput,
+  parseContainsWordsText,
   resolveSupportedGuardrailScope,
-  splitContainsWordsText,
   supportsEntireInputScope,
+  validateContainsWordsText,
   validateSecretPrefix,
   type DecisionModelGuardrailTestQuestionResult,
   type GatewayGuardrailPreset,
@@ -279,11 +280,12 @@ function createGuardrailFormSchema(
         return;
       }
       if (templateKind === "contains") {
-        if (splitContainsWordsText(values.containsText).length === 0) {
+        const error = validateContainsWordsText(values.containsText);
+        if (error) {
           ctx.addIssue({
             code: "custom",
             path: ["containsText"],
-            message: "Enter at least one word or phrase to match",
+            message: error,
           });
         }
         return;
@@ -368,21 +370,27 @@ export type ExternalGuardrailTestControl = {
   ) => void;
 };
 
-type CustomRegexPreviewResult = {
+export type RegexPreviewConfig = {
+  presets?: GatewayGuardrailPreset[];
+  secretPrefixes?: string[];
+  containsWords?: string[];
+  customRegex?: string;
+};
+
+type RegexPreviewResult = {
   valid: boolean;
   error?: string;
   errorCode?: string;
-  wordCount?: number;
   matches: Array<{ start: number; end: number }>;
   truncated?: boolean;
 };
 
-export type CustomRegexPreviewControl = {
-  pattern: string;
+export type RegexPreviewControl = {
+  configKey: string;
   text: string;
   isFetching: boolean;
-  result: CustomRegexPreviewResult | null;
-  onChange: (pattern: string, text: string) => void;
+  result: RegexPreviewResult | null;
+  onChange: (config: RegexPreviewConfig, text: string) => void;
 };
 
 export type GatewayGuardrailFormDialogProps = {
@@ -399,7 +407,7 @@ export type GatewayGuardrailFormDialogProps = {
   bedrockRoleAuth?: GatewayBedrockRoleAuthState;
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
   gatewayModelsHref?: string;
-  customRegexPreview?: CustomRegexPreviewControl;
+  regexPreview?: RegexPreviewControl;
   targetPicker: GatewayGuardrailTargetPicker;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -419,7 +427,7 @@ export function GatewayGuardrailFormDialog({
   bedrockRoleAuth,
   decisionModelConnections,
   gatewayModelsHref,
-  customRegexPreview,
+  regexPreview,
   targetPicker,
   isSubmitting,
   errorMessage,
@@ -484,10 +492,10 @@ export function GatewayGuardrailFormDialog({
   const selectedAction = form.watch("action");
   const selectedScope = form.watch("scope");
   const checksOutput = guardrailScopeChecksOutput(selectedScope);
-  const isContains = templateKind === "contains";
-  const rawContainsWords = useMemo(
-    () => (isContains ? splitContainsWordsText(containsText) : []),
-    [isContains, containsText],
+  const parsedContains = useMemo(
+    () =>
+      templateKind === "contains" ? parseContainsWordsText(containsText) : [],
+    [templateKind, containsText],
   );
   const guardrailType = getGuardrailTypeForTemplate(templateKind);
   const capabilities = GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[guardrailType];
@@ -535,38 +543,37 @@ export function GatewayGuardrailFormDialog({
       ? externalTest.outcome
       : null;
 
-  const isCustomRegex = templateKind === "custom_regex";
-  const usesGatewayPreview = isCustomRegex || isContains;
-  const previewInput = isContains ? containsText : customRegex;
-  const activeCustomRegexPreview =
-    usesGatewayPreview &&
-    customRegexPreview &&
-    customRegexPreview.pattern === previewInput
-      ? customRegexPreview.result
+  const currentPreviewConfig = toPreviewConfig(templateKind, {
+    presets: selectedPresets,
+    secretPrefixes,
+    containsWords: parsedContains,
+    customRegex,
+  });
+  const currentPreviewKey = !isExternal
+    ? JSON.stringify(currentPreviewConfig)
+    : null;
+  const activeRegexPreview =
+    !isExternal && regexPreview && regexPreview.configKey === currentPreviewKey
+      ? regexPreview.result
       : null;
-  const customRegexServerError =
-    activeCustomRegexPreview && !activeCustomRegexPreview.valid
-      ? (activeCustomRegexPreview.error ??
-        (isContains
-          ? "Enter valid words or phrases"
-          : "Invalid regular expression"))
+  const regexServerError =
+    activeRegexPreview && !activeRegexPreview.valid
+      ? (activeRegexPreview.error ?? "Invalid guardrail pattern")
       : undefined;
-  const customRegexServerErrorCode =
-    activeCustomRegexPreview && !activeCustomRegexPreview.valid
-      ? activeCustomRegexPreview.errorCode
+  const regexServerErrorCode =
+    activeRegexPreview && !activeRegexPreview.valid
+      ? activeRegexPreview.errorCode
       : undefined;
-  const isCurrentCustomRegexPreview =
-    Boolean(activeCustomRegexPreview?.valid) &&
-    customRegexPreview?.text ===
+  const isCurrentRegexPreview =
+    Boolean(activeRegexPreview?.valid) &&
+    regexPreview?.text ===
       testText.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH);
-  const customRegexMatches = isCurrentCustomRegexPreview
-    ? (activeCustomRegexPreview?.matches ?? [])
+  const previewMatches = isCurrentRegexPreview
+    ? (activeRegexPreview?.matches ?? [])
     : [];
-  const customRegexTruncated = isCurrentCustomRegexPreview
-    ? Boolean(activeCustomRegexPreview?.truncated)
+  const previewTruncated = isCurrentRegexPreview
+    ? Boolean(activeRegexPreview?.truncated)
     : false;
-  const containsEntryCount =
-    activeCustomRegexPreview?.wordCount ?? rawContainsWords.length;
 
   const toFormValues = (
     values: GuardrailFormSchemaValues,
@@ -641,7 +648,7 @@ export function GatewayGuardrailFormDialog({
           : initialValues.secretPrefixes,
       containsWords:
         templateKind === "contains"
-          ? splitContainsWordsText(values.containsText)
+          ? parseContainsWordsText(values.containsText)
           : initialValues.containsWords,
       customRegex:
         templateKind === "custom_regex"
@@ -654,14 +661,21 @@ export function GatewayGuardrailFormDialog({
     };
   };
 
+  const handleContainsTextChange = (nextText: string) => {
+    regexPreview?.onChange(
+      { containsWords: parseContainsWordsText(nextText) },
+      testText,
+    );
+  };
+
   const handleCustomRegexChange = (nextPattern: string) => {
-    customRegexPreview?.onChange(nextPattern, testText);
+    regexPreview?.onChange({ customRegex: nextPattern }, testText);
   };
 
   const handleTestTextChange = (nextText: string) => {
     setTestText(nextText);
-    if (usesGatewayPreview) {
-      customRegexPreview?.onChange(previewInput, nextText);
+    if (!isExternal) {
+      regexPreview?.onChange(currentPreviewConfig, nextText);
     }
   };
 
@@ -691,6 +705,13 @@ export function GatewayGuardrailFormDialog({
       shouldValidate: true,
       shouldDirty: true,
     });
+    regexPreview?.onChange(
+      {
+        presets: nextPresets,
+        secretPrefixes: templateKind === "secrets" ? secretPrefixes : [],
+      },
+      testText,
+    );
   };
 
   const handleDecisionModelSelect = (
@@ -713,6 +734,10 @@ export function GatewayGuardrailFormDialog({
       shouldDirty: true,
     });
     form.trigger("presets").catch(() => undefined);
+    regexPreview?.onChange(
+      { presets: selectedPresets, secretPrefixes: nextPrefixes },
+      testText,
+    );
   };
 
   const limitFeedbackReason = getLimitFeedbackReason(errorMessage);
@@ -788,10 +813,10 @@ export function GatewayGuardrailFormDialog({
               availablePresets={availablePresets}
               selectedPresets={selectedPresets}
               secretPrefixes={secretPrefixes}
-              containsEntryCount={containsEntryCount}
+              containsEntryCount={parsedContains.length}
               customRegexLength={customRegex.length}
-              customRegexErrorMessage={customRegexServerError}
-              customRegexErrorCode={customRegexServerErrorCode}
+              regexServerErrorMessage={regexServerError}
+              regexServerErrorCode={regexServerErrorCode}
               selectedAction={selectedAction}
               isEditMode={isEditMode}
               hasSavedApiKey={hasSavedApiKey}
@@ -807,6 +832,7 @@ export function GatewayGuardrailFormDialog({
               }
               onPresetsChange={handlePresetsChange}
               onSecretPrefixesChange={handleSecretPrefixesChange}
+              onContainsTextChange={handleContainsTextChange}
               onCustomRegexChange={handleCustomRegexChange}
               onContactSupport={
                 onContactSupport ? handleRuleSizeContactSupport : undefined
@@ -975,7 +1001,6 @@ export function GatewayGuardrailFormDialog({
         {!isExternal || templateKind === "decision_model" ? (
           <GuardrailTestAside
             templateKind={templateKind}
-            usesGatewayPreview={usesGatewayPreview}
             testText={testText}
             onTestTextChange={handleTestTextChange}
             selectedAction={selectedAction}
@@ -983,10 +1008,8 @@ export function GatewayGuardrailFormDialog({
             isTesting={isTesting}
             decisionModelTestOutcome={decisionModelTestOutcome}
             onTestDecisionModel={handleTestDecisionModel}
-            selectedPresets={selectedPresets}
-            secretPrefixes={secretPrefixes}
-            gatewayMatches={customRegexMatches}
-            gatewayMatchesTruncated={customRegexTruncated}
+            previewMatches={previewMatches}
+            previewTruncated={previewTruncated}
           />
         ) : null}
       </div>
@@ -1008,7 +1031,7 @@ export function GatewayGuardrailFormDialog({
           text={submitLabel}
           loading={isSubmitting}
           disabled={
-            !form.formState.isValid || Boolean(customRegexServerError) || isBusy
+            !form.formState.isValid || Boolean(regexServerError) || isBusy
           }
         />
       </footer>
@@ -1024,8 +1047,8 @@ type TemplateRuleFieldsProps = {
   secretPrefixes: readonly string[];
   containsEntryCount: number;
   customRegexLength: number;
-  customRegexErrorMessage?: string;
-  customRegexErrorCode?: string;
+  regexServerErrorMessage?: string;
+  regexServerErrorCode?: string;
   selectedAction: GatewayGuardrailUiAction;
   isEditMode: boolean;
   hasSavedApiKey: boolean;
@@ -1038,6 +1061,7 @@ type TemplateRuleFieldsProps = {
   presetErrorMessage?: string;
   onPresetsChange: (presets: GatewayGuardrailPreset[]) => void;
   onSecretPrefixesChange: (prefixes: string[]) => void;
+  onContainsTextChange: (text: string) => void;
   onCustomRegexChange: (pattern: string) => void;
   onContactSupport?: () => void;
 };
@@ -1050,8 +1074,8 @@ function TemplateRuleFields({
   secretPrefixes,
   containsEntryCount,
   customRegexLength,
-  customRegexErrorMessage,
-  customRegexErrorCode,
+  regexServerErrorMessage,
+  regexServerErrorCode,
   selectedAction,
   isEditMode,
   hasSavedApiKey,
@@ -1064,6 +1088,7 @@ function TemplateRuleFields({
   presetErrorMessage,
   onPresetsChange,
   onSecretPrefixesChange,
+  onContainsTextChange,
   onCustomRegexChange,
   onContactSupport,
 }: TemplateRuleFieldsProps) {
@@ -1121,13 +1146,13 @@ function TemplateRuleFields({
             value={field.value}
             onChange={(nextValue) => {
               field.onChange(nextValue);
-              onCustomRegexChange(nextValue);
+              onContainsTextChange(nextValue);
             }}
             onBlur={field.onBlur}
             entryCount={containsEntryCount}
-            errorMessage={fieldState.error?.message ?? customRegexErrorMessage}
+            errorMessage={fieldState.error?.message ?? regexServerErrorMessage}
             errorCode={
-              fieldState.error?.message ? undefined : customRegexErrorCode
+              fieldState.error?.message ? undefined : regexServerErrorCode
             }
             onContactSupport={onContactSupport}
           />
@@ -1149,9 +1174,9 @@ function TemplateRuleFields({
             }}
             onBlur={field.onBlur}
             charCount={customRegexLength}
-            errorMessage={fieldState.error?.message ?? customRegexErrorMessage}
+            errorMessage={fieldState.error?.message ?? regexServerErrorMessage}
             errorCode={
-              fieldState.error?.message ? undefined : customRegexErrorCode
+              fieldState.error?.message ? undefined : regexServerErrorCode
             }
             onContactSupport={onContactSupport}
           />
@@ -1820,6 +1845,25 @@ function ContainsWordListField({
   );
 }
 
+function toPreviewConfig(
+  templateKind: GatewayGuardrailTemplateKind,
+  values: {
+    presets: GatewayGuardrailPreset[];
+    secretPrefixes: string[];
+    containsWords: string[];
+    customRegex: string;
+  },
+): RegexPreviewConfig {
+  if (templateKind === "custom_regex")
+    return { customRegex: values.customRegex };
+  if (templateKind === "contains")
+    return { containsWords: values.containsWords };
+  return {
+    presets: values.presets,
+    secretPrefixes: templateKind === "secrets" ? values.secretPrefixes : [],
+  };
+}
+
 function getLimitFeedbackReason(
   errorMessage: string | null,
 ): GatewayGuardrailsLimitFeedbackReason | null {
@@ -1857,7 +1901,6 @@ function toExternalConfigFormValues(
 
 function GuardrailTestAside({
   templateKind,
-  usesGatewayPreview,
   testText,
   onTestTextChange,
   selectedAction,
@@ -1865,13 +1908,10 @@ function GuardrailTestAside({
   isTesting,
   decisionModelTestOutcome,
   onTestDecisionModel,
-  selectedPresets,
-  secretPrefixes,
-  gatewayMatches,
-  gatewayMatchesTruncated,
+  previewMatches,
+  previewTruncated,
 }: {
   templateKind: GatewayGuardrailTemplateKind;
-  usesGatewayPreview: boolean;
   testText: string;
   onTestTextChange: (value: string) => void;
   selectedAction: GatewayGuardrailUiAction;
@@ -1879,10 +1919,8 @@ function GuardrailTestAside({
   isTesting: boolean;
   decisionModelTestOutcome: ExternalGuardrailTestControl["outcome"];
   onTestDecisionModel: () => void;
-  selectedPresets: GatewayGuardrailPreset[];
-  secretPrefixes: string[];
-  gatewayMatches: Array<{ start: number; end: number }>;
-  gatewayMatchesTruncated: boolean;
+  previewMatches: Array<{ start: number; end: number }>;
+  previewTruncated: boolean;
 }) {
   if (templateKind === "decision_model") {
     return (
@@ -1905,13 +1943,8 @@ function GuardrailTestAside({
       <GatewayGuardrailTestInput
         value={testText}
         onChange={onTestTextChange}
-        presets={usesGatewayPreview ? [] : selectedPresets}
-        secretPrefixes={templateKind === "secrets" ? secretPrefixes : undefined}
-        customMatches={usesGatewayPreview ? gatewayMatches : undefined}
-        customMatchesTruncated={
-          usesGatewayPreview ? gatewayMatchesTruncated : undefined
-        }
-        usesGatewayPreview={usesGatewayPreview}
+        matches={previewMatches}
+        truncated={previewTruncated}
       />
     </aside>
   );

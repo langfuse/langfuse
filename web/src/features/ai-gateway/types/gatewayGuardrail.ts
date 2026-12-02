@@ -12,11 +12,13 @@ import { z } from "zod/v4";
 import {
   GATEWAY_DECISION_MODEL_MAX_RULE_BYTES,
   GATEWAY_DECISION_MODEL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+  GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_REDACTION_LABEL_LENGTH,
   GATEWAY_GUARDRAIL_MAX_SECRET_PREFIXES,
   GATEWAY_GUARDRAIL_SCOPES,
+  GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
@@ -32,6 +34,41 @@ const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
 
 function escapeRegexLiteral(literal: string) {
   return literal.replace(REGEX_META_CHARS, "\\$&");
+}
+
+function getSimpleCasePair(char: string): [string, string] | null {
+  const lower = char.toLowerCase();
+  const upper = char.toUpperCase();
+  // Require a round-tripping 1-to-1 pair so compiled classes and dedup agree
+  // (excludes ß/SS, İ/i\u0307, ı, ς, ẞ).
+  if (
+    lower !== upper &&
+    [...lower].length === 1 &&
+    [...upper].length === 1 &&
+    lower.toUpperCase() === upper &&
+    upper.toLowerCase() === lower
+  ) {
+    return [upper, lower];
+  }
+  return null;
+}
+
+function escapeContainsWordCaseInsensitive(literal: string) {
+  let out = "";
+  for (const char of literal) {
+    const pair = getSimpleCasePair(char);
+    out += pair ? `[${pair[0]}${pair[1]}]` : escapeRegexLiteral(char);
+  }
+  return out;
+}
+
+export function foldContainsWord(value: string) {
+  let out = "";
+  for (const char of value) {
+    const pair = getSimpleCasePair(char);
+    out += pair ? pair[1] : char;
+  }
+  return out;
 }
 
 function escapeAsciiCaseInsensitive(literal: string) {
@@ -361,7 +398,15 @@ export const GatewayGuardrailPresetSchema = z.enum(
 );
 
 /** Printable ASCII without whitespace (0x21-0x7E). */
-export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
+const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
+
+const INVALID_CONTAINS_WORD_CHAR_REGEX = /[\p{Cc}\p{Cs}]/u;
+const CONTAINS_WORD_INVALID_CHAR_MESSAGE =
+  "Entries cannot contain control characters or invalid Unicode characters";
+
+function isValidContainsWord(value: string) {
+  return !INVALID_CONTAINS_WORD_CHAR_REGEX.test(value);
+}
 
 const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
 
@@ -605,10 +650,25 @@ export const GatewayGuardrailSecretPrefixesSchema = z
     `At most ${GATEWAY_GUARDRAIL_MAX_SECRET_PREFIXES} custom secret prefixes are allowed`,
   );
 
+const GatewayGuardrailContainsWordSchema = z
+  .string()
+  .trim()
+  .transform((value) => value.normalize("NFC"))
+  .pipe(
+    z
+      .string()
+      .min(1, "Word entries cannot be empty")
+      .max(
+        GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+        `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
+      )
+      .refine(isValidContainsWord, CONTAINS_WORD_INVALID_CHAR_MESSAGE),
+  );
+
 export const GatewayGuardrailContainsListSchema = z
-  .array(z.string().trim().min(1, "Word entries cannot be empty"))
+  .array(GatewayGuardrailContainsWordSchema)
   .max(
-    GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS * 2,
+    GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
     `At most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS} entries are allowed`,
   );
 
@@ -802,18 +862,43 @@ export const GatewayRegexGuardrailConfigSchema = z.object({
   customRegex: z.string().optional(),
 });
 
+function presetPatterns(preset: string): readonly string[] {
+  return Object.hasOwn(GATEWAY_GUARDRAIL_PRESETS, preset)
+    ? GATEWAY_GUARDRAIL_PRESETS[preset as GatewayGuardrailPreset].patterns
+    : [];
+}
+
 export function isKnownGuardrailPreset(
   preset: string,
 ): preset is GatewayGuardrailPreset {
   return Object.hasOwn(GATEWAY_GUARDRAIL_PRESETS, preset);
 }
 
-/** Splits newline-separated textarea input into trimmed non-empty lines. */
-export function splitContainsWordsText(text: string): string[] {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+/**
+ * Compiles one custom secret prefix into an ASCII-mode regex matching the
+ * escaped prefix + >=16 token chars, bounded by explicit non-token characters.
+ */
+function compileSecretPrefixPattern(prefix: string): string {
+  const escaped = escapeRegexLiteral(prefix);
+  return `(?:^|[^A-Za-z0-9_-])(?<__lf_match>${escaped}[A-Za-z0-9_-]{${GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH},})(?:$|[^A-Za-z0-9_-])`;
+}
+
+/**
+ * Compiles a "contains" word list into one escaped alternation with simple
+ * Unicode case folding and ASCII word boundaries.
+ */
+function compileContainsPattern(words: readonly string[]): string | null {
+  const deduped = deduplicateContainsWords(words);
+  if (deduped.length === 0) return null;
+  // Longest first so phrases win over shorter prefixes in leftmost-first engines.
+  const sorted = [...deduped].sort((a, b) => b.length - a.length);
+  const alternatives = sorted.map(escapeContainsWordCaseInsensitive);
+  return `(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:${alternatives.join("|")}))(?:$|[^A-Za-z0-9_])`;
+}
+
+/** Parses newline-separated words/phrases and deduplicates using compiled case folding. */
+export function parseContainsWordsText(text: string): string[] {
+  return deduplicateContainsWords(text.split(/\r?\n/));
 }
 
 export function validateSecretPrefix(prefix: string): string | null {
@@ -827,4 +912,70 @@ export function validateSecretPrefix(prefix: string): string | null {
     return "Prefixes must be printable ASCII with no whitespace";
   }
   return null;
+}
+
+export function validateContainsWordsText(text: string): string | null {
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (lines.length === 0) return "Enter at least one word or phrase to match";
+  const deduped = deduplicateContainsWords(lines);
+  if (deduped.length > GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS) {
+    return `At most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS} entries are allowed`;
+  }
+  for (const word of deduped) {
+    if (word.length > GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH) {
+      return `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`;
+    }
+    if (!isValidContainsWord(word)) {
+      return CONTAINS_WORD_INVALID_CHAR_MESSAGE;
+    }
+  }
+  return null;
+}
+
+export function deduplicateContainsWords(words: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of words) {
+    const normalized = raw.trim().normalize("NFC");
+    if (!normalized) continue;
+    const key = foldContainsWord(normalized);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
+/** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
+export function compileGuardrailConfigPatterns(config: {
+  presets?: readonly string[];
+  secretPrefixes?: readonly string[];
+  containsWords?: readonly string[];
+  customRegex?: string | null;
+}): string[] {
+  const patterns: string[] = [];
+  for (const preset of config.presets ?? []) {
+    patterns.push(...presetPatterns(preset));
+  }
+  for (const prefix of config.secretPrefixes ?? []) {
+    if (
+      prefix.length >= GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH &&
+      prefix.length <= GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH &&
+      PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(prefix)
+    ) {
+      patterns.push(compileSecretPrefixPattern(prefix));
+    }
+  }
+  const validContains = (config.containsWords ?? []).filter((word) =>
+    isValidContainsWord(word.trim()),
+  );
+  const containsPattern = compileContainsPattern(validContains);
+  if (containsPattern) patterns.push(containsPattern);
+  if (config.customRegex && config.customRegex.length > 0) {
+    patterns.push(config.customRegex);
+  }
+  return patterns;
 }

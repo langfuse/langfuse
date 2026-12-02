@@ -1,32 +1,35 @@
 import { useState } from "react";
 
-import type { CustomRegexPreviewControl } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/GatewayGuardrailFormDialog";
+import type {
+  RegexPreviewConfig,
+  RegexPreviewControl,
+} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/GatewayGuardrailFormDialog";
 import {
   GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { splitContainsWordsText } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import { api, sendAsPostOption } from "@/src/utils/api";
 
 const PREVIEW_DEBOUNCE_MS = 200;
 
-/** Validates a custom regex or keyword list and previews matches via the gateway WASM engine. */
+/** Validates a regex guardrail config and previews matches via the gateway WASM engine. */
 export function useGatewayGuardrailRegexPreview(params: {
   organizationId: string;
-  mode: "custom_regex" | "contains" | null;
-  initialPattern: string;
+  enabled: boolean;
+  initialConfig: RegexPreviewConfig;
   initialText: string;
-}): CustomRegexPreviewControl {
+}): RegexPreviewControl {
   const [input, setInput] = useState(() => ({
-    pattern: params.initialPattern,
+    config: params.initialConfig,
+    configKey: JSON.stringify(params.initialConfig),
     text: params.initialText,
   }));
 
   const debouncedUpdate = useDebounce(
-    (pattern: string, text: string) => {
-      setInput({ pattern, text });
+    (config: RegexPreviewConfig, text: string) => {
+      setInput({ config, configKey: JSON.stringify(config), text });
     },
     PREVIEW_DEBOUNCE_MS,
     false,
@@ -36,42 +39,42 @@ export function useGatewayGuardrailRegexPreview(params: {
     0,
     GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH,
   );
-  const canQueryRegex =
-    params.mode === "custom_regex" &&
-    input.pattern.length > 0 &&
-    input.pattern.length <= GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH;
-  const words =
-    params.mode === "contains" ? splitContainsWordsText(input.pattern) : [];
-  const canQueryContains =
-    params.mode === "contains" &&
-    words.length > 0 &&
-    words.length <= GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS * 2;
+  const { presets, secretPrefixes, containsWords, customRegex } = input.config;
+  const hasRule =
+    (presets?.length ?? 0) > 0 ||
+    (secretPrefixes?.length ?? 0) > 0 ||
+    ((containsWords?.length ?? 0) > 0 &&
+      (containsWords?.length ?? 0) <= GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS) ||
+    (customRegex !== undefined &&
+      customRegex.length > 0 &&
+      customRegex.length <= GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH);
+  const canQuery = params.enabled && hasRule;
 
-  const regexQuery = api.aiGateway.guardrails.previewRegex.useQuery(
+  const previewQuery = api.aiGateway.guardrails.previewRegex.useQuery(
     {
       orgId: params.organizationId,
-      pattern: input.pattern,
+      presets: presets && presets.length > 0 ? presets : undefined,
+      secretPrefixes:
+        secretPrefixes && secretPrefixes.length > 0
+          ? secretPrefixes
+          : undefined,
+      containsWords:
+        containsWords && containsWords.length > 0 ? containsWords : undefined,
+      customRegex: customRegex || undefined,
       text: boundedText,
     },
-    { ...sendAsPostOption, enabled: canQueryRegex, retry: false },
-  );
-  const containsQuery = api.aiGateway.guardrails.previewContainsWords.useQuery(
     {
-      orgId: params.organizationId,
-      words,
-      text: boundedText,
+      ...sendAsPostOption,
+      enabled: canQuery,
+      retry: false,
     },
-    { ...sendAsPostOption, enabled: canQueryContains, retry: false },
   );
-
-  const activeQuery = params.mode === "contains" ? containsQuery : regexQuery;
-  const canQuery = canQueryRegex || canQueryContains;
 
   return {
-    pattern: input.pattern,
+    configKey: input.configKey,
     text: boundedText,
-    isFetching: canQuery && activeQuery.isFetching,
-    result: canQuery ? (activeQuery.data ?? null) : null,
+    isFetching: canQuery && previewQuery.isFetching,
+    result: canQuery ? (previewQuery.data ?? null) : null,
     onChange: debouncedUpdate,
   };
 }

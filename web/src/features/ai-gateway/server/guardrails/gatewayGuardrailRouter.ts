@@ -330,7 +330,16 @@ export const gatewayGuardrailRouter = createTRPCRouter({
   previewRegex: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
-        pattern: z.string().max(GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH),
+        presets: z.array(GatewayGuardrailPresetSchema).optional(),
+        secretPrefixes: GatewayGuardrailSecretPrefixesSchema.optional(),
+        containsWords: z
+          .array(z.string())
+          .max(GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS)
+          .optional(),
+        customRegex: z
+          .string()
+          .max(GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH)
+          .optional(),
         text: z.string().max(GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
       }),
     )
@@ -340,27 +349,10 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         orgId: input.orgId,
       });
       return new GatewayGuardrailService(ctx.prisma).previewRegex({
-        pattern: input.pattern,
-        text: input.text,
-      });
-    }),
-
-  previewContainsWords: protectedOrganizationProcedureWithoutTracing
-    .input(
-      organizationInput.extend({
-        words: z
-          .array(z.string())
-          .max(GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS * 2),
-        text: z.string().max(GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
-      }),
-    )
-    .query(({ input, ctx }) => {
-      requireGatewayAdmin({
-        session: ctx.session,
-        orgId: input.orgId,
-      });
-      return new GatewayGuardrailService(ctx.prisma).previewContainsWords({
-        words: input.words,
+        presets: input.presets,
+        secretPrefixes: input.secretPrefixes,
+        containsWords: input.containsWords,
+        customRegex: input.customRegex,
         text: input.text,
       });
     }),

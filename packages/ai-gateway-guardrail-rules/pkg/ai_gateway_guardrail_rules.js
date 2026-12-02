@@ -1,26 +1,6 @@
 /* @ts-self-types="./ai_gateway_guardrail_rules.d.ts" */
 
 /**
- * Validates, NFC-normalizes, deduplicates, and compiles a keyword list.
- * @param {string[]} words
- * @param {number | null} [max_words]
- * @param {number | null} [max_word_length]
- * @returns {ContainsWordsResult}
- */
-function compile_contains_words(words, max_words, max_word_length) {
-    const val2 = +(isLikeNone(max_words) ? Number.MAX_SAFE_INTEGER : (max_words) >>> 0);
-    const val3 = +(isLikeNone(max_word_length) ? Number.MAX_SAFE_INTEGER : (max_word_length) >>> 0);
-    const ptr0 = passArrayJsValueToWasm0(words, wasm.__wbindgen_malloc);
-    const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.compile_contains_words(ptr0, len0, val2, val3);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-exports.compile_contains_words = compile_contains_words;
-
-/**
  * Validates a single pattern and returns UTF-16 match spans against `text`.
  * @param {string} pattern
  * @param {string} text

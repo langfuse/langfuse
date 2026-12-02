@@ -11,7 +11,7 @@ export interface MatchSpan {
 /**
  * Machine-readable reason a guardrail pattern or rule set failed validation.
  */
-export type ValidationErrorCode = "empty_pattern" | "matches_empty_string" | "unicode_not_allowed" | "unsupported_lookaround" | "unsupported_backreference" | "syntax_error" | "size_limit_exceeded" | "invalid_character" | "word_too_long" | "too_many_words";
+export type ValidationErrorCode = "empty_pattern" | "matches_empty_string" | "unicode_not_allowed" | "unsupported_lookaround" | "unsupported_backreference" | "syntax_error" | "size_limit_exceeded";
 
 /**
  * Result of validating a pattern and matching it against sample text.
@@ -24,17 +24,6 @@ export interface PreviewResult {
      * True when preview stopped early to stay within the per-call scan budget.
      */
     truncated: boolean;
-}
-
-/**
- * Result of validating, NFC-normalizing, deduplicating, and compiling a
- * keyword list into a single canonical ASCII-boundary regex pattern.
- */
-export interface ContainsWordsResult {
-    ok: boolean;
-    words: string[];
-    pattern?: string;
-    error?: ValidationError;
 }
 
 export interface Report {
@@ -54,11 +43,6 @@ export interface ValidationError {
     message: string;
 }
 
-
-/**
- * Validates, NFC-normalizes, deduplicates, and compiles a keyword list.
- */
-export function compile_contains_words(words: string[], max_words?: number | null, max_word_length?: number | null): ContainsWordsResult;
 
 /**
  * Validates a single pattern and returns UTF-16 match spans against `text`.

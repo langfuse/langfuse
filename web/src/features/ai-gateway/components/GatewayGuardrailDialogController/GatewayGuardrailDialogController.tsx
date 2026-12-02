@@ -536,7 +536,7 @@ function ConnectedGuardrailFormContent({
   ...props
 }: Omit<
   GatewayGuardrailFormDialogProps,
-  | "customRegexPreview"
+  | "regexPreview"
   | "bedrockRoleAuth"
   | "decisionModelConnections"
   | "gatewayModelsHref"
@@ -544,19 +544,17 @@ function ConnectedGuardrailFormContent({
   organizationId: string;
   guardrailId?: string;
 }) {
-  const previewMode =
-    props.templateKind === "custom_regex" || props.templateKind === "contains"
-      ? props.templateKind
-      : null;
+  const isExternal = Boolean(props.externalTest);
   const isBedrock = props.templateKind === "bedrock";
   const isDecisionModel = props.templateKind === "decision_model";
-  const customRegexPreview = useGatewayGuardrailRegexPreview({
+  const initialPreviewConfig = buildInitialPreviewConfig(
+    props.templateKind,
+    props.initialValues,
+  );
+  const regexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
-    mode: previewMode,
-    initialPattern:
-      previewMode === "contains"
-        ? props.initialValues.containsWords.join("\n")
-        : (props.initialValues.customRegex ?? ""),
+    enabled: !isExternal,
+    initialConfig: initialPreviewConfig,
     initialText: props.initialTestText ?? "",
   });
   const bedrockRoleAuth = useGatewayBedrockRoleAuth({
@@ -573,7 +571,7 @@ function ConnectedGuardrailFormContent({
   return (
     <GatewayGuardrailFormDialog
       {...props}
-      customRegexPreview={previewMode ? customRegexPreview : undefined}
+      regexPreview={!isExternal ? regexPreview : undefined}
       bedrockRoleAuth={isBedrock ? bedrockRoleAuth : undefined}
       decisionModelConnections={
         isDecisionModel ? decisionModelConnections : undefined
@@ -619,6 +617,23 @@ function getTestOutcome({
       data && "decisionModelResults" in data
         ? data.decisionModelResults
         : undefined,
+  };
+}
+
+function buildInitialPreviewConfig(
+  templateKind: GatewayGuardrailTemplateKind,
+  initialValues: GatewayGuardrailFormValues,
+) {
+  if (templateKind === "custom_regex") {
+    return { customRegex: initialValues.customRegex ?? "" };
+  }
+  if (templateKind === "contains") {
+    return { containsWords: initialValues.containsWords };
+  }
+  return {
+    presets: initialValues.presets,
+    secretPrefixes:
+      templateKind === "secrets" ? initialValues.secretPrefixes : [],
   };
 }
 

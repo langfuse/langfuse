@@ -4,11 +4,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 
 const require = createRequire(import.meta.url);
-const {
-  compile_contains_words,
-  preview,
-  validate,
-} = require("../pkg/ai_gateway_guardrail_rules.js");
+const { preview, validate } = require("../pkg/ai_gateway_guardrail_rules.js");
 
 const RULE_LIMIT_BYTES = 128 * 1024;
 const ORG_LIMIT_BYTES = 512 * 1024;
@@ -91,32 +87,22 @@ test("wasm32 preview returns UTF-16 match spans and typed validation errors", ()
     ["xxxy"],
   );
 
+  const bndText = "😀 zürich, foo,bar";
+  const bnd = preview(
+    String.raw`(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:[Zz][Üü]rich|foo|bar))(?:$|[^A-Za-z0-9_])`,
+    bndText,
+    RULE_LIMIT_BYTES,
+  );
+  assert.equal(bnd.valid, true);
+  assert.deepEqual(
+    bnd.matches.map(({ start, end }) => bndText.slice(start, end)),
+    ["zürich", "foo", "bar"],
+  );
+
   const adversarial =
     Array.from({ length: 80 }, (_, i) => `.+X${i}`).join("|") + "|.";
   const bounded = preview(adversarial, "é".repeat(4000), RULE_LIMIT_BYTES);
   assert.equal(bounded.valid, true);
   assert.equal(bounded.truncated, true);
   assert.ok(bounded.matches.length > 0);
-});
-
-test("wasm32 compiles non-ASCII contains words and previews __lf_match spans", () => {
-  const compiled = compile_contains_words(
-    ["Zu\u0308rich", "zürich", "Привет", "기밀문서"],
-    500,
-    100,
-  );
-  assert.equal(compiled.ok, true);
-  assert.deepEqual(compiled.words, ["Zürich", "Привет", "기밀문서"]);
-  assert.equal(
-    compile_contains_words(["bad\tword"], 500, 100).error?.code,
-    "invalid_character",
-  );
-
-  const sample = "😀 zürich, Zürichsee, ПРИВЕТ, 기밀문서를 보내 주세요";
-  const prev = preview(compiled.pattern, sample, RULE_LIMIT_BYTES);
-  assert.equal(prev.valid, true);
-  assert.deepEqual(
-    prev.matches.map(({ start, end }) => sample.slice(start, end)),
-    ["zürich", "ПРИВЕТ", "기밀문서"],
-  );
 });

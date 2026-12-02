@@ -194,17 +194,6 @@ export const CreateKeywordBlocklist = meta.story({
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: containsTemplate.sampleTestText,
-    customRegexPreview: {
-      pattern: "confidential\ninternal only",
-      text: containsTemplate.sampleTestText,
-      isFetching: false,
-      result: {
-        valid: true,
-        wordCount: 2,
-        matches: [{ start: 44, end: 57 }],
-      },
-      onChange: fn(),
-    },
     isSubmitting: false,
     errorMessage: null,
     onBack: fn(),
@@ -228,8 +217,8 @@ export const CreateCustomRegex = meta.story({
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: customRegexTemplate.sampleTestText,
-    customRegexPreview: {
-      pattern: String.raw`\bORD-\d{6}\b`,
+    regexPreview: {
+      configKey: JSON.stringify({ customRegex: String.raw`\bORD-\d{6}\b` }),
       text: customRegexTemplate.sampleTestText,
       isFetching: false,
       result: { valid: true, matches: [{ start: 6, end: 16 }] },
