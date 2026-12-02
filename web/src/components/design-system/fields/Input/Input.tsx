@@ -3,9 +3,13 @@ import { cva } from "class-variance-authority";
 import { InputControl } from "../internal/InputControl/InputControl";
 
 const inputVariants = cva(
-  "placeholder:text-muted-foreground text-sm disabled:cursor-not-allowed",
+  "placeholder:text-muted-foreground disabled:cursor-not-allowed",
   {
     variants: {
+      mono: {
+        true: "font-mono text-xs",
+        false: "text-sm",
+      },
       noCapture: {
         true: "ph-no-capture",
         false: null,
@@ -18,6 +22,9 @@ const inputVariants = cva(
         block: null,
         inline: "field-sizing-content",
       },
+    },
+    defaultVariants: {
+      mono: false,
     },
   },
 );
@@ -81,6 +88,8 @@ type InputProps = Pick<
 > & {
   allowPasswordManager?: boolean;
   error?: boolean;
+  /** Monospace text one type step smaller, for typed filter and query values. */
+  mono?: boolean;
   /** Keeps the input out of session replay. */
   noCapture?: boolean;
   /** Shaded label and/or decorative icon before the editable value. */
@@ -99,6 +108,7 @@ export function Input({
   allowPasswordManager,
   error,
   layout = "block",
+  mono,
   noCapture,
   prefix,
   valuePrefix,
@@ -112,11 +122,17 @@ export function Input({
         contentLayout="text"
         error={error}
         disabled={disabled}
+        mono={mono}
         prefix={prefix}
       >
         <input
           {...props}
-          className={inputVariants({ valuePrefixed: false, layout, noCapture })}
+          className={inputVariants({
+            valuePrefixed: false,
+            layout,
+            mono,
+            noCapture,
+          })}
           {...(!allowPasswordManager && { "data-1p-ignore": true })}
           ref={ref}
           disabled={disabled}
@@ -130,6 +146,7 @@ export function Input({
       contentLayout="none"
       error={error}
       disabled={disabled}
+      mono={mono}
       prefix={prefix}
     >
       <div
@@ -146,7 +163,12 @@ export function Input({
         </span>
         <input
           {...props}
-          className={inputVariants({ valuePrefixed: true, layout, noCapture })}
+          className={inputVariants({
+            valuePrefixed: true,
+            layout,
+            mono,
+            noCapture,
+          })}
           {...(!allowPasswordManager && { "data-1p-ignore": true })}
           ref={ref}
           disabled={disabled}

@@ -2130,6 +2130,7 @@ function TextFilterSection({
       {/* Input + Add button */}
       <div className="flex items-center gap-2 px-3">
         <DsInput
+          mono
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={(e) => {
