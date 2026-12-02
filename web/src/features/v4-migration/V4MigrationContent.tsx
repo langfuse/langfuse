@@ -505,6 +505,9 @@ export function V4MigrationDetailsContent({
   const capture = usePostHogClientCapture();
   const { openWithMode: openSupportDrawerWithMode } = useSupportDrawer();
   const uiCustomization = useUiCustomization();
+  const bookACallHref = uiCustomization
+    ? uiCustomization.bookACallHref
+    : "https://cal.com/team/langfuse/v4-upgrade";
 
   const routeProjectId = router.query.projectId;
   const projectId =
@@ -703,11 +706,11 @@ export function V4MigrationDetailsContent({
           >
             Email an engineer
           </button>
-          {!uiCustomization?.hideBookACall && (
+          {bookACallHref && (
             <>
               <span>·</span>
               <a
-                href="https://cal.com/team/langfuse/v4-upgrade"
+                href={bookACallHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>
