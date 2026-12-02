@@ -4,6 +4,7 @@ import {
   experimentTargetEvalVariableColumns,
   isTraceTranscriptEvalType,
   TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   type FilterState,
   type ModelConfig,
   type EvalTemplateSourceCodeLanguage,
@@ -275,6 +276,11 @@ const targetChange = (
 ) => {
   const promptMessages = starterPromptForTarget(state, targetObject);
   const stateKeys = starterStateKeysForTarget(state, targetObject);
+  const initialTraceFields =
+    targetObject === TopicsTargetObject &&
+    state.initialDefinition?.type === state.type
+      ? buildInitialVariableFields(state.initialDefinition)
+      : {};
   return {
     targetObject,
     selectedObservation: null,
@@ -288,10 +294,15 @@ const targetChange = (
               ...state,
               promptMessages,
               stateKeys,
-            }).mappings.map(({ variable }) => [
-              variable,
-              TRACE_TRANSCRIPT_DEFAULT_FIELD,
-            ]),
+            }).mappings.map(({ variable }) => {
+              const initialField = initialTraceFields[variable];
+              return [
+                variable,
+                initialField?.selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN
+                  ? initialField
+                  : TRACE_TRANSCRIPT_DEFAULT_FIELD,
+              ];
+            }),
           )
         : {},
   };

@@ -236,6 +236,13 @@ describe("createEvaluatorSetupStore", () => {
     store.getState().actions.applyDefinition(definition);
     expect(store.getState().variableFields).toEqual(storedFields);
 
+    store.getState().actions.setTargetObject(EvalTargetObject.EVENT);
+    store.getState().actions.setTargetObject(TopicsTargetObject);
+    expect(store.getState().variableFields).toEqual({
+      threads: storedFields.threads,
+      input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+    });
+
     const withoutTarget = createEvaluatorSetupStore({
       initialEvaluator: evaluator,
       mode: "edit",
