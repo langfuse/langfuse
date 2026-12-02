@@ -10,9 +10,6 @@ use super::rules::{find_media_reference_prefix, is_media_reference};
 use super::scanner::media_identity_from_encoded;
 
 const INLINE_MEDIA: &str = "inline_media";
-const BASE64_MARKER: &[u8] = b";base64,";
-/// A content type with parameters fits well within this many bytes.
-const MAX_DATA_URI_HEADER_BYTES: usize = 512;
 
 /// Return the rule that explains why a stored input or output differs, if any.
 pub(crate) fn mismatch_rule(ts: &str, rust: &str) -> Option<&'static str> {
@@ -88,11 +85,8 @@ fn inline_media(ts: &str, rust: &str) -> Option<&'static str> {
 
 /// The data URI that starts `text`, up to its last base64 character, with its reference.
 fn inline_data_uri(text: &[u8]) -> Option<(&str, String)> {
-    let header = text.get(..text.len().min(MAX_DATA_URI_HEADER_BYTES))?;
-    let body = header
-        .windows(BASE64_MARKER.len())
-        .position(|w| w == BASE64_MARKER)?
-        + BASE64_MARKER.len();
+    // The header ends at its first comma.
+    let body = text.iter().position(|&byte| byte == b',')? + 1;
     let encoded = text[body..]
         .iter()
         .take_while(|&&byte| is_base64_character(byte))
@@ -312,6 +306,16 @@ mod tests {
 
         assert_eq!(
             mismatch_rule(&ts, &ts.replace(replaced, reference)),
+            Some(INLINE_MEDIA)
+        );
+        // A header of any length the ingestion parser accepts.
+        let long = format!("data:image/png;name={};base64,Kio=", "a".repeat(600));
+        let (_, long_reference) = super::inline_data_uri(long.as_bytes()).expect("a data URI");
+        assert_eq!(
+            mismatch_rule(
+                &format!(r#"["{long}"]"#),
+                &format!(r#"["{long_reference}"]"#)
+            ),
             Some(INLINE_MEDIA)
         );
         // Production replaces neither a URI inside a longer word nor one that text follows.
