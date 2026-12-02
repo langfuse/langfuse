@@ -30,8 +30,27 @@ ruleTester.run("no-raw-font-weight", rule, {
     `const value = 42;`,
     // Weight name embedded in a longer token is not the utility itself.
     `<div className="peer/font-medium-picker" />`,
+    // Inline weights that read a role.
+    `<div style={{ fontWeight: "var(--font-weight-bold)" }} />`,
+    `const style = { "font-weight": "var(--font-weight-normal)" };`,
+    // Not a literal, or not a weight.
+    `const style = { fontWeight: weight };`,
+    `const style = { [fontWeight]: 600 };`,
+    `const style = { fontSize: 12 };`,
   ],
   invalid: [
+    {
+      code: `<div style={{ fontWeight: 600 }} />`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { fontWeight: "bold" };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
+    {
+      code: `const style = { "font-weight": "500" };`,
+      errors: [{ messageId: "unexpectedInline" }],
+    },
     {
       code: `<div className="font-medium" />`,
       errors: [{ messageId: "unexpected", data: { utility: "font-medium" } }],

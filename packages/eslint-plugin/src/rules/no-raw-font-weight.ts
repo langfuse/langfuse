@@ -25,6 +25,15 @@ function isForbiddenFontWeightUtility(utility: string): boolean {
   );
 }
 
+const FONT_WEIGHT_ROLE_PATTERN = /^var\(--font-weight-(?:normal|bold)\)$/;
+
+function isFontWeightProperty(node: TSESTree.Property): boolean {
+  if (node.computed) return false;
+  const name =
+    node.key.type === "Identifier" ? node.key.name : String(node.key.value);
+  return name === "fontWeight" || name === "font-weight";
+}
+
 function firstForbiddenFontWeight(value: string): string | null {
   for (const utility of extractTailwindUtilityTokens(value)) {
     if (isForbiddenFontWeightUtility(utility)) return utility;
@@ -38,12 +47,14 @@ const rule = createRule({
     type: "problem",
     docs: {
       description:
-        "Disallow font-weight utilities outside the two-weight type system. `font-bold` is the bold role (reads --font-weight-bold); text-* size tokens already carry the regular weight, so other weight utilities (font-medium, font-semibold, font-light, font-[550], …) escape the design system.",
+        "Disallow font-weight utilities and literal `fontWeight` style values outside the two-weight type system. `font-bold` is the bold role (reads --font-weight-bold); text-* size tokens already carry the regular weight, so other weight utilities (font-medium, font-semibold, font-light, font-[550], …) escape the design system.",
     },
     schema: [],
     messages: {
       unexpected:
         "Avoid `{{utility}}` — the type system has exactly two weights. Use `font-bold` for the bold role, `font-normal` for the regular role, or remove the utility entirely (text-* size tokens already carry the regular weight).",
+      unexpectedInline:
+        "Avoid a literal `fontWeight`. Use `var(--font-weight-bold)` or `var(--font-weight-normal)`.",
     },
   },
   defaultOptions: [],
@@ -61,6 +72,16 @@ const rule = createRule({
       },
       TemplateElement(node) {
         check(node, node.value.raw);
+      },
+      Property(node) {
+        if (!isFontWeightProperty(node) || node.value.type !== "Literal") {
+          return;
+        }
+        const { value } = node.value;
+        if (typeof value === "string" && FONT_WEIGHT_ROLE_PATTERN.test(value)) {
+          return;
+        }
+        context.report({ node: node.value, messageId: "unexpectedInline" });
       },
     };
   },
