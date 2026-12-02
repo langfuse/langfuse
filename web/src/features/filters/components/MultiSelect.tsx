@@ -18,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import { Separator } from "@/src/components/ui/separator";
 import { type FilterOption } from "@langfuse/shared";
 import { useState, useMemo, useCallback } from "react";
@@ -171,9 +172,10 @@ export function MultiSelect({
         <button
           type="button"
           className={cn(
+            selectTriggerButtonClassName,
             // min-w-0 + overflow-hidden: the trigger must never grow past its
             // container — wide selected values truncate instead.
-            "border-input bg-background hover:bg-accent hover:text-accent-foreground focus:border-foreground/40 focus:ring-foreground/10 flex h-8 w-full min-w-0 items-center justify-between gap-x-2 overflow-hidden rounded-md border px-3 py-2 text-sm whitespace-nowrap transition-colors focus:ring-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "min-w-0 gap-x-2 overflow-hidden",
             className,
           )}
           disabled={disabled}
