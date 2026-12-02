@@ -6475,4 +6475,277 @@ describe("AI gateway control plane", () => {
       expect.objectContaining<Partial<GatewayResolveError>>({ status: 503 }),
     );
   });
+
+  it("enforces group per-member budgets with explicit user > highest group > user default precedence, resets, and alerts", async () => {
+    configureGatewayJwtSigning();
+    Object.assign(env, {
+      SMTP_CONNECTION_URL: "smtp://localhost:1025",
+      EMAIL_FROM_ADDRESS: "gateway@example.test",
+    });
+    const owner = await prepare();
+    const otherOrg = await prepare();
+    await owner.caller.aiGateway.updateConfig({
+      orgId: owner.org.id,
+      defaultIngestionProjectId: owner.project.id,
+      ingestionMode: "USAGE",
+    });
+    await owner.caller.aiGateway.createConnection({
+      orgId: owner.org.id,
+      name: "OpenAI",
+      provider: "OPENAI",
+      credential: "sk-test-openai",
+    });
+
+    const memberCaller = await createCallerForOrganizationRole(
+      owner,
+      Role.MEMBER,
+    );
+    const memberKey = await memberCaller.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Member Key",
+      metadata: {},
+    });
+    const serviceKey = await owner.caller.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Service Key",
+      metadata: {},
+      issuedAs: "serviceAccount",
+    });
+    const { userId: memberUserId } = await prisma.apiKey.findUniqueOrThrow({
+      where: { id: memberKey.id },
+      select: { userId: true },
+    });
+    const memberOrgMembership =
+      await prisma.organizationMembership.findUniqueOrThrow({
+        where: {
+          orgId_userId: { orgId: owner.org.id, userId: memberUserId! },
+        },
+        select: { id: true },
+      });
+
+    const [supportGroup, engineeringGroup, unbudgetedGroup, otherOrgGroup] =
+      await Promise.all([
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Support",
+            source: "MANUAL",
+            members: { create: [{ orgMembershipId: memberOrgMembership.id }] },
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Engineering",
+            source: "MANUAL",
+            members: { create: [{ orgMembershipId: memberOrgMembership.id }] },
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Marketing",
+            source: "MANUAL",
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: otherOrg.org.id,
+            displayName: "Foreign Group",
+            source: "MANUAL",
+          },
+        }),
+      ]);
+
+    const resolvedLimits = async (secretKey: string) =>
+      (
+        await authenticateRequest({
+          fastHashedSecretKey: createShaHash(secretKey, env.SALT),
+          apiFormat: "openai.chat-completions",
+          model: "OpenAI:gpt-4o-mini",
+        })
+      ).spend_limits.map(({ id, scope, limit_usd }) => ({
+        id,
+        scope,
+        limit_usd,
+      }));
+
+    // Non-managers and cross-org callers cannot read or write group budgets.
+    await expect(
+      memberCaller.aiGateway.listBudgets({
+        orgId: owner.org.id,
+        scope: "GROUP",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "GROUP",
+        subjects: { type: "ids", subjectIds: [otherOrgGroup.id] },
+        spendLimit: { interval: "MONTHLY", limitUsd: 100 },
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    // Set org USER_DEFAULT = $50/mo, Support = $100/mo, Engineering = $300/mo.
+    await owner.caller.aiGateway.setDefaultSpendLimit({
+      orgId: owner.org.id,
+      scope: "USER",
+      spendLimit: { interval: "MONTHLY", limitUsd: 50 },
+    });
+    await owner.caller.aiGateway.createSpendLimits({
+      orgId: owner.org.id,
+      scope: "GROUP",
+      subjectIds: [supportGroup.id],
+      spendLimit: { interval: "MONTHLY", limitUsd: 100 },
+    });
+    await owner.caller.aiGateway.setSpendLimits({
+      orgId: owner.org.id,
+      scope: "GROUP",
+      subjects: { type: "ids", subjectIds: [engineeringGroup.id] },
+      spendLimit: { interval: "MONTHLY", limitUsd: 300 },
+    });
+
+    const [supportLimit, engineeringLimit] = await Promise.all([
+      prisma.gatewaySpendLimit.findFirstOrThrow({
+        where: { organizationId: owner.org.id, groupId: supportGroup.id },
+      }),
+      prisma.gatewaySpendLimit.findFirstOrThrow({
+        where: { organizationId: owner.org.id, groupId: engineeringGroup.id },
+      }),
+    ]);
+
+    // Highest group allowance ($300 Engineering) wins over Support ($100) and USER_DEFAULT ($50).
+    expect(await resolvedLimits(memberKey.secretKey)).toEqual([
+      {
+        id: `${engineeringLimit.id}:${memberUserId}`,
+        scope: "user",
+        limit_usd: 300,
+      },
+    ]);
+    // Service account keys have no user and ignore group/user budgets.
+    expect(await resolvedLimits(serviceKey.secretKey)).toEqual([]);
+
+    // Groups tab lists explicit budgets and shows USER_DEFAULT on unbudgeted groups.
+    const groupsPage = await owner.caller.aiGateway.listBudgets({
+      orgId: owner.org.id,
+      scope: "GROUP",
+      status: "all",
+    });
+    const byGroupId = new Map(
+      groupsPage.rows.map((row) => [row.subjectId, row]),
+    );
+    expect(byGroupId.get(engineeringGroup.id)).toMatchObject({
+      memberCount: 1,
+      isDefault: false,
+      canResetBudget: true,
+      spendLimit: { interval: "MONTHLY", limitUsd: 300 },
+    });
+    expect(byGroupId.get(unbudgetedGroup.id)).toMatchObject({
+      memberCount: 0,
+      isDefault: true,
+      canResetBudget: false,
+      spendLimit: { interval: "MONTHLY", limitUsd: 50 },
+    });
+
+    // Users tab attributes the inherited group budget to Engineering.
+    const usersPage = await owner.caller.aiGateway.listBudgets({
+      orgId: owner.org.id,
+      scope: "USER",
+      status: "default",
+    });
+    const memberRow = usersPage.rows.find(
+      (row) => row.subjectId === memberUserId,
+    );
+    expect(memberRow).toMatchObject({
+      isDefault: true,
+      budgetGroup: { id: engineeringGroup.id, name: "Engineering" },
+      spendLimit: { interval: "MONTHLY", limitUsd: 300 },
+    });
+
+    // Member user budget status reports the winning group budget.
+    const memberStatus = await memberCaller.aiGateway.getBudgetStatus({
+      orgId: owner.org.id,
+    });
+    expect(memberStatus.userBudget).toMatchObject({
+      interval: "MONTHLY",
+      limitUsd: 300,
+    });
+
+    // Group member user IDs helper returns member IDs for the Groups spend chart.
+    expect(
+      await owner.caller.aiGateway.listGroupBudgetMemberUserIds({
+        orgId: owner.org.id,
+        target: { type: "ids", groupIds: [engineeringGroup.id] },
+      }),
+    ).toEqual([memberUserId]);
+
+    // Alerts accept the winning group limit and ignore the non-winning group limit.
+    const alerts = new GatewaySpendLimitAlertService(prisma);
+    await alerts.reportReached({
+      fastHashedSecretKey: createShaHash(memberKey.secretKey, env.SALT),
+      limits: [
+        {
+          limitId: `${supportLimit.id}:${memberUserId}`,
+          countingStartedAt: supportLimit.countingStartedAt,
+          windowStart: new Date("2026-12-01T00:00:00Z"),
+        },
+        {
+          limitId: `${engineeringLimit.id}:${memberUserId}`,
+          countingStartedAt: engineeringLimit.countingStartedAt,
+          windowStart: new Date("2026-12-01T00:00:00Z"),
+        },
+      ],
+    });
+    const userReachedEmails = queuedNotifications().flatMap((payload) =>
+      payload.type === "AI_GATEWAY_SPEND_LIMIT_REACHED" &&
+      payload.audience === "keyOwner" &&
+      payload.scope.type === "USER" &&
+      payload.scope.userId === memberUserId
+        ? [payload]
+        : [],
+    );
+    expect(userReachedEmails).toHaveLength(1);
+    expect(userReachedEmails[0]?.limits).toEqual([
+      expect.objectContaining({ limitUsd: 300 }),
+    ]);
+
+    // Resetting the group budget advances countingStartedAt.
+    await owner.caller.aiGateway.resetSpendLimit({
+      orgId: owner.org.id,
+      scope: "GROUP",
+      subjectId: engineeringGroup.id,
+    });
+    const afterGroupReset = await prisma.gatewaySpendLimit.findUniqueOrThrow({
+      where: { id: engineeringLimit.id },
+    });
+    expect(afterGroupReset.countingStartedAt.getTime()).toBeGreaterThan(
+      engineeringLimit.countingStartedAt.getTime(),
+    );
+
+    // Explicit USER budget (even when lower than the group budget) overrides the group budget.
+    await owner.caller.aiGateway.setSpendLimits({
+      orgId: owner.org.id,
+      scope: "USER",
+      subjects: { type: "ids", subjectIds: [memberUserId!] },
+      spendLimit: { interval: "MONTHLY", limitUsd: 75 },
+    });
+    expect(await resolvedLimits(memberKey.secretKey)).toEqual([
+      expect.objectContaining({ scope: "user", limit_usd: 75 }),
+    ]);
+
+    // Removing the explicit USER budget returns the member to Engineering's group budget.
+    await owner.caller.aiGateway.setSpendLimits({
+      orgId: owner.org.id,
+      scope: "USER",
+      subjects: { type: "ids", subjectIds: [memberUserId!] },
+      spendLimit: null,
+    });
+    expect(await resolvedLimits(memberKey.secretKey)).toEqual([
+      {
+        id: `${engineeringLimit.id}:${memberUserId}`,
+        scope: "user",
+        limit_usd: 300,
+      },
+    ]);
+  });
 });

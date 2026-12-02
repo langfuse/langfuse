@@ -19,7 +19,7 @@ const copyBySubject = {
   user: {
     title: "Default user budget",
     description:
-      "Every user without their own budget gets this budget. It caps all of their gateway keys, in addition to each key's own budget.",
+      "Every user without a custom or group budget gets this budget. It caps all of their gateway keys, in addition to each key's own budget.",
   },
 } as const satisfies Record<"key" | "user", Record<string, string>>;
 

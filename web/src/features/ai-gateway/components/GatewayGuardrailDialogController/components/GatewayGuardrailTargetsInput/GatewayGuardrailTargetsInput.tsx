@@ -68,10 +68,10 @@ export function GatewayGuardrailTargetsInput({
       loading={picker.isLoading ? { message: "Loading…" } : undefined}
       placeholder={
         value.length === 0
-          ? "Select Everyone, users, or API keys"
-          : "Add users or API keys"
+          ? "Select Everyone, groups, users, or API keys"
+          : "Add groups, users, or API keys"
       }
-      emptyMessage="No matching users or gateway keys."
+      emptyMessage="No matching groups, users, or gateway keys."
       clearLabel="Clear targets"
       error={error}
       disabled={disabled}

@@ -137,7 +137,7 @@ function ConnectedGatewayAddBudgetDialog({
   );
 }
 
-/** Keys show their user; users show their email. Those with a budget are disabled. */
+/** Keys show their user; users show their email; groups show their member count. Those with a budget are disabled. */
 function toTargetOption(
   targetType: GatewaySpendTab,
   row: GatewayBudgetRow,
@@ -148,6 +148,15 @@ function toTargetOption(
       value: row.subjectId,
       label: row.name,
       secondaryLabel: row.user?.name ?? undefined,
+      ...budgeted,
+    };
+  }
+  if (targetType === "groups") {
+    const memberCount = row.memberCount ?? 0;
+    return {
+      value: row.subjectId,
+      label: row.name,
+      secondaryLabel: `${memberCount} ${memberCount === 1 ? "member" : "members"}`,
       ...budgeted,
     };
   }

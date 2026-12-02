@@ -16,6 +16,12 @@ export function buildGatewayBudgetsTabs(
     tabs: [
       { value: "users", label: GATEWAY_SPEND_TABS.users.label, href },
       {
+        value: "groups",
+        label: GATEWAY_SPEND_TABS.groups.label,
+        href,
+        querySelector: () => ({ tab: "groups" }),
+      },
+      {
         value: "apiKeys",
         label: GATEWAY_SPEND_TABS.apiKeys.label,
         href,

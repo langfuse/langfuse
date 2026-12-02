@@ -12,19 +12,23 @@ const ALL_TAG = "all";
 const allLabels = {
   apiKeys: (count: number) => `All ${count} keys`,
   users: (count: number) => `All ${count} users`,
+  groups: (count: number) => `All ${count} groups`,
 } as const satisfies Record<GatewaySpendTab, (count: number) => string>;
 
 /**
  * What the spend chart filters by: the selected table rows, or under
- * select-all every key or user matching the table's search and status, as
- * the server lists them, shown as one tag. Under select-all the chart waits
- * for that list rather than showing everyone's spend meanwhile.
+ * select-all every subject matching the table's search and status, as the
+ * server lists them, shown as one tag. For groups, selected groups resolve to
+ * their member user IDs and filter the combined spend total.
  */
 export function useGatewaySpendSelection(
   organizationId: string,
   tab: GatewaySpendTab,
   table: ReturnType<typeof useGatewayBudgetsTableState>,
 ) {
+  const isGroupsTab = tab === "groups";
+  const hasSelection = table.selectAll || table.selectedRows.length > 0;
+
   const matching = api.aiGateway.listMatchingBudgetSubjects.useQuery(
     {
       orgId: organizationId,
@@ -32,13 +36,50 @@ export function useGatewaySpendSelection(
       searchQuery: table.matching.searchQuery,
       status: table.matching.status,
     },
-    { enabled: table.selectAll },
+    { enabled: table.selectAll && !isGroupsTab },
   );
 
-  const { refetch } = matching;
+  const selectedGroupIds = useMemo(
+    () => table.selectedRows.map((row) => row.subjectId),
+    [table.selectedRows],
+  );
+  const groupMemberIds = api.aiGateway.listGroupBudgetMemberUserIds.useQuery(
+    {
+      orgId: organizationId,
+      target: table.selectAll
+        ? table.matching
+        : { type: "ids", groupIds: selectedGroupIds },
+    },
+    { enabled: isGroupsTab && hasSelection },
+  );
+
+  const { refetch: refetchMatching } = matching;
+  const { refetch: refetchGroupMembers } = groupMemberIds;
+
   const selection = useMemo((): GatewaySpendSelection => {
+    if (!hasSelection) return { status: "none" };
+
+    if (isGroupsTab) {
+      if (groupMemberIds.isError) {
+        return {
+          status: "error",
+          onRetry: () => {
+            refetchGroupMembers().catch(() => undefined);
+          },
+        };
+      }
+      if (!groupMemberIds.data) return { status: "loading" };
+      return {
+        status: "selected",
+        aggregateOnly: true,
+        subjects: groupMemberIds.data.map((userId) => ({
+          value: userId,
+          label: userId,
+        })),
+      };
+    }
+
     if (!table.selectAll) {
-      if (table.selectedRows.length === 0) return { status: "none" };
       return {
         status: "selected",
         subjects: table.selectedRows.map((row) => ({
@@ -51,7 +92,7 @@ export function useGatewaySpendSelection(
       return {
         status: "error",
         onRetry: () => {
-          refetch().catch(() => undefined);
+          refetchMatching().catch(() => undefined);
         },
       };
     }
@@ -64,9 +105,14 @@ export function useGatewaySpendSelection(
       })),
     };
   }, [
+    groupMemberIds.data,
+    groupMemberIds.isError,
+    hasSelection,
+    isGroupsTab,
     matching.data,
     matching.isError,
-    refetch,
+    refetchGroupMembers,
+    refetchMatching,
     table.selectAll,
     table.selectedRows,
   ]);
@@ -102,4 +148,9 @@ export type GatewaySpendSelection =
   | { status: "none" }
   | { status: "loading" }
   | { status: "error"; onRetry: () => void }
-  | { status: "selected"; subjects: { value: string; label: string }[] };
+  | {
+      status: "selected";
+      subjects: { value: string; label: string }[];
+      /** When true, show the combined total without breaking down into per-subject series. */
+      aggregateOnly?: boolean;
+    };

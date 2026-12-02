@@ -33,13 +33,13 @@ export type GatewayEditedBudgets = {
 
 type GatewayEditBudgetDialogControllerProps = {
   organizationId: string;
-  subject: "key" | "user";
+  subject: "key" | "user" | "group";
   children: (control: {
     openDialog: (budgets: GatewayEditedBudgets) => void;
   }) => ReactNode;
 };
 
-/** Updates or deletes key or user budgets; the server checks who may. */
+/** Updates or deletes key, user, or group budgets; the server checks who may. */
 export function GatewayEditBudgetDialogController({
   organizationId,
   subject,
@@ -51,7 +51,10 @@ export function GatewayEditBudgetDialogController({
     ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
     : undefined;
   const { setBudgets, mutation } = useSetGatewayBudgets(organizationId);
-  const defaultBudget = useGatewayDefaultBudget(organizationId, subject);
+  const defaultBudget = useGatewayDefaultBudget(
+    organizationId,
+    subject === "key" ? "key" : "user",
+  );
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
 
   const save = async (
@@ -118,6 +121,14 @@ function EditedBudgetsDescription({
       {isBulk ? `${budgets.count} ${subject}s` : budgets.name}
     </span>
   );
+  if (subject === "group") {
+    return (
+      <>
+        {applies} to every member of {name} who does not have a custom user
+        budget. Each member&apos;s spend is tracked separately.
+      </>
+    );
+  }
   if (subject === "user") {
     return (
       <>

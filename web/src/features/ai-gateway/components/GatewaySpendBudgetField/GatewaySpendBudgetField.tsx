@@ -34,12 +34,14 @@ import type { GatewaySpendBudgetFormValue } from "@/src/features/ai-gateway/type
 const requestsBySubject = {
   key: "requests with this key",
   user: "requests with this user's keys",
+  group: "requests from each member of this group without a custom user budget",
   organization: "requests in this organization",
 } as const;
 
 const alertRecipientsBySubject = {
   key: "the key owner and organization owners",
   user: "the user and organization owners",
+  group: "the affected group member and organization owners",
   organization: "organization owners",
 } as const;
 

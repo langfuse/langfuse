@@ -25,6 +25,21 @@ const args = {
 
 export const EditKeyBudget = meta.story({ args });
 
+export const EditGroupBudget = meta.story({
+  args: {
+    ...args,
+    title: "Edit group budget",
+    description:
+      "Applies to every member of Engineering who does not have a custom user budget. Each member's spend is tracked separately.",
+    subject: "group",
+    spendLimit: {
+      interval: "MONTHLY",
+      limitUsd: 300,
+      alertThresholds: [85, 100],
+    },
+  },
+});
+
 export const WithWarningThresholds = meta.story({
   args: {
     ...args,

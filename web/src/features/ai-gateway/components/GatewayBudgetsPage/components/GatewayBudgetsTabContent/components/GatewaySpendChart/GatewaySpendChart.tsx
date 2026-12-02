@@ -36,6 +36,7 @@ const SPEND_WIDGET = {
 
 const filterLabels = {
   users: "Selected users",
+  groups: "Selected groups",
   apiKeys: "Selected keys",
 } as const satisfies Record<GatewaySpendTab, string>;
 
@@ -58,8 +59,10 @@ export function GatewaySpendChart({
       tab,
       subjects.map(({ value }) => value),
     );
-    // Beyond this many series the query layer refuses a breakdown, so show their total.
+    // Beyond this many series (or for group member aggregates), show their combined total.
     if (
+      selection.status !== "selected" ||
+      selection.aggregateOnly ||
       subjects.length === 0 ||
       subjects.length > MAX_TIME_SERIES_BREAKDOWN_VALUES
     ) {
@@ -97,7 +100,8 @@ export function GatewaySpendChart({
       displayError={
         selection.status === "error"
           ? {
-              message: "The selected keys or users could not be loaded.",
+              message:
+                "The selected keys, users, or groups could not be loaded.",
               onRetry: selection.onRetry,
             }
           : undefined

@@ -25,6 +25,7 @@ import {
 import { areGatewaySpendBudgetAlertThresholdsEqual } from "@/src/features/ai-gateway/fns/spendLimits/areGatewaySpendBudgetAlertThresholdsEqual";
 import { getGatewaySpendLimitWindowStart } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
+import { pickEffectiveGroupSpendLimit } from "@/src/features/ai-gateway/fns/spendLimits/pickEffectiveGroupSpendLimit";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import {
   invalidateGatewayResolveCacheForApiKey,
@@ -43,7 +44,10 @@ import {
   type GatewaySpendLimitRecord,
   type GatewaySubjectlessSpendLimitScope,
 } from "./gatewaySpendLimitRepository";
-import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "./gatewayDefaultSpendLimits";
+import {
+  GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
+  type GatewayDefaultSpendLimitTarget,
+} from "./gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
 import {
   type GatewaySpendLimitScope,
@@ -185,10 +189,12 @@ export class GatewaySpendLimitService {
     status: GatewayBudgetStatus;
   }) {
     if (params.status === "exceeded") {
+      if (params.scope === "GROUP") return [];
       const { rows } = await this.listSubjects(params);
       return rows.map(({ subjectId, name }) => ({ subjectId, name }));
     }
     const budget = toBudgetFilter(
+      params.scope,
       params.status,
       (await this.repository.findDefault(params)) !== null,
     );
@@ -204,11 +210,37 @@ export class GatewaySpendLimitService {
     return rows.map(({ subjectId, name }) => ({ subjectId, name }));
   }
 
+  /** Distinct member user IDs for the selected or matching groups, used to filter the Groups spend chart. */
+  async listGroupMemberUserIds(params: {
+    organizationId: string;
+    usageScope: GatewayUsageScope;
+    target:
+      | { type: "ids"; groupIds: string[] }
+      | { type: "matching"; searchQuery?: string; status: GatewayBudgetStatus };
+  }) {
+    const groupIds =
+      params.target.type === "ids"
+        ? params.target.groupIds
+        : (
+            await this.listMatchingSubjects({
+              organizationId: params.organizationId,
+              usageScope: params.usageScope,
+              scope: "GROUP",
+              searchQuery: params.target.searchQuery,
+              status: params.target.status,
+            })
+          ).map(({ subjectId }) => subjectId);
+    return this.repository.listMemberUserIdsForGroups({
+      organizationId: params.organizationId,
+      groupIds,
+    });
+  }
+
   /**
-   * The keys or users matching a search and status, with their budgets and
-   * spend; without a page, all of them. Whether a budget is exceeded is only
-   * known from ClickHouse, so for `exceeded` every budget is read and paged
-   * after filtering.
+   * The keys, users, or groups matching a search and status, with their budgets
+   * and spend; without a page, all of them. Whether a budget is exceeded is
+   * only known from ClickHouse, so for `exceeded` every budget is read and
+   * paged after filtering.
    */
   private async listSubjects(params: {
     organizationId: string;
@@ -218,9 +250,16 @@ export class GatewaySpendLimitService {
     status: GatewayBudgetStatus;
     page?: { page: number; limit: number };
   }) {
+    if (params.scope === "GROUP" && params.status === "exceeded") {
+      return NO_SUBJECTS;
+    }
     const { page } = params;
     const fallback = await this.repository.findDefault(params);
-    const budget = toBudgetFilter(params.status, fallback !== null);
+    const budget = toBudgetFilter(
+      params.scope,
+      params.status,
+      fallback !== null,
+    );
     if (budget === null) return NO_SUBJECTS;
     const listed = await this.repository.listSubjectsPage({
       organizationId: params.organizationId,
@@ -264,36 +303,97 @@ export class GatewaySpendLimitService {
     fallback: GatewaySpendLimitRecord | null;
   }) {
     const ownUserId = getKeyOwnerFilter(params.usageScope);
-    const budgeted = params.rows.flatMap(({ subjectId, limit }) => {
-      const applied = limit ?? params.fallback;
-      return applied ? [{ subjectId, limit: applied }] : [];
-    });
+
+    // Users without an explicit USER limit inherit their most permissive group budget before USER_DEFAULT.
+    const winningGroupByUserId = new Map<
+      string,
+      {
+        group: { id: string; displayName: string };
+        limit: GatewaySpendLimitRecord;
+      }
+    >();
+    if (params.scope === "USER") {
+      const userIdsWithoutOwnLimit = params.rows.flatMap(
+        ({ subjectId, limit }) => (limit === null ? [subjectId] : []),
+      );
+      if (userIdsWithoutOwnLimit.length > 0) {
+        const groupLimits = await this.repository.listGroupLimitsForUsers({
+          organizationId: params.organizationId,
+          userIds: userIdsWithoutOwnLimit,
+        });
+        const byUser = new Map<string, typeof groupLimits>();
+        for (const entry of groupLimits) {
+          const list = byUser.get(entry.userId);
+          if (list) list.push(entry);
+          else byUser.set(entry.userId, [entry]);
+        }
+        for (const [userId, entries] of byUser) {
+          const winner = pickEffectiveGroupSpendLimit(
+            entries.map((entry) => ({
+              ...entry.limit,
+              group: entry.group,
+              record: entry.limit,
+            })),
+          );
+          if (winner) {
+            winningGroupByUserId.set(userId, {
+              group: winner.group,
+              limit: winner.record,
+            });
+          }
+        }
+      }
+    }
+
+    const spendScope = params.scope === "GROUP" ? null : params.scope;
+    const budgeted =
+      spendScope === null
+        ? []
+        : params.rows.flatMap(({ subjectId, limit }) => {
+            const winningGroup = winningGroupByUserId.get(subjectId);
+            const applied = limit ?? winningGroup?.limit ?? params.fallback;
+            return applied ? [{ subjectId, limit: applied }] : [];
+          });
     const recordingProjectId =
       budgeted.length > 0
         ? await this.getRecordingProjectId(params.organizationId)
         : null;
-    const spend = recordingProjectId
-      ? await readSpend(recordingProjectId, params.scope, budgeted)
-      : null;
+    const spend =
+      recordingProjectId && spendScope !== null
+        ? await readSpend(recordingProjectId, spendScope, budgeted)
+        : null;
 
     return params.rows.map(
-      ({ subjectId, name, user, limit, limitsNotOwnedCount }) => {
-        const applied = limit ?? params.fallback;
+      ({ subjectId, name, user, memberCount, limit, limitsNotOwnedCount }) => {
+        const winningGroup = winningGroupByUserId.get(subjectId);
+        const applied = limit ?? winningGroup?.limit ?? params.fallback;
         const ownsAllLimits = limit !== null && limitsNotOwnedCount === 0;
+        const canResetBudget =
+          params.scope === "GROUP"
+            ? ownUserId === undefined && limit !== null
+            : ownUserId === undefined || ownsAllLimits;
         return {
           id: subjectId,
           subjectId,
           name,
           user,
+          memberCount,
           spendLimit: applied ? toGatewaySpendLimitDto(applied) : null,
           isDefault: limit === null && applied !== null,
+          budgetGroup:
+            limit === null && winningGroup
+              ? {
+                  id: winningGroup.group.id,
+                  name: winningGroup.group.displayName,
+                }
+              : null,
           spentUsd: applied && spend ? (spend.get(subjectId) ?? 0) : undefined,
           // Members may add a budget to their own keys without the default, and change only budgets they set.
           isEditable:
             ownUserId === undefined ||
             (params.scope === "API_KEY" &&
               (limit === null ? params.fallback === null : ownsAllLimits)),
-          canResetBudget: ownUserId === undefined || ownsAllLimits,
+          canResetBudget,
         };
       },
     );
@@ -328,11 +428,12 @@ export class GatewaySpendLimitService {
         scope,
       });
       if (existing.length > 0) {
-        throw new LangfuseConflictError(
-          params.scope === "API_KEY"
-            ? "A selected key already has a spend budget"
-            : "A selected user already has a spend budget",
-        );
+        const messageByScope: Record<GatewaySpendLimitScope["type"], string> = {
+          API_KEY: "A selected key already has a spend budget",
+          USER: "A selected user already has a spend budget",
+          GROUP: "A selected group already has a spend budget",
+        };
+        throw new LangfuseConflictError(messageByScope[params.scope]);
       }
       changes.push(change);
     }
@@ -379,8 +480,15 @@ export class GatewaySpendLimitService {
     subjectId: string;
     session: OrgAuthedContext["session"];
   }) {
-    if (params.scope === "USER" && params.usageScope.scope !== "organization") {
-      throw new ForbiddenError("Only gateway admins can reset user budgets.");
+    if (
+      (params.scope === "USER" || params.scope === "GROUP") &&
+      params.usageScope.scope !== "organization"
+    ) {
+      throw new ForbiddenError(
+        params.scope === "GROUP"
+          ? "Only gateway admins can reset group budgets."
+          : "Only gateway admins can reset user budgets.",
+      );
     }
     const scope = toSpendLimitScope(params.scope, params.subjectId);
     const subject = await this.requireSubject({
@@ -423,10 +531,24 @@ export class GatewaySpendLimitService {
           return;
         }
 
-        const fallback = await repo.findDefault({
-          organizationId: params.organizationId,
-          scope: params.scope,
-        });
+        if (params.scope === "GROUP") {
+          throw new LangfuseNotFoundError("Group has no spend budget");
+        }
+
+        const inheritedGroupLimit =
+          params.scope === "USER"
+            ? await findWinningGroupLimit(
+                repo,
+                params.organizationId,
+                params.subjectId,
+              )
+            : null;
+        const fallback =
+          inheritedGroupLimit ??
+          (await repo.findDefault({
+            organizationId: params.organizationId,
+            scope: params.scope,
+          }));
         if (!fallback) {
           throw new LangfuseNotFoundError(
             params.scope === "API_KEY"
@@ -434,7 +556,7 @@ export class GatewaySpendLimitService {
               : "User has no spend budget",
           );
         }
-        // Only gateway admins set the default, so members never own it.
+        // Only gateway admins set defaults and group budgets, so members never own them.
         if (ownerUserId !== undefined) {
           throw new ForbiddenError(ADMIN_SET_BUDGET_RESET_FORBIDDEN);
         }
@@ -450,7 +572,7 @@ export class GatewaySpendLimitService {
             fallback.countingStartedAt,
             new Date(),
           ),
-          // Preserve the default's owner so members cannot subsequently edit or remove an admin-set default cap.
+          // Preserve the fallback's owner so members cannot subsequently edit or remove an admin-set cap.
           ownerUserId: fallback.ownerUserId,
         });
         await audit(tx, {
@@ -605,7 +727,7 @@ export class GatewaySpendLimitService {
    */
   async getDefaults(organizationId: string) {
     const defaults = await this.repository.listDefaults(organizationId);
-    const toBudget = (scope: GatewaySpendLimitScope["type"]) => {
+    const toBudget = (scope: GatewayDefaultSpendLimitTarget) => {
       const limit = defaults.find(
         (candidate) =>
           candidate.scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES[scope],
@@ -621,7 +743,7 @@ export class GatewaySpendLimitService {
    */
   async setDefault(params: {
     organizationId: string;
-    scope: GatewaySpendLimitScope["type"];
+    scope: GatewayDefaultSpendLimitTarget;
     limit: SpendLimitInput | null;
     session: OrgAuthedContext["session"];
   }) {
@@ -800,13 +922,17 @@ export class GatewaySpendLimitService {
       organizationId,
       scope: { type: "USER", userId },
     });
-    return (
-      ownUserLimit ??
-      (await this.repository.findDefault({
-        organizationId,
-        scope: "USER",
-      }))
+    if (ownUserLimit) return ownUserLimit;
+    const winningGroupLimit = await findWinningGroupLimit(
+      this.repository,
+      organizationId,
+      userId,
     );
+    if (winningGroupLimit) return winningGroupLimit;
+    return this.repository.findDefault({
+      organizationId,
+      scope: "USER",
+    });
   }
 
   /**
@@ -910,6 +1036,20 @@ export class GatewaySpendLimitService {
         if (!membership) throw new LangfuseNotFoundError("User not found");
         return {
           // Every key of the user resolves the limit, so all of them are dropped.
+          invalidateResolveCache: () =>
+            invalidateGatewayResolveCacheForOrganization(params.organizationId),
+        };
+      }
+      case "GROUP": {
+        const group = await this.prisma.group.findFirst({
+          where: {
+            id: params.scope.groupId,
+            orgId: params.organizationId,
+          },
+          select: { id: true },
+        });
+        if (!group) throw new LangfuseNotFoundError("Group not found");
+        return {
           invalidateResolveCache: () =>
             invalidateGatewayResolveCacheForOrganization(params.organizationId),
         };
@@ -1146,22 +1286,42 @@ type GatewayExceededBudgetStatus =
       };
     };
 
+async function findWinningGroupLimit(
+  repo: GatewaySpendLimitRepository,
+  organizationId: string,
+  userId: string,
+) {
+  const entries = await repo.listGroupLimitsForUsers({
+    organizationId,
+    userIds: [userId],
+  });
+  return pickEffectiveGroupSpendLimit(entries.map((entry) => entry.limit));
+}
+
 /**
- * Which keys or users a status lists, by whether they have a budget of their
- * own; null when it lists none. With a default, every key or user has a
- * budget, so none is unlimited and every one may be exceeded.
+ * Which keys, users, or groups a status lists; null when it lists none.
+ * For users without an organization default, group budgets still cover
+ * members of budgeted groups so `default`, `unlimited`, and `exceeded`
+ * account for group membership.
  */
-function toBudgetFilter(status: GatewayBudgetStatus, hasDefault: boolean) {
+function toBudgetFilter(
+  scope: GatewaySpendLimitScope["type"],
+  status: GatewayBudgetStatus,
+  hasDefault: boolean,
+) {
   switch (status) {
     case "all":
-      return "any";
+      return "any" as const;
     case "budgeted":
-      return "with";
+      return "with" as const;
     case "default":
-      return hasDefault ? "without" : null;
+      if (hasDefault) return "without" as const;
+      return scope === "USER" ? ("inherited" as const) : null;
     case "unlimited":
-      return hasDefault ? null : "without";
+      if (hasDefault) return null;
+      return scope === "USER" ? ("unbudgeted" as const) : ("without" as const);
     case "exceeded":
-      return hasDefault ? "any" : "with";
+      if (hasDefault) return "any" as const;
+      return scope === "USER" ? ("withEffective" as const) : ("with" as const);
   }
 }

@@ -213,7 +213,15 @@ export function useGatewayPages(): GatewayPageEntry[] {
     {
       title: "Budgets",
       slug: GATEWAY_PAGE_SLUGS.budgets,
-      cmdKKeywords: ["gateway", "budgets", "spend", "cost", "keys", "users"],
+      cmdKKeywords: [
+        "gateway",
+        "budgets",
+        "spend",
+        "cost",
+        "keys",
+        "users",
+        "groups",
+      ],
       content: access.showNotDeployedNotice ? (
         <GatewayNotDeployedNotice />
       ) : (
@@ -221,7 +229,7 @@ export function useGatewayPages(): GatewayPageEntry[] {
       ),
       help: {
         description: access.canManageGateway
-          ? "Spend of requests made through the AI Gateway, in total or per gateway key or user, and the budgets of gateway keys."
+          ? "Spend of requests made through the AI Gateway, in total or per gateway key, user, or group, and the budgets that apply to them."
           : "Spend of your requests made through the AI Gateway, in total or per gateway key, and the budgets of your keys.",
         href: GATEWAY_ANALYTICS_DOCS_URL,
       },

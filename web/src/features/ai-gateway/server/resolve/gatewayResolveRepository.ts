@@ -75,6 +75,7 @@ export class GatewayResolveRepository {
                 },
                 apiKeyId: null,
                 userId: null,
+                groupId: null,
               },
               select: {
                 id: true,
@@ -116,5 +117,53 @@ export class GatewayResolveRepository {
         },
       },
     });
+  }
+
+  /** Group per-member spend limits for every group `userId` belongs to in `organizationId`. */
+  async findUserGroupSpendLimits(params: {
+    organizationId: string;
+    userId: string;
+  }) {
+    const memberships = await this.prisma.groupMembership.findMany({
+      where: {
+        organizationMembership: {
+          orgId: params.organizationId,
+          userId: params.userId,
+        },
+        group: {
+          orgId: params.organizationId,
+          gatewaySpendLimits: {
+            some: {
+              organizationId: params.organizationId,
+              scope: "GROUP",
+            },
+          },
+        },
+      },
+      select: {
+        group: {
+          select: {
+            gatewaySpendLimits: {
+              where: {
+                organizationId: params.organizationId,
+                scope: "GROUP",
+              },
+              orderBy: { interval: "asc" },
+              select: {
+                id: true,
+                scope: true,
+                interval: true,
+                limitUsd: true,
+                alertThresholds: true,
+                countingStartedAt: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    return memberships.flatMap(
+      (membership) => membership.group.gatewaySpendLimits,
+    );
   }
 }

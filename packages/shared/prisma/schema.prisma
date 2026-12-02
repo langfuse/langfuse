@@ -434,6 +434,8 @@ model GatewayApiKeyAssociation {
 enum GatewaySpendLimitScope {
   API_KEY
   USER
+  // Per-member default cap applied to every member of the group without an explicit user budget.
+  GROUP
   // The organization's fallback for keys or users without a limit of their own; no subject column is set. One per organization and scope (partial unique index in the migration).
   API_KEY_DEFAULT
   USER_DEFAULT
@@ -461,6 +463,9 @@ model GatewaySpendLimit {
   // Caps the spend of all the user's gateway keys in the organization.
   userId            String?                   @map("user_id")
   user              User?                     @relation("GatewaySpendLimitUser", fields: [userId], references: [id], onDelete: Cascade)
+  // Per-member default budget for members of this group without an explicit user budget.
+  groupId           String?                   @map("group_id")
+  group             Group?                    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   interval          GatewaySpendLimitInterval
   limitUsd          Decimal                   @map("limit_usd")
   // Usage percentages (subset of 85, 95, 100) that trigger email alerts.
@@ -476,8 +481,10 @@ model GatewaySpendLimit {
 
   @@unique([apiKeyId, interval])
   @@unique([organizationId, userId, interval])
+  @@unique([organizationId, groupId, interval])
   @@index([organizationId])
   @@index([userId])
+  @@index([groupId])
   @@map("gateway_spend_limits")
 }
 
@@ -536,6 +543,7 @@ enum GatewayGuardrailAssignmentScope {
   ORGANIZATION
   API_KEY
   USER
+  GROUP
 }
 
 // A rule set the AI gateway checks each request and/or response against.
@@ -571,10 +579,10 @@ model GatewayGuardrail {
   @@map("gateway_guardrails")
 }
 
-// Applies a guardrail to every key of its organization, one key, or all keys of
-// one user in the organization. Each scope sets exactly its subject column
-// (checked in the database); each guardrail has one assignment per subject
-// (partial unique indexes in the migration).
+// Applies a guardrail to every key of its organization, one key, all keys of
+// one user in the organization, or all keys of members of one group. Each scope
+// sets exactly its subject column (checked in the database); each guardrail has
+// one assignment per subject (partial unique indexes in the migration).
 model GatewayGuardrailAssignment {
   id             String                          @id @default(cuid())
   guardrailId    String                          @map("guardrail_id")
@@ -586,11 +594,14 @@ model GatewayGuardrailAssignment {
   apiKey         ApiKey?                         @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
   userId         String?                         @map("user_id")
   user           User?                           @relation("GatewayGuardrailAssignmentUser", fields: [userId], references: [id], onDelete: Cascade)
+  groupId        String?                         @map("group_id")
+  group          Group?                          @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdAt      DateTime                        @default(now()) @map("created_at")
 
   @@index([organizationId, scope])
   @@index([apiKeyId])
   @@index([userId, organizationId])
+  @@index([groupId, organizationId])
   @@map("gateway_guardrail_assignments")
 }
 
@@ -778,8 +789,10 @@ model Group {
   source          GroupSource
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at")
-  members         GroupMembership[]
-  roleAssignments RoleAssignment[]
+  members                     GroupMembership[]
+  roleAssignments             RoleAssignment[]
+  gatewaySpendLimits          GatewaySpendLimit[]
+  gatewayGuardrailAssignments GatewayGuardrailAssignment[]
 
   @@index([orgId, displayName])
   @@map("groups")

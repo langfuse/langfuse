@@ -9,6 +9,9 @@ export function useInvalidateGatewayBudgets(organizationId: string) {
       utils.aiGateway.listMatchingBudgetSubjects.invalidate({
         orgId: organizationId,
       }),
+      utils.aiGateway.listGroupBudgetMemberUserIds.invalidate({
+        orgId: organizationId,
+      }),
       utils.aiGateway.listApiKeys.invalidate({ orgId: organizationId }),
       utils.aiGateway.getApiKeysSpend.invalidate({ orgId: organizationId }),
       utils.aiGateway.getBudgetStatus.invalidate({

@@ -2467,4 +2467,162 @@ describe("aiGateway guardrails tRPC", () => {
 
     expect(fetchSpy).toHaveBeenCalled();
   });
+
+  it("assigns guardrails to groups, resolves them for group members only, and hides group details from non-managers", async () => {
+    Object.assign(env, {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const otherOrgId = await createOrganization();
+    const owner = await createUser("Owner");
+    const memberInGroup = await createUser("In Group");
+    const memberOutside = await createUser("Outside Group");
+
+    const ownerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+    });
+    const memberCaller = createCaller({
+      orgId,
+      userId: memberInGroup.id,
+      role: Role.MEMBER,
+    });
+
+    const [inGroupMembership] = await Promise.all([
+      createOrgMembership(prisma, {
+        orgId,
+        userId: memberInGroup.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId,
+        userId: memberOutside.id,
+        role: Role.MEMBER,
+      }),
+    ]);
+
+    const group = await prisma.group.create({
+      data: {
+        orgId,
+        displayName: "Engineering",
+        source: "MANUAL",
+        members: { create: [{ orgMembershipId: inGroupMembership.id }] },
+      },
+    });
+    const otherOrgGroup = await prisma.group.create({
+      data: {
+        orgId: otherOrgId,
+        displayName: "Other Org Group",
+        source: "MANUAL",
+      },
+    });
+
+    const search = await ownerCaller.aiGateway.guardrails.searchTargets({
+      orgId,
+      searchQuery: "Eng",
+    });
+    expect(search.groups).toEqual([
+      { id: group.id, name: "Engineering", memberCount: 1 },
+    ]);
+
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "REGEX",
+        name: "Cross-org group rule",
+        action: "BLOCK",
+        presets: ["email"],
+        assignments: [{ scope: "GROUP", groupId: otherOrgGroup.id }],
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const created = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "Engineering PII",
+      action: "BLOCK",
+      presets: ["email"],
+      assignments: [
+        { scope: "GROUP", groupId: group.id },
+        { scope: "USER", userId: memberInGroup.id },
+      ],
+    });
+    expect(created.assignments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scope: "GROUP",
+          groupId: group.id,
+          label: "Engineering",
+        }),
+      ]),
+    );
+
+    const memberList = await memberCaller.aiGateway.guardrails.list({
+      orgId,
+      page: 0,
+      limit: 50,
+    });
+    const listedGroupAssignment = memberList.rows[0]?.assignments.find(
+      (assignment) => assignment.scope === "GROUP",
+    );
+    expect(listedGroupAssignment).toEqual(
+      expect.objectContaining({
+        scope: "GROUP",
+        groupId: null,
+        label: null,
+      }),
+    );
+
+    const inGroupKey = await createKey(orgId, memberInGroup.id);
+    const outsideKey = await createKey(orgId, memberOutside.id);
+    const serviceKey = await createKey(orgId, null);
+    const service = new GatewayGuardrailService(prisma);
+
+    // Matches once even when both GROUP and USER assignments match the member.
+    expect(
+      (
+        await service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: inGroupKey,
+          userId: memberInGroup.id,
+        })
+      ).map(({ name }) => name),
+    ).toEqual(["Engineering PII"]);
+
+    expect(
+      await service.resolveForKey({
+        organizationId: orgId,
+        apiKeyId: outsideKey,
+        userId: memberOutside.id,
+      }),
+    ).toEqual([]);
+
+    expect(
+      await service.resolveForKey({
+        organizationId: orgId,
+        apiKeyId: serviceKey,
+        userId: null,
+      }),
+    ).toEqual([]);
+
+    await ownerCaller.aiGateway.guardrails.setAssignments({
+      orgId,
+      target: { type: "ids", ids: [created.id] },
+      assignments: [{ scope: "GROUP", groupId: group.id }],
+    });
+    expect(
+      (
+        await service.resolveForKey({
+          organizationId: orgId,
+          apiKeyId: inGroupKey,
+          userId: memberInGroup.id,
+        })
+      ).map(({ name }) => name),
+    ).toEqual(["Engineering PII"]);
+  });
 });

@@ -17,6 +17,7 @@ import {
   getGatewaySpendLimitWindowEnd,
   getGatewaySpendLimitWindowStart,
 } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
+import { pickEffectiveGroupSpendLimit } from "@/src/features/ai-gateway/fns/spendLimits/pickEffectiveGroupSpendLimit";
 import {
   GATEWAY_DEFAULT_SPEND_LIMIT_ID_SEPARATOR,
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
@@ -225,6 +226,43 @@ async function findReportedLimits(
   if (!callingKey?.orgId) return [];
   const { orgId, userId, user } = callingKey;
 
+  const hasOwnUserLimit = Boolean(
+    userId &&
+    user?.gatewaySpendLimits.some(
+      ({ organizationId }) => organizationId === orgId,
+    ),
+  );
+  let winningGroupLimitId: string | null = null;
+  if (userId && !hasOwnUserLimit) {
+    const groupMemberships = await prisma.groupMembership.findMany({
+      where: {
+        organizationMembership: { orgId, userId },
+        group: {
+          orgId,
+          gatewaySpendLimits: {
+            some: { organizationId: orgId, scope: "GROUP" },
+          },
+        },
+      },
+      select: {
+        group: {
+          select: {
+            gatewaySpendLimits: {
+              where: { organizationId: orgId, scope: "GROUP" },
+              select: { id: true, interval: true, limitUsd: true },
+            },
+          },
+        },
+      },
+    });
+    const winningGroupLimit = pickEffectiveGroupSpendLimit(
+      groupMemberships.flatMap(
+        (membership) => membership.group.gatewaySpendLimits,
+      ),
+    );
+    winningGroupLimitId = winningGroupLimit?.id ?? null;
+  }
+
   const defaultSubjects = new Map<GatewayDefaultSpendLimitScope, string>();
   if (
     callingKey.gatewayAssociation &&
@@ -235,12 +273,7 @@ async function findReportedLimits(
       callingKey.id,
     );
   }
-  if (
-    userId &&
-    !user?.gatewaySpendLimits.some(
-      ({ organizationId }) => organizationId === orgId,
-    )
-  ) {
+  if (userId && !hasOwnUserLimit && !winningGroupLimitId) {
     defaultSubjects.set(GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES.USER, userId);
   }
 
@@ -262,6 +295,9 @@ async function findReportedLimits(
       OR: [
         { apiKeyId: callingKey.id },
         ...(userId ? [{ scope: "USER" as const, userId }] : []),
+        ...(winningGroupLimitId
+          ? [{ id: winningGroupLimitId, scope: "GROUP" as const }]
+          : []),
         {
           scope: {
             in: [
@@ -271,6 +307,7 @@ async function findReportedLimits(
           },
           apiKeyId: null,
           userId: null,
+          groupId: null,
         },
       ],
     },
@@ -332,6 +369,29 @@ async function findReportedLimits(
               },
             ]
           : [];
+      }
+      if (scope === "GROUP") {
+        if (
+          !winningGroupLimitId ||
+          found.id !== winningGroupLimitId ||
+          !userId ||
+          subjectId !== userId ||
+          !keyUser
+        ) {
+          return [];
+        }
+        return [
+          {
+            subjectId,
+            windowStart,
+            thresholdPercent,
+            limit: {
+              ...limit,
+              apiKey: null,
+              user: keyUser,
+            },
+          },
+        ];
       }
       if (defaultSubjects.get(scope) !== subjectId) return [];
       const appliesToKey = scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES.API_KEY;

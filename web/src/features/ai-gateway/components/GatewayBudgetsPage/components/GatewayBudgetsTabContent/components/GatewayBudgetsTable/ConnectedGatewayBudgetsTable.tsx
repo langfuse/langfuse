@@ -30,13 +30,23 @@ type ConnectedGatewayBudgetsTableProps = {
 const notEditableReasons = {
   apiKeys: "Some selected key budgets were set by a gateway admin.",
   users: "Only gateway admins can change user budgets.",
+  groups: "Only gateway admins can change group budgets.",
 } as const satisfies Record<GatewaySpendTab, string>;
 
 const defaultBudgetTooltips = {
   apiKeys: "The budget of every gateway key without a budget of its own.",
   users:
-    "The budget of every user without a budget of their own. It caps all of their gateway keys.",
+    "The budget of every user without a custom or group budget. It caps all of their gateway keys.",
+  groups:
+    "The default user budget applied to members of groups without a budget of their own.",
 } as const satisfies Record<GatewaySpendTab, string>;
+
+const removeConfirmationBySubject = {
+  key: "Requests with these keys are no longer capped by their own budget.",
+  user: "These users' keys are no longer capped by a custom user budget.",
+  group:
+    "Members of these groups without a custom user budget will fall back to the organization's default user budget, if one is set.",
+} as const satisfies Record<"key" | "user" | "group", string>;
 
 /**
  * Clicking a row selects it, like its checkbox; the selection also filters the
@@ -48,7 +58,7 @@ export function ConnectedGatewayBudgetsTable({
   tab,
   table,
 }: ConnectedGatewayBudgetsTableProps) {
-  const { subject } = GATEWAY_SPEND_TABS[tab];
+  const { subject, defaultSubject } = GATEWAY_SPEND_TABS[tab];
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
   const organization = useQueryOrganization();
   const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
@@ -90,7 +100,7 @@ export function ConnectedGatewayBudgetsTable({
   return (
     <GatewayDefaultBudgetDialogController
       organizationId={organizationId}
-      subject={subject}
+      subject={defaultSubject}
     >
       {({ openDialog: openDefaultDialog, defaultBudget }) => (
         <GatewayResetBudgetDialogController
@@ -141,6 +151,7 @@ export function ConnectedGatewayBudgetsTable({
                         subjectId: row.subjectId,
                         name: row.name,
                         isDefault: row.isDefault,
+                        groupName: row.budgetGroup?.name ?? null,
                       })
                     }
                     toolbarActions={
@@ -169,11 +180,7 @@ export function ConnectedGatewayBudgetsTable({
                   />
                   <ConfirmationDialogController
                     title={`Remove ${selectedCount} ${subject} ${selectedCount === 1 ? "budget" : "budgets"}?`}
-                    text={
-                      subject === "key"
-                        ? "Requests with these keys are no longer capped by their own budget."
-                        : "These users' keys are no longer capped by a user budget."
-                    }
+                    text={removeConfirmationBySubject[subject]}
                     confirmLabel="Remove"
                     variant="destructive"
                     loading={removal.isPending}

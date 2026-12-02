@@ -24,6 +24,7 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
+import { pickEffectiveGroupSpendLimit } from "@/src/features/ai-gateway/fns/spendLimits/pickEffectiveGroupSpendLimit";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
@@ -175,9 +176,14 @@ export class GatewayApiKeyAuthenticator {
     const cloudConfig = organization.cloudConfig
       ? CloudConfigSchema.safeParse(organization.cloudConfig).data
       : undefined;
+    const userOwnSpendLimits = row.userId
+      ? (row.user?.gatewaySpendLimits ?? []).filter(
+          (limit) => limit.organizationId === organizationId,
+        )
+      : [];
     // Needs the key's organization and user, so it follows the key lookup, but
     // runs alongside the permission check rather than after it.
-    const [guardrails] = await Promise.all([
+    const [guardrails, , userGroupSpendLimits] = await Promise.all([
       this.guardrails.resolveForKey({
         organizationId,
         apiKeyId: row.id,
@@ -186,7 +192,15 @@ export class GatewayApiKeyAuthenticator {
       // Any organization key may call the gateway when its roles grant
       // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
       assertCanInvokeGateway(this.prisma, row, organizationId),
+      row.userId && userOwnSpendLimits.length === 0
+        ? this.repository.findUserGroupSpendLimits({
+            organizationId,
+            userId: row.userId,
+          })
+        : Promise.resolve([]),
     ]);
+    const winningGroupLimit =
+      pickEffectiveGroupSpendLimit(userGroupSpendLimits);
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,
@@ -198,8 +212,8 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
-      // The key's limits, then its owner's limits in the key's organization;
-      // either falls back to the organization's default when there are none.
+      // The key's limits, then its owner's limits in the key's organization
+      // (explicit USER > winning GROUP > USER_DEFAULT).
       // The organization's own limits apply to every key, whichever is reached first.
       spendLimits: [
         ...toResolveSpendLimits({
@@ -213,9 +227,8 @@ export class GatewayApiKeyAuthenticator {
         }),
         ...(row.userId
           ? toResolveSpendLimits({
-              own: (row.user?.gatewaySpendLimits ?? []).filter(
-                (limit) => limit.organizationId === organizationId,
-              ),
+              own: userOwnSpendLimits,
+              groupLimit: winningGroupLimit,
               defaults: organization.gatewaySpendLimits,
               scope: "USER",
               subjectId: row.userId,
@@ -289,19 +302,24 @@ type ResolvedSpendLimit = {
 };
 
 /**
- * A key's or user's own limits, or else the organization's default for it.
- * The default is sent under an id naming the key or user, because the gateway
- * keys its counters by limit id and each of them must count separately.
+ * A key's or user's own limits, or else a winning group budget (for users), or
+ * else the organization's default for it. Inherited limits are sent under an id
+ * naming the key or user, because the gateway keys its counters by limit id and
+ * each of them must count separately.
  */
 function toResolveSpendLimits(params: {
   own: ResolvedSpendLimit[];
+  groupLimit?: ResolvedSpendLimit | null;
   defaults: ResolvedSpendLimit[];
   scope: keyof typeof GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES;
   subjectId: string;
 }): CachedResolveContext["spendLimits"] {
-  const fallback = params.defaults.find(
-    (limit) => limit.scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES[params.scope],
-  );
+  const fallback =
+    params.groupLimit ??
+    params.defaults.find(
+      (limit) =>
+        limit.scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES[params.scope],
+    );
   const limits =
     params.own.length > 0 || !fallback
       ? params.own

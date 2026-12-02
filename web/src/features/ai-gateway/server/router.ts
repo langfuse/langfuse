@@ -119,8 +119,9 @@ const gatewaySpendLimitInput = z.object({
     .transform(normalizeGatewaySpendBudgetAlertThresholds)
     .optional(),
 });
-const gatewaySpendLimitScopeInput = z.enum(["API_KEY", "USER"]);
-/** The keys or users a budget change applies to, at most one table page. */
+const gatewaySpendLimitScopeInput = z.enum(["API_KEY", "USER", "GROUP"]);
+const gatewayDefaultSpendLimitScopeInput = z.enum(["API_KEY", "USER"]);
+/** The keys, users, or groups a budget change applies to, at most one table page. */
 const gatewaySpendLimitSubjectIdsInput = z
   .array(z.string())
   .min(1)
@@ -149,13 +150,13 @@ const gatewayKeyAllowedModelsSchema = z
     patterns && patterns.length > 0 ? [...new Set(patterns)] : null,
   );
 
-/** User budgets are for gateway managers only; members work with their own keys' budgets. */
+/** User and group budgets are for gateway managers only; members work with their own keys' budgets. */
 function requireBudgetScopeAccess(
   session: Session,
   orgId: string,
-  scope: "API_KEY" | "USER",
+  scope: "API_KEY" | "USER" | "GROUP",
 ) {
-  if (scope === "USER") {
+  if (scope === "USER" || scope === "GROUP") {
     requireGatewayAdmin({ session, orgId });
     return;
   }
@@ -762,7 +763,7 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  /** Gives each key or user without one the same budget; members only their own keys. */
+  /** Gives each key, user, or group without one the same budget; members only their own keys. */
   createSpendLimits: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
@@ -772,12 +773,7 @@ export const aiGatewayRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      // User budgets are for gateway managers; members budget their own keys.
-      if (input.scope === "USER") {
-        requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      } else {
-        requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      }
+      requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
       await new GatewaySpendLimitService(ctx.prisma).createForSubjects({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
@@ -825,7 +821,7 @@ export const aiGatewayRouter = createTRPCRouter({
             ).map(({ subjectId }) => subjectId);
       if (subjectIds.length > GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS) {
         throw new InvalidRequestError(
-          `Budgets can change for at most ${GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS} keys or users at once. Narrow the search or status filter.`,
+          `Budgets can change for at most ${GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS} keys, users, or groups at once. Narrow the search or status filter.`,
         );
       }
       await service.setForSubjects({
@@ -885,6 +881,31 @@ export const aiGatewayRouter = createTRPCRouter({
       return subjects.map(({ subjectId, name }) => ({ id: subjectId, name }));
     }),
 
+  /** Member user IDs of the selected or matching groups, for filtering the Groups tab spend chart. */
+  listGroupBudgetMemberUserIds: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        target: z.discriminatedUnion("type", [
+          z.object({
+            type: z.literal("ids"),
+            groupIds: gatewaySpendLimitSubjectIdsInput,
+          }),
+          gatewayBudgetFilterInput.extend({ type: z.literal("matching") }),
+        ]),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).listGroupMemberUserIds({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+        target: input.target,
+      });
+    }),
+
   getDefaultSpendLimits: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -896,7 +917,7 @@ export const aiGatewayRouter = createTRPCRouter({
   setDefaultSpendLimit: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        scope: gatewaySpendLimitScopeInput,
+        scope: gatewayDefaultSpendLimitScopeInput,
         spendLimit: gatewaySpendLimitInput.nullable(),
       }),
     )

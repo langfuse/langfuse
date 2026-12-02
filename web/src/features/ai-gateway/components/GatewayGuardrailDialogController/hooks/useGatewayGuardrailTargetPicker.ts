@@ -1,16 +1,17 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
-import { KeyRound, User } from "@langfuse/icons";
+import { KeyRound, User, Users } from "@langfuse/icons";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import type { GatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
 import {
   API_KEY_TARGET_PREFIX,
+  GROUP_TARGET_PREFIX,
   USER_TARGET_PREFIX,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
 import { api } from "@/src/utils/api";
 
-/** Searches org members and gateway API keys for the guardrail Applies to picker. */
+/** Searches groups, org members, and gateway API keys for the guardrail Applies to picker. */
 export function useGatewayGuardrailTargetPicker(
   organizationId: string,
   enabled: boolean,
@@ -29,6 +30,14 @@ export function useGatewayGuardrailTargetPicker(
 
   const options = useMemo<AsyncAutocompleteOption[]>(() => {
     if (!targetsQuery.data) return [];
+    const groups: AsyncAutocompleteOption[] = targetsQuery.data.groups.map(
+      (group) => ({
+        value: `${GROUP_TARGET_PREFIX}${group.id}`,
+        label: group.name,
+        secondaryLabel: `${group.memberCount} ${group.memberCount === 1 ? "member" : "members"}`,
+        icon: Users,
+      }),
+    );
     const users: AsyncAutocompleteOption[] = targetsQuery.data.users.map(
       (user) => ({
         value: `${USER_TARGET_PREFIX}${user.id}`,
@@ -45,7 +54,7 @@ export function useGatewayGuardrailTargetPicker(
         icon: KeyRound,
       }),
     );
-    return [...users, ...apiKeys];
+    return [...groups, ...users, ...apiKeys];
   }, [targetsQuery.data]);
 
   return {

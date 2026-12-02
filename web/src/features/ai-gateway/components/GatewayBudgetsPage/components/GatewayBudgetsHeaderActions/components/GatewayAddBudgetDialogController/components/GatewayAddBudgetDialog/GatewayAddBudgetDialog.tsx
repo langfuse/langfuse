@@ -32,6 +32,13 @@ const targetLabels = {
     description:
       "Applies a separate total budget to each user across all their keys.",
   },
+  groups: {
+    title: "Add group budgets",
+    field: "Groups",
+    placeholder: "Select groups",
+    description:
+      "Applies a separate per-member budget to every member of each group without a custom user budget.",
+  },
 } as const satisfies Record<GatewaySpendTab, Record<string, string>>;
 
 const gatewayAddBudgetFormSchema = z.object({

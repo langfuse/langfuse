@@ -32,6 +32,7 @@ const GUARDRAIL_SELECT = {
       scope: true,
       apiKeyId: true,
       userId: true,
+      groupId: true,
       apiKey: {
         select: {
           id: true,
@@ -45,6 +46,12 @@ const GUARDRAIL_SELECT = {
           id: true,
           name: true,
           email: true,
+        },
+      },
+      group: {
+        select: {
+          id: true,
+          displayName: true,
         },
       },
     },
@@ -66,8 +73,8 @@ export class GatewayGuardrailRepository {
 
   /**
    * The organization's guardrails assigned to the whole organization, to the
-   * key, or to the key's user, each once. One query; the assignment lookups
-   * use the per-scope unique indexes on `guardrail_id`.
+   * key, to the key's user, or to any group the key's user belongs to, each
+   * once. One query; the assignment lookups use the per-scope unique indexes.
    */
   findAssigned(params: {
     organizationId: string;
@@ -82,7 +89,25 @@ export class GatewayGuardrailRepository {
             OR: [
               { scope: "ORGANIZATION" },
               { apiKeyId: params.apiKeyId },
-              ...(params.userId ? [{ userId: params.userId }] : []),
+              ...(params.userId
+                ? [
+                    { userId: params.userId },
+                    {
+                      scope: "GROUP" as const,
+                      group: {
+                        orgId: params.organizationId,
+                        members: {
+                          some: {
+                            organizationMembership: {
+                              orgId: params.organizationId,
+                              userId: params.userId,
+                            },
+                          },
+                        },
+                      },
+                    },
+                  ]
+                : []),
             ],
           },
         },
@@ -322,8 +347,9 @@ export class GatewayGuardrailRepository {
     organizationId: string;
     apiKeyIds: string[];
     userIds: string[];
+    groupIds: string[];
   }) {
-    const [apiKeys, memberships] = await Promise.all([
+    const [apiKeys, memberships, groups] = await Promise.all([
       params.apiKeyIds.length > 0
         ? this.prisma.apiKey.findMany({
             where: {
@@ -343,11 +369,21 @@ export class GatewayGuardrailRepository {
             select: { userId: true },
           })
         : Promise.resolve([]),
+      params.groupIds.length > 0
+        ? this.prisma.group.findMany({
+            where: {
+              orgId: params.organizationId,
+              id: { in: params.groupIds },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     return {
       apiKeyIds: new Set(apiKeys.map(({ id }) => id)),
       userIds: new Set(memberships.map(({ userId }) => userId)),
+      groupIds: new Set(groups.map(({ id }) => id)),
     };
   }
 
@@ -364,7 +400,20 @@ export class GatewayGuardrailRepository {
         } as const)
       : undefined;
 
-    const [memberships, apiKeys] = await Promise.all([
+    const [groups, memberships, apiKeys] = await Promise.all([
+      this.prisma.group.findMany({
+        where: {
+          orgId: params.organizationId,
+          ...(search && { displayName: search }),
+        },
+        select: {
+          id: true,
+          displayName: true,
+          _count: { select: { members: true } },
+        },
+        orderBy: [{ displayName: "asc" }, { id: "asc" }],
+        take: params.limit,
+      }),
       this.prisma.organizationMembership.findMany({
         where: {
           orgId: params.organizationId,
@@ -405,6 +454,11 @@ export class GatewayGuardrailRepository {
     ]);
 
     return {
+      groups: groups.map((group) => ({
+        id: group.id,
+        name: group.displayName,
+        memberCount: group._count.members,
+      })),
       users: memberships.map(({ user }) => ({
         id: user.id,
         name: user.name,
@@ -454,6 +508,12 @@ function toAssignmentCreateData(
         organizationId,
         scope: "USER" as const,
         userId: assignment.userId,
+      };
+    case "GROUP":
+      return {
+        organizationId,
+        scope: "GROUP" as const,
+        groupId: assignment.groupId,
       };
   }
 }

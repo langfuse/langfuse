@@ -1,9 +1,10 @@
-import { KeyRound, User } from "@langfuse/icons";
+import { KeyRound, User, Users } from "@langfuse/icons";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import {
   API_KEY_TARGET_PREFIX,
   EVERYONE_TARGET_OPTION,
+  GROUP_TARGET_PREFIX,
   USER_TARGET_PREFIX,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
@@ -16,6 +17,15 @@ export function assignmentsToTargetOptions(
     switch (assignment.scope) {
       case "ORGANIZATION":
         return [EVERYONE_TARGET_OPTION];
+      case "GROUP":
+        if (assignment.groupId === null) return [];
+        return [
+          {
+            value: `${GROUP_TARGET_PREFIX}${assignment.groupId}`,
+            label: assignment.label,
+            icon: Users,
+          },
+        ];
       case "USER":
         if (assignment.userId === null) return [];
         return [

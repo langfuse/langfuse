@@ -33,12 +33,13 @@ describe("toGuardrailConfigAnalytics", () => {
       hasCustomRegex: false,
       hasCustomRedactionLabel: false,
       appliesTo: "everyone",
+      targetedGroupCount: 0,
       targetedUserCount: 0,
       targetedApiKeyCount: 0,
     });
   });
 
-  it("captures external Bedrock guardrails and subset user/API-key counts without leaking customer data", () => {
+  it("captures external Bedrock guardrails and subset group/user/API-key counts without leaking customer data", () => {
     const sentinels = [
       "sentinel-guardrail-name",
       "sentinel-regex-pattern",
@@ -49,6 +50,8 @@ describe("toGuardrailConfigAnalytics", () => {
       "sentinel-user-id",
       "sentinel-api-key-id",
       "sentinel@example.com",
+      "sentinel-group-id",
+      "sentinel-group-name",
     ] as const;
 
     const bedrockGuardrail = {
@@ -67,6 +70,11 @@ describe("toGuardrailConfigAnalytics", () => {
         region: "us-east-1",
       },
       assignments: [
+        {
+          scope: "GROUP" as const,
+          groupId: sentinels[9],
+          label: sentinels[10],
+        },
         { scope: "USER" as const, userId: sentinels[6], label: sentinels[8] },
         {
           scope: "API_KEY" as const,
@@ -95,6 +103,7 @@ describe("toGuardrailConfigAnalytics", () => {
       hasCustomRegex: false,
       hasCustomRedactionLabel: false,
       appliesTo: "subset",
+      targetedGroupCount: 1,
       targetedUserCount: 1,
       targetedApiKeyCount: 2,
     });
@@ -130,6 +139,7 @@ describe("toGuardrailConfigAnalytics", () => {
       hasCustomRegex: true,
       hasCustomRedactionLabel: true,
       appliesTo: "subset",
+      targetedGroupCount: 0,
       targetedUserCount: 1,
       targetedApiKeyCount: 0,
     });
