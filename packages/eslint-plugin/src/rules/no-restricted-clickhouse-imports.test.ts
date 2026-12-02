@@ -23,6 +23,7 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
     `const { logger } = require("@langfuse/shared/src/server");`,
     `const mod = await import("./other");`,
     `const mod = await import(name);`,
+    "const mod = await import(`./${name}`);",
     `const mod = require("./other");`,
     `const mod = require(name);`,
     `const mod = require();`,

@@ -201,7 +201,7 @@ function staticSource(
 ): string | undefined {
   if (isStringLiteral(node)) return String(node.value);
   if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
-    return node.quasis[0]?.value.cooked ?? undefined;
+    return String(node.quasis[0].value.cooked);
   }
   return undefined;
 }
