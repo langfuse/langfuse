@@ -58,7 +58,7 @@ function ExportModeField({
 
   return (
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
-      <legend className="text-sm font-medium">What to export</legend>
+      <legend className="text-sm font-bold">What to export</legend>
       <RadioGroup
         value={mode}
         onValueChange={(value) => {

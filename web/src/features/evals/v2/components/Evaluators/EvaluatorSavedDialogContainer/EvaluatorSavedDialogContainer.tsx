@@ -25,7 +25,7 @@ import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/Creat
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
 import { RuleFilterPills } from "@/src/features/evals/v2/components/Rules/RuleFilterPills/RuleFilterPills";
 import { useActivationEstimate } from "@/src/features/evals/v2/hooks/useActivationEstimate";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { cn } from "@/src/utils/tailwind";
@@ -66,13 +66,12 @@ export function EvaluatorSavedDialogContainer({
   onDismiss: () => Promise<void>;
   onFinish: () => Promise<void>;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const isTraceTranscript = evaluator.targetObject === TopicsTargetObject;
   const ruleTargetObjects = isTraceTranscript
     ? [TopicsTargetObject]
     : [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT];
-  const analyticsTarget = isTraceTranscript ? "trace" : "observation";
   const activation = useActivationEstimate({ projectId });
   const requestActivation = activation.requestActivation;
   const setActivationSampling = activation.setSampling;
@@ -203,6 +202,8 @@ export function EvaluatorSavedDialogContainer({
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source: "evaluator_create",
+        targetObject: evaluator.targetObject,
+        evaluatorTypes: [evaluator.type],
       });
     }
     const currentRule = await utils.client.evalsV2.rules.get.query({
@@ -240,11 +241,15 @@ export function EvaluatorSavedDialogContainer({
         samplingPercent: Math.round(sampling * 100),
         isEnabled: true,
         source: "evaluator_create_test_filters",
+        targetObject: evaluator.targetObject,
+        evaluatorTypes: [evaluator.type],
       });
     } else {
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source: "evaluator_create_test_filters",
+        targetObject: evaluator.targetObject,
+        evaluatorTypes: [evaluator.type],
       });
     }
     if (!isTraceTranscript) {
@@ -451,7 +456,7 @@ export function EvaluatorSavedDialogContainer({
     if (mode === "test-filters") {
       capture("evaluators:saved_dialog_submit", {
         action: "test_filters",
-        target: analyticsTarget,
+        targetObject: evaluator.targetObject,
         hasBackfill: backfill.enabled,
         backfillWindow: backfill.enabled ? backfill.window : undefined,
         backfillMaxItems: backfill.enabled
@@ -465,7 +470,7 @@ export function EvaluatorSavedDialogContainer({
     if (selectedRule) {
       capture("evaluators:saved_dialog_submit", {
         action: "existing_rule",
-        target: analyticsTarget,
+        targetObject: evaluator.targetObject,
         hasBackfill: backfill.enabled,
         backfillWindow: backfill.enabled ? backfill.window : undefined,
         backfillMaxItems: backfill.enabled
@@ -477,7 +482,7 @@ export function EvaluatorSavedDialogContainer({
     } else {
       capture("evaluators:saved_dialog_submit", {
         action: "new_rule",
-        target: analyticsTarget,
+        targetObject: evaluator.targetObject,
         hasBackfill: false,
       });
       onboardingAnalytics?.track("eval:onboarding_create_rule_opened", {});

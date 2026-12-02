@@ -12,13 +12,25 @@ import {
   useEvalVariableSourceColumns,
 } from "@/src/features/evals/v2/contexts/EvalVariableSourceColumnsProvider";
 import { buildSelectedSampleObject } from "@/src/features/evals/v2/fns/evaluatorTesting/buildSelectedSampleObject";
-import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import {
+  useTraceSampleTranscript,
+  type TraceTranscriptUnavailableReason,
+} from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+
+const RULE_TRACE_UNAVAILABLE_MESSAGES: Record<
+  TraceTranscriptUnavailableReason,
+  string
+> = {
+  no_messages: "This trace has no messages to preview.",
+  too_large: "This trace exceeds the 1,000,000-character limit.",
+  too_many_observations: "This trace exceeds the observations limit.",
+};
 
 export function RuleEvaluatorsStep({
   projectId,
@@ -76,8 +88,9 @@ export function RuleEvaluatorsStep({
           isTraceTranscriptEvalType(type),
         ),
         sampleObject: traceSample.sourceObject,
-        sourceUnavailableMessage:
-          "No sample trace is available to validate JSON paths.",
+        sourceUnavailableMessage: traceSample.unavailableReason
+          ? RULE_TRACE_UNAVAILABLE_MESSAGES[traceSample.unavailableReason]
+          : "No sample trace is available to validate JSON paths.",
         emptyDescription: "Attach an evaluator to run on matching traces.",
       }
     : {

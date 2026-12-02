@@ -103,7 +103,7 @@ export function JsonRowFixed({
               minWidth: "16px",
               height: "14px",
               fontSize: "9px",
-              fontWeight: 600,
+              fontWeight: "var(--font-weight-bold)",
               borderRadius: "7px",
               backgroundColor: theme.searchMatchBackground,
               color: theme.foreground,

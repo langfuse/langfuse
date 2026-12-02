@@ -8,7 +8,10 @@ import { StringParam, useQueryParam } from "use-query-params";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { EmptyState } from "@/src/components/illustrations/EmptyState/EmptyState";
-import { useTraceSampleTranscript } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import {
+  useTraceSampleTranscript,
+  type TraceTranscriptUnavailableReason,
+} from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useTraceMatchingObservationIds } from "@/src/features/evals/v2/hooks/useTraceMatchingObservationIds";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
@@ -20,10 +23,6 @@ import { useTraceDetailData } from "@/src/features/traces/hooks/useTraceDetailDa
 import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
-
-// Placeholder until the trace evaluation docs page is published.
-const TRACE_EVALUATION_DOCS_HREF =
-  "https://langfuse.com/docs/evaluation/overview";
 
 function SampleHeader({
   title,
@@ -63,8 +62,39 @@ function SampleHeader({
 const SAMPLE_CARD_CLASS_NAME =
   "bg-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border";
 
-/** Trace evaluations can't run on a trace without messages. */
-function NoMessagesEmptyState() {
+const TRACE_UNAVAILABLE_COPY: Record<
+  TraceTranscriptUnavailableReason,
+  { title: string; description: string; docsHref: string }
+> = {
+  no_messages: {
+    title: "This trace cannot be evaluated",
+    description:
+      "Evaluations only run on traces that produce messages. Check the docs to see why this trace produced none.",
+    docsHref: "https://langfuse.com/faq/all/trace-has-no-messages",
+  },
+  too_large: {
+    title: "This trace is too large to evaluate",
+    description:
+      "Evaluations only run on traces up to 1,000,000 characters. Check the docs to learn more about trace limits.",
+    docsHref:
+      "https://langfuse.com/faq/all/trace-has-no-messages#stay-within-the-size-limits",
+  },
+  too_many_observations: {
+    title: "This trace is too large to evaluate",
+    description:
+      "Evaluator tests only read traces up to the observation limit. Check the docs to learn more about trace limits.",
+    docsHref:
+      "https://langfuse.com/faq/all/trace-has-no-messages#stay-within-the-size-limits",
+  },
+};
+
+/** Shown in place of the messages preview when a trace cannot be evaluated. */
+function TraceSampleUnavailableState({
+  reason,
+}: {
+  reason: TraceTranscriptUnavailableReason;
+}) {
+  const copy = TRACE_UNAVAILABLE_COPY[reason];
   return (
     <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
       <EmptyState size="sm">
@@ -74,19 +104,10 @@ function NoMessagesEmptyState() {
           backdrop="grid"
           accent="none"
         />
-        <EmptyState.Title level="h4">
-          This trace cannot be evaluated
-        </EmptyState.Title>
-        <EmptyState.Description>
-          Evaluations only run on traces that produce messages. Check the docs
-          to see why this trace produced none.
-        </EmptyState.Description>
+        <EmptyState.Title level="h4">{copy.title}</EmptyState.Title>
+        <EmptyState.Description>{copy.description}</EmptyState.Description>
         <EmptyState.Actions>
-          <Button
-            text="Open docs"
-            variant="secondary"
-            href={TRACE_EVALUATION_DOCS_HREF}
-          />
+          <Button text="Open docs" variant="secondary" href={copy.docsHref} />
         </EmptyState.Actions>
       </EmptyState>
     </div>
@@ -253,8 +274,8 @@ export function EvaluatorSampleDetail({
     >
       {sampleNavigation}
       <div className={SAMPLE_CARD_CLASS_NAME}>
-        {isTraceTarget && transcript.hasNoMessages ? (
-          <NoMessagesEmptyState />
+        {isTraceTarget && transcript.unavailableReason ? (
+          <TraceSampleUnavailableState reason={transcript.unavailableReason} />
         ) : (
           <div className="min-h-0 flex-1">
             <TracePresentationProvider

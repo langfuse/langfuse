@@ -55,7 +55,7 @@ function AnnotateHeader({
     <div className="relative">
       <Header
         title="Annotate"
-        titleClassName="text-foreground text-[16px] leading-6"
+        titleClassName="text-foreground leading-6"
         help={
           description
             ? {
