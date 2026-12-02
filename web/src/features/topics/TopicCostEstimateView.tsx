@@ -21,10 +21,13 @@ export type TopicEstimateVolume =
       dailyTraces: number | null;
       backfillTraces: number | null;
       newTraces?: never;
+      newTracesPeriod?: never;
     }
   | {
       /** Only the traces selected for new summaries in this snapshot. */
       newTraces: number;
+      /** What the units cover; defaults to "for this snapshot". */
+      newTracesPeriod?: string;
       samplingPercent?: never;
       dailyTraces?: never;
       backfillTraces?: never;
@@ -56,12 +59,14 @@ function usageSummary({
   sampledDailyTraces,
   backfillTraces,
   newTraces,
+  newTracesPeriod = "for this snapshot",
 }: {
   facetCount: number;
   samplingPercent?: number;
   sampledDailyTraces: number | null;
   backfillTraces?: number | null;
   newTraces?: number;
+  newTracesPeriod?: string;
 }) {
   if (facetCount === 0) return null;
   const facets = `${facetCount} ${facetCount === 1 ? "facet" : "facets"}`;
@@ -69,7 +74,7 @@ function usageSummary({
   if (newTraces !== undefined)
     return {
       units: newTraces * facetCount,
-      period: "for this snapshot",
+      period: newTracesPeriod,
       explanation: `${facets} × up to ${newTraces.toLocaleString("en-US")} new traces. ${rule}`,
     };
   if (sampledDailyTraces === null) return null;
@@ -98,6 +103,7 @@ export function TopicCostEstimateView({
   dailyTraces,
   backfillTraces,
   newTraces,
+  newTracesPeriod,
   onAddModelPrice,
   showUsage,
   starting,
@@ -144,6 +150,7 @@ export function TopicCostEstimateView({
         sampledDailyTraces,
         backfillTraces,
         newTraces,
+        newTracesPeriod,
       });
 
   return (
@@ -289,11 +296,11 @@ export function TopicCostEstimateView({
           <span className="text-muted-foreground text-xs">
             {newTraces === undefined
               ? `Estimated from ${estimate.sampled} recent traces. Actual cost depends on your provider.`
-              : `Based on ${estimate.sampled} matching traces from the last 7 days.`}
+              : `Based on ${estimate.sampled} matching traces from the last 7 days. Topic naming may incur an additional charge.`}
           </span>
         )}
 
-        {newTraces !== undefined ? (
+        {newTraces !== undefined && !(done && estimate.sampled > 0) ? (
           <span className="text-muted-foreground text-xs">
             Topic naming may incur an additional charge.
           </span>
