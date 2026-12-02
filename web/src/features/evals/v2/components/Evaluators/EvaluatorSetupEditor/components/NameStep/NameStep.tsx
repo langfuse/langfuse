@@ -40,18 +40,17 @@ export function NameStep({
     >
       <div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
         <div className="space-y-2">
-          <Label
-            htmlFor="evaluator-name"
-            className="text-muted-foreground flex items-center gap-1.5"
-          >
-            Name
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="evaluator-name" className="text-muted-foreground">
+              Name
+            </Label>
             {variant === "default" ? (
               <InfoHint
                 label="About evaluator names"
                 content="The evaluator name is also used as the score name for the scores it produces."
               />
             ) : null}
-          </Label>
+          </div>
           <AIAssistedInput
             id="evaluator-name"
             value={name}

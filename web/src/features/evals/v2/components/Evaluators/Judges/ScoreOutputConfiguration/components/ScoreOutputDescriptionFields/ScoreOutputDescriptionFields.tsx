@@ -20,13 +20,15 @@ function DescriptionLabel({
   disabled: boolean;
 }) {
   return (
-    <Label className="flex items-center gap-1.5">
-      {children}
-      <span className="text-muted-foreground font-normal">(optional)</span>
+    <div className="flex items-center gap-1.5">
+      <Label>
+        {children}
+        <span className="text-muted-foreground font-normal"> (optional)</span>
+      </Label>
       {!disabled ? (
         <InfoHint label={`About ${children.toLowerCase()}`} content={tooltip} />
       ) : null}
-    </Label>
+    </div>
   );
 }
 
