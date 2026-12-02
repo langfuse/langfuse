@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayBudgetDialog } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetDialog/GatewayBudgetDialog";
@@ -63,17 +63,22 @@ export function GatewayEditBudgetDialogController({
     budgets: GatewayEditedBudgets,
     spendLimit: GatewaySpendLimit | null,
     closeDialog: () => void,
+    groupScope?: "GROUP" | "GROUP_MEMBER_DEFAULT",
   ) => {
+    const resolvedScope =
+      budgets.tab === "groups"
+        ? (groupScope ?? budgets.scope ?? "GROUP")
+        : undefined;
     const saved = await setBudgets({
       tab: budgets.tab,
-      scope: budgets.scope,
+      scope: resolvedScope,
       subjects: budgets.target,
       spendLimit,
     });
     if (!saved) return;
     captureBudgetChange({
       surface: "budgets_page",
-      scope: budgets.scope ?? GATEWAY_SPEND_TABS[budgets.tab].scope,
+      scope: resolvedScope ?? GATEWAY_SPEND_TABS[budgets.tab].scope,
       subjectCount: budgets.count,
       spendLimit,
     });
@@ -87,27 +92,78 @@ export function GatewayEditBudgetDialogController({
       onBeforeClose={() => !mutation.isPending}
       onDismiss={() => mutation.reset()}
       renderDialog={({ state, closeDialog }) => (
-        <GatewayBudgetDialog
-          title={getTitle(state)}
-          description={<EditedBudgetsDescription budgets={state} />}
-          warning={getReplaceWarning(state)}
-          subject={getDialogSubject(state)}
-          spendLimit={state.spendLimit}
-          saveLabel="Save changes"
-          removeLabel={getRemoveLabel(state, Boolean(defaultBudget))}
+        <EditBudgetDialogContent
+          state={state}
+          hasDefault={Boolean(defaultBudget)}
           unavailableReason={spendBudgetUnavailableReason}
           modelsHref={modelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }
           isSubmitting={mutation.isPending}
-          onSubmit={(spendLimit) => save(state, spendLimit, closeDialog)}
+          onSubmit={(spendLimit, groupScope) =>
+            save(state, spendLimit, closeDialog, groupScope)
+          }
           onRemove={() => save(state, null, closeDialog)}
         />
       )}
     >
       {({ openDialog }) => children({ openDialog })}
     </DialogController>
+  );
+}
+
+function EditBudgetDialogContent({
+  state,
+  hasDefault,
+  unavailableReason,
+  modelsHref,
+  errorMessage,
+  isSubmitting,
+  onSubmit,
+  onRemove,
+}: {
+  state: GatewayEditedBudgets;
+  hasDefault: boolean;
+  unavailableReason?: string;
+  modelsHref?: string;
+  errorMessage: string | null;
+  isSubmitting: boolean;
+  onSubmit: (
+    spendLimit: GatewaySpendLimit,
+    groupScope?: "GROUP" | "GROUP_MEMBER_DEFAULT",
+  ) => void;
+  onRemove: () => void;
+}) {
+  const [groupScope, setGroupScope] = useState<
+    "GROUP" | "GROUP_MEMBER_DEFAULT"
+  >(state.scope ?? "GROUP");
+  const effectiveBudgets: GatewayEditedBudgets =
+    state.tab === "groups" ? { ...state, scope: groupScope } : state;
+
+  return (
+    <GatewayBudgetDialog
+      title={getTitle(effectiveBudgets)}
+      description={<EditedBudgetsDescription budgets={effectiveBudgets} />}
+      warning={getReplaceWarning(effectiveBudgets)}
+      subject={getDialogSubject(effectiveBudgets)}
+      groupScope={
+        state.tab === "groups"
+          ? { value: groupScope, onChange: setGroupScope }
+          : undefined
+      }
+      spendLimit={state.spendLimit}
+      saveLabel="Save changes"
+      removeLabel={getRemoveLabel(state, hasDefault)}
+      unavailableReason={unavailableReason}
+      modelsHref={modelsHref}
+      errorMessage={errorMessage}
+      isSubmitting={isSubmitting}
+      onSubmit={(spendLimit) =>
+        onSubmit(spendLimit, state.tab === "groups" ? groupScope : undefined)
+      }
+      onRemove={onRemove}
+    />
   );
 }
 
@@ -161,11 +217,6 @@ function EditedBudgetsDescription({
 }
 
 function getTitle(budgets: GatewayEditedBudgets) {
-  if (budgets.scope === "GROUP_MEMBER_DEFAULT") {
-    return budgets.count > 1
-      ? `Edit ${budgets.count} member default budgets`
-      : "Edit member default budget";
-  }
   const { subject } = GATEWAY_SPEND_TABS[budgets.tab];
   return budgets.count > 1
     ? `Edit ${budgets.count} ${subject} budgets`
@@ -190,15 +241,10 @@ function getReplaceWarning({
   return `${existingBudgetCount} of the selected ${subject}s already have a budget. Saving replaces ${pronoun} with this one.`;
 }
 
-/** Removing a budget falls back to the default when one applies (keys, users, and group member defaults). */
+/** Removing a budget falls back to the default while one is set. */
 function getRemoveLabel(budgets: GatewayEditedBudgets, hasDefault: boolean) {
   const isBulk = budgets.count > 1;
   if (!isBulk && budgets.existingBudgetCount === 0) return undefined;
-  const fallsBackToDefault =
-    hasDefault &&
-    (budgets.tab !== "groups" || budgets.scope === "GROUP_MEMBER_DEFAULT");
-  if (fallsBackToDefault) {
-    return isBulk ? "Use default budgets" : "Use default budget";
-  }
+  if (hasDefault) return isBulk ? "Use default budgets" : "Use default budget";
   return isBulk ? "Remove budgets" : "Remove budget";
 }

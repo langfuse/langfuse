@@ -6541,43 +6541,58 @@ describe("AI gateway control plane", () => {
           select: { id: true },
         });
 
-      const [supportGroup, engineeringGroup, unbudgetedGroup, otherOrgGroup] =
-        await Promise.all([
-          prisma.group.create({
-            data: {
-              orgId: owner.org.id,
-              displayName: "Support",
-              source: "MANUAL",
-              members: {
-                create: [{ orgMembershipId: memberOrgMembership.id }],
-              },
+      const [
+        supportGroup,
+        platformGroup,
+        engineeringGroup,
+        unbudgetedGroup,
+        otherOrgGroup,
+      ] = await Promise.all([
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Support",
+            source: "MANUAL",
+            members: {
+              create: [{ orgMembershipId: memberOrgMembership.id }],
             },
-          }),
-          prisma.group.create({
-            data: {
-              orgId: owner.org.id,
-              displayName: "Engineering",
-              source: "MANUAL",
-              members: {
-                create: [{ orgMembershipId: memberOrgMembership.id }],
-              },
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Platform",
+            source: "MANUAL",
+            members: {
+              create: [{ orgMembershipId: memberOrgMembership.id }],
             },
-          }),
-          prisma.group.create({
-            data: {
-              orgId: owner.org.id,
-              displayName: "Marketing",
-              source: "MANUAL",
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Engineering",
+            source: "MANUAL",
+            members: {
+              create: [{ orgMembershipId: memberOrgMembership.id }],
             },
-          }),
-          prisma.group.create({
-            data: {
-              orgId: otherOrg.org.id,
-              displayName: "Foreign Group",
-              source: "MANUAL",
-            },
-          }),
-        ]);
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: owner.org.id,
+            displayName: "Marketing",
+            source: "MANUAL",
+          },
+        }),
+        prisma.group.create({
+          data: {
+            orgId: otherOrg.org.id,
+            displayName: "Foreign Group",
+            source: "MANUAL",
+          },
+        }),
+      ]);
 
       const resolvedLimits = async (secretKey: string) =>
         (
@@ -6621,7 +6636,7 @@ describe("AI gateway control plane", () => {
       ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
       // Set org USER_DEFAULT = $50/mo, Support member default = $100/mo,
-      // Engineering member default = $300/mo, and Engineering shared total = $1,500/mo.
+      // Platform member default = $300/mo, and Engineering shared total = $1,500/mo (one budget per group).
       await owner.caller.aiGateway.setDefaultSpendLimit({
         orgId: owner.org.id,
         scope: "USER",
@@ -6636,7 +6651,7 @@ describe("AI gateway control plane", () => {
       await owner.caller.aiGateway.setSpendLimits({
         orgId: owner.org.id,
         scope: "GROUP_MEMBER_DEFAULT",
-        subjects: { type: "ids", subjectIds: [engineeringGroup.id] },
+        subjects: { type: "ids", subjectIds: [platformGroup.id] },
         spendLimit: { interval: "MONTHLY", limitUsd: 300 },
       });
       await owner.caller.aiGateway.setSpendLimits({
@@ -6645,8 +6660,17 @@ describe("AI gateway control plane", () => {
         subjects: { type: "ids", subjectIds: [engineeringGroup.id] },
         spendLimit: { interval: "MONTHLY", limitUsd: 1500 },
       });
+      // One budget per group: creating a second budget of the other mode fails with CONFLICT.
+      await expect(
+        owner.caller.aiGateway.createSpendLimits({
+          orgId: owner.org.id,
+          scope: "GROUP_MEMBER_DEFAULT",
+          subjectIds: [engineeringGroup.id],
+          spendLimit: { interval: "MONTHLY", limitUsd: 200 },
+        }),
+      ).rejects.toMatchObject({ code: "CONFLICT" });
 
-      const [supportLimit, engineeringMemberDefault, engineeringGroupTotal] =
+      const [supportLimit, platformMemberDefault, engineeringGroupTotal] =
         await Promise.all([
           prisma.gatewaySpendLimit.findFirstOrThrow({
             where: {
@@ -6658,7 +6682,7 @@ describe("AI gateway control plane", () => {
           prisma.gatewaySpendLimit.findFirstOrThrow({
             where: {
               organizationId: owner.org.id,
-              groupId: engineeringGroup.id,
+              groupId: platformGroup.id,
               scope: "GROUP_MEMBER_DEFAULT",
             },
           }),
@@ -6671,11 +6695,11 @@ describe("AI gateway control plane", () => {
           }),
         ]);
 
-      // Highest member default ($300 Engineering) wins over Support ($100) and USER_DEFAULT ($50),
+      // Highest member default ($300 Platform) wins over Support ($100) and USER_DEFAULT ($50),
       // and the shared GROUP total ($1,500 Engineering) applies additively alongside it.
       expect(await resolvedLimits(memberKey.secretKey)).toEqual([
         {
-          id: `${engineeringMemberDefault.id}:${memberUserId}`,
+          id: `${platformMemberDefault.id}:${memberUserId}`,
           scope: "user",
           limit_usd: 300,
         },
@@ -6688,7 +6712,7 @@ describe("AI gateway control plane", () => {
       // Service account keys have no user and ignore group/user budgets.
       expect(await resolvedLimits(serviceKey.secretKey)).toEqual([]);
 
-      // Groups tab lists both shared total budgets and per-member defaults (with USER_DEFAULT fallback).
+      // Groups tab lists each group's single budget (total or member default, or USER_DEFAULT fallback).
       const groupsPage = await owner.caller.aiGateway.listBudgets({
         orgId: owner.org.id,
         scope: "GROUP",
@@ -6700,23 +6724,26 @@ describe("AI gateway control plane", () => {
       expect(byGroupId.get(engineeringGroup.id)).toMatchObject({
         memberCount: 1,
         isDefault: false,
+        groupBudgetScope: "GROUP",
         canResetBudget: true,
-        canResetMemberDefault: true,
         spendLimit: { interval: "MONTHLY", limitUsd: 1500 },
-        memberDefaultLimit: { interval: "MONTHLY", limitUsd: 300 },
-        isMemberDefaultInherited: false,
+      });
+      expect(byGroupId.get(platformGroup.id)).toMatchObject({
+        memberCount: 1,
+        isDefault: false,
+        groupBudgetScope: "GROUP_MEMBER_DEFAULT",
+        canResetBudget: true,
+        spendLimit: { interval: "MONTHLY", limitUsd: 300 },
       });
       expect(byGroupId.get(unbudgetedGroup.id)).toMatchObject({
         memberCount: 0,
-        isDefault: false,
+        isDefault: true,
+        groupBudgetScope: "GROUP_MEMBER_DEFAULT",
         canResetBudget: false,
-        canResetMemberDefault: false,
-        spendLimit: null,
-        memberDefaultLimit: { interval: "MONTHLY", limitUsd: 50 },
-        isMemberDefaultInherited: true,
+        spendLimit: { interval: "MONTHLY", limitUsd: 50 },
       });
 
-      // Users tab attributes the inherited group budget to Engineering.
+      // Users tab attributes the inherited group budget to Platform.
       const usersPage = await owner.caller.aiGateway.listBudgets({
         orgId: owner.org.id,
         scope: "USER",
@@ -6727,7 +6754,7 @@ describe("AI gateway control plane", () => {
       );
       expect(memberRow).toMatchObject({
         isDefault: true,
-        budgetGroup: { id: engineeringGroup.id, name: "Engineering" },
+        budgetGroup: { id: platformGroup.id, name: "Platform" },
         spendLimit: { interval: "MONTHLY", limitUsd: 300 },
       });
 
@@ -6851,8 +6878,8 @@ describe("AI gateway control plane", () => {
             windowStart: new Date("2026-12-01T00:00:00Z"),
           },
           {
-            limitId: `${engineeringMemberDefault.id}:${memberUserId}`,
-            countingStartedAt: engineeringMemberDefault.countingStartedAt,
+            limitId: `${platformMemberDefault.id}:${memberUserId}`,
+            countingStartedAt: platformMemberDefault.countingStartedAt,
             windowStart: new Date("2026-12-01T00:00:00Z"),
           },
           {
@@ -6888,7 +6915,7 @@ describe("AI gateway control plane", () => {
         expect.objectContaining({ limitUsd: 1500 }),
       ]);
 
-      // Resetting both the shared group budget and member default advances their countingStartedAt.
+      // Resetting with scope: GROUP advances countingStartedAt for both shared total and member default groups.
       await owner.caller.aiGateway.resetSpendLimit({
         orgId: owner.org.id,
         scope: "GROUP",
@@ -6896,8 +6923,8 @@ describe("AI gateway control plane", () => {
       });
       await owner.caller.aiGateway.resetSpendLimit({
         orgId: owner.org.id,
-        scope: "GROUP_MEMBER_DEFAULT",
-        subjectId: engineeringGroup.id,
+        scope: "GROUP",
+        subjectId: platformGroup.id,
       });
       const [afterGroupTotalReset, afterMemberDefaultReset] = await Promise.all(
         [
@@ -6905,7 +6932,7 @@ describe("AI gateway control plane", () => {
             where: { id: engineeringGroupTotal.id },
           }),
           prisma.gatewaySpendLimit.findUniqueOrThrow({
-            where: { id: engineeringMemberDefault.id },
+            where: { id: platformMemberDefault.id },
           }),
         ],
       );
@@ -6914,7 +6941,7 @@ describe("AI gateway control plane", () => {
       );
       expect(
         afterMemberDefaultReset.countingStartedAt.getTime(),
-      ).toBeGreaterThan(engineeringMemberDefault.countingStartedAt.getTime());
+      ).toBeGreaterThan(platformMemberDefault.countingStartedAt.getTime());
 
       // Explicit USER budget overrides the member default, while the shared GROUP total stays active.
       await owner.caller.aiGateway.setSpendLimits({
@@ -6932,7 +6959,7 @@ describe("AI gateway control plane", () => {
         },
       ]);
 
-      // Removing the explicit USER budget returns the member to Engineering's member default + shared total.
+      // Removing the explicit USER budget returns the member to Platform's member default + Engineering's shared total.
       await owner.caller.aiGateway.setSpendLimits({
         orgId: owner.org.id,
         scope: "USER",
@@ -6941,7 +6968,7 @@ describe("AI gateway control plane", () => {
       });
       expect(await resolvedLimits(memberKey.secretKey)).toEqual([
         {
-          id: `${engineeringMemberDefault.id}:${memberUserId}`,
+          id: `${platformMemberDefault.id}:${memberUserId}`,
           scope: "user",
           limit_usd: 300,
         },
@@ -6952,14 +6979,25 @@ describe("AI gateway control plane", () => {
         },
       ]);
 
-      // A group with only a shared GROUP total (no custom member default) must appear under
-      // `budgeted` only — never under `default`, so bulk-removing default groups never deletes it.
+      // Switching Platform from GROUP_MEMBER_DEFAULT to GROUP replaces its single budget atomically on the same interval.
       await owner.caller.aiGateway.setSpendLimits({
         orgId: owner.org.id,
-        scope: "GROUP_MEMBER_DEFAULT",
-        subjects: { type: "ids", subjectIds: [engineeringGroup.id] },
-        spendLimit: null,
+        scope: "GROUP",
+        subjects: { type: "ids", subjectIds: [platformGroup.id] },
+        spendLimit: { interval: "MONTHLY", limitUsd: 2000 },
       });
+      const platformLimitsAfterSwitch = await prisma.gatewaySpendLimit.findMany(
+        {
+          where: { organizationId: owner.org.id, groupId: platformGroup.id },
+        },
+      );
+      expect(platformLimitsAfterSwitch).toHaveLength(1);
+      expect(platformLimitsAfterSwitch[0]).toMatchObject({
+        scope: "GROUP",
+        interval: "MONTHLY",
+      });
+
+      // Group status filters (`budgeted` vs `default`) are strictly disjoint.
       const [budgetedGroups, defaultGroups] = await Promise.all([
         owner.caller.aiGateway.listBudgets({
           orgId: owner.org.id,
@@ -6973,9 +7011,6 @@ describe("AI gateway control plane", () => {
         }),
       ]);
       expect(budgetedGroups.rows.map((row) => row.subjectId)).toContain(
-        engineeringGroup.id,
-      );
-      expect(defaultGroups.rows.map((row) => row.subjectId)).not.toContain(
         engineeringGroup.id,
       );
       expect(defaultGroups.rows.map((row) => row.subjectId)).toEqual([

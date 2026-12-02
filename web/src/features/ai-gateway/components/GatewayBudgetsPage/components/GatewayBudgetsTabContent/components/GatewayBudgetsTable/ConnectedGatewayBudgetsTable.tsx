@@ -47,8 +47,7 @@ const defaultBudgetTooltips = {
 const removeConfirmationBySubject = {
   key: "Requests with these keys are no longer capped by their own budget.",
   user: "These users' keys are no longer capped by a custom user budget.",
-  group:
-    "These groups are no longer capped by a shared group budget. Per-member defaults are kept.",
+  group: "These groups are no longer capped by a custom group budget.",
 } as const satisfies Record<"key" | "user" | "group", string>;
 
 /**
@@ -157,34 +156,24 @@ export function ConnectedGatewayBudgetsTable({
                       pageIndex: table.pagination.state.pageIndex,
                       totalCount,
                     }}
-                    onEditBudget={(row, groupScope) => {
-                      const isMemberDefault =
-                        groupScope === "GROUP_MEMBER_DEFAULT";
-                      const hasExisting = isMemberDefault
-                        ? row.memberDefaultLimit !== null &&
-                          !row.isMemberDefaultInherited
-                        : row.spendLimit !== null && !row.isDefault;
+                    onEditBudget={(row) =>
                       openDialog({
                         tab,
-                        scope: groupScope,
+                        scope: row.groupBudgetScope ?? undefined,
                         target: { type: "ids", subjectIds: [row.subjectId] },
                         count: 1,
                         name: row.name,
-                        spendLimit: isMemberDefault
-                          ? row.memberDefaultLimit
-                          : row.spendLimit,
-                        existingBudgetCount: hasExisting ? 1 : 0,
-                      });
-                    }}
-                    onResetBudget={(row, groupScope) =>
+                        spendLimit: row.spendLimit,
+                        existingBudgetCount:
+                          row.spendLimit !== null && !row.isDefault ? 1 : 0,
+                      })
+                    }
+                    onResetBudget={(row) =>
                       openResetDialog({
-                        scope: groupScope ?? GATEWAY_SPEND_TABS[tab].scope,
+                        scope: GATEWAY_SPEND_TABS[tab].scope,
                         subjectId: row.subjectId,
                         name: row.name,
-                        isDefault:
-                          groupScope === "GROUP_MEMBER_DEFAULT"
-                            ? row.isMemberDefaultInherited
-                            : row.isDefault,
+                        isDefault: row.isDefault,
                         groupName: row.budgetGroup?.name ?? null,
                       })
                     }
@@ -251,6 +240,7 @@ export function ConnectedGatewayBudgetsTable({
                           if (!first) return;
                           openDialog({
                             tab,
+                            scope: first.groupBudgetScope ?? undefined,
                             target: bulkTarget,
                             count: selectedCount,
                             name: first.name,
@@ -265,11 +255,7 @@ export function ConnectedGatewayBudgetsTable({
                           });
                         }}
                         removeLabel={
-                          // Removing a key or user budget falls back to the org default while one is set;
-                          // shared group totals have no org default.
-                          tab !== "groups" && defaultBudget
-                            ? "Use default budget"
-                            : "Remove budget"
+                          defaultBudget ? "Use default budget" : "Remove budget"
                         }
                         onRemove={openRemoveDialog}
                       />

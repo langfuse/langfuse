@@ -969,11 +969,11 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  /** Zeros the current period's spend for one key or user budget while keeping its limit. */
+  /** Zeros the current period's spend for one key, user, or group budget while keeping its limit. */
   resetSpendLimit: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        scope: gatewaySpendLimitScopeInput,
+        scope: gatewayBudgetListScopeInput,
         subjectId: z.string().min(1),
       }),
     )

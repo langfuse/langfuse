@@ -34,7 +34,6 @@ const titles: Record<ResetBudgetScope, string> = {
   API_KEY: "Reset key budget?",
   USER: "Reset user budget?",
   GROUP: "Reset group budget?",
-  GROUP_MEMBER_DEFAULT: "Reset member default budget?",
 };
 
 /** Confirms and resets the current period's spend for one gateway key or user budget. */
@@ -120,10 +119,7 @@ function getResetTitle(target: GatewayResetBudgetTarget) {
 
 function getResetDescription(target: GatewayResetBudgetTarget) {
   if (target.scope === "GROUP") {
-    return `Resets ${target.name}'s shared group spend to $0 for this period. The group's budget limit stays unchanged.`;
-  }
-  if (target.scope === "GROUP_MEMBER_DEFAULT") {
-    return `Resets spend to $0 for this period for all members of ${target.name} using this group's member default budget. The limit stays unchanged.`;
+    return `Resets ${target.name}'s current-period spend to $0. The group's budget limit stays unchanged.`;
   }
   if (target.scope === "USER") {
     if (target.isDefault) {
