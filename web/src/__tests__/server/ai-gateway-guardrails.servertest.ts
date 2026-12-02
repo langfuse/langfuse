@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import { preview as previewRegexRule } from "@langfuse/ai-gateway-guardrail-rules";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { Prisma, prisma, Role } from "@langfuse/shared/src/db";
 import {
@@ -685,7 +686,7 @@ describe("aiGateway guardrails tRPC", () => {
     expect(createdAfterDelete.name).toBe("Guardrail 21");
   });
 
-  it("compiles custom secret prefixes, contains word lists, rejects non-ASCII words, and supports bulk applies-to", async () => {
+  it("compiles custom secret prefixes and non-ASCII contains word lists, rejects invalid chars and >128 KiB lists, and supports bulk applies-to", async () => {
     Object.assign(env, {
       NODE_ENV: "production",
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
@@ -721,7 +722,7 @@ describe("aiGateway guardrails tRPC", () => {
       role: Role.MEMBER,
     });
 
-    // Rejects invalid custom secret prefix (too short / whitespace) and non-ASCII contains word
+    // Rejects invalid custom secret prefix (too short / whitespace), control chars, and lone surrogates
     await expect(
       ownerCaller.aiGateway.guardrails.create({
         orgId,
@@ -734,22 +735,64 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
+    for (const badWord of ["bad\tword", "bad\u0000word", "bad\uD800word"]) {
+      await expect(
+        ownerCaller.aiGateway.guardrails.create({
+          orgId,
+          type: "REGEX",
+          name: "Bad contains",
+          action: "BLOCK",
+          presets: [],
+          containsWords: [badWord],
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: expect.stringMatching(/control characters/i),
+      });
+    }
+
+    // Rejects keyword lists whose compiled Thompson NFA exceeds the 128 KiB rule limit
+    const cyrillicSyllables = [
+      "при",
+      "вет",
+      "мир",
+      "код",
+      "сек",
+      "рет",
+      "дом",
+      "лес",
+      "гор",
+      "море",
+      "снег",
+      "ветр",
+      "звез",
+      "луна",
+      "солн",
+      "обла",
+    ];
+    const oversizedWords = Array.from({ length: 350 }, (_, index) => {
+      const a = cyrillicSyllables[index % cyrillicSyllables.length];
+      const b = cyrillicSyllables[(index * 5 + 3) % cyrillicSyllables.length];
+      const c = cyrillicSyllables[(index * 11 + 7) % cyrillicSyllables.length];
+      return `${a}${b}${c}${String(index).padStart(3, "0")}`;
+    });
     await expect(
       ownerCaller.aiGateway.guardrails.create({
         orgId,
         type: "REGEX",
-        name: "Bad contains",
+        name: "Oversized word list",
         action: "BLOCK",
         presets: [],
-        containsWords: ["Zürich"],
+        containsWords: oversizedWords,
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: expect.stringMatching(/ASCII/i),
+      message: GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
     });
 
-    // Create secret guardrail with built-in preset + custom prefix, and a contains guardrail
+    // Create secret guardrail with built-in preset + custom prefix, and a multilingual contains guardrail
     const secretRule = await ownerCaller.aiGateway.guardrails.create({
       orgId,
       type: "REGEX",
@@ -765,11 +808,39 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Blocked terms",
       action: "LOG",
       presets: [],
-      containsWords: ["Confidential", "internal only", "confidential"],
+      containsWords: [
+        "Confidential",
+        "internal only",
+        "confidential",
+        "Zu\u0308rich",
+        "zürich",
+        "Привет",
+        "ПРИВЕТ",
+        "ẞ",
+        "ß",
+        "Straße",
+        "STRASSE",
+        "기밀문서",
+        "社外秘",
+      ],
       assignments: [{ scope: "ORGANIZATION" }],
     });
 
-    // Resolve expands built-in presets, custom secret prefix, and whole-word ASCII case-insensitive alternation
+    // Persisted entries are NFC-normalized and deduplicated using compiled case folding
+    expect(containsRule.containsWords).toEqual([
+      "Confidential",
+      "internal only",
+      "Zürich",
+      "Привет",
+      "ẞ",
+      "ß",
+      "Straße",
+      "STRASSE",
+      "기밀문서",
+      "社外秘",
+    ]);
+
+    // Resolve expands built-in presets, custom secret prefix, and Unicode simple case-folded alternation
     const resolved = await new GatewayGuardrailService(prisma).resolveForKey({
       organizationId: orgId,
       apiKeyId: keyId,
@@ -787,12 +858,67 @@ describe("aiGateway guardrails tRPC", () => {
       resolvedSecret?.type === "regex" ? resolvedSecret.patterns[2] : "",
     ).toContain("acme_sk_");
     expect(resolvedContains?.type).toBe("regex");
+    const containsPatterns =
+      resolvedContains?.type === "regex" ? resolvedContains.patterns : [];
+    expect(containsPatterns).toHaveLength(1);
+    expect(containsPatterns[0]).toContain("[Cc][Oo][Nn]");
+    expect(containsPatterns[0]).toContain("[Zz][Üü][Rr][Ii][Cc][Hh]");
+    expect(containsPatterns[0]).toContain("[Пп][Рр][Ии][Вв][Ее][Тт]");
+    expect(containsPatterns[0]).toContain("기밀문서");
+
+    // Verify compiled pattern matches via the Rust/WASM engine
+    const sample =
+      "Office: zürich, Zürichsee, ПРИВЕТ, 기밀문서를 보내 주세요, これは社外秘です。";
+    const enginePreview = previewRegexRule(
+      containsPatterns[0]!,
+      sample,
+      128 * 1024,
+    );
+    expect(enginePreview.valid).toBe(true);
+    const matchedSnippets = enginePreview.matches.map(({ start, end }) =>
+      sample.slice(start, end),
+    );
+    expect(matchedSnippets.some((snippet) => snippet.includes("zürich"))).toBe(
+      true,
+    );
     expect(
-      resolvedContains?.type === "regex" ? resolvedContains.patterns : [],
-    ).toHaveLength(1);
+      matchedSnippets.some((snippet) => snippet.includes("Zürichsee")),
+    ).toBe(false);
+    expect(matchedSnippets.some((snippet) => snippet.includes("ПРИВЕТ"))).toBe(
+      true,
+    );
     expect(
-      resolvedContains?.type === "regex" ? resolvedContains.patterns[0] : "",
-    ).toContain("[Cc][Oo][Nn]");
+      matchedSnippets.some((snippet) => snippet.includes("기밀문서")),
+    ).toBe(true);
+    expect(matchedSnippets.some((snippet) => snippet.includes("社外秘"))).toBe(
+      true,
+    );
+
+    // Updating only a non-folding variant (ẞ -> ß) is treated as a config change, not a no-op
+    const nonFoldingRule = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "Sharp S",
+      action: "LOG",
+      presets: [],
+      containsWords: ["ẞ"],
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    const updatedNonFolding = await ownerCaller.aiGateway.guardrails.update({
+      orgId,
+      id: nonFoldingRule.id,
+      type: "REGEX",
+      name: "Sharp S",
+      action: "LOG",
+      presets: [],
+      containsWords: ["ß"],
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    expect(updatedNonFolding.containsWords).toEqual(["ß"]);
+    await ownerCaller.aiGateway.guardrails.delete({
+      orgId,
+      target: { type: "ids", ids: [nonFoldingRule.id] },
+    });
 
     // Bulk set applies-to denied for non-admin
     await expect(

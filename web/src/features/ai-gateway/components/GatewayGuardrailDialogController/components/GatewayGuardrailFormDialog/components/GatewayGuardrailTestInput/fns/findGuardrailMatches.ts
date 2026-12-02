@@ -6,10 +6,11 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
   deduplicateContainsWords,
+  foldContainsWord,
   GATEWAY_GUARDRAIL_PRESETS,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
+  isValidContainsWord,
   PRINTABLE_ASCII_NO_WHITESPACE_REGEX,
-  PRINTABLE_ASCII_TEXT_REGEX,
   type GatewayGuardrailPreset,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
@@ -194,24 +195,21 @@ function isAsciiWordChar(code: number) {
   );
 }
 
-/** Matches ASCII case-insensitive whole words/phrases bounded by `[^A-Za-z0-9_]`, mirroring `compileContainsPattern`. */
+/** Matches words/phrases with simple Unicode case folding bounded by `[^A-Za-z0-9_]`, mirroring `compileContainsPattern`. */
 function collectContainsSpans(
   text: string,
   words: readonly string[],
   spans: Array<[number, number]>,
 ) {
-  const deduped = deduplicateContainsWords(words).filter((word) =>
-    PRINTABLE_ASCII_TEXT_REGEX.test(word),
-  );
+  const deduped = deduplicateContainsWords(words).filter(isValidContainsWord);
   if (deduped.length === 0) return;
 
-  // Lowercase ASCII letters only (matching ASCII-mode regex semantics).
-  const lowerText = toAsciiLower(text);
+  const foldedText = foldContainsWord(text);
   for (const word of deduped) {
-    const needle = toAsciiLower(word);
+    const needle = foldContainsWord(word);
     let searchFrom = 0;
-    while (searchFrom <= lowerText.length - needle.length) {
-      const idx = lowerText.indexOf(needle, searchFrom);
+    while (searchFrom <= foldedText.length - needle.length) {
+      const idx = foldedText.indexOf(needle, searchFrom);
       if (idx === -1) break;
       const end = idx + needle.length;
       const beforeOk = idx === 0 || !isAsciiWordChar(text.charCodeAt(idx - 1));
@@ -223,13 +221,4 @@ function collectContainsSpans(
       searchFrom = idx + 1;
     }
   }
-}
-
-function toAsciiLower(value: string) {
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    out += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : value[i];
-  }
-  return out;
 }

@@ -1740,9 +1740,11 @@ function ContainsWordListField({
           <CustomTooltip
             content={
               <span>
-                One word or phrase per line (ASCII only, up to{" "}
+                One word or phrase per line (up to{" "}
                 {GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} chars each).
-                Matches whole words, case-insensitively.
+                Matches case-insensitively using ASCII word boundaries —
+                non-Latin words (such as Cyrillic, Greek, or CJK) may match
+                inside longer words.
               </span>
             }
           >

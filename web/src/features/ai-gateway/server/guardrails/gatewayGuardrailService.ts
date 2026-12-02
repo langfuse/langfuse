@@ -72,6 +72,7 @@ import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisi
 import {
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
+  foldContainsWord,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
@@ -1220,8 +1221,12 @@ function isSameRegexRuleConfig(
     isSameStringSet(existing.presets, next.presets) &&
     isSameStringSet(existing.secretPrefixes, next.secretPrefixes ?? []) &&
     isSameStringSet(
-      existing.containsWords.map((word) => word.toLowerCase()),
-      (next.containsWords ?? []).map((word) => word.toLowerCase()),
+      existing.containsWords.map((word) =>
+        foldContainsWord(word.trim().normalize("NFC")),
+      ),
+      (next.containsWords ?? []).map((word) =>
+        foldContainsWord(word.trim().normalize("NFC")),
+      ),
     ) &&
     (existing.customRegex ?? undefined) === (next.customRegex ?? undefined)
   );
