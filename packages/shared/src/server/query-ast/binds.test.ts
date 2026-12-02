@@ -72,6 +72,24 @@ describe("typedValue", () => {
     expect(new Set(names.slice(1)).size).toBe(3);
   });
 
+  it("binds different object values of one type as separate placeholders", () => {
+    const { sql, params } = compile(
+      getClickhouseKysely()
+        .selectFrom("scores")
+        .select("id")
+        .where((eb) =>
+          eb.or([
+            eb("metadata", "=", { k: "a" }),
+            eb("metadata", "=", { k: "b" }),
+          ]),
+        ),
+    );
+    const bound = [...sql.matchAll(/\{(p\d+):Map\(String, String\)\}/g)].map(
+      ([, name]) => params[name],
+    );
+    expect(bound).toEqual([{ k: "a" }, { k: "b" }]);
+  });
+
   it("rejects a type that could close the placeholder and splice SQL", () => {
     expect(() => typedValue<string>("a", "String} or 1=1 --")).toThrow(
       QueryCompileError,
