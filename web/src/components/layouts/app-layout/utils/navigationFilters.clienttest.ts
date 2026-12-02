@@ -115,7 +115,7 @@ it.each([
   },
 );
 
-it("hides Book a call when UI customization sets no booking link", () => {
+it("hides Book a call on licensed instances until a booking link loads", () => {
   const route = ROUTES.find((route) => route.title === "Book a call")!;
   const context: NavigationFilterContext = {
     routerProjectId: "project-1",
@@ -123,8 +123,8 @@ it("hides Book a call when UI customization sets no booking link", () => {
     session: createSession({ user: { featureFlags: testFeatureFlags() } }),
     enableExperimentalFeatures: false,
     internalFeaturesEnabled: false,
-    entitlements: [],
-    uiCustomization: { visibleModules: [] },
+    entitlements: ["self-host-ui-customization"],
+    uiCustomization: null,
     isLangfuseCloud: false,
     hasActiveCloudIncident: false,
     forceV3Experience: false,

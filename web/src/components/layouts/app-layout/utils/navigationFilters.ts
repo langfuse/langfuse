@@ -75,8 +75,8 @@ const filters = {
     }
     if (
       route.id === "book-a-call" &&
-      ctx.uiCustomization &&
-      !ctx.uiCustomization.bookACallHref
+      ctx.entitlements.includes("self-host-ui-customization") &&
+      !ctx.uiCustomization?.bookACallHref
     ) {
       return null;
     }
