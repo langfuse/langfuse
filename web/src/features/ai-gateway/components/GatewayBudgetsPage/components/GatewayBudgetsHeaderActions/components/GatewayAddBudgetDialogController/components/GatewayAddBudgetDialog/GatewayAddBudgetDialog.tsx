@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
@@ -175,28 +175,26 @@ export function GatewayAddBudgetDialog({
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
           {targetType === "groups" && groupScope ? (
-            <FormField label="Budget type">
-              {() => (
-                <Tabs
-                  activationMode="manual"
-                  value={groupScope.value}
-                  onValueChange={handleGroupScopeChange}
+            <FormCompositeField label="Budget type">
+              <Tabs
+                activationMode="manual"
+                value={groupScope.value}
+                onValueChange={handleGroupScopeChange}
+              >
+                <Tabs.List
+                  variant="inset"
+                  size="md"
+                  layout="full"
+                  aria-label="Group budget type"
                 >
-                  <Tabs.List
-                    variant="inset"
-                    size="md"
-                    layout="full"
-                    aria-label="Group budget type"
-                  >
-                    <Tabs.Trigger value="GROUP" label="Group total" />
-                    <Tabs.Trigger
-                      value="GROUP_MEMBER_DEFAULT"
-                      label="Member default"
-                    />
-                  </Tabs.List>
-                </Tabs>
-              )}
-            </FormField>
+                  <Tabs.Trigger value="GROUP" label="Group total" />
+                  <Tabs.Trigger
+                    value="GROUP_MEMBER_DEFAULT"
+                    label="Member default"
+                  />
+                </Tabs.List>
+              </Tabs>
+            </FormCompositeField>
           ) : null}
           <Controller
             control={form.control}
