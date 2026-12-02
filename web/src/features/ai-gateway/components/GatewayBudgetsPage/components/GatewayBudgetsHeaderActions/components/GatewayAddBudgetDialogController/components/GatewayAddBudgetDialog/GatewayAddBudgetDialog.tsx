@@ -72,11 +72,12 @@ type GatewayAddBudgetDialogProps = {
   groupScope?: {
     value: GroupBudgetScopeChoice;
     onChange: (scope: GroupBudgetScopeChoice) => void;
-    /** Drops selected targets that already have a budget in the newly chosen scope. */
-    isTargetUnavailable?: (
-      targetId: string,
+    /** Computes the eligible targets for `nextScope` when switching budget types. */
+    resolveTargetsForScope?: (
+      currentTargets: GatewayAddBudgetFormValues["targets"],
+      isTargetsDirty: boolean,
       nextScope: GroupBudgetScopeChoice,
-    ) => boolean;
+    ) => GatewayAddBudgetFormValues["targets"];
   };
   targetPicker: TargetPicker;
   /** The keys or users the form starts with. */
@@ -127,14 +128,17 @@ export function GatewayAddBudgetDialog({
   const handleGroupScopeChange = (next: string) => {
     if (next !== "GROUP" && next !== "GROUP_MEMBER_DEFAULT") return;
     groupScope?.onChange(next);
-    if (groupScope?.isTargetUnavailable) {
-      const currentTargets = form.getValues("targets");
-      const remaining = currentTargets.filter(
-        (target) => !groupScope.isTargetUnavailable?.(target.value, next),
+    if (groupScope?.resolveTargetsForScope) {
+      const isTargetsDirty = form.getFieldState("targets").isDirty;
+      const nextTargets = groupScope.resolveTargetsForScope(
+        form.getValues("targets"),
+        isTargetsDirty,
+        next,
       );
-      if (remaining.length !== currentTargets.length) {
-        form.setValue("targets", remaining, { shouldValidate: true });
-      }
+      form.setValue("targets", nextTargets, {
+        shouldValidate: true,
+        shouldDirty: isTargetsDirty,
+      });
     }
   };
 

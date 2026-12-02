@@ -144,14 +144,24 @@ function ConnectedGatewayAddBudgetDialog({
   const initialTargets = selectedRows
     .map((row) => toTargetOption(targetType, row, effectiveGroupScope))
     .filter((option) => !option.disabled);
-  const isGroupTargetUnavailable = (
-    targetId: string,
+  const resolveTargetsForScope = (
+    currentTargets: GatewayAddBudgetDialogProps["initialTargets"],
+    isTargetsDirty: boolean,
     nextScope: GroupBudgetScopeChoice,
   ) => {
-    const row =
-      candidateRows.find((candidate) => candidate.subjectId === targetId) ??
-      selectedRows.find((candidate) => candidate.subjectId === targetId);
-    return row ? toUnavailableTarget(row, nextScope) !== undefined : false;
+    if (!isTargetsDirty) {
+      return selectedRows
+        .map((row) => toTargetOption(targetType, row, nextScope))
+        .filter((option) => !option.disabled);
+    }
+    return currentTargets.filter((target) => {
+      const row =
+        candidateRows.find(
+          (candidate) => candidate.subjectId === target.value,
+        ) ??
+        selectedRows.find((candidate) => candidate.subjectId === target.value);
+      return !row || toUnavailableTarget(row, nextScope) === undefined;
+    });
   };
 
   return (
@@ -162,7 +172,7 @@ function ConnectedGatewayAddBudgetDialog({
           ? {
               value: groupScope,
               onChange: setGroupScope,
-              isTargetUnavailable: isGroupTargetUnavailable,
+              resolveTargetsForScope,
             }
           : undefined
       }
