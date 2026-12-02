@@ -29,11 +29,6 @@ chmod +x \
   "$repo_copy/scripts/agents/setup-cursor-cloud.sh" \
   "$repo_copy/scripts/codex/setup.sh"
 
-cat <<'EOF' > "$tmpdir/bin/corepack"
-#!/usr/bin/env bash
-exit 0
-EOF
-
 cat <<EOF > "$tmpdir/bin/pnpm"
 #!/usr/bin/env bash
 if [[ "\${1:-}" == "--version" ]]; then
@@ -49,7 +44,31 @@ cat <<'EOF' > "$tmpdir/bin/uname"
 echo Linux
 EOF
 
-chmod +x "$tmpdir/bin/corepack" "$tmpdir/bin/pnpm" "$tmpdir/bin/uname"
+chmod +x "$tmpdir/bin/pnpm" "$tmpdir/bin/uname"
+
+# Use real npm to catch bin-link collisions with a standalone pnpm.
+(
+  cd "$repo_copy"
+  real_npm="$(command -v npm)"
+  export npm_config_prefix="$tmpdir/stale" npm_config_cache="$tmpdir/npm-cache" npm_config_offline=true
+  mkdir -p "$npm_config_prefix/bin" "$tmpdir/pnpm"
+  for tool in bash node mkdir ln; do
+    ln -s "$(command -v "$tool")" "$npm_config_prefix/bin/$tool"
+  done
+  echo '{"name":"pnpm","version":"1.0.0","bin":"pnpm"}' > "$tmpdir/pnpm/package.json"
+  cp "$tmpdir/bin/pnpm" "$tmpdir/pnpm/pnpm"
+  printf '#!/usr/bin/env bash\necho 0.0.0\n' > "$npm_config_prefix/bin/pnpm"
+  chmod +x "$npm_config_prefix/bin/pnpm"
+  export PATH="$npm_config_prefix/bin"
+  npm() {
+    if [[ "$1" == install ]]; then
+      set -- "${@:1:$#-1}" "$tmpdir/pnpm"
+    fi
+    "$real_npm" "$@"
+  }
+  source scripts/agents/enable-pnpm.sh
+  [[ "$(pnpm --version)" == "$(node -p "require('./package.json').devEngines.packageManager.version")" ]]
+)
 
 assert_file_contains() {
   local file_path="$1"

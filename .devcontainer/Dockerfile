@@ -15,6 +15,9 @@ FROM mcr.microsoft.com/devcontainers/universal:6-noble
 # Install golang-migrate for database migrations
 COPY --from=migrate-builder /out/migrate /usr/local/bin/migrate
 
+# Install ClickHouse before switching to the development user.
+RUN curl https://clickhouse.com/ | sh && ./clickhouse install
+
 # Select Node 26 in the universal image's existing nvm installation.
 USER codespace
 RUN bash -c '. "$NVM_DIR/nvm.sh" && nvm install 26 && nvm alias default 26'
@@ -25,12 +28,6 @@ ARG NODE_USE_ENV_PROXY
 RUN npm install --global corepack@0.36.0 \
     && corepack enable \
     && corepack prepare pnpm@12.23.0 --activate
-
-USER root
-
-# Install Clickhouse
-RUN curl https://clickhouse.com/ | sh && \
-    sudo ./clickhouse install
 
 # Install agent CLIs used in this repo
 RUN npm install -g @anthropic-ai/claude-code @openai/codex
