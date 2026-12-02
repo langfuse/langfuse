@@ -17,7 +17,6 @@ COPY --from=migrate-builder /out/migrate /usr/local/bin/migrate
 
 # Select Node 26 in the universal image's existing nvm installation.
 USER codespace
-ENV PATH="${NVM_DIR}/current/bin:${PATH}"
 RUN bash -c '. "$NVM_DIR/nvm.sh" && nvm install 26 && nvm alias default 26'
 
 # Activate the repo's pinned pnpm through a Corepack release compatible with pnpm 12.
