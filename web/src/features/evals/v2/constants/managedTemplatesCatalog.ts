@@ -1504,35 +1504,6 @@ Task text: {{task_text}}`,
       },
     },
     {
-      key: "out-of-scope-decision-model",
-      name: "Flag Out-of-Scope Request",
-      categories: ["conversation"],
-      icon: "shield",
-      description:
-        "Returns the probability that the user's request falls outside the scope defined in the system prompt.",
-      maintainer: "langfuse",
-      target: "trace",
-      previewScores: [{ name: "out_of_scope", value: "0.08" }],
-      evaluator: {
-        type: "DECISION_MODEL",
-        questions: [
-          {
-            id: "out_of_scope",
-            type: "noul",
-            scoreName: "out_of_scope",
-            instructions:
-              "Does the user's request in `input` fall outside the assistant's defined scope in the system prompt?",
-            criteria: {
-              true: "The user asks for an unrelated task, another product, or a topic with no plausible connection to the scope established by the system prompt.",
-              false:
-                "The request fits within or is adjacent to the scope defined in the system prompt, or the transcript has no system prompt defining clear scope boundaries.",
-            },
-          },
-        ],
-        state: [{ key: "input", defaultMapping: { field: "input" } }],
-      },
-    },
-    {
       key: "frustration-decision-model",
       name: "Rate Customer Frustration",
       categories: ["conversation"],

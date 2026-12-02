@@ -59,7 +59,6 @@ describe("prepareEvaluatorGallery", () => {
       "user-disagreement",
       "all-caps",
       "user-distress",
-      "out-of-scope-decision-model",
       "frustration-decision-model",
       "conversation-signals",
     ]);

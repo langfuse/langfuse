@@ -154,7 +154,6 @@ describe("getInitialEvaluatorTargetObject", () => {
       "agent-execution-quality",
       "groundedness",
       "out-of-scope-request",
-      "out-of-scope-decision-model",
       "required-tools",
       "tool-call-order",
     ]) {
@@ -186,14 +185,14 @@ describe("getInitialEvaluatorTargetObject", () => {
             jsonSelector: null,
           },
         });
-      } else if (key === "out-of-scope-decision-model") {
+      } else if (key === "out-of-scope-request") {
         expect(
           variableFieldsForTarget(
             TopicsTargetObject,
             store.getState().variableFields,
           ),
         ).toEqual({
-          input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+          transcript: TRACE_TRANSCRIPT_DEFAULT_FIELD,
         });
       }
     }
