@@ -47,8 +47,12 @@ export async function register() {
 
     // Every replica obtains its ClickHouse credentials before it serves a
     // request, also those that skip init. A wrong token configuration stops
-    // startup instead of failing every query.
+    // startup instead of failing every query, and event-bucket encryption
+    // without its key or license stops it instead of writing plaintext.
+    const { assertEncryptionConfig } =
+      await import("@langfuse/shared/src/server/ee/encryption/policy");
     try {
+      assertEncryptionConfig();
       await initializeClickhouseAuth();
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));

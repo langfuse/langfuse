@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
 import { appRouter } from "@/src/server/api/root";
@@ -18,6 +19,15 @@ const mocks = vi.hoisted(() => {
       observations: [],
       totalCount: 0,
     })),
+    getTraceByIdFromEventsTable: vi.fn(async () => ({
+      id: "trace-id",
+      projectId: "project-id",
+      timestamp: new Date("2026-01-01"),
+      public: false,
+      sessionId: null,
+      input: null,
+      output: null,
+    })),
     loadTopicTranscript: vi.fn(),
   };
 });
@@ -26,15 +36,7 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
   ...(await importOriginal<typeof SharedServer>()),
   getObservationsForTraceFromEventsTable:
     mocks.getObservationsForTraceFromEventsTable,
-  getTraceByIdFromEventsTable: vi.fn(async () => ({
-    id: "trace-id",
-    projectId: "project-id",
-    timestamp: new Date("2026-01-01"),
-    public: false,
-    sessionId: null,
-    input: null,
-    output: null,
-  })),
+  getTraceByIdFromEventsTable: mocks.getTraceByIdFromEventsTable,
 }));
 
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -46,24 +48,26 @@ function createCaller({
   email,
   flags,
   defaults,
+  role = "MEMBER",
 }: {
   email: string;
   flags: string[];
   defaults: string[];
+  role?: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" | "NONE";
 }) {
   const session = createSession({
     user: { id: "user-id", name: "Test User", email },
     organizations: [
       {
         id: "org-id",
-        role: "MEMBER",
+        role,
         featureFlags: parseFlagsWithOrganizationDefaults(flags, defaults, {
           v4BetaEnabled: true,
         }),
         projects: [
-          { id: "project-id" },
-          { id: "listed-project-id" },
-          { id: "unlisted-project-id" },
+          { id: "project-id", role },
+          { id: "listed-project-id", role },
+          { id: "unlisted-project-id", role },
         ],
       },
     ],
@@ -79,6 +83,7 @@ describe("events transcript access", () => {
   const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
   beforeEach(() => {
     mocks.getObservationsForTraceFromEventsTable.mockClear();
+    mocks.getTraceByIdFromEventsTable.mockClear();
     mocks.loadTopicTranscript.mockReset();
     Object.assign(env, {
       LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES: "false",
@@ -185,12 +190,117 @@ describe("events transcript access", () => {
     },
   );
 
+  it("transcriptByTraceId checks TRACE_TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
+    const startTime = new Date("2026-01-01T00:00:00.000Z");
+    const makeGeneration = (content: string) => ({
+      id: "generation-1",
+      traceId: "trace-id",
+      parentObservationId: null,
+      type: "GENERATION" as const,
+      name: "chat",
+      startTime,
+      endTime: startTime,
+      input: [{ role: "user", content: "Summarize" }],
+      output: [{ role: "assistant", content }],
+      metadata: {},
+    });
+
+    const caller = createCaller({
+      email: "user@example.com",
+      flags: ["traceTranscriptEvals"],
+      defaults: [],
+    });
+
+    const smallGeneration = makeGeneration("short answer");
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [smallGeneration] as never,
+      totalCount: 1,
+    });
+    const uncheckedResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+    });
+    expect(uncheckedResult.tooLarge).toBeUndefined();
+    expect(uncheckedResult.transcript).not.toBeNull();
+
+    const smallResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(smallResult.tooLarge).toBe(false);
+    expect(smallResult.transcript).not.toBeNull();
+
+    const oversizedGeneration = makeGeneration(
+      "x".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+    );
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [oversizedGeneration] as never,
+      totalCount: 1,
+    });
+    const oversizedResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(oversizedResult.tooLarge).toBe(true);
+    expect(oversizedResult.transcript).toBeNull();
+
+    // Worker truncates observation statusMessage to 1,000 chars in executionIssues
+    // and does not attach statusMessage onto transcript messages.
+    const longWarningTool = {
+      id: "tool-1",
+      traceId: "trace-id",
+      parentObservationId: null,
+      type: "TOOL" as const,
+      name: "search",
+      startTime,
+      endTime: startTime,
+      level: "WARNING" as const,
+      statusMessage: "w".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      input: { query: "status" },
+      output: { ok: true },
+      metadata: {},
+    };
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [smallGeneration, longWarningTool] as never,
+      totalCount: 2,
+    });
+    const toolWarningResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(toolWarningResult.tooLarge).toBe(false);
+    expect(toolWarningResult.transcript).not.toBeNull();
+  });
+
   it.each([
-    { name: "external user", email: "user@example.com", allowed: false },
-    { name: "staff", email: "member@clickhouse.com", allowed: true },
+    {
+      name: "project member with topics:read",
+      email: "user@example.com",
+      role: "MEMBER" as const,
+      allowed: true,
+    },
+    {
+      name: "project viewer with topics:read",
+      email: "viewer@example.com",
+      role: "VIEWER" as const,
+      allowed: true,
+    },
+    {
+      name: "role without topics:read",
+      email: "member@clickhouse.com",
+      role: "NONE" as const,
+      allowed: false,
+    },
   ])(
-    "topicsTranscriptByTraceId renders Topics text for $name only",
-    async ({ email, allowed }) => {
+    "topicsTranscriptByTraceId checks topics:read for $name",
+    async ({ email, role, allowed }) => {
       const at = new Date("2026-01-01T00:00:00.000Z");
       mocks.loadTopicTranscript.mockResolvedValue({
         transcript: {
@@ -227,10 +337,10 @@ describe("events transcript access", () => {
           },
         ],
       });
-      // The timeline preview grants trace transcripts, not Topics transcripts.
       const result = createCaller({
         email,
-        flags: ["sessionViewV2", "sessionViewV2Timeline"],
+        role,
+        flags: [],
         defaults: [],
       }).events.topicsTranscriptByTraceId({
         projectId: "project-id",
@@ -250,4 +360,29 @@ describe("events transcript access", () => {
       expect(text).toContain("[error TOOL bash] exit code 1");
     },
   );
+
+  it("topicsTranscriptByTraceId returns empty transcript when trace has no v4 event rows", async () => {
+    mocks.getTraceByIdFromEventsTable.mockResolvedValueOnce(null as never);
+    mocks.loadTopicTranscript.mockResolvedValue({
+      transcript: null,
+      executionIssues: [],
+    });
+
+    const result = await createCaller({
+      email: "user@example.com",
+      role: "MEMBER",
+      flags: [],
+      defaults: [],
+    }).events.topicsTranscriptByTraceId({
+      projectId: "project-id",
+      traceId: "legacy-only-trace-id",
+    });
+
+    expect(result).toEqual({
+      text: null,
+      hasContent: false,
+      tooLarge: false,
+    });
+    expect(mocks.getTraceByIdFromEventsTable).not.toHaveBeenCalled();
+  });
 });

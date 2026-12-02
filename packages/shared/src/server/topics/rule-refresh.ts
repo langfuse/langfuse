@@ -18,6 +18,7 @@ import {
 } from "./postgres";
 import { enqueueTopicRuleRefit } from "./queue";
 import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
+import { isTopicRuleInFacetBackfill } from "./facet-updates";
 
 export type TopicRuleRefreshStatus = {
   /** When the next manual refresh may start; null when it may start now. */
@@ -29,6 +30,13 @@ export type TopicRuleRefreshStatus = {
 // Holds no data: it exists for the cooldown after a manual refresh started, then expires.
 const cooldownKey = (projectId: string, ruleId: string) =>
   `topics:rule-refresh:{${projectId}}:${ruleId}`;
+
+export async function clearTopicRuleRefreshCooldown(
+  projectId: string,
+  ruleId: string,
+): Promise<void> {
+  await redis?.del(cooldownKey(projectId, ruleId));
+}
 
 /** The refresh status of each rule, in order; setup's fits are not refreshes. */
 export async function getTopicRuleRefreshStatuses(
@@ -97,6 +105,10 @@ export async function startTopicRuleRefresh({
   if (isTopicRuleSetupActive(await readTopicRuleSetup(projectId, ruleId)))
     throw new LangfuseConflictError(
       "This map's first topics are still being built.",
+    );
+  if (await isTopicRuleInFacetBackfill(projectId, ruleId))
+    throw new LangfuseConflictError(
+      "This map is being updated to new facet versions.",
     );
   const openRuns = await prisma.topicClusteringRun.count({
     where: { projectId, ruleId, status: { in: ["pending", "running"] } },

@@ -4,7 +4,15 @@ import { TopicsTargetObject } from "../features/evals/types";
 import { validateEvaluatorFiltersForTarget } from "../features/evals/validateEvaluatorFilters";
 import { DEFAULT_TOPIC_FACETS } from "./default-facets";
 
-export { DEFAULT_TOPIC_FACETS };
+export {
+  BUILT_IN_TOPIC_FACETS,
+  DEFAULT_TOPIC_FACETS,
+  latestBuiltInTopicFacetVersion,
+  resolveBuiltInTopicFacetUpdate,
+  type BuiltInTopicFacet,
+  type BuiltInTopicFacetVersion,
+  type TopicFacetUpdate,
+} from "./default-facets";
 
 const BUILT_IN_FACET_ORDER = new Map<string, number>(
   DEFAULT_TOPIC_FACETS.map((facet, index) => [facet.name, index]),
@@ -104,6 +112,12 @@ export const topicIdSchema = z
   .min(1)
   .max(128)
   .regex(/^[a-zA-Z0-9_-]+$/);
+export const crossFacetTopicFilterSchema = z.object({
+  facetId: topicIdSchema,
+  operator: z.enum(["any of", "none of"]),
+  topicIds: z.array(z.string().min(1)).min(1).max(200),
+});
+export type CrossFacetTopicFilter = z.infer<typeof crossFacetTopicFilterSchema>;
 /** The longest time range any Topics read or update accepts. */
 export const TOPICS_MAX_TIME_RANGE_MS = 93 * 86_400_000;
 /** One-off runs select traces from at most 30 days; larger windows get slow on high-volume projects. */
@@ -566,3 +580,18 @@ export type TopicExecutionSummary = Omit<TopicExecution, "input"> & {
 };
 
 export * from "./cost-estimate";
+
+/** A project's re-summarize of recent traces after built-in facet updates, as the update notice shows it. */
+export type TopicFacetBackfill = {
+  id: string;
+  status: "selecting" | "summarizing" | "fitting" | "done" | "failed";
+  facetIds: string[];
+  ruleIds: string[];
+  /** Traces dispatched, and how many of them have a result at every new version. */
+  total: number;
+  done: number;
+  /** Epoch milliseconds. */
+  startedAt: number;
+  deadlineAt: number;
+  error: string | null;
+};

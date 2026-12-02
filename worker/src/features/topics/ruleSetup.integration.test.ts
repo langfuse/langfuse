@@ -9,15 +9,16 @@ import {
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  claimTopicRuleSetup,
   createTopicFacet,
+  createTopicRun,
+  deleteTopicRule,
   enqueueTopicRuleRefit,
   getEnabledTopicsModels,
-  createTopicRun,
   getTopicRun,
   readTopicRuleSetup,
   saveTopicRule,
   saveTopicRun,
-  claimTopicRuleSetup,
   TOPIC_RULE_SETUP_DEADLINE_MS,
   writeTopicRuleSetup,
   writeTopicSummaries,
@@ -291,5 +292,36 @@ describe("Topics rule setup", () => {
       { outcome: "done", maps: "none" },
       { outcome: "failed", maps: "none", reason: "fit_failed" },
     ]);
+  });
+
+  it("drops setup state and refuses new runs after a rule is deleted", async () => {
+    await prisma.evaluationRule.deleteMany({ where: { projectId } });
+    const rule = await newRule();
+    const setup = setupRecord(rule.id, {
+      phase: "summarizing",
+      deadlineAt: new Date(Date.now() - 1).toISOString(),
+      days: 7,
+      facets: [setupFacet({})],
+    });
+    await deleteTopicRule(projectId, rule.id);
+    // Simulate a tick whose setup record was read before deleteTopicRule cleared Redis.
+    await writeTopicRuleSetup(setup);
+
+    expect(await tickTopicRuleSetup(projectId, rule.id)).toBe(false);
+    expect(await readTopicRuleSetup(projectId, rule.id)).toBeNull();
+    expect(
+      await prisma.topicClusteringRun.count({
+        where: { projectId, ruleId: rule.id },
+      }),
+    ).toBe(0);
+    await expect(
+      createTopicRun({
+        projectId,
+        facetId,
+        facetVersion: 1,
+        ruleId: rule.id,
+        config: {},
+      }),
+    ).rejects.toThrow("Topic rule not found in this project.");
   });
 });

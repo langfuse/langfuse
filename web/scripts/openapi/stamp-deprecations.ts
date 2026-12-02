@@ -19,15 +19,12 @@ const NOTICE_LABEL = "**Deprecated:**";
 const NOTICE_PATTERN = /^\*\*Deprecated:\*\*[^\n]*(?:\n\n|$)/;
 
 /**
- * Every deprecation in the definitions retires a Langfuse v3 endpoint, so the
- * notice can point at the upgrade guide without each message repeating the link.
+ * The notice put in front of a deprecated operation's description. The
+ * message carries the replacement and any guide link, since deprecations
+ * retire endpoints for different reasons.
  */
-const UPGRADE_GUIDE_URL =
-  "https://langfuse.com/self-hosting/upgrade/upgrade-guides/upgrade-v3-to-v4";
-
-/** The notice put in front of a deprecated operation's description. */
 export function deprecationNotice(message: string): string {
-  return `${NOTICE_LABEL} ${message} See the [Langfuse v3 to v4 upgrade guide](${UPGRADE_GUIDE_URL}).`;
+  return `${NOTICE_LABEL} ${message}`;
 }
 
 type OpenApiOperation = { deprecated?: boolean; description?: string };

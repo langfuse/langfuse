@@ -12,9 +12,9 @@ import {
   Table,
   type TableProps,
 } from "@/src/components/design-system/table/Table";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
@@ -54,7 +54,12 @@ type TableCardFilter =
       muted?: boolean;
       /** The trigger's minimum width in px; the open menu is as wide as the trigger, so this also widens the menu. */
       minWidth?: number;
-    });
+    })
+  | {
+      id: string;
+      type: "custom";
+      content: ReactNode;
+    };
 
 type TableCardFilterBase = {
   id: string;
@@ -270,6 +275,10 @@ export function TableCard<TData extends object>({
 }
 
 function TableCardFilterInput({ filter }: { filter: TableCardFilter }) {
+  if (filter.type === "custom") {
+    return filter.content;
+  }
+
   const ariaLabel = `Filter by ${filter.label.toLowerCase()}`;
 
   if (filter.type === "select") {

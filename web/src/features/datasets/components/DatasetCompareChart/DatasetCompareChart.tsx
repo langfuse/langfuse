@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useLineChartTimeSeries } from "@/src/features/widgets/chart-library/useLineChartTimeSeries";
 import { useVerticalBarChartTimeSeries } from "@/src/features/widgets/chart-library/useVerticalBarChartTimeSeries";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
-import { VisualizationFrame } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import {
   useLargeDatasetGuard,
   LARGE_DATASET_CONFIRMATION,

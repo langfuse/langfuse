@@ -238,6 +238,8 @@ const events = {
     "empty_state_browse_library",
     "gallery_build_with_ai",
     "alert_create_clicked",
+    "setup_feedback_click",
+    "setup_feedback_dismiss",
   ],
   evaluation_rules: [
     "create",

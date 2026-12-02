@@ -3,7 +3,7 @@ import { TRPCClientError } from "@trpc/client";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Button } from "@/src/components/ui/button";
 import { PopoverController } from "@/src/components/ui/popover";
 import { selectTriggerClassName } from "@/src/components/ui/select";

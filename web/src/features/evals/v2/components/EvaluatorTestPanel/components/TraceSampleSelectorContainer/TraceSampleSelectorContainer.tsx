@@ -1,5 +1,4 @@
 import { TopicsTargetObject } from "@langfuse/shared";
-import { useStore } from "zustand";
 
 import type { AbsoluteTimeRange } from "@/src/utils/date-range-utils";
 import { compactNumberFormatter } from "@/src/utils/numbers";
@@ -10,7 +9,7 @@ import {
 import { resolveSelection } from "@/src/features/evals/v2/components/Evaluators/Testing/components/EvaluatorSampleObservationSelector/EvaluatorSampleObservationSelector";
 import { TRACE_TRANSCRIPT_SAMPLE_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
 import { TRACE_FILTER_TOOLTIP } from "@/src/features/evals/v2/constants/ruleScopeCopy";
-import type { EvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
 const NO_LEADING_COLUMNS: Parameters<
   typeof SampleObservationSelectorBase
@@ -22,22 +21,21 @@ const preserveObservedOptions: Parameters<
 
 /** Trace-scope sample: rule filters and one matching trace at a time. */
 export function TraceSampleSelectorContainer({
-  store,
   projectId,
   timeRange,
   onOpenTrace,
 }: {
-  store: EvaluatorSetupStore;
   projectId: string;
   timeRange: AbsoluteTimeRange | null;
   onOpenTrace: (observation: SampleObservation) => void;
 }) {
-  const selectedObservationId = useStore(
-    store,
+  const selectedObservationId = useEvaluatorSetupStore(
     (state) => state.selectedObservation?.id ?? null,
   );
-  const filterState = useStore(store, (state) => state.traceSampleFilter);
-  const actions = store.getState().actions;
+  const filterState = useEvaluatorSetupStore(
+    (state) => state.traceSampleFilter,
+  );
+  const actions = useEvaluatorSetupStore((state) => state.actions);
 
   return (
     <SampleObservationSelectorBase
@@ -58,7 +56,10 @@ export function TraceSampleSelectorContainer({
       filterTooltip={TRACE_FILTER_TOOLTIP}
       matchingDescription=""
       matchingTooltip=""
-      formatCount={(count) => compactNumberFormatter(count)}
+      filterTitle="Filter traces"
+      formatCount={(count) =>
+        `${compactNumberFormatter(count)} ${count === 1 ? "match" : "matches"}`
+      }
       mapObservedOptions={preserveObservedOptions}
       samplePresentation="detail"
       targetObject={TopicsTargetObject}

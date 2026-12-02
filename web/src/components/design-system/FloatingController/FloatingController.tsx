@@ -131,6 +131,8 @@ function getContentProps({
   };
 }
 
+const DEFAULT_OPEN_DELAY_MS = 200;
+
 function FloatingController({
   children,
   renderContent,
@@ -138,7 +140,7 @@ function FloatingController({
   onOpenChange,
   interaction = "hover",
   returnFocus = true,
-  openDelay = 700,
+  openDelay = DEFAULT_OPEN_DELAY_MS,
   closeDelay = 300,
   placement = "bottom",
   sideOffset = 4,
