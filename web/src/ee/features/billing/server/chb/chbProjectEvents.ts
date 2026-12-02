@@ -68,7 +68,8 @@ const CELL_LOCATION: Record<
 // change stays a one-function edit. CHB validates each event type against its
 // own schema, and the deleted schema is strict: an extra key or a missing
 // `deletedAt` fails the parse and dead-letters the event. Every key change
-// therefore has to land on CHB's consumer before it ships here.
+// therefore has to land on CHB's consumer before it ships here. A new event
+// type does not compile until it gets its own body here.
 const buildChbProjectEventBody = (
   params: {
     type: ChbProjectEventType;
@@ -77,24 +78,30 @@ const buildChbProjectEventBody = (
   },
   timestamp: Date,
 ) => {
-  if (params.type === "LANGFUSE_PROJECT_DELETED") {
-    return {
-      eventType: params.type,
-      organizationId: params.chbOrganizationId,
-      projectId: params.projectId,
-      deletedAt: timestamp.toISOString(),
-    };
+  switch (params.type) {
+    case "LANGFUSE_PROJECT_CREATED": {
+      const cell = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+      return {
+        eventType: params.type,
+        organizationId: params.chbOrganizationId,
+        projectId: params.projectId,
+        ...(cell ? CELL_LOCATION[cell] : null),
+        cell: cell?.toLowerCase(),
+        createdAt: timestamp.toISOString(),
+      };
+    }
+    case "LANGFUSE_PROJECT_DELETED":
+      return {
+        eventType: params.type,
+        organizationId: params.chbOrganizationId,
+        projectId: params.projectId,
+        deletedAt: timestamp.toISOString(),
+      };
+    default: {
+      const exhaustiveCheck: never = params.type;
+      throw new Error(`Unhandled CHB project event type ${exhaustiveCheck}`);
+    }
   }
-
-  const cell = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
-  return {
-    eventType: params.type,
-    organizationId: params.chbOrganizationId,
-    projectId: params.projectId,
-    ...(cell ? CELL_LOCATION[cell] : null),
-    cell: cell?.toLowerCase(),
-    createdAt: timestamp.toISOString(),
-  };
 };
 
 // `eventType` is repeated in the body and in detail-type so a consumer reading
