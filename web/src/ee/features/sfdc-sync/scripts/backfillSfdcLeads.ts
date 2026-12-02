@@ -18,7 +18,10 @@
  *                     converted-to-paid date (= billing cycle anchor, set from
  *                     the first paid subscription). Manual cloudConfig.plan
  *                     orgs send their tier but no conversion date; sales owns
- *                     those records in SFDC. Also persists
+ *                     those records in SFDC. Orgs that have had a
+ *                     ClickHouse Billing plan also send their ClickHouse org
+ *                     id (clickhouseOrgId), which links the Langfuse org to
+ *                     its billing org in SFDC. Also persists
  *                     organizations.sfdc_org_id. On delivery failure the
  *                     org's members are NOT processed (SFDC needs the Account
  *                     before member bridges, as the live sync enforces) and
@@ -120,6 +123,15 @@
  *   --skip-recent-minutes <n>  skip bridges for memberships updated within
  *                              the last n minutes (reduces the resurrection
  *                              race vs the live sync; Leads still sent)
+ *   --billing-org-links-only   send only upsertOrg, and only for orgs that
+ *                              have a ClickHouse Billing org to link (see
+ *                              getBillingClickhouseOrgId). Skips member Leads,
+ *                              bridges, and the orphan sweep. Every org it
+ *                              sends is logged, and the run ends with the
+ *                              orgId,clickhouseOrgId list. Mulesoft acks with a
+ *                              2xx even when the ClickHouse org is not in SFDC
+ *                              yet and the link is skipped, so check the links
+ *                              in SFDC afterwards.
  */
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -150,6 +162,7 @@ type Cli = {
    * orgs stay visible to lead-source derivation and orphan detection. */
   alreadyDoneOrgIds: Set<string>;
   skipRecentMinutes: number;
+  billingOrgLinksOnly: boolean;
 };
 
 function parseCli(): Cli {
@@ -170,6 +183,7 @@ function parseCli(): Cli {
       "exclude-org": { type: "string", multiple: true, default: [] },
       "exclude-org-csv": { type: "string" },
       "skip-recent-minutes": { type: "string", default: "0" },
+      "billing-org-links-only": { type: "boolean", default: false },
     },
     allowPositionals: false,
   });
@@ -217,7 +231,25 @@ function parseCli(): Cli {
     excludeOrgIds,
     alreadyDoneOrgIds,
     skipRecentMinutes: toInt(values["skip-recent-minutes"] as string, 0),
+    billingOrgLinksOnly: values["billing-org-links-only"] as boolean,
   };
+}
+
+/**
+ * ClickHouse org to link as the org's SFDC billing org, or undefined. Checkout
+ * session creation persists `clickhouse.organizationId` before the customer
+ * pays, so the id alone also marks abandoned checkouts. Require evidence of a
+ * plan: `attachedPlanId` while one is attached, or `lastEventCreatedAt`, which
+ * only CHB webhooks write and which survives cancellation.
+ */
+function getBillingClickhouseOrgId(
+  cloudConfig: ReturnType<typeof parseDbOrg>["cloudConfig"],
+): string | undefined {
+  const clickhouse = cloudConfig?.clickhouse;
+  if (!clickhouse) return undefined;
+  return clickhouse.attachedPlanId || clickhouse.lastEventCreatedAt
+    ? clickhouse.organizationId
+    : undefined;
 }
 
 /** One org id per row; #-comments, blanks, and a lone header row tolerated. */
@@ -286,6 +318,7 @@ async function main() {
     excludeOrgIds: [...cli.excludeOrgIds],
     alreadyDoneOrgCount: cli.alreadyDoneOrgIds.size,
     skipRecentMinutes: cli.skipRecentMinutes,
+    billingOrgLinksOnly: cli.billingOrgLinksOnly,
   });
 
   const counts = {
@@ -296,6 +329,7 @@ async function main() {
     orgsSkippedExcluded: 0,
     orgsSkippedAlreadyDone: 0,
     orgsSkippedNonCloudPlan: 0,
+    orgsSkippedNoBillingOrg: 0,
     orgsNotFound: 0,
     leadsSent: 0,
     leadsFailed: 0,
@@ -309,6 +343,8 @@ async function main() {
   };
   /** Orgs with any undelivered call — printed in --org-id-csv format at the end. */
   const retryOrgIds: string[] = [];
+  /** --billing-org-links-only: orgs sent (or, in dry-run, to send) with a link. */
+  const billingOrgLinks: { orgId: string; clickhouseOrgId: string }[] = [];
 
   let sampled = 0;
   const sample = (label: string, payload: Record<string, unknown>) => {
@@ -404,6 +440,11 @@ async function main() {
       return;
     }
     const parsedOrg = parseDbOrg(org);
+    const clickhouseOrgId = getBillingClickhouseOrgId(parsedOrg.cloudConfig);
+    if (cli.billingOrgLinksOnly && !clickhouseOrgId) {
+      counts.orgsSkippedNoBillingOrg++;
+      return;
+    }
     const resolvedPlan = getSfdcResolvedPlan(
       parsedOrg.cloudConfig ?? undefined,
     );
@@ -435,6 +476,7 @@ async function main() {
       createdAt: org.createdAt.toISOString(),
       plan,
       convertedToPaidAt: convertedToPaidAt?.toISOString() ?? "(omitted)",
+      clickhouseOrgId: clickhouseOrgId ?? "(omitted)",
     });
     const accountOk = cli.execute
       ? await sfdc.upsertOrg({
@@ -443,6 +485,7 @@ async function main() {
           createdAt: org.createdAt,
           plan,
           convertedToPaidAt,
+          clickhouseOrgId,
         })
       : true;
     if (!accountOk) {
@@ -451,6 +494,16 @@ async function main() {
       logger.error(
         `[SFDC backfill] org ${org.id}: upsertOrg FAILED — skipping its members, org queued for retry`,
         { orgId: org.id },
+      );
+      return;
+    }
+
+    if (cli.billingOrgLinksOnly && clickhouseOrgId) {
+      counts.orgsComplete++;
+      billingOrgLinks.push({ orgId: org.id, clickhouseOrgId });
+      logger.info(
+        `[SFDC backfill] org ${org.id}: ${cli.execute ? "sent" : "would send"} clickhouseOrgId ${clickhouseOrgId} (plan ${plan})`,
+        { orgId: org.id, clickhouseOrgId, plan },
       );
       return;
     }
@@ -598,7 +651,11 @@ async function main() {
 
   // ---- Orphan-user sweep (full run only): Leads for users the org loop
   // cannot see — email set, but no non-NONE membership in a non-excluded org.
-  if (!cli.orgId && !cli.orgIdCsvPath) {
+  if (cli.billingOrgLinksOnly) {
+    logger.info(
+      "[SFDC backfill] --billing-org-links-only — orphan-user sweep skipped",
+    );
+  } else if (!cli.orgId && !cli.orgIdCsvPath) {
     let cursorId: string | undefined;
     let processed = 0;
     for (;;) {
@@ -646,6 +703,14 @@ async function main() {
   }
 
   logger.info(`[SFDC backfill] done — mode=${mode}`, counts);
+  if (cli.billingOrgLinksOnly) {
+    logger.info(
+      `[SFDC backfill] ${billingOrgLinks.length} billing org links ${cli.execute ? "sent" : "to send"} (orgId,clickhouseOrgId):\n` +
+        billingOrgLinks
+          .map((l) => `${l.orgId},${l.clickhouseOrgId}`)
+          .join("\n"),
+    );
+  }
   if (retryOrgIds.length > 0) {
     logger.error(
       `[SFDC backfill] ${retryOrgIds.length} orgs had undelivered calls — ` +
