@@ -1193,7 +1193,7 @@ function assignmentKey(assignment: GatewayGuardrailAssignmentInput): string {
 const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
 
 /** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
-export function compileGuardrailConfigPatterns(config: {
+function compileGuardrailConfigPatterns(config: {
   presets?: readonly string[];
   secretPrefixes?: readonly string[];
   containsWords?: readonly string[];

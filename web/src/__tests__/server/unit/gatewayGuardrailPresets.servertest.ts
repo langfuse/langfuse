@@ -5,7 +5,6 @@ import {
   GATEWAY_GUARDRAIL_MAX_ORG_BYTES,
   GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { compileGuardrailConfigPatterns } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import {
   GATEWAY_GUARDRAIL_PRESETS,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
@@ -15,7 +14,7 @@ import {
 describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
   it("validates every preset individually, every group within the 128 KiB rule limit, and all presets within the 512 KiB org limit", () => {
     for (const preset of GATEWAY_GUARDRAIL_PRESET_KEYS) {
-      const patterns = compileGuardrailConfigPatterns({ presets: [preset] });
+      const patterns = [...GATEWAY_GUARDRAIL_PRESETS[preset].patterns];
       const report = validate(patterns, GATEWAY_GUARDRAIL_MAX_RULE_BYTES);
       expect(report.ok, `preset ${preset} failed validation`).toBe(true);
       expect(report.set_bytes).toBeGreaterThan(0);
@@ -27,7 +26,9 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
     for (const [group, presets] of Object.entries(
       GATEWAY_GUARDRAIL_PRESETS_BY_GROUP,
     )) {
-      const patterns = compileGuardrailConfigPatterns({ presets });
+      const patterns = presets.flatMap(
+        (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].patterns,
+      );
       const report = validate(patterns, GATEWAY_GUARDRAIL_MAX_RULE_BYTES);
       expect(report.ok, `group ${group} exceeded rule limit`).toBe(true);
       expect(report.set_bytes).toBeLessThanOrEqual(
@@ -35,9 +36,9 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
       );
     }
 
-    const allPatterns = compileGuardrailConfigPatterns({
-      presets: GATEWAY_GUARDRAIL_PRESET_KEYS,
-    });
+    const allPatterns = GATEWAY_GUARDRAIL_PRESET_KEYS.flatMap(
+      (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].patterns,
+    );
     const orgReport = validate(allPatterns, GATEWAY_GUARDRAIL_MAX_ORG_BYTES);
     expect(orgReport.ok).toBe(true);
     expect(orgReport.set_bytes).toBeLessThanOrEqual(
