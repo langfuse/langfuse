@@ -3,8 +3,9 @@ import {
   EvalTemplateTypeEnum,
   TopicsTargetObject,
 } from "@langfuse/shared";
+import { InfoIcon } from "@langfuse/icons";
+import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
-import { InfoTooltipRich } from "@/src/components/design-system/InfoTooltipRich/InfoTooltipRich";
 import { Slider } from "@/src/components/ui/Slider";
 import {
   SAMPLING_SLIDER_MIN,
@@ -132,17 +133,31 @@ export function EvaluatorSavedCostSummary({
                     ? "Unavailable"
                     : `≈ ${usdFormatter(estimatedCostUsd, 2, 2)}`}
                 </span>
-                <InfoTooltipRich label="How estimated LLM costs are calculated">
-                  <EvaluatorCostCalculationTooltipContent
-                    {...formatEvaluatorCostCalculation({
-                      matchingObservations,
-                      sampling,
-                      testRunCostUsd: estimate?.testRunCostUsd ?? null,
-                      estimatedCostUsd,
-                      evaluatorType,
-                    })}
-                  />
-                </InfoTooltipRich>
+                <CustomTooltip
+                  content={
+                    <div className="max-w-xs">
+                      <EvaluatorCostCalculationTooltipContent
+                        {...formatEvaluatorCostCalculation({
+                          matchingObservations,
+                          sampling,
+                          testRunCostUsd: estimate?.testRunCostUsd ?? null,
+                          estimatedCostUsd,
+                          evaluatorType,
+                        })}
+                      />
+                    </div>
+                  }
+                >
+                  {({ getTriggerProps }) => (
+                    <InfoIcon
+                      size="base"
+                      color="muted"
+                      __rawClassName="cursor-help"
+                      aria-label="How estimated LLM costs are calculated"
+                      {...getTriggerProps()}
+                    />
+                  )}
+                </CustomTooltip>
               </div>
               <p className="text-muted-foreground text-xs">
                 estimated LLM costs / week
@@ -176,18 +191,32 @@ export function EvaluatorSavedCostSummary({
                     ? `≈ ${usdFormatter(backfillEstimatedCostUsd, 2, 2)}`
                     : "Unavailable"}
                 </span>
-                <InfoTooltipRich label="How estimated backfill costs are calculated">
-                  <EvaluatorCostCalculationTooltipContent
-                    {...formatEvaluatorCostCalculation({
-                      matchingObservations: backfillObservationCount,
-                      sampling,
-                      testRunCostUsd: backfillTestRunCostUsd,
-                      estimatedCostUsd: backfillEstimatedCostUsd,
-                      evaluatorType,
-                      period: "selection",
-                    })}
-                  />
-                </InfoTooltipRich>
+                <CustomTooltip
+                  content={
+                    <div className="max-w-xs">
+                      <EvaluatorCostCalculationTooltipContent
+                        {...formatEvaluatorCostCalculation({
+                          matchingObservations: backfillObservationCount,
+                          sampling,
+                          testRunCostUsd: backfillTestRunCostUsd,
+                          estimatedCostUsd: backfillEstimatedCostUsd,
+                          evaluatorType,
+                          period: "selection",
+                        })}
+                      />
+                    </div>
+                  }
+                >
+                  {({ getTriggerProps }) => (
+                    <InfoIcon
+                      size="base"
+                      color="muted"
+                      __rawClassName="cursor-help"
+                      aria-label="How estimated backfill costs are calculated"
+                      {...getTriggerProps()}
+                    />
+                  )}
+                </CustomTooltip>
               </div>
               <p className="text-muted-foreground text-xs">
                 estimated LLM costs, once
