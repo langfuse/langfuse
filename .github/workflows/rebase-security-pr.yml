@@ -20,6 +20,7 @@ jobs:
       github.event.comment.body == '/rebase-security-pr'
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
+    environment: pr-automation
     outputs:
       authorized: ${{ steps.authorize.outputs.authorized }}
       updated: ${{ steps.repair.outputs.updated }}
@@ -36,7 +37,7 @@ jobs:
               throw new Error('Only repository writers can request a repair.');
             const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: context.issue.number });
             const target = pr.title.match(/^chore\(deps\): bump `?((?:@[\w.-]+\/)?[\w.-]+)`? to ([\d]+\.[\d]+\.[\d]+(?:[-+][\w.-]+)?)$/);
-            if (pr.state !== 'open' || pr.user.login !== 'github-actions[bot]' ||
+            if (pr.state !== 'open' || !['github-actions[bot]', 'langfuse-pr-automation[bot]'].includes(pr.user.login) ||
                 pr.base.ref !== 'main' || pr.head.repo?.full_name !== context.payload.repository.full_name ||
                 !pr.head.ref.startsWith('deps/security-') || !target ||
                 !pr.body?.includes('<!-- gh-aw-workflow-id: dependabot-security-maintainer -->'))
@@ -146,10 +147,19 @@ jobs:
           done < <(git diff --cached --name-only "$BASE_SHA")
           echo "updated=true" >> "$GITHUB_OUTPUT"
 
+      - name: Create PR automation GitHub App token
+        if: steps.repair.outputs.updated == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Publish updated branch and trigger CI
         if: steps.repair.outputs.updated == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           HEAD_REF: ${{ steps.authorize.outputs.branch }}
           BASE_SHA: ${{ steps.repair.outputs.base }}
         run: |
