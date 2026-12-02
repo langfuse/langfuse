@@ -1,8 +1,13 @@
 import { Button } from "@/src/components/design-system/Button/Button";
 import { AlertCircle } from "@langfuse/icons";
+import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
 import { stripBasePath } from "@/src/utils/redirect";
+
+function isExternalHref(href: string) {
+  return href.startsWith("https://") || href.startsWith("http://");
+}
 
 export const ErrorPage = ({
   title = "Error",
@@ -30,6 +35,29 @@ export const ErrorPage = ({
       ? `?targetPath=${encodeURIComponent(newTargetPath)}`
       : "";
 
+  const additionalHrefButton = useMemo(() => {
+    if (!additionalButton || "onClick" in additionalButton) {
+      return null;
+    }
+
+    const { href, label } = additionalButton;
+
+    if (isExternalHref(href)) {
+      return (
+        <Button
+          text={label}
+          variant="secondary"
+          onClick={() => {
+            // eslint-disable-next-line @repo/no-location-navigation -- same-tab navigation to external docs; design-system Button href opens a new tab
+            window.location.assign(href);
+          }}
+        />
+      );
+    }
+
+    return <Button text={label} variant="secondary" href={href} />;
+  }, [additionalButton]);
+
   return (
     <div className="flex h-full flex-col items-center justify-center">
       <AlertCircle __rawClassName="text-dark-red mb-4 h-12 w-12" />
@@ -49,13 +77,7 @@ export const ErrorPage = ({
             onClick={additionalButton.onClick}
           />
         ) : null}
-        {additionalButton && !("onClick" in additionalButton) ? (
-          <Button
-            text={additionalButton.label}
-            variant="secondary"
-            href={additionalButton.href}
-          />
-        ) : null}
+        {additionalHrefButton}
       </div>
     </div>
   );
