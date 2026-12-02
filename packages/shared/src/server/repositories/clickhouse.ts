@@ -1,5 +1,6 @@
 import { type Readable } from "stream";
 import { env } from "../../env";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   clickhouseClient,
   convertDateToClickhouseDateTime,
@@ -11,7 +12,9 @@ import { ClickhouseExecExceptionTagTransform } from "./clickhouseExecExceptionTa
 import { logger } from "../logger";
 import { getTracer, instrumentAsync } from "../instrumentation";
 import { randomUUID } from "crypto";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { getClickhouseEntityType } from "../clickhouse/schemaUtils";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { getLightweightDeleteModeOverride } from "../clickhouse/lightweightDelete";
 import { NodeClickHouseClientConfigOptions } from "@clickhouse/client/dist/config";
 import { type Span, context, SpanKind, trace } from "@opentelemetry/api";
@@ -32,12 +35,14 @@ import {
   RESOURCE_LIMIT_ERROR_MESSAGE,
   RESULT_SIZE_LIMIT_ERROR_MESSAGE,
 } from "../../errors/errorMessages";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   buildClickHouseLogComment,
   normalizeClickHouseQueryTags,
   type ClickHouseQueryTags,
   type NormalizedClickHouseQueryTags,
 } from "../clickhouse/queryTags";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   CLICKHOUSE_NETWORK_ERROR_PATTERNS,
   CLICKHOUSE_RESOURCE_ERROR_OUTCOMES,

@@ -8,6 +8,7 @@ import * as dd from "dd-trace";
 import { env } from "../../env";
 import { logger } from "../logger";
 import { getProjectSize } from "../projectSize";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { CLICKHOUSE_ROUTE_CONTEXT_KEY } from "../clickhouse/queryTags";
 
 export type TCarrier = {

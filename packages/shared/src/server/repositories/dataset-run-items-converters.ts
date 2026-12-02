@@ -1,4 +1,5 @@
 import { DatasetRunItemDomain } from "../../domain/dataset-run-items";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { parseMetadataCHRecordToDomain } from "../utils/metadata_conversion";
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";

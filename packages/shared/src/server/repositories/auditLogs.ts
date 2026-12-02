@@ -18,6 +18,7 @@ import {
   type AuditLogStagingPayload,
   type AuditLogResourceRef,
 } from "../../domain/auditLogs";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   convertDateToClickhouseDateTime,
   type PreferredClickhouseService,

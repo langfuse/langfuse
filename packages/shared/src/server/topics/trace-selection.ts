@@ -6,13 +6,18 @@ import type {
   topicTraceSelectionCriteriaSchema,
 } from "../../topics";
 import { applyCommentFilters } from "../services/commentFilterService";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { CTEQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   buildEventsObservationRowSelection,
   withoutPositionInTrace,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { queryClickhouse } from "../repositories/clickhouse";
 import type { TopicCohortTraces } from "./clickhouse";

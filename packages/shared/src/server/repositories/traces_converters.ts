@@ -1,5 +1,6 @@
 import { parseClickhouseUTCDateTimeFormat } from "./clickhouse";
 import { TraceRecordExtraFieldsType, TraceRecordReadType } from "./definitions";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { TraceDomain } from "../../domain/traces";
 import { parseMetadataCHRecordToDomain } from "../utils/metadata_conversion";

@@ -1,9 +1,11 @@
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
 import {
   ScoreDataTypeType,
   ScoreDomain,
   ScoreSourceType,
 } from "../../domain/scores";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { PreferredClickhouseService } from "../clickhouse/client";
 import { queryClickhouse } from "./clickhouse";
 import { ScoreRecordReadType } from "./definitions";

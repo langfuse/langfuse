@@ -41,15 +41,19 @@ import {
   parseClickhouseUTCDateTimeFormat,
   clickhouseCompliantRandomCharacters,
 } from "./clickhouse";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   FilterList,
   StringOptionsFilter,
   DateTimeFilter,
   NumberFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreOnlyFiltersAreSeekEligible } from "../queries/clickhouse-sql/score-seek-eligibility";
 import { FilterCondition, FilterState, TimeFilter } from "../../types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   createFilterFromFilterState,
   getProjectIdDefaultFilter,
@@ -69,6 +73,7 @@ import {
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL,
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS,
 } from "./constants";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   convertDateToClickhouseDateTime,
   PreferredClickhouseService,
@@ -83,11 +88,13 @@ import { recordDistribution } from "../instrumentation";
 import { logger } from "../logger";
 import { prisma } from "../../db";
 import { scoresColumnsTableUiColumnDefinitions } from "../tableMappings/mapScoresColumnsTable";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   eventsTraceMetadata,
   eventsExperimentTraceIds,
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {

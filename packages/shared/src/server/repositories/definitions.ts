@@ -5,6 +5,7 @@ import {
 } from "../../features/skills/trace";
 import type { IngestionAttribution } from "../ingestion/ingestionAttribution";
 import { DEFAULT_TRACE_ENVIRONMENT } from "../ingestion/types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { toClickhouseDateTime } from "../clickhouse/client";
 import type { AuditLogStagingPayload } from "../../domain/auditLogs";
 

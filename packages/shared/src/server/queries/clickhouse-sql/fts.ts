@@ -5,6 +5,7 @@ import {
   filterOperators,
 } from "../../../interfaces/filters";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { EVENTS_TABLE_NAMES } from "../../clickhouse/schema";
 import {
   FTS_HAS_ALL_TOKENS_MAX_SEARCH_TOKENS,

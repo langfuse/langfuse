@@ -1,4 +1,5 @@
 import { filterOperators } from "../../interfaces/filters";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   FilterList,
   DateTimeFilter,
@@ -16,6 +17,7 @@ import type {
   UiColumnMappings,
   ColumnDefinition,
 } from "../../tableDefinitions/types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "./clickhouse-sql/factory";
 
 export type ApiColumnMapping = {

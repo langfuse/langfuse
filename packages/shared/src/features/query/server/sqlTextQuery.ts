@@ -8,15 +8,18 @@
  * in `viewQuerySteps.ts`; `QueryBuilder` dispatches the views here.
  */
 import { type z } from "zod";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
 } from "../../../server/queries/clickhouse-sql/query-options";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   bindUtcDateTimeParam,
   FilterList,
   type Filter,
 } from "../../../server/queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../../../server/queries/clickhouse-sql/factory";
 import {
   type QueryType,

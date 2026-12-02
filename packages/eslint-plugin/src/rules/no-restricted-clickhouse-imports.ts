@@ -1,17 +1,20 @@
+import path from "node:path";
+
 import { type TSESTree } from "@typescript-eslint/utils";
 
 import { createRule } from "../util.js";
 
-const barrel = "@langfuse/shared/src/server";
+/** repo-relative paths of the shared package, after resolving every specifier to a file path */
+const barrelPath = /^packages\/shared\/src\/server(\/index)?$/;
 
-const builderModule =
-  /^@langfuse\/shared\/src\/server\/queries\/clickhouse-sql(\/|$)/;
+const builderPath =
+  /^packages\/shared\/src\/server\/queries\/clickhouse-sql(\/|$)/;
 
-const clickhouseModule = /^@langfuse\/shared\/src\/server\/clickhouse(\/|$)/;
+const clickhousePath = /^packages\/shared\/src\/server\/clickhouse(\/|$)/;
 
 /** identifier-quoting helpers run no query, so their subpath is allowed */
-const clickhouseIdentifiersModule =
-  /^@langfuse\/shared\/src\/server\/clickhouse\/clickhouseIdentifiers$/;
+const clickhouseIdentifiersPath =
+  /^packages\/shared\/src\/server\/clickhouse\/clickhouseIdentifiers$/;
 
 const rawSqlNames = new Set([
   "queryClickhouse",
@@ -96,7 +99,7 @@ const rule = createRule<[], Reason>({
   create(context) {
     return {
       ImportDeclaration(node) {
-        const kind = moduleKind(String(node.source.value));
+        const kind = moduleKind(String(node.source.value), context.filename);
         if (kind === undefined) return;
         if (kind !== "barrel") {
           context.report({ node, messageId: kind });
@@ -113,7 +116,7 @@ const rule = createRule<[], Reason>({
       },
       ExportNamedDeclaration(node) {
         if (node.source === null || node.source === undefined) return;
-        const kind = moduleKind(String(node.source.value));
+        const kind = moduleKind(String(node.source.value), context.filename);
         if (kind === undefined) return;
         if (kind !== "barrel") {
           context.report({ node, messageId: kind });
@@ -125,7 +128,10 @@ const rule = createRule<[], Reason>({
         }
       },
       ExportAllDeclaration(node) {
-        if (moduleKind(String(node.source.value)) === undefined) return;
+        if (
+          moduleKind(String(node.source.value), context.filename) === undefined
+        )
+          return;
         context.report({ node, messageId: "reexport" });
       },
       ImportExpression(node) {
@@ -150,7 +156,10 @@ const rule = createRule<[], Reason>({
         ) {
           return;
         }
-        const kind = moduleKind(String(reference.expression.value));
+        const kind = moduleKind(
+          String(reference.expression.value),
+          context.filename,
+        );
         if (kind === undefined) return;
         context.report({
           node,
@@ -167,13 +176,43 @@ type Reason = "rawSql" | "builder" | "dynamic" | "namespace" | "reexport";
 
 type ModuleKind = "barrel" | "rawSql" | "builder";
 
-/** moduleKind classifies a module specifier, or returns undefined when the rule does not apply to it */
-function moduleKind(source: string): ModuleKind | undefined {
-  if (builderModule.test(source)) return "builder";
-  if (clickhouseIdentifiersModule.test(source)) return undefined;
-  if (clickhouseModule.test(source)) return "rawSql";
-  if (source === barrel) return "barrel";
+/** moduleKind classifies a module specifier from the file that imports it, or returns undefined when the rule does not apply */
+function moduleKind(source: string, filename: string): ModuleKind | undefined {
+  const target = targetPath(source, filename);
+  if (target === undefined) return undefined;
+  if (clickhouseIdentifiersPath.test(target)) return undefined;
+  const importer = sharedPath(filename);
+  if (builderPath.test(target)) {
+    return importer?.startsWith(
+      "packages/shared/src/server/queries/clickhouse-sql/",
+    )
+      ? undefined
+      : "builder";
+  }
+  if (clickhousePath.test(target)) {
+    return importer?.startsWith("packages/shared/src/server/clickhouse/")
+      ? undefined
+      : "rawSql";
+  }
+  if (barrelPath.test(target)) return "barrel";
   return undefined;
+}
+
+/** targetPath resolves a specifier to a repo-relative path, or undefined for specifiers outside the shared package */
+function targetPath(source: string, filename: string): string | undefined {
+  if (source.startsWith("@langfuse/shared/")) {
+    return `packages/shared/${source.slice("@langfuse/shared/".length)}`;
+  }
+  if (source.startsWith(".")) {
+    return sharedPath(path.resolve(path.dirname(filename), source));
+  }
+  return undefined;
+}
+
+/** sharedPath returns the repo-relative path from `packages/shared/` onward, or undefined outside that package */
+function sharedPath(file: string): string | undefined {
+  const index = file.indexOf("/packages/shared/");
+  return index < 0 ? undefined : file.slice(index + 1);
 }
 
 /** nameReason reports why a name exported by the barrel is restricted, or undefined when it is allowed */
@@ -209,12 +248,13 @@ function staticSource(
 /** checkDynamic reports a dynamic or CommonJS load of a restricted module unless it only destructures allowed barrel names */
 function checkDynamic(
   context: {
+    filename: string;
     report: (descriptor: { node: TSESTree.Node; messageId: Reason }) => void;
   },
   node: TSESTree.Node,
   source: string,
 ): void {
-  const kind = moduleKind(source);
+  const kind = moduleKind(source, context.filename);
   if (kind === undefined) return;
   if (kind !== "barrel") {
     context.report({ node, messageId: "dynamic" });

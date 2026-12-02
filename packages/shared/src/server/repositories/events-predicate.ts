@@ -33,6 +33,7 @@ import {
   eventsPredicateSource,
   resolvePredicateSourceField,
 } from "../../query-ast/sources";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { compileClickhouseCondition } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";

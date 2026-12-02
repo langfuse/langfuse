@@ -1,5 +1,7 @@
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
 import { DatasetRunItemDomain } from "../../domain/dataset-run-items";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
 import { type OrderByState } from "../../interfaces/orderBy";
 import { datasetRunItemsTableUiColumnDefinitions } from "../tableMappings/mapDatasetRunItemsTable";
@@ -7,12 +9,15 @@ import { datasetRunsTableUiColumnDefinitions } from "../../tableDefinitions/mapD
 import { datasetRunItemsTableCols } from "../../tableDefinitions/datasetRunItemsTable";
 import { datasetRunsTableCols } from "../../tableDefinitions/datasetRunsTable";
 import { FilterState } from "../../types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   FilterList,
   StringFilter,
   StringOptionsFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
 import {
   parseClickhouseUTCDateTimeFormat,
@@ -25,6 +30,7 @@ import { env } from "../../env";
 
 import Decimal from "decimal.js";
 import { ClickHouseClientConfigOptions } from "@clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   convertDateToClickhouseDateTime,
   type PreferredClickhouseService,

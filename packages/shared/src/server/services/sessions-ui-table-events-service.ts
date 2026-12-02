@@ -3,13 +3,16 @@ import { ClickHouseClientConfigOptions } from "@clickhouse/client";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { OrderByState } from "../../interfaces/orderBy";
 import { FilterState } from "../../types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   ALL_SESSION_EVENTS_FIELDS,
   CTEQueryBuilder,
   normalizeSessionCounts,
   type SessionEventsFields,
 } from "../queries/clickhouse-sql/event-query-builder";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   DateTimeFilter,
   FilterList,
@@ -17,6 +20,7 @@ import {
   filtersRequireEventsFull,
   metadataFilterCanPruneEventsFull,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
 import {
   type SessionEventsField,
@@ -25,9 +29,11 @@ import {
   traceAggregationSelects,
 } from "../repositories/events-selects";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   eventsSessionsAggregation,
   eventsSessionScoresAggregation,
@@ -48,6 +54,7 @@ import {
   sessionTraceFilterColumns,
 } from "../../features/filters/sessionTraceFilters";
 import { tracesTableUiColumnDefinitions } from "../tableMappings/mapTracesTable";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { buildEventsObservationRowSelection } from "../queries/clickhouse-sql/events-observation-row-selection";
 
 export type SessionTraceFromEvents = {

@@ -25,6 +25,7 @@ import { env } from "../../env";
 import { InternalServerError } from "../../errors/InternalServerError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   convertDateToClickhouseDateTime,
   PreferredClickhouseService,
@@ -86,7 +87,9 @@ import {
   persistProjectHasTracesFlag,
   readProjectHasTracesFlag,
 } from "./traces";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { metadataFilterIsEventsCoreSafe } from "../queries/clickhouse-sql/events-core-truncation";
 
 import {
@@ -96,13 +99,16 @@ import {
   type EventsObservationPublic,
 } from "../queries/createGenerationsQuery";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   buildEventsObservationRowSelection,
   rowConditionClause,
   withoutPositionInTrace,
   type EventsObservationFilterGroups,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { extractTimeFilter } from "../queries/clickhouse-sql/filter-utils";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   orderByToClickhouseSql,
   orderByToEntries,
@@ -111,19 +117,24 @@ import {
   createPublicApiTracesColumnMapping,
   deriveFilters,
 } from "../queries/public-api-filter-builder";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   compilePublicApiObservationsFilter,
   type PublicApiObservationsFilter,
 } from "../queries/clickhouse-sql/events-public-api-observation-filter";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { DateTimeFilter } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   planScoreFilterPushdown,
   resolveScoreDataRequirement,
 } from "../queries/clickhouse-sql/score-filter-pushdown";
 import type { EventsTableFilterState, FilterState } from "../../types";
 import type { TracingSearchType } from "../../interfaces/search";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   eventsTracesAggregation,
   eventsTracesScoresAggregation,
@@ -182,6 +193,7 @@ import {
   type SessionEventsField,
   type SessionEventsMetricsRow,
 } from "./events-selects";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   EventsQueryBuilder,
   CTEQueryBuilder,
@@ -196,6 +208,7 @@ import {
   eventsFieldSetKeys,
   pickObservationV2Fields,
 } from "./events-field-sets";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
   buildEventsFilterOptionColumnQuery,
   buildEventsFilterOptionsForColumnsQuery,

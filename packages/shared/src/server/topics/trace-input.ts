@@ -1,8 +1,10 @@
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { EventsQueryBuilder } from "../queries/clickhouse-sql/event-query-builder";
 import {
   queryClickhouse,
   queryClickhouseStream,
 } from "../repositories/clickhouse";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { assembleTranscriptContext } from "../transcript/context";
 import { orderObservations } from "../transcript/ordering";

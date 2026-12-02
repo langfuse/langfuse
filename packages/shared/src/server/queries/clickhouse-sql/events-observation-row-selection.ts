@@ -20,6 +20,7 @@ import {
 } from "../../../query-ast/sources";
 import { findUiColumnMapping } from "../../../tableDefinitions/types";
 import type { FilterCondition } from "../../../types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
 import { QueryCompileError } from "../../query-ast/errors";
 import {

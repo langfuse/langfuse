@@ -1,4 +1,5 @@
 import { getProjectSize } from "../../../server/projectSize";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryWindowFromMs } from "../../../server/clickhouse/queryWindow";
 import { type QueueName, type TQueueJobTypes } from "../../../server/queues";
 import { windowToMs } from "../types";

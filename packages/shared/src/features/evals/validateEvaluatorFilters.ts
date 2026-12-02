@@ -9,6 +9,7 @@ import type { EvalFilterDefinition } from "./filterFields";
 import { eventsEvalFilterColumns } from "./spanFilters";
 import { experimentEvalFilterColumns } from "./experimentFilters";
 import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { COMPATIBLE_FILTER_TYPES } from "../../server/queries/clickhouse-sql/filterTypeCompatibility";
 import {
   EvalTargetObject,

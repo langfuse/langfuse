@@ -11,10 +11,24 @@ const ruleTester = new RuleTester({
 
 ruleTester.run("no-restricted-clickhouse-imports", rule, {
   valid: [
+    {
+      filename: "/repo/packages/shared/src/server/clickhouse/client.ts",
+      code: `import { queryClickhouse } from "./other";`,
+    },
+    {
+      filename:
+        "/repo/packages/shared/src/server/queries/clickhouse-sql/builder.ts",
+      code: `import { FilterList } from "./filter";`,
+    },
+    {
+      filename: "/repo/packages/shared/src/server/clickhouse/client.ts",
+      code: `import { ClickHouseClientManager } from "./clickhouseIdentifiers";`,
+    },
     `import { prisma } from "@langfuse/shared/src/db";`,
     `import { createTrace } from "@langfuse/shared/src/server";`,
     `import { EVENTS_CORE_TRUNCATIONS } from "@langfuse/shared/src/server/query-ast/schema";`,
     `import Shared from "@langfuse/shared/src/server";`,
+    `import React from "react";`,
     `import { "queryClickhouse" as raw } from "@langfuse/shared/src/db";`,
     `export const value = 1;`,
     `export { createTrace } from "@langfuse/shared/src/server";`,
@@ -34,6 +48,11 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
     `import y = require("./other");`,
   ],
   invalid: [
+    {
+      filename: "/repo/packages/shared/src/server/repositories/example.ts",
+      code: `import { queryClickhouse } from "../clickhouse/client";`,
+      errors: [{ messageId: "rawSql" }],
+    },
     {
       code: `import { queryClickhouse } from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "rawSql" }],
