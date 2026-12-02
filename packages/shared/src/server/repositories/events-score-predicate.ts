@@ -33,6 +33,7 @@ import {
   typedValue,
 } from "../query-ast/extensions";
 import type { Condition } from "./events-predicate";
+import { encodeBooleanScoreEntry } from "./events-score-aggregates";
 
 /**
  * The columns a score aggregate CTE exposes to the WHERE: `scores_avg`, one
@@ -103,15 +104,6 @@ const SCORE_FIELDS: Record<string, ScoreField> = {
 };
 
 const NUMBER_BIND_TYPE = "Decimal128(12)";
-
-/**
- * Encodes one boolean-score entry the way the `score_booleans` aggregate
- * stores it (`concat(name, ':', lowerUTF8(string_value))`). The SQL filters
- * and `InMemoryFilterService` build lookup targets through it, so the filter
- * paths and the producer cannot drift apart.
- */
-export const encodeBooleanScoreEntry = (key: string, value: boolean): string =>
-  `${key}:${value ? "true" : "false"}`;
 
 /**
  * `condition`, a score condition of the events source, over `s` and `ts`.

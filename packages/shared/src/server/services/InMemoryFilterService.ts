@@ -1,6 +1,6 @@
 import { FilterCondition, FilterState } from "../../types";
 import { logger } from "../logger";
-import { encodeBooleanScoreEntry } from "../repositories/events-score-predicate";
+import { encodeBooleanScoreEntry } from "../repositories/events-score-aggregates";
 
 export type InMemoryFilterOptions = {
   emptyEqualsNullColumns?: ReadonlySet<string>;
