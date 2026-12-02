@@ -160,6 +160,32 @@ describe("sandbox runtime docker container", () => {
         }),
       });
 
+      const orderedToolCalls = await requestJson(baseUrl, "/sandbox", {
+        method: "POST",
+        body: JSON.stringify({
+          operation: "bash",
+          command: "ls -t /workspace/tool_calls",
+          toolCallFiles: [
+            {
+              path: "/workspace/tool_calls/newer.json",
+              content: "{}",
+              mtimeMs: Date.parse("2026-08-05T00:00:00.002Z"),
+            },
+            {
+              path: "/workspace/tool_calls/older.json",
+              content: "{}",
+              mtimeMs: Date.parse("2026-08-05T00:00:00.001Z"),
+            },
+          ],
+        }),
+      });
+      expect(orderedToolCalls.body).toEqual({
+        result: expect.objectContaining({
+          stdout: "newer.json\nolder.json\n",
+          exitCode: 0,
+        }),
+      });
+
       const toolCallReset = await requestJson(baseUrl, "/sandbox", {
         method: "POST",
         body: JSON.stringify({

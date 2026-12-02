@@ -1,6 +1,8 @@
 export type SandboxFile = {
   path: string;
   content: string;
+  /** Applied as the file's mtime; runtime images without support ignore it. */
+  mtimeMs?: number;
 };
 
 export type InAppAgentSandboxProviderType =
