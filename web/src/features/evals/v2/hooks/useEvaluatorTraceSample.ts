@@ -41,8 +41,8 @@ export function useTraceSampleTranscript({
   );
   let unavailableReason: TraceTranscriptUnavailableReason | null = null;
   if (query.isSuccess) {
-    if (query.data.cutoff) unavailableReason = "too_many_observations";
-    else if (query.data.tooLarge) unavailableReason = "too_large";
+    if (query.data.tooLarge) unavailableReason = "too_large";
+    else if (query.data.cutoff) unavailableReason = "too_many_observations";
     else if (!hasMessages) unavailableReason = "no_messages";
   }
   const sourceObject = useMemo(

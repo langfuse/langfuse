@@ -121,20 +121,20 @@ export async function testEvaluatorOnTrace(params: {
     context: "other",
     checkSizeLimit: { trace },
   });
+  if (tooLarge) {
+    return {
+      success: false as const,
+      error: "This trace transcript is too large to evaluate.",
+      durationMs: Date.now() - startedAt,
+      variables: [],
+    };
+  }
   // The scheduled rule reads every observation, but the test loader caps them,
   // so a cutoff transcript would score something the rule never evaluates.
   if (cutoff) {
     return {
       success: false as const,
       error: "This trace has more observations than an evaluator test reads.",
-      durationMs: Date.now() - startedAt,
-      variables: [],
-    };
-  }
-  if (tooLarge) {
-    return {
-      success: false as const,
-      error: "This trace transcript is too large to evaluate.",
       durationMs: Date.now() - startedAt,
       variables: [],
     };
