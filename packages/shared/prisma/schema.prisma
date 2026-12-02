@@ -307,6 +307,7 @@ enum SystemRole {
   AI_GATEWAY
   AI_GATEWAY_INFERENCE
   APPLICATION
+  SCIM
 }
 
 model RoleAssignment {

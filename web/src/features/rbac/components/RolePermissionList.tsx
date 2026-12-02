@@ -30,6 +30,7 @@ const entityLabels: Record<string, string> = {
   projects: "Project management",
   organization: "Organization",
   organizationMembers: "Organization members",
+  groups: "Groups",
   langfuseCloudBilling: "Billing",
   orgAuditLogs: "Organization audit logs",
   projectAuditLogs: "Project audit logs",

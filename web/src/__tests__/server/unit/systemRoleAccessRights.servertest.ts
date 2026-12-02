@@ -2,6 +2,7 @@ import { projectRoleAccessRights } from "@langfuse/shared";
 import {
   allOrganizationActions,
   allProjectActions,
+  apiKeyRolesForScope,
   organizationRoleAccessRights,
   systemRoleAccessRights,
   type ProjectAction,
@@ -118,6 +119,24 @@ describe("systemRoleAccessRights", () => {
     ]);
   });
 
+  it("grants SCIM exactly user and group read and write at org scope", () => {
+    expect(systemRoleAccessRights.SCIM.policies).toEqual([
+      {
+        resourceKind: "organization",
+        effect: "ALLOW",
+        actions: [
+          "organizationMembers:read",
+          "organizationMembers:CUD",
+          "groups:read",
+          "groups:CUD",
+        ],
+      },
+    ]);
+    expect(systemRoleAccessRights.SCIM.tags).toEqual(["principal:apiKey"]);
+    expect(apiKeyRolesForScope("organization")).toContain("SCIM");
+    expect(apiKeyRolesForScope("project")).not.toContain("SCIM");
+  });
+
   it("grants AI_GATEWAY exactly gateway:read and gateway:invoke at org scope", () => {
     expect(systemRoleAccessRights.AI_GATEWAY.policies).toEqual([
       {
@@ -184,6 +203,7 @@ describe("systemRoleAccessRights", () => {
       "SCORES_INGEST",
       "APPLICATION",
       "AI_GATEWAY_INFERENCE",
+      "SCIM",
     ] as const) {
       expect(tagsFor(role)).toEqual(["principal:apiKey"]);
     }
