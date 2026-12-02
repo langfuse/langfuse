@@ -28,16 +28,16 @@ const buttonVariants = cva(
         "outline-success":
           "border border-accent-dark-green bg-background text-accent-dark-green hover:bg-accent-light-green hover:text-accent-dark-green dark:border-dark-green dark:text-dark-green dark:hover:bg-light-green dark:hover:text-dark-green focus-visible:ring-foreground/20",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:ring-foreground/20",
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         tertiary:
-          "bg-tertiary text-tertiary-foreground hover:bg-tertiary/80 text-xs focus-visible:ring-foreground/20",
+          "bg-tertiary text-tertiary-foreground hover:bg-tertiary/80 text-xs focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         // Same color as real hyperlinks (--link pair), not text-primary —
         // one link color across the app.
-        link: "text-link hover:text-link-hover underline-offset-4 hover:underline focus-visible:ring-foreground/20",
+        link: "text-link hover:text-link-hover underline-offset-4 hover:underline focus-visible:bg-accent focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         errorNotification:
-          "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80 focus-visible:ring-foreground/20",
+          "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
       },
       size: {
         default: "h-8 px-3 py-1",
