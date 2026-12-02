@@ -236,8 +236,8 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: "",
     },
   ],
-  // Legacy oddity: a negative match has no index prefilter, so it reads the
-  // full metadata value on events_full.
+  // A negative match reads the full metadata value on events_full, since a
+  // cut value could hide the substring. No index prefilter applies.
   [
     "metadata does not contain",
     {
@@ -248,8 +248,9 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: "eu",
     },
   ],
-  // Legacy oddity: `=` routes to events_full from 200 code points, the
-  // events_core truncation limit; 199 would stay on events_core.
+  // `=` routes to events_full from 200 code points, the events_core
+  // truncation limit: a cut value equals every longer value it prefixes.
+  // 199 would stay on events_core.
   [
     "metadata = 200-char value",
     {
