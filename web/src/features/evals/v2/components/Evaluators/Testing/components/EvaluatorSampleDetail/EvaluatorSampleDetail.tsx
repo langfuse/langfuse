@@ -24,10 +24,6 @@ import { buildLocalIsoDatePresentation } from "@/src/utils/dates";
 
 const SAMPLE_LIST_KEY = "evaluator-samples";
 
-// Placeholder until the trace evaluation docs page is published.
-const TRACE_EVALUATION_DOCS_HREF =
-  "https://langfuse.com/docs/evaluation/overview";
-
 function SampleHeader({
   title,
   count,
@@ -68,22 +64,27 @@ const SAMPLE_CARD_CLASS_NAME =
 
 const TRACE_UNAVAILABLE_COPY: Record<
   TraceTranscriptUnavailableReason,
-  { title: string; description: string }
+  { title: string; description: string; docsHref: string }
 > = {
   no_messages: {
     title: "This trace cannot be evaluated",
     description:
       "Evaluations only run on traces that produce messages. Check the docs to see why this trace produced none.",
+    docsHref: "https://langfuse.com/faq/all/trace-has-no-messages",
   },
   too_large: {
     title: "This trace is too large to evaluate",
     description:
       "Evaluations only run on traces up to 1,000,000 characters. Check the docs to learn more about trace limits.",
+    docsHref:
+      "https://langfuse.com/faq/all/trace-has-no-messages#stay-within-the-size-limits",
   },
   too_many_observations: {
     title: "This trace is too large to evaluate",
     description:
       "Evaluator tests only read traces up to the observation limit. Check the docs to learn more about trace limits.",
+    docsHref:
+      "https://langfuse.com/faq/all/trace-has-no-messages#stay-within-the-size-limits",
   },
 };
 
@@ -106,11 +107,7 @@ function TraceSampleUnavailableState({
         <EmptyState.Title level="h4">{copy.title}</EmptyState.Title>
         <EmptyState.Description>{copy.description}</EmptyState.Description>
         <EmptyState.Actions>
-          <Button
-            text="Open docs"
-            variant="secondary"
-            href={TRACE_EVALUATION_DOCS_HREF}
-          />
+          <Button text="Open docs" variant="secondary" href={copy.docsHref} />
         </EmptyState.Actions>
       </EmptyState>
     </div>
