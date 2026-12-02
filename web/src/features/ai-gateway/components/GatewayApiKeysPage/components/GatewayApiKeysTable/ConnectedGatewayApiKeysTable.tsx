@@ -7,7 +7,9 @@ import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePos
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
 import { useGatewayApiKeysTableData } from "@/src/features/ai-gateway/hooks/useGatewayApiKeysTableData";
+import { useGatewayEntityFilter } from "@/src/features/ai-gateway/hooks/useGatewayEntityFilter";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
+import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
 import { api } from "@/src/utils/api";
 import { EditGatewayApiKeyDialogController } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/EditGatewayApiKeyDialogController/EditGatewayApiKeyDialogController";
@@ -33,10 +35,15 @@ export function ConnectedGatewayApiKeysTable({
     limit: "pageSize",
   });
   const [searchQuery, setSearchQuery] = useState("");
+  const [userIds, setUserIds] = useState<string[]>([]);
+  const [groupIds, setGroupIds] = useState<string[]>([]);
   const [orderBy, setOrderBy] = useOrderByState();
+  const { canManageGateway } = useGatewaySettingsAccess(organizationId);
   const { apiKeysQuery, rows, lastUsed, spend } = useGatewayApiKeysTableData({
     organizationId,
     searchQuery,
+    userIds,
+    groupIds,
     orderBy,
     pageIndex: paginationState.pageIndex,
     pageSize: paginationState.pageSize,
@@ -47,13 +54,39 @@ export function ConnectedGatewayApiKeysTable({
   const organization = useQueryOrganization();
   const ingestionProjectId = useGatewayIngestionNavProjectId(organization);
 
-  const hasNoKeys =
-    searchQuery.trim().length === 0 && apiKeysQuery.data?.totalCount === 0;
+  const hasFilters =
+    searchQuery.trim().length > 0 || userIds.length > 0 || groupIds.length > 0;
+  const hasNoKeys = !hasFilters && apiKeysQuery.data?.totalCount === 0;
 
   const handleSearchChange = (value: string) => {
     setSearchQuery(value);
     setPaginationState({ ...paginationState, pageIndex: 0 });
   };
+
+  const handleUserIdsChange = (value: string[]) => {
+    setUserIds(value);
+    setPaginationState({ ...paginationState, pageIndex: 0 });
+  };
+
+  const handleGroupIdsChange = (value: string[]) => {
+    setGroupIds(value);
+    setPaginationState({ ...paginationState, pageIndex: 0 });
+  };
+
+  const userFilter = useGatewayEntityFilter({
+    organizationId,
+    kind: "users",
+    enabled: canManageGateway && !hasNoKeys,
+    value: userIds,
+    onChange: handleUserIdsChange,
+  });
+  const groupFilter = useGatewayEntityFilter({
+    organizationId,
+    kind: "groups",
+    enabled: canManageGateway && !hasNoKeys,
+    value: groupIds,
+    onChange: handleGroupIdsChange,
+  });
 
   const handleOrderByChange = (value: OrderByState) => {
     setOrderBy(value);
@@ -137,6 +170,8 @@ export function ConnectedGatewayApiKeysTable({
                         value: searchQuery,
                         onChange: handleSearchChange,
                       }}
+                      userFilter={canManageGateway ? userFilter : undefined}
+                      groupFilter={canManageGateway ? groupFilter : undefined}
                       onEdit={openEditDialog}
                       onResetBudget={(row) =>
                         openResetDialog({

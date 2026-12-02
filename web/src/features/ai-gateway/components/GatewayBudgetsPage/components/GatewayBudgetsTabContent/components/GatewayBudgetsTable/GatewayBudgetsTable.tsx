@@ -34,6 +34,10 @@ import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/Ga
 import { GatewayGroupBudgetTag } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsTabContent/components/GatewayBudgetsTable/components/GatewayGroupBudgetTag/GatewayGroupBudgetTag";
 import { GatewaySpendBudgetBadge } from "@/src/features/ai-gateway/components/GatewaySpendBudgetBadge/GatewaySpendBudgetBadge";
 import {
+  GatewaySubjectFilterDropdown,
+  type GatewaySubjectFilterDropdownProps,
+} from "@/src/features/ai-gateway/components/GatewaySubjectFilterDropdown/GatewaySubjectFilterDropdown";
+import {
   getGatewaySpendLimitWindowEnd,
   getGatewaySpendLimitWindowStart,
 } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
@@ -54,6 +58,8 @@ type GatewayBudgetsTableProps = Pick<
     value: GatewayBudgetStatus;
     onChange: (value: GatewayBudgetStatus) => void;
   };
+  userFilter?: GatewaySubjectFilterDropdownProps;
+  groupFilter?: GatewaySubjectFilterDropdownProps;
   /** Selects rows for the spend chart and bulk changes. */
   selectColumn: LangfuseColumnDef<GatewayBudgetRow>;
   multiSelect: MultiSelect;
@@ -309,6 +315,8 @@ export function GatewayBudgetsTable({
   pagination,
   search,
   status,
+  userFilter,
+  groupFilter,
   selectColumn,
   multiSelect,
   onEditBudget,
@@ -317,7 +325,11 @@ export function GatewayBudgetsTable({
   toolbarActions,
 }: GatewayBudgetsTableProps) {
   const copy = copyByTab[tab];
-  const isFiltered = search.value.trim().length > 0 || status.value !== "all";
+  const isFiltered =
+    search.value.trim().length > 0 ||
+    status.value !== "all" ||
+    (userFilter?.value.length ?? 0) > 0 ||
+    (groupFilter?.value.length ?? 0) > 0;
   const getRowActions = (row: GatewayBudgetRow) => [
     {
       id: "editBudget",
@@ -383,6 +395,24 @@ export function GatewayBudgetsTable({
           muted: status.value === "all",
           minWidth: STATUS_FILTER_MIN_WIDTH_PX,
         },
+        ...(userFilter
+          ? [
+              {
+                id: "users",
+                type: "custom" as const,
+                content: <GatewaySubjectFilterDropdown {...userFilter} />,
+              },
+            ]
+          : []),
+        ...(groupFilter
+          ? [
+              {
+                id: "groups",
+                type: "custom" as const,
+                content: <GatewaySubjectFilterDropdown {...groupFilter} />,
+              },
+            ]
+          : []),
       ]}
       toolbarActions={toolbarActions}
       noResultsMessage={isFiltered ? copy.noMatches : copy.noBudgets}

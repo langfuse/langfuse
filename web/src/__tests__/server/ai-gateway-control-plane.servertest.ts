@@ -6679,6 +6679,80 @@ describe("AI gateway control plane", () => {
       }),
     ).toEqual([memberUserId]);
 
+    // Filter dropdowns: users by group, API keys by user + group, and searchable filter options.
+    const filteredUsers = await owner.caller.aiGateway.listBudgets({
+      orgId: owner.org.id,
+      scope: "USER",
+      groupIds: [engineeringGroup.id],
+    });
+    expect(filteredUsers.rows.map((row) => row.subjectId)).toEqual([
+      memberUserId,
+    ]);
+    const filteredEmptyGroupUsers = await owner.caller.aiGateway.listBudgets({
+      orgId: owner.org.id,
+      scope: "USER",
+      groupIds: [unbudgetedGroup.id],
+    });
+    expect(filteredEmptyGroupUsers.rows).toEqual([]);
+
+    const filteredBudgetKeys = await owner.caller.aiGateway.listBudgets({
+      orgId: owner.org.id,
+      scope: "API_KEY",
+      userIds: [memberUserId!],
+      groupIds: [engineeringGroup.id],
+    });
+    expect(filteredBudgetKeys.rows.map((row) => row.subjectId)).toEqual([
+      memberKey.id,
+    ]);
+
+    const filteredApiKeys = await owner.caller.aiGateway.listApiKeys({
+      orgId: owner.org.id,
+      groupIds: [engineeringGroup.id],
+      userIds: [memberUserId!],
+    });
+    expect(filteredApiKeys.data.map((row) => row.apiKey.id)).toEqual([
+      memberKey.id,
+    ]);
+
+    const searchedGroups = await owner.caller.aiGateway.searchFilterOptions({
+      orgId: owner.org.id,
+      kind: "groups",
+      searchQuery: "Eng",
+    });
+    expect(searchedGroups).toEqual([
+      {
+        value: engineeringGroup.id,
+        label: "Engineering",
+        secondaryLabel: "1 member",
+      },
+    ]);
+    const searchedUsers = await owner.caller.aiGateway.searchFilterOptions({
+      orgId: owner.org.id,
+      kind: "users",
+    });
+    expect(searchedUsers.map((option) => option.value)).toContain(memberUserId);
+
+    // Non-managers cannot use user/group filters or search filter options.
+    await expect(
+      memberCaller.aiGateway.listApiKeys({
+        orgId: owner.org.id,
+        groupIds: [engineeringGroup.id],
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      memberCaller.aiGateway.listBudgets({
+        orgId: owner.org.id,
+        scope: "API_KEY",
+        userIds: [memberUserId!],
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      memberCaller.aiGateway.searchFilterOptions({
+        orgId: owner.org.id,
+        kind: "groups",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
     // Alerts accept the winning group limit and ignore the non-winning group limit.
     const alerts = new GatewaySpendLimitAlertService(prisma);
     await alerts.reportReached({

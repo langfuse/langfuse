@@ -166,6 +166,8 @@ export class GatewaySpendLimitService {
     usageScope: GatewayUsageScope;
     scope: GatewaySpendLimitScope["type"];
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     status: GatewayBudgetStatus;
     page: number;
     limit: number;
@@ -173,6 +175,21 @@ export class GatewaySpendLimitService {
     return this.listSubjects({
       ...params,
       page: { page: params.page, limit: params.limit },
+    });
+  }
+
+  searchFilterOptions(params: {
+    organizationId: string;
+    kind: "groups" | "users";
+    searchQuery?: string;
+    limit: number;
+  }) {
+    return this.repository.searchFilterOptions({
+      organizationId: params.organizationId,
+      memberRoles: GATEWAY_MEMBER_ROLES,
+      kind: params.kind,
+      searchQuery: params.searchQuery,
+      limit: params.limit,
     });
   }
 
@@ -186,6 +203,8 @@ export class GatewaySpendLimitService {
     usageScope: GatewayUsageScope;
     scope: GatewaySpendLimitScope["type"];
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     status: GatewayBudgetStatus;
   }) {
     if (params.status === "exceeded") {
@@ -205,6 +224,8 @@ export class GatewaySpendLimitService {
       memberRoles: GATEWAY_MEMBER_ROLES,
       ownerUserId: getKeyOwnerFilter(params.usageScope),
       searchQuery: params.searchQuery,
+      userIds: params.userIds,
+      groupIds: params.groupIds,
       budget,
     });
     return rows.map(({ subjectId, name }) => ({ subjectId, name }));
@@ -247,6 +268,8 @@ export class GatewaySpendLimitService {
     usageScope: GatewayUsageScope;
     scope: GatewaySpendLimitScope["type"];
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     status: GatewayBudgetStatus;
     page?: { page: number; limit: number };
   }) {
@@ -267,6 +290,8 @@ export class GatewaySpendLimitService {
       memberRoles: GATEWAY_MEMBER_ROLES,
       ownerUserId: getKeyOwnerFilter(params.usageScope),
       searchQuery: params.searchQuery,
+      userIds: params.userIds,
+      groupIds: params.groupIds,
       budget,
       page: params.status === "exceeded" ? undefined : page,
     });

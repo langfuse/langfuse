@@ -23,7 +23,7 @@ import {
   GatewaySpendLimitInterval,
 } from "@langfuse/shared/src/db";
 import { redis } from "@langfuse/shared/src/server";
-import { InvalidRequestError, orderBy } from "@langfuse/shared";
+import { ForbiddenError, InvalidRequestError, orderBy } from "@langfuse/shared";
 import { query as analyticsQuery } from "@langfuse/shared/query";
 
 import {
@@ -128,10 +128,18 @@ const gatewaySpendLimitSubjectIdsInput = z
   .max(GATEWAY_SPEND_BUDGET_MAX_SUBJECTS)
   .transform((ids) => [...new Set(ids)]);
 
-/** The Budgets table's search and status filter. */
+const gatewayEntityFilterIdsInput = z
+  .array(z.string().min(1))
+  .max(100)
+  .transform((ids) => [...new Set(ids)])
+  .optional();
+
+/** The Budgets table's search, status, and user/group filters. */
 const gatewayBudgetFilterInput = z.object({
   searchQuery: z.string().trim().optional(),
   status: z.enum(GATEWAY_BUDGET_STATUSES).default("all"),
+  userIds: gatewayEntityFilterIdsInput,
+  groupIds: gatewayEntityFilterIdsInput,
 });
 /** Explicit keys or users, or every one matching a search and status, as the Budgets table lists them. */
 const gatewayBudgetSubjectsInput = z.discriminatedUnion("type", [
@@ -161,6 +169,20 @@ function requireBudgetScopeAccess(
     return;
   }
   requireGatewayInvoke({ session, orgId });
+}
+
+/** Filtering by other users or groups is only allowed for gateway managers. */
+function assertCanUseEntityFilters(
+  usageScope: { scope: "organization" } | { scope: "ownUsage"; userId: string },
+  filters: { userIds?: string[]; groupIds?: string[] },
+) {
+  const hasFilters =
+    (filters.userIds?.length ?? 0) > 0 || (filters.groupIds?.length ?? 0) > 0;
+  if (hasFilters && usageScope.scope !== "organization") {
+    throw new ForbiddenError(
+      "Only gateway admins can filter by users or groups.",
+    );
+  }
 }
 
 export const aiGatewayRouter = createTRPCRouter({
@@ -682,6 +704,8 @@ export const aiGatewayRouter = createTRPCRouter({
     .input(
       offsetPaginatedOrganizationInput.extend({
         searchQuery: z.string().trim().optional(),
+        userIds: gatewayEntityFilterIdsInput,
+        groupIds: gatewayEntityFilterIdsInput,
         orderBy: orderBy.optional(),
       }),
     )
@@ -691,10 +715,13 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      assertCanUseEntityFilters(usageScope, input);
       return new GatewayApiKeyService(ctx.prisma, redis).list({
         organizationId: input.orgId,
         ownerUserId: getKeyOwnerFilter(usageScope),
         searchQuery: input.searchQuery,
+        userIds: input.userIds,
+        groupIds: input.groupIds,
         orderBy: input.orderBy,
         page: input.page,
         limit: input.limit,
@@ -749,17 +776,38 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      const usageScope = getGatewayUsageScope({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
+      assertCanUseEntityFilters(usageScope, input);
       return new GatewaySpendLimitService(ctx.prisma).listBudgets({
         organizationId: input.orgId,
-        usageScope: getGatewayUsageScope({
-          session: ctx.session,
-          orgId: input.orgId,
-        }),
+        usageScope,
         scope: input.scope,
         searchQuery: input.searchQuery,
+        userIds: input.userIds,
+        groupIds: input.groupIds,
         status: input.status,
         page: input.page,
         limit: input.limit,
+      });
+    }),
+
+  searchFilterOptions: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        kind: z.enum(["groups", "users"]),
+        searchQuery: z.string().trim().max(200).optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).searchFilterOptions({
+        organizationId: input.orgId,
+        kind: input.kind,
+        searchQuery: input.searchQuery || undefined,
+        limit: 50,
       });
     }),
 
@@ -807,6 +855,9 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (input.subjects.type === "matching") {
+        assertCanUseEntityFilters(usageScope, input.subjects);
+      }
       const subjectIds =
         input.subjects.type === "ids"
           ? input.subjects.subjectIds
@@ -816,6 +867,8 @@ export const aiGatewayRouter = createTRPCRouter({
                 usageScope,
                 scope: input.scope,
                 searchQuery: input.subjects.searchQuery,
+                userIds: input.subjects.userIds,
+                groupIds: input.subjects.groupIds,
                 status: input.subjects.status,
               })
             ).map(({ subjectId }) => subjectId);
@@ -866,16 +919,20 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      const usageScope = getGatewayUsageScope({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
+      assertCanUseEntityFilters(usageScope, input);
       const subjects = await new GatewaySpendLimitService(
         ctx.prisma,
       ).listMatchingSubjects({
         organizationId: input.orgId,
-        usageScope: getGatewayUsageScope({
-          session: ctx.session,
-          orgId: input.orgId,
-        }),
+        usageScope,
         scope: input.scope,
         searchQuery: input.searchQuery,
+        userIds: input.userIds,
+        groupIds: input.groupIds,
         status: input.status,
       });
       return subjects.map(({ subjectId, name }) => ({ id: subjectId, name }));

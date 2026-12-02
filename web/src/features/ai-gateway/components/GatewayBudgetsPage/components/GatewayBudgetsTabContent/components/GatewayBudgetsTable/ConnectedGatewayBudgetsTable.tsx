@@ -13,6 +13,7 @@ import { GatewayDefaultBudgetDialogController } from "@/src/features/ai-gateway/
 import { formatGatewayDefaultBudgetLabel } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/fns/formatGatewayDefaultBudgetLabel";
 import { GatewayResetBudgetDialogController } from "@/src/features/ai-gateway/components/GatewayResetBudgetDialogController/GatewayResetBudgetDialogController";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
+import { useGatewayEntityFilter } from "@/src/features/ai-gateway/hooks/useGatewayEntityFilter";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { useQueryOrganization } from "@/src/features/organizations/hooks";
@@ -74,6 +75,23 @@ export function ConnectedGatewayBudgetsTable({
   const { setBudgets, mutation: removal } =
     useSetGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
+  const showUserFilter = canManageGateway && tab === "apiKeys";
+  const showGroupFilter =
+    canManageGateway && (tab === "users" || tab === "apiKeys");
+  const userFilter = useGatewayEntityFilter({
+    organizationId,
+    kind: "users",
+    enabled: showUserFilter,
+    value: table.userIds.value,
+    onChange: table.userIds.onChange,
+  });
+  const groupFilter = useGatewayEntityFilter({
+    organizationId,
+    kind: "groups",
+    enabled: showGroupFilter,
+    value: table.groupIds.value,
+    onChange: table.groupIds.onChange,
+  });
   const totalCount = budgets.data?.totalCount ?? null;
   const pageRows = budgets.data?.rows ?? [];
   const selectedCount = selectAll
@@ -172,6 +190,8 @@ export function ConnectedGatewayBudgetsTable({
                     }
                     search={table.search}
                     status={table.status}
+                    userFilter={showUserFilter ? userFilter : undefined}
+                    groupFilter={showGroupFilter ? groupFilter : undefined}
                     pagination={{
                       mode: "offset",
                       totalCount,

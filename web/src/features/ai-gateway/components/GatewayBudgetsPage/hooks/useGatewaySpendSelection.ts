@@ -34,6 +34,8 @@ export function useGatewaySpendSelection(
       orgId: organizationId,
       scope: GATEWAY_SPEND_TABS[tab].scope,
       searchQuery: table.matching.searchQuery,
+      userIds: table.matching.userIds,
+      groupIds: table.matching.groupIds,
       status: table.matching.status,
     },
     { enabled: table.selectAll && !isGroupsTab },

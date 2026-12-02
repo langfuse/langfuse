@@ -10,6 +10,7 @@ import {
   type GatewaySpendBudgetAlertThreshold,
 } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetAlertThresholds";
 import {
+  gatewayApiKeyOwnerFilter,
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
@@ -126,6 +127,8 @@ export class GatewaySpendLimitRepository {
     memberRoles: Role[];
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     budget: SubjectBudgetFilter;
     /** Without a page, all of them. */
     page?: { page: number; limit: number };
@@ -144,10 +147,16 @@ export class GatewaySpendLimitRepository {
     };
 
     if (params.scope === "API_KEY") {
+      const ownerFilters = gatewayApiKeyOwnerFilter({
+        organizationId: params.organizationId,
+        userIds: params.userIds,
+        groupIds: params.groupIds,
+      });
       const where: Prisma.ApiKeyWhereInput = {
         ...gatewayApiKeyWhere(params),
         gatewayAssociation: { isNot: null },
         ...(params.searchQuery && gatewayApiKeySearch(params.searchQuery)),
+        ...(ownerFilters.length > 0 && { AND: ownerFilters }),
         ...(params.budget === "with" && { gatewaySpendLimits: { some: {} } }),
         ...(params.budget === "without" && {
           gatewaySpendLimits: { none: {} },
@@ -255,6 +264,18 @@ export class GatewaySpendLimitRepository {
       budget: params.budget,
       limitWhere: userLimitWhere,
     });
+    const userAndFilters: Prisma.OrganizationMembershipWhereInput[] = [];
+    if (userBudgetWhere) userAndFilters.push(userBudgetWhere);
+    if (params.groupIds && params.groupIds.length > 0) {
+      userAndFilters.push({
+        groupMemberships: {
+          some: {
+            groupId: { in: params.groupIds },
+            group: { orgId: params.organizationId },
+          },
+        },
+      });
+    }
     const where: Prisma.OrganizationMembershipWhereInput = {
       orgId: params.organizationId,
       role: { in: params.memberRoles },
@@ -263,7 +284,7 @@ export class GatewaySpendLimitRepository {
         email: { not: null },
         ...(search && { OR: [{ name: search }, { email: search }] }),
       },
-      ...(userBudgetWhere ? { AND: [userBudgetWhere] } : {}),
+      ...(userAndFilters.length > 0 && { AND: userAndFilters }),
     };
     const [memberships, totalCount] = await Promise.all([
       this.prisma.organizationMembership.findMany({
@@ -358,6 +379,67 @@ export class GatewaySpendLimitRepository {
         limit,
       })),
     );
+  }
+
+  /** Searchable group or user options for AI Gateway table dropdown filters. */
+  async searchFilterOptions(params: {
+    organizationId: string;
+    memberRoles: Role[];
+    kind: "groups" | "users";
+    searchQuery?: string;
+    limit: number;
+  }) {
+    const search = params.searchQuery
+      ? ({
+          contains: escapeSqlLikePattern(params.searchQuery),
+          mode: "insensitive",
+        } as const)
+      : undefined;
+
+    if (params.kind === "groups") {
+      const groups = await this.prisma.group.findMany({
+        where: {
+          orgId: params.organizationId,
+          ...(search && { displayName: search }),
+        },
+        select: {
+          id: true,
+          displayName: true,
+          _count: { select: { members: true } },
+        },
+        orderBy: [{ displayName: "asc" }, { id: "asc" }],
+        take: params.limit,
+      });
+      return groups.map((group) => ({
+        value: group.id,
+        label: group.displayName,
+        secondaryLabel: `${group._count.members} ${group._count.members === 1 ? "member" : "members"}`,
+      }));
+    }
+
+    const memberships = await this.prisma.organizationMembership.findMany({
+      where: {
+        orgId: params.organizationId,
+        role: { in: params.memberRoles },
+        user: {
+          email: { not: null },
+          ...(search && { OR: [{ name: search }, { email: search }] }),
+        },
+      },
+      select: {
+        user: { select: { id: true, name: true, email: true } },
+      },
+      orderBy: [
+        { user: { name: { sort: "asc", nulls: "last" } } },
+        { userId: "asc" },
+      ],
+      take: params.limit,
+    });
+    return memberships.map(({ user }) => ({
+      value: user.id,
+      label: user.name || (user.email ?? user.id),
+      secondaryLabel: user.name && user.email ? user.email : undefined,
+    }));
   }
 
   /** Distinct member user IDs belonging to any of `groupIds` in the organization. */

@@ -76,14 +76,22 @@ export class GatewayApiKeyRepository {
     organizationId: string;
     ownerUserId?: string;
     searchQuery?: string;
+    userIds?: string[];
+    groupIds?: string[];
     orderBy?: OrderByState;
     page: number;
     limit: number;
   }) {
+    const ownerFilters = gatewayApiKeyOwnerFilter({
+      organizationId: params.organizationId,
+      userIds: params.userIds,
+      groupIds: params.groupIds,
+    });
     const where = {
       apiKey: {
         ...gatewayApiKeyWhere(params),
         ...(params.searchQuery && gatewayApiKeySearch(params.searchQuery)),
+        ...(ownerFilters.length > 0 && { AND: ownerFilters }),
       },
     };
     const findPage = this.prisma.gatewayApiKeyAssociation.findMany({
@@ -221,6 +229,36 @@ export function gatewayApiKeySearch(searchQuery: string) {
       { user: { email: contains } },
     ],
   };
+}
+
+/** Filters gateway keys by their owner's user ID and/or group membership within the organization. */
+export function gatewayApiKeyOwnerFilter(params: {
+  organizationId: string;
+  userIds?: string[];
+  groupIds?: string[];
+}): Prisma.ApiKeyWhereInput[] {
+  const filters: Prisma.ApiKeyWhereInput[] = [];
+  if (params.userIds && params.userIds.length > 0) {
+    filters.push({ userId: { in: params.userIds } });
+  }
+  if (params.groupIds && params.groupIds.length > 0) {
+    filters.push({
+      user: {
+        organizationMemberships: {
+          some: {
+            orgId: params.organizationId,
+            groupMemberships: {
+              some: {
+                groupId: { in: params.groupIds },
+                group: { orgId: params.organizationId },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+  return filters;
 }
 
 /**
