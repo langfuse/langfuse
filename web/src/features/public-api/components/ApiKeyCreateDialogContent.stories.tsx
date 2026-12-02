@@ -145,7 +145,7 @@ export const CreatedOrganizationKey = meta.story({
       "--bearer-token-env-var LANGFUSE_MCP_TOKEN",
     );
     await expect(body.textContent).toContain(
-      'echo "export LANGFUSE_MCP_TOKEN=\\"$LANGFUSE_MCP_TOKEN\\"" >> ~/.zshrc',
+      "# Add this export to your shell profile",
     );
     await expect(body.textContent).not.toContain(SECRET_KEY);
 
