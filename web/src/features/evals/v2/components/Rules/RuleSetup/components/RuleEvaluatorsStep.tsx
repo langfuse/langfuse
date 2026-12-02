@@ -28,8 +28,8 @@ const RULE_TRACE_UNAVAILABLE_MESSAGES: Record<
   string
 > = {
   no_messages: "This trace has no messages to preview.",
-  too_large: "This trace transcript exceeds the 1,000,000-character limit.",
-  too_many_observations: "This trace has too many observations to preview.",
+  too_large: "This trace exceeds the 1,000,000-character limit.",
+  too_many_observations: "This trace exceeds the observations limit.",
 };
 
 export function RuleEvaluatorsStep({

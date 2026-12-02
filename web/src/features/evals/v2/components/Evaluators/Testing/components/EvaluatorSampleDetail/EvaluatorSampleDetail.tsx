@@ -78,12 +78,12 @@ const TRACE_UNAVAILABLE_COPY: Record<
   too_large: {
     title: "This trace is too large to evaluate",
     description:
-      "Evaluations only run on transcripts up to 1,000,000 characters. Check the docs to learn more about transcript limits.",
+      "Evaluations only run on traces up to 1,000,000 characters. Check the docs to learn more about trace limits.",
   },
   too_many_observations: {
-    title: "This trace has too many observations to test",
+    title: "This trace is too large to evaluate",
     description:
-      "Evaluator tests only read traces up to the observation limit. Check the docs to learn more about transcript limits.",
+      "Evaluator tests only read traces up to the observation limit. Check the docs to learn more about trace limits.",
   },
 };
 

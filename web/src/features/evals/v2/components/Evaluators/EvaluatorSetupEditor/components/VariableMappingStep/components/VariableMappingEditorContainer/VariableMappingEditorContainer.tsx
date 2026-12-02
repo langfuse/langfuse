@@ -37,7 +37,7 @@ const TRACE_UNAVAILABLE_MESSAGES: Record<
   no_messages:
     "This trace has no messages. Pick another trace in the test panel.",
   too_large:
-    "This trace transcript exceeds the 1,000,000-character limit. Pick another trace in the test panel.",
+    "This trace exceeds the 1,000,000-character limit. Pick another trace in the test panel.",
   too_many_observations:
     "This trace has too many observations to preview. Pick another trace in the test panel.",
 };

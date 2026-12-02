@@ -124,7 +124,7 @@ export async function testEvaluatorOnTrace(params: {
   if (tooLarge) {
     return {
       success: false as const,
-      error: "This trace transcript is too large to evaluate.",
+      error: "This trace is too large to evaluate.",
       durationMs: Date.now() - startedAt,
       variables: [],
     };
@@ -134,7 +134,7 @@ export async function testEvaluatorOnTrace(params: {
   if (cutoff) {
     return {
       success: false as const,
-      error: "This trace has more observations than an evaluator test reads.",
+      error: "This trace has too many observations to evaluate.",
       durationMs: Date.now() - startedAt,
       variables: [],
     };

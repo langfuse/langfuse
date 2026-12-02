@@ -17,9 +17,8 @@ const TRACE_TEST_UNAVAILABLE_MESSAGES: Record<
   string
 > = {
   no_messages: "This trace has no messages to evaluate.",
-  too_large: "This trace transcript is too large to evaluate.",
-  too_many_observations:
-    "This trace has more observations than an evaluator test reads.",
+  too_large: "This trace is too large to evaluate.",
+  too_many_observations: "This trace is too large to evaluate.",
 };
 
 export function useEvaluatorTestAvailability(projectId: string) {
