@@ -56,9 +56,7 @@ const AI_USAGE_RULES: &[UsageRule] = &[
 ];
 
 /// Parse complete numeric strings so `"1e3"` means 1000 and `"12abc"` is rejected.
-/// This intentionally differs from TypeScript's `parseInt` coercion for these
-/// AI SDK/Genkit counts. Failed parses are omitted here; `ai_sdk_usage` defaults
-/// missing input/output counts to zero.
+/// Failed parses are omitted.
 fn read_usage(
     attributes: &JsonObject,
     rules: &[UsageRule],
@@ -141,7 +139,8 @@ fn provider_usage(
     match scope_name {
         "genkit-tracer" => genkit_usage(attributes, parse_cache)
             .unwrap_or_else(|| generic_usage(attributes, scope_name, parse_cache)),
-        "ai" => ai_sdk_usage(attributes, parse_cache),
+        "ai" => ai_sdk_usage(attributes, parse_cache)
+            .unwrap_or_else(|| generic_usage(attributes, scope_name, parse_cache)),
         _ => generic_usage(attributes, scope_name, parse_cache),
     }
 }
@@ -176,23 +175,50 @@ fn genkit_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
     Some(usage)
 }
 
-fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Usage {
-    let mut usage = read_usage(attributes, AI_USAGE_RULES, |value| Some(value.trunc()));
-    // AI SDK creates these fields before total and provider-specific counters.
-    for (index, key) in ["input", "output"].into_iter().enumerate() {
-        let count = usage.get(key).copied().unwrap_or(0.0);
-        usage.shift_insert(index, key.to_owned(), count);
+/// Read AI SDK counts. `None` means the span's usage attributes cannot be read as the AI SDK
+/// writes them; the caller then reads the generic usage attributes instead, as the TypeScript
+/// path does.
+fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Option<Usage> {
+    let mut usage = Usage::new();
+    for &(destination, sources) in AI_USAGE_RULES {
+        let count = match select_first(attributes, sources, |_| true) {
+            // Without the attribute, input and output are zero, as on the TypeScript path.
+            None if destination != "total" => Some(0.0),
+            Some(Value::Null) => Some(0.0),
+            // A count that is present but is not a number is unknown, not zero. Complete
+            // numeric strings are read, so `"1e3"` means 1000 where `parseInt` reads 1.
+            source => value_as_f64(source)
+                .map(f64::trunc)
+                .and_then(check_usage_upper_bound),
+        };
+        if let Some(count) = count {
+            usage.insert(destination.to_owned(), count);
+        }
     }
     for (destination, source) in [
         ("input_cached_tokens", "ai.usage.cachedInputTokens"),
         ("output_reasoning_tokens", "ai.usage.reasoningTokens"),
     ] {
-        if let Some(value) = ai_usage_number(attributes.get(source), parse_cache) {
-            usage.insert(destination.to_owned(), value);
+        let Some(attribute) = attributes.get(source) else {
+            continue;
+        };
+        match parse_cache.parse(Some(attribute)) {
+            None | Some(Value::Null) => return None,
+            Some(parsed) => {
+                if let Some(value) = ai_usage_number(parsed) {
+                    usage.insert(destination.to_owned(), value);
+                }
+            }
         }
     }
     let mut input_excludes_cache_tokens = false;
-    if let Some(provider) = parse_cache.parse(attributes.get("ai.response.providerMetadata")) {
+    let metadata = attributes
+        .get("ai.response.providerMetadata")
+        .filter(|value| is_js_truthy(value));
+    if let Some(metadata) = metadata {
+        let provider = parse_cache
+            .parse(Some(metadata))
+            .filter(|provider| ai_sdk_metadata_is_readable(provider))?;
         let anthropic = provider
             .get("anthropic")
             .and_then(|value| value.get("usage"));
@@ -244,7 +270,21 @@ fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Us
     };
     subtract_usage(&mut usage, "input", cache_tokens_in_input);
     subtract_usage(&mut usage, "output", &["output_reasoning_tokens"]);
-    usage
+    Some(usage)
+}
+
+/// Whether the TypeScript path can read this provider metadata. It gives up on AI SDK usage
+/// when the metadata or its Anthropic entry is not an object or array, or when the Anthropic
+/// usage, the OpenAI entry or the Bedrock entry is null.
+fn ai_sdk_metadata_is_readable(provider: &Value) -> bool {
+    let is_container = |value: &Value| matches!(value, Value::Object(_) | Value::Array(_));
+    let is_null = |value: Option<&Value>| matches!(value, Some(Value::Null));
+    let anthropic = provider.get("anthropic");
+    is_container(provider)
+        && anthropic.is_none_or(is_container)
+        && !is_null(anthropic.and_then(|value| value.get("usage")))
+        && !is_null(provider.get("openai"))
+        && !is_null(provider.get("bedrock"))
 }
 
 fn generic_usage(
@@ -384,8 +424,8 @@ fn numeric_cost_value(value: &Value) -> Option<Value> {
     number.is_finite().then(|| number_value(number))
 }
 
-fn ai_usage_number(value: Option<&Value>, parse_cache: &mut JsonParseCache) -> Option<f64> {
-    match parse_cache.parse(value)? {
+fn ai_usage_number(parsed: &Value) -> Option<f64> {
+    match parsed {
         value @ (Value::Number(_) | Value::String(_)) => value_as_f64(Some(value)),
         Value::Object(value) => value_as_f64(value.get("intValue")),
         Value::Null | Value::Bool(_) | Value::Array(_) => None,
