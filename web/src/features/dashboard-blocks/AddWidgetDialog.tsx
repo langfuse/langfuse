@@ -1,5 +1,5 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { BarChart3, type IconComponent } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -93,6 +93,8 @@ function OptionGrid({
 }
 
 type AddWidgetContentProps = {
+  /** The Halo prompt field, when the assistant is available. */
+  composer?: ReactNode;
   onNewChart: () => void;
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
@@ -129,6 +131,7 @@ export function AddWidgetDialog({
 
 /** Mounted with the open dialog, so the tab and search start fresh each time. */
 function AddWidgetContent({
+  composer,
   onNewChart,
   templates,
   widgets,
@@ -142,6 +145,7 @@ function AddWidgetContent({
   return (
     <Dialog.Body separators="both">
       <div className="flex flex-col gap-3">
+        {composer}
         <Tile
           icon={BarChart3}
           label="Start from scratch"

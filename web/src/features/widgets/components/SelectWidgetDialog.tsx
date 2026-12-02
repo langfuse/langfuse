@@ -208,6 +208,15 @@ export function SelectWidgetDialog({
       <AddWidgetDialog
         open={open}
         onOpenChange={onOpenChange}
+        composer={
+          isAvailable && (
+            <InAppAgentWidgetComposer
+              onSubmitted={() => onOpenChange(false)}
+              openAssistant={openAssistant}
+              submit={submit}
+            />
+          )
+        }
         onNewChart={() => {
           capture("dashboard:new_widget_form_open", {
             source: "add_widget_dialog",
