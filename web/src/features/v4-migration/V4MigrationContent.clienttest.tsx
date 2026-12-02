@@ -215,9 +215,12 @@ vi.mock("@/src/utils/api", () => ({
   },
 }));
 
-// The hook reads the session and tRPC; stub it so tests need no provider.
+// These hooks read the session and tRPC; stub them so tests need no provider.
 vi.mock("@/src/ee/features/ui-customization/useUiCustomization", () => ({
   useUiCustomization: () => null,
+}));
+vi.mock("@/src/features/entitlements/hooks", () => ({
+  useHasEntitlement: () => false,
 }));
 
 vi.mock("@/src/features/projects/hooks", () => ({
