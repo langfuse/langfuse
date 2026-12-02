@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { type ComponentProps, type ReactNode, useState } from "react";
-import { BarChart3, FileText, type IconComponent } from "@langfuse/icons";
+import { type ComponentProps, useState } from "react";
+import { BarChart3, type IconComponent } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
@@ -80,9 +80,11 @@ function OptionGrid({
               className="h-11 w-16"
             />
           </span>
-          <span className="font-medium">{option.name}</span>
-          <span className="text-muted-foreground line-clamp-2 min-h-9 text-xs">
-            {option.description}
+          <span className="flex flex-col">
+            <span className="font-medium">{option.name}</span>
+            <span className="text-muted-foreground line-clamp-2 min-h-9 text-xs">
+              {option.description}
+            </span>
           </span>
         </button>
       ))}
@@ -91,10 +93,7 @@ function OptionGrid({
 }
 
 type AddWidgetContentProps = {
-  /** The Halo prompt field, when the assistant is available. */
-  composer?: ReactNode;
   onNewChart: () => void;
-  onMarkdown?: () => void;
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
   widgets: AddWidgetOption[] | undefined;
@@ -130,9 +129,7 @@ export function AddWidgetDialog({
 
 /** Mounted with the open dialog, so the tab and search start fresh each time. */
 function AddWidgetContent({
-  composer,
   onNewChart,
-  onMarkdown,
   templates,
   widgets,
   error,
@@ -145,15 +142,11 @@ function AddWidgetContent({
   return (
     <Dialog.Body separators="both">
       <div className="flex flex-col gap-3">
-        {composer}
-        <div
-          className={`grid gap-2 ${onMarkdown ? "grid-cols-2" : "grid-cols-1"}`}
-        >
-          <Tile icon={BarChart3} label="New chart" onClick={onNewChart} />
-          {onMarkdown && (
-            <Tile icon={FileText} label="Markdown" onClick={onMarkdown} />
-          )}
-        </div>
+        <Tile
+          icon={BarChart3}
+          label="Start from scratch"
+          onClick={onNewChart}
+        />
         <Tabs
           value={tab}
           onValueChange={(value) => {

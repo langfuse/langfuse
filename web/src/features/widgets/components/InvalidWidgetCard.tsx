@@ -1,8 +1,10 @@
 import { WidgetChartCard } from "./WidgetChartCard";
 import { TrashIcon } from "@langfuse/icons";
 
+export const UNAVAILABLE_WIDGET_TITLE = "Widget unavailable";
+
 export const INVALID_WIDGET_MESSAGE =
-  "This widget's saved configuration is invalid or unsupported. It has not been deleted. Ask its owner to repair the configuration or replace this widget.";
+  "This widget's saved configuration is invalid or unsupported.";
 
 export function InvalidWidgetCard({
   name,
@@ -14,7 +16,11 @@ export function InvalidWidgetCard({
   return (
     <WidgetChartCard
       title={name}
-      content={{ type: "error", message: INVALID_WIDGET_MESSAGE }}
+      content={{
+        type: "error",
+        title: UNAVAILABLE_WIDGET_TITLE,
+        message: INVALID_WIDGET_MESSAGE,
+      }}
       actions={
         onRemove
           ? {

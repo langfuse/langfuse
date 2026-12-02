@@ -33,11 +33,12 @@ import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
 
-const HALO_SUGGESTIONS = [
-  "P95 latency by model",
-  "Cost per user, top 10",
-  "Error rate over time",
-];
+const MARKDOWN_TEMPLATE = {
+  id: "markdown",
+  name: "Markdown",
+  description: "Text with headings, lists and links",
+  illustration: "MARKDOWN",
+};
 
 function widgetIllustration(widget: WidgetItem) {
   const definition = widget.definition;
@@ -207,44 +208,27 @@ export function SelectWidgetDialog({
       <AddWidgetDialog
         open={open}
         onOpenChange={onOpenChange}
-        composer={
-          isAvailable && (
-            <InAppAgentWidgetComposer
-              suggestions={HALO_SUGGESTIONS}
-              onSuggestionClick={(suggestion) =>
-                capture("dashboard:add_widget_suggestion_click", {
-                  suggestion,
-                  dashboard_id: dashboardId,
-                })
-              }
-              onSubmitted={() => onOpenChange(false)}
-              openAssistant={openAssistant}
-              submit={submit}
-            />
-          )
-        }
         onNewChart={() => {
           capture("dashboard:new_widget_form_open", {
             source: "add_widget_dialog",
+            widgetKind: "chart",
             dashboard_id: dashboardId,
           });
           onOpenChange(false);
           authoring.openEditor({ kind: "multiQuery" });
         }}
-        onMarkdown={
-          authoring.capabilities.markdown
-            ? () => {
-                onOpenChange(false);
-                authoring.openEditor({ kind: "markdown" });
-              }
-            : undefined
-        }
         templates={
           ready
-            ? HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
-                const meta = getHomePresetMetadata(presetId, suggestedVersion);
-                return { id: presetId, ...meta };
-              })
+            ? [
+                ...(authoring.capabilities.markdown ? [MARKDOWN_TEMPLATE] : []),
+                ...HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+                  const meta = getHomePresetMetadata(
+                    presetId,
+                    suggestedVersion,
+                  );
+                  return { id: presetId, ...meta };
+                }),
+              ]
             : undefined
         }
         widgets={
@@ -263,6 +247,16 @@ export function SelectWidgetDialog({
         }
         error={widgets.error?.message}
         onSelectTemplate={(id) => {
+          if (id === MARKDOWN_TEMPLATE.id) {
+            capture("dashboard:new_widget_form_open", {
+              source: "add_widget_dialog",
+              widgetKind: "markdown",
+              dashboard_id: dashboardId,
+            });
+            onOpenChange(false);
+            authoring.openEditor({ kind: "markdown" });
+            return;
+          }
           const presetId = HOME_DASHBOARD_PRESET_IDS.find(
             (preset) => preset === id,
           );

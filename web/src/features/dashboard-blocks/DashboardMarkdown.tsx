@@ -19,7 +19,7 @@ export function DashboardMarkdown({
   return (
     <section
       className={cn(
-        "ph-no-capture group relative rounded-lg border border-transparent bg-transparent p-4 hover:border-border focus-within:border-border has-aria-expanded:border-border",
+        "ph-no-capture bg-background text-card-foreground group relative rounded-lg border p-4 shadow-xs",
         fillContainer && "flex h-full min-h-0 flex-col overflow-hidden",
       )}
       aria-label={title || "Markdown"}
@@ -39,7 +39,10 @@ export function DashboardMarkdown({
         aria-label={fillContainer ? "Markdown content" : undefined}
       >
         {content.trim() ? (
-          <MarkdownView markdown={content} />
+          <MarkdownView
+            markdown={content}
+            className="[&_:is(h1,h2,h3,h4,h5,h6)]:text-foreground"
+          />
         ) : (
           <p className="text-muted-foreground text-sm">No content.</p>
         )}

@@ -54,12 +54,19 @@ export function MultiQueryFormulaInput({
   const formatted = formatMultiQueryFormula(tab, formula.expression);
   const value =
     focused && draft?.formatted === formatted ? draft.text : formatted;
-  const operands = formulaOperands(tab).map(({ label, inputText, metric }) => ({
-    label,
-    inputText,
-    metric: multiQueryMetricLabel(metric),
-    scalar: metric.aggregation !== "histogram",
-  }));
+  const operands = formulaOperands(tab).map(
+    ({ label, inputText, metric, query }) => ({
+      label,
+      inputText,
+      metric: multiQueryMetricLabel(metric),
+      scalar: metric.aggregation !== "histogram",
+      queryName: query.label.trim(),
+    }),
+  );
+  const [first, second] = operands.filter((op) => op.scalar);
+  const example = second
+    ? `${first!.inputText} + ${second.inputText}`
+    : `${first?.inputText ?? "A"} * 100`;
   const tokens = formulaInputTokens(value, operands);
   const tokenError = tokens.find((t) => t.error)?.error;
   const message =
@@ -96,7 +103,7 @@ export function MultiQueryFormulaInput({
         inputId={id}
         label="Formula expression"
         value={value}
-        placeholder="Choose a metric or type a number"
+        placeholder={`e.g. ${example}`}
         controller={controller}
         tokens={
           diagnostic

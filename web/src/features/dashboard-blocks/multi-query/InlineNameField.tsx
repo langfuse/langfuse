@@ -43,6 +43,7 @@ export function InlineNameField({
         label={`Rename: ${label}`}
         icon={Pencil}
         size="sm"
+        variant="plain"
         onClick={() => {
           input.current?.focus();
           input.current?.select();

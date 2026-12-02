@@ -17,6 +17,7 @@ import {
 import { buildPresetExport } from "@/src/features/dashboard/utils/dashboard-import-export";
 import { copyTextToClipboard } from "@/src/utils/clipboard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { UNAVAILABLE_WIDGET_TITLE } from "./InvalidWidgetCard";
 import {
   DataCard,
   type DataCardActions,
@@ -241,6 +242,7 @@ export function PresetDashboardWidget({
         title="Unknown preset"
         content={{
           type: "error",
+          title: UNAVAILABLE_WIDGET_TITLE,
           message: `Unknown preset: ${placement.presetId}`,
         }}
       />

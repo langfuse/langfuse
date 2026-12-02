@@ -191,7 +191,7 @@ export function SeriesLegend({
               +{series.length}
             </span>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-x-2">
             {measuredItems.slice(0, visibleCount).map((item) => (
               <span key={item.id} className="min-w-0 shrink-0">
                 {itemButton(item)}
