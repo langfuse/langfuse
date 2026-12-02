@@ -10,7 +10,7 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
-import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
+import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import {
@@ -1300,13 +1300,10 @@ function DashboardDetailView({ readPath }: { readPath: ResolvedReadPath }) {
                     },
                     actionButtonsLeft: (
                       <>
-                        <MultiSelect
-                          title="Environment"
-                          label="Env"
-                          values={selectedEnvironments}
+                        <EnvironmentSelect
+                          value={selectedEnvironments}
                           onValueChange={setSelectedEnvironmentsDebounced}
-                          options={environmentOptions}
-                          className="my-0 w-auto overflow-hidden"
+                          options={environmentOptionsState.environmentOptions}
                         />
                         <FilterInput
                           columns={filterColumns}

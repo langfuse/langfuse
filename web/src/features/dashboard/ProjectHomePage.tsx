@@ -8,7 +8,7 @@ import { PageHeaderControlsPortal } from "@/src/components/layouts/page-header-c
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import { useQueryFilterState } from "@/src/features/filters/hooks/useFilterState";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
-import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
+import { EnvironmentSelect } from "@/src/features/dashboard/EnvironmentSelect";
 
 import {
   LANGFUSE_HOME_DASHBOARD_DEFINITION,
@@ -377,15 +377,10 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
           title: "Home",
           actionButtonsLeft: (
             <>
-              <MultiSelect
-                title="Environment"
-                label="Env"
-                values={selectedEnvironments}
+              <EnvironmentSelect
+                value={selectedEnvironments}
                 onValueChange={setSelectedEnvironmentsDebounced}
-                options={environmentOptions.map((env) => ({
-                  value: env,
-                }))}
-                className="my-0 w-auto overflow-hidden"
+                options={environmentOptions}
               />
               <FilterInput
                 value={userFilterState}
@@ -524,13 +519,11 @@ function HomeDashboard({ readPath }: { readPath: ResolvedReadPath }) {
                 <span className="text-muted-foreground col-span-2 px-2 text-xs">
                   Data
                 </span>
-                <MultiSelect
-                  title="Environment"
+                <EnvironmentSelect
                   label="Environment"
-                  values={selectedEnvironments}
+                  value={selectedEnvironments}
                   onValueChange={setSelectedEnvironmentsDebounced}
-                  options={environmentOptions.map((env) => ({ value: env }))}
-                  className="my-0 w-full overflow-hidden"
+                  options={environmentOptions}
                 />
                 <FilterInput
                   value={userFilterState}

@@ -1,0 +1,33 @@
+import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
+
+export function EnvironmentSelect({
+  label = "Env",
+  value,
+  options,
+  onValueChange,
+}: {
+  label?: string;
+  value: string[];
+  options: string[];
+  onValueChange: (value: string[]) => void;
+}) {
+  const available = [...new Set([...options, ...value])].filter(Boolean);
+  const allSelected = available.every((option) => value.includes(option));
+  const selectAllLabel = allSelected ? "Deselect All" : "Select All";
+
+  return (
+    <div className="max-w-full min-w-0">
+      <MultiSelectTagInput
+        aria-label="Environment"
+        value={value}
+        onValueChange={onValueChange}
+        options={available.map((option) => ({ value: option, label: option }))}
+        placeholder={label}
+        searchPlaceholder="Environment"
+        emptyMessage="No results found."
+        selectAllLabel={available.length > 0 ? selectAllLabel : undefined}
+        dropdownWidth="wide"
+      />
+    </div>
+  );
+}
