@@ -4205,7 +4205,7 @@ describe("Clickhouse Events Repository Test", () => {
           traceId,
           projectId,
           selectIOAndMetadata: false,
-          selectToolData: false,
+          toolData: "none",
         });
 
       expect(totalCount).toBe(1);

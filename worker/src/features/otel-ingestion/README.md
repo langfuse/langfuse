@@ -71,13 +71,13 @@ Raw ingress limits and byte-length telemetry remain pre-media measurements. Trac
 
 ## Rust direct processing
 
-`LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=rust` selects Rust for direct events-table writes in projects admitted by the early-media selector. It requires early extraction; media uploads remain optional. Unselected projects keep the original TypeScript path. Legacy writes remain in TypeScript in dual-write mode; events-only Rust jobs skip constructing the TypeScript span graph. The Rust path retains the native media registry through normalization and service calls.
+`LANGFUSE_OTEL_DIRECT_IMPLEMENTATION=rust` selects Rust for direct events-table writes in projects admitted by the early-media selector. `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS` does the same for the listed projects only, while every other project stays on TypeScript; a listed project must also be admitted by the early-media selector, or the worker refuses to start. `langfuse.ingestion.otel.direct_implementation` counts direct writes by `implementation`, and the job span carries the same value. Both require early extraction; media uploads remain optional. Unselected projects keep the original TypeScript path. Legacy writes remain in TypeScript in dual-write mode; events-only Rust jobs skip constructing the TypeScript span graph. The Rust path retains the native media registry through normalization and service calls.
 
 Native errors reject the job without falling back to TypeScript processing.
 
 ## Rust shadow run
 
-With TypeScript as the direct writer, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` (0 to 1, default 0) selects a share of batches that the Rust path processes as well, and the worker compares the two. The Rust run writes rows to `events_native_test` only. It uploads no media and makes no evaluation or trace-activity write.
+For projects whose direct writer is TypeScript, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` (0 to 1, default 0) selects a share of batches that the Rust path processes as well, and the worker compares the two. The Rust run writes rows to `events_native_test` only. It uploads no media and makes no evaluation or trace-activity write.
 
 **Setup.** Only projects that use early media extraction are sampled. Run `otel-shadow-table.sql`, one of the shared package's ClickHouse scripts, in the ingestion writer's database before raising the rate; `pnpm --filter=shared run ch:dev-tables` does it locally. It is not a migration, so drop and recreate the table after a migration changes the `events_full` columns. Rows expire early on the next UTC day.
 
@@ -91,11 +91,19 @@ With TypeScript as the direct writer, `LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE` 
 
 `rows` by `outcome`:
 
-- `matched`: both paths stored the row with equal columns.
-- `different`: both paths stored the row and another column differs; `rows.changed_column` names it.
+- `matched`: every compared column matched or a verifier rule explained its difference.
+- `different`: both paths stored the row and at least one difference is unexplained; `rows.changed_column` names it.
 - `missing_rust`, `missing_ts`: the named path has no row under that file, trace id, span id and start time. A span the two paths store under different start times counts as both.
 - `not_found`: neither table had the row when it was read.
 - `read_error`, `unverified`: the read failed, or the row's start time was not readable.
+
+The Rust verifier runs `small_inline_media` on the libuv pool. It checks sub-1 KiB data URIs in message content and in strings inside array-valued message fields. The URI must end at a double quote or the end of the string. Direct `messages[].content` also permits a newline. An unpadded URI followed by a line starting with a base64 character stays flagged because that line could continue the attachment.
+
+The inline-media rule uses the ingestion decoder to derive each reference from the original media bytes. It accepts a difference only when those replacements reproduce the entire stored Rust input byte for byte.
+
+The `media_json_formatting` rule covers JSON objects and arrays containing a media reference. TypeScript can reserialize a document during media extraction while Rust preserves its original spacing and Unicode escapes. The verifier compares decoded strings and requires the same field order, array order, and spelling of numbers and other literals. Whitespace inside a string remains significant.
+
+The worker logs one summary per compared file with the file key and the number of rows each rule explains. Other changed columns still count toward `different`.
 
 For `duration_ms`, compare only batches tagged `side_effects:none` and `write_mode:events_only`.
 
@@ -103,7 +111,8 @@ For the Rust breakdown, group `langfuse.shadow.ingestion.otel.stage_duration_ms`
 
 **Limits.**
 
-- A failed TypeScript media upload shows as a `different` row, because the Rust run does not upload.
+- A failed TypeScript media upload can show as a `different` row because the Rust run simulates upload success. The input exception above compares stored representations only.
+- Only input mismatches trigger a batched follow-up read for the Rust rule. It checks up to 64 candidate rows, dividing a 16 MiB payload budget equally across their TypeScript and Rust inputs. Differences outside that budget, or whose original values can no longer be read, are reported.
 - Rows that reach ClickHouse after the comparison read count as missing, or as `not_found` when both sides are late.
 - A span sent twice, such as an exporter retry, is stored in two files but keeps one row in `events_full`. When the kept row belongs to the other file, the sampled file's span counts as `missing_ts`.
 - A batch whose TypeScript processing fails before the direct step is not compared.
