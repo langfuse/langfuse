@@ -17339,6 +17339,7 @@ components:
         - scores-numeric
         - scores-boolean
         - scores-categorical
+        - billable-units
       description: >-
         `scores` provides full-period counts and numeric means. On the current
 

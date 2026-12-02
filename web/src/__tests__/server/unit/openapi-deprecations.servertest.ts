@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
+import { widgetQueryViewSchema } from "@langfuse/shared/dashboards";
 
 import {
   getFernTypeConstraints,
@@ -35,6 +36,7 @@ type OpenApiOperation = {
 };
 type OpenApiSchema = {
   description?: string;
+  enum?: string[];
 };
 type OpenApiDocument = {
   paths: Record<string, Record<string, OpenApiOperation>>;
@@ -113,7 +115,7 @@ function withDefinition(
 }
 
 describe("OpenAPI deprecations", () => {
-  it("publishes one schema version shared by every widget kind", () => {
+  it("publishes the shared widget definition contract", () => {
     const { schemas } = parseSpec(
       fs.readFileSync(openApiPath, "utf8"),
     ).components;
@@ -127,6 +129,9 @@ describe("OpenAPI deprecations", () => {
         { $ref: "#/components/schemas/unstableMarkdownWidget" },
       ],
     });
+    expect(schemas.unstableWidgetQueryView.enum?.toSorted()).toEqual(
+      widgetQueryViewSchema.options.toSorted(),
+    );
     for (const name of ["unstableMultiQueryWidget", "unstableMarkdownWidget"]) {
       expect(schemas[name]).toMatchObject({
         required: expect.arrayContaining(["schemaVersion", "kind", "config"]),

@@ -171,6 +171,18 @@ describe("project dashboard blocks", () => {
     });
     expect(namedFromContent.widget.name).toBe("Cost and usage");
 
+    const updatedContent = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      widgetId: namedFromContent.widget.id,
+      expectedRevision: namedFromContent.widget.revision,
+      definition: {
+        schemaVersion: 1,
+        kind: "markdown",
+        config: { title: "", content: "## Latency\n\nUpdated explanation" },
+      },
+    });
+    expect(updatedContent.widget.name).toBe("Latency");
+
     const renamed = await author.dashboardWidgets.saveDefinition({
       projectId,
       widgetId: created.widget.id,

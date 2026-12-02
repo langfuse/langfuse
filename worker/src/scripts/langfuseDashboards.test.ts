@@ -6,6 +6,11 @@ import {
 } from "../../../packages/shared/src/features/dashboards/curatedDashboards";
 import { widgetDefinitionSaveSchema } from "../../../packages/shared/src/features/dashboards/widgetDefinition";
 import { LANGFUSE_HOME_DASHBOARD } from "@langfuse/shared";
+import { env } from "../../../packages/shared/src/env";
+import {
+  projectedWidget,
+  validatedWidgetProjection,
+} from "../../../packages/shared/src/server/services/DashboardService/widget-definition-storage";
 
 describe("langfuse template dashboards", () => {
   it("publishes valid independent charts and section notes for every flagged managed dashboard", () => {
@@ -43,6 +48,62 @@ describe("langfuse template dashboards", () => {
         }
         expect(selectCuratedDashboard(dashboard, false, isV4)).toBe(dashboard);
       }
+    }
+  });
+
+  it("projects curated definitions independently of the deployment write mode", () => {
+    const originalWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    env.LANGFUSE_MIGRATION_V4_WRITE_MODE = "legacy";
+    try {
+      const definition = widgetDefinitionSaveSchema.parse({
+        schemaVersion: 1,
+        kind: "multiQuery",
+        config: {
+          title: "Experiments",
+          description: "",
+          queries: [
+            {
+              id: "a",
+              label: "Experiments",
+              view: "observations",
+              metrics: [
+                { id: "count", measure: "count", aggregation: "count" },
+              ],
+              dimensions: [{ field: "experimentName" }],
+              filters: [],
+            },
+          ],
+          display: { chartType: "HORIZONTAL_BAR", showValueLabels: true },
+        },
+      });
+      expect(() => validatedWidgetProjection(definition)).toThrow(
+        "current deployment only supports legacy widget queries",
+      );
+      expect(projectedWidget(definition)).toMatchObject({
+        minVersion: 2,
+        chartConfig: { type: "HORIZONTAL_BAR", show_value_labels: true },
+      });
+      expect(
+        projectedWidget(
+          widgetDefinitionSaveSchema.parse({
+            schemaVersion: 1,
+            kind: "markdown",
+            config: { title: "", content: "## Traffic" },
+          }),
+        ),
+      ).toMatchObject({
+        name: "Traffic",
+        description:
+          "Text widget; upgrade to view formatted content.\n\n## Traffic",
+      });
+      for (const widget of curatedDashboardWidgets) {
+        expect(
+          () => projectedWidget(widget.definition),
+          widget.id,
+        ).not.toThrow();
+      }
+    } finally {
+      env.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
     }
   });
 

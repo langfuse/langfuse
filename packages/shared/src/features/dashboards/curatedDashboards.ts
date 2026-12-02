@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-12-02T13:00:00.000Z";
+const publishedAt = "2026-12-02T14:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 

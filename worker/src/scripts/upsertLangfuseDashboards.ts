@@ -9,7 +9,7 @@ import {
   logger,
   WidgetDomainSchema,
   DashboardDomainSchema,
-  queryViewToDashboardWidgetView,
+  projectedWidget,
 } from "@langfuse/shared/src/server";
 
 /**
@@ -64,13 +64,8 @@ export const upsertLangfuseDashboards = async (force = false) => {
     const parsed = FileSchema.parse(langfuseDashboardCatalog);
     const richWidgets = curatedDashboardWidgets.map(
       ({ id, definition, createdAt, updatedAt }) => {
-        const source =
-          definition.kind === "multiQuery"
-            ? definition.config.queries[0]!
-            : null;
-        const display =
-          definition.kind === "multiQuery" ? definition.config.display : null;
         return RawWidgetSchema.parse({
+          ...projectedWidget(definition),
           id,
           definition,
           createdAt,
@@ -79,30 +74,6 @@ export const upsertLangfuseDashboards = async (force = false) => {
           createdBy: null,
           updatedBy: null,
           owner: "LANGFUSE",
-          name: definition.config.title || "Section",
-          description:
-            definition.kind === "markdown"
-              ? definition.config.content
-              : definition.config.description,
-          view: source
-            ? queryViewToDashboardWidgetView[
-                source.view === "scores" ? "scores-numeric" : source.view
-              ]
-            : "OBSERVATIONS",
-          dimensions: source?.dimensions ?? [],
-          metrics:
-            source?.metrics.map((item) => ({
-              measure: item.measure,
-              agg: item.aggregation,
-            })) ?? [],
-          filters: source?.filters ?? [],
-          chartType: display?.chartType ?? "NUMBER",
-          chartConfig: {
-            type: display?.chartType ?? "NUMBER",
-            row_limit: display?.rowLimit,
-            bins: display?.bins,
-            defaultSort: display?.defaultSort,
-          },
         });
       },
     );
@@ -168,6 +139,7 @@ async function upsertWidgets(widgets: ParsedWidgets, force: boolean) {
       filters: widget.filters,
       chartType: widget.chartType,
       chartConfig: widget.chartConfig,
+      ...(widget.definition ? { minVersion: widget.minVersion } : {}),
       definition: widget.definition ?? Prisma.DbNull,
       updatedAt: widget.updatedAt,
     };

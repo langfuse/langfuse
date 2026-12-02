@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getWidgetRequiredVersion } from "../../../features/query";
 import { Prisma, prisma } from "../../../db";
 import { z } from "zod";
 import {
@@ -91,6 +92,7 @@ function markdownName(content: string): string {
   return name.slice(0, 255) || "Text";
 }
 
+/** Build classic fallback fields independently of the deployment write mode. */
 export function projectedWidget(definition: EditableWidgetDefinition) {
   if (definition.kind === "markdown")
     return {
@@ -107,34 +109,18 @@ export function projectedWidget(definition: EditableWidgetDefinition) {
   const config = definition.config;
   const tab = config;
   const query = tab.queries[0];
-  const queries = config.queries.map((source) => ({
-    source,
-    display: config.display,
-  }));
   const minVersion = Math.max(
-    ...queries.map(({ source, display }) => {
-      const input = {
-        name: config.title,
-        description: config.description,
-        view: queryViewToDashboardWidgetView[getWidgetQueryView(source.view)],
+    ...config.queries.map((source) =>
+      getWidgetRequiredVersion({
+        view: getWidgetQueryView(source.view),
         dimensions: source.dimensions,
-        filters: source.filters,
-        metrics: source.metrics.map((metric) => ({
+        measures: source.metrics.map((metric) => ({
           measure: metric.measure,
           agg: metric.aggregation,
         })),
-        chartType: display.chartType,
-        chartConfig: ChartConfigSchema.parse({ type: display.chartType }),
-      };
-      const required = resolveDashboardWidgetMinVersion({
-        view: getWidgetQueryView(source.view),
-        dimensions: source.dimensions,
-        measures: input.metrics,
         filters: source.filters,
-      });
-      validateDashboardWidgetQuery(input, required);
-      return required;
-    }),
+      }),
+    ),
   );
   return {
     name: config.title,
@@ -156,6 +142,42 @@ export function projectedWidget(definition: EditableWidgetDefinition) {
     }),
     minVersion,
   };
+}
+
+/** Author writes must use fields supported by this deployment. */
+export function validatedWidgetProjection(
+  definition: EditableWidgetDefinition,
+) {
+  if (definition.kind === "multiQuery") {
+    const config = definition.config;
+    const queries = config.queries.map((source) => ({
+      source,
+      display: config.display,
+    }));
+    queries.forEach(({ source, display }) => {
+      const input = {
+        name: config.title,
+        description: config.description,
+        view: queryViewToDashboardWidgetView[getWidgetQueryView(source.view)],
+        dimensions: source.dimensions,
+        filters: source.filters,
+        metrics: source.metrics.map((metric) => ({
+          measure: metric.measure,
+          agg: metric.aggregation,
+        })),
+        chartType: display.chartType,
+        chartConfig: ChartConfigSchema.parse({ type: display.chartType }),
+      };
+      const required = resolveDashboardWidgetMinVersion({
+        view: getWidgetQueryView(source.view),
+        dimensions: source.dimensions,
+        measures: input.metrics,
+        filters: source.filters,
+      });
+      validateDashboardWidgetQuery(input, required);
+    });
+  }
+  return projectedWidget(definition);
 }
 
 async function lockDashboard(
@@ -249,7 +271,7 @@ export async function saveWidgetDefinition(
       ? await lockDashboard(tx, projectId, parsed.dashboardId)
       : undefined;
     const data = {
-      ...projectedWidget(parsed.definition),
+      ...validatedWidgetProjection(parsed.definition),
       definition: parsed.definition as Prisma.InputJsonValue,
       updatedBy: userId,
     };
@@ -278,6 +300,7 @@ export async function saveWidgetDefinition(
           );
         if (
           stored.data.kind === "markdown" &&
+          stored.data.config.title &&
           parsed.definition.kind === "markdown" &&
           !parsed.definition.config.title
         )

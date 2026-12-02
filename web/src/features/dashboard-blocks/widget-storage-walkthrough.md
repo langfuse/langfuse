@@ -268,7 +268,7 @@ Markdown uses the same widget table and the same placement shape. Its definition
 
 The editor exposes one content field and a preview. The `title` property remains in the schema for compatibility, but the current editor supplies an empty string. Authors put headings in the Markdown itself.
 
-For a new unnamed Markdown widget, the service derives the row's `name` from the first nonempty content line, stripping a leading Markdown heading marker. Subsequent content-only edits preserve the existing widget name. This supplies a useful name in the Widgets list without requiring a second title field in the editor.
+The service derives a Markdown widget's row `name` from the first nonempty content line, stripping a leading Markdown heading marker. Editing that heading updates the name in the Widgets list. When an older separate title is first folded into the content, that save preserves the existing name; later content-only edits follow the heading. The editor needs no second title field.
 
 The old-column projection is intentionally limited:
 

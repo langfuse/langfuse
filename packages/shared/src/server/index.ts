@@ -968,7 +968,10 @@ export { AI_GATEWAY_KEY_ID_METADATA_KEY } from "./otel/OtelIngestionProcessor";
 export { aiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
 export { isAiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
 
-export { SaveWidgetDefinitionInput } from "./services/DashboardService/widget-definition-storage";
+export {
+  SaveWidgetDefinitionInput,
+  projectedWidget,
+} from "./services/DashboardService/widget-definition-storage";
 
 export {
   ConvertWidgetToChartsInput,

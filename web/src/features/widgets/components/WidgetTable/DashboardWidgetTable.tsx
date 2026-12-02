@@ -121,7 +121,9 @@ export function DashboardWidgetTable({
             : undefined,
       }),
       createTextTableColumn<WidgetTableRow>({
-        accessorKey: "description",
+        id: "description",
+        accessorFn: (widget) =>
+          widget.definition?.kind === "markdown" ? "" : widget.description,
         header: "Description",
         size: 300,
       }),

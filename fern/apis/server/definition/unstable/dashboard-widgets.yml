@@ -436,6 +436,7 @@ types:
       - scores-numeric
       - scores-boolean
       - scores-categorical
+      - billable-units
   MarkdownWidget:
     properties:
       schemaVersion: WidgetSchemaVersion

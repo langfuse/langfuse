@@ -10,7 +10,7 @@ import {
 import { LangfuseConflictError } from "../../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../../errors/NotFoundError";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { projectedWidget } from "./widget-definition-storage";
+import { validatedWidgetProjection } from "./widget-definition-storage";
 import { WidgetDomainSchema } from "./types";
 
 export const ConvertWidgetToChartsInput = z
@@ -36,7 +36,7 @@ export async function convertWidgetToCharts(
   userId?: string,
 ) {
   const parsed = ConvertWidgetToChartsInput.parse(input);
-  const projections = parsed.definitions.map(projectedWidget);
+  const projections = parsed.definitions.map(validatedWidgetProjection);
   return prisma.$transaction(async (tx) => {
     const [dashboard] = await tx.$queryRaw<{ definition: Prisma.JsonValue }[]>`
       SELECT definition FROM dashboards WHERE id=${parsed.dashboardId} AND project_id=${projectId} FOR UPDATE

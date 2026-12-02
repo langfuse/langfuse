@@ -80,6 +80,8 @@ function WidgetRow({
   widget: WidgetItem;
   onClick: () => void;
 }) {
+  const description =
+    widget.definition?.kind === "markdown" ? "" : widget.description;
   const summary = (() => {
     if (widget.invalid)
       return "Invalid configuration — repair this widget before adding it";
@@ -102,12 +104,12 @@ function WidgetRow({
         <div className="truncate font-bold" title={widget.name}>
           {widget.name}
         </div>
-        {widget.description ? (
+        {description ? (
           <div
             className="text-muted-foreground truncate text-xs"
-            title={widget.description}
+            title={description}
           >
-            {widget.description}
+            {description}
           </div>
         ) : null}
         <div className="text-muted-foreground/80 mt-0.5 text-xs">{summary}</div>
@@ -250,7 +252,10 @@ export function SelectWidgetDialog({
             ? projectWidgets.map((widget) => ({
                 id: widget.id,
                 name: widget.name,
-                description: widget.description,
+                description:
+                  widget.definition?.kind === "markdown"
+                    ? ""
+                    : widget.description,
                 illustration: widgetIllustration(widget as WidgetItem),
                 disabled: widget.invalid,
               }))
