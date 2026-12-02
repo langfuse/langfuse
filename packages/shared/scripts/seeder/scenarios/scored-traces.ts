@@ -711,6 +711,7 @@ const run = async (
     }
     for (const child of bareChildren) {
       const bare = createObservation({
+        ...NON_GENERATION_DEFAULTS,
         id: `${traceId}-${child.suffix}`,
         trace_id: traceId,
         project_id: ctx.projectId,
