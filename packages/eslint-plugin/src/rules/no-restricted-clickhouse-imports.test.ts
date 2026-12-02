@@ -57,6 +57,10 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       errors: [{ messageId: "rawSql" }],
     },
     {
+      code: `import { buildEventsStreamQuery } from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
       code: `import * as server from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "namespace" }],
     },
