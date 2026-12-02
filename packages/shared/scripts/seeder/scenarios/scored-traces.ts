@@ -402,9 +402,10 @@ const buildTraceScores = (slot: TraceSlot): ScoreRecordInsertType[] => {
       data_type: "CATEGORICAL",
     }),
   );
-  // Independent of the observation-level `safe` (t % 5), so every pair of
-  // the two levels' values occurs.
-  const traceSafe = Math.floor(t / 2) % 2 === 0;
+  // `floor(t / 4)` is independent of the observation-level `safe` (t % 5) and
+  // of the shape, content and SDK rotations (t % 4), so 24 traces hold every
+  // pair of trace `safe` with each of them.
+  const traceSafe = Math.floor(t / 4) % 3 === 0;
   rows.push(
     traceScore(slot, "safe", {
       value: traceSafe ? 1 : 0,
@@ -575,9 +576,10 @@ const run = async (
     const timestamp =
       startMs + Math.floor(t * stepMs) + jitter(ctx.seed, t, 1000);
     const environment = environmentForTrace(t, ctx.environment);
-    // The third base-3 digit, so `tier` is independent of the score rotations.
-    // "silver" needs 10 traces and the unset side 19; the default 24 has all.
-    const tier = TRACE_TIERS[Math.floor(t / 9) % TRACE_TIERS.length];
+    // Blocks of seven: the default 24 traces pair every `tier` value, including
+    // unset, with every value of the score, shape and environment rotations.
+    // "silver" needs 8 traces and the unset side 15.
+    const tier = TRACE_TIERS[Math.floor(t / 7) % TRACE_TIERS.length];
     const shape = OBSERVATION_SHAPES[t % OBSERVATION_SHAPES.length]!;
     const content = CONTENT_VARIANTS[t % CONTENT_VARIANTS.length]!;
     const slot: TraceSlot = {
