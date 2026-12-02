@@ -22,8 +22,7 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
 RUN dnf -y upgrade && \
-    dnf -y module enable nodejs:26 && \
-    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
+    dnf -y install --setopt=install_weak_deps=0 @nodejs:26/common nodejs-full-i18n && \
     dnf clean all
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
@@ -49,12 +48,10 @@ ARG GID=1001
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
 RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
-    --setopt=module_platform_id=platform:el9 module enable nodejs:26 && \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
     --setopt=module_platform_id=platform:el9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
     --disableexcludes=all \
-    install nodejs nodejs-full-i18n bash coreutils-single sed \
+    install @nodejs:26/minimal nodejs-full-i18n bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
     dnf --installroot /mnt/rootfs clean all && \

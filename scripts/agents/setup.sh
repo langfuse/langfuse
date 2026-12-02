@@ -13,8 +13,7 @@ ensure_env_file() {
   cp "$fallback_path" "$target_path"
 }
 
-# shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/enable-pnpm.sh"
+source scripts/agents/enable-pnpm.sh
 
 ensure_env_file .env .env.dev.example
 ensure_env_file .env.test .env.test.example
