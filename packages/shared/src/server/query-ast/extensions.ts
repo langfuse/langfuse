@@ -211,6 +211,8 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
  * Each set groups the rows on its own; the result holds the rows of every
  * set; an empty set `[]` is the grand total. Anywhere else, or beside another
  * GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function groupingSets(
   sets: ReadonlyArray<ReadonlyArray<Expression<unknown>>>,
@@ -236,6 +238,8 @@ export function groupingSets(
  * reads its type's default there, `''` for a String, so `grouping` tells
  * those rows apart from a real `''`. ClickHouse rejects an argument that is
  * not a GROUP BY key.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function grouping(
   ...columns: Expression<unknown>[]
