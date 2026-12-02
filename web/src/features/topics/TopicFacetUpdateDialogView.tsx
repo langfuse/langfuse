@@ -5,9 +5,11 @@ import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { RadioGroup } from "@/src/components/design-system/RadioGroup/RadioGroup";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
+import { cn } from "@/src/utils/tailwind";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
 const TOPIC_BACKFILL_SIZES = [500, 1000, 2000] as const;
+const MAX_TRACES_PER_MAP = 1000;
 export type TopicBackfillSize = (typeof TOPIC_BACKFILL_SIZES)[number];
 
 type TopicFacetUpdateSubmit =
@@ -22,7 +24,12 @@ type TopicFacetUpdateDialogViewProps = {
     changes: readonly string[];
   }[];
   /** Live maps that use an updated facet, with their filters as readable text. */
-  maps: readonly { id: string; name: string; filters: readonly string[] }[];
+  maps: readonly {
+    id: string;
+    name: string;
+    facetIds: readonly string[];
+    filters: readonly string[];
+  }[];
   /** Estimated cost of summarizing one trace; null until an estimate exists. */
   perTraceUsd: number | null;
   estimate: { starting: boolean; onStart: () => void } | null;
@@ -52,8 +59,16 @@ export function TopicFacetUpdateDialogView({
   const title = single
     ? `Update ${single.name} to v${single.latestVersion}`
     : `Update ${updates.length} built-in facets`;
-  const perMap = Math.min(1000, Math.floor(traces / Math.max(1, maps.length)));
-  const canBackfill = maps.length > 0;
+  // Mirrors the server: only maps using a selected facet, at most 1,000 traces each.
+  const shownMaps = maps.filter((map) =>
+    map.facetIds.some((id) => selected.includes(id)),
+  );
+  const perMap = Math.min(
+    MAX_TRACES_PER_MAP,
+    Math.floor(traces / Math.max(1, shownMaps.length)),
+  );
+  const backfillTraces = perMap * shownMaps.length;
+  const canBackfill = shownMaps.length > 0;
 
   return (
     <Dialog
@@ -63,7 +78,7 @@ export function TopicFacetUpdateDialogView({
         {
           label:
             mode === "backfill"
-              ? `Update and backfill ${traces.toLocaleString()} traces`
+              ? `Update and backfill ${backfillTraces.toLocaleString()} traces`
               : "Update",
           disabled: selected.length === 0,
           loading: submitting,
@@ -110,9 +125,9 @@ export function TopicFacetUpdateDialogView({
             <h3 className="font-bold">
               How should your maps switch?{" "}
               <span className="text-muted-foreground font-normal">
-                {maps.length === 1
+                {shownMaps.length === 1
                   ? "1 live map uses this"
-                  : `${maps.length} live maps use this`}
+                  : `${shownMaps.length} live maps use this`}
               </span>
             </h3>
             <RadioGroup
@@ -121,6 +136,7 @@ export function TopicFacetUpdateDialogView({
             >
               <Option
                 value="going_forward"
+                selected={mode === "going_forward"}
                 title="Going forward"
                 meta="No extra cost"
                 body="New traces use the new version. Maps keep their current topics until enough new summaries exist, usually within a day on busy projects."
@@ -128,11 +144,12 @@ export function TopicFacetUpdateDialogView({
               {canBackfill && (
                 <Option
                   value="backfill"
+                  selected={mode === "backfill"}
                   title="Going forward and backfill recent traces"
                   meta={
                     perTraceUsd === null
                       ? "Cost not estimated yet"
-                      : `About $${(perTraceUsd * traces).toFixed(2)}`
+                      : `About $${(perTraceUsd * backfillTraces).toFixed(2)}`
                   }
                   body="Also re-summarizes recent traces with the new version on your summary model, spread over 60 minutes in the background. Each map uses its own filters, as configured in the live map. The maps rebuild when it finishes."
                 >
@@ -162,7 +179,7 @@ export function TopicFacetUpdateDialogView({
                     traces, up to {perMap.toLocaleString()} per map
                   </span>
                   <span className="flex flex-col gap-1.5 rounded-md border px-2.5 py-2">
-                    {maps.map((map) => (
+                    {shownMaps.map((map) => (
                       <span
                         key={map.id}
                         className="flex flex-wrap items-center gap-1.5 text-xs"
@@ -210,12 +227,14 @@ export function TopicFacetUpdateDialogView({
 /** One radio choice with a title, a cost hint and an explanation. */
 function Option({
   value,
+  selected,
   title,
   meta,
   body,
   children,
 }: {
   value: string;
+  selected: boolean;
   title: string;
   meta: string;
   body: string;
@@ -225,7 +244,10 @@ function Option({
   return (
     <label
       htmlFor={id}
-      className="has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/5 hover:bg-accent/50 flex cursor-pointer items-start gap-2.5 rounded-md border p-3"
+      className={cn(
+        "hover:bg-accent/50 flex cursor-pointer items-start gap-2.5 rounded-md border p-3",
+        selected && "border-primary bg-primary/5",
+      )}
     >
       <span className="mt-0.5">
         <RadioGroup.Item id={id} value={value} />

@@ -8,8 +8,9 @@ import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
-import { SelectControl } from "../internal/SelectControl/SelectControl";
+import { SelectControl } from "../SelectControl/SelectControl";
 import { OverflowList } from "@/src/components/design-system/OverflowList/OverflowList";
+import { type SelectDropdown } from "../SelectDropdown/SelectDropdown";
 
 export type MultiSelectTagOption<V> = {
   value: V;
@@ -33,7 +34,7 @@ type OptionGroup<V> = {
   options: MultiSelectTagOption<V>[];
 };
 
-type AsyncMultiSelectTagInputProps<V> = {
+type ControlledMultiSelectTagInputProps<V> = {
   /** The selected options, kept with their labels while the list shows others. */
   value: MultiSelectTagOption<V>[];
   onValueChange: (newValue: MultiSelectTagOption<V>[]) => void;
@@ -53,7 +54,7 @@ type AsyncMultiSelectTagInputProps<V> = {
   "aria-invalid"?: boolean;
   loading?: { message: string };
   label?: string;
-  onAfterOpenChange?: (open: boolean) => void;
+  openState: React.ComponentProps<typeof SelectDropdown>["openState"];
   /**
    * Prefer `"trigger"` (the default) to match the full input width, including
    * its prefix. Use `"wide"` or `"extra-wide"` when options need more room.
@@ -65,8 +66,8 @@ type AsyncMultiSelectTagInputProps<V> = {
   | { options?: never; groups: OptionGroup<V>[] }
 );
 
-/** Search and selection are caller-owned; options are rendered without filtering. */
-export function AsyncMultiSelectTagInput<V extends string>({
+/** Open state, search, and selection are caller-owned. Options are rendered without filtering. */
+export function ControlledMultiSelectTagInput<V extends string>({
   value: selected,
   options: flatOptions,
   groups,
@@ -83,19 +84,18 @@ export function AsyncMultiSelectTagInput<V extends string>({
   "aria-invalid": ariaInvalid,
   loading,
   label,
-  onAfterOpenChange,
+  openState,
   dropdownWidth = "trigger",
-}: AsyncMultiSelectTagInputProps<V>) {
+}: ControlledMultiSelectTagInputProps<V>) {
   const container = useLayerContainer("popover");
-  const [open, setOpen] = React.useState(false);
+  const { open } = openState;
   const listId = React.useId();
   const searchInputRef = React.useRef<HTMLInputElement>(null);
   const options = flatOptions ?? groups.flatMap((group) => group.options);
   const handleOpenChange = (nextOpen: boolean) => {
     if (disabled) return;
-    setOpen(nextOpen);
-    onAfterOpenChange?.(nextOpen);
     if (!nextOpen) search.onValueChange("");
+    openState.onOpenChange(nextOpen);
   };
   const value = selected.map((option) => option.value);
   const selectedOptions = React.useMemo(
@@ -339,6 +339,15 @@ export function AsyncMultiSelectTagInput<V extends string>({
                 <InputDropdown.List>
                   <CommandPrimitive.List
                     id={listId}
+                    onMouseDown={(event) => {
+                      // Selecting a tag should leave focus in the popover's search input.
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest('[role="option"]')
+                      ) {
+                        event.preventDefault();
+                      }
+                    }}
                     aria-busy={Boolean(loading)}
                   >
                     <CommandPrimitive.Group className="text-foreground overflow-hidden">

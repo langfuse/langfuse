@@ -18,10 +18,16 @@ const sentiment = {
   ],
 };
 const maps = [
-  { id: "seed", name: "Seed: all traces", filters: [] },
+  {
+    id: "seed",
+    name: "Seed: all traces",
+    facetIds: ["sentiment"],
+    filters: [],
+  },
   {
     id: "copilot",
     name: "support-copilot",
+    facetIds: ["sentiment", "issues"],
     filters: ["name any of support-copilot", "environment any of production"],
   },
 ];

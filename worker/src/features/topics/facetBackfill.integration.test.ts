@@ -9,6 +9,7 @@ import {
   enqueueTopicRuleRefit,
   readTopicFacetBackfill,
   saveTopicRule,
+  TOPIC_FACET_BACKFILL_DEADLINE_MS,
   writeTopicFacetBackfill,
   writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
@@ -50,12 +51,14 @@ describe("Topics facet backfill", () => {
     await prisma.organization.deleteMany({ where: { id: orgId } });
   });
 
-  it("caps each rule's newest unsummarized traces, merges shared ones, and refits at 90%", async () => {
+  it("caps each rule's newest unsummarized traces, merges shared ones, and refits maps that got traces at 90%", async () => {
     const facet = (name: string) =>
       createTopicFacet({ projectId, name, description: "", prompt: name });
-    const [a, b] = [await facet("A"), await facet("B")];
+    const [a, b, c] = [await facet("A"), await facet("B"), await facet("C")];
     const onlyA = await saveTopicRule({ projectId, facetIds: [a.id] });
     const both = await saveTopicRule({ projectId, facetIds: [a.id, b.id] });
+    // Every trace already has a C summary, so this map gets no traces and keeps its topics.
+    const onlyC = await saveTopicRule({ projectId, facetIds: [c.id] });
     const startedAt = Date.now();
     const start = new Date(startedAt - 3 * 60 * 60_000);
     // Newest first: t1, t2, t3.
@@ -104,27 +107,33 @@ describe("Topics facet backfill", () => {
     // t2 already has A, so only the rule that also needs B selects it.
     await writeTopicSummaries([
       summary(a.id, t2, new Date(startedAt - 60_000)),
+      ...[t1, t2, t3].map((traceId) => summary(c.id, traceId)),
     ]);
     const backfillId = randomUUID();
     await writeTopicFacetBackfill({
       id: backfillId,
       projectId,
       status: "selecting",
-      facetIds: [a.id, b.id],
-      ruleIds: [onlyA.id, both.id],
+      facetIds: [a.id, b.id, c.id],
+      ruleIds: [onlyA.id, both.id, onlyC.id],
       total: 0,
       done: 0,
       startedAt,
-      deadlineAt: startedAt + 75 * 60_000,
+      deadlineAt: startedAt + TOPIC_FACET_BACKFILL_DEADLINE_MS,
       error: null,
       facets: [
         { facetId: a.id, version: 1 },
         { facetId: b.id, version: 1 },
+        { facetId: c.id, version: 1 },
       ],
       expected: {},
       perRuleLimit: 2,
-      embeddingConfig: { embeddingModel: "embed", embeddingDimensions: 64 },
+      embeddingConfig: {
+        embeddingModel: "embed",
+        embeddingDimensions: DIMENSIONS,
+      },
       from: null,
+      refitRuleIds: [],
       runIds: [],
       failedTicks: 0,
     });
@@ -171,8 +180,12 @@ describe("Topics facet backfill", () => {
     });
     const runs = await prisma.topicClusteringRun.findMany({
       where: { projectId },
-      select: { ruleId: true, facetId: true, status: true },
+      select: { ruleId: true, facetId: true, status: true, config: true },
     });
+    // User-requested refits fit small maps too, as a manual refresh does.
+    expect(
+      runs.every((run) => (run.config as { refresh?: boolean }).refresh),
+    ).toBe(true);
     expect(
       runs.map((run) => `${run.ruleId}:${run.facetId}:${run.status}`).sort(),
     ).toEqual(

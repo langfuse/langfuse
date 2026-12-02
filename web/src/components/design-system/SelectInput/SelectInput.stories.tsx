@@ -153,8 +153,33 @@ export const WithCustomOption = meta.story({
         ],
       },
     ],
-    customOption: { value: "custom", label: "Custom" },
+    getAdditionalOption: () => ({ value: "custom", label: "Custom" }),
     onValueChange: fn(),
+  },
+});
+
+export const SearchableWithAdditionalOption = meta.story({
+  name: "(Test) Search with an additional option",
+  args: {
+    value: "",
+    placeholder: "Select a region",
+    search: { placeholder: "Search regions" },
+    options: [{ value: "eu", label: "Europe" }],
+    getAdditionalOption: ({ query }) =>
+      query ? { value: query.toLowerCase(), label: query } : undefined,
+    onValueChange: fn(),
+  },
+  render: (args) => {
+    const [value, setValue] = useState(args.value);
+    return <SelectInput {...args} value={value} onValueChange={setValue} />;
+  },
+  play: async ({ canvasElement }) => {
+    const trigger = within(canvasElement).getByRole("combobox");
+    const body = within(canvasElement.ownerDocument.body);
+    await userEvent.click(trigger);
+    await userEvent.type(body.getByPlaceholderText("Search regions"), "Asia");
+    await userEvent.click(await body.findByRole("option", { name: "Asia" }));
+    await expect(trigger).toHaveTextContent("Asia");
   },
 });
 
@@ -441,11 +466,15 @@ export const Empty = meta.story({
     options: [],
     emptyMessage: "No models available.",
     onValueChange: fn(),
+    clearAction: { label: "Clear model", onClear: fn() },
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
 
+    await expect(
+      canvas.queryByRole("button", { name: "Clear model" }),
+    ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole("combobox"));
     await waitFor(() =>
       expect(body.getByText("No models available.")).toBeVisible(),

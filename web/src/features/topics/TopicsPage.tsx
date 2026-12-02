@@ -678,22 +678,20 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
-                {facetUpdates.progress ? (
+                {facetUpdates.backfillStatus && !facetUpdates.offerLabel && (
                   <TopicFacetBackfillProgress
-                    {...facetUpdates.progress}
+                    {...facetUpdates.backfillStatus}
                     now={Date.now()}
                   />
-                ) : (
-                  canWrite &&
-                  facetUpdates.offerLabel && (
-                    <Button
-                      text={facetUpdates.offerLabel}
-                      icon={Sparkles}
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openSliceDialog({ kind: "facet-update" })}
-                    />
-                  )
+                )}
+                {canWrite && facetUpdates.offerLabel && (
+                  <Button
+                    text={facetUpdates.offerLabel}
+                    icon={Sparkles}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                  />
                 )}
               </span>
             )}

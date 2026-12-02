@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../db";
+import { LangfuseConflictError } from "../../errors/ConflictError";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import {
   BUILT_IN_TOPIC_FACETS,
@@ -19,6 +20,8 @@ import { isTopicRuleSetupActive, readTopicRuleSetup } from "./rule-setup";
 // Keeps a finished backfill readable for the update notice for a day.
 const TOPIC_FACET_BACKFILL_TTL_MS = 24 * 3_600_000;
 export const TOPIC_FACET_BACKFILL_DEADLINE_MS = 75 * 60_000;
+/** After the deadline, how long the refits may run before the backfill fails. */
+export const TOPIC_FACET_BACKFILL_MAX_FITTING_MS = 45 * 60_000;
 const MAX_TRACES_PER_RULE = 1000;
 export const TOPIC_FACET_BACKFILL_TRACE_OPTIONS = [500, 1000, 2000] as const;
 
@@ -32,6 +35,8 @@ export type TopicFacetBackfillRecord = TopicFacetBackfill & {
   embeddingConfig: TopicEmbeddingConfig;
   /** Start of the summary window: the selection window or a selected trace's first event. */
   from: string | null;
+  /** Rules that got traces; only their maps are refit. */
+  refitRuleIds: string[];
   runIds: string[];
   failedTicks: number;
 };
@@ -43,10 +48,15 @@ const tracesKey = (projectId: string) => `${backfillKey(projectId)}:traces`;
 const expiresAt = (record: TopicFacetBackfillRecord) =>
   record.startedAt + TOPIC_FACET_BACKFILL_TTL_MS;
 
+// A record whose job was lost stops counting as active once it could no longer finish.
 export const isTopicFacetBackfillActive = (
   record: TopicFacetBackfill | null,
+  now = Date.now(),
 ): boolean =>
-  !!record && record.status !== "done" && record.status !== "failed";
+  !!record &&
+  record.status !== "done" &&
+  record.status !== "failed" &&
+  now < record.deadlineAt + TOPIC_FACET_BACKFILL_MAX_FITTING_MS;
 
 /** The project's current or most recently finished backfill. */
 export async function readTopicFacetBackfill(
@@ -98,12 +108,13 @@ export async function isTopicRuleInFacetBackfill(
   );
 }
 
-// Claims the record unless an active backfill holds it. KEYS: record, traces. ARGV: record, expiry (ms).
+// Claims the record unless an active backfill holds it. KEYS: record, traces. ARGV: record, expiry, now, max fitting (ms).
 const CLAIM_SCRIPT = `
   local current = redis.call('GET', KEYS[1])
   if current then
-    local status = cjson.decode(current).status
-    if status ~= 'done' and status ~= 'failed' then return 0 end
+    local held = cjson.decode(current)
+    local active = held.status ~= 'done' and held.status ~= 'failed'
+    if active and tonumber(ARGV[3]) < held.deadlineAt + tonumber(ARGV[4]) then return 0 end
   end
   redis.call('SET', KEYS[1], ARGV[1], 'PXAT', ARGV[2])
   redis.call('DEL', KEYS[2])
@@ -140,6 +151,8 @@ export async function listTopicFacetUpdates(
 export async function createBuiltInTopicFacetVersions(
   projectId: string,
   facetIds: string[],
+  /** Runs inside the transaction; a throw rolls the new versions back. */
+  beforeCommit?: (refs: TopicFacetRef[]) => Promise<void>,
 ): Promise<TopicFacetRef[]> {
   return prisma.$transaction(async (tx) => {
     const refs: TopicFacetRef[] = [];
@@ -185,6 +198,7 @@ export async function createBuiltInTopicFacetVersions(
       });
       refs.push({ facetId, version });
     }
+    await beforeCommit?.(refs);
     return refs;
   });
 }
@@ -233,10 +247,10 @@ export async function applyTopicFacetUpdates({
   const running =
     "A backfill is already running for this project. Try again once it finishes.";
   if (isTopicFacetBackfillActive(await readTopicFacetBackfill(projectId)))
-    throw new InvalidRequestError(running);
+    throw new LangfuseConflictError(running);
   for (const rule of rules)
     if (isTopicRuleSetupActive(await readTopicRuleSetup(projectId, rule.id)))
-      throw new InvalidRequestError(
+      throw new LangfuseConflictError(
         `${rule.name} is still building its first topics. Try again once it finishes.`,
       );
   const openRuns = await prisma.topicClusteringRun.count({
@@ -247,7 +261,7 @@ export async function applyTopicFacetUpdates({
     },
   });
   if (openRuns > 0)
-    throw new InvalidRequestError(
+    throw new LangfuseConflictError(
       "A live map using these facets is being refreshed. Try again once it finishes.",
     );
   const record: TopicFacetBackfillRecord = {
@@ -272,6 +286,7 @@ export async function applyTopicFacetUpdates({
       embeddingDimensions: models.embedding.dimensions,
     },
     from: null,
+    refitRuleIds: [],
     runIds: [],
     failedTicks: 0,
   };
@@ -282,12 +297,17 @@ export async function applyTopicFacetUpdates({
     ...keys,
     JSON.stringify(record),
     expiresAt(record),
+    now.getTime(),
+    TOPIC_FACET_BACKFILL_MAX_FITTING_MS,
   );
-  if (claimed !== 1) throw new InvalidRequestError(running);
+  if (claimed !== 1) throw new LangfuseConflictError(running);
   try {
-    record.facets = await createBuiltInTopicFacetVersions(projectId, ids);
-    await writeTopicFacetBackfill(record);
-    await enqueueTopicFacetBackfill(projectId, record.id);
+    // Enqueued before the versions commit, so a failed enqueue rolls them back and the update can be retried.
+    await createBuiltInTopicFacetVersions(projectId, ids, async (refs) => {
+      record.facets = refs;
+      await writeTopicFacetBackfill(record);
+      await enqueueTopicFacetBackfill(projectId, record.id);
+    });
   } catch (error) {
     await redis.eval(RELEASE_SCRIPT, 1, backfillKey(projectId), record.id);
     throw error;

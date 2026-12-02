@@ -15,7 +15,6 @@ use crate::otel::types::{EnrichmentResult, OwnedEvent};
 use crate::otel::value::{Number, Value};
 use indexmap::IndexMap;
 use regress::{Flags, Regex};
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
 /// Compile each (pattern, case-sensitivity) pair once per batch, including failures.
@@ -421,6 +420,20 @@ fn pricing_object_attributes(object: &crate::otel::value::Object) -> BTreeMap<St
         .collect()
 }
 
+/// Round the exact decimal product once, as JavaScript does when converting it to a Number.
+fn cost_as_f64(cost: Decimal) -> f64 {
+    let mut buffer = itoa::Buffer::new();
+    let digits = buffer.format(cost.mantissa().unsigned_abs());
+    let exponent = -(cost.scale() as i32);
+    let value: f64 =
+        minimal_lexical::parse_float(digits.as_bytes().iter(), std::iter::empty(), exponent);
+    if cost.is_sign_negative() {
+        -value
+    } else {
+        value
+    }
+}
+
 fn compute_costs(usage: &IndexMap<String, Value>, tier: Option<&Value>) -> BTreeMap<String, Value> {
     let mut costs = BTreeMap::new();
     let mut total = 0.0;
@@ -461,7 +474,7 @@ fn compute_costs(usage: &IndexMap<String, Value>, tier: Option<&Value>) -> BTree
         ) else {
             continue;
         };
-        let Some(cost) = price.checked_mul(units).and_then(|cost| cost.to_f64()) else {
+        let Some(cost) = price.checked_mul(units).map(cost_as_f64) else {
             continue;
         };
         if cost.is_finite() {
@@ -665,6 +678,44 @@ mod tests {
         });
         let result = enrich(&event, &lookup, &mut PricingRegexCache::default());
         assert_eq!(result.usage_pricing_tier_id.as_deref(), Some("eu"));
+    }
+
+    #[test]
+    fn numeric_cost_conversion_matches_decimal_parsing_at_rounding_boundaries() {
+        // Odd 54-bit significands lie halfway between adjacent f64s. Moving the
+        // decimal mantissa by one tests both sides of the tie, including ties to even.
+        let max_mantissa = (1i128 << 96) - 1;
+        for scale in 0..=Decimal::MAX_SCALE {
+            let mut magnitudes = vec![0, 1, (1 << 53) - 1, 1 << 53, max_mantissa];
+            for odd in [(1i128 << 53) + 1, (1 << 53) + 3] {
+                let midpoint = odd * 5i128.pow(scale);
+                if midpoint < max_mantissa {
+                    magnitudes.extend([midpoint - 1, midpoint, midpoint + 1]);
+                }
+            }
+            for magnitude in magnitudes {
+                for negative in [false, true] {
+                    let mut cost = Decimal::from_i128_with_scale(magnitude, scale);
+                    cost.set_sign_negative(negative);
+                    let expected = cost.array_string().as_ref().parse::<f64>().unwrap();
+                    assert_eq!(cost_as_f64(cost).to_bits(), expected.to_bits(), "{cost}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn computed_cost_matches_javascript_below_a_storage_boundary() {
+        let usage = IndexMap::from([("input".into(), json!(96))]);
+        let tier = json!({
+            "prices": [{"usageType": "input", "price": "0.000000056399999999999995"}]
+        });
+        let costs = compute_costs(&usage, Some(&tier));
+
+        // decimal.js rounds the product to this Number, which stores as 0.000005414399.
+        let expected = json!(0.000005414399999999999);
+        assert_eq!(costs["input"], expected);
+        assert_eq!(costs["total"], expected);
     }
 
     #[test]

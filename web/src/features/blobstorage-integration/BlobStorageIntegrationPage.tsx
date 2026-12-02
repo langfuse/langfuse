@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import Header from "@/src/components/layouts/header";
 import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
@@ -52,7 +51,7 @@ export default function BlobStorageIntegrationPage() {
         your configuration by uploading a small test file, and the &quot;Run
         Now&quot; button to trigger an immediate export.
       </p>
-      {!hasEntitlement ? (
+      {!hasEntitlement && (
         <>
           <p className="text-sm">
             This feature is not available in your current plan.
@@ -64,21 +63,22 @@ export default function BlobStorageIntegrationPage() {
             </div>
           )}
         </>
-      ) : !hasAccess ? (
+      )}
+      {hasEntitlement && !hasAccess && (
         <p className="text-sm">
           Your current role does not grant you access to these settings, please
           reach out to your project admin or owner.
         </p>
-      ) : (
+      )}
+      {hasEntitlement && hasAccess && (
         <>
           {state.data?.config && (
             <BlobStorageStatusSection config={state.data.config} />
           )}
           <Header title="Configuration" className="mt-8" />
           <Card className="p-3">
-            {!state.data ? (
-              <IntegrationSettingsSkeleton />
-            ) : (
+            {!state.data && <IntegrationSettingsSkeleton />}
+            {state.data && (
               <BlobStorageIntegrationContainer
                 config={state.data.config ?? null}
                 projectId={projectId}

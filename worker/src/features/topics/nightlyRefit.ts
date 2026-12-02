@@ -268,6 +268,7 @@ export async function startRuleRefit({
   now,
   priority,
   provisional = false,
+  smallSample = false,
 }: {
   runId: string;
   projectId: string;
@@ -278,6 +279,8 @@ export async function startRuleRefit({
   priority?: number;
   /** The next nightly refit then includes summaries that finish later. */
   provisional?: boolean;
+  /** Fits below the usual minimum of summaries, as a manual refresh does. */
+  smallSample?: boolean;
 }) {
   await createTopicRun({
     id: runId,
@@ -296,6 +299,7 @@ export async function startRuleRefit({
         to: now.toISOString(),
       },
       ...(provisional ? { provisional: true } : {}),
+      ...(smallSample ? { refresh: true } : {}),
     },
   });
   await enqueueTopicRuleRefit(projectId, runId, priority);
