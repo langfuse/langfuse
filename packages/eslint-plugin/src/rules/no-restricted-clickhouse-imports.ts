@@ -107,12 +107,7 @@ const rule = createRule<[], Reason>({
         return;
       }
       for (const specifier of node.specifiers) {
-        if (
-          specifier.type === "ImportSpecifier" &&
-          specifier.importKind === "type"
-        ) {
-          continue;
-        }
+        if (isTypeOnly(specifier)) continue;
         context.report({ node: specifier, messageId: kind });
       }
     };
@@ -131,6 +126,7 @@ const rule = createRule<[], Reason>({
               context.report({ node: specifier, messageId: "namespace" });
             }
           } else if (specifier.type === "ImportSpecifier") {
+            if (isTypeOnly(specifier)) continue;
             const reason = nameReason(nameOf(specifier.imported));
             if (reason) context.report({ node: specifier, messageId: reason });
           }
@@ -146,6 +142,7 @@ const rule = createRule<[], Reason>({
           return;
         }
         for (const specifier of node.specifiers) {
+          if (isTypeOnly(specifier)) continue;
           const reason = nameReason(nameOf(specifier.local));
           if (reason) context.report({ node: specifier, messageId: reason });
         }
@@ -243,6 +240,18 @@ function nameReason(name: string): "rawSql" | "builder" | undefined {
   if (rawSqlNames.has(name)) return "rawSql";
   if (legacyBuilderNames.has(name)) return "builder";
   return undefined;
+}
+
+/** isTypeOnly reports whether a specifier, inline or on its statement, binds only a type and so emits no runtime code */
+function isTypeOnly(
+  specifier: TSESTree.ImportClause | TSESTree.ExportSpecifier,
+): boolean {
+  if (specifier.type === "ImportSpecifier") {
+    return specifier.importKind === "type";
+  }
+  return (
+    specifier.type === "ExportSpecifier" && specifier.exportKind === "type"
+  );
 }
 
 /** nameOf reads the exported name of an identifier or a string-literal name, e.g. `a` in `{ a as b }` */
