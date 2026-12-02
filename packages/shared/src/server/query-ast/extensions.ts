@@ -205,21 +205,15 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
 }
 
 /** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
-export function count(): ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  number
-> {
-  return new ExpressionWrapper(AggregateFunctionNode.create("count", []));
+export function count(): ChExpression<number> {
+  return aggregate("count", []);
 }
 
 /** ClickHouse `medianExact(expression)`. */
 export function medianExact(
   expression: Expression<unknown>,
-): ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, number> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("medianExact", [expression.toOperationNode()]),
-  );
+): ChExpression<number> {
+  return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
@@ -230,11 +224,7 @@ export function dateDiff(
   start: Expression<unknown>,
   end: Expression<unknown>,
 ): ChExpression<number> {
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
+  return new ExpressionWrapper(
     // ClickHouse requires the unit to be a constant, so it is inlined rather
     // than bound. `DateDiffUnit` keeps it to known keywords.
     FunctionNode.create("dateDiff", [
@@ -264,7 +254,7 @@ function subscript<V>(
   key: string | Expression<string>,
   metadataLookup: boolean,
 ): ChExpression<V> {
-  return new ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, V>(
+  return new ExpressionWrapper(
     asOperationNode(
       ArrayIndexNode.create(
         container.toOperationNode(),
@@ -300,11 +290,7 @@ export function sumMapValuesWhereKeyContains(
     OperatorNode.create("->"),
     keyMatches,
   );
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
+  return new ExpressionWrapper(
     FunctionNode.create("arraySum", [
       FunctionNode.create("mapValues", [
         FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
@@ -1329,13 +1315,7 @@ export function argMaxIf<T>(
   by: Expression<unknown>,
   condition: Expression<SqlBool>,
 ): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("argMaxIf", [
-      value.toOperationNode(),
-      by.toOperationNode(),
-      condition.toOperationNode(),
-    ]),
-  );
+  return aggregate("argMaxIf", [value, by, condition]);
 }
 
 /**
