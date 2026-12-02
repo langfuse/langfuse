@@ -275,10 +275,40 @@ export const aiGatewayRouter = createTRPCRouter({
       });
       return new GatewayAnalyticsService(
         new GatewayConfigService(ctx.prisma),
+        ctx.prisma,
       ).executeQuery({
         organizationId: input.orgId,
         query: input.query,
         usageScope,
+      });
+    }),
+
+  /** Time-series gateway spend per selected group (aggregated per group, not per user). */
+  executeGroupSpendQuery: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        groupIds: z
+          .array(z.string().min(1))
+          .max(GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS),
+        fromTimestamp: z.iso.datetime({ offset: true }),
+        toTimestamp: z.iso.datetime({ offset: true }),
+        granularity: z.enum(["day", "week", "month"]),
+        breakdownByGroup: z.boolean(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGroupsEntitlement(ctx.session, input.orgId);
+      return new GatewayAnalyticsService(
+        new GatewayConfigService(ctx.prisma),
+        ctx.prisma,
+      ).executeGroupSpendQuery({
+        organizationId: input.orgId,
+        groupIds: input.groupIds,
+        fromTimestamp: input.fromTimestamp,
+        toTimestamp: input.toTimestamp,
+        granularity: input.granularity,
+        breakdownByGroup: input.breakdownByGroup,
       });
     }),
 
@@ -988,32 +1018,6 @@ export const aiGatewayRouter = createTRPCRouter({
         status: input.status,
       });
       return subjects.map(({ subjectId, name }) => ({ id: subjectId, name }));
-    }),
-
-  /** Member user IDs of the selected or matching groups, for filtering the Groups tab spend chart. */
-  listGroupBudgetMemberUserIds: protectedOrganizationProcedure
-    .input(
-      organizationInput.extend({
-        target: z.discriminatedUnion("type", [
-          z.object({
-            type: z.literal("ids"),
-            groupIds: gatewaySpendLimitSubjectIdsInput,
-          }),
-          gatewayBudgetFilterInput.extend({ type: z.literal("matching") }),
-        ]),
-      }),
-    )
-    .query(async ({ input, ctx }) => {
-      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      requireGroupsEntitlement(ctx.session, input.orgId);
-      return new GatewaySpendLimitService(ctx.prisma).listGroupMemberUserIds({
-        organizationId: input.orgId,
-        usageScope: getGatewayUsageScope({
-          session: ctx.session,
-          orgId: input.orgId,
-        }),
-        target: input.target,
-      });
     }),
 
   getDefaultSpendLimits: protectedOrganizationProcedure

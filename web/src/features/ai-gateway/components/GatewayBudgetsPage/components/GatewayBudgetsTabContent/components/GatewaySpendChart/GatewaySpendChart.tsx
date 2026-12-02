@@ -17,11 +17,12 @@ import type { GatewaySpendSelection } from "@/src/features/ai-gateway/components
 
 type GatewaySpendChartProps = {
   fetchQuery: GatewayAnalyticsFetchQuery;
+  groupFetchQuery: GatewayAnalyticsFetchQuery;
   timeRange: { from: Date; to: Date };
   interval: GatewaySpendInterval;
   onIntervalChange: (interval: GatewaySpendInterval) => void;
   tab: GatewaySpendTab;
-  /** A few selected keys or users are broken down one series each. */
+  /** A few selected keys, users, or groups are broken down one series each. */
   selection: GatewaySpendSelection;
   /** What the filter shows: the selected rows, or one tag for all matching ones. */
   tags: { value: string; label: string }[];
@@ -42,6 +43,7 @@ const filterLabels = {
 
 export function GatewaySpendChart({
   fetchQuery,
+  groupFetchQuery,
   timeRange,
   interval,
   onIntervalChange,
@@ -59,10 +61,9 @@ export function GatewaySpendChart({
       tab,
       subjects.map(({ value }) => value),
     );
-    // Beyond this many series (or for group member aggregates), show their combined total.
+    // Beyond this many series, show their combined total.
     if (
       selection.status !== "selected" ||
-      selection.aggregateOnly ||
       subjects.length === 0 ||
       subjects.length > MAX_TIME_SERIES_BREAKDOWN_VALUES
     ) {
@@ -70,7 +71,7 @@ export function GatewaySpendChart({
     }
     const column = GATEWAY_SPEND_TABS[tab].column;
     return {
-      // One series per selected key or user, named like its row.
+      // One series per selected key, user, or group, named like its row.
       widget: {
         ...SPEND_WIDGET,
         id: `${SPEND_WIDGET.id}-by-${tab}`,
@@ -81,6 +82,11 @@ export function GatewaySpendChart({
     };
   }, [selection, tab]);
 
+  const activeFetchQuery =
+    tab === "groups" && selection.status !== "none"
+      ? groupFetchQuery
+      : fetchQuery;
+
   const handleIntervalChange = (value: string) => {
     const option = GATEWAY_SPEND_INTERVALS.find(
       (candidate) => candidate.value === value,
@@ -90,7 +96,7 @@ export function GatewaySpendChart({
 
   return (
     <GatewayAnalyticsWidgetCard
-      fetchQuery={fetchQuery}
+      fetchQuery={activeFetchQuery}
       widget={widget}
       timeRange={timeRange}
       filters={filters}

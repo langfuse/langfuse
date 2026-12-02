@@ -231,32 +231,6 @@ export class GatewaySpendLimitService {
     return rows.map(({ subjectId, name }) => ({ subjectId, name }));
   }
 
-  /** Distinct member user IDs for the selected or matching groups, used to filter the Groups spend chart. */
-  async listGroupMemberUserIds(params: {
-    organizationId: string;
-    usageScope: GatewayUsageScope;
-    target:
-      | { type: "ids"; groupIds: string[] }
-      | { type: "matching"; searchQuery?: string; status: GatewayBudgetStatus };
-  }) {
-    const groupIds =
-      params.target.type === "ids"
-        ? params.target.groupIds
-        : (
-            await this.listMatchingSubjects({
-              organizationId: params.organizationId,
-              usageScope: params.usageScope,
-              scope: "GROUP",
-              searchQuery: params.target.searchQuery,
-              status: params.target.status,
-            })
-          ).map(({ subjectId }) => subjectId);
-    return this.repository.listMemberUserIdsForGroups({
-      organizationId: params.organizationId,
-      groupIds,
-    });
-  }
-
   /**
    * The keys, users, or groups matching a search and status, with their budgets
    * and spend; without a page, all of them. Whether a budget is exceeded is

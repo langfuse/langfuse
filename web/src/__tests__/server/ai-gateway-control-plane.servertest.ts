@@ -6723,13 +6723,29 @@ describe("AI gateway control plane", () => {
       limitUsd: 300,
     });
 
-    // Group member user IDs helper returns member IDs for the Groups spend chart.
-    expect(
-      await owner.caller.aiGateway.listGroupBudgetMemberUserIds({
-        orgId: owner.org.id,
-        target: { type: "ids", groupIds: [engineeringGroup.id] },
+    // Group spend chart endpoint enforces enterprise entitlement and returns empty series for empty groups.
+    const now = new Date();
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    await expect(
+      unentitledOwner.caller.aiGateway.executeGroupSpendQuery({
+        orgId: unentitledOwner.org.id,
+        groupIds: [unbudgetedGroup.id],
+        fromTimestamp: weekAgo.toISOString(),
+        toTimestamp: now.toISOString(),
+        granularity: "day",
+        breakdownByGroup: true,
       }),
-    ).toEqual([memberUserId]);
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      await owner.caller.aiGateway.executeGroupSpendQuery({
+        orgId: owner.org.id,
+        groupIds: [unbudgetedGroup.id],
+        fromTimestamp: weekAgo.toISOString(),
+        toTimestamp: now.toISOString(),
+        granularity: "day",
+        breakdownByGroup: true,
+      }),
+    ).toEqual([]);
 
     // Filter dropdowns: users by group, API keys by user + group, and searchable filter options.
     const filteredUsers = await owner.caller.aiGateway.listBudgets({

@@ -454,31 +454,6 @@ export class GatewaySpendLimitRepository {
     }));
   }
 
-  /** Distinct member user IDs belonging to any of `groupIds` in the organization. */
-  async listMemberUserIdsForGroups(params: {
-    organizationId: string;
-    groupIds: string[];
-  }) {
-    if (params.groupIds.length === 0) return [];
-    const memberships = await this.prisma.groupMembership.findMany({
-      where: {
-        groupId: { in: params.groupIds },
-        group: { orgId: params.organizationId },
-        organizationMembership: { orgId: params.organizationId },
-      },
-      select: {
-        organizationMembership: { select: { userId: true } },
-      },
-    });
-    return [
-      ...new Set(
-        memberships.map(
-          (membership) => membership.organizationMembership.userId,
-        ),
-      ),
-    ];
-  }
-
   /** Each key's first limit, for keys in the organization and, with ownerUserId, owned by that user. */
   async listFirstForApiKeys(params: {
     organizationId: string;

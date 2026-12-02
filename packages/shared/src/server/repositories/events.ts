@@ -32,7 +32,7 @@ import {
 import { instrumentAsync, recordDistribution } from "../instrumentation";
 import { logger } from "../logger";
 import {
-  AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX,
+  AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
@@ -4456,8 +4456,8 @@ export const getGatewaySpendSinceFromEvents = async (params: {
 
 /**
  * Exact USD each shared group budget (`scope = GROUP`) accumulated since its
- * own `since`, read via `idx_metadata_names` (`langfuse.gateway.budgets.group.<limitId>`).
- * Because the gateway stamps every charged group budget ID onto each event,
+ * own `since`, read via `idx_metadata_names` (`langfuse.gateway.budgets.<limitId>`).
+ * Because the gateway stamps every charged budget ID onto each event,
  * displayed spend matches Redis even when group membership changes mid-window.
  */
 export const getGatewayGroupBudgetsSpendSinceFromEvents = async (params: {
@@ -4468,7 +4468,7 @@ export const getGatewayGroupBudgetsSpendSinceFromEvents = async (params: {
 
   const keyToLimitId = new Map(
     params.limits.map(({ id }) => [
-      `${AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX}${id}`,
+      `${AI_GATEWAY_BUDGET_METADATA_PREFIX}${id}`,
       id,
     ]),
   );

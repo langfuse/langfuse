@@ -1,3 +1,4 @@
+import { GATEWAY_GROUP_SPEND_DIMENSION } from "@/src/features/ai-gateway/constants/gatewayGroupSpendDimension";
 import type { RouterInputs } from "@/src/utils/api";
 
 /**
@@ -16,7 +17,7 @@ export const GATEWAY_SPEND_TABS = {
   },
   groups: {
     label: "Groups",
-    column: "aiGatewayKeyOwnerUserId",
+    column: GATEWAY_GROUP_SPEND_DIMENSION,
     subject: "group",
     defaultSubject: "user",
     scope: "GROUP",

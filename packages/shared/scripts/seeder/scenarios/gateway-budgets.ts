@@ -1,5 +1,5 @@
 import { prisma, type GatewaySpendLimitInterval } from "../../../src/db";
-import { AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX } from "../../../src/features/ai-gateway/constants";
+import { AI_GATEWAY_BUDGET_METADATA_PREFIX } from "../../../src/features/ai-gateway/constants";
 import {
   OrganizationId,
   SystemRoleId,
@@ -481,7 +481,7 @@ const run = async (
         if (groupLimitIds && groupLimitIds.length > 0) {
           for (const limitId of groupLimitIds) {
             event.metadata_names.push(
-              `${AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX}${limitId}`,
+              `${AI_GATEWAY_BUDGET_METADATA_PREFIX}${limitId}`,
             );
             event.metadata_values.push("charged");
           }

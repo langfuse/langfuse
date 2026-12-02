@@ -6,7 +6,7 @@ const eventsTableAvailable = vi.hoisted(
 );
 
 import {
-  AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX,
+  AI_GATEWAY_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
   AI_GATEWAY_SERVICE_NAME,
 } from "@langfuse/shared";
@@ -107,7 +107,7 @@ maybe("getGatewaySpendSinceFromEvents", () => {
         start_time: new Date(startTime),
         cost_details: { total: cost },
         metadata_names: limitIds.map(
-          (id) => `${AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX}${id}`,
+          (id) => `${AI_GATEWAY_BUDGET_METADATA_PREFIX}${id}`,
         ),
         metadata_values: limitIds.map(() => "charged"),
       });
