@@ -269,7 +269,6 @@ export { type FullObservationsWithScores } from "./queries/createGenerationsQuer
 export { type FullEventsObservation } from "./queries/createGenerationsQuery";
 export { type FullEventsObservations } from "./queries/createGenerationsQuery";
 export { type ObservationPriceFields } from "./queries/createGenerationsQuery";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type Filter } from "./queries/clickhouse-sql/clickhouse-filter";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { FilterList } from "./queries/clickhouse-sql/clickhouse-filter";
@@ -298,7 +297,6 @@ export { encodeBooleanScoreEntry } from "./repositories/events-score-predicate";
 export { filtersRequireEventsFull } from "./queries/clickhouse-sql/clickhouse-filter";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { metadataFilterCanPruneEventsFull } from "./queries/clickhouse-sql/clickhouse-filter";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type ClickhouseOperator } from "./queries/clickhouse-sql/clickhouse-filter";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { metadataFilterIsEventsCoreSafe } from "./queries/clickhouse-sql/events-core-truncation";
@@ -310,7 +308,6 @@ export { orderByToEntries } from "./queries/clickhouse-sql/orderby-factory";
 export { createFilterFromFilterState } from "./queries/clickhouse-sql/factory";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { clickhouseSearchCondition } from "./queries/clickhouse-sql/search";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type ClickhouseSearchConditionOptions } from "./queries/clickhouse-sql/search";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { FTS_EVENTS_TABLES } from "./queries/clickhouse-sql/fts";
@@ -366,17 +363,11 @@ export { ExperimentsAggregationQueryBuilder } from "./queries/clickhouse-sql/eve
 export { buildEventsFullTableSplitQuery } from "./queries/clickhouse-sql/event-query-builder";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { normalizeSessionCounts } from "./queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type CTESchema } from "./queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type CTEWithSchema } from "./queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type QueryWithParams } from "./queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type ExperimentsAggregationFieldSetName } from "./queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type SessionEventsFields } from "./queries/clickhouse-sql/event-query-builder";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type SplitQueryBuilder } from "./queries/clickhouse-sql/event-query-builder";
 export { OBSERVATION_FIELD_GROUP_FIELD_NAMES } from "./repositories/events-field-sets";
 export { type SessionEventsField } from "./repositories/events-selects";
@@ -402,11 +393,8 @@ export { EVENTS_FILTER_OPTION_TOP_N } from "./queries/clickhouse-sql/event-filte
 export { EVENTS_APPROX_TOTAL_COUNT_MARKER } from "./queries/clickhouse-sql/event-filter-options";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { normalizeEventFilterOptionColumn } from "./queries/clickhouse-sql/event-filter-options";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventFilterOptionRow } from "./queries/clickhouse-sql/event-filter-options";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventFilterOptionColumn } from "./queries/clickhouse-sql/event-filter-options";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventFilterOptionScope } from "./queries/clickhouse-sql/event-filter-options";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { eventsScoresAggregation } from "./queries/clickhouse-sql/query-fragments";
@@ -426,9 +414,7 @@ export { scoreBooleansAggregation } from "./queries/clickhouse-sql/query-fragmen
 export { buildEventsBlobExportStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { buildEventsStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventsStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventsStreamQueryInput } from "./queries/clickhouse-sql/events-stream-query";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { buildEventsObservationRowSelection } from "./queries/clickhouse-sql/events-observation-row-selection";
@@ -438,9 +424,7 @@ export { eventSearchCondition } from "./queries/clickhouse-sql/events-observatio
 export { groupEventsObservationFilters } from "./queries/clickhouse-sql/events-observation-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { toLevelAgnosticScoreFilter } from "./queries/clickhouse-sql/events-observation-row-selection";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventsObservationFilterGroups } from "./queries/clickhouse-sql/events-observation-row-selection";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { type EventsObservationRowSelectionInput } from "./queries/clickhouse-sql/events-observation-row-selection";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export { extractTimeFilter } from "./queries/clickhouse-sql/filter-utils";
