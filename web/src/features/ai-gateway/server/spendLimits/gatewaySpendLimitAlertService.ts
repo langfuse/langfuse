@@ -1,17 +1,23 @@
 import { createHash, randomUUID } from "crypto";
 
-import { Role } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  Role,
+  hasEntitlementBasedOnPlan,
+} from "@langfuse/shared";
 import {
   GatewaySpendLimitAlertType,
   type PrismaClient,
 } from "@langfuse/shared/src/db";
 import {
+  getOrganizationPlanServerSide,
   NotificationQueue,
   QueueJobs,
   type NotificationEventType,
 } from "@langfuse/shared/src/server";
 
 import { env } from "@/src/env.mjs";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
   getGatewaySpendLimitWindowEnd,
@@ -209,6 +215,7 @@ async function findReportedLimits(
       note: true,
       displaySecretKey: true,
       orgId: true,
+      organization: { select: { cloudConfig: true } },
       userId: true,
       user: {
         select: {
@@ -226,19 +233,30 @@ async function findReportedLimits(
   if (!callingKey?.orgId) return [];
   const { orgId, userId, user } = callingKey;
 
+  const cloudConfig = callingKey.organization?.cloudConfig
+    ? CloudConfigSchema.safeParse(callingKey.organization.cloudConfig).data
+    : undefined;
+  const hasGroupsEntitlement = hasEntitlementBasedOnPlan({
+    plan: getOrganizationPlanServerSide(cloudConfig),
+    entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+  });
+
   const hasOwnUserLimit = Boolean(
     userId &&
     user?.gatewaySpendLimits.some(
       ({ organizationId }) => organizationId === orgId,
     ),
   );
-  const { groupTotalLimits, winningGroupMemberDefault } = userId
-    ? await new GatewaySpendLimitRepository(prisma).resolveGroupLimitsForUser({
-        organizationId: orgId,
-        userId,
-        hasOwnUserLimit,
-      })
-    : { groupTotalLimits: [], winningGroupMemberDefault: null };
+  const { groupTotalLimits, winningGroupMemberDefault } =
+    userId && hasGroupsEntitlement
+      ? await new GatewaySpendLimitRepository(prisma).resolveGroupLimitsForUser(
+          {
+            organizationId: orgId,
+            userId,
+            hasOwnUserLimit,
+          },
+        )
+      : { groupTotalLimits: [], winningGroupMemberDefault: null };
   const userGroupTotalLimitIds = new Set(
     groupTotalLimits.map((limit) => limit.id),
   );

@@ -168,6 +168,7 @@ export class GatewaySpendLimitService {
     userIds?: string[];
     groupIds?: string[];
     status: GatewayBudgetStatus;
+    includeGroups?: boolean;
     page: number;
     limit: number;
   }) {
@@ -205,6 +206,7 @@ export class GatewaySpendLimitService {
     userIds?: string[];
     groupIds?: string[];
     status: GatewayBudgetStatus;
+    includeGroups?: boolean;
   }) {
     if (params.status === "exceeded") {
       const { rows } = await this.listSubjects(params);
@@ -220,6 +222,7 @@ export class GatewaySpendLimitService {
       groupIds: params.groupIds,
       status: params.status,
       hasDefault: (await this.repository.findDefault(params)) !== null,
+      includeGroups: params.includeGroups,
     });
     return rows.map(({ subjectId, name }) => ({ subjectId, name }));
   }
@@ -238,6 +241,7 @@ export class GatewaySpendLimitService {
     userIds?: string[];
     groupIds?: string[];
     status: GatewayBudgetStatus;
+    includeGroups?: boolean;
     page?: { page: number; limit: number };
   }) {
     const { page } = params;
@@ -252,6 +256,7 @@ export class GatewaySpendLimitService {
       groupIds: params.groupIds,
       status: params.status,
       hasDefault: fallback !== null,
+      includeGroups: params.includeGroups,
       page: params.status === "exceeded" ? undefined : page,
     });
     if (listed.rows.length === 0)
@@ -287,11 +292,13 @@ export class GatewaySpendLimitService {
       ReturnType<GatewaySpendLimitRepository["listSubjectsPage"]>
     >["rows"];
     fallback: GatewaySpendLimitRecord | null;
+    includeGroups?: boolean;
   }) {
     const ownUserId = getKeyOwnerFilter(params.usageScope);
     const isGroup = params.scope === "GROUP";
+    const includeGroups = params.includeGroups ?? true;
     const winningGroupByUserId =
-      params.scope === "USER"
+      params.scope === "USER" && includeGroups
         ? await findWinningGroupLimitsByUser(
             this.repository,
             params.organizationId,
@@ -465,6 +472,7 @@ export class GatewaySpendLimitService {
     usageScope: GatewayUsageScope;
     scope: GatewaySpendLimitScope["type"];
     subjectId: string;
+    includeGroups?: boolean;
     session: OrgAuthedContext["session"];
   }) {
     if (
@@ -528,7 +536,7 @@ export class GatewaySpendLimitService {
         }
 
         const inheritedGroupLimit =
-          params.scope === "USER"
+          params.scope === "USER" && (params.includeGroups ?? true)
             ? await findWinningGroupLimit(
                 repo,
                 params.organizationId,

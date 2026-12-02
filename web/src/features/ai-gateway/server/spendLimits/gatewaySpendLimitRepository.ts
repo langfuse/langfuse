@@ -137,6 +137,7 @@ export class GatewaySpendLimitRepository {
     groupIds?: string[];
     status: GatewayBudgetStatus;
     hasDefault: boolean;
+    includeGroups?: boolean;
     /** Without a page, all of them. */
     page?: { page: number; limit: number };
   }) {
@@ -279,6 +280,7 @@ export class GatewaySpendLimitRepository {
       organizationId: params.organizationId,
       status: params.status,
       hasDefault: params.hasDefault,
+      includeGroups: params.includeGroups ?? true,
       limitWhere: { organizationId: params.organizationId, scope: "USER" },
     });
     if (userBudgetWhere === false) return { totalCount: 0, rows: [] };
@@ -656,6 +658,7 @@ function toUserBudgetWhere(params: {
   organizationId: string;
   status: GatewayBudgetStatus;
   hasDefault: boolean;
+  includeGroups: boolean;
   limitWhere: { organizationId: string; scope: "USER" };
 }): Prisma.OrganizationMembershipWhereInput | null | false {
   const groupLimitFilter = {
@@ -682,18 +685,21 @@ function toUserBudgetWhere(params: {
     case "budgeted":
       return hasOwnLimit;
     case "default":
-      return params.hasDefault
-        ? noOwnLimit
-        : { ...noOwnLimit, groupMemberships: { some: groupLimitFilter } };
+      if (params.hasDefault) return noOwnLimit;
+      return params.includeGroups
+        ? { ...noOwnLimit, groupMemberships: { some: groupLimitFilter } }
+        : false;
     case "unlimited":
-      return params.hasDefault
-        ? false
-        : { ...noOwnLimit, groupMemberships: { none: groupLimitFilter } };
+      if (params.hasDefault) return false;
+      return params.includeGroups
+        ? { ...noOwnLimit, groupMemberships: { none: groupLimitFilter } }
+        : noOwnLimit;
     case "exceeded":
-      return params.hasDefault
-        ? null
-        : {
+      if (params.hasDefault) return null;
+      return params.includeGroups
+        ? {
             OR: [hasOwnLimit, { groupMemberships: { some: groupLimitFilter } }],
-          };
+          }
+        : hasOwnLimit;
   }
 }

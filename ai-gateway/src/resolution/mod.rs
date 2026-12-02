@@ -308,6 +308,7 @@ impl ControlPlaneClient {
                 request_id,
             )?
             .header(CONTENT_TYPE, "application/json")
+            .header("langfuse-gateway-capabilities", "group-spend-limits")
             .body(body);
         let body = self
             .execute_retrying_once(request, self.config.resolve_limits)

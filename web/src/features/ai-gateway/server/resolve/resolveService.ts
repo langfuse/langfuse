@@ -105,6 +105,7 @@ export class GatewayResolveService {
     context: GatewayApiKeyAuthContext;
     apiFormat: GatewayApiFormat;
     pricing: ReturnType<GatewayResolveService["findPricing"]>;
+    supportsGroupSpendLimits?: boolean;
   }): Promise<GatewayResolveResponse> {
     return instrumentAsync({ name: "gateway-resolve" }, async (span) => {
       span.setAttribute(
@@ -140,7 +141,10 @@ export class GatewayResolveService {
         baseURL: context.connection.baseURL,
         credential: decryptedCredential,
       });
-      const spendLimits = getEnforcedSpendLimits(context);
+      const spendLimits = getEnforcedSpendLimits(
+        context,
+        params.supportsGroupSpendLimits,
+      );
       const [pricing, connectionAuth, resolvedGuardrails] = await Promise.all([
         params.pricing,
         this.resolveConnectionAuth({
@@ -288,9 +292,15 @@ function getIngestionMode(context: GatewayApiKeyAuthContext) {
   );
 }
 
-// NONE mode records no spend, so it enforces no limits.
-function getEnforcedSpendLimits(context: GatewayApiKeyAuthContext) {
-  return getIngestionMode(context) === "NONE" ? [] : context.spendLimits;
+// NONE mode records no spend, so it enforces no limits. Older gateways that
+// do not advertise `group-spend-limits` reject unknown `scope: "group"` entries.
+function getEnforcedSpendLimits(
+  context: GatewayApiKeyAuthContext,
+  supportsGroupSpendLimits = true,
+) {
+  if (getIngestionMode(context) === "NONE") return [];
+  if (supportsGroupSpendLimits) return context.spendLimits;
+  return context.spendLimits.filter((limit) => limit.scope !== "group");
 }
 
 function toInputWireScope(

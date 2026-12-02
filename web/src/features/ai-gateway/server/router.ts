@@ -206,6 +206,16 @@ function assertCanUseEntityFilters(
   }
 }
 
+function hasGroupsEntitlement(session: AuthedSession, orgId: string) {
+  return Boolean(
+    hasEntitlement({
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+      sessionUser: session.user,
+      orgId,
+    }),
+  );
+}
+
 function requireGroupsEntitlement(session: AuthedSession, orgId: string) {
   throwIfNoEntitlement({
     entitlement: GATEWAY_GROUPS_ENTITLEMENT,
@@ -290,9 +300,7 @@ export const aiGatewayRouter = createTRPCRouter({
   executeGroupSpendQuery: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        groupIds: z
-          .array(z.string().min(1))
-          .max(GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS),
+        groupIds: z.array(z.string().min(1)),
         fromTimestamp: z.iso.datetime({ offset: true }),
         toTimestamp: z.iso.datetime({ offset: true }),
         granularity: z.enum(["day", "week", "month"]),
@@ -859,6 +867,7 @@ export const aiGatewayRouter = createTRPCRouter({
         userIds: input.userIds,
         groupIds: input.groupIds,
         status: input.status,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
         page: input.page,
         limit: input.limit,
       });
@@ -952,6 +961,7 @@ export const aiGatewayRouter = createTRPCRouter({
                 userIds: input.subjects.userIds,
                 groupIds: input.subjects.groupIds,
                 status: input.subjects.status,
+                includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
               })
             ).map(({ subjectId }) => subjectId);
       if (subjectIds.length > GATEWAY_SPEND_BUDGET_MAX_MATCHING_SUBJECTS) {
@@ -988,6 +998,7 @@ export const aiGatewayRouter = createTRPCRouter({
         }),
         scope: input.scope,
         subjectId: input.subjectId,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
         session: ctx.session,
       });
     }),
@@ -1018,6 +1029,7 @@ export const aiGatewayRouter = createTRPCRouter({
         userIds: input.userIds,
         groupIds: input.groupIds,
         status: input.status,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
       });
       return subjects.map(({ subjectId, name }) => ({ id: subjectId, name }));
     }),
@@ -1078,20 +1090,13 @@ export const aiGatewayRouter = createTRPCRouter({
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
-      const includeGroups = Boolean(
-        hasEntitlement({
-          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-          sessionUser: ctx.session.user,
-          orgId: input.orgId,
-        }),
-      );
       return new GatewaySpendLimitService(ctx.prisma).getBudgetStatus({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
           session: ctx.session,
           orgId: input.orgId,
         }),
-        includeGroups,
+        includeGroups: hasGroupsEntitlement(ctx.session, input.orgId),
       });
     }),
 
