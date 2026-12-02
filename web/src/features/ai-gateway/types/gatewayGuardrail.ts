@@ -368,6 +368,41 @@ export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
 /** Printable ASCII including spaces (0x20-0x7E). */
 export const PRINTABLE_ASCII_TEXT_REGEX = /^[\x20-\x7E]+$/;
 
+export const GATEWAY_GUARDRAIL_CONTAINS_WORD_INVALID_TEXT_MESSAGE =
+  "Word list entries cannot contain control characters or invalid Unicode";
+
+/** True when the string has no C0/C1 controls or lone UTF-16 surrogates. */
+export function isAllowedContainsWordText(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+      return false;
+    }
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) {
+        return false;
+      }
+      i += 1;
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      return false;
+    }
+  }
+  return value.length > 0;
+}
+
+/** Lowercases A-Z only, matching the ASCII-mode regex the keyword list compiles to. */
+export function asciiCaseFold(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    out += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : value[i];
+  }
+  return out;
+}
+
 const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
 
 // Matches AWS Bedrock ApplyGuardrail URI parameter constraints and GatewayBedrockConfigSchema.
@@ -619,8 +654,8 @@ const GatewayGuardrailContainsWordSchema = z
     `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
   )
   .refine(
-    (value) => PRINTABLE_ASCII_TEXT_REGEX.test(value),
-    "Only ASCII characters are supported in word lists",
+    (value) => isAllowedContainsWordText(value),
+    GATEWAY_GUARDRAIL_CONTAINS_WORD_INVALID_TEXT_MESSAGE,
   );
 
 export const GatewayGuardrailContainsListSchema = z
@@ -854,7 +889,7 @@ function compileContainsPattern(words: readonly string[]): string | null {
   return `(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:${alternatives.join("|")}))(?:$|[^A-Za-z0-9_])`;
 }
 
-/** Parses newline-separated words/phrases and deduplicates case-insensitively. */
+/** Parses newline-separated words/phrases and deduplicates with ASCII case folding. */
 export function parseContainsWordsText(text: string): string[] {
   return deduplicateContainsWords(text.split(/\r?\n/));
 }
@@ -886,8 +921,8 @@ export function validateContainsWordsText(text: string): string | null {
     if (word.length > GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH) {
       return `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`;
     }
-    if (!PRINTABLE_ASCII_TEXT_REGEX.test(word)) {
-      return "Only ASCII characters are supported in word lists";
+    if (!isAllowedContainsWordText(word)) {
+      return GATEWAY_GUARDRAIL_CONTAINS_WORD_INVALID_TEXT_MESSAGE;
     }
   }
   return null;
@@ -899,7 +934,7 @@ export function deduplicateContainsWords(words: readonly string[]): string[] {
   for (const raw of words) {
     const trimmed = raw.trim();
     if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
+    const key = asciiCaseFold(trimmed);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(trimmed);
@@ -928,7 +963,7 @@ export function compileGuardrailConfigPatterns(config: {
     }
   }
   const validContains = (config.containsWords ?? []).filter((word) =>
-    PRINTABLE_ASCII_TEXT_REGEX.test(word.trim()),
+    isAllowedContainsWordText(word.trim()),
   );
   const containsPattern = compileContainsPattern(validContains);
   if (containsPattern) patterns.push(containsPattern);

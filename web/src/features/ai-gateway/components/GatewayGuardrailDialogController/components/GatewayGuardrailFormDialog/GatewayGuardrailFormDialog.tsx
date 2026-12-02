@@ -1740,9 +1740,12 @@ function ContainsWordListField({
           <CustomTooltip
             content={
               <span>
-                One word or phrase per line (ASCII only, up to{" "}
-                {GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} chars each).
-                Matches whole words, case-insensitively.
+                One word or phrase per line (up to{" "}
+                {GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} chars each). ASCII
+                letters match case-insensitively; other letters match exactly.
+                Word boundaries are ASCII, so a non-ASCII word also matches
+                inside a longer non-ASCII word. NFC and NFD spellings are not
+                normalized and will not match each other.
               </span>
             }
           >
