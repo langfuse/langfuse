@@ -1,3 +1,4 @@
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import type { StorageService } from "../services/StorageService";
 
 // Types a browser can open from the storage origin without running script.
@@ -37,7 +38,9 @@ const STRICT_MEDIA_TYPE = new RegExp(
  * recorded type is outside the safe-inline allowlist or the stored type is not
  * exactly the recorded type: any link would let its holder render the object
  * inline on the storage origin. The stored type is checked because such
- * providers do not bind it at upload; a missing object also gets no link.
+ * providers do not bind it at upload. On those providers a missing object
+ * throws `LangfuseNotFoundError`; callers that resolve several media at once
+ * should treat it as no link rather than fail every item.
  */
 export async function getMediaDownloadUrl(params: {
   storageService: StorageService;
@@ -51,9 +54,11 @@ export async function getMediaDownloadUrl(params: {
     if (!isSafeInline) return null;
     const storedContentType =
       await storageService.getObjectContentType(bucketPath);
-    const storedEssence = storedContentType
-      ? STRICT_MEDIA_TYPE.exec(storedContentType)?.[1].toLowerCase()
-      : undefined;
+    if (storedContentType === undefined) {
+      throw new LangfuseNotFoundError("Media object not found in storage");
+    }
+    const storedEssence =
+      STRICT_MEDIA_TYPE.exec(storedContentType)?.[1].toLowerCase();
     if (storedEssence !== mediaTypeEssence(contentType)) return null;
   }
   return storageService.getSignedUrl(

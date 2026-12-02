@@ -6,6 +6,7 @@ import {
   StorageServiceFactory,
   storageKeys,
 } from "../services/StorageService";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { getMediaDownloadUrl } from "./getMediaDownloadUrl";
 
 // Azure would otherwise create the container before signing offline.
@@ -130,10 +131,10 @@ describe("getMediaDownloadUrl on a provider that cannot pin response headers", (
     await expect(downloadUrl("image/png", "image/jpeg")).resolves.toBeNull();
   });
 
-  it("returns no link when the stored object is missing", async () => {
+  it("reports a missing object as not found rather than as an unlinkable type", async () => {
     await expect(
       downloadUrl("image/png", () => Promise.resolve(undefined)),
-    ).resolves.toBeNull();
+    ).rejects.toBeInstanceOf(LangfuseNotFoundError);
   });
 
   it("fails when the stored type cannot be read, so the caller can retry", async () => {

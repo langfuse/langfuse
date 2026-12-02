@@ -3,6 +3,7 @@ import { getMediaStorageServiceClient } from "@/src/features/media/server/getMed
 import type { APIDatasetItemMediaReference } from "@/src/features/public-api/types/datasets";
 import { getMediaDownloadUrl, logger } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 
 type DatasetItemVersionKey = {
   id: string;
@@ -110,6 +111,9 @@ export async function resolveDatasetItemMediaReferencesForDisplay(props: {
           bucketPath: media.bucketPath,
           contentType: media.contentType,
           ttlSeconds,
+        }).catch((err: unknown) => {
+          if (err instanceof LangfuseNotFoundError) return null;
+          throw err;
         });
         return [
           media.id,
