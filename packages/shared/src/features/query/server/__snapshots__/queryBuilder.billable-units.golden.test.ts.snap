@@ -447,6 +447,28 @@ ORDER BY count_count DESC",
 ]
 `;
 
+exports[`golden: executeQuery billable-units > filters > build filter=datetime ingested_at< sub-second 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-07 05:00:00",
+      "param3": "2026-01-07 00:00:00",
+      "param4": "2026-01-07 06:00:00",
+    },
+    "route": "unknown",
+    "sql": "SELECT uniq(tuple(b.event_type, b.event_id)) AS count_count
+FROM billable_events AS b
+WHERE (b.project_id = {param1:String})
+    AND (b.ingested_at <= {param2:DateTime('UTC')})
+    AND (b.ingested_at >= {param3:DateTime('UTC')})
+    AND (b.ingested_at <= {param4:DateTime('UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
 exports[`golden: executeQuery billable-units > filters > build filter=datetime ingested_at< whole-second 1`] = `
 [
   {
@@ -454,6 +476,28 @@ exports[`golden: executeQuery billable-units > filters > build filter=datetime i
     "params": {
       "param1": "golden-project",
       "param2": "2026-01-07 04:59:59",
+      "param3": "2026-01-07 00:00:00",
+      "param4": "2026-01-07 06:00:00",
+    },
+    "route": "unknown",
+    "sql": "SELECT uniq(tuple(b.event_type, b.event_id)) AS count_count
+FROM billable_events AS b
+WHERE (b.project_id = {param1:String})
+    AND (b.ingested_at <= {param2:DateTime('UTC')})
+    AND (b.ingested_at >= {param3:DateTime('UTC')})
+    AND (b.ingested_at <= {param4:DateTime('UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery billable-units > filters > build filter=datetime ingested_at<= after-2106 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2106-02-07 06:28:15",
       "param3": "2026-01-07 00:00:00",
       "param4": "2026-01-07 06:00:00",
     },
@@ -506,6 +550,50 @@ exports[`golden: executeQuery billable-units > filters > build filter=datetime i
 FROM billable_events AS b
 WHERE (b.project_id = {param1:String})
     AND (b.ingested_at <= {param2:DateTime('UTC')})
+    AND (b.ingested_at >= {param3:DateTime('UTC')})
+    AND (b.ingested_at <= {param4:DateTime('UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery billable-units > filters > build filter=datetime ingested_at> before-1970 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "1970-01-01 00:00:00",
+      "param3": "2026-01-07 00:00:00",
+      "param4": "2026-01-07 06:00:00",
+    },
+    "route": "unknown",
+    "sql": "SELECT uniq(tuple(b.event_type, b.event_id)) AS count_count
+FROM billable_events AS b
+WHERE (b.project_id = {param1:String})
+    AND (b.ingested_at >= {param2:DateTime('UTC')})
+    AND (b.ingested_at >= {param3:DateTime('UTC')})
+    AND (b.ingested_at <= {param4:DateTime('UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery billable-units > filters > build filter=datetime ingested_at> sub-second 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "2026-01-07 01:00:01",
+      "param3": "2026-01-07 00:00:00",
+      "param4": "2026-01-07 06:00:00",
+    },
+    "route": "unknown",
+    "sql": "SELECT uniq(tuple(b.event_type, b.event_id)) AS count_count
+FROM billable_events AS b
+WHERE (b.project_id = {param1:String})
+    AND (b.ingested_at >= {param2:DateTime('UTC')})
     AND (b.ingested_at >= {param3:DateTime('UTC')})
     AND (b.ingested_at <= {param4:DateTime('UTC')})
 ORDER BY count_count DESC",

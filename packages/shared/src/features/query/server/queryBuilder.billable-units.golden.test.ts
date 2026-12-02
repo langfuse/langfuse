@@ -146,13 +146,19 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: new Date("2026-01-07T01:00:00.000Z"),
     },
   ],
-  // The other datetime operators. `ingested_at` holds whole seconds, so
-  // these sit at a whole second, which the strict ones exclude.
+  // The other datetime operators. `ingested_at` holds whole seconds, so a
+  // whole-second bound is the one the strict operators exclude; a sub-second
+  // bound and a bound outside the `DateTime` range (1970 to 2106) on the
+  // side that keeps every row round or clamp.
   ...(
     [
       [">", "whole-second", "2026-01-07T01:00:00.000Z"],
       ["<=", "whole-second", "2026-01-07T05:00:00.000Z"],
       ["<", "whole-second", "2026-01-07T05:00:00.000Z"],
+      [">", "sub-second", "2026-01-07T01:00:00.500Z"],
+      ["<", "sub-second", "2026-01-07T05:00:00.500Z"],
+      [">", "before-1970", "1900-01-01T00:00:00.000Z"],
+      ["<=", "after-2106", "2200-01-01T00:00:00.000Z"],
     ] as const
   ).map(([operator, bound, value]): [string, Filter] => [
     `datetime ingested_at${operator} ${bound}`,
