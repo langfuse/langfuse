@@ -454,6 +454,7 @@ function TabsTriggerLabel({
     <>
       {label}
       {count !== undefined ? (
+        // The space keeps the name "Templates 13"; inline-block collapses it.
         <span
           className={cn(
             "group-data-[state=active]/tab:text-muted-foreground ml-1.5 inline-block font-normal tabular-nums",
