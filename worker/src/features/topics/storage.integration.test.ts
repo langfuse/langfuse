@@ -147,6 +147,34 @@ describe("Topics eval-backed configuration", () => {
     ).rejects.toThrow(/built-in/i);
   });
 
+  it("updates hidden-by-default categories in place instead of creating a facet version", async () => {
+    const labels = {
+      categories: ["Low", "High"],
+      shouldAllowMultipleMatches: false as const,
+      defaultHidden: ["Low"],
+    };
+    const facet = await createTopicFacet({
+      projectId,
+      name: "Escalation risk",
+      description: "",
+      prompt: "Describe how likely the run needs a human.",
+      outputDefinition: { labels, clusteringMode: "per_label" },
+    });
+    const updated = await createTopicFacetVersion({
+      projectId,
+      facetId: facet.id,
+      prompt: "Describe how likely the run needs a human.",
+      outputDefinition: {
+        labels: { ...labels, defaultHidden: [] },
+        clusteringMode: "per_label",
+      },
+    });
+    expect(updated).toMatchObject({
+      version: 1,
+      outputDefinition: { labels: { defaultHidden: [] } },
+    });
+  });
+
   it("keeps at most five Topics rules per project when creates race", async () => {
     const facets = await ensureDefaultTopicFacets(ruleProjectId);
     const facetIds = facets.slice(0, 2).map((facet) => facet.id);
@@ -819,6 +847,7 @@ describe("Topics definition persistence", () => {
       sessionId: summary.sessionId,
       state: summary.state,
       summary: summary.summary,
+      labels: [],
       unitStartTime: summary.unitStartTime,
       createdAt: summary.createdAt,
     };

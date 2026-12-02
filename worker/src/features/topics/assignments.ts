@@ -1,9 +1,10 @@
-import type {
-  TopicAssignment,
-  TopicEmbeddingConfig,
-  TopicFacetRef,
-  TopicRun,
-  TopicSummary,
+import {
+  primaryTopicLabel,
+  type TopicAssignment,
+  type TopicEmbeddingConfig,
+  type TopicFacetRef,
+  type TopicRun,
+  type TopicSummary,
 } from "@langfuse/shared/topics";
 import { classifyTopic } from "./classifier";
 
@@ -31,18 +32,45 @@ export function topicAssignmentRows(input: {
     run.config.embeddingModel !== embeddingConfig.embeddingModel
   )
     throw new Error("Target map is incompatible with this facet version.");
+  const partitionByLabel = run.config.clusteringMode === "per_label";
   const prototypes = run.topics.map((topic) => ({
     id: topic.topicVersionId,
     centroid: topic.centroid,
     radius: topic.radius,
   }));
+  const prototypesByLabel = new Map<string, typeof prototypes>();
+  if (partitionByLabel) {
+    for (const topic of run.topics) {
+      const label = primaryTopicLabel(topic.labels);
+      if (!label) continue;
+      const list = prototypesByLabel.get(label) ?? [];
+      list.push({
+        id: topic.topicVersionId,
+        centroid: topic.centroid,
+        radius: topic.radius,
+      });
+      prototypesByLabel.set(label, list);
+    }
+  }
+  const topicsByVersionId = new Map(
+    run.topics.map((topic) => [topic.topicVersionId, topic]),
+  );
   return input.summaries.map((summary) => {
     if (summary.traceId === null)
       throw new Error("Topics processing requires a trace summary.");
-    const assigned = classifyTopic(summary.embedding, prototypes);
-    const topic = run.topics.find(
-      (candidate) => candidate.topicVersionId === assigned.topicId,
-    );
+    const candidatePrototypes = partitionByLabel
+      ? (() => {
+          const label = primaryTopicLabel(summary.labels);
+          return label ? (prototypesByLabel.get(label) ?? []) : [];
+        })()
+      : prototypes;
+    const assigned =
+      candidatePrototypes.length > 0
+        ? classifyTopic(summary.embedding, candidatePrototypes)
+        : { topicId: null, distance: null, runnerUpDistance: null };
+    const topic = assigned.topicId
+      ? topicsByVersionId.get(assigned.topicId)
+      : undefined;
     return {
       coordinates: input.coordinates?.get(summary.traceId) ?? null,
       projectId,

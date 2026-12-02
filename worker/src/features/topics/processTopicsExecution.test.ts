@@ -830,6 +830,37 @@ describe("Topics execution", () => {
     }
   });
 
+  it("fits a per-label facet globally while label clustering is off", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          categories: ["Negative", "Positive"],
+          shouldAllowMultipleMatches: false,
+          defaultHidden: [],
+        },
+        clusteringMode: "per_label",
+      },
+    };
+    seedSummaries(100, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        Number(summary.traceId!.slice(5)) % 2 ? "Negative" : "Positive",
+      ];
+    state.executions.set("labeled", execution("labeled", 0, [labeled]));
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "labeled",
+    });
+
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    expect(state.numeric.mock.calls[0][0]).toHaveLength(100);
+    const run = [...state.runs.values()].at(-1)!;
+    expect(run.status).toBe("completed");
+    expect(run.config).not.toHaveProperty("clusteringMode");
+  });
+
   it("fits a snapshot below the standard minimum as a small sample", async () => {
     seedSummaries(40);
     const snapshot = execution("snapshot", 0);

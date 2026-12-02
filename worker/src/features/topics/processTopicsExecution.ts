@@ -43,6 +43,7 @@ import {
   type TopicFacetProgress,
   type TopicDefinition,
   type TopicTimeRange,
+  primaryTopicLabel,
   reportedTopicSummaryState,
   sameTopicGeometry,
   topicTimeRangeSchema,
@@ -68,6 +69,9 @@ import {
 } from "./classifier";
 import { topicAssignmentRows } from "./assignments";
 import {
+  fallbackIslandCoordinates,
+  packDisjointLabelIslands,
+  partitionClusterSettings,
   runTopicClustering,
   TopicsFitTimeout,
   type TopicFitProfile,
@@ -77,6 +81,7 @@ import {
 import { matchTopicContinuity } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
+import { env } from "../../env";
 
 type UpdateExecution = TopicExecution & {
   input: Extract<TopicExecution["input"], { operation: "update" }>;
@@ -273,12 +278,20 @@ async function clusterFacet(
     ...topicClusterSettings(exploratory, scope.minimumTraceCount),
     numericVersion: TOPICS_NUMERIC_VERSION,
   };
+  const labelCategories = facet.outputDefinition?.labels?.categories ?? [];
+  // Read per fit; without the flag, labeled facets still fit globally.
+  const perLabel =
+    env.LANGFUSE_TOPICS_LABEL_CLUSTERING === "true" &&
+    labelCategories.length > 0 &&
+    facet.outputDefinition?.clusteringMode === "per_label";
   const config = {
     ...numericConfig,
     exploratory,
     embeddingModel: scope.embeddingConfig.embeddingModel!,
     dimensions: scope.embeddingConfig.embeddingDimensions,
     classifierVersion: "original-cosine-loo95-eps1e-12-v3",
+    // Serving classifies within the summary's label only for maps fit per label.
+    ...(perLabel ? { clusteringMode: "per_label" } : {}),
     timeRange: {
       from: scope.timeRange.from.toISOString(),
       to: scope.timeRange.to.toISOString(),
@@ -326,54 +339,127 @@ async function clusterFacet(
       summaries.length,
       scope.embeddingConfig.embeddingDimensions,
     );
-    const numeric = await instrumentAsync(
-      { name: "topics.clustering", traceScope: "topics" },
-      async (span) => {
-        span.setAttributes({
-          "langfuse.topics.clustering.vectors": summaries.length,
-          "langfuse.topics.clustering.dimensions":
-            scope.embeddingConfig.embeddingDimensions,
-        });
-        try {
-          const result = await metrics.measure(
-            "clustering",
-            () =>
-              runTopicClustering(
-                summaries.map((row) => row.embedding),
-                numericConfig,
-              ),
-            "numerical",
-          );
-          recordFitProfile(span, metrics, result.profile, "success");
-          span.setAttribute("langfuse.topics.clustering.status", result.status);
-          return result;
-        } catch (error) {
-          if (error instanceof TopicsFitTimeout)
-            recordFitProfile(span, metrics, error.profile, "timeout");
-          throw error;
+    const fit = (
+      rows: TopicSummary[],
+      settings: Parameters<typeof runTopicClustering>[1],
+      label?: string,
+    ) =>
+      instrumentAsync(
+        { name: "topics.clustering", traceScope: "topics" },
+        async (span) => {
+          span.setAttributes({
+            "langfuse.topics.clustering.vectors": rows.length,
+            "langfuse.topics.clustering.dimensions":
+              scope.embeddingConfig.embeddingDimensions,
+            ...(label ? { "langfuse.topics.clustering.label": label } : {}),
+          });
+          try {
+            const result = await metrics.measure(
+              "clustering",
+              () =>
+                runTopicClustering(
+                  rows.map((row) => row.embedding),
+                  settings,
+                ),
+              "numerical",
+            );
+            recordFitProfile(span, metrics, result.profile, "success");
+            span.setAttribute(
+              "langfuse.topics.clustering.status",
+              result.status,
+            );
+            return result;
+          } catch (error) {
+            if (error instanceof TopicsFitTimeout)
+              recordFitProfile(span, metrics, error.profile, "timeout");
+            throw error;
+          }
+        },
+      );
+    const coordinates = new Map<string, [number, number]>();
+    const prototypes: {
+      id: string;
+      centroid: number[];
+      radius: number;
+      labels: string[];
+    }[] = [];
+    const labelPartitions = perLabel
+      ? partitionSummariesByLabel(summaries, labelCategories)
+      : [];
+    // Continuity and naming run per label for per-label maps, else over all summaries.
+    const groups: { label: string | null; summaries: TopicSummary[] }[] =
+      perLabel ? labelPartitions : [{ label: null, summaries }];
+    const inGroup = (label: string | null) => (topic: { labels: string[] }) =>
+      label === null || primaryTopicLabel(topic.labels) === label;
+    if (perLabel) {
+      // Each label fits on its own; the map shows the labels as disjoint islands.
+      const islands: {
+        label: string;
+        summaries: TopicSummary[];
+        coordinates: [number, number][];
+      }[] = [];
+      for (const partition of labelPartitions) {
+        const settings = {
+          ...partitionClusterSettings(partition.summaries.length, exploratory),
+          numericVersion: TOPICS_NUMERIC_VERSION,
+        };
+        if (partition.summaries.length < settings.minimumCount) {
+          islands.push({
+            ...partition,
+            coordinates: fallbackIslandCoordinates(partition.summaries.length),
+          });
+          continue;
         }
-      },
-    );
-    const coordinates = new Map(
-      summaries
-        .map((row, index) => [row.traceId, numeric.coordinates[index]])
-        .filter(
-          (entry): entry is [string, [number, number]] =>
-            typeof entry[0] === "string" && Array.isArray(entry[1]),
-        ),
-    );
-    const prototypes =
-      numeric.status === "no_topics"
-        ? []
-        : await retainPopulatedTopics(
+        const numeric = await fit(
+          partition.summaries,
+          settings,
+          partition.label,
+        );
+        islands.push({ ...partition, coordinates: numeric.coordinates });
+        if (numeric.status === "no_topics") continue;
+        prototypes.push(
+          ...(await retainPopulatedTopics(
+            partition.summaries,
+            (
+              await buildTopicPrototypes(partition.summaries, numeric.labels)
+            ).map((prototype) => ({
+              ...prototype,
+              id: topicHash([run.id, partition.label, prototype.id]).slice(
+                0,
+                48,
+              ),
+              labels: [partition.label],
+            })),
+          )),
+        );
+      }
+      const packed = packDisjointLabelIslands(islands);
+      for (const island of islands)
+        island.summaries.forEach((row, index) => {
+          const point = packed.get(island.label)?.[index];
+          if (row.traceId !== null && point)
+            coordinates.set(row.traceId, point);
+        });
+    } else {
+      const numeric = await fit(summaries, numericConfig);
+      summaries.forEach((row, index) => {
+        const point = numeric.coordinates[index];
+        if (row.traceId !== null && point) coordinates.set(row.traceId, point);
+      });
+      if (numeric.status !== "no_topics")
+        prototypes.push(
+          ...(await retainPopulatedTopics(
             summaries,
             (await buildTopicPrototypes(summaries, numeric.labels)).map(
               (prototype) => ({
                 ...prototype,
                 id: topicHash([run.id, prototype.id]).slice(0, 48),
+                labels: [],
               }),
             ),
-          );
+          )),
+        );
+    }
     if (prototypes.length === 0) {
       metrics.result("clustering", "no_topics");
       await assignSummaries(
@@ -399,6 +485,7 @@ async function clusterFacet(
       topicId: prototype.id,
       centroid: prototype.centroid,
       radius: prototype.radius,
+      labels: prototype.labels,
       metadata: {},
     }));
     const compatiblePrevious =
@@ -437,29 +524,57 @@ async function clusterFacet(
             });
         }
       }
-      const candidateMemberships: {
-        traceId: string;
-        topicVersionId: string | null;
-      }[] = [];
+      const matched: typeof candidates = [];
       const yieldIfNeeded = createEventLoopYielder();
-      for (const summary of summaries) {
-        if (summary.traceId === null)
-          throw new Error("Topics processing requires a trace summary.");
-        candidateMemberships.push({
-          traceId: summary.traceId,
-          topicVersionId: classifyTopic(summary.embedding, prototypes).topicId,
-        });
-        const pause = yieldIfNeeded();
-        if (pause) await pause;
+      for (const group of groups) {
+        const groupCandidates = candidates.filter(inGroup(group.label));
+        if (groupCandidates.length === 0) continue;
+        const groupPrototypes = prototypes.filter(inGroup(group.label));
+        const groupPrevious = previous.topics.filter(inGroup(group.label));
+        const previousIds = new Set(
+          groupPrevious.map((topic) => topic.topicVersionId),
+        );
+        const traceIds = new Set(group.summaries.map((row) => row.traceId));
+        const candidateMemberships: {
+          traceId: string;
+          topicVersionId: string | null;
+        }[] = [];
+        for (const summary of group.summaries) {
+          if (summary.traceId === null)
+            throw new Error("Topics processing requires a trace summary.");
+          candidateMemberships.push({
+            traceId: summary.traceId,
+            topicVersionId: classifyTopic(summary.embedding, groupPrototypes)
+              .topicId,
+          });
+          const pause = yieldIfNeeded();
+          if (pause) await pause;
+        }
+        matched.push(
+          ...matchTopicContinuity({
+            previousTopics: groupPrevious,
+            candidateTopics: groupCandidates,
+            previousMemberships:
+              group.label === null
+                ? previousMemberships
+                : previousMemberships
+                    .filter((row) => traceIds.has(row.traceId))
+                    .map((row) => ({
+                      traceId: row.traceId,
+                      topicVersionId:
+                        row.topicVersionId &&
+                        previousIds.has(row.topicVersionId)
+                          ? row.topicVersionId
+                          : null,
+                    })),
+            candidateMemberships,
+            exploratory:
+              exploratory || (perLabel && group.summaries.length < 100),
+            compatibleEmbeddingSpace: compatiblePrevious,
+          }),
+        );
       }
-      candidates = matchTopicContinuity({
-        previousTopics: previous.topics,
-        candidateTopics: candidates,
-        previousMemberships,
-        candidateMemberships,
-        exploratory,
-        compatibleEmbeddingSpace: compatiblePrevious,
-      });
+      candidates = matched;
     }
     const reused = new Map<string, TopicDefinition>();
     // Continued topics whose definition changed are named again with their previous name as context.
@@ -474,7 +589,7 @@ async function clusterFacet(
         !old.metadata.namingFailure &&
         sameTopicGeometry(old, candidate)
       ) {
-        reused.set(old.topicVersionId, old);
+        reused.set(old.topicVersionId, { ...old, labels: candidate.labels });
         return {
           ...candidate,
           topicVersionId: old.topicVersionId,
@@ -487,17 +602,24 @@ async function clusterFacet(
       return candidate;
     });
     // Final version IDs also determine the serving classifier's distance ties.
-    const evidence = await buildNamingEvidence(
-      summaries,
-      await retainPopulatedTopics(
-        summaries,
-        candidates.map((candidate) => ({
-          id: candidate.topicVersionId,
-          centroid: candidate.centroid,
-          radius: candidate.radius,
-        })),
-      ),
-    );
+    const evidence = [];
+    for (const group of groups) {
+      const groupCandidates = candidates.filter(inGroup(group.label));
+      if (groupCandidates.length === 0) continue;
+      evidence.push(
+        ...(await buildNamingEvidence(
+          group.summaries,
+          await retainPopulatedTopics(
+            group.summaries,
+            groupCandidates.map((candidate) => ({
+              id: candidate.topicVersionId,
+              centroid: candidate.centroid,
+              radius: candidate.radius,
+            })),
+          ),
+        )),
+      );
+    }
     await scope.save("naming");
     const topics: TopicDefinition[] = [];
     const named: NamedTopics = new Map();
@@ -516,6 +638,10 @@ async function clusterFacet(
         topics.push(retained);
         continue;
       }
+      const candidate = candidates.find(
+        (topic) => topic.topicVersionId === group.id,
+      )!;
+      const categoryLabel = primaryTopicLabel(candidate.labels) ?? undefined;
       const costDetails: Record<string, number> = {};
       const label = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
@@ -523,6 +649,9 @@ async function clusterFacet(
           span.setAttributes({
             "langfuse.topics.group_id": group.id,
             "langfuse.topics.group_members": group.members.length,
+            ...(categoryLabel
+              ? { "langfuse.topics.group_label": categoryLabel }
+              : {}),
           });
           return metrics.measure("naming", async () => {
             const prepared = await prepareTopicNamingGroup(
@@ -542,6 +671,7 @@ async function clusterFacet(
               {
                 ...prepared,
                 facetName,
+                categoryLabel,
                 previousTopic: renamedFrom.get(group.id),
               },
               {
@@ -588,16 +718,13 @@ async function clusterFacet(
           return null;
         throw error;
       });
-      const candidate = candidates.find(
-        (topic) => topic.topicVersionId === group.id,
-      )!;
       topics.push({
         ...candidate,
         projectId: scope.projectId,
         createdByRunId: run.id,
         createdAt: run.createdAt,
         costDetails,
-        labels: [],
+        labels: candidate.labels,
         name: label?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
           label?.description ??
@@ -696,6 +823,26 @@ async function nameGroupAvoidingConflicts(
       ),
     });
   return label;
+}
+
+/** Summaries grouped by label, in the facet's category order. */
+function partitionSummariesByLabel(
+  summaries: readonly TopicSummary[],
+  categories: readonly string[],
+): { label: string; summaries: TopicSummary[] }[] {
+  const buckets = new Map<string, TopicSummary[]>();
+  for (const summary of summaries) {
+    const label = primaryTopicLabel(summary.labels);
+    if (!label) continue;
+    const bucket = buckets.get(label);
+    if (bucket) bucket.push(summary);
+    else buckets.set(label, [summary]);
+  }
+  const order = (label: string) =>
+    categories.includes(label) ? categories.indexOf(label) : categories.length;
+  return [...buckets.keys()]
+    .sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+    .map((label) => ({ label, summaries: buckets.get(label)! }));
 }
 
 function compatibleMap(
