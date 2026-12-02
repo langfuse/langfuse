@@ -2,7 +2,8 @@ import { createElement, type MouseEvent } from "react";
 import { X } from "@langfuse/icons";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/types/asyncAutocompleteOption";
-import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
+import { TagShell } from "@/src/components/design-system/TagShell/TagShell";
 import { cn } from "@/src/utils/tailwind";
 
 export type AsyncAutocompleteChipProps<V extends string> = {

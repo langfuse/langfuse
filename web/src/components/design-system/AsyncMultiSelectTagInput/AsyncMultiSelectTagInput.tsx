@@ -3,7 +3,8 @@
 import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command as CommandPrimitive } from "cmdk";
-import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
+import { Tag } from "@/src/components/design-system/Tag/Tag";
+import { TagShell } from "@/src/components/design-system/TagShell/TagShell";
 
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
