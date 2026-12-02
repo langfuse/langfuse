@@ -130,6 +130,70 @@ describe("buildConversationDisplayItems", () => {
     });
   });
 
+  it("only explains failures whose latest call did not recover", () => {
+    const failedSave: InAppAgentToolCallContent = {
+      type: "tool",
+      name: "langfuse_saveDashboardWidget",
+      status: "failed",
+      args: "{}",
+      error: "Invalid widget configuration",
+    };
+    const succeededSave: InAppAgentToolCallContent = {
+      ...failedSave,
+      status: "succeeded",
+      error: undefined,
+      result: "Widget saved",
+    };
+    const redirect: InAppAgentWindowMessage = {
+      id: "open-widget",
+      role: "assistant",
+      content: {
+        type: "redirectAction",
+        label: "Open widget",
+        href: "/project/project-1/widgets/widget-1",
+      },
+    };
+    const failedGroup = toolGroupMessage("failed-save", [failedSave]);
+    const retryGroup = toolGroupMessage("retried-save", [succeededSave]);
+
+    for (const activity of [
+      [failedGroup, retryGroup],
+      [toolGroupMessage("save-attempts", [failedSave, succeededSave])],
+    ]) {
+      const items = buildConversationDisplayItems(
+        [userMessage, ...activity, redirect],
+        false,
+      );
+      expect(items.at(-1)).toMatchObject({ message: redirect });
+      expect(items.find((item) => item.type === "activity")).toMatchObject({
+        messages: activity,
+      });
+    }
+
+    const otherFailure = toolGroupMessage("failed-search", [
+      { ...failedSave, name: "langfuse_searchDocs" },
+    ]);
+    expect(
+      buildConversationDisplayItems(
+        [userMessage, failedGroup, otherFailure, retryGroup, redirect],
+        false,
+      ).at(-1),
+    ).toMatchObject({
+      message: {
+        id: "failed-search-failure-notice",
+        content: { type: "text" },
+      },
+    });
+    expect(
+      buildConversationDisplayItems(
+        [userMessage, retryGroup, failedGroup, redirect],
+        false,
+      ).at(-1),
+    ).toMatchObject({
+      message: { id: "failed-save-failure-notice", content: { type: "text" } },
+    });
+  });
+
   it.each([
     ["pending", { id: "approval-1", status: "pending" }],
     ["submitting", { id: "approval-1", status: "submitting" }],

@@ -161,10 +161,18 @@ export function buildConversationDisplayItems(
           message.content.type === "text" && message.content.text.trim(),
       )
     ) {
+      const seenToolNames = new Set<string>();
       const failedAction = activityMessages.findLast(
         (message) =>
           message.content.type === "toolGroup" &&
-          message.content.tools.some((tool) => tool.status === "failed"),
+          message.content.tools.toReversed().some((tool) => {
+            // Only the latest attempt determines whether a tool still failed.
+            if (seenToolNames.has(tool.name)) {
+              return false;
+            }
+            seenToolNames.add(tool.name);
+            return tool.status === "failed";
+          }),
       );
       if (failedAction) {
         // A navigation button alone must not hide an action failure in the drawer.
