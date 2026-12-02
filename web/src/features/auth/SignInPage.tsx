@@ -32,7 +32,7 @@ import { useForm } from "react-hook-form";
 import * as z from "zod";
 import { CloudPrivacyNotice } from "@/src/features/auth/components/CloudPrivacyNotice";
 import { CloudRegionSwitch } from "@/src/features/auth/components/CloudRegionSwitch";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { Code, Key } from "@langfuse/icons";
 import { useRouter } from "next/router";
 import { reportError } from "@/src/utils/reportError";
