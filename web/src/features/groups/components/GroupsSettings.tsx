@@ -15,6 +15,7 @@ import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { CreateGroupDialog } from "@/src/features/groups/components/CreateGroupDialog";
 import { GroupDialog } from "@/src/features/groups/components/GroupDialog";
+import { GroupsPlanEmptyState } from "@/src/features/groups/components/GroupsPlanEmptyState";
 import { groupTableColumns } from "@/src/features/groups/components/groupTableColumns";
 import { useGroupDialogParam } from "@/src/features/groups/groupDialogLink";
 import { toMemberOption } from "@/src/features/groups/groupMember";
@@ -94,9 +95,7 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
     return (
       <div>
         {header}
-        <Banner title="Not available">
-          SCIM provisioning is not available on your plan.
-        </Banner>
+        <GroupsPlanEmptyState />
       </div>
     );
   }

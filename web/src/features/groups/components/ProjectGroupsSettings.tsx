@@ -12,6 +12,7 @@ import { useQueryProject } from "@/src/features/projects/hooks";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { GroupMembersSection } from "@/src/features/groups/components/GroupMembersSection";
 import { GroupRoleDialog } from "@/src/features/groups/components/GroupRoleDialog";
+import { GroupsPlanEmptyState } from "@/src/features/groups/components/GroupsPlanEmptyState";
 import { describeGroupRoleCell } from "@/src/features/groups/groupRoles";
 import { groupTableColumns } from "@/src/features/groups/components/groupTableColumns";
 import { useGroupDialogParam } from "@/src/features/groups/groupDialogLink";
@@ -168,9 +169,7 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
     return (
       <div>
         {header}
-        <Banner title="Not available">
-          SCIM provisioning is not available on your plan.
-        </Banner>
+        <GroupsPlanEmptyState />
       </div>
     );
   }
