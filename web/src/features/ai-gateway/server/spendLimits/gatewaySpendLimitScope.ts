@@ -2,7 +2,8 @@
 export type GatewaySpendLimitScope =
   | { type: "API_KEY"; apiKeyId: string }
   | { type: "USER"; userId: string }
-  | { type: "GROUP"; groupId: string };
+  | { type: "GROUP"; groupId: string }
+  | { type: "GROUP_MEMBER_DEFAULT"; groupId: string };
 
 /** The limit's columns for a scope: the scope and its subject column. */
 export function toScopeColumns(scope: GatewaySpendLimitScope) {
@@ -12,6 +13,7 @@ export function toScopeColumns(scope: GatewaySpendLimitScope) {
     case "USER":
       return { scope: scope.type, userId: scope.userId };
     case "GROUP":
+    case "GROUP_MEMBER_DEFAULT":
       return { scope: scope.type, groupId: scope.groupId };
   }
 }
@@ -27,6 +29,7 @@ export function toSpendLimitScope(
     case "USER":
       return { type, userId: subjectId };
     case "GROUP":
+    case "GROUP_MEMBER_DEFAULT":
       return { type, groupId: subjectId };
   }
 }

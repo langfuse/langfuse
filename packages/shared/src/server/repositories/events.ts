@@ -32,6 +32,7 @@ import {
 import { instrumentAsync, recordDistribution } from "../instrumentation";
 import { logger } from "../logger";
 import {
+  AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAIL_METADATA_PREFIX,
   AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY,
   AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY,
@@ -4451,6 +4452,86 @@ export const getGatewaySpendSinceFromEvents = async (params: {
     id: row.subject_id,
     spendUsd: Number(row.spend),
   }));
+};
+
+/**
+ * Exact USD each shared group budget (`scope = GROUP`) accumulated since its
+ * own `since`, read via `idx_metadata_names` (`langfuse.gateway.budgets.group.<limitId>`).
+ * Because the gateway stamps every charged group budget ID onto each event,
+ * displayed spend matches Redis even when group membership changes mid-window.
+ */
+export const getGatewayGroupBudgetsSpendSinceFromEvents = async (params: {
+  projectId: string;
+  limits: { id: string; since: Date }[];
+}): Promise<{ id: string; spendUsd: number }[]> => {
+  if (params.limits.length === 0) return [];
+
+  const keyToLimitId = new Map(
+    params.limits.map(({ id }) => [
+      `${AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX}${id}`,
+      id,
+    ]),
+  );
+  const budgetKeys = [...keyToLimitId.keys()];
+  const earliest = new Date(
+    Math.min(...params.limits.map(({ since }) => since.getTime())),
+  );
+  const sinceMs = typedValue<number[]>(
+    params.limits.map(({ since }) => since.getTime()),
+    "Array(Int64)",
+  );
+
+  const builder = getClickhouseKysely()
+    .selectFrom("events_truncated as e")
+    .$call(
+      arrayJoin((eb) => ({
+        budget_key: arrayDistinct(eb.ref("e.metadata_names")),
+      })),
+    )
+    .select((eb) => [
+      aliasRef<string>("budget_key").as("budget_key"),
+      eb.fn<string>("toString", [eb.fn.sum("e.total_cost")]).as("spend"),
+    ])
+    .where("e.start_time", ">=", earliest)
+    .where("e.service_name", "=", literal(AI_GATEWAY_SERVICE_NAME))
+    .where((eb) =>
+      hasAny(
+        eb.ref("e.metadata_names"),
+        typedValue<string[]>(budgetKeys, "Array(String)"),
+      ),
+    )
+    .where((eb) => eb(aliasRef<string>("budget_key"), "in", budgetKeys))
+    .where((eb) =>
+      eb(
+        eb.fn<number>("toUnixTimestamp64Milli", [eb.ref("e.start_time")]),
+        ">=",
+        eb.fn<number>("arrayElement", [
+          sinceMs,
+          eb.fn<number>("indexOf", [
+            typedValue<string[]>(budgetKeys, "Array(String)"),
+            aliasRef("budget_key"),
+          ]),
+        ]),
+      ),
+    )
+    .groupBy(aliasRef("budget_key"));
+
+  const { sql: query, params: queryParams } = compileClickhouseQuery(
+    builder,
+    params.projectId,
+  );
+
+  const rows = await queryClickhouse<{ budget_key: string; spend: string }>({
+    query,
+    params: queryParams,
+    tags: { projectId: params.projectId },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+
+  return rows.flatMap((row) => {
+    const id = keyToLimitId.get(row.budget_key);
+    return id ? [{ id, spendUsd: Number(row.spend) }] : [];
+  });
 };
 
 /**

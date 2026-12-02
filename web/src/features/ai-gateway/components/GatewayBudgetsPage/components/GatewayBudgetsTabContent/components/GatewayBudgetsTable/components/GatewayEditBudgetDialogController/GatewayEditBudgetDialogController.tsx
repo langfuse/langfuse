@@ -19,10 +19,12 @@ import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewayS
 
 export type GatewayEditedBudgets = {
   tab: GatewaySpendTab;
-  /** The keys or users whose budgets change together. */
+  /** Overrides the tab scope on the Groups tab to edit either shared totals or member defaults. */
+  scope?: "GROUP" | "GROUP_MEMBER_DEFAULT";
+  /** The keys, users, or groups whose budgets change together. */
   target: GatewayBudgetTarget;
   count: number;
-  /** Shown when only one key or user changes. */
+  /** Shown when only one key, user, or group changes. */
   name?: string;
   /** Prefills the form; null when the first of them has no budget yet. */
   spendLimit: GatewaySpendLimit | null;
@@ -64,13 +66,14 @@ export function GatewayEditBudgetDialogController({
   ) => {
     const saved = await setBudgets({
       tab: budgets.tab,
+      scope: budgets.scope,
       subjects: budgets.target,
       spendLimit,
     });
     if (!saved) return;
     captureBudgetChange({
       surface: "budgets_page",
-      scope: GATEWAY_SPEND_TABS[budgets.tab].scope,
+      scope: budgets.scope ?? GATEWAY_SPEND_TABS[budgets.tab].scope,
       subjectCount: budgets.count,
       spendLimit,
     });
@@ -88,7 +91,7 @@ export function GatewayEditBudgetDialogController({
           title={getTitle(state)}
           description={<EditedBudgetsDescription budgets={state} />}
           warning={getReplaceWarning(state)}
-          subject={GATEWAY_SPEND_TABS[state.tab].subject}
+          subject={getDialogSubject(state)}
           spendLimit={state.spendLimit}
           saveLabel="Save changes"
           removeLabel={getRemoveLabel(state, Boolean(defaultBudget))}
@@ -108,6 +111,11 @@ export function GatewayEditBudgetDialogController({
   );
 }
 
+function getDialogSubject(budgets: GatewayEditedBudgets) {
+  if (budgets.scope === "GROUP_MEMBER_DEFAULT") return "groupMemberDefault";
+  return GATEWAY_SPEND_TABS[budgets.tab].subject;
+}
+
 function EditedBudgetsDescription({
   budgets,
 }: {
@@ -121,11 +129,19 @@ function EditedBudgetsDescription({
       {isBulk ? `${budgets.count} ${subject}s` : budgets.name}
     </span>
   );
-  if (subject === "group") {
+  if (budgets.scope === "GROUP_MEMBER_DEFAULT") {
     return (
       <>
         {applies} to every member of {name} who does not have a custom user
         budget. Each member&apos;s spend is tracked separately.
+      </>
+    );
+  }
+  if (subject === "group") {
+    return (
+      <>
+        {isBulk ? "Each budget caps" : "Caps"} combined gateway spend across all
+        members of {name}.
       </>
     );
   }
@@ -145,6 +161,11 @@ function EditedBudgetsDescription({
 }
 
 function getTitle(budgets: GatewayEditedBudgets) {
+  if (budgets.scope === "GROUP_MEMBER_DEFAULT") {
+    return budgets.count > 1
+      ? `Edit ${budgets.count} member default budgets`
+      : "Edit member default budget";
+  }
   const { subject } = GATEWAY_SPEND_TABS[budgets.tab];
   return budgets.count > 1
     ? `Edit ${budgets.count} ${subject} budgets`
@@ -169,10 +190,15 @@ function getReplaceWarning({
   return `${existingBudgetCount} of the selected ${subject}s already have a budget. Saving replaces ${pronoun} with this one.`;
 }
 
-/** Removing a budget falls back to the default, so the action says so while one is set. */
+/** Removing a budget falls back to the default when one applies (keys, users, and group member defaults). */
 function getRemoveLabel(budgets: GatewayEditedBudgets, hasDefault: boolean) {
   const isBulk = budgets.count > 1;
   if (!isBulk && budgets.existingBudgetCount === 0) return undefined;
-  if (hasDefault) return isBulk ? "Use default budgets" : "Use default budget";
+  const fallsBackToDefault =
+    hasDefault &&
+    (budgets.tab !== "groups" || budgets.scope === "GROUP_MEMBER_DEFAULT");
+  if (fallsBackToDefault) {
+    return isBulk ? "Use default budgets" : "Use default budget";
+  }
   return isBulk ? "Remove budgets" : "Remove budget";
 }

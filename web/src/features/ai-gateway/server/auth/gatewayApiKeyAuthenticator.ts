@@ -195,16 +195,24 @@ export class GatewayApiKeyAuthenticator {
       // Any organization key may call the gateway when its roles grant
       // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
       assertCanInvokeGateway(this.prisma, row, organizationId),
-      row.userId && userOwnSpendLimits.length === 0
+      row.userId
         ? this.spendLimits.listGroupLimitsForUsers({
             organizationId,
             userIds: [row.userId],
           })
         : Promise.resolve([]),
     ]);
-    const winningGroupLimit = pickEffectiveGroupSpendLimit(
-      userGroupSpendLimits.map((entry) => entry.limit),
-    );
+    const groupTotalLimits = userGroupSpendLimits
+      .filter((entry) => entry.limit.scope === "GROUP")
+      .map((entry) => entry.limit);
+    const winningGroupMemberDefault =
+      userOwnSpendLimits.length === 0
+        ? pickEffectiveGroupSpendLimit(
+            userGroupSpendLimits
+              .filter((entry) => entry.limit.scope === "GROUP_MEMBER_DEFAULT")
+              .map((entry) => entry.limit),
+          )
+        : null;
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,
@@ -216,9 +224,9 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
-      // The key's limits, then its owner's limits in the key's organization
-      // (explicit USER > winning GROUP > USER_DEFAULT).
-      // The organization's own limits apply to every key, whichever is reached first.
+      // Additive layers: key budget, user budget (explicit USER > winning
+      // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
+      // the organization budget. Whichever is reached first blocks the request.
       spendLimits: [
         ...toResolveSpendLimits({
           own: row.gatewaySpendLimits,
@@ -232,12 +240,13 @@ export class GatewayApiKeyAuthenticator {
         ...(row.userId
           ? toResolveSpendLimits({
               own: userOwnSpendLimits,
-              groupLimit: winningGroupLimit,
+              groupLimit: winningGroupMemberDefault,
               defaults: organization.gatewaySpendLimits,
               scope: "USER",
               subjectId: row.userId,
             })
           : []),
+        ...groupTotalLimits.map((limit) => toResolveSpendLimit(limit, "group")),
         ...organization.gatewaySpendLimits
           .filter(
             (limit) => limit.scope === GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,

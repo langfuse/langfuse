@@ -558,6 +558,7 @@ export { getTotalCostByEvaluatorIds } from "./repositories/events";
 export { getLatestEvaluatorRunCost } from "./repositories/events";
 export {
   getGatewaySpendSinceFromEvents,
+  getGatewayGroupBudgetsSpendSinceFromEvents,
   getGatewayApiKeysLastUsedAtFromEvents,
   getGatewayGuardrailFlaggedCountsFromEvents,
   getGatewayGuardrailFlaggedTimeSeriesFromEvents,

@@ -30,8 +30,23 @@ export const EditGroupBudget = meta.story({
     ...args,
     title: "Edit group budget",
     description:
-      "Applies to every member of Engineering who does not have a custom user budget. Each member's spend is tracked separately.",
+      "Caps combined gateway spend across all members of Engineering.",
     subject: "group",
+    spendLimit: {
+      interval: "MONTHLY",
+      limitUsd: 5000,
+      alertThresholds: [85, 100],
+    },
+  },
+});
+
+export const EditGroupMemberDefaultBudget = meta.story({
+  args: {
+    ...args,
+    title: "Edit member default budget",
+    description:
+      "Applies to every member of Engineering who does not have a custom user budget. Each member's spend is tracked separately.",
+    subject: "groupMemberDefault",
     spendLimit: {
       interval: "MONTHLY",
       limitUsd: 300,

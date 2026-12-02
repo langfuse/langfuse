@@ -1,4 +1,5 @@
 import { prisma, type GatewaySpendLimitInterval } from "../../../src/db";
+import { AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX } from "../../../src/features/ai-gateway/constants";
 import {
   OrganizationId,
   SystemRoleId,
@@ -130,14 +131,19 @@ const SEEDED_GROUPS: ReadonlyArray<{
   displayName: string;
   source: "MANUAL" | "SCIM";
   memberRanks: number[];
-  budget: { interval: GatewaySpendLimitInterval; limitUsd: number } | null;
+  totalBudget: { interval: GatewaySpendLimitInterval; limitUsd: number } | null;
+  memberDefaultBudget: {
+    interval: GatewaySpendLimitInterval;
+    limitUsd: number;
+  } | null;
 }> = [
   {
     slug: "ml-engineering",
     displayName: "ML Engineering",
     source: "MANUAL",
     memberRanks: [0, 1, 2, 4, 6],
-    budget: { interval: "MONTHLY", limitUsd: 300 },
+    totalBudget: { interval: "MONTHLY", limitUsd: 1500 },
+    memberDefaultBudget: { interval: "MONTHLY", limitUsd: 300 },
   },
   {
     slug: "customer-support",
@@ -145,20 +151,24 @@ const SEEDED_GROUPS: ReadonlyArray<{
     source: "MANUAL",
     // Overlaps rank 4 with ML Engineering to demonstrate highest-group-wins precedence.
     memberRanks: [4, 7, 8, 9],
-    budget: { interval: "MONTHLY", limitUsd: 75 },
+    totalBudget: null,
+    memberDefaultBudget: { interval: "MONTHLY", limitUsd: 75 },
   },
   {
     slug: "platform-infra",
     displayName: "Platform Infra",
     source: "SCIM",
     memberRanks: [1, 2, 3],
-    budget: null,
+    totalBudget: null,
+    memberDefaultBudget: null,
   },
 ];
 
-const GROUP_BUDGET_COUNT = SEEDED_GROUPS.filter(
-  (group) => group.budget !== null,
-).length;
+const GROUP_BUDGET_COUNT = SEEDED_GROUPS.reduce(
+  (count, group) =>
+    count + (group.totalBudget ? 1 : 0) + (group.memberDefaultBudget ? 1 : 0),
+  0,
+);
 
 /** Limit for a key whose window has no spend yet, e.g. on the first day of a month. */
 const FALLBACK_LIMIT_USD = 100;
@@ -415,6 +425,22 @@ const run = async (
     `building ${events} gateway requests over ${days} day(s) across ${keys.length} key(s)`,
   );
 
+  const userKeysByRank = keys
+    .filter((key) => key.userId !== null)
+    .toSorted((a, b) => b.weight - a.weight);
+  const groupTotalLimitIdsByUserId = new Map<string, string[]>();
+  for (const group of SEEDED_GROUPS) {
+    if (!group.totalBudget) continue;
+    const limitId = `${ctx.idPrefix}-${project.orgId}-group-total-${group.slug}`;
+    for (const rank of group.memberRanks) {
+      const userId = userKeysByRank[rank]?.userId;
+      if (!userId) continue;
+      const existing = groupTotalLimitIdsByUserId.get(userId);
+      if (existing) existing.push(limitId);
+      else groupTotalLimitIdsByUserId.set(userId, [limitId]);
+    }
+  }
+
   const rows: EventRecordInsertType[] = [];
   const spendRecords: Array<{
     keyId: string;
@@ -450,6 +476,17 @@ const run = async (
         startTime,
         durationMs: 400 + jitter(ctx.seed, g * 23 + 6, 6_000),
       });
+      if (key.userId) {
+        const groupLimitIds = groupTotalLimitIdsByUserId.get(key.userId);
+        if (groupLimitIds && groupLimitIds.length > 0) {
+          for (const limitId of groupLimitIds) {
+            event.metadata_names.push(
+              `${AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX}${limitId}`,
+            );
+            event.metadata_values.push("charged");
+          }
+        }
+      }
       rows.push(event);
       spendRecords.push({
         keyId: key.id,
@@ -479,9 +516,6 @@ const run = async (
       ? roundUpLimit(spendUsd / budget.usage)
       : FALLBACK_LIMIT_USD;
   };
-  const userKeysByRank = keys
-    .filter((key) => key.userId !== null)
-    .toSorted((a, b) => b.weight - a.weight);
   const countingStartedAt = new Date(dayStartToday - (days + 1) * DAY_MS);
   for (const budget of BUDGETS) {
     const key = userKeysByRank[budget.rank];
@@ -567,31 +601,64 @@ const run = async (
         skipDuplicates: true,
       });
     }
-    if (group.budget) {
+    if (group.totalBudget) {
+      const totalLimitId = `${ctx.idPrefix}-${project.orgId}-group-total-${group.slug}`;
       await prisma.gatewaySpendLimit.deleteMany({
         where: {
           organizationId: project.orgId,
           groupId,
-          interval: { not: group.budget.interval },
+          scope: "GROUP",
+          id: { not: totalLimitId },
+        },
+      });
+      await prisma.gatewaySpendLimit.upsert({
+        where: { id: totalLimitId },
+        create: {
+          id: totalLimitId,
+          organizationId: project.orgId,
+          scope: "GROUP",
+          groupId,
+          interval: group.totalBudget.interval,
+          limitUsd: group.totalBudget.limitUsd,
+          countingStartedAt,
+        },
+        update: {
+          interval: group.totalBudget.interval,
+          limitUsd: group.totalBudget.limitUsd,
+          countingStartedAt,
+        },
+      });
+    }
+    if (group.memberDefaultBudget) {
+      await prisma.gatewaySpendLimit.deleteMany({
+        where: {
+          organizationId: project.orgId,
+          groupId,
+          scope: "GROUP_MEMBER_DEFAULT",
+          interval: { not: group.memberDefaultBudget.interval },
         },
       });
       await prisma.gatewaySpendLimit.upsert({
         where: {
-          organizationId_groupId_interval: {
+          organizationId_groupId_scope_interval: {
             organizationId: project.orgId,
             groupId,
-            interval: group.budget.interval,
+            scope: "GROUP_MEMBER_DEFAULT",
+            interval: group.memberDefaultBudget.interval,
           },
         },
         create: {
           organizationId: project.orgId,
-          scope: "GROUP",
+          scope: "GROUP_MEMBER_DEFAULT",
           groupId,
-          interval: group.budget.interval,
-          limitUsd: group.budget.limitUsd,
+          interval: group.memberDefaultBudget.interval,
+          limitUsd: group.memberDefaultBudget.limitUsd,
           countingStartedAt,
         },
-        update: { limitUsd: group.budget.limitUsd, countingStartedAt },
+        update: {
+          limitUsd: group.memberDefaultBudget.limitUsd,
+          countingStartedAt,
+        },
       });
     }
   }

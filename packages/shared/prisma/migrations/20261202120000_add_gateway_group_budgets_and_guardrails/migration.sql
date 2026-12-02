@@ -1,4 +1,5 @@
 ALTER TYPE "GatewaySpendLimitScope" ADD VALUE IF NOT EXISTS 'GROUP';
+ALTER TYPE "GatewaySpendLimitScope" ADD VALUE IF NOT EXISTS 'GROUP_MEMBER_DEFAULT';
 
 ALTER TABLE "gateway_spend_limits" ADD COLUMN IF NOT EXISTS "group_id" TEXT;
 
@@ -18,18 +19,18 @@ ALTER TABLE "gateway_spend_limits"
   CHECK (
     ("scope"::text = 'API_KEY') = ("api_key_id" IS NOT NULL)
     AND ("scope"::text = 'USER') = ("user_id" IS NOT NULL)
-    AND ("scope"::text = 'GROUP') = ("group_id" IS NOT NULL)
+    AND ("scope"::text IN ('GROUP', 'GROUP_MEMBER_DEFAULT')) = ("group_id" IS NOT NULL)
   );
 
 -- Subject-less scopes (API_KEY_DEFAULT, USER_DEFAULT, ORGANIZATION) stay unique per org and scope,
--- while each group can have its own GROUP row.
+-- while each group can have both a shared GROUP total and a GROUP_MEMBER_DEFAULT budget.
 DROP INDEX IF EXISTS "gateway_spend_limits_organization_id_default_scope_key";
 CREATE UNIQUE INDEX "gateway_spend_limits_organization_id_default_scope_key"
   ON "gateway_spend_limits"("organization_id", "scope")
   WHERE "api_key_id" IS NULL AND "user_id" IS NULL AND "group_id" IS NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_spend_limits_organization_id_group_id_interval_key"
-  ON "gateway_spend_limits"("organization_id", "group_id", "interval");
+CREATE UNIQUE INDEX IF NOT EXISTS "gateway_spend_limits_organization_id_group_id_scope_interval_key"
+  ON "gateway_spend_limits"("organization_id", "group_id", "scope", "interval");
 
 CREATE INDEX IF NOT EXISTS "gateway_spend_limits_group_id_idx"
   ON "gateway_spend_limits"("group_id");

@@ -119,7 +119,13 @@ const gatewaySpendLimitInput = z.object({
     .transform(normalizeGatewaySpendBudgetAlertThresholds)
     .optional(),
 });
-const gatewaySpendLimitScopeInput = z.enum(["API_KEY", "USER", "GROUP"]);
+const gatewaySpendLimitScopeInput = z.enum([
+  "API_KEY",
+  "USER",
+  "GROUP",
+  "GROUP_MEMBER_DEFAULT",
+]);
+const gatewayBudgetListScopeInput = z.enum(["API_KEY", "USER", "GROUP"]);
 const gatewayDefaultSpendLimitScopeInput = z.enum(["API_KEY", "USER"]);
 /** The keys, users, or groups a budget change applies to, at most one table page. */
 const gatewaySpendLimitSubjectIdsInput = z
@@ -162,9 +168,13 @@ const gatewayKeyAllowedModelsSchema = z
 function requireBudgetScopeAccess(
   session: Session,
   orgId: string,
-  scope: "API_KEY" | "USER" | "GROUP",
+  scope: "API_KEY" | "USER" | "GROUP" | "GROUP_MEMBER_DEFAULT",
 ) {
-  if (scope === "USER" || scope === "GROUP") {
+  if (
+    scope === "USER" ||
+    scope === "GROUP" ||
+    scope === "GROUP_MEMBER_DEFAULT"
+  ) {
     requireGatewayAdmin({ session, orgId });
     return;
   }
@@ -770,7 +780,7 @@ export const aiGatewayRouter = createTRPCRouter({
   listBudgets: protectedOrganizationProcedure
     .input(
       offsetPaginatedOrganizationInput.extend({
-        scope: gatewaySpendLimitScopeInput,
+        scope: gatewayBudgetListScopeInput,
         ...gatewayBudgetFilterInput.shape,
       }),
     )
@@ -865,7 +875,10 @@ export const aiGatewayRouter = createTRPCRouter({
               await service.listMatchingSubjects({
                 organizationId: input.orgId,
                 usageScope,
-                scope: input.scope,
+                scope:
+                  input.scope === "GROUP_MEMBER_DEFAULT"
+                    ? "GROUP"
+                    : input.scope,
                 searchQuery: input.subjects.searchQuery,
                 userIds: input.subjects.userIds,
                 groupIds: input.subjects.groupIds,
@@ -913,7 +926,7 @@ export const aiGatewayRouter = createTRPCRouter({
   listMatchingBudgetSubjects: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        scope: gatewaySpendLimitScopeInput,
+        scope: gatewayBudgetListScopeInput,
         ...gatewayBudgetFilterInput.shape,
       }),
     )

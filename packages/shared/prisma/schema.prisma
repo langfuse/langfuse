@@ -434,8 +434,10 @@ model GatewayApiKeyAssociation {
 enum GatewaySpendLimitScope {
   API_KEY
   USER
-  // Per-member default cap applied to every member of the group without an explicit user budget.
+  // Shared total cap across all members of the group.
   GROUP
+  // Per-member default cap applied to every member of the group without an explicit user budget.
+  GROUP_MEMBER_DEFAULT
   // The organization's fallback for keys or users without a limit of their own; no subject column is set. One per organization and scope (partial unique index in the migration).
   API_KEY_DEFAULT
   USER_DEFAULT
@@ -463,7 +465,7 @@ model GatewaySpendLimit {
   // Caps the spend of all the user's gateway keys in the organization.
   userId            String?                   @map("user_id")
   user              User?                     @relation("GatewaySpendLimitUser", fields: [userId], references: [id], onDelete: Cascade)
-  // Per-member default budget for members of this group without an explicit user budget.
+  // Set for GROUP (shared total) and GROUP_MEMBER_DEFAULT (per-member default) budgets.
   groupId           String?                   @map("group_id")
   group             Group?                    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   interval          GatewaySpendLimitInterval
@@ -481,7 +483,7 @@ model GatewaySpendLimit {
 
   @@unique([apiKeyId, interval])
   @@unique([organizationId, userId, interval])
-  @@unique([organizationId, groupId, interval])
+  @@unique([organizationId, groupId, scope, interval])
   @@index([organizationId])
   @@index([userId])
   @@index([groupId])

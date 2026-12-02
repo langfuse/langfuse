@@ -35,3 +35,12 @@ export const AI_GATEWAY_GUARDRAILS_OUTCOME_METADATA_KEY =
  */
 export const AI_GATEWAY_GUARDRAIL_METADATA_PREFIX =
   "langfuse.gateway.guardrails.";
+
+/**
+ * Metadata key prefix stamped by the gateway for each shared group spend limit
+ * charged by a request: `langfuse.gateway.budgets.group.<limitId> = "charged"`.
+ * Presence in `metadata_names` lets ClickHouse compute exact shared group spend
+ * on `events_core` via `idx_metadata_names` without drifting on membership edits.
+ */
+export const AI_GATEWAY_GROUP_BUDGET_METADATA_PREFIX =
+  "langfuse.gateway.budgets.group.";
