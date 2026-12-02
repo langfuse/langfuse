@@ -1,5 +1,5 @@
 import { Copy, Pencil } from "@langfuse/icons";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import preview from "../../../../.storybook/preview";
 import { DataCardActionBar } from "./DataCardActionBar";
 
@@ -58,9 +58,8 @@ export const KeyboardActions = Inline.extend({
     await expect(menuButton).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     const body = within(canvasElement.ownerDocument.body);
-    await expect(
-      await body.findByRole("menuitem", { name: "Remove" }),
-    ).toBeVisible();
+    const remove = await body.findByRole("menuitem", { name: "Remove" });
+    await waitFor(() => expect(remove).toBeVisible());
     await userEvent.keyboard("{Escape}");
     await expect(menuButton).toHaveFocus();
   },

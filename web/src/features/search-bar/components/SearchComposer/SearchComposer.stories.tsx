@@ -229,7 +229,7 @@ export const TestCompactGroupEditing = meta.story({
     await expect(
       within(dialog).getByRole("checkbox", { name: "request-c" }),
     ).not.toBeChecked();
-    await expect(dialog).toBeVisible();
+    await waitFor(() => expect(dialog).toBeVisible());
     await userEvent.keyboard("{Escape}");
     const inlineValues = canvas.getByRole("button", { name: /Edit.*2 values/ });
     await waitFor(() => expect(inlineValues).toHaveFocus());
@@ -268,7 +268,7 @@ export const TestCompactGroupEditing = meta.story({
     await userEvent.click(
       within(dialog).getByRole("checkbox", { name: "request-c" }),
     );
-    await expect(dialog).toBeVisible();
+    await waitFor(() => expect(dialog).toBeVisible());
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
       expect(body.queryByRole("dialog")).not.toBeInTheDocument(),
