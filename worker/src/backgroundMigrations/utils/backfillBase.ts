@@ -2,11 +2,14 @@ import { randomUUID } from "crypto";
 import { parseArgs } from "node:util";
 import {
   buildClickHouseLogComment,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   getQueryError,
   logger,
   pollQueryStatus,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   sleep,
   type QueryStatus,

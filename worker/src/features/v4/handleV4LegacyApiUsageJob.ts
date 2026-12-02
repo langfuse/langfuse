@@ -4,6 +4,7 @@ import {
   listV4LegacyApiHourStarts,
   logger,
   mergeV4LegacyApiCallers,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   redis,
   safeMultiDel,
