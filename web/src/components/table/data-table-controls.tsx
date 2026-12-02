@@ -1172,20 +1172,6 @@ export function DataTableControls({
                 setFacetSearch(query);
                 noteFacetSearch("facet_list", query);
               }}
-              onKeyDown={(event) => {
-                // Escape clears the query; only once it is empty does it
-                // reach the collapse-on-Escape chrome around it. Inside the
-                // mobile Filters sheet the sheet still closes on the same
-                // keystroke — Radix dismisses from a document capture-phase
-                // listener, which no handler inside the tree can get ahead
-                // of — so the clear button always works where this cannot.
-                if (event.key === "Escape" && facetSearch !== "") {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  setFacetSearch("");
-                  noteFacetSearch("facet_list", "");
-                }
-              }}
             />
           </div>
         )}

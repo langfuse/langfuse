@@ -125,3 +125,30 @@ export const TestClearsTheValue = meta.story({
     await expect(input).toHaveFocus();
   },
 });
+
+const onOuterKeyDown = fn();
+
+export const TestEscapeClearsFirst = meta.story({
+  name: "(Test) Escape Clears Before Outer Handlers",
+  args: {
+    value: "Prompt name",
+  },
+  render: (args) => (
+    <div onKeyDown={onOuterKeyDown}>
+      <InteractiveSearchInput {...args} />
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    onOuterKeyDown.mockClear();
+    const input = within(canvasElement).getByRole("searchbox");
+    await userEvent.click(input);
+    await userEvent.keyboard("{Escape}");
+    await expect(input).toHaveValue("");
+    await expect(args.onChange).toHaveBeenCalledWith("");
+    // A typed query takes the first Escape; handlers around the field get
+    // the next one.
+    await expect(onOuterKeyDown).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await expect(onOuterKeyDown).toHaveBeenCalledTimes(1);
+  },
+});

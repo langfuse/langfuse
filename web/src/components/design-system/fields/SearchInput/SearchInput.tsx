@@ -40,7 +40,6 @@ type SearchInputProps = {
   disabled?: boolean;
   autoFocus?: boolean;
   onBlur?: (value: string) => void;
-  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   dropdown?: {
     label: React.ReactNode;
     labelAccessory?: React.ReactNode;
@@ -59,7 +58,6 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       disabled = false,
       autoFocus = false,
       onBlur,
-      onKeyDown,
       size = "default",
       dropdown,
     },
@@ -91,9 +89,16 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           onChange={(event) => onChange(event.currentTarget.value)}
           onBlur={() => onBlur?.(value)}
           onKeyDown={(event) => {
-            onKeyDown?.(event);
             if (event.key === "Enter") {
               onSubmit(value);
+            }
+            // A typed query takes the first Escape, so handlers around the
+            // field only see the key once it is empty. Layers that dismiss
+            // from a document capture listener still close on that keystroke.
+            if (event.key === "Escape" && value !== "") {
+              event.preventDefault();
+              event.stopPropagation();
+              onChange("");
             }
           }}
           className="placeholder:text-muted-foreground disabled:bg-muted/50 min-w-0 flex-1 appearance-none border-0 bg-transparent py-1 pr-2 pl-0 font-mono text-xs shadow-none outline-hidden focus:border-0 focus:shadow-none focus:ring-0 focus:ring-offset-0 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 [&::-webkit-search-cancel-button]:hidden"
