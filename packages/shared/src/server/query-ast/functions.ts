@@ -32,6 +32,7 @@ export const ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
   "flatten",
   "formatDateTime",
   "greatest",
+  "grouping",
   "has",
   "hasAll",
   "hasAllTokens",

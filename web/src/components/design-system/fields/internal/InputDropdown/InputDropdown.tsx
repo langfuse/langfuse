@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
+import { compactNumberFormatter, numberFormatter } from "@/src/utils/numbers";
 import { cn } from "@/src/utils/tailwind";
 import { Checkbox } from "../../../Checkbox/Checkbox";
 import { Badge } from "../../../Badge/Badge";
@@ -156,7 +157,7 @@ function Group({
             direction={expanded ? "down" : "right"}
           />
         )}
-        <span className="truncate font-medium" title={label}>
+        <span className="truncate font-bold" title={label}>
           {label}
         </span>
         <span>{count}</span>
@@ -196,6 +197,7 @@ function Loading({ message }: { message: string }) {
 type OptionContentProps = {
   label: ReactNode;
   secondaryLabel?: string;
+  count?: number;
   markerColor?: keyof typeof markerColors;
   /** Trailing metadata pills that truncate to preserve room for the label. */
   badges?: readonly Pick<ComponentProps<typeof Badge>, "text" | "title">[];
@@ -237,6 +239,7 @@ function MultiSelectOptionContent({ checked, ...props }: OptionContentProps) {
 function OptionLabel({
   label,
   secondaryLabel,
+  count,
   markerColor,
   badges,
   title,
@@ -279,6 +282,14 @@ function OptionLabel({
           title={title}
         >
           {secondaryLabel}
+        </span>
+      )}
+      {count !== undefined && (
+        <span
+          className="bg-muted text-muted-foreground shrink-0 self-start rounded-full px-1.5 text-xs whitespace-nowrap tabular-nums"
+          title={numberFormatter(count, 0)}
+        >
+          {compactNumberFormatter(count, 1).toLowerCase()}
         </span>
       )}
     </>
