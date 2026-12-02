@@ -12,6 +12,18 @@ const ruleTester = new RuleTester({
 ruleTester.run("no-restricted-clickhouse-imports", rule, {
   valid: [
     {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `const traces = await import("../repositories/traces");`,
+    },
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `export * from "../repositories/traces";`,
+    },
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import * as traces from "../repositories/traces";`,
+    },
+    {
       filename: "/repo/packages/shared/src/server/clickhouse/client.ts",
       code: `import { queryClickhouse } from "./other";`,
     },
@@ -48,6 +60,11 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
     `import y = require("./other");`,
   ],
   invalid: [
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `const { queryClickhouse } = await import("../repositories/clickhouse");`,
+      errors: [{ messageId: "dynamic" }],
+    },
     {
       filename: "/repo/packages/shared/src/server/services/example.ts",
       code: `import { queryClickhouse } from "../repositories/clickhouse";`,

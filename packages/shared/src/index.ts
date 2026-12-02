@@ -74,11 +74,8 @@ export { getEvalVariableColumnIds } from "./domain/getEvalVariableColumnIds";
 export { evalVariableMappingListSchema } from "./domain/evalVariableMappingListSchema";
 
 // llm api
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./server/llm/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./server/llm/promptToolConfig";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./server/llm/llmBaseUrlRules";
 
 // evals
@@ -224,11 +221,9 @@ export {
 
 // export db types only
 export * from "@prisma/client";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./server/repositories/types";
 
 // metadata conversion
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./server/utils/metadata_conversion";
 
 // errors

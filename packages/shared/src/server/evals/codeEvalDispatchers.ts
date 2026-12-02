@@ -5,11 +5,8 @@ import { ExternalCodeEvalDispatcher } from "./externalCodeEvalDispatcher";
 import { LocalCodeEvalDispatcher } from "./localCodeEvalDispatcher";
 import type { CodeEvalDispatcher } from "./codeEvalDispatcherTypes";
 
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./awsLambdaCodeEvalDispatcher";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./codeEvalDispatcherTypes";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./localCodeEvalDispatcher";
 
 let hasLoggedInsecureLocalWarning = false;

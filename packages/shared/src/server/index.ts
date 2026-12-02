@@ -4,7 +4,6 @@ import {
   getTracesIdentifierForSession as getTracesIdentifierForSessionRoutingWrapper,
 } from "./repositories/events";
 
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/StorageService";
 export { type MediaPayloadKind } from "./media/MediaPayloadProcessor";
 export { type MediaInvalidReason } from "./media/MediaPayloadProcessor";
@@ -23,149 +22,86 @@ export { uploadMediaForTrace } from "./media/mediaService";
 export { otelMediaUploads } from "./media/otelMediaUploads";
 export { forEachMedia } from "./media/otelMediaUploads";
 export { mediaDispatchConcurrency } from "./media/otelMediaUploads";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/safeBlobKeySegment";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./ingestion/eventBucketPath";
 export { type LocalCacheLoadResult } from "./cache/localCache";
 export { type LocalCacheConfig } from "./cache/localCache";
 export { LocalCache } from "./cache/localCache";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/BufferedStreamUploader";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/S3ChunkedUploadStrategy";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/transport";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/organizationInvitation/sendMembershipInvitationEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/getEmailAppBaseUrl";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/batchExportSuccess/sendBatchExportSuccessEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/passwordReset/sendResetPasswordVerificationRequest";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/cloudSpendAlert/sendCloudSpendAlertEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/usageThresholdWarning/sendUsageThresholdWarningEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/usageThresholdSuspension/sendUsageThresholdSuspensionEmail";
 export type { UsageThresholdPlan } from "./services/email/usageThresholdPlan";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/commentMention/sendCommentMentionEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/blobStorageExportFailed/sendBlobStorageExportFailedEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/email/posthogExportFailed/sendPostHogExportFailedEmail";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/PromptService";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/SkillCacheService";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/PromptService/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/traces-ui-table-service";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/InMemoryFilterService";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./automations";
 export { DatasetItemValidator } from "./services/DatasetService/DatasetItemValidator";
 export { DatasetSchemaValidator } from "./services/DatasetService/DatasetSchemaValidator";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/commentFilterService";
 export { findProjectLlmApiKeyCandidates } from "./services/LLMApiKeys/LlmApiKeyRepository";
 export { type EffectiveLlmApiKey } from "./services/LLMApiKeys/LlmApiKeyService";
 export { resolveLlmApiKey } from "./services/LLMApiKeys/LlmApiKeyService";
 export { listEffectiveLlmApiKeys } from "./services/LLMApiKeys/LlmApiKeyService";
 export { findCompatibleLlmApiKeysForProjects } from "./services/LLMApiKeys/findCompatibleLlmApiKeysForProjects";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./datasets/schemaValidation";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./datasets/schemaTypes";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evalJobConfigCache";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./tracingReadinessSettings";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/codeEvalDispatchers";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/codeEvalExecution";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/evalExecutionMetadata";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/evalScoreIds";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/extractObservationVariables";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/classifyEvaluatorLlmError";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/llmEvaluatorExecution";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/decisionModelEvaluatorExecution";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/traceEvalsConfig";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./evals/traceEvalsProcessingGate";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/createDecisionModelClient";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/typesafe/typeSafeDecisionModelClient";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/traceId";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/apiKeyCache";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/apiKeys";
 export { type ManagedAccessToken } from "./auth/credentials/types";
 export { type ManagedCredentialProvider } from "./auth/credentials/types";
 export { type RefreshingTokenManagerOptions } from "./auth/credentials/RefreshingTokenManager";
 export { RefreshingTokenManager } from "./auth/credentials/RefreshingTokenManager";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/invalidateApiKeys";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/customSsoProvider";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/gitHubEnterpriseProvider";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/jumpcloudProvider";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/userProjectRoleAuth";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/llmText";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/mediaMessages";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/errors";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/utils";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/promptToolConfig";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/internalTraceEvents";
 export { isInternalEvalEnvironment } from "./llm/isInternalEvalEnvironment";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/langfuseAiCompletion";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/baseUrl";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/productUrl";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/compileChatMessages";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/testModelCall";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/ai-sdk/providers/azureAuth";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/ai-sdk/providers/bedrock";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/ai-sdk/providers/vertex";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/ai-sdk/providers/vertexAuth";
 export { type RequestInitWithDispatcher } from "./outbound-url/connection";
 export { type OutboundUrlConnectionValidationOptions } from "./outbound-url/connection";
@@ -192,25 +128,15 @@ export { resolveHost } from "./outbound-url/validation";
 export { parseOutboundUrl } from "./outbound-url/validation";
 export { validateOutboundUrlHost } from "./outbound-url/validation";
 export { validateOutboundResolvedIp } from "./outbound-url/validation";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/blobStorageEndpointValidation";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./ee/externalMediaStorageEndpointValidation/externalMediaStorageEndpointValidation";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./llm/getInternalTracingHandler";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/DatabaseReadStream";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/transforms";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/billingCycleHelpers";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/compareVersions";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/withTransaction";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/withSerializableRetry";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./otel/utils";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./clickhouse/client";
@@ -231,22 +157,14 @@ export * from "./clickhouse/clickhouseIdentifiers";
 export * from "./clickhouse/queryTracking";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./clickhouse/queryTags";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./repositories/definitions";
 export * from "../utils/IORepresentation/chatML/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "../server/ingestion/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "../server/ingestion/modelMatch";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./ingestion/modelVisibility";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./ingestion/ingestionAttribution";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./ingestion/processEventBatch";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "../server/ingestion/validateAndInflateScore";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./ingestion/extractToolsBackend";
 export { type OtelSpan } from "./normalized-io/parser";
 export { type OtelScope } from "./normalized-io/parser";
@@ -275,7 +193,6 @@ export { UnsupportedTraceTranscriptVersionError } from "./eventsDispatch/storage
 export { type TraceTranscriptReference } from "./eventsDispatch/storage";
 export { type TraceTranscriptData } from "./eventsDispatch/storage";
 export { type TraceTranscriptStorage } from "./eventsDispatch/storage";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "../server/queries/public-api-filter-builder";
 export { type PricingTierMatchAttributes } from "./pricing-tiers/types";
 export { type PricingTierMatchResult } from "./pricing-tiers/types";
@@ -283,95 +200,50 @@ export { type PricingTierWithPrices } from "./pricing-tiers/types";
 export { hasPricingTierUsageDetails } from "./pricing-tiers/matcher";
 export { matchPricingTier } from "./pricing-tiers/matcher";
 export { calculateModelUsageCosts } from "./pricing-tiers/calculateModelUsageCosts";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/redis";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/traceUpsert";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/createEvalQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/cloudUsageMeteringQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/cloudSpendAlertQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/cloudFreeTierUsageThresholdQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/getQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/webhookQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/monitorQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/inAppAgentRunQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/traceDelete";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/sharding";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/projectDelete";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/scoreDelete";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/datasetDelete";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/datasetRunItemUpsert";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/otelIngestionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/batchExport";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/batchActionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/ingestionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/postHogIntegrationQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/v4LegacyApiUsageQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/postHogIntegrationProcessingQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/mixpanelIntegrationQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/mixpanelIntegrationProcessingQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/blobStorageIntegrationQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/blobStorageIntegrationProcessingQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/dataRetentionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/dataRetentionProcessingQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/coreDataS3ExportQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/meteringDataPostgresExportQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/notificationQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./webhooks/validation";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./webhooks/ipBlocking";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/experimentCreateQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/dlqRetryQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/entityChangeQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/topicsTraceQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/eventsDispatchQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/eventPropagationQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/otelProjectTracking";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/s3SlowdownTracking";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/ingestionFailureTracking";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./auth/types";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./queues";
 export { ProjectNotificationEventTypeSchema } from "./notifications/types";
 export { type ProjectNotificationEventType } from "./notifications/types";
@@ -383,19 +255,12 @@ export { ProjectNotificationWebhookQueueEventSchema } from "./notifications/type
 export { type ProjectNotificationWebhookQueueEvent } from "./notifications/types";
 export { buildProjectNotificationSlackMessage } from "./notifications/buildProjectNotificationSlackMessage";
 export { dispatchProjectNotification } from "./notifications/dispatchProjectNotification";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./orderByToPrisma";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./filterToPrisma";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./prismaFilter";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./instrumentation";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./logger";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./processErrorHandlers";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./headerPropagation";
 export { type FullObservations } from "./queries/createGenerationsQuery";
 export { type FullObservationsWithScores } from "./queries/createGenerationsQuery";
@@ -1010,31 +875,18 @@ export {
   type TopicSummaryState,
 } from "./repositories/topic-results";
 
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./repositories/observations";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./repositories/traces";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./repositories/dataset-items";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/metadata_conversion";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./repositories/experiments";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/rendering";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/sqlLike";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./prismaErrors";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/evalExecutionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/llmAsJudgeExecutionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./redis/codeEvalExecutionQueue";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/sessions-ui-table-service";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/sessions-ui-table-events-service";
 export { resolveDashboardWidgetMinVersion } from "./services/DashboardService/DashboardService";
 export { DashboardService } from "./services/DashboardService/DashboardService";
@@ -1091,15 +943,10 @@ export { DefaultViewAssignmentsSchema } from "./services/DefaultViewService/type
 export { type DefaultViewAssignments } from "./services/DefaultViewService/types";
 export { type ResolvedDefault } from "./services/DefaultViewService/types";
 export { DefaultEvalModelService } from "./services/DefaultEvaluationModelService/DefaultEvalModelService";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/blockEvaluators";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/getProjectAdminEmails";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/SlackService";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/buildColoredAttachmentSlackMessage";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./services/buildSlackLinkSection";
 export { observationsTableTraceUiColumnDefinitions } from "./tableMappings/mapObservationsTable";
 export { observationsTableUiColumnDefinitions } from "./tableMappings/mapObservationsTable";
@@ -1139,18 +986,13 @@ export { publishInternalOtelSpans } from "./otel/internalTraceOtelWriter";
 export { type InternalOtelSpanInput } from "./otel/internalTraceOtelWriter";
 export { writeInternalTraceViaOtelIngestion } from "./otel/internalTraceOtelWriter";
 export { publishAiFeatureTraceViaOtelIngestion } from "./otel/internalAiFeatureOtelWriter";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./datasets/executeWithDatasetServiceStrategy";
 
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./data-deletion/ingestionFileDeletion";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./media-deletion";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./s3";
 
 // dataset run items
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./dataset-run-items/addToDeleteQueue";
 
 // test utils
@@ -1170,19 +1012,12 @@ export { createAuditLogsCh } from "./test-utils/clickhouse-helpers";
 export { createBasicAuthHeader } from "./test-utils/org-factory";
 export { type CreateOrgProjectAndApiKeyOptions } from "./test-utils/org-factory";
 export { createOrgProjectAndApiKey } from "./test-utils/org-factory";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/headerUtils";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./utils/formatAuthProvider";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./traceDeletionProcessor";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./deletionGuard";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./forceV3Experience";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./v4/legacyApiUsage";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./analytics-integrations/types";
 
 // Re-annotate these deprecated routing wrappers at the public server barrel.
@@ -1213,7 +1048,6 @@ export const getTracesIdentifierForSession =
   // eslint-disable-next-line @typescript-eslint/no-deprecated -- Intentional public alias for the deprecated routing wrapper.
   getTracesIdentifierForSessionRoutingWrapper;
 
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 export * from "./entitlements/getPlan";
 
 export { isDnsCompatibleBucketName } from "./outbound-url/validation";

@@ -101,13 +101,15 @@ const rule = createRule<[], Reason>({
       ImportDeclaration(node) {
         const kind = moduleKind(String(node.source.value), context.filename);
         if (kind === undefined) return;
-        if (kind !== "barrel") {
+        if (kind === "rawSql" || kind === "builder") {
           context.report({ node, messageId: kind });
           return;
         }
         for (const specifier of node.specifiers) {
           if (specifier.type === "ImportNamespaceSpecifier") {
-            context.report({ node: specifier, messageId: "namespace" });
+            if (kind === "barrel") {
+              context.report({ node: specifier, messageId: "namespace" });
+            }
           } else if (specifier.type === "ImportSpecifier") {
             const reason = nameReason(nameOf(specifier.imported));
             if (reason) context.report({ node: specifier, messageId: reason });
@@ -118,7 +120,7 @@ const rule = createRule<[], Reason>({
         if (node.source === null || node.source === undefined) return;
         const kind = moduleKind(String(node.source.value), context.filename);
         if (kind === undefined) return;
-        if (kind !== "barrel") {
+        if (kind === "rawSql" || kind === "builder") {
           context.report({ node, messageId: kind });
           return;
         }
@@ -128,10 +130,8 @@ const rule = createRule<[], Reason>({
         }
       },
       ExportAllDeclaration(node) {
-        if (
-          moduleKind(String(node.source.value), context.filename) === undefined
-        )
-          return;
+        const kind = moduleKind(String(node.source.value), context.filename);
+        if (kind === undefined || kind === "named") return;
         context.report({ node, messageId: "reexport" });
       },
       ImportExpression(node) {
@@ -160,7 +160,7 @@ const rule = createRule<[], Reason>({
           String(reference.expression.value),
           context.filename,
         );
-        if (kind === undefined) return;
+        if (kind === undefined || kind === "named") return;
         context.report({
           node,
           messageId: kind === "barrel" ? "namespace" : kind,
@@ -174,7 +174,8 @@ export default rule;
 
 type Reason = "rawSql" | "builder" | "dynamic" | "namespace" | "reexport";
 
-type ModuleKind = "barrel" | "rawSql" | "builder";
+/** named: a shared server module that is neither the barrel nor the layer; only its named imports and destructured loads are checked */
+type ModuleKind = "barrel" | "named" | "rawSql" | "builder";
 
 /** moduleKind classifies a module specifier from the file that imports it, or returns undefined when the rule does not apply */
 function moduleKind(source: string, filename: string): ModuleKind | undefined {
@@ -194,12 +195,8 @@ function moduleKind(source: string, filename: string): ModuleKind | undefined {
       ? undefined
       : "rawSql";
   }
-  if (
-    barrelPath.test(target) ||
-    target.startsWith("packages/shared/src/server/")
-  ) {
-    return "barrel";
-  }
+  if (barrelPath.test(target)) return "barrel";
+  if (target.startsWith("packages/shared/src/server/")) return "named";
   return undefined;
 }
 
@@ -261,11 +258,12 @@ function checkDynamic(
 ): void {
   const kind = moduleKind(source, context.filename);
   if (kind === undefined) return;
-  if (kind !== "barrel") {
+  if (kind === "rawSql" || kind === "builder") {
     context.report({ node, messageId: "dynamic" });
     return;
   }
   const bindings = destructuredBindings(node);
+  if (kind === "named" && bindings === undefined) return;
   if (bindings === undefined || bindings.some((name) => nameReason(name))) {
     context.report({ node, messageId: "dynamic" });
   }
