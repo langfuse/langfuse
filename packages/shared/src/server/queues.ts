@@ -658,11 +658,12 @@ export type TQueueJobTypes = {
     timestamp: Date;
     id: string;
     name: QueueJobs.TopicsSetup;
-    // A rule's setup, a snapshot's summarizing before it groups, or a one-shot cost estimate.
+    // A rule's setup, a snapshot's summarizing before it groups, a one-shot cost estimate, or a facet update's backfill.
     payload:
       | { projectId: string; ruleId: string }
       | { projectId: string; executionId: string }
-      | { projectId: string; estimateKey: string };
+      | { projectId: string; estimateKey: string }
+      | { projectId: string; facetBackfillId: string };
   };
   [QueueName.TraceUpsert]: {
     timestamp: Date;

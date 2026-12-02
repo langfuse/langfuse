@@ -20,7 +20,7 @@ type EmojiPickerProps = {
 function EmojiCategoryHeader({ content }: { content: string }) {
   return (
     <div className="flex h-full w-full flex-col">
-      <div className="bg-muted text-muted-foreground flex min-h-0 flex-1 items-center px-3 text-xs font-medium">
+      <div className="bg-muted text-muted-foreground flex min-h-0 flex-1 items-center px-3 text-xs font-bold">
         {content}
       </div>
       {/* Matches the emoji grid's horizontal inset (`px-2`). Opaque so a sticky header still covers the rows scrolling under it. */}

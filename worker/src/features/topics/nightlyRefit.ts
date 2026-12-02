@@ -7,9 +7,11 @@ import {
   getAllEnabledTopicsModels,
   hasCompatibleTopicSummaries,
   getTopicRuleMap,
+  isTopicFacetBackfillActive,
   isTopicRuleSetupActive,
   listTopicFacets,
   listTopicRules,
+  readTopicFacetBackfill,
   readTopicRuleSetup,
 } from "@langfuse/shared/topics/server";
 import {
@@ -83,6 +85,7 @@ export async function scheduleNightlyTopicRefits(
   let started = 0;
   for (const project of projects) {
     const facets = await listTopicFacets(project.projectId);
+    const backfill = await readTopicFacetBackfill(project.projectId);
     for (const rule of await listTopicRules(project.projectId, {
       activeOnly: true,
     })) {
@@ -93,6 +96,12 @@ export async function scheduleNightlyTopicRefits(
         isTopicRuleSetupActive(
           await readTopicRuleSetup(project.projectId, rule.id),
         )
+      )
+        continue;
+      // A facet update's backfill refits the rule's maps itself.
+      if (
+        isTopicFacetBackfillActive(backfill) &&
+        backfill?.ruleIds.includes(rule.id)
       )
         continue;
       for (const facet of facets) {
@@ -228,20 +237,20 @@ async function refitRuleFacet({
     });
     return false;
   }
-  await createTopicRun({
-    ...run,
-    config: {
-      ...embedding,
-      // The fit loads a stable sample of the rule's summaries in this window.
-      timeRange: {
-        from: new Date(
-          now.getTime() - TOPICS_MAX_SELECTION_RANGE_MS,
-        ).toISOString(),
-        to: now.toISOString(),
-      },
-    },
+  // After a facet update, a quiet map would never reach the usual minimum and stop placing new traces.
+  const published = previous
+    ? null
+    : await getTopicRuleMap(projectId, ruleId, facet.facetId);
+  await startRuleRefit({
+    runId,
+    projectId,
+    ruleId,
+    facet,
+    embeddingConfig,
+    now,
+    priority: NIGHTLY_REFIT_PRIORITY,
+    smallSample: !!published && published.facetVersion < facet.version,
   });
-  await enqueueTopicRuleRefit(projectId, runId, NIGHTLY_REFIT_PRIORITY);
   recordIncrement("langfuse.topics.nightly_refits", 1, { outcome: "started" });
   logger.info("Started nightly Topics refit", {
     projectId,
@@ -252,6 +261,53 @@ async function refitRuleFacet({
     firstMap: previous === null,
   });
   return true;
+}
+
+/** Creates a pending refit of the rule's map over the selection range and enqueues it. */
+export async function startRuleRefit({
+  runId,
+  projectId,
+  ruleId,
+  facet,
+  embeddingConfig,
+  now,
+  priority,
+  provisional = false,
+  smallSample = false,
+}: {
+  runId: string;
+  projectId: string;
+  ruleId: string;
+  facet: TopicFacetRef;
+  embeddingConfig: TopicEmbeddingConfig;
+  now: Date;
+  priority?: number;
+  /** The next nightly refit then includes summaries that finish later. */
+  provisional?: boolean;
+  /** Fits below the usual minimum of summaries, as a manual refresh does. */
+  smallSample?: boolean;
+}) {
+  await createTopicRun({
+    id: runId,
+    projectId,
+    facetId: facet.facetId,
+    facetVersion: facet.version,
+    ruleId,
+    config: {
+      embeddingModel: embeddingConfig.embeddingModel,
+      dimensions: embeddingConfig.embeddingDimensions,
+      // The fit loads a stable sample of the rule's summaries in this window.
+      timeRange: {
+        from: new Date(
+          now.getTime() - TOPICS_MAX_SELECTION_RANGE_MS,
+        ).toISOString(),
+        to: now.toISOString(),
+      },
+      ...(provisional ? { provisional: true } : {}),
+      ...(smallSample ? { refresh: true } : {}),
+    },
+  });
+  await enqueueTopicRuleRefit(projectId, runId, priority);
 }
 
 /** The rule's map of this facet version and embedding, which a refit continues. */

@@ -18,7 +18,7 @@ export function GatewayDefaultBudgetTag({
     <CustomTooltip
       content={
         <span className="flex flex-col gap-0.5">
-          <span className="font-medium">Default budget</span>
+          <span className="font-bold">Default budget</span>
           <span className="text-muted-foreground text-xs">
             {descriptionBySubject[subject]}
           </span>

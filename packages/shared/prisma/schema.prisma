@@ -1464,6 +1464,7 @@ model EvaluatorVersion {
   sourceCode         String?                      @map("source_code") @db.VarChar(262144)
   sourceCodeLanguage EvaluatorSourceCodeLanguage? @map("source_code_language")
   questions          Json?
+  // Catalog version a built-in Topics facet version was created from; null for custom facets and older rows.
 
   topicClusteringRuns TopicClusteringRun[]
 
@@ -2604,4 +2605,26 @@ model TopicClusteringRun {
   @@index([projectId, ruleId, facetId, status], map: "topic_clustering_runs_rule_serving_map_idx")
   @@index([projectId, batchActionId])
   @@map("topic_clustering_runs")
+}
+
+enum EncryptionKeyStatus {
+  ACTIVE
+  DECRYPT_ONLY
+}
+
+// Instance data keys for application-level encryption (EE), one row per
+// version. Keys are stored only wrapped by a key-encryption key; `provider`
+// and `kekRef` name the provider and KEK that unwrap them. Unwrapped keys live
+// only in process memory.
+model EncryptionKey {
+  id         String              @id @default(cuid())
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @default(now()) @updatedAt @map("updated_at")
+  version    Int                 @unique
+  wrappedKey Bytes               @map("wrapped_key")
+  provider   String
+  kekRef     String              @map("kek_ref")
+  status     EncryptionKeyStatus @default(ACTIVE)
+
+  @@map("encryption_keys")
 }

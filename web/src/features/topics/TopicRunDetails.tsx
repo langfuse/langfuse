@@ -320,8 +320,8 @@ export function TopicRunDetails({
           )}
         </div>
         <dl className="grid grid-cols-[1fr_auto] gap-x-2.5 gap-y-1 text-xs">
-          <dt className="font-medium">{estimatedTopicCostLabel}</dt>
-          <dd className="text-right font-mono font-medium">
+          <dt className="font-bold">{estimatedTopicCostLabel}</dt>
+          <dd className="text-right font-mono font-bold">
             {formatTopicRunCost(costs)}
           </dd>
           <dt className="text-muted-foreground">Summaries and embeddings</dt>
