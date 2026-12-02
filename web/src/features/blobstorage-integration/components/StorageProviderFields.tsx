@@ -97,6 +97,16 @@ export const StorageProviderFields = ({
     return "The S3 bucket name";
   })();
 
+  const accessKeyIdLabel = ((): string => {
+    if (integrationType === "AZURE_BLOB_STORAGE") {
+      return "Storage Account Name";
+    }
+    if (integrationType === "S3") {
+      return "AWS Access Key ID";
+    }
+    return "Access Key ID";
+  })();
+
   const accessKeyIdDescription = ((): string => {
     if (integrationType === "AZURE_BLOB_STORAGE") {
       return "Your Azure storage account name";
@@ -107,6 +117,16 @@ export const StorageProviderFields = ({
         : "Your AWS IAM user access key ID";
     }
     return "Access key for your S3-compatible storage";
+  })();
+
+  const secretAccessKeyLabel = ((): string => {
+    if (integrationType === "AZURE_BLOB_STORAGE") {
+      return "Storage Account Key";
+    }
+    if (integrationType === "S3") {
+      return "AWS Secret Access Key";
+    }
+    return "Secret Access Key";
   })();
 
   const secretAccessKeyDescription = ((): string => {
@@ -409,14 +429,7 @@ export const StorageProviderFields = ({
           render={({ field }) => (
             <FormItem>
               <FormLabel>
-                {integrationType === "AZURE_BLOB_STORAGE" &&
-                  "Storage Account Name"}
-                {integrationType !== "AZURE_BLOB_STORAGE" &&
-                  integrationType === "S3" &&
-                  "AWS Access Key ID"}
-                {integrationType !== "AZURE_BLOB_STORAGE" &&
-                  integrationType !== "S3" &&
-                  "Access Key ID"}
+                {accessKeyIdLabel}
                 {/* Show optional indicator for S3 types on self-hosted instances with entitlement */}
                 {isSelfHosted && integrationType === "S3" && (
                   <span className="text-muted-foreground"> (optional)</span>
@@ -439,14 +452,7 @@ export const StorageProviderFields = ({
           render={({ field }) => (
             <FormItem>
               <FormLabel>
-                {integrationType === "AZURE_BLOB_STORAGE" &&
-                  "Storage Account Key"}
-                {integrationType !== "AZURE_BLOB_STORAGE" &&
-                  integrationType === "S3" &&
-                  "AWS Secret Access Key"}
-                {integrationType !== "AZURE_BLOB_STORAGE" &&
-                  integrationType !== "S3" &&
-                  "Secret Access Key"}
+                {secretAccessKeyLabel}
                 {/* Show optional indicator for S3 types on self-hosted instances with entitlement */}
                 {isSelfHosted && integrationType === "S3" && (
                   <span className="text-muted-foreground"> (optional)</span>
