@@ -44,6 +44,7 @@ import {
   compileCustomNode,
   isRawReference,
   type ClickHouseSelectQueryNode,
+  type GroupingSetsForm,
   type LimitByNode,
   type WithFillNode,
 } from "./nodes";
@@ -61,27 +62,37 @@ const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
 
 const TUPLE_INDEX = /^[1-9][0-9]*$/;
 
+/** The misplaced-{@link GroupingSetsNode} error per form, naming its helper. */
+const GROUPING_SETS_PLACEMENT_ERRORS: Record<GroupingSetsForm, string> = {
+  sets: "GROUPING SETS compiles only as the one item of a GROUP BY: write .groupBy((eb) => [groupingSets([...])]) and put every key into a set.",
+  rollup:
+    "ROLLUP compiles only as the one item of a GROUP BY: write .groupBy((eb) => [rollup([...])]) and put every key into it.",
+  cube: "CUBE compiles only as the one item of a GROUP BY: write .groupBy((eb) => [cube([...])]) and put every key into it.",
+};
+
 /**
  * A {@link GroupingSetsNode} compiles only as the one item of a GROUP BY.
  * `ancestors` is the compiler's node stack, innermost last, read before the
- * GroupingSetsNode itself is pushed: in a GROUP BY it ends
- * `… > GroupByNode > GroupByItemNode`, so `at(-1)` is the item wrapping it
- * and `at(-2)` must be a GroupByNode with one item. Chained `.groupBy()`
- * calls merge into that one GroupByNode, so they count as more items.
- * Anywhere else it is not ClickHouse SQL: in a select list, WHERE, HAVING,
- * ORDER BY or a set of its own, or beside a plain key
- * (`group by a, grouping sets ((b))`).
+ * GroupingSetsNode itself is pushed:
+ * - `at(-1)` is the GroupByItemNode wrapping it;
+ * - `at(-2)` must be a GroupByNode with one item. Chained `.groupBy()` calls
+ *   merge into that one GroupByNode, so they count as more items.
+ *
+ * Anywhere else it is not ClickHouse SQL, and the error names the node's form
+ * and its helper:
+ * - in a select list, WHERE, HAVING or ORDER BY;
+ * - inside a set of its own;
+ * - beside a plain key (`group by a, grouping sets ((b))`, `group by a, rollup(b)`).
  */
 function assertGroupingSetsPlacement(
+  node: GroupingSetsNode,
   ancestors: ReadonlyArray<OperationNode>,
 ): void {
   const groupBy = ancestors.at(-2);
   if (groupBy && GroupByNode.is(groupBy) && groupBy.items.length === 1) {
     return;
   }
-  throw new QueryCompileError(
-    "GROUPING SETS compiles only as the one item of a GROUP BY: write .groupBy((eb) => [groupingSets([...])]) and put every key into a set.",
-  );
+  throw new QueryCompileError(GROUPING_SETS_PLACEMENT_ERRORS[node.form]);
 }
 
 /**
@@ -351,7 +362,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
       const custom = asCustomNode(node);
       if (!custom) return parentVisit(node);
       if (GroupingSetsNode.is(custom)) {
-        assertGroupingSetsPlacement(self.nodeStack);
+        assertGroupingSetsPlacement(custom, self.nodeStack);
       }
       self.nodeStack.push(node);
       compileCustomNode(
