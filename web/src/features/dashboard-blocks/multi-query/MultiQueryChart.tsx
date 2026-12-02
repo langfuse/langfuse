@@ -60,6 +60,16 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
               </p>
               <div className="space-y-4">
                 {active.queries.map((source) => {
+                  if (source.view === "billable-units")
+                    return (
+                      <p
+                        key={source.id}
+                        className="text-muted-foreground text-sm"
+                      >
+                        {source.label} · Billing records do not have a record
+                        table to explore.
+                      </p>
+                    );
                   const query = runtime.plan?.queries.find(
                     (item) => item.source.id === source.id,
                   )?.query;
