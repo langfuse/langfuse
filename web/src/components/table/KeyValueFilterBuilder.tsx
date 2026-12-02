@@ -1,3 +1,6 @@
+import { operatorSelectValue } from "@/src/features/filters/fns/operatorSelectValue";
+import { parseOperatorSelectValue } from "@/src/features/filters/fns/parseOperatorSelectValue";
+import { textAndNumericOperatorOptions } from "@/src/features/filters/fns/textAndNumericOperatorOptions";
 import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "@/src/components/ui/button";
 import { Input } from "@/src/components/design-system/Input/Input";
@@ -14,11 +17,6 @@ import {
   numericRowText,
   parseNumericEntryValue,
 } from "@/src/features/filters/lib/sidebar-filter-actions";
-import {
-  operatorSelectValue,
-  parseOperatorSelectValue,
-  textAndNumericOperatorOptions,
-} from "@/src/features/filters/lib/numeric-operator-select";
 import { Plus, X } from "@langfuse/icons";
 import { cn } from "@/src/utils/tailwind";
 import type {

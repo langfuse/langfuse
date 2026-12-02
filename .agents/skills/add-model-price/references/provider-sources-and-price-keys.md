@@ -59,6 +59,13 @@ Model Availability" in `automated-audit.md` for the removal criteria.
 - **OpenAI Fast-mode "Specialized models" section** — Codex-family Fast-mode
   prices (for example `gpt-5.3-codex`) appear only in this section of the
   aggregate table, not on the model's own page.
+- **Catalog pages can hallucinate a model ID that does not exist** — a
+  `developers.openai.com/api/docs/models/all` summary once asserted a
+  `gpt-6.2-terra` row (quoting an icon filename that didn't match its own
+  quoted heading); its own per-model page 404s. Before adding or trusting a
+  model ID seen only in a catalog/listing summary, fetch
+  `developers.openai.com/api/docs/models/<model-id>` directly and confirm it
+  returns that exact model, not a 404.
 - **`gpt-5-chat-latest`** — Absent from the aggregate table; confirm it on its
   own model page.
 - **OpenAI Standard vs. Fine-tuning tables** — Base models with a legacy
@@ -291,8 +298,7 @@ need action.
 
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-11-30 | `gpt-5.6-sol` promotional pricing ($4/$0.40/$20) is guaranteed only through this date (corrected from an earlier recorded date of 2026-11-21). Re-check its price; the model's own page does not state the post-promotional rate.                                               |
-| 2026-12-01 | `gemini-2.5-pro` and `gemini-2.5-flash` shut down on Google AI Studio and auto-route to `gemini-3.8-flash` and `gemini-3.5-flash-lite` respectively, billed at the target model's rate. Remove both from `googleAIStudioModels` once the shutdown date has passed and is confirmed on the deprecations page; check the Vertex AI lifecycle page separately before touching `vertexAIModels` (AI Studio and Vertex retire on different schedules). `gemini-2.5-flash` is the current first (default) entry of `googleAIStudioModels` and `gemini-2.5-pro` (next in the array) shares the same shutdown date, so removing both at once needs a human to pick the new default; report it as unresolved instead of silently promoting another entry. |
+| 2026-12-01 | `gemini-2.5-pro` and `gemini-2.5-flash` are confirmed deprecated and no longer selectable in Google AI Studio (auto-routing to `gemini-3.8-flash` and `gemini-3.5-flash-lite` respectively, per `aistudio.google.com/docs/models`). `gemini-2.5-flash` is the current first (default) entry of `googleAIStudioModels` and `gemini-2.5-pro` (next in the array) shares the same status, so removing both at once needs a human to pick the new default; report it as unresolved instead of silently promoting another entry. Check the Vertex AI lifecycle page separately before touching `vertexAIModels` (AI Studio and Vertex retire on different schedules; Vertex's lifecycle page remains unreachable, see "Official Model Lifecycle Sources"). |
 | 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`.                                                                         |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
