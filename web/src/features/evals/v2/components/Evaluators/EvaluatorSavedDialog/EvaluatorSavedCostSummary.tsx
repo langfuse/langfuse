@@ -5,7 +5,7 @@ import {
 } from "@langfuse/shared";
 import { InfoIcon } from "@langfuse/icons";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Slider } from "@/src/components/ui/Slider";
 import {
   SAMPLING_SLIDER_MIN,
@@ -76,7 +76,7 @@ export function EvaluatorSavedCostSummary({
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-bold">Sampling</h3>
           {!onSamplingChange ? (
-            <InfoTooltip
+            <InfoHint
               label="Sampling is set by the selected rule"
               content="The sampling rate is inherited from the selected rule. You can edit it directly in the rule."
             />

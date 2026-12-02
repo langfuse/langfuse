@@ -1,7 +1,7 @@
 import preview from "../../../../.storybook/preview";
-import { InfoTooltip } from "./InfoTooltip";
+import { InfoHint } from "./InfoHint";
 
-const meta = preview.meta({ component: InfoTooltip });
+const meta = preview.meta({ component: InfoHint });
 
 export const Default = meta.story({
   args: {

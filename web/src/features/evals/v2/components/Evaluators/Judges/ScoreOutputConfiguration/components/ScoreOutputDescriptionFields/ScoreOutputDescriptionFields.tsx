@@ -3,7 +3,7 @@ import { ChevronDown } from "@langfuse/icons";
 
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { cn } from "@/src/utils/tailwind";
 import {
   DEFAULT_REASONING_DESCRIPTION,
@@ -24,10 +24,7 @@ function DescriptionLabel({
       {children}
       <span className="text-muted-foreground font-normal">(optional)</span>
       {!disabled ? (
-        <InfoTooltip
-          label={`About ${children.toLowerCase()}`}
-          content={tooltip}
-        />
+        <InfoHint label={`About ${children.toLowerCase()}`} content={tooltip} />
       ) : null}
     </Label>
   );

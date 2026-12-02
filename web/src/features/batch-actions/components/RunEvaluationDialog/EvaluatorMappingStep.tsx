@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 
 import { Card, CardContent } from "@/src/components/ui/card";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
@@ -114,7 +114,7 @@ function EvaluatorMappingStepWithCosts({
             <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
               ≈ {usdFormatter(totalCostUsd, 2, 2)}
             </p>
-            <InfoTooltip
+            <InfoHint
               label="About total estimated LLM costs"
               content="Sum of the available LLM cost estimates for this run."
             />

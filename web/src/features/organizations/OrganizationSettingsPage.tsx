@@ -2,7 +2,7 @@
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -238,7 +238,7 @@ const getOrganizationSettingsPages = ({
           toolbarContent={
             <div className="flex items-center gap-1">
               <Header title="Organization LLM Connections" className="mb-0!" />
-              <InfoTooltip
+              <InfoHint
                 label="About organization connections"
                 content="Connections are available to all current and future projects. Project connections with the same provider take precedence."
               />

@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 
 import { AIAssistedInput } from "@/src/components/ui/AIAssistedInput";
 import { Label } from "@/src/components/ui/label";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 
 export function NameStep({
@@ -46,7 +46,7 @@ export function NameStep({
           >
             Name
             {variant === "default" ? (
-              <InfoTooltip
+              <InfoHint
                 label="About evaluator names"
                 content="The evaluator name is also used as the score name for the scores it produces."
               />

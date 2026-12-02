@@ -4,7 +4,7 @@ import { InfoIcon } from "@langfuse/icons";
 
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 
-export function InfoTooltip({
+export function InfoHint({
   label,
   content,
 }: {

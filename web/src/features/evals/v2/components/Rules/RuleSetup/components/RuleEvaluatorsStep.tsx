@@ -18,7 +18,7 @@ import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { api, sendAsPostOption } from "@/src/utils/api";
 import { useRuleCostEstimate } from "@/src/features/evals/v2/hooks/useRuleCostEstimate";
 import { usdFormatter } from "@/src/utils/numbers";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 
 export function RuleEvaluatorsStep({
   projectId,
@@ -111,7 +111,7 @@ export function RuleEvaluatorsStep({
               <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
                 ≈ {usdFormatter(totalCostUsd, 2, 2)}
               </p>
-              <InfoTooltip
+              <InfoHint
                 label="About total estimated LLM costs"
                 content="Sum of the available weekly LLM cost estimates for attached evaluators."
               />

@@ -7,7 +7,7 @@ import { Sparkles } from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Label } from "@/src/components/ui/label";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
 import { DecisionModelQuestionCard } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelQuestionCard/DecisionModelQuestionCard";
@@ -104,7 +104,7 @@ export function DecisionModelQuestionList({
       <Label className="text-muted-foreground flex items-baseline gap-1.5">
         Questions
         <span className="inline-flex self-center">
-          <InfoTooltip
+          <InfoHint
             label="About questions"
             content="Each question is one snap judgment about the state and writes one score. All questions are answered in a single model call, so a second or tenth question costs only its own tokens."
           />

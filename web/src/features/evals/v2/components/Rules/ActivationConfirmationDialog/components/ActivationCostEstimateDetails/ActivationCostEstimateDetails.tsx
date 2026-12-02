@@ -1,5 +1,5 @@
 import { Slider } from "@/src/components/ui/Slider";
-import { InfoTooltip } from "@/src/components/design-system/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import {
   SAMPLING_SLIDER_MIN,
   SAMPLING_SLIDER_STEP,
@@ -49,7 +49,7 @@ export function ActivationCostEstimateDetails({
         <div>
           <div className="flex items-center gap-1.5">
             <p className="text-sm font-bold">Cost estimation</p>
-            <InfoTooltip label="About cost estimation" content={description} />
+            <InfoHint label="About cost estimation" content={description} />
           </div>
           <p className="text-muted-foreground text-sm">
             Review the expected cost before running this evaluator
@@ -65,7 +65,7 @@ export function ActivationCostEstimateDetails({
           <div className="space-y-2">
             <div className="flex items-center gap-1.5">
               <p className="text-sm font-bold">Sampling rate</p>
-              <InfoTooltip
+              <InfoHint
                 label="About sampling rate"
                 content="The percentage of matching observations that will be evaluated. Lower sampling rates reduce evaluation volume and cost."
               />
