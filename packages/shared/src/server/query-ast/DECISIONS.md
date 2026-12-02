@@ -86,7 +86,7 @@ Decided: 2026-11-16 · PRs: #18868, #20194
 
 **Consequences:** A new ClickHouse function needs an allowlist entry ([Escape hatches](./README.md#escape-hatches-and-their-cost)).
 
-**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `functions.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim"), `functions.test.ts` ("function allowlist").
+**Enforced in:** `compiler.ts:assertPlainName`, `compiler.ts:ClickHouseQueryCompiler.visitCollate`, `functionGuard.ts:FunctionAllowlistPlugin`; `nodes.test.ts` ("names the compiler writes verbatim"), `functions.test.ts` ("function allowlist").
 
 ## DR-008 · Caller values bind with the column's type; only code constants inline
 
