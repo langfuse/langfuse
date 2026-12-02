@@ -18,10 +18,11 @@
  *                     converted-to-paid date (= billing cycle anchor, set from
  *                     the first paid subscription). Manual cloudConfig.plan
  *                     orgs send their tier but no conversion date; sales owns
- *                     those records in SFDC. Orgs that have had a
- *                     ClickHouse Billing plan also send their ClickHouse org
- *                     id (clickhouseOrgId), which links the Langfuse org to
- *                     its billing org in SFDC. Also persists
+ *                     those records in SFDC. Orgs with a ClickHouse org
+ *                     (cloudConfig.clickhouse.organizationId, persisted at
+ *                     checkout-session creation, so abandoned checkouts
+ *                     included) also send it as clickhouseOrgId, which links
+ *                     the Langfuse org to its billing org in SFDC. Also persists
  *                     organizations.sfdc_org_id. On delivery failure the
  *                     org's members are NOT processed (SFDC needs the Account
  *                     before member bridges, as the live sync enforces) and
@@ -124,8 +125,7 @@
  *                              the last n minutes (reduces the resurrection
  *                              race vs the live sync; Leads still sent)
  *   --billing-org-links-only   send only upsertOrg, and only for orgs that
- *                              have a ClickHouse Billing org to link (see
- *                              getBillingClickhouseOrgId). Skips member Leads,
+ *                              have a ClickHouse org. Skips member Leads,
  *                              bridges, and the orphan sweep. Every org it
  *                              sends is logged, and the run ends with the
  *                              orgId,clickhouseOrgId list. Runs without
@@ -237,23 +237,6 @@ function parseCli(): Cli {
     skipRecentMinutes: toInt(values["skip-recent-minutes"] as string, 0),
     billingOrgLinksOnly,
   };
-}
-
-/**
- * ClickHouse org to link as the org's SFDC billing org, or undefined. Checkout
- * session creation persists `clickhouse.organizationId` before the customer
- * pays, so the id alone also marks abandoned checkouts. Require evidence of a
- * plan: `attachedPlanId` while one is attached, or `lastEventCreatedAt`, which
- * only CHB webhooks write and which survives cancellation.
- */
-function getBillingClickhouseOrgId(
-  cloudConfig: ReturnType<typeof parseDbOrg>["cloudConfig"],
-): string | undefined {
-  const clickhouse = cloudConfig?.clickhouse;
-  if (!clickhouse) return undefined;
-  return clickhouse.attachedPlanId || clickhouse.lastEventCreatedAt
-    ? clickhouse.organizationId
-    : undefined;
 }
 
 /** One org id per row; #-comments, blanks, and a lone header row tolerated. */
@@ -444,7 +427,7 @@ async function main() {
       return;
     }
     const parsedOrg = parseDbOrg(org);
-    const clickhouseOrgId = getBillingClickhouseOrgId(parsedOrg.cloudConfig);
+    const clickhouseOrgId = parsedOrg.cloudConfig?.clickhouse?.organizationId;
     if (cli.billingOrgLinksOnly && !clickhouseOrgId) {
       counts.orgsSkippedNoBillingOrg++;
       return;
