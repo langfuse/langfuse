@@ -26,20 +26,20 @@ function setup() {
 }
 
 describe("createEvalOnboardingAnalytics", () => {
-  it("emits each step once, stamped with the evaluator type and target at the time", () => {
+  it("emits each step once per test target, stamped with the evaluator type at the time", () => {
     const { analytics, capture, setEvaluatorType, setTargetObject } = setup();
 
-    analytics.completeStep({ stepName: "evaluator_name_updated" });
+    analytics.completeStep({ stepName: "evaluator_tested" });
     setEvaluatorType("CODE");
+    analytics.completeStep({ stepName: "evaluator_tested" });
     setTargetObject("trace_transcript");
-    analytics.completeStep({ stepName: "evaluator_name_updated" });
     analytics.completeStep({ stepName: "evaluator_tested" });
 
     expect(capture.mock.calls).toEqual([
       [
         "eval:onboarding_step_completed",
         {
-          stepName: "evaluator_name_updated",
+          stepName: "evaluator_tested",
           evaluatorType: "LLM_AS_JUDGE",
           targetObject: "event",
         },
