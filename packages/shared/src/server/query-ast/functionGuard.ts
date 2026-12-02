@@ -32,7 +32,7 @@ const DENIED_PREFIXES: readonly string[] = [
   "dict",
   "file",
   "getmacro",
-  "getserverport",
+  "getserver",
   "getsetting",
   "hdfs",
   "joinget",
