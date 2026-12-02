@@ -113,7 +113,7 @@ const VERDICTS: Record<Mode, [number, string, string]> = {
   loop: [
     0.64,
     "Tool loop",
-    "search_hotels called 5 times in a row with the same city and nights before the agent moved on.",
+    "search_hotels called {hotels} times in a row with the same city and nights before the agent moved on.",
   ],
   skip: [
     0.42,
@@ -240,7 +240,8 @@ function buildRun(
   if (mode === "loop") {
     sequence = [
       "search_flights",
-      ...Array<Tool>(5).fill("search_hotels"),
+      // a real loop: 8-15 near-identical hotel searches before moving on
+      ...Array<Tool>(8 + ((index * 5) % 8)).fill("search_hotels"),
       "check_weather",
       "check_budget",
     ];
