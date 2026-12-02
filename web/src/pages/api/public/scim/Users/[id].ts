@@ -14,12 +14,10 @@ import { Prisma, prisma, type User, type Role } from "@langfuse/shared/src/db";
 import { logger, withSerializableRetry } from "@langfuse/shared/src/server";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
-  InvalidRequestError,
   isBaseError,
   LangfuseConflictError,
   hasEntitlementBasedOnPlan,
 } from "@langfuse/shared";
-import { z } from "zod";
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/ownershipChange";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
@@ -27,63 +25,17 @@ import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import {
+  readActive,
+  readRole,
+  readScimUser,
+  readUserPatch,
+  SCIM_USER_SCHEMA,
+} from "@/src/features/scim/server/user";
 
-const ScimRole = z.enum([
-  "OWNER",
-  "ADMIN",
-  "MEMBER",
-  "VIEWER",
-  "NONE",
-  "AI_GATEWAY",
-]);
-
-// First role of `roles`: ["ADMIN"] (Okta) or [{ value: "ADMIN" }] (Entra).
-// Undefined means "no explicit role requested".
-function parseScimRole(roles: unknown): Role | undefined {
-  const first = [roles].flat()[0] as { value?: unknown } | undefined;
-  return ScimRole.safeParse(first?.value ?? first).data;
-}
-
-// PatchOp operations (RFC 7644 3.5.2), reduced to the attributes Langfuse
-// stores: `active` and `roles`. Other attributes are accepted and ignored.
-function parsePatchOperations(operations: Record<string, unknown>[]) {
-  const patch: { active?: boolean; role?: Role } = {};
-  for (const { op, path, value } of operations) {
-    const verb = String(op).toLowerCase();
-    if (!["add", "replace", "remove"].includes(verb)) {
-      throw new InvalidRequestError(`Unsupported PATCH op: ${String(op)}`);
-    }
-    if (verb === "remove") continue;
-
-    // Entra: { path: "active", value: "False" }, Okta: { value: { active: false } }
-    const attrs = path ? { [attributeName(String(path))]: value } : value;
-    if (!attrs || typeof attrs !== "object") {
-      throw new InvalidRequestError(
-        "A PATCH op without path needs an object value",
-      );
-    }
-    for (const [name, attr] of Object.entries(attrs)) {
-      if (name.toLowerCase() === "active") patch.active = parseBoolean(attr);
-      if (name.toLowerCase() === "roles") patch.role = parseScimRole(attr);
-    }
-  }
-  return patch;
-}
-
-// "urn:...:core:2.0:User:active" -> "active", 'roles[primary eq "True"].value' -> "roles"
-function attributeName(path: string) {
-  return path
-    .replace(/^urn:ietf:params:scim:schemas:core:2\.0:User:/i, "")
-    .split(/[.[]/)[0];
-}
-
-// Entra sends "True"/"False" unless the aadOptscim062020 flag is set
-function parseBoolean(value: unknown) {
-  const flag = String(value).toLowerCase();
-  if (flag !== "true" && flag !== "false") {
-    throw new InvalidRequestError("'active' must be a boolean");
-  }
-  return flag === "true";
+async function renameUser(user: User, name: string | undefined) {
+  if (!name || name === user.name) return user;
+  return prisma.user.update({ where: { id: user.id }, data: { name } });
 }
 
 type ProvisionOutcome =
@@ -524,7 +476,7 @@ async function handleGet(
   // Transform to SCIM format
   // With NextJS 15, we can't return NextApiResponse objects anymore
   res.status(200).json({
-    schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+    schemas: [SCIM_USER_SCHEMA],
     id: user.id,
     userName: user.email,
     name: {
@@ -570,44 +522,13 @@ async function handlePatch(
     }
   }
 
-  // Validate the request body
-  if (
-    !body.schemas ||
-    !Array.isArray(body.schemas) ||
-    !body.schemas.includes("urn:ietf:params:scim:api:messages:2.0:PatchOp")
-  ) {
-    logger.warn(
-      "[SCIM] Invalid request body. Must include 'schemas' with 'urn:ietf:params:scim:api:messages:2.0:PatchOp'.",
-      body,
-    );
-    return res.status(400).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail:
-        "Invalid request body. Must include 'schemas' with 'urn:ietf:params:scim:api:messages:2.0:PatchOp'.",
-      status: 400,
-    });
-  }
+  const { active, role, name } = readUserPatch(body);
 
-  // Check for operations
-  if (!body.Operations || !Array.isArray(body.Operations)) {
-    logger.warn(
-      "[SCIM] Invalid request body. Must include 'Operations' array with at least one operation.",
-      body,
-    );
-    return res.status(400).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail:
-        "Invalid request body. Must include 'Operations' array with at least one operation.",
-      status: 400,
-    });
-  }
-
-  const { active, role } = parsePatchOperations(body.Operations);
-
-  // Only provisioning may target a user outside the organization
   if (active !== true && !(await requireOrgMembership(res, orgId, user.id))) {
     return;
   }
+
+  const current = await renameUser(user, name);
 
   if (active === false) {
     await deprovisionOrReject(user.id, orgId, apiKeyId, user.email, ctx);
@@ -618,8 +539,7 @@ async function handlePatch(
     return;
   }
 
-  if (active || role) {
-    // Without a role, an existing membership keeps its role
+  if (active === true || role !== undefined) {
     const outcome = await provisionMembership({
       userId: user.id,
       orgId,
@@ -631,7 +551,7 @@ async function handlePatch(
     logScimProvision(outcome, user.id, orgId, "PATCH");
   }
 
-  await handleGet(req, res, user, orgId);
+  await handleGet(req, res, current, orgId);
 }
 
 // PUT - Update user details
@@ -659,20 +579,15 @@ async function handlePut(
     }
   }
 
-  // Validate that it's a SCIM user object
-  if (
-    !body.schemas ||
-    !Array.isArray(body.schemas) ||
-    !body.schemas.includes("urn:ietf:params:scim:schemas:core:2.0:User")
-  ) {
+  const resource = readScimUser(body);
+  if (!resource.schemas.includes(SCIM_USER_SCHEMA)) {
     logger.warn(
-      "[SCIM] Invalid request body. Must include 'schemas' with 'urn:ietf:params:scim:schemas:core:2.0:User'.",
+      `[SCIM] Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
       body,
     );
     return res.status(400).json({
       schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail:
-        "Invalid request body. Must include 'schemas' with 'urn:ietf:params:scim:schemas:core:2.0:User'.",
+      detail: `Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
       status: 400,
     });
   }
@@ -680,13 +595,13 @@ async function handlePut(
   // A caller may only observe or mutate a user already tied to their
   // organization. The sole exception is provisioning (active:true), which
   // legitimately references a global user id in order to add the user.
-  const isProvisioning = body.active === true;
-  if (!isProvisioning && !(await requireOrgMembership(res, orgId, user.id))) {
+  // Roles-only PUTs are not provisioning: a missing membership stays a 404.
+  const active = readActive(resource.active);
+  if (active !== true && !(await requireOrgMembership(res, orgId, user.id))) {
     return;
   }
+  const current = await renameUser(user, resource.name);
 
-  // Handle active status for provisioning/deprovisioning.
-  //
   // `active: true` ensures the user is provisioned. An explicit `roles` value is
   // honoured (the membership is created or updated to that role). When `roles`
   // is omitted we create a default NONE membership if one is missing but leave
@@ -695,44 +610,37 @@ async function handlePut(
   //
   // Okta profile pushes send `roles` without `active`. The membership check
   // above guarantees the user is already a member, so a roles-only PUT is
-  // handled like `active: true`.
-  const isRolesOnlyUpdate =
-    body.active === undefined && body.roles !== undefined;
-  const effectiveActive = isRolesOnlyUpdate ? true : body.active;
-  if (typeof effectiveActive === "boolean") {
-    if (effectiveActive) {
-      const outcome = await provisionMembership({
-        userId: user.id,
-        orgId,
-        apiKeyId,
-        email: user.email,
-        role: parseScimRole(body.roles),
-        ctx,
-      });
-      logScimProvision(outcome, user.id, orgId, "PUT");
-    } else {
-      // Deprovision atomically: check + delete in one Serializable txn.
-      await deprovisionOrReject(user.id, orgId, apiKeyId, user.email, ctx);
-      logger.info(
-        `[SCIM] Deprovisioned user ${user.id} from org ${orgId} via PUT`,
-      );
-    }
+  // handled like `active: true`. `active` accepts the boolean and the
+  // "True"/"False" string Entra sends on PUT.
+  const rolesOnly = !resource.activeProvided && resource.rolesProvided;
+  const effectiveActive = rolesOnly ? true : active;
+  if (effectiveActive === true) {
+    const outcome = await provisionMembership({
+      userId: user.id,
+      orgId,
+      apiKeyId,
+      email: user.email,
+      role: readRole(resource.roles),
+      ctx,
+    });
+    logScimProvision(outcome, user.id, orgId, "PUT");
+  } else if (effectiveActive === false) {
+    await deprovisionOrReject(user.id, orgId, apiKeyId, user.email, ctx);
+    logger.info(
+      `[SCIM] Deprovisioned user ${user.id} from org ${orgId} via PUT`,
+    );
   }
-
-  // For PUT operations, we could also update other user attributes like name
-  // if they are provided in the request body. For now, matching the existing
-  // feature set which only handles active status changes.
 
   // Return SCIM formatted user (abbreviated)
   // With NextJS 15, we can't return NextApiResponse objects anymore
   res.status(200).json({
-    schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-    id: user.id,
-    userName: user.email,
+    schemas: [SCIM_USER_SCHEMA],
+    id: current.id,
+    userName: current.email,
     meta: {
       resourceType: "User",
-      created: user.createdAt?.toISOString(),
-      lastModified: user.updatedAt?.toISOString(),
+      created: current.createdAt?.toISOString(),
+      lastModified: current.updatedAt?.toISOString(),
     },
   });
 }

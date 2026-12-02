@@ -3,12 +3,7 @@ import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import { z } from "zod";
-import {
-  isBaseError,
-  type Role,
-  hasEntitlementBasedOnPlan,
-} from "@langfuse/shared";
+import { isBaseError, hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { createOrgMembership } from "@langfuse/shared/memberships";
 import { assertValidOrgOwnershipChange } from "@/src/features/rbac/server/ownershipChange";
@@ -16,6 +11,11 @@ import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/a
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
+import {
+  readScimUser,
+  requireCreateRole,
+  SCIM_USER_SCHEMA,
+} from "@/src/features/scim/server/user";
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse,
@@ -114,7 +114,7 @@ export default async function handler(
       const scimUsers = userMapping
         .map((userMap) => userMap.user)
         .map((user) => ({
-          schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+          schemas: [SCIM_USER_SCHEMA],
           id: user.id,
           userName: user.email,
           name: {
@@ -175,7 +175,8 @@ export default async function handler(
       // even when password sync is disabled — rejecting it would break those
       // syncs. Users authenticate via SSO, or claim the account through the
       // password-reset flow.
-      const { userName, name, displayName, roles } = body;
+      const resource = readScimUser(body);
+      const { userName } = resource;
 
       if (!userName) {
         logger.warn("[SCIM] userName is required for user creation");
@@ -186,25 +187,7 @@ export default async function handler(
         });
       }
 
-      let role: Role = "NONE";
-      if (roles && Array.isArray(roles) && roles.length > 0) {
-        // ["ADMIN"] (Okta) or [{ value: "ADMIN" }] (Entra)
-        const roleValues = roles.map((r) => r?.value ?? r);
-        const roleSchema = z.array(
-          z.enum(["OWNER", "ADMIN", "MEMBER", "VIEWER", "NONE", "AI_GATEWAY"]),
-        );
-        const parsedRoles = roleSchema.safeParse(roleValues);
-        if (!parsedRoles.success) {
-          logger.warn("[SCIM] Invalid roles provided for user creation");
-          return res.status(400).json({
-            schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-            detail: `Invalid roles provided: ${JSON.stringify(roles)}, must be one of OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY`,
-            status: 400,
-          });
-        }
-        // Use the first valid role
-        role = parsedRoles.data[0];
-      }
+      const role = requireCreateRole(resource.roles);
 
       await assertValidOrgOwnershipChange({
         tx: prisma,
@@ -247,7 +230,7 @@ export default async function handler(
         },
         create: {
           email: normalizedEmail,
-          name: name?.formatted || displayName,
+          name: resource.name,
           v4BetaEnabled:
             env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "events_only" ||
             (env.LANGFUSE_MIGRATION_V4_WRITE_MODE === "dual" &&
@@ -289,7 +272,7 @@ export default async function handler(
 
       // Return SCIM formatted user
       return res.status(201).json({
-        schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+        schemas: [SCIM_USER_SCHEMA],
         id: user.id,
         userName: user.email,
         name: {

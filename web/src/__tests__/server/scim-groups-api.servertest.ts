@@ -543,6 +543,28 @@ describe("SCIM Groups API", () => {
       expect(flagged.status).toBe(200);
       expect(memberIds(flagged.body)).toEqual([carol]);
     });
+
+    it("accepts a schema-qualified group attribute path", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("qualified"),
+        members: [{ value: alice }, { value: bob }],
+      });
+      const renamed = uniqueName("qualified-renamed");
+      const updated = await patchGroup(created.body.id, [
+        {
+          op: "replace",
+          path: `${GROUP_SCHEMA}:displayName`,
+          value: renamed,
+        },
+        {
+          op: "remove",
+          path: `${GROUP_SCHEMA}:members[value eq "${bob}"]`,
+        },
+      ]);
+      expect(updated.status).toBe(200);
+      expect(updated.body.displayName).toBe(renamed);
+      expect(memberIds(updated.body)).toEqual([alice]);
+    });
   });
 
   describe("PUT /Groups/{id}", () => {

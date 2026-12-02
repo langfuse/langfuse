@@ -1511,6 +1511,14 @@ describe("SCIM API", () => {
         ]);
         expect(profile.status).toBe(200);
         expect(await membershipRole(testUserId)).toBe("MEMBER");
+        expect(
+          (
+            await prisma.user.findUnique({
+              where: { id: testUserId },
+              select: { name: true },
+            })
+          )?.name,
+        ).toBe("Pvlo");
 
         const appRole = await patchUser(testUserId, [
           {
@@ -1533,6 +1541,223 @@ describe("SCIM API", () => {
         ]);
         expect(disabled.status).toBe(204);
         expect(await membershipRole(testUserId)).toBeUndefined();
+      });
+
+      it("follows Entra PUT: role object and string active", async () => {
+        const email = `entra-put.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            userName: email,
+            active: true,
+            roles: [{ value: "MEMBER" }],
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        expect(await membershipRole(testUserId)).toBe("MEMBER");
+
+        const promoted = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${testUserId}`,
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            userName: email,
+            displayName: "Entra Put",
+            active: "True",
+            roles: [{ value: "ADMIN" }],
+          },
+          auth(),
+        );
+        expect(promoted.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("ADMIN");
+        expect(
+          (
+            await prisma.user.findUnique({
+              where: { id: testUserId },
+              select: { name: true },
+            })
+          )?.name,
+        ).toBe("Entra Put");
+
+        const disabled = await makeAPICall<{ id: string }>(
+          "PUT",
+          `/api/public/scim/Users/${testUserId}`,
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            active: "False",
+          },
+          auth(),
+        );
+        expect(disabled.status).toBe(200);
+        expect(disabled.body.id).toBe(testUserId);
+        expect(await membershipRole(testUserId)).toBeUndefined();
+      });
+
+      it("stores givenName and familyName when displayName is absent", async () => {
+        const email = `name.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{
+          id: string;
+          name: { formatted: string | null };
+        }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            userName: email,
+            name: { givenName: "Ada", familyName: "Lovelace" },
+            active: true,
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        expect(created.body.name.formatted).toBe("Ada Lovelace");
+      });
+    });
+
+    describe("handlers that already worked", () => {
+      const auth = () => createBasicAuthHeader(orgApiKey, orgSecretKey);
+      const userSchema = "urn:ietf:params:scim:schemas:core:2.0:User";
+      const patchSchema = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+
+      const roleOf = (userId: string) =>
+        prisma.organizationMembership
+          .findFirst({ where: { userId, orgId } })
+          .then((membership) => membership?.role);
+
+      const createUser = async (roles?: string[]) => {
+        const email = `contract.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string; userName: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            userName: email,
+            name: { formatted: "Contract User" },
+            emails: [{ primary: true, value: email, type: "work" }],
+            active: true,
+            password: "placeholder",
+            ...(roles ? { roles } : {}),
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        return { id: created.body.id, email };
+      };
+
+      it("creates a user with a string role and keeps that role on a role-less PUT", async () => {
+        const { id } = await createUser(["VIEWER"]);
+        expect(await roleOf(id)).toBe("VIEWER");
+        expect(
+          (
+            await prisma.user.findUnique({
+              where: { id },
+              select: { password: true },
+            })
+          )?.password,
+        ).toBeNull();
+
+        const kept = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${id}`,
+          {
+            schemas: [userSchema],
+            userName: "ignored@example.com",
+            active: true,
+          },
+          auth(),
+        );
+        expect(kept.status).toBe(200);
+        expect(await roleOf(id)).toBe("VIEWER");
+      });
+
+      it("updates the role from a PUT that sends roles and no active", async () => {
+        const { id } = await createUser(["VIEWER"]);
+        const updated = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${id}`,
+          {
+            schemas: [userSchema],
+            roles: ["ADMIN"],
+          },
+          auth(),
+        );
+        expect(updated.status).toBe(200);
+        expect(await roleOf(id)).toBe("ADMIN");
+      });
+
+      it("removes the membership on PUT active false and still returns the user", async () => {
+        const { id } = await createUser();
+        const removed = await makeAPICall<{ id: string }>(
+          "PUT",
+          `/api/public/scim/Users/${id}`,
+          {
+            schemas: [userSchema],
+            active: false,
+          },
+          auth(),
+        );
+        expect(removed.status).toBe(200);
+        expect(removed.body.id).toBe(id);
+        expect(await roleOf(id)).toBeUndefined();
+      });
+
+      it("keeps the role on a pathless active true and removes it on active false", async () => {
+        const { id } = await createUser(["MEMBER"]);
+        const kept = await makeAPICall(
+          "PATCH",
+          `/api/public/scim/Users/${id}`,
+          {
+            schemas: [patchSchema],
+            Operations: [{ op: "replace", value: { active: true } }],
+          },
+          auth(),
+        );
+        expect(kept.status).toBe(200);
+        expect(await roleOf(id)).toBe("MEMBER");
+
+        const removed = await makeAPICall(
+          "PATCH",
+          `/api/public/scim/Users/${id}`,
+          {
+            schemas: [patchSchema],
+            Operations: [{ op: "replace", value: { active: false } }],
+          },
+          auth(),
+        );
+        expect(removed.status).toBe(204);
+        expect(await roleOf(id)).toBeUndefined();
+      });
+
+      it("returns the user from GET and removes them on DELETE", async () => {
+        const { id, email } = await createUser();
+        const fetched = await makeAPICall<{ userName: string }>(
+          "GET",
+          `/api/public/scim/Users/${id}`,
+          undefined,
+          auth(),
+        );
+        expect(fetched.status).toBe(200);
+        expect(fetched.body.userName).toBe(email);
+
+        const deleted = await makeAPICall(
+          "DELETE",
+          `/api/public/scim/Users/${id}`,
+          undefined,
+          auth(),
+        );
+        expect(deleted.status).toBe(204);
+        expect(await roleOf(id)).toBeUndefined();
+
+        const missing = await makeAPICall(
+          "GET",
+          `/api/public/scim/Users/${id}`,
+          undefined,
+          auth(),
+        );
+        expect(missing.status).toBe(404);
       });
     });
 
