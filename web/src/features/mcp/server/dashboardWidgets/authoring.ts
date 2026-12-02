@@ -17,7 +17,7 @@ const definitionInput = z.object({
   config: z
     .looseObject({})
     .describe(
-      "Use getDashboardWidgetGuide for the complete schema and runnable examples. A chart has title, description, queries, display and optional formulas. Markdown has title and content. No tabs.",
+      "Use getDashboardWidgetGuide for the complete schema and runnable examples. A chart has title, description, queries, display and optional formulas. For Markdown, use an empty title and put headings and text in content. No tabs.",
     ),
 });
 const saveInput = z.object({
@@ -171,7 +171,7 @@ const [guideTool, guideHandler] = defineTool({
           version: 1,
           kind: "markdown",
           config: {
-            title: "Quality and coverage",
+            title: "",
             content:
               "## Quality and coverage\nCompare the same population and time range before interpreting a rate.",
           },

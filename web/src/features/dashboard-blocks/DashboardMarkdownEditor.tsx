@@ -8,6 +8,7 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Textarea } from "@/src/components/ui/textarea";
 import { DashboardMarkdown } from "./DashboardMarkdown";
+import { markdownEditorValues } from "./markdownEditorValues";
 
 const markdownFormSchema = dashboardMarkdownConfigSchema.refine(
   (config) => config.content.trim().length > 0,
@@ -36,12 +37,12 @@ export function DashboardMarkdownEditor({
     MarkdownConfig
   >({
     resolver: zodResolver(markdownFormSchema),
-    defaultValues: initial,
+    defaultValues: markdownEditorValues(initial),
     mode: "onChange",
   });
-  const [title, content] = useWatch({
+  const content = useWatch({
     control: form.control,
-    name: ["title", "content"],
+    name: "content",
   });
   const [tab, setTab] = useState("write");
   const formId = useId();
@@ -75,14 +76,6 @@ export function DashboardMarkdownEditor({
           density="compact"
           onSubmit={form.handleSubmit(onSave)}
         >
-          <Form.InputField
-            control={form.control}
-            name="title"
-            label="Title (optional)"
-            maxLength={255}
-            disabled={pending}
-            placeholder="Section title"
-          />
           <Tabs
             value={tab}
             onValueChange={(next) => {
@@ -92,41 +85,44 @@ export function DashboardMarkdownEditor({
             }}
           >
             <Tabs.List variant="underline">
-              <Tabs.Trigger value="write" label="Write" />
+              <Tabs.Trigger value="write" label="Markdown content" />
               <Tabs.Trigger value="preview" label="Preview" />
             </Tabs.List>
             <Tabs.Content value="write">
-              <div className="pt-3">
-                <Form.Field
-                  control={form.control}
-                  name="content"
-                  label="Markdown content"
-                  description="Supports headings, lists, links, and tables. Raw HTML is not rendered."
+              <div className="flex flex-col gap-2 pt-3">
+                <Textarea
+                  {...form.register("content")}
+                  aria-label="Markdown content"
+                  aria-describedby={`${formId}-help${form.formState.errors.content ? ` ${formId}-error` : ""}`}
+                  aria-invalid={Boolean(form.formState.errors.content)}
+                  disabled={pending}
+                  maxLength={100_000}
+                  rows={14}
+                  placeholder={
+                    "## What changed\nAdd context, links, or a decision for your team."
+                  }
+                />
+                <p
+                  id={`${formId}-help`}
+                  className="text-muted-foreground text-sm"
                 >
-                  {(field) => (
-                    <Textarea
-                      id={field.id}
-                      name={field.name}
-                      ref={field.ref}
-                      value={field.value}
-                      onChange={field.onChange}
-                      onBlur={field.onBlur}
-                      aria-describedby={field.inputDescribedById}
-                      aria-invalid={Boolean(field.error)}
-                      disabled={pending}
-                      maxLength={100_000}
-                      rows={14}
-                      placeholder={
-                        "## What changed\nAdd context, links, or a decision for your team."
-                      }
-                    />
-                  )}
-                </Form.Field>
+                  Supports headings, lists, links, and tables. Raw HTML is not
+                  rendered.
+                </p>
+                {form.formState.errors.content && (
+                  <p
+                    id={`${formId}-error`}
+                    role="alert"
+                    className="text-destructive text-sm"
+                  >
+                    {form.formState.errors.content.message}
+                  </p>
+                )}
               </div>
             </Tabs.Content>
             <Tabs.Content value="preview">
               <div className="pt-3">
-                <DashboardMarkdown title={title} content={content} />
+                <DashboardMarkdown title="" content={content} />
               </div>
             </Tabs.Content>
           </Tabs>
