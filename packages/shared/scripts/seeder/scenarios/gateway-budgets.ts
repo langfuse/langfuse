@@ -124,6 +124,42 @@ const ORGANIZATION_BUDGET: {
   usage: number;
 } = { interval: "MONTHLY", usage: 0.92 };
 
+/** Seeded groups for the Groups tab and inherited group budget badges on the Users tab. */
+const SEEDED_GROUPS: ReadonlyArray<{
+  slug: string;
+  displayName: string;
+  source: "MANUAL" | "SCIM";
+  memberRanks: number[];
+  budget: { interval: GatewaySpendLimitInterval; limitUsd: number } | null;
+}> = [
+  {
+    slug: "ml-engineering",
+    displayName: "ML Engineering",
+    source: "MANUAL",
+    memberRanks: [0, 1, 2, 4, 6],
+    budget: { interval: "MONTHLY", limitUsd: 300 },
+  },
+  {
+    slug: "customer-support",
+    displayName: "Customer Support",
+    source: "MANUAL",
+    // Overlaps rank 4 with ML Engineering to demonstrate highest-group-wins precedence.
+    memberRanks: [4, 7, 8, 9],
+    budget: { interval: "MONTHLY", limitUsd: 75 },
+  },
+  {
+    slug: "platform-infra",
+    displayName: "Platform Infra",
+    source: "SCIM",
+    memberRanks: [1, 2, 3],
+    budget: null,
+  },
+];
+
+const GROUP_BUDGET_COUNT = SEEDED_GROUPS.filter(
+  (group) => group.budget !== null,
+).length;
+
 /** Limit for a key whose window has no spend yet, e.g. on the first day of a month. */
 const FALLBACK_LIMIT_USD = 100;
 
@@ -134,7 +170,12 @@ const roundUpLimit = (usd: number) =>
 // The service key's traffic ranks it between the second and third user.
 const SERVICE_KEY_WEIGHT = 0.4;
 
-type SeededKey = { id: string; userId: string | null; weight: number };
+type SeededKey = {
+  id: string;
+  userId: string | null;
+  orgMembershipId: string | null;
+  weight: number;
+};
 
 const seededUser = (index: number) => {
   const first = FIRST_NAMES[index % FIRST_NAMES.length];
@@ -236,6 +277,7 @@ const ensureUsersAndKeys = async (params: {
         userId: null,
       }),
       userId: null,
+      orgMembershipId: null,
       weight: SERVICE_KEY_WEIGHT,
     },
   ];
@@ -248,7 +290,7 @@ const ensureUsersAndKeys = async (params: {
       select: { id: true },
     });
     // Gateway keys are authorized by the member's role assignments, not the membership row alone.
-    await findOrCreateOrgMembership(prisma, {
+    const membership = await findOrCreateOrgMembership(prisma, {
       orgId: params.organizationId,
       userId: user.id,
       role: "AI_GATEWAY",
@@ -262,6 +304,7 @@ const ensureUsersAndKeys = async (params: {
         userId: user.id,
       }),
       userId: user.id,
+      orgMembershipId: membership.id,
       // A few heavy users and a long tail, so per-user spend spans orders of magnitude.
       weight: 1 / (i + 1) ** 0.9,
     });
@@ -344,8 +387,10 @@ const run = async (
     sessionIds: [],
     counts: {
       users: userCount,
+      groups: SEEDED_GROUPS.length,
       keys: userCount + 1,
-      spendLimits: BUDGETS.length + USER_BUDGETS.length + 1,
+      spendLimits:
+        BUDGETS.length + USER_BUDGETS.length + GROUP_BUDGET_COUNT + 1,
       events,
     },
     links: [`${ctx.baseUrl}/organization/${project.orgId}/ai-gateway/budgets`],
@@ -494,6 +539,63 @@ const run = async (
     });
   }
 
+  const seededGroupIds: string[] = [];
+  for (const group of SEEDED_GROUPS) {
+    const groupId = `${ctx.idPrefix}-${project.orgId}-group-${group.slug}`;
+    seededGroupIds.push(groupId);
+    await prisma.group.upsert({
+      where: { id: groupId },
+      create: {
+        id: groupId,
+        orgId: project.orgId,
+        displayName: group.displayName,
+        source: group.source,
+        externalId: group.source === "SCIM" ? `scim-${groupId}` : null,
+      },
+      update: { displayName: group.displayName },
+    });
+    const orgMembershipIds = group.memberRanks.flatMap((rank) => {
+      const id = userKeysByRank[rank]?.orgMembershipId;
+      return id ? [id] : [];
+    });
+    if (orgMembershipIds.length > 0) {
+      await prisma.groupMembership.createMany({
+        data: orgMembershipIds.map((orgMembershipId) => ({
+          groupId,
+          orgMembershipId,
+        })),
+        skipDuplicates: true,
+      });
+    }
+    if (group.budget) {
+      await prisma.gatewaySpendLimit.deleteMany({
+        where: {
+          organizationId: project.orgId,
+          groupId,
+          interval: { not: group.budget.interval },
+        },
+      });
+      await prisma.gatewaySpendLimit.upsert({
+        where: {
+          organizationId_groupId_interval: {
+            organizationId: project.orgId,
+            groupId,
+            interval: group.budget.interval,
+          },
+        },
+        create: {
+          organizationId: project.orgId,
+          scope: "GROUP",
+          groupId,
+          interval: group.budget.interval,
+          limitUsd: group.budget.limitUsd,
+          countingStartedAt,
+        },
+        update: { limitUsd: group.budget.limitUsd, countingStartedAt },
+      });
+    }
+  }
+
   // One per organization by a partial unique index, which Prisma cannot upsert on.
   await prisma.gatewaySpendLimit.deleteMany({
     where: { organizationId: project.orgId, scope: "ORGANIZATION" },
@@ -518,6 +620,9 @@ const run = async (
       },
       "uniqExact(span_id)",
     ),
+    groups: await prisma.group.count({
+      where: { orgId: project.orgId, id: { in: seededGroupIds } },
+    }),
     spendLimits: await prisma.gatewaySpendLimit.count({
       where: {
         OR: [
@@ -534,6 +639,10 @@ const run = async (
               ),
             },
           },
+          {
+            organizationId: project.orgId,
+            groupId: { in: seededGroupIds },
+          },
           { organizationId: project.orgId, scope: "ORGANIZATION" },
         ],
       },
@@ -547,6 +656,11 @@ const run = async (
       verified.events > events
         ? "an earlier run with larger --days or --requests-per-day left rows under this prefix; pass a fresh --id-prefix"
         : undefined,
+    );
+  }
+  if (verified.groups !== summary.counts.groups) {
+    throw new SeedError(
+      `Readback mismatch: expected ${summary.counts.groups} groups, found ${verified.groups}`,
     );
   }
   if (verified.spendLimits !== summary.counts.spendLimits) {
