@@ -95,7 +95,11 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             // A typed query takes the first Escape, so handlers around the
             // field only see the key once it is empty. Layers that dismiss
             // from a document capture listener still close on that keystroke.
-            if (event.key === "Escape" && value !== "") {
+            if (
+              event.key === "Escape" &&
+              value !== "" &&
+              !event.nativeEvent.isComposing
+            ) {
               event.preventDefault();
               event.stopPropagation();
               onChange("");

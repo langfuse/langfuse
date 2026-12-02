@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fireEvent, fn, userEvent, within } from "storybook/test";
 import preview from "../../../../../.storybook/preview";
 import {
   DropdownMenuRadioGroup,
@@ -139,9 +139,12 @@ export const TestEscapeClearsFirst = meta.story({
     </div>
   ),
   play: async ({ args, canvasElement }) => {
-    onOuterKeyDown.mockClear();
     const input = within(canvasElement).getByRole("searchbox");
     await userEvent.click(input);
+    // Escape during IME composition cancels the candidate, not the query.
+    await fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    await expect(input).toHaveValue("Prompt name");
+    onOuterKeyDown.mockClear();
     await userEvent.keyboard("{Escape}");
     await expect(input).toHaveValue("");
     await expect(args.onChange).toHaveBeenCalledWith("");
