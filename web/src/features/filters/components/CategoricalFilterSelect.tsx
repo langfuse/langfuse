@@ -396,7 +396,7 @@ function FilterValueCheckbox({
       }}
     >
       {/* One hover tint for the whole row, same inset as the header box above. */}
-      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md px-2 transition-colors">
+      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md pr-2 pl-1 transition-colors">
         <label
           htmlFor={id}
           className={cn(
@@ -416,7 +416,7 @@ function FilterValueCheckbox({
         {onLabelClick ? (
           <button
             type="button"
-            className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-1 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
+            className="group/label focus-visible:ring-ring flex min-h-6 min-w-0 flex-1 cursor-pointer items-center self-stretch rounded-sm pr-1 pl-0.5 text-left focus-visible:ring-2 focus-visible:outline-none disabled:cursor-not-allowed"
             disabled={disabled}
             aria-label={
               labelText === "All"
@@ -428,7 +428,7 @@ function FilterValueCheckbox({
             {labelContent}
           </button>
         ) : (
-          <div className="flex min-w-0 flex-1 items-center self-stretch pr-1 pl-1">
+          <div className="flex min-w-0 flex-1 items-center self-stretch pr-1 pl-0.5">
             {labelContent}
           </div>
         )}
