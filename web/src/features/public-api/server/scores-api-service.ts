@@ -24,13 +24,15 @@ import {
   ScoreDeleteQueue,
   type AuthHeaderValidVerificationResultIngestion,
   type IngestionAttribution,
+  scoresTableUiColumnDefinitions,
+} from "@langfuse/shared/src/server";
+import {
   StringFilter,
   StringOptionsFilter,
   type FilterList,
   deriveFilters,
   convertApiProvidedFilterToClickhouseFilter,
-  scoresTableUiColumnDefinitions,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import type { z } from "zod";
 
 const secureScoreFilterOptions = [

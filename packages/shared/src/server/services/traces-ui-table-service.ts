@@ -34,7 +34,7 @@ import { ClickHouseClientConfigOptions } from "@clickhouse/client";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../queries/clickhouse-sql/query-options";
+} from "../clickhouse/queryOptions";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import type { TraceDeleteBatchActionCursor } from "../../features/batchAction/types";
 import { traceDeleteCutoffFilter } from "../../features/batchAction/traceDeletePredicate";

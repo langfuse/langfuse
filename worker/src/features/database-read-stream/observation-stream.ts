@@ -14,25 +14,27 @@ import {
   queryClickhouseStream,
   ObservationRecordReadType,
   EventsObservationRecordReadType,
-  StringFilter,
-  FilterList,
-  createFilterFromFilterState,
   observationsTableUiColumnDefinitions,
   eventsTableUiColumnDefinitions,
   enrichObservationWithModelData,
   createModelCache,
-  clickhouseSearchCondition,
   convertObservation,
   convertEventsObservation,
   shouldSkipObservationsFinal,
+  type PreferredClickhouseService,
+} from "@langfuse/shared/src/server";
+import {
+  StringFilter,
+  FilterList,
+  createFilterFromFilterState,
+  clickhouseSearchCondition,
   EventsQueryBuilder,
   eventSearchCondition,
   eventsScoresAggregation,
   eventsTracesScoresAggregation,
   toLevelAgnosticScoreFilter,
   scoreBooleansAggregation,
-  type PreferredClickhouseService,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {

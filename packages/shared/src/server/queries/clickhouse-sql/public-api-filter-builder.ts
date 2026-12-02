@@ -1,4 +1,4 @@
-import { filterOperators } from "../../interfaces/filters";
+import { filterOperators } from "../../../interfaces/filters";
 import {
   FilterList,
   DateTimeFilter,
@@ -8,15 +8,15 @@ import {
   StringFilter,
   NumberFilter,
   BooleanFilter,
-  type ClickhouseOperator,
-} from "./clickhouse-sql/clickhouse-filter";
+} from "./clickhouse-filter";
+import { type ClickhouseOperator } from "../../clickhouse/clickhouseOperator";
 import { z } from "zod";
-import type { EventsTableFilterState } from "../../types";
+import type { EventsTableFilterState } from "../../../types";
 import type {
   UiColumnMappings,
   ColumnDefinition,
-} from "../../tableDefinitions/types";
-import { createFilterFromFilterState } from "./clickhouse-sql/factory";
+} from "../../../tableDefinitions/types";
+import { createFilterFromFilterState } from "./factory";
 
 export type ApiColumnMapping = {
   id: string;

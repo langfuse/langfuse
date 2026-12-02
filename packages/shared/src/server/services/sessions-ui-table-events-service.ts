@@ -7,16 +7,16 @@ import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import {
   ALL_SESSION_EVENTS_FIELDS,
   CTEQueryBuilder,
-  normalizeSessionCounts,
   type SessionEventsFields,
 } from "../queries/clickhouse-sql/event-query-builder";
+import { normalizeSessionCounts } from "../clickhouse/sessionCounts";
 import {
   DateTimeFilter,
   FilterList,
   StringOptionsFilter,
   filtersRequireEventsFull,
-  metadataFilterCanPruneEventsFull,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+import { metadataFilterCanPruneEventsFull } from "../clickhouse/eventsFullPruning";
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
 import {
   type SessionEventsField,

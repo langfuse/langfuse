@@ -87,7 +87,7 @@ import {
   readProjectHasTracesFlag,
 } from "./traces";
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
-import { metadataFilterIsEventsCoreSafe } from "../queries/clickhouse-sql/events-core-truncation";
+import { metadataFilterIsEventsCoreSafe } from "../clickhouse/eventsCoreTruncation";
 
 import {
   type FullEventsObservation,
@@ -110,7 +110,7 @@ import {
 import {
   createPublicApiTracesColumnMapping,
   deriveFilters,
-} from "../queries/public-api-filter-builder";
+} from "../queries/clickhouse-sql/public-api-filter-builder";
 import {
   compilePublicApiObservationsFilter,
   type PublicApiObservationsFilter,
@@ -188,10 +188,10 @@ import {
   EventsAggQueryBuilder,
   buildEventsFullTableSplitQuery,
   type QueryWithParams,
-  normalizeSessionCounts,
   type SessionEventsFields,
   OrderByEntry,
 } from "../queries/clickhouse-sql/event-query-builder";
+import { normalizeSessionCounts } from "../clickhouse/sessionCounts";
 import {
   eventsFieldSetKeys,
   pickObservationV2Fields,

@@ -148,6 +148,13 @@
   ClickHouse clients and helpers without loading the full server barrel. Use this
   entry point for test cleanup so built and source-aliased clients retain the same
   module identity.
+- `@langfuse/shared/src/server/queries/clickhouse-sql` via
+  `src/server/queries/clickhouse-sql/index.ts`: the legacy ClickHouse query
+  builders (string SQL builders, `FilterList` and the filter classes, SQL
+  fragments, public API filter derivation). The server barrel does not
+  re-export them. `src/server/queries/clickhouse-sql/` holds only legacy builder
+  code and its helpers; put helpers the query AST can use, which build no SQL
+  from legacy filters, in `src/server/clickhouse/` instead.
 - `@langfuse/shared/src/db` via `src/db.ts`: Prisma client singleton plus
   Prisma namespace/types for direct database access. Never route this into
   frontend-safe code.

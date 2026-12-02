@@ -14,12 +14,14 @@ import {
   TracingSearchType,
 } from "@langfuse/shared";
 import {
-  buildEventsBlobExportStreamQuery,
-  buildEventsStreamQuery,
   getDistinctScoreNames,
   queryClickhouseStream,
   logger,
 } from "@langfuse/shared/src/server";
+import {
+  buildEventsBlobExportStreamQuery,
+  buildEventsStreamQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {

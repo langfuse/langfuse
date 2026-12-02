@@ -1,11 +1,5 @@
 /* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import {
-  DateTimeFilter,
-  deriveFilters,
-  EventsQueryBuilder,
-  FilterList,
-  ExperimentsAggregationQueryBuilder,
-  buildEventsFullTableSplitQuery,
   parseClickhouseUTCDateTimeFormat,
   publicApiExperimentItemColumnDefinitions,
   publicApiExperimentItemColumnMappings,
@@ -18,6 +12,14 @@ import {
   queryScoreRecordsForExperiments,
   type ScoreRecordReadType,
 } from "@langfuse/shared/src/server";
+import {
+  DateTimeFilter,
+  deriveFilters,
+  EventsQueryBuilder,
+  FilterList,
+  ExperimentsAggregationQueryBuilder,
+  buildEventsFullTableSplitQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { type EventsTableFilterState } from "@langfuse/shared";
 
 type ExperimentSummaryRow = {

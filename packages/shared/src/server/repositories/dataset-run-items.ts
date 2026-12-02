@@ -1,4 +1,4 @@
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { DatasetRunItemDomain } from "../../domain/dataset-run-items";
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
 import { type OrderByState } from "../../interfaces/orderBy";

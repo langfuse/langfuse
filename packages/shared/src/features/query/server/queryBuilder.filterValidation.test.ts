@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/queries/clickhouse-sql/events-core-truncation";
+import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/clickhouse/eventsCoreTruncation";
 import type { FilterCondition } from "../../../types";
 import { getViewDeclaration } from "../dataModel";
 import type { QueryType, ViewVersion } from "../types";
@@ -10,7 +10,7 @@ import { QueryBuilder } from "./queryBuilder";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before filter lowering.
 // Mock it so these validation tests stay unit-level and do not need ClickHouse.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

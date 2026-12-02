@@ -98,7 +98,7 @@ import { filterOperators } from "../../interfaces/filters";
 import {
   EVENTS_CORE_TRUNCATION_LIMIT,
   metadataFilterIsEventsCoreSafe,
-} from "../queries/clickhouse-sql/events-core-truncation";
+} from "../clickhouse/eventsCoreTruncation";
 import { QueryCompileError } from "./errors";
 import { arrayMap, leftUTF8, lengthUTF8 } from "./extensions";
 import {

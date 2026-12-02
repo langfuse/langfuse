@@ -9,15 +9,17 @@ import {
   getDistinctScoreNames,
   queryClickhouseStream,
   logger,
-  FilterList,
-  createFilterFromFilterState,
   tracesTableUiColumnDefinitions,
-  clickhouseSearchCondition,
   parseClickhouseUTCDateTimeFormat,
-  scoreBooleansAggregation,
-  StringFilter,
   shouldSkipScoresDedup,
 } from "@langfuse/shared/src/server";
+import {
+  FilterList,
+  createFilterFromFilterState,
+  clickhouseSearchCondition,
+  scoreBooleansAggregation,
+  StringFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {

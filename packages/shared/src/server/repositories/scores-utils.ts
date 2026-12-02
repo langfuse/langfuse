@@ -1,4 +1,4 @@
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import {
   ScoreDataTypeType,
   ScoreDomain,

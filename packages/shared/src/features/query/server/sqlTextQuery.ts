@@ -11,12 +11,12 @@ import { type z } from "zod";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../../../server/queries/clickhouse-sql/query-options";
+} from "../../../server/clickhouse/queryOptions";
 import {
-  bindUtcDateTimeParam,
   FilterList,
   type Filter,
 } from "../../../server/queries/clickhouse-sql/clickhouse-filter";
+import { bindUtcDateTimeParam } from "../../../server/clickhouse/client";
 import { createFilterFromFilterState } from "../../../server/queries/clickhouse-sql/factory";
 import {
   type QueryType,

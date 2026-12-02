@@ -2,11 +2,13 @@
 import {
   generateObservationsForPublicApi as _generateObservationsForPublicApi,
   getObservationsCountForPublicApi as _getObservationsCountForPublicApi,
+  observationsTableUiColumnDefinitions,
+} from "@langfuse/shared/src/server";
+import {
   createPublicApiObservationsColumnMapping,
   deriveFilters,
   StringFilter,
-  observationsTableUiColumnDefinitions,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { observationsTableCols, type FilterState } from "@langfuse/shared";
 
 type ObservationsApiQueryProps = {

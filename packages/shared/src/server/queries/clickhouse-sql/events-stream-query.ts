@@ -56,7 +56,7 @@ import {
   withoutPositionInTrace,
 } from "./events-observation-row-selection";
 import { resolveLegacyScoreFilterColumn } from "./factory";
-import { shouldSkipScoresDedup } from "./query-options";
+import { shouldSkipScoresDedup } from "../../clickhouse/queryOptions";
 
 export type EventsStreamQueryInput = {
   projectId: string;

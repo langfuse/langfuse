@@ -16,7 +16,7 @@ import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragme
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../queries/clickhouse-sql/query-options";
+} from "../clickhouse/queryOptions";
 import {
   planScoreFilterPushdown,
   resolveScoreDataRequirement,

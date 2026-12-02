@@ -56,7 +56,7 @@ import {
   isFilterColumnType,
   type CompatibleFilterType,
   type FilterColumnType,
-} from "../../../server/queries/clickhouse-sql/filterTypeCompatibility";
+} from "../../../server/clickhouse/filterTypeCompatibility";
 
 export type AppliedDimensionType = {
   /** The dimension's key in the view. */

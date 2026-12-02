@@ -62,7 +62,7 @@ import { DEFAULT_RENDERING_PROPS, RenderingProps } from "../utils/rendering";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../queries/clickhouse-sql/query-options";
+} from "../clickhouse/queryOptions";
 
 /**
  * Checks if observation exists in clickhouse.

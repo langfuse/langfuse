@@ -35,6 +35,7 @@ const config: OxlintConfig = {
         "src/in-app-agent/index.ts",
         "src/topics/index.ts",
         "src/server/topics/index.ts",
+        "src/server/queries/clickhouse-sql/index.ts",
       ],
       rules: { "@repo/no-internal-barrel-files": "off" },
     },

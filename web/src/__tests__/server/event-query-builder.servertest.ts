@@ -1,4 +1,9 @@
 import {
+  eventsTableNativeUiColumnDefinitions,
+  eventsTableUiColumnDefinitions,
+  experimentPreAggCols,
+} from "@langfuse/shared/src/server";
+import {
   buildEventsFilterOptionColumnQuery,
   buildEventsFilterOptionsForColumnsQuery,
   buildEventsExactFilterOptionsForColumnsQuery,
@@ -7,11 +12,8 @@ import {
   createFilterFromFilterState,
   EventsAggregationQueryBuilder,
   EventsQueryBuilder,
-  eventsTableNativeUiColumnDefinitions,
-  eventsTableUiColumnDefinitions,
-  experimentPreAggCols,
   ExperimentsAggregationQueryBuilder,
-} from "@langfuse/shared/src/server";
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   eventsTableCachedInputCostSql,
   eventsTableCachedInputTokensSql,

@@ -28,8 +28,8 @@ import {
   getUsersFromEventsTable,
   getUsersCountFromEventsTable,
   getTracingCountsByProjectInCreationIntervalFromEventsTable,
-  type EventFilterOptionColumn,
 } from "@langfuse/shared/src/server";
+import { type EventFilterOptionColumn } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import {
   getEventListCursor,
   getEventFilterNumericRange,
