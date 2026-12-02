@@ -17,7 +17,7 @@ import {
 import { ActivationConfirmationController } from "@/src/features/evals/v2/components/Rules/ActivationConfirmationController/ActivationConfirmationController";
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
@@ -125,7 +125,7 @@ function EvaluatorRuleRelationshipsSheetContent({
     evaluatorDefaultVariableMapping,
     evaluatorType,
   );
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const utils = api.useUtils();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [ruleSearch, setRuleSearch] = useState("");
@@ -162,10 +162,13 @@ function EvaluatorRuleRelationshipsSheetContent({
     ]);
   const attach = api.evalsV2.rules.attach.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.attach"),
-    onSuccess: async () => {
+    onSuccess: async (_result, { ruleId }) => {
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source,
+        targetObject: rules.data?.rules.find((rule) => rule.id === ruleId)
+          ?.targetObject,
+        evaluatorTypes: [evaluatorType],
       });
       setPickerOpen(false);
       await invalidate();
@@ -173,10 +176,14 @@ function EvaluatorRuleRelationshipsSheetContent({
   });
   const detach = api.evalsV2.rules.detach.useMutation({
     onError: (error) => trpcErrorToast(error, "evaluator_rule.detach"),
-    onSuccess: async () => {
+    onSuccess: async (_result, { ruleId }) => {
       capture("evaluation_rules:detach_evaluator", {
         evaluatorCount: 1,
         source,
+        targetObject: assignments.data?.find(
+          ({ evaluationRule }) => evaluationRule.id === ruleId,
+        )?.evaluationRule.targetObject,
+        evaluatorTypes: [evaluatorType],
       });
       await invalidate();
     },

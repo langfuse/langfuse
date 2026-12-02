@@ -532,6 +532,7 @@ export const eventsRouter = createTRPCRouter({
             zodSchema.object({
               context: zodSchema.literal("other"),
               filter: zodSchema.never().optional(),
+              checkSizeLimit: zodSchema.boolean().optional(),
             }),
           ]),
         ),
@@ -591,18 +592,22 @@ export const eventsRouter = createTRPCRouter({
           span.setAttribute("project_id", input.projectId);
           span.setAttribute("trace_id", input.traceId);
 
-          const transcript = await loadTraceTranscript({
+          const loaded = await loadTraceTranscript({
             ...input,
             timestamp,
+            checkSizeLimit:
+              input.context === "other" && input.checkSizeLimit
+                ? { trace: ctx.trace }
+                : undefined,
           });
           audit.refs(
-            (transcript.transcript?.threads ?? []).flatMap((thread) =>
+            (loaded.transcript?.threads ?? []).flatMap((thread) =>
               thread.currentTurn.messages.flatMap((message) =>
                 refsIf("observation", message.observationId),
               ),
             ),
           );
-          return transcript;
+          return loaded.tooLarge ? { ...loaded, transcript: null } : loaded;
         },
       );
     },
