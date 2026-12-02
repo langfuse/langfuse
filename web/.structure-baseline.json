@@ -1788,7 +1788,6 @@
       "src/components/ui/dropdown-menu.tsx",
       "src/components/ui/form.tsx",
       "src/components/ui/hover-card.tsx",
-      "src/components/ui/InfoTooltip/InfoTooltip.tsx",
       "src/components/ui/input-command.tsx",
       "src/components/ui/input.tsx",
       "src/components/ui/label.tsx",
