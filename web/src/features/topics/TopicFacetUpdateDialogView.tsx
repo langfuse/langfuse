@@ -7,10 +7,10 @@ import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
-export const TOPIC_BACKFILL_SIZES = [500, 1000, 2000] as const;
+const TOPIC_BACKFILL_SIZES = [500, 1000, 2000] as const;
 export type TopicBackfillSize = (typeof TOPIC_BACKFILL_SIZES)[number];
 
-export type TopicFacetUpdateSubmit =
+type TopicFacetUpdateSubmit =
   | { facetIds: string[]; mode: "going_forward" }
   | { facetIds: string[]; mode: "backfill"; backfillTraces: TopicBackfillSize };
 
