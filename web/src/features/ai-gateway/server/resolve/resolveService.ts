@@ -17,7 +17,8 @@ import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/
 import { resolveGatewayJwtKeys } from "@/src/features/ai-gateway/server/auth/gatewayJwtKeys";
 import { GATEWAY_INGESTION_TOKEN_TTL_SECONDS } from "@/src/features/ai-gateway/server/auth/ingestionTokenVerifier";
 import { GatewayControlPlaneError as GatewayResolveError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
-import { decodeBedrockApiKey } from "@/src/features/ai-gateway/server/provider/bedrock";
+import { resolveCachedExternalGuardrail } from "@/src/features/ai-gateway/server/guardrails/externalGuardrailProviders";
+import { resolveGatewayBedrockConnectionAuth } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   type GatewayApiFormat,
   type GatewayCachedGuardrails,
@@ -140,12 +141,20 @@ export class GatewayResolveService {
         credential: decryptedCredential,
       });
       const spendLimits = getEnforcedSpendLimits(context);
-      const pricing = await params.pricing;
-      const credential = await this.getUpstreamSecret({
-        connectionId: context.connection.id,
-        provider: context.connection.provider,
-        credential: decryptedCredential,
-      });
+      const [pricing, connectionAuth, resolvedGuardrails] = await Promise.all([
+        params.pricing,
+        this.resolveConnectionAuth({
+          organizationId: context.organizationId,
+          connectionId: context.connection.id,
+          provider: context.connection.provider,
+          config: context.connection.config,
+          baseURL: context.connection.baseURL,
+          credential: decryptedCredential,
+          externalId: context.connection.externalId,
+          authType: upstream.authType,
+        }),
+        resolveGuardrails(context.guardrails, context.organizationId),
+      ]);
       return {
         version: 1 as const,
         connection: {
@@ -158,14 +167,7 @@ export class GatewayResolveService {
           base_url: upstream.baseUrl,
           extra_headers:
             decryptAndParseExtraHeaders(context.connection.extraHeaders) ?? {},
-          auth:
-            upstream.authType === "bearer"
-              ? ({ type: "Bearer", token: credential } as const)
-              : ({
-                  type: "x-api-key",
-                  header: "x-api-key",
-                  value: credential,
-                } as const),
+          auth: connectionAuth,
         },
         attribution: {
           organization_id: context.organizationId,
@@ -189,27 +191,51 @@ export class GatewayResolveService {
               })
             : null,
         spend_limits: spendLimits,
-        ...decryptResolvedGuardrails(
-          context.guardrails,
-          context.organizationId,
-        ),
+        ...resolvedGuardrails,
         pricing,
       };
     });
   }
 
-  // Vertex AI exchanges its key for a token on every cache miss. A revoked key
-  // and a Google outage both fail here, and the gateway reports either as
-  // unavailable rather than blaming the caller's gateway key.
-  private async getUpstreamSecret(
-    params: Parameters<typeof getGatewayUpstreamSecret>[0] & {
-      connectionId: string;
-    },
-  ) {
+  // Vertex AI, Bedrock IAM role, and Azure Entra ID connections exchange
+  // credentials on cache misses. A revoked credential and an upstream outage
+  // both fail here, and the gateway reports either as unavailable rather than
+  // blaming the caller's key.
+  private async resolveConnectionAuth(params: {
+    organizationId: string;
+    connectionId: string;
+    provider: Parameters<typeof getGatewayUpstreamSecret>[0]["provider"];
+    config: unknown;
+    baseURL: string | null;
+    credential: string;
+    externalId: string | null;
+    authType: "bearer" | "x-api-key";
+  }): Promise<GatewayResolveResponse["connection"]["auth"]> {
     try {
-      return await getGatewayUpstreamSecret(params);
+      if (params.provider === "BEDROCK") {
+        const sigv4Auth = await resolveGatewayBedrockConnectionAuth(params);
+        if (sigv4Auth) return sigv4Auth;
+      }
+      const secret = await getGatewayUpstreamSecret({
+        provider: params.provider,
+        credential: params.credential,
+        baseURL: params.baseURL,
+      });
+      return params.authType === "bearer"
+        ? ({ type: "Bearer", token: secret } as const)
+        : ({
+            type: "x-api-key",
+            header: "x-api-key",
+            value: secret,
+          } as const);
     } catch (error) {
-      if (params.provider !== "VERTEX") throw error;
+      if (
+        params.provider !== "VERTEX" &&
+        params.provider !== "BEDROCK" &&
+        params.provider !== "AZURE"
+      ) {
+        throw error;
+      }
       logger.warn("Gateway connection credential exchange failed", {
         connectionId: params.connectionId,
         provider: params.provider,
@@ -292,17 +318,21 @@ function cachedScopeChecksOutput(
   );
 }
 
-function decryptResolvedGuardrails(
+async function resolveGuardrails(
   cached: GatewayCachedGuardrails,
   organizationId: string,
-): {
+): Promise<{
   guardrails: GatewayResolveGuardrails;
   response_guardrails: GatewayResolveGuardrails;
-} {
+}> {
+  const resolvedList = await Promise.all(
+    cached.map((guardrail) => resolveGuardrail(guardrail, organizationId)),
+  );
   const guardrails: GatewayResolveGuardrails = [];
   const response_guardrails: GatewayResolveGuardrails = [];
-  for (const guardrail of cached) {
-    const resolved = decryptResolvedGuardrail(guardrail, organizationId);
+  for (let index = 0; index < cached.length; index++) {
+    const guardrail = cached[index]!;
+    const resolved = resolvedList[index]!;
     const inputScope = toInputWireScope(guardrail.scope);
     if (inputScope !== null) {
       guardrails.push({ ...resolved, scope: inputScope });
@@ -314,45 +344,19 @@ function decryptResolvedGuardrails(
   return { guardrails, response_guardrails };
 }
 
-function decryptResolvedGuardrail(
+async function resolveGuardrail(
   guardrail: GatewayCachedGuardrails[number],
   organizationId: string,
-): GatewayResolveGuardrails[number] {
-  if (guardrail.type === "regex") {
-    const { scope: _, ...wire } = guardrail;
-    return wire;
-  }
-  if (guardrail.type === "fail_closed") {
+): Promise<GatewayResolveGuardrails[number]> {
+  if (guardrail.type === "regex" || guardrail.type === "fail_closed") {
     const { scope: _, ...wire } = guardrail;
     return wire;
   }
   try {
-    if (guardrail.type === "openai_moderation") {
-      return {
-        id: guardrail.id,
-        name: guardrail.name,
-        type: "openai_moderation" as const,
-        action: guardrail.action,
-        patterns: [] as [],
-        region: guardrail.region,
-        api_key: decrypt(guardrail.encrypted_credential),
-      };
-    }
-    const apiKey = decodeBedrockApiKey(decrypt(guardrail.encrypted_credential));
-    return {
-      id: guardrail.id,
-      name: guardrail.name,
-      type: "bedrock" as const,
-      action: guardrail.action,
-      patterns: [] as [],
-      guardrail_id: guardrail.guardrail_id,
-      guardrail_version: guardrail.guardrail_version,
-      region: guardrail.region,
-      api_key: apiKey,
-    };
+    return await resolveCachedExternalGuardrail(guardrail, organizationId);
   } catch (error) {
     logger.error(
-      "External guardrail credential could not be decrypted; failing closed",
+      "External guardrail credential could not be resolved; failing closed",
       {
         guardrailId: guardrail.id,
         organizationId,

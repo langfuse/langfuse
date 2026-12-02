@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 /**
  * Per-table dedup lowering. Always-on: every compile walks this pass.
  * The physical idiom is the one already used in production SQL for that

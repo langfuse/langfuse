@@ -121,6 +121,24 @@ describe("sandbox runtime docker container", () => {
         }),
       });
 
+      const gnuTools = await requestJson(baseUrl, "/sandbox", {
+        method: "POST",
+        body: JSON.stringify({
+          operation: "bash",
+          command:
+            "bash -c 'echo ${BASH_VERSINFO[0]}' && rg --version | head -n 1 && for tool in ls find xargs sed; do $tool --version | head -n 1; done",
+        }),
+      });
+      expect(gnuTools.status).toBe(200);
+      expect(gnuTools.body).toEqual({
+        result: expect.objectContaining({
+          stdout: expect.stringMatching(
+            /^\d+\nripgrep .+\nls \(GNU coreutils\) .+\nfind \(GNU findutils\) .+\nxargs \(GNU findutils\) .+\nsed \(GNU sed\) .+\n$/,
+          ),
+          exitCode: 0,
+        }),
+      });
+
       const toolCall = await requestJson(baseUrl, "/sandbox", {
         method: "POST",
         body: JSON.stringify({

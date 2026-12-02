@@ -105,7 +105,7 @@ const buildOrderByClause = (
   entries: OrderByEntry[],
   options: OrderByColumnsOptions = {},
 ) => {
-  if (!entries.length) {
+  if (entries.length === 0) {
     return undefined;
   }
 
@@ -192,6 +192,8 @@ const EVENTS_FIELDS = {
   toolDefinitions: "e.tool_definitions as tool_definitions",
   toolCalls: "e.tool_calls as tool_calls",
   toolCallNames: "e.tool_call_names as tool_call_names",
+  toolDefinitionsCount: "length(e.tool_definitions) as tool_definitions_count",
+  toolCallsCount: "length(e.tool_calls) as tool_calls_count",
 
   // Pricing tier
   usagePricingTierId: "e.usage_pricing_tier_id as usage_pricing_tier_id",
@@ -811,7 +813,7 @@ export class EventsQueryBuilder extends BaseEventsQueryBuilder<
   protected buildSelectClause(): string {
     // Build field expressions from field keys
     // Exclude fields that have custom handling (IO, metadata)
-    let fieldsToExclude: string[] = [];
+    const fieldsToExclude: string[] = [];
     if (this.ioFields) {
       fieldsToExclude.push("input", "output");
     }

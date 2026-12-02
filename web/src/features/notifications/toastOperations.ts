@@ -12,6 +12,7 @@ export const applicationToastOperations = [
   "automation.delete",
   "automation.update",
   "background_migration.retry",
+  "billing_checkout.complete",
   "billing_checkout.start",
   "billing_coupon.submit",
   "billing_discount.apply",

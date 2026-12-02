@@ -1,3 +1,4 @@
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type UseFormReturn, useForm } from "react-hook-form";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -67,7 +68,6 @@ import {
   EvalVersionCallout,
   getEvalVersionCalloutContent,
 } from "@/src/features/evals/components/EvalVersionCallout";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import {
   Dialog,
   DialogBody,
@@ -155,7 +155,11 @@ const TracesPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {/* Match peek tables: preview state stays local and never touches the URL. */}
             <PeekTableStateProvider>
               <TracesTable
@@ -210,7 +214,11 @@ const ObservationsPreview = memo(
           </FormDescription>
         </div>
         <div className="mb-4 flex max-h-[30dvh] w-full flex-col overflow-hidden border-r border-b border-l">
-          <Suspense fallback={<Skeleton className="h-[30dvh] w-full" />}>
+          <Suspense
+            fallback={
+              <div className="bg-skeleton h-[30dvh] w-full rounded-md" />
+            }
+          >
             {showSdkUpgradeMessage ? (
               <div className="flex h-[30dvh] flex-col items-center justify-center gap-2 border-t p-4 text-center">
                 <AlertTriangle size="xl" __rawClassName="text-dark-yellow " />

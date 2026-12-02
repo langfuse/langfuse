@@ -8,7 +8,7 @@ import { createTopicTraceRegistry } from "./topic-trace-filters";
 import { resolveTopicFacetId } from "./topic-facet-selection";
 
 const columns = [
-  ...createTopicTraceRegistry([], [], { traceFields: true }).columns,
+  ...createTopicTraceRegistry(undefined, { traceFields: true }).columns,
 ];
 const snapshotSchema = z.object({
   filter: z.string(),
@@ -19,7 +19,8 @@ const emptySnapshot: FacetFilterSnapshot = { filter: "", search: null };
 const emptySnapshots: Record<string, FacetFilterSnapshot> = {};
 
 /**
- * `mapId` scopes the filters to one map: topic IDs belong to the map that created them.
+ * `mapId` scopes the filters to one map: topic IDs belong to the map that created them,
+ * and filters stay active when switching facet tabs within the same map.
  * `undefined` means the shown map is not known yet; filters read empty and writes are ignored.
  */
 export function useTopicTraceFilters(
@@ -30,14 +31,12 @@ export function useTopicTraceFilters(
   const [facetId, setFacetId] = useQueryParam("topicFacet", StringParam);
   const selectedFacetId = resolveTopicFacetId(facets, facetId ?? undefined);
   const [stored, setStored] = useLocalStorage<unknown>(
-    "topics-trace-filters-v1",
+    "topics-trace-filters-v3",
     emptySnapshots,
   );
   const parsed = snapshotsSchema.safeParse(stored);
   const snapshots = parsed.success ? parsed.data : emptySnapshots;
-  const storageKey = JSON.stringify(
-    mapId ? [projectId, mapId, selectedFacetId] : [projectId, selectedFacetId],
-  );
+  const storageKey = JSON.stringify(mapId ? [projectId, mapId] : [projectId]);
   const snapshot =
     mapId === undefined
       ? emptySnapshot

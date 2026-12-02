@@ -82,6 +82,7 @@ function LoadedTraceTree() {
   } = useSelection();
   const { handleHover } = useHandlePrefetchObservation();
   const handleSelectNode = useSelectTraceNode("tree");
+  const { isEmbedded } = useTracePresentation();
   const scope = traceScope.type;
   const previousScope = useRef(scope);
   const selectedTreeNodeId = resolveTreeNodeId(
@@ -117,6 +118,7 @@ function LoadedTraceTree() {
       isScrollReady={isNavigationReady}
       onToggleCollapse={toggleCollapsed}
       onSelectNode={handleSelectNode}
+      paddingStart={isEmbedded ? 0 : undefined}
       renderNode={({ node, ...row }) => {
         const typedNode = node as TreeNode;
         return (
@@ -156,12 +158,21 @@ function TraceTreeRow({
   commentCount: number | undefined;
   onHover: () => void;
 }) {
-  const { isEmbedded, preferredObservationId } = useTracePresentation();
+  const { isEmbedded, preferredObservationId, matchingObservationIds } =
+    useTracePresentation();
   const isSelectedObservation =
     isEmbedded &&
     preferredObservationId != null &&
     node.type !== "TRACE" &&
     (node.observationId ?? node.id) === preferredObservationId;
+  const isMatchingObservation = matchingObservationIds?.has(node.id) === true;
+  const matchSurfaceClassName = isMatchingObservation
+    ? "bg-light-blue/50 text-foreground"
+    : undefined;
+  const isDimmed =
+    matchingObservationIds != null &&
+    !isSelectedObservation &&
+    !isMatchingObservation;
   return (
     <VirtualizedTreeNodeWrapper
       metadata={treeMetadata}
@@ -172,8 +183,11 @@ function TraceTreeRow({
       isSelected={isSelected}
       onSelect={onSelect}
       surfaceClassName={
-        isSelectedObservation ? "bg-light-violet text-foreground" : undefined
+        isSelectedObservation
+          ? "bg-light-blue text-foreground"
+          : matchSurfaceClassName
       }
+      className={isDimmed ? "opacity-50" : undefined}
     >
       <SpanContent
         node={node}

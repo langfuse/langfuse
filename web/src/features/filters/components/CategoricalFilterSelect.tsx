@@ -4,7 +4,6 @@ import { Button as DsButton } from "@/src/components/design-system/Button/Button
 import { Input } from "@/src/components/design-system/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { rankFacetOptions } from "../lib/facet-display";
 import { compactNumberFormatter } from "@/src/utils/numbers";
 import { cn } from "@/src/utils/tailwind";
@@ -224,10 +223,10 @@ export function CategoricalFilterSelect({
           {[1, 2].map((i) => (
             <div key={i} className="relative flex items-center">
               <div className="flex min-w-0 flex-1 items-center rounded-md px-2 py-0.5">
-                <Skeleton className="h-3.5 w-3.5 rounded-sm" />
+                <div className="bg-skeleton h-3.5 w-3.5 rounded-sm" />
                 <div className="flex min-w-0 flex-1 items-center pr-1 pl-2">
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="ml-auto h-3 w-8" />
+                  <div className="bg-skeleton h-3 w-24 rounded-md" />
+                  <div className="bg-skeleton ml-auto h-3 w-8 rounded-md" />
                 </div>
               </div>
             </div>

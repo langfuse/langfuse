@@ -1,4 +1,4 @@
-/* eslint-disable boundaries/dependencies -- TODO: component privacy */
+/* oxlint-disable no-param-reassign -- baseline before rule enablement */
 // Controlled query editor. Parsing, token projection, and completion edits
 // belong to the caller; this component owns DOM editing and selection.
 //
@@ -57,8 +57,8 @@ import {
   expandRangeAcrossAtoms,
   sourceAtomAtOffset,
   sourceAtomForNode,
-} from "../internal/QueryInput/fns/queryInputDom";
-import { optionDomId } from "../internal/QueryInput/fns/optionDomId";
+} from "./fns/queryInputDom";
+import { optionDomId } from "./fns/optionDomId";
 
 type QueryToken = React.ComponentProps<typeof QueryTokens>["tokens"][number];
 

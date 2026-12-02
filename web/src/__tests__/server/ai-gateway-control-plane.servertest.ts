@@ -3,7 +3,7 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 
 import type { Session } from "next-auth";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as SharedServer from "@langfuse/shared/src/server";
 import type * as GatewayFetch from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 import type * as BillingServer from "@/src/ee/features/billing/utils/isCloudBillingEnabled";
@@ -1297,6 +1297,103 @@ describe("AI gateway control plane", () => {
     } finally {
       Object.assign(env, { NEXT_PUBLIC_PREVIEW_PR_URL: originalPreviewPrUrl });
     }
+  });
+
+  describe("Bedrock IAM role setup reads", () => {
+    const storedExternalId = `lf-${"a".repeat(32)}`;
+    const originalCrossAccountRoleArn =
+      sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN;
+
+    beforeEach(() => {
+      sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN =
+        "arn:aws:iam::210987654321:role/langfuse-cross-account";
+    });
+
+    afterEach(() => {
+      sharedEnv.LANGFUSE_CROSS_ACCOUNT_ROLE_ARN = originalCrossAccountRoleArn;
+    });
+
+    const createStoredExternalIds = async (organizationId: string) => {
+      const connection = await prisma.gatewayAiConnection.create({
+        data: {
+          organizationId,
+          name: "Bedrock-role",
+          provider: "BEDROCK",
+          encryptedCredential: encrypt("role-credential"),
+          displaySecret: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+          externalId: encrypt(storedExternalId),
+        },
+      });
+      const guardrail = await prisma.gatewayGuardrail.create({
+        data: {
+          organizationId,
+          name: "Bedrock-role guardrail",
+          type: "BEDROCK",
+          action: "ENFORCE",
+          externalId: encrypt(storedExternalId),
+        },
+      });
+      return { connectionId: connection.id, guardrailId: guardrail.id };
+    };
+
+    it("does not return another organization's external ID", async () => {
+      const tenantA = await prepare();
+      const tenantB = await prepare();
+      const { connectionId, guardrailId } = await createStoredExternalIds(
+        tenantA.org.id,
+      );
+      const nonce = randomUUID();
+
+      for (const ids of [{}, { connectionId }, { guardrailId }]) {
+        await expect(
+          tenantB.caller.aiGateway.getBedrockExternalId({
+            orgId: tenantA.org.id,
+            nonce,
+            ...ids,
+          }),
+        ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      }
+      await expect(
+        tenantB.caller.aiGateway.getBedrockCrossAccountRole({
+          orgId: tenantA.org.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+
+      const ownExternalId = await tenantB.caller.aiGateway.getBedrockExternalId(
+        { orgId: tenantB.org.id, nonce },
+      );
+      expect(ownExternalId.externalId).not.toBe(storedExternalId);
+      for (const ids of [{ connectionId }, { guardrailId }]) {
+        await expect(
+          tenantB.caller.aiGateway.getBedrockExternalId({
+            orgId: tenantB.org.id,
+            nonce,
+            ...ids,
+          }),
+        ).resolves.toEqual(ownExternalId);
+      }
+    });
+
+    it("requires gateway:manage within the organization", async () => {
+      const setup = await prepare();
+      const { connectionId, guardrailId } = await createStoredExternalIds(
+        setup.org.id,
+      );
+      const member = await createCallerForOrganizationRole(setup, Role.MEMBER);
+
+      for (const ids of [{}, { connectionId }, { guardrailId }]) {
+        await expect(
+          member.aiGateway.getBedrockExternalId({
+            orgId: setup.org.id,
+            nonce: randomUUID(),
+            ...ids,
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+      await expect(
+        member.aiGateway.getBedrockCrossAccountRole({ orgId: setup.org.id }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
   });
 
   it("keeps official origins inside a configured host allowlist", async () => {
@@ -3550,6 +3647,313 @@ describe("AI gateway control plane", () => {
     ]);
   });
 
+  itWithEventsTable(
+    "reports the broadest exceeded budget per caller role in Organization > User > API key priority",
+    async () => {
+      const owner = await prepare();
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const admin = await createCallerForOrganizationRole(owner, Role.ADMIN);
+      const member = await createCallerForOrganizationRole(
+        owner,
+        Role.AI_GATEWAY,
+      );
+
+      const firstKey = await member.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Self-set key",
+        metadata: {},
+        spendLimit: { interval: "DAILY", limitUsd: 5 },
+      });
+      const secondKey = await member.aiGateway.createApiKey({
+        orgId: owner.org.id,
+        name: "Second key",
+        metadata: {},
+        spendLimit: { interval: "DAILY", limitUsd: 5 },
+      });
+      const memberUserId = (
+        await prisma.apiKey.findUniqueOrThrow({ where: { id: firstKey.id } })
+      ).userId!;
+
+      const statusFor = async (caller: typeof owner.caller) =>
+        (await caller.aiGateway.getBudgetStatus({ orgId: owner.org.id }))
+          .exceeded;
+
+      expect(await statusFor(owner.caller)).toBeNull();
+      expect(await statusFor(admin)).toBeNull();
+      expect(await statusFor(member)).toBeNull();
+
+      // Record spend exceeding only the member's first key ($10 > $5).
+      await SharedServer.createEventsCh([
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: (Date.now() + 1000) * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: firstKey.id,
+          cost_details: { total: 10 },
+          metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+          metadata_values: [memberUserId],
+        }),
+      ]);
+
+      expect(await statusFor(member)).toEqual({
+        scope: "API_KEY",
+        exceededCount: 1,
+        key: {
+          name: "Self-set key",
+          interval: "DAILY",
+          canManageBudget: true,
+        },
+      });
+      // Owners and admins only see the banner when the organization budget is exceeded.
+      expect(await statusFor(owner.caller)).toBeNull();
+      expect(await statusFor(admin)).toBeNull();
+
+      // Once an admin overwrites the key's budget, the member can no longer manage it.
+      await owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "API_KEY",
+        subjects: { type: "ids", subjectIds: [firstKey.id] },
+        spendLimit: { interval: "DAILY", limitUsd: 6 },
+      });
+      expect(await statusFor(member)).toEqual({
+        scope: "API_KEY",
+        exceededCount: 1,
+        key: {
+          name: "Self-set key",
+          interval: "DAILY",
+          canManageBudget: false,
+        },
+      });
+
+      // Exceeding a second key switches to the multi-key summary without naming one key.
+      await SharedServer.createEventsCh([
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: (Date.now() + 2000) * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: secondKey.id,
+          cost_details: { total: 10 },
+          metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+          metadata_values: [memberUserId],
+        }),
+      ]);
+      expect(await statusFor(member)).toEqual({
+        scope: "API_KEY",
+        exceededCount: 2,
+      });
+
+      // A user budget that is exceeded takes precedence over exceeded API key budgets.
+      await owner.caller.aiGateway.setSpendLimits({
+        orgId: owner.org.id,
+        scope: "USER",
+        subjects: { type: "ids", subjectIds: [memberUserId] },
+        spendLimit: { interval: "WEEKLY", limitUsd: 15 },
+      });
+      await prisma.gatewaySpendLimit.updateMany({
+        where: {
+          organizationId: owner.org.id,
+          scope: "USER",
+          userId: memberUserId,
+        },
+        data: { countingStartedAt: new Date(Date.now() - 10_000) },
+      });
+      expect(await statusFor(member)).toEqual({
+        scope: "USER",
+        interval: "WEEKLY",
+      });
+      expect(await statusFor(owner.caller)).toBeNull();
+      expect(await statusFor(admin)).toBeNull();
+
+      // An exceeded organization budget takes precedence over both user and key budgets
+      // and surfaces for owners, admins, and members alike.
+      await owner.caller.aiGateway.setOrganizationSpendLimit({
+        orgId: owner.org.id,
+        spendLimit: { interval: "MONTHLY", limitUsd: 15 },
+      });
+      await prisma.gatewaySpendLimit.updateMany({
+        where: { organizationId: owner.org.id, scope: "ORGANIZATION" },
+        data: { countingStartedAt: new Date(Date.now() - 10_000) },
+      });
+      expect(await statusFor(owner.caller)).toEqual({
+        scope: "ORGANIZATION",
+        interval: "MONTHLY",
+      });
+      expect(await statusFor(admin)).toEqual({
+        scope: "ORGANIZATION",
+        interval: "MONTHLY",
+      });
+      expect(await statusFor(member)).toEqual({
+        scope: "ORGANIZATION",
+        interval: "MONTHLY",
+      });
+    },
+  );
+
+  it("returns only the caller's own user budget (explicit or default) with own-key spend", async () => {
+    const owner = await prepare();
+    await owner.caller.aiGateway.updateConfig({
+      orgId: owner.org.id,
+      defaultIngestionProjectId: owner.project.id,
+      ingestionMode: "USAGE",
+    });
+    const member = await createCallerForOrganizationRole(owner, Role.MEMBER);
+    const otherMember = await createCallerForOrganizationRole(
+      owner,
+      Role.MEMBER,
+    );
+    const memberKey = await member.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Member key",
+      metadata: {},
+      spendLimit: { interval: "DAILY", limitUsd: 50 },
+    });
+    const otherMemberKey = await otherMember.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Other member key",
+      metadata: {},
+    });
+    const [memberUserId, otherMemberUserId] = await Promise.all(
+      [memberKey.id, otherMemberKey.id].map(
+        async (id) =>
+          (await prisma.apiKey.findUniqueOrThrow({ where: { id } })).userId!,
+      ),
+    );
+
+    // Organization and API-key budgets alone do not surface as a user budget.
+    await owner.caller.aiGateway.setOrganizationSpendLimit({
+      orgId: owner.org.id,
+      spendLimit: { interval: "MONTHLY", limitUsd: 500 },
+    });
+    expect(
+      (await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }))
+        .userBudget,
+    ).toBeNull();
+
+    // Default user budget applies to both members, counting only each caller's own spend.
+    await owner.caller.aiGateway.setDefaultSpendLimit({
+      orgId: owner.org.id,
+      scope: "USER",
+      spendLimit: { interval: "MONTHLY", limitUsd: 150 },
+    });
+    await SharedServer.createEventsCh([
+      SharedServer.createEvent({
+        project_id: owner.project.id,
+        type: "GENERATION",
+        start_time: (Date.now() + 1000) * 1000,
+        service_name: AI_GATEWAY_SERVICE_NAME,
+        ingestion_api_key: memberKey.id,
+        cost_details: { total: 42.5 },
+        metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+        metadata_values: [memberUserId],
+      }),
+      SharedServer.createEvent({
+        project_id: owner.project.id,
+        type: "GENERATION",
+        start_time: (Date.now() + 1000) * 1000,
+        service_name: AI_GATEWAY_SERVICE_NAME,
+        ingestion_api_key: otherMemberKey.id,
+        cost_details: { total: 80 },
+        metadata_names: [AI_GATEWAY_KEY_OWNER_USER_ID_METADATA_KEY],
+        metadata_values: [otherMemberUserId],
+      }),
+    ]);
+
+    expect(
+      await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "MONTHLY",
+        limitUsd: 150,
+        spentUsd: 42.5,
+      },
+    });
+    expect(
+      await otherMember.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "MONTHLY",
+        limitUsd: 150,
+        spentUsd: 80,
+      },
+    });
+    // Gateway managers do not receive a non-manager user budget summary.
+    expect(
+      (await owner.caller.aiGateway.getBudgetStatus({ orgId: owner.org.id }))
+        .userBudget,
+    ).toBeNull();
+
+    // An explicit user budget overrides the default only for that user.
+    await owner.caller.aiGateway.setSpendLimits({
+      orgId: owner.org.id,
+      scope: "USER",
+      subjects: { type: "ids", subjectIds: [memberUserId] },
+      spendLimit: { interval: "WEEKLY", limitUsd: 75 },
+    });
+    await prisma.gatewaySpendLimit.updateMany({
+      where: {
+        organizationId: owner.org.id,
+        scope: "USER",
+        userId: memberUserId,
+      },
+      data: { countingStartedAt: new Date(Date.now() - 10_000) },
+    });
+
+    expect(
+      await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "WEEKLY",
+        limitUsd: 75,
+        spentUsd: 42.5,
+      },
+    });
+    expect(
+      await otherMember.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+    ).toEqual({
+      exceeded: null,
+      userBudget: {
+        interval: "MONTHLY",
+        limitUsd: 150,
+        spentUsd: 80,
+      },
+    });
+
+    // Disabling recording hides the budget because spend is not tracked or enforced.
+    const previousCloudRegion = env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    const previousDeployed = env.LANGFUSE_AI_GATEWAY_DEPLOYED;
+    try {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+      });
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "NONE",
+      });
+      expect(
+        await member.aiGateway.getBudgetStatus({ orgId: owner.org.id }),
+      ).toEqual({
+        exceeded: null,
+        userBudget: null,
+      });
+    } finally {
+      Object.assign(env, {
+        NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: previousCloudRegion,
+        LANGFUSE_AI_GATEWAY_DEPLOYED: previousDeployed,
+      });
+    }
+  });
+
   it("rejects budget reads and changes from another organization and from callers without the gateway scope they need", async () => {
     const owner = await prepare();
     const other = await prepare();
@@ -3603,6 +4007,7 @@ describe("AI gateway control plane", () => {
     const matchingAll = { type: "matching" as const, status: "all" as const };
     const keyBudgetRequests = (caller: Caller, orgId: string) => [
       caller.aiGateway.getApiKeysSpend({ orgId, apiKeyIds: [ownerKey.id] }),
+      caller.aiGateway.getBudgetStatus({ orgId }),
       caller.aiGateway.listBudgets({ orgId, scope: "API_KEY" }),
       caller.aiGateway.listMatchingBudgetSubjects({ orgId, scope: "API_KEY" }),
       caller.aiGateway.createSpendLimits({

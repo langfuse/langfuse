@@ -18,15 +18,19 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTemplateGallery/GatewayGuardrailTemplateGallery";
 import {
   GATEWAY_GUARDRAIL_TEMPLATES,
+  resolveGuardrailTemplate,
   type GatewayGuardrailTemplate,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/gatewayGuardrailTemplates";
+} from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/assignmentsToTargetOptions";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/targetOptionsToAssignments";
 import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/summarizeGuardrailAssignments";
 import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
+import { useGatewayDecisionModelConnections } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
 import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailTargetPicker";
+import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
+import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { GATEWAY_GUARDRAIL_DEFAULT_REDACTION_LABEL } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import { useInvalidateGatewayGuardrails } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayGuardrails";
 import {
@@ -34,12 +38,10 @@ import {
   type GatewayGuardrailsLimitFeedbackReason,
 } from "@/src/features/ai-gateway/hooks/useOpenGuardrailsLimitFeedback";
 import {
-  GATEWAY_GUARDRAIL_PRESETS,
-  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
+  isExternalGuardrailType,
   resolveSupportedGuardrailAction,
   resolveSupportedGuardrailScope,
-  type GatewayGuardrailPreset,
   type GatewayGuardrailTemplateKind,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
@@ -137,15 +139,24 @@ export function GatewayGuardrailDialogController({
           openLimitFeedback(reason);
         };
 
-        const handleTestForm = async (values: GatewayGuardrailFormValues) => {
-          const external = toExternalTestInput(values);
-          if (!external) return;
+        const handleTestForm = async (
+          values: GatewayGuardrailFormValues,
+          options?: { sampleInput?: string },
+        ) => {
+          if (!values.external) return;
           try {
+            const { type, config, apiKey, bedrockExternalIdNonce } =
+              values.external;
             await testMutation.mutateAsync({
               orgId: organizationId,
               id: state.mode === "edit" ? state.guardrail.id : undefined,
-              ...external,
-            });
+              type,
+              config,
+              ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
+                .usesGatewayConnection
+                ? { sampleInput: options?.sampleInput }
+                : { apiKey, bedrockExternalIdNonce }),
+            } as RouterInputs["aiGateway"]["guardrails"]["test"]);
           } catch (error) {
             reportNonTrpcError(error, "ai-gateway-guardrails");
           }
@@ -158,41 +169,22 @@ export function GatewayGuardrailDialogController({
           testMutation.reset();
           const assignments = targetOptionsToAssignments(values.targets);
           const createGuardrail = () => {
-            if (values.openAiModeration) {
+            if (values.external) {
+              const { type, config, apiKey, bedrockExternalIdNonce } =
+                values.external;
               return createMutation.mutateAsync({
                 orgId: organizationId,
-                type: "OPENAI_MODERATION",
+                type,
                 name: values.name,
-                action: resolveSupportedGuardrailAction(
-                  "OPENAI_MODERATION",
-                  values.action,
-                ),
+                action: resolveSupportedGuardrailAction(type, values.action),
                 scope: values.scope,
-                openAiModeration: {
-                  region: values.openAiModeration.region,
-                  apiKey: values.openAiModeration.apiKey ?? "",
-                },
+                config,
+                ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
+                  .usesGatewayConnection
+                  ? {}
+                  : { apiKey: apiKey ?? "", bedrockExternalIdNonce }),
                 assignments,
-              });
-            }
-            if (values.bedrock) {
-              return createMutation.mutateAsync({
-                orgId: organizationId,
-                type: "BEDROCK",
-                name: values.name,
-                action: resolveSupportedGuardrailAction(
-                  "BEDROCK",
-                  values.action,
-                ),
-                scope: values.scope,
-                bedrock: {
-                  guardrailId: values.bedrock.guardrailId,
-                  guardrailVersion: values.bedrock.guardrailVersion,
-                  region: values.bedrock.region,
-                  apiKey: values.bedrock.apiKey ?? "",
-                },
-                assignments,
-              });
+              } as RouterInputs["aiGateway"]["guardrails"]["create"]);
             }
             return createMutation.mutateAsync({
               orgId: organizationId,
@@ -207,35 +199,23 @@ export function GatewayGuardrailDialogController({
             });
           };
           const updateGuardrail = (id: string) => {
-            if (values.openAiModeration) {
+            if (values.external) {
+              const { type, config, apiKey, bedrockExternalIdNonce } =
+                values.external;
               return updateMutation.mutateAsync({
                 orgId: organizationId,
                 id,
-                type: "OPENAI_MODERATION",
+                type,
                 name: values.name,
-                action: resolveSupportedGuardrailAction(
-                  "OPENAI_MODERATION",
-                  values.action,
-                ),
+                action: resolveSupportedGuardrailAction(type, values.action),
                 scope: values.scope,
-                openAiModeration: values.openAiModeration,
+                config,
+                ...(GATEWAY_GUARDRAIL_TYPE_CAPABILITIES[type]
+                  .usesGatewayConnection
+                  ? {}
+                  : { apiKey, bedrockExternalIdNonce }),
                 assignments,
-              });
-            }
-            if (values.bedrock) {
-              return updateMutation.mutateAsync({
-                orgId: organizationId,
-                id,
-                type: "BEDROCK",
-                name: values.name,
-                action: resolveSupportedGuardrailAction(
-                  "BEDROCK",
-                  values.action,
-                ),
-                scope: values.scope,
-                bedrock: values.bedrock,
-                assignments,
-              });
+              } as RouterInputs["aiGateway"]["guardrails"]["update"]);
             }
             return updateMutation.mutateAsync({
               orgId: organizationId,
@@ -403,10 +383,11 @@ function GuardrailDialogContent({
       onSubmitForm(values, selectedTemplate.id);
     };
     const isExternal = Boolean(selectedTemplate?.external);
+    const dialogSize = getGuardrailDialogSize(selectedTemplate?.id ?? null);
     return (
       <Dialog
         title={selectedTemplate ? selectedTemplate.name : "Add a guardrail"}
-        size={selectedTemplate && isExternal ? "md" : "lg"}
+        size={dialogSize}
         closeOnInteractionOutside={selectedTemplate === null}
         noCapture={selectedTemplate !== null}
         back={
@@ -462,7 +443,8 @@ function GuardrailDialogContent({
     GuardrailDialogState,
     { mode: "edit" }
   >;
-  const { templateKind, availablePresets } = resolveEditableTemplate(guardrail);
+  const { templateKind, availablePresets } =
+    resolveGuardrailTemplate(guardrail);
   const isExternal = guardrail.type !== "REGEX";
   const initialAction = resolveSupportedGuardrailAction(
     guardrail.type,
@@ -473,13 +455,19 @@ function GuardrailDialogContent({
   };
 
   return (
-    <Dialog title="Edit guardrail" size={isExternal ? "md" : "lg"} noCapture>
+    <Dialog
+      title="Edit guardrail"
+      size={getGuardrailDialogSize(templateKind)}
+      noCapture
+    >
       <ConnectedGuardrailFormContent
         key={guardrail.id}
         organizationId={organizationId}
+        guardrailId={guardrail.id}
         submitLabel={isExternal ? "Test and save" : "Save changes"}
         templateKind={templateKind}
         availablePresets={availablePresets}
+        isEditMode
         hasSavedApiKey={isExternal}
         externalTest={isExternal ? externalTest : undefined}
         initialValues={{
@@ -488,8 +476,13 @@ function GuardrailDialogContent({
           secretPrefixes: guardrail.secretPrefixes,
           containsWords: guardrail.containsWords,
           customRegex: guardrail.customRegex,
-          bedrock: guardrail.bedrock ?? undefined,
-          openAiModeration: guardrail.openAiModeration ?? undefined,
+          external:
+            isExternalGuardrailType(guardrail.type) && guardrail.externalConfig
+              ? {
+                  type: guardrail.type,
+                  config: guardrail.externalConfig,
+                }
+              : undefined,
           action: initialAction,
           scope: guardrail.scope,
           redactionLabel:
@@ -537,37 +530,51 @@ function toRegexActionInput(
   };
 }
 
-function toExternalTestInput(values: GatewayGuardrailFormValues) {
-  if (values.openAiModeration) {
-    return {
-      type: "OPENAI_MODERATION" as const,
-      openAiModeration: values.openAiModeration,
-    };
-  }
-  if (values.bedrock) {
-    return { type: "BEDROCK" as const, bedrock: values.bedrock };
-  }
-  return null;
-}
-
 function ConnectedGuardrailFormContent({
   organizationId,
+  guardrailId,
   ...props
-}: Omit<GatewayGuardrailFormDialogProps, "customRegexPreview"> & {
+}: Omit<
+  GatewayGuardrailFormDialogProps,
+  | "customRegexPreview"
+  | "bedrockRoleAuth"
+  | "decisionModelConnections"
+  | "gatewayModelsHref"
+> & {
   organizationId: string;
+  guardrailId?: string;
 }) {
   const isCustomRegex = props.templateKind === "custom_regex";
+  const isBedrock = props.templateKind === "bedrock";
+  const isDecisionModel = props.templateKind === "decision_model";
   const customRegexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
     enabled: isCustomRegex,
     initialPattern: props.initialValues.customRegex ?? "",
     initialText: props.initialTestText ?? "",
   });
+  const bedrockRoleAuth = useGatewayBedrockRoleAuth({
+    organizationId,
+    target: "guardrail",
+    resourceId: guardrailId,
+    enabled: isBedrock,
+  });
+  const decisionModelConnections = useGatewayDecisionModelConnections(
+    organizationId,
+    { enabled: isDecisionModel },
+  );
 
   return (
     <GatewayGuardrailFormDialog
       {...props}
       customRegexPreview={isCustomRegex ? customRegexPreview : undefined}
+      bedrockRoleAuth={isBedrock ? bedrockRoleAuth : undefined}
+      decisionModelConnections={
+        isDecisionModel ? decisionModelConnections : undefined
+      }
+      gatewayModelsHref={
+        isDecisionModel ? buildGatewayModelsUrl(organizationId) : undefined
+      }
     />
   );
 }
@@ -600,7 +607,19 @@ function getTestOutcome({
       failure: { title: "Provider response", ...data.providerResponse },
     };
   }
-  return { status: "success" };
+  return {
+    status: "success",
+    decisionModelResults:
+      data && "decisionModelResults" in data
+        ? data.decisionModelResults
+        : undefined,
+  };
+}
+
+function getGuardrailDialogSize(
+  templateKind: GatewayGuardrailTemplateKind | null,
+) {
+  return templateKind === "decision_model" ? ("xl" as const) : ("lg" as const);
 }
 
 function getMutationErrorMessage(
@@ -612,77 +631,4 @@ function getMutationErrorMessage(
 ) {
   const active = mutations[mode];
   return active.isError ? (active.error?.message ?? "Try again.") : null;
-}
-
-function resolveEditableTemplate(guardrail: GatewayGuardrailRow): {
-  templateKind: GatewayGuardrailTemplateKind;
-  availablePresets: readonly GatewayGuardrailPreset[];
-} {
-  if (guardrail.type === "BEDROCK") {
-    return { templateKind: "bedrock", availablePresets: [] };
-  }
-  if (guardrail.type === "OPENAI_MODERATION") {
-    return { templateKind: "openai_moderation", availablePresets: [] };
-  }
-  if (
-    guardrail.presets.length === 0 &&
-    guardrail.secretPrefixes.length === 0 &&
-    guardrail.containsWords.length === 0 &&
-    guardrail.customRegex
-  ) {
-    return { templateKind: "custom_regex", availablePresets: [] };
-  }
-  if (
-    guardrail.presets.length === 0 &&
-    guardrail.secretPrefixes.length === 0 &&
-    guardrail.containsWords.length > 0
-  ) {
-    return { templateKind: "contains", availablePresets: [] };
-  }
-  const hasSecrets =
-    guardrail.secretPrefixes.length > 0 ||
-    (guardrail.presets.length > 0 &&
-      guardrail.presets.every(
-        (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "secrets",
-      ));
-  if (hasSecrets) {
-    const secretsTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === "secrets",
-    );
-    return {
-      templateKind: "secrets",
-      availablePresets:
-        secretsTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS,
-    };
-  }
-  const allPromptInjection =
-    guardrail.presets.length > 0 &&
-    guardrail.presets.every(
-      (preset) =>
-        GATEWAY_GUARDRAIL_PRESETS[preset].group === "prompt_injection",
-    );
-  if (allPromptInjection) {
-    const promptInjectionTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-      (template) => template.id === "prompt_injection",
-    );
-    return {
-      templateKind: "prompt_injection",
-      availablePresets:
-        promptInjectionTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS,
-    };
-  }
-  const piiTemplate = GATEWAY_GUARDRAIL_TEMPLATES.find(
-    (template) => template.id === "pii",
-  );
-  const allPii =
-    guardrail.presets.length > 0 &&
-    guardrail.presets.every(
-      (preset) => GATEWAY_GUARDRAIL_PRESETS[preset].group === "pii",
-    );
-  return {
-    templateKind: "pii",
-    availablePresets: allPii
-      ? (piiTemplate?.presets ?? GATEWAY_GUARDRAIL_PRESET_KEYS)
-      : GATEWAY_GUARDRAIL_PRESET_KEYS,
-  };
 }

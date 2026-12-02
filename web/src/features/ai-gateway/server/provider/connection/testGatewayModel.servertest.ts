@@ -1,9 +1,41 @@
 import { describe, expect, it, vi } from "vitest";
+import type * as SharedServer from "@langfuse/shared/src/server";
+import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 
 import { getGatewayFetch } from "@/src/features/ai-gateway/server/provider/getGatewayFetch";
 
 import { encodeBedrockCredential } from "@/src/features/ai-gateway/server/provider/bedrock";
 import { testGatewayModel } from "@/src/features/ai-gateway/server/provider/connection/testGatewayModel";
+
+const assumeGatewayBedrockRole = vi.hoisted(() =>
+  vi.fn(async () => ({
+    accessKeyId: "ASIA-TEST-MODEL-KEY",
+    secretAccessKey: "test-model-secret-key",
+    sessionToken: "test-model-session-token",
+  })),
+);
+
+const getAzureEntraAccessToken = vi.hoisted(() =>
+  vi.fn(async () => "azure-entra-model-token"),
+);
+
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedServer>();
+  return {
+    ...actual,
+    getAzureEntraAccessToken,
+  };
+});
+
+vi.mock(
+  "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof BedrockRoleCredentials>()),
+    createGatewayBedrockRoleCredentialProvider: vi.fn(
+      () => assumeGatewayBedrockRole,
+    ),
+  }),
+);
 
 vi.mock("@/src/features/ai-gateway/server/provider/getGatewayFetch", () => ({
   getGatewayFetch: vi.fn(),
@@ -238,5 +270,124 @@ describe("testGatewayModel", () => {
       "x-team": "research",
       authorization: "Bearer sk-test",
     });
+  });
+
+  it("signs Bedrock model tests with AWS SigV4 when using IAM role auth", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("{}"));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    const result = await testGatewayModel({
+      provider: "BEDROCK",
+      config: { region: "us-east-1" },
+      baseURL: null,
+      extraHeaders: {},
+      credential: encodeBedrockCredential(
+        JSON.stringify({
+          roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
+        }),
+      ),
+      organizationId: "org-1",
+      externalId: "encrypted-external-id",
+      model: "us.openai.gpt-5.4",
+    });
+
+    expect(result).toEqual({ success: true, durationMs: expect.any(Number) });
+    const [url, init] = fetcher.mock.calls[0] ?? [];
+    expect(url).toBe(
+      "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+    );
+    const headers = new Headers(init?.headers);
+    expect(headers.get("authorization")).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=ASIA-TEST-MODEL-KEY\/\d{8}\/us-east-1\/bedrock\/aws4_request,/,
+    );
+    expect(headers.get("x-amz-security-token")).toBe(
+      "test-model-session-token",
+    );
+  });
+
+  it("uses Bearer auth for Azure Entra ID and x-api-key for Azure API keys on Anthropic Messages", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("{}"));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    await expect(
+      testGatewayModel({
+        provider: "AZURE",
+        config: null,
+        baseURL: "https://contoso.services.ai.azure.com",
+        extraHeaders: {},
+        credential: JSON.stringify({
+          tenantId: "00000000-0000-0000-0000-000000000001",
+          clientId: "11111111-1111-1111-1111-111111111111",
+          clientSecret: "sp-secret",
+        }),
+        model: "claude-sonnet",
+        reportedFormats: ["anthropic.messages"],
+      }),
+    ).resolves.toEqual({ success: true, durationMs: expect.any(Number) });
+
+    const [entraUrl, entraInit] = fetcher.mock.calls[0] ?? [];
+    expect(entraUrl).toBe(
+      "https://contoso.services.ai.azure.com/anthropic/v1/messages",
+    );
+    const entraHeaders = new Headers(entraInit?.headers);
+    expect(entraHeaders.get("authorization")).toBe(
+      "Bearer azure-entra-model-token",
+    );
+    expect(entraHeaders.get("x-api-key")).toBeNull();
+
+    await expect(
+      testGatewayModel({
+        provider: "AZURE",
+        config: null,
+        baseURL: "https://contoso.services.ai.azure.com",
+        extraHeaders: {},
+        credential: "azure-api-key",
+        model: "claude-sonnet",
+        reportedFormats: ["anthropic.messages"],
+      }),
+    ).resolves.toEqual({ success: true, durationMs: expect.any(Number) });
+
+    const [, apiKeyInit] = fetcher.mock.calls[1] ?? [];
+    const apiKeyHeaders = new Headers(apiKeyInit?.headers);
+    expect(apiKeyHeaders.get("x-api-key")).toBe("azure-api-key");
+    expect(apiKeyHeaders.get("authorization")).toBeNull();
+  });
+
+  it("tests Alibaba Cloud chat and embedding models on their respective routes", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("{}"));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    const chatResult = await testGatewayModel({
+      provider: "ALIBABA_CLOUD",
+      config: { region: "ap-southeast-1" },
+      baseURL: null,
+      extraHeaders: {},
+      credential: "sk-alibaba-key",
+      model: "qwen4-max",
+    });
+    expect(chatResult).toEqual({
+      success: true,
+      durationMs: expect.any(Number),
+    });
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    );
+
+    const embeddingResult = await testGatewayModel({
+      provider: "ALIBABA_CLOUD",
+      config: { region: "eu-central-1", workspaceId: "llm-abc123" },
+      baseURL: null,
+      extraHeaders: {},
+      credential: "sk-alibaba-key",
+      model: "text-embedding-v4",
+      reportedFormats: ["openai.embeddings"],
+    });
+    expect(embeddingResult).toEqual({
+      success: true,
+      durationMs: expect.any(Number),
+    });
+    expect(fetcher.mock.calls[1]?.[0]).toBe(
+      "https://llm-abc123.eu-central-1.maas.aliyuncs.com/compatible-mode/v1/embeddings",
+    );
   });
 });

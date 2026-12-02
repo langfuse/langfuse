@@ -19,6 +19,7 @@ import { RuleSetup } from "@/src/features/evals/v2/components/Rules/RuleSetup/Ru
 import { RuleFilterStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleFilterStep";
 import { RuleDialogFooter } from "@/src/features/evals/v2/components/Rules/RuleDialogFooter/RuleDialogFooter";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type {
   RuleDraft,
   RuleEvaluatorOption,
@@ -218,68 +219,71 @@ export function CreateRuleDialogContent({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-w-6xl" closeOnInteractionOutside>
-        <DialogHeader>
-          <DialogTitle>New rule</DialogTitle>
-          <DialogDescription>
-            {isTraceTranscript
-              ? "Select which traces should trigger this evaluator."
-              : "Select which incoming observations should trigger evaluators."}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogBody>
-          <RuleSetup
-            filterStep={
-              <RuleFilterStep
-                projectId={projectId}
-                store={ruleSetupStore}
-                mode="create"
-                lockScope={lockScope}
-              />
-            }
-            projectId={projectId}
-            evaluatorOptions={evaluatorOptions}
-            evaluatorSearch={evaluatorSearch}
-            onEvaluatorSearchChange={onEvaluatorSearchChange}
-            store={ruleSetupStore}
-            nameAIAssistance={
-              !nameAIAssistanceAvailable
-                ? { state: "unavailable" }
-                : suggestName.isPending
-                  ? { state: "generating" }
-                  : {
-                      state: "idle",
-                      onGenerate: () =>
-                        requestNameSuggestion().catch(() => undefined),
-                    }
-            }
-            onNameStepOpenChange={(stepOpen) => {
-              const state = ruleSetupStore.getState();
-              if (
-                nameAIAssistanceAvailable &&
-                stepOpen &&
-                !state.name &&
-                !hasRequestedName.current
-              ) {
-                requestNameSuggestion().catch(() => undefined);
+    <RuleSetupStoreProvider store={ruleSetupStore}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          size="xl"
+          className="max-w-6xl"
+          closeOnInteractionOutside
+        >
+          <DialogHeader>
+            <DialogTitle>New rule</DialogTitle>
+            <DialogDescription>
+              {isTraceTranscript
+                ? "Select which traces should trigger this evaluator."
+                : "Select which incoming observations should trigger evaluators."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <RuleSetup
+              filterStep={
+                <RuleFilterStep
+                  projectId={projectId}
+                  mode="create"
+                  lockScope={lockScope}
+                />
               }
-            }}
+              projectId={projectId}
+              evaluatorOptions={evaluatorOptions}
+              evaluatorSearch={evaluatorSearch}
+              onEvaluatorSearchChange={onEvaluatorSearchChange}
+              nameAIAssistance={
+                !nameAIAssistanceAvailable
+                  ? { state: "unavailable" }
+                  : suggestName.isPending
+                    ? { state: "generating" }
+                    : {
+                        state: "idle",
+                        onGenerate: () =>
+                          requestNameSuggestion().catch(() => undefined),
+                      }
+              }
+              onNameStepOpenChange={(stepOpen) => {
+                const state = ruleSetupStore.getState();
+                if (
+                  nameAIAssistanceAvailable &&
+                  stepOpen &&
+                  !state.name &&
+                  !hasRequestedName.current
+                ) {
+                  requestNameSuggestion().catch(() => undefined);
+                }
+              }}
+            />
+          </DialogBody>
+          <RuleDialogFooter
+            mutationPending={
+              createRule.isPending || createTraceTranscriptRule.isPending
+            }
+            nameGenerationPending={suggestName.isPending}
+            isEditing={false}
+            canEdit
+            nameAIAssistanceAvailable={nameAIAssistanceAvailable}
+            onCancel={() => onOpenChange(false)}
+            onSave={() => requestCreate().catch(() => undefined)}
           />
-        </DialogBody>
-        <RuleDialogFooter
-          ruleSetupStore={ruleSetupStore}
-          mutationPending={
-            createRule.isPending || createTraceTranscriptRule.isPending
-          }
-          nameGenerationPending={suggestName.isPending}
-          isEditing={false}
-          canEdit
-          nameAIAssistanceAvailable={nameAIAssistanceAvailable}
-          onCancel={() => onOpenChange(false)}
-          onSave={() => requestCreate().catch(() => undefined)}
-        />
-      </DialogContent>
-    </Dialog>
+        </DialogContent>
+      </Dialog>
+    </RuleSetupStoreProvider>
   );
 }

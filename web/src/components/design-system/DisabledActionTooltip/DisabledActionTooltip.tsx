@@ -15,8 +15,8 @@ const disabledActionTooltipVariants = cva("relative inline-flex", {
   },
 });
 
-// A disabled button is not a hover target. The trigger is this wrapper, and
-// the layer above the button receives the pointer so the button can stay as it is.
+// A disabled button is not a hover or tab target. This wrapper receives
+// pointer and keyboard focus so the tooltip can explain why the action is off.
 export function DisabledActionTooltip({
   label,
   shouldFill = false,
@@ -37,6 +37,7 @@ export function DisabledActionTooltip({
         return (
           <span
             {...triggerProps}
+            tabIndex={0}
             className={cn(
               typeof triggerProps.className === "string"
                 ? triggerProps.className

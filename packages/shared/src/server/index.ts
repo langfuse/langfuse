@@ -99,6 +99,7 @@ export * from "./llm/testModelCall";
 export * from "./llm/baseUrlValidation";
 export { createSecureLlmFetch } from "./llm/secureLlmFetch";
 export { resolveUpdatedExtraHeaders } from "./llm/resolveUpdatedExtraHeaders";
+export * from "./llm/ai-sdk/providers/azureAuth";
 export * from "./llm/ai-sdk/providers/bedrock";
 export * from "./llm/ai-sdk/providers/vertex";
 export * from "./llm/ai-sdk/providers/vertexAuth";
@@ -167,23 +168,9 @@ export { type NormalizedEvalRecord } from "./normalized-io/projections/eval-reco
 export { toEvalRecord } from "./normalized-io/projections/eval-record";
 export { toToolColumns } from "./normalized-io/projections/tool-call-columns";
 export { toEvalVariables } from "./transcript/eval-threads";
+export { type CodeEvalTraceThread } from "./transcript/eval-threads";
 export { orderObservations } from "./transcript/ordering";
 export { assembleTranscript } from "./transcript/transcript";
-export {
-  redactModelPayload,
-  renderTranscript,
-} from "./transcript/topics-renderer";
-export { renderTranscriptFromObservations } from "./transcript/topics-renderer";
-export {
-  prepareAssembledTopicTranscript,
-  renderStoredTopicText,
-  TOPICS_TEXT_VERSION,
-} from "./transcript/topics-model-input";
-export { transcriptBlockTypes } from "./transcript/topics-renderer";
-export { topicsTranscriptConfig } from "./transcript/topics-renderer-config";
-export { transcriptRenderConfigSchema } from "./transcript/topics-renderer-config";
-export { type TranscriptRenderConfig } from "./transcript/topics-renderer-config";
-export { type TranscriptBlockType } from "./transcript/topics-renderer";
 export { type TranscriptOptions } from "./transcript/types";
 export { type TranscriptObservation } from "./transcript/types";
 export { type ThreadMessage } from "./transcript/types";
@@ -285,7 +272,7 @@ export { BooleanFilter } from "./queries/clickhouse-sql/clickhouse-filter";
 export { NumberObjectFilter } from "./queries/clickhouse-sql/clickhouse-filter";
 export { StringObjectFilter } from "./queries/clickhouse-sql/clickhouse-filter";
 export { NullFilter } from "./queries/clickhouse-sql/clickhouse-filter";
-export { encodeBooleanScoreEntry } from "./queries/clickhouse-sql/clickhouse-filter";
+export { encodeBooleanScoreEntry } from "./repositories/events-score-predicate";
 export { filtersRequireEventsFull } from "./queries/clickhouse-sql/clickhouse-filter";
 export { metadataFilterCanPruneEventsFull } from "./queries/clickhouse-sql/clickhouse-filter";
 export { type ClickhouseOperator } from "./queries/clickhouse-sql/clickhouse-filter";
@@ -508,6 +495,7 @@ export { type EventBatchIOToolCallFields } from "./repositories/events";
 export { type EventBatchIOWithExperimentOutput } from "./repositories/events";
 export { type EventBatchIOResult } from "./repositories/events";
 export { type ObservationIOSizeFields } from "./repositories/events";
+export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";

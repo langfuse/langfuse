@@ -703,19 +703,15 @@ export async function createManyDatasetItems(props: {
         failedCount++;
 
         // Validation failed - add errors with original index
-        if (result.cause?.inputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "input",
-            errors: result.cause.inputErrors,
-          });
-        }
-        if (result.cause?.expectedOutputErrors) {
-          validationErrors.push({
-            itemIndex: item.originalIndex,
-            field: "expectedOutput",
-            errors: result.cause.expectedOutputErrors,
-          });
+        for (const field of ["input", "expectedOutput", "metadata"] as const) {
+          const errors = result.cause?.[`${field}Errors`];
+          if (errors) {
+            validationErrors.push({
+              itemIndex: item.originalIndex,
+              field,
+              errors,
+            });
+          }
         }
       } else {
         successCount++;
@@ -741,12 +737,13 @@ export async function createManyDatasetItems(props: {
   // unresolvable reference (missing or not-yet-uploaded media) against its item
   // and drop the item, so the early return below handles schema and media
   // failures uniformly.
-  const unresolvableMedia = preparedItems.length
-    ? await findUnresolvableMediaReferences({
-        projectId: props.projectId,
-        items: preparedItems,
-      })
-    : [];
+  const unresolvableMedia =
+    preparedItems.length > 0
+      ? await findUnresolvableMediaReferences({
+          projectId: props.projectId,
+          items: preparedItems,
+        })
+      : [];
   if (unresolvableMedia.length > 0) {
     const failedItemIndices = new Set(
       unresolvableMedia.map((r) => r.itemIndex),
@@ -923,6 +920,7 @@ export type PayloadError = {
   cause?: {
     inputErrors?: FieldValidationError[];
     expectedOutputErrors?: FieldValidationError[];
+    metadataErrors?: FieldValidationError[];
   };
 };
 
@@ -955,8 +953,6 @@ export type CreateManyItemsInsert = {
  */
 export type CreateManyValidationError = {
   itemIndex: number;
-  // "metadata" only occurs for media-reference errors; schema validation
-  // reports input/expectedOutput.
   field: DatasetItemMediaField;
   errors: Array<{
     path: string;

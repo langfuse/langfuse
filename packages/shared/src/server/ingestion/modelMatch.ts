@@ -5,7 +5,7 @@ import { instrumentAsync, logger, recordIncrement, redis } from "../";
 import { LocalCache } from "../cache/localCache";
 import { env } from "../../env";
 import { Decimal } from "decimal.js";
-import { prisma } from "../../db";
+import { prisma, type PrismaClient } from "../../db";
 import type { PricingTierWithPrices } from "../pricing-tiers/types";
 import {
   modelScopeRankSql,
@@ -23,6 +23,11 @@ export type ModelWithPrices = {
   pricingTiers: PricingTierWithPrices[];
 };
 
+export type OrganizationModelPriceMatch = {
+  modelId: string;
+  prices: Record<string, number>;
+};
+
 /**
  * Cache entries live in a namespace made of a global epoch (rotated when
  * default prices change) and a per-project epoch (rotated when the project's
@@ -34,7 +39,11 @@ export type ModelWithPrices = {
  * existed stay hits. Reads therefore never create epochs, and an epoch must
  * outlive every entry written before it existed.
  */
-type ModelMatchEpochs = { global: string | null; project: string | null };
+type ModelMatchEpochs = { global: string | null; scope: string | null };
+type ModelMatchEpochScope =
+  | { type: "project"; id: string }
+  | { type: "org"; id: string };
+const ORG_PRICE_CACHE_MGET_CHUNK_SIZE = 500;
 
 const PROJECT_EPOCH_TTL_SECONDS = Math.max(
   7 * 24 * 60 * 60,
@@ -88,7 +97,10 @@ export async function findModel(p: ModelMatchProps): Promise<ModelWithPrices> {
           // into the namespace the clear has just retired.
           const epochs =
             env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "true"
-              ? await getModelMatchEpochs(p.projectId)
+              ? await getModelMatchEpochs({
+                  type: "project",
+                  id: p.projectId,
+                })
               : null;
           const redisKey = epochs ? buildRedisModelKey(p, epochs) : null;
           const cachedResult = redisKey
@@ -303,6 +315,140 @@ export async function findModelForOrganization(p: {
   return { model, pricingTiers: await findPricingTiersForModel(model.id) };
 }
 
+/**
+ * Matches a batch of model names against an organization's own and Langfuse's
+ * definitions. Checks the org-scoped Redis cache first and runs one Postgres
+ * batch query only for cache misses. Unmatched models and definitions with no
+ * prices on any tier are omitted so callers treat absence as unpriced.
+ */
+export async function findOrganizationModelPrices(p: {
+  organizationId: string;
+  models: readonly string[];
+  prismaClient?: PrismaClient;
+}): Promise<Record<string, OrganizationModelPriceMatch>> {
+  const uniqueModels = [
+    ...new Set(p.models.filter((model) => model.length > 0)),
+  ];
+  if (uniqueModels.length === 0) return {};
+
+  const result = new Map<string, OrganizationModelPriceMatch>();
+  // Resolved before Postgres so a fill that races a clear lands in the retired epoch.
+  const epochs =
+    env.LANGFUSE_CACHE_MODEL_MATCH_ENABLED === "true"
+      ? await getModelMatchEpochs({ type: "org", id: p.organizationId })
+      : null;
+
+  let missedModels = uniqueModels;
+  if (epochs) {
+    const cached = await getOrganizationModelPricesFromRedis({
+      organizationId: p.organizationId,
+      models: uniqueModels,
+      epochs,
+    });
+    if (cached) {
+      for (const [modelName, match] of cached.hits) {
+        result.set(modelName, match);
+      }
+      missedModels = cached.misses;
+    }
+  }
+
+  if (missedModels.length === 0) return Object.fromEntries(result);
+
+  const db = p.prismaClient ?? prisma;
+  // Drive the lateral join from visible_models so Postgres compiles each
+  // match_pattern once per model definition instead of once per requested name.
+  const rows = await db.$queryRaw<
+    Array<{
+      requestedModel: string;
+      modelId: string;
+      prices: Record<string, unknown> | null;
+      hasAnyPrice: boolean;
+    }>
+  >(Prisma.sql`
+    WITH visible_models AS MATERIALIZED (
+      SELECT
+        m.id,
+        m.match_pattern,
+        ${modelScopeRankSql("m")} AS scope_rank,
+        m.start_date,
+        m.updated_at
+      FROM models m
+      WHERE ${organizationModelsSql(p.organizationId, "m")}
+    ),
+    matched AS (
+      SELECT DISTINCT ON (r.model_name)
+        r.model_name AS "requestedModel",
+        vm.id AS "modelId"
+      FROM visible_models vm
+      JOIN LATERAL (
+        SELECT u.model_name
+        FROM unnest(${missedModels}::text[]) AS u(model_name)
+        WHERE u.model_name ~ vm.match_pattern
+      ) r ON true
+      ORDER BY
+        r.model_name,
+        vm.scope_rank,
+        vm.start_date DESC NULLS LAST,
+        vm.updated_at DESC,
+        vm.id
+    )
+    SELECT
+      matched."requestedModel",
+      matched."modelId",
+      COALESCE(
+        (
+          SELECT JSONB_OBJECT_AGG(p.usage_type, p.price)
+          FROM prices p
+          WHERE p.pricing_tier_id = (
+            SELECT pt.id
+            FROM pricing_tiers pt
+            WHERE pt.model_id = matched."modelId"
+            ORDER BY pt.is_default DESC, pt.priority ASC
+            LIMIT 1
+          )
+        ),
+        '{}'::jsonb
+      ) AS "prices",
+      EXISTS (
+        SELECT 1
+        FROM pricing_tiers pt
+        INNER JOIN prices p ON p.pricing_tier_id = pt.id
+        WHERE pt.model_id = matched."modelId"
+      ) AS "hasAnyPrice"
+    FROM matched
+  `);
+
+  const postgresHits = new Map<string, OrganizationModelPriceMatch>();
+  for (const row of rows) {
+    if (!row.hasAnyPrice) continue;
+    const priceEntries: [string, number][] = [];
+    for (const [usageType, value] of Object.entries(row.prices ?? {})) {
+      const numeric = Number(value);
+      if (Number.isFinite(numeric)) {
+        priceEntries.push([usageType, numeric]);
+      }
+    }
+    const match: OrganizationModelPriceMatch = {
+      modelId: row.modelId,
+      prices: Object.fromEntries(priceEntries),
+    };
+    postgresHits.set(row.requestedModel, match);
+    result.set(row.requestedModel, match);
+  }
+
+  if (epochs) {
+    await setOrganizationModelPricesInRedis({
+      organizationId: p.organizationId,
+      models: missedModels,
+      hits: postgresHits,
+      epochs,
+    });
+  }
+
+  return Object.fromEntries(result);
+}
+
 async function matchVisibleModel(
   visibility: Prisma.Sql,
   model: string,
@@ -397,47 +543,184 @@ const addModelWithPricingTiersToRedis = async (
   }
 };
 
-const NO_EPOCHS: ModelMatchEpochs = { global: null, project: null };
+const NO_EPOCHS: ModelMatchEpochs = { global: null, scope: null };
+
+const formatEpochSegment = (epochs: ModelMatchEpochs) =>
+  `${epochs.global ?? "-"}.${epochs.scope ?? "-"}`;
 
 const buildRedisModelKey = (p: ModelMatchProps, epochs: ModelMatchEpochs) => {
   // Encoded model names contain no ":", so the namespace segment is unambiguous.
   const uriEncodedModel = encodeURIComponent(p.model);
   const projectKey = `${getModelMatchKeyPrefix()}:${p.projectId}`;
-  if (epochs.global === null && epochs.project === null) {
+  if (epochs.global === null && epochs.scope === null) {
     return `${projectKey}:${uriEncodedModel}`;
   }
-  return `${projectKey}:${epochs.global ?? "-"}.${epochs.project ?? "-"}:${uriEncodedModel}`;
+  return `${projectKey}:${formatEpochSegment(epochs)}:${uriEncodedModel}`;
 };
+
+const buildRedisOrganizationPriceKey = (
+  organizationId: string,
+  model: string,
+  epochs: ModelMatchEpochs,
+) =>
+  `${getModelMatchKeyPrefix()}:org:${organizationId}:${formatEpochSegment(epochs)}:${encodeURIComponent(model)}`;
 
 /** Redis key under which a match for `p` is currently cached. */
 export const getRedisModelKey = async (p: ModelMatchProps) => {
-  const epochs = await getModelMatchEpochs(p.projectId);
+  const epochs = await getModelMatchEpochs({
+    type: "project",
+    id: p.projectId,
+  });
   return epochs ? buildRedisModelKey(p, epochs) : null;
 };
 
 const getGlobalEpochKey = () => `${getModelMatchKeyPrefix()}:epoch:global`;
 
-const getProjectEpochKey = (projectId: string) =>
-  `${getModelMatchKeyPrefix()}:epoch:project:${projectId}`;
+const getScopeEpochKey = (scope: ModelMatchEpochScope) =>
+  `${getModelMatchKeyPrefix()}:epoch:${scope.type}:${scope.id}`;
 
 const newEpochToken = () => randomBytes(6).toString("base64url");
 
 /** Returns null when Redis is unavailable, so callers skip the cache. */
 const getModelMatchEpochs = async (
-  projectId: string,
+  scope: ModelMatchEpochScope,
 ): Promise<ModelMatchEpochs | null> => {
   if (!redis) return null;
 
   try {
     // Both keys share the prefix hash tag, so MGET is valid on a cluster.
-    const [global, project] = await redis.mget(
+    const [global, scopeEpoch] = await redis.mget(
       getGlobalEpochKey(),
-      getProjectEpochKey(projectId),
+      getScopeEpochKey(scope),
     );
-    return { global: global ?? null, project: project ?? null };
+    return { global: global ?? null, scope: scopeEpoch ?? null };
   } catch (error) {
-    logger.error(`Error reading model cache epochs for ${projectId}`, error);
+    logger.error(
+      `Error reading ${scope.type} model cache epochs for ${scope.id}`,
+      error,
+    );
     return null;
+  }
+};
+
+const parseCachedOrganizationModelPrice = (
+  raw: string,
+): OrganizationModelPriceMatch | null => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("modelId" in parsed) ||
+      typeof parsed.modelId !== "string" ||
+      !("prices" in parsed) ||
+      !parsed.prices ||
+      typeof parsed.prices !== "object" ||
+      Array.isArray(parsed.prices)
+    ) {
+      return null;
+    }
+    const priceEntries: [string, number][] = [];
+    for (const [usageType, value] of Object.entries(parsed.prices)) {
+      const numeric = Number(value);
+      if (!Number.isFinite(numeric)) return null;
+      priceEntries.push([usageType, numeric]);
+    }
+    return {
+      modelId: parsed.modelId,
+      prices: Object.fromEntries(priceEntries),
+    };
+  } catch {
+    return null;
+  }
+};
+
+const getOrganizationModelPricesFromRedis = async (params: {
+  organizationId: string;
+  models: readonly string[];
+  epochs: ModelMatchEpochs;
+}): Promise<{
+  hits: Map<string, OrganizationModelPriceMatch>;
+  misses: string[];
+} | null> => {
+  if (!redis) return null;
+
+  try {
+    const hits = new Map<string, OrganizationModelPriceMatch>();
+    const misses: string[] = [];
+    for (
+      let offset = 0;
+      offset < params.models.length;
+      offset += ORG_PRICE_CACHE_MGET_CHUNK_SIZE
+    ) {
+      const chunk = params.models.slice(
+        offset,
+        offset + ORG_PRICE_CACHE_MGET_CHUNK_SIZE,
+      );
+      const keys = chunk.map((model) =>
+        buildRedisOrganizationPriceKey(
+          params.organizationId,
+          model,
+          params.epochs,
+        ),
+      );
+      const values = await redis.mget(...keys);
+      for (let i = 0; i < chunk.length; i++) {
+        const model = chunk[i]!;
+        const value = values[i];
+        if (value == null) {
+          misses.push(model);
+          continue;
+        }
+        if (value === NOT_FOUND_TOKEN) continue;
+        const parsed = parseCachedOrganizationModelPrice(value);
+        if (parsed) {
+          hits.set(model, parsed);
+        } else {
+          misses.push(model);
+        }
+      }
+    }
+    return { hits, misses };
+  } catch (error) {
+    logger.error(
+      `Error reading organization model prices from Redis for ${params.organizationId}`,
+      error,
+    );
+    return null;
+  }
+};
+
+const setOrganizationModelPricesInRedis = async (params: {
+  organizationId: string;
+  models: readonly string[];
+  hits: ReadonlyMap<string, OrganizationModelPriceMatch>;
+  epochs: ModelMatchEpochs;
+}): Promise<void> => {
+  if (!redis || params.models.length === 0) return;
+
+  try {
+    const ttl = env.LANGFUSE_CACHE_MODEL_MATCH_TTL_SECONDS;
+    // All keys share the prefix hash tag, so one pipeline is valid on a cluster.
+    const pipeline = redis.pipeline();
+    for (const model of params.models) {
+      const key = buildRedisOrganizationPriceKey(
+        params.organizationId,
+        model,
+        params.epochs,
+      );
+      const hit = params.hits.get(model);
+      const payload = hit ? JSON.stringify(hit) : NOT_FOUND_TOKEN;
+      pipeline.set(key, payload, "EX", ttl);
+    }
+    const results = await pipeline.exec();
+    const pipelineError = results?.find(([error]) => error != null)?.[0];
+    if (pipelineError) throw pipelineError;
+  } catch (error) {
+    logger.error(
+      `Error caching organization model prices in Redis for ${params.organizationId}`,
+      error,
+    );
   }
 };
 
@@ -500,7 +783,7 @@ export async function clearModelCacheForProject(
 
   try {
     await redis.set(
-      getProjectEpochKey(projectId),
+      getScopeEpochKey({ type: "project", id: projectId }),
       newEpochToken(),
       "EX",
       PROJECT_EPOCH_TTL_SECONDS,
@@ -514,8 +797,8 @@ export async function clearModelCacheForProject(
 }
 
 /**
- * Clears cached matches of every project in the organization. Call after
- * changing an organization's model definitions.
+ * Clears cached matches of the organization and every project in it. Call
+ * after changing an organization's model definitions.
  */
 export async function clearModelCacheForOrganization(
   orgId: string,
@@ -529,13 +812,18 @@ export async function clearModelCacheForOrganization(
       where: { orgId },
       select: { id: true },
     });
-    if (projects.length === 0) return;
 
     // Epoch keys share the prefix hash tag, so one pipeline is valid on a cluster.
     const pipeline = redis.pipeline();
+    pipeline.set(
+      getScopeEpochKey({ type: "org", id: orgId }),
+      newEpochToken(),
+      "EX",
+      PROJECT_EPOCH_TTL_SECONDS,
+    );
     for (const { id } of projects) {
       pipeline.set(
-        getProjectEpochKey(id),
+        getScopeEpochKey({ type: "project", id }),
         newEpochToken(),
         "EX",
         PROJECT_EPOCH_TTL_SECONDS,
