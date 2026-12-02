@@ -10,7 +10,7 @@ import { type MultiQueryConfig } from "./multiQuery";
 import { type DashboardDefinition } from "./index";
 
 export const langfuseDashboardCatalog = catalog;
-const publishedAt = "2026-11-30T00:00:00.000Z";
+const publishedAt = "2026-12-02T00:00:00.000Z";
 type Chart = MultiQueryConfig;
 type Source = Chart["queries"][number];
 
@@ -45,6 +45,7 @@ const chart = (
   description: string,
   source: Source,
   chartType: Chart["display"]["chartType"] = "LINE_TIME_SERIES",
+  timeBuckets: Chart["display"]["timeBuckets"] = "dashboard",
 ): EditableWidgetDefinition => ({
   version: 2,
   kind: "multiQuery",
@@ -55,7 +56,7 @@ const chart = (
     display: {
       chartType,
       ...(chartType.endsWith("_TIME_SERIES")
-        ? { timeBuckets: "dashboard" as const }
+        ? { timeBuckets }
         : { rowLimit: 20 }),
     },
   },
@@ -224,6 +225,8 @@ function homeSections(v4: boolean): Section[] {
             "Cost by type",
             "Input, output and custom cost categories.",
             query("costByType", "sum", ["costType"], generationFilters),
+            "LINE_TIME_SERIES",
+            v4 ? "dashboard" : "auto",
           ),
         ),
         item(
@@ -232,6 +235,8 @@ function homeSections(v4: boolean): Section[] {
             "Tokens by type",
             "Input, output and custom token categories.",
             query("usageByType", "sum", ["usageType"], generationFilters),
+            "LINE_TIME_SERIES",
+            v4 ? "dashboard" : "auto",
           ),
         ),
         item(

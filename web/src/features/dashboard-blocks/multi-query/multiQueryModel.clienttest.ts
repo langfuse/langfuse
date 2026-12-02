@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  curatedDashboardWidgets,
   multiQueryTabSchema,
   multiQueryTabSaveSchema,
   type MultiQueryTab,
@@ -45,6 +46,32 @@ const context = {
 };
 
 describe("multi-query ordinary query composition", () => {
+  it.each(["v3", "v4"] as const)(
+    "builds the published Home category charts on the %s read path",
+    (readPath) => {
+      for (const [key, queryName] of [
+        ["cost-types", "observations-cost-by-type-timeseries"],
+        ["token-types", "observations-usage-by-type-timeseries"],
+      ]) {
+        const definition = curatedDashboardWidgets.find(
+          ({ id }) => id === `langfuse-chart-home-${readPath}-${key}`,
+        )!.definition;
+        if (definition.kind !== "multiQuery" || definition.version !== 2)
+          throw new Error("Expected a single-chart Home widget");
+        const plan = buildMultiQueryPlan(
+          { ...definition.config, id: "main", label: definition.config.title },
+          { ...context, readPath },
+        );
+        expect(plan.queries).toHaveLength(1);
+        expect(plan.queries[0]!.homeCategory?.queryName).toBe(
+          readPath === "v3" ? queryName : undefined,
+        );
+        expect(plan.queries[0]!.query.timeDimension?.granularity).toBe(
+          readPath === "v3" ? "auto" : "hour",
+        );
+      }
+    },
+  );
   it("keeps source queries running while a formula is incomplete, but rejects invalid queries and saves", () => {
     const draft: MultiQueryTab = {
       ...config,

@@ -4,6 +4,8 @@ Charts and Markdown are saved widgets. A dashboard stores their placements, incl
 
 Employees use the new editor by default in **Internal view**, from both dashboards and the Widgets section, with project edit permission. **View mode → External view** restores classic authoring. The standard customer preview is prepared behind a globally disabled availability gate. A chart widget contains one visualization, several independently filtered queries, and browser-computed formulas. Add Markdown to explain the charts. All authorized dashboard readers see saved widgets, including customers and employees using External view.
 
+Saving a classic widget in the new editor converts that shared widget to a versioned definition. Readers without authoring access see it without an Edit action; direct widget links open a read-only view. Classic widgets that have not been converted retain their existing editor. Dashboard cloning preserves both kinds of widget placements, while editing or duplicating a converted widget requires authoring access.
+
 ## Storage and compatibility
 
 The existing `DashboardWidget` record owns the content. Its nullable `definition` JSON contains either `{ version: 2, kind: "multiQuery", config }` or `{ version: 1, kind: "markdown", config }`. A chart config owns its queries, display settings and formulas. Version 1 tabbed charts remain readable as chart sections; authors explicitly convert them into separate widgets before editing. `revision` increments on definition saves and detects concurrent edits. A widget with no definition uses its existing view, metrics, dimensions, filters, chart type and chart configuration.
