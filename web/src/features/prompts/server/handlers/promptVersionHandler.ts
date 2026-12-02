@@ -14,7 +14,6 @@ const latestLabelMessage =
 
 const LabelListSchema = z
   .array(z.string())
-  .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR)
   .nullish()
   .transform((labels) => labels ?? [])
   .refine((labels) => !labels.includes(LATEST_PROMPT_LABEL), {
@@ -23,7 +22,10 @@ const LabelListSchema = z
 
 const UpdatePromptBodySchema = z
   .object({
-    newLabels: LabelListSchema,
+    newLabels: LabelListSchema.refine(
+      (labels) => labels.length <= PROMPT_LABELS_MAX_COUNT,
+      { message: PROMPT_LABELS_MAX_COUNT_ERROR },
+    ),
     removeLabels: LabelListSchema,
   })
   .refine(

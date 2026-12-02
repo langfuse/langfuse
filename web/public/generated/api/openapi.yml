@@ -14887,7 +14887,7 @@ components:
           nullable: true
           description: >-
             List of deployment labels of this prompt version. At most 4000
-            labels.
+            labels, counting the "latest" label Langfuse adds.
         tags:
           type: array
           items:
@@ -14927,7 +14927,7 @@ components:
           nullable: true
           description: >-
             List of deployment labels of this prompt version. At most 4000
-            labels.
+            labels, counting the "latest" label Langfuse adds.
         tags:
           type: array
           items:

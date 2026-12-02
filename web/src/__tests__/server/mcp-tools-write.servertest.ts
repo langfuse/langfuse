@@ -1885,6 +1885,29 @@ describe("MCP Write Tools", () => {
   });
 
   describe("createTextPrompt tool", () => {
+    it("counts the latest label toward the label limit", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `create-label-limit-${nanoid()}`;
+
+      await expect(
+        handleCreateTextPrompt(
+          {
+            name: promptName,
+            prompt: "Test",
+            labels: Array.from(
+              { length: PROMPT_LABELS_MAX_COUNT },
+              (_, i) => `label-${i}`,
+            ),
+          },
+          context,
+        ),
+      ).rejects.toThrow(/at most/);
+
+      expect(
+        await prisma.prompt.count({ where: { projectId, name: promptName } }),
+      ).toBe(0);
+    });
+
     it("should create a simple text prompt", async () => {
       const { context } = await createMcpTestSetup();
       const promptName = `text-prompt-${nanoid()}`;
@@ -2567,6 +2590,33 @@ describe("MCP Write Tools", () => {
         where: { id: prompt.id },
       });
       expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT);
+    });
+
+    it("lets a version stored above the label limit shrink", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `label-shrink-${nanoid()}`;
+      const existingLabels = Array.from(
+        { length: PROMPT_LABELS_MAX_COUNT + 5 },
+        (_, i) => `label-${i}`,
+      );
+
+      const prompt = await createPromptInDb({
+        name: promptName,
+        prompt: "Test",
+        projectId,
+        labels: existingLabels,
+        version: 1,
+      });
+
+      await handleUpdatePromptLabels(
+        { name: promptName, version: 1, removeLabels: ["label-0"] },
+        context,
+      );
+
+      const stored = await prisma.prompt.findUniqueOrThrow({
+        where: { id: prompt.id },
+      });
+      expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT + 4);
     });
 
     it("should throw error for non-existent prompt", async () => {

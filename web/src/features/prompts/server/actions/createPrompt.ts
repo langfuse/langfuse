@@ -8,6 +8,8 @@ import {
   type Prompt,
   type CreatePromptTRPCType,
   LATEST_PROMPT_LABEL,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
   PROMPT_NAME_MAX_LENGTH,
   PromptType,
   extractVariables,
@@ -134,6 +136,9 @@ export const createPrompt = async ({
   }
 
   const finalLabels = [...labels, LATEST_PROMPT_LABEL]; // Newly created prompts are always labeled as 'latest'
+  if (new Set(finalLabels).size > PROMPT_LABELS_MAX_COUNT) {
+    throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
+  }
 
   // If tags are undefined, use the tags from the latest prompt version
   const finalTags = [...new Set(tags ?? latestPrompt?.tags ?? [])];

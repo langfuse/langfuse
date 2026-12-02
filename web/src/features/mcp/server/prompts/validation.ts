@@ -88,6 +88,7 @@ export const ParamNewLabels = z
       .max(PROMPT_LABEL_MAX_LENGTH)
       .regex(PROMPT_LABEL_REGEX, PROMPT_LABEL_REGEX_ERROR),
   )
+  .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR)
   .refine((labels) => !labels.includes(LATEST_PROMPT_LABEL), {
     message: "Label 'latest' is always assigned to the latest prompt version",
   })

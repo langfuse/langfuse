@@ -23,11 +23,12 @@ import {
   optionalPaginationZod,
   PROMPT_LABELS_MAX_COUNT,
   PROMPT_LABELS_MAX_COUNT_ERROR,
+  PROMPT_TAGS_MAX_COUNT,
+  PROMPT_TAGS_MAX_COUNT_ERROR,
   paginationZod,
   PromptLabelSchema,
   PromptNameSchema,
   promptsTableCols,
-  PromptTagListSchema,
   PromptType,
   StringNoHTMLNonEmpty,
   TracingSearchType,
@@ -833,9 +834,7 @@ export const promptRouter = createTRPCRouter({
       z.object({
         promptId: z.string(),
         projectId: z.string(),
-        labels: z
-          .array(z.string())
-          .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR),
+        labels: z.array(z.string()),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -865,6 +864,16 @@ export const promptRouter = createTRPCRouter({
         const { name: promptName } = toBeLabeledPrompt;
         const newLabelSet = new Set(input.labels);
         const newLabels = [...newLabelSet];
+        // A version stored above the limit may shrink, but not grow.
+        if (
+          newLabels.length > PROMPT_LABELS_MAX_COUNT &&
+          newLabels.length > toBeLabeledPrompt.labels.length
+        ) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_LABELS_MAX_COUNT_ERROR,
+          });
+        }
 
         const removedLabels = [];
         for (const oldLabel of toBeLabeledPrompt.labels) {
@@ -1113,7 +1122,7 @@ export const promptRouter = createTRPCRouter({
       z.object({
         projectId: z.string(),
         name: z.string(),
-        tags: PromptTagListSchema,
+        tags: z.array(z.string()),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -1124,6 +1133,20 @@ export const promptRouter = createTRPCRouter({
         projectId,
         scope: "objects:tag",
       });
+
+      // A prompt stored above the limit may shrink, but not grow.
+      if (input.tags.length > PROMPT_TAGS_MAX_COUNT) {
+        const current = await ctx.prisma.prompt.findFirst({
+          where: { projectId, name: promptName },
+          select: { tags: true },
+        });
+        if (input.tags.length > (current?.tags.length ?? 0)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_TAGS_MAX_COUNT_ERROR,
+          });
+        }
+      }
 
       try {
         await auditLog({

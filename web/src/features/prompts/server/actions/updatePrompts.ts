@@ -68,7 +68,11 @@ export const updatePrompt = async (params: UpdatePromptParams) => {
     for (const label of removeLabels) {
       newLabelsSet.delete(label);
     }
-    if (newLabelsSet.size > PROMPT_LABELS_MAX_COUNT) {
+    // A version stored above the limit may shrink, but not grow.
+    if (
+      newLabelsSet.size > PROMPT_LABELS_MAX_COUNT &&
+      newLabelsSet.size > prompt.labels.length
+    ) {
       throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
     }
     const removedLabels = [];
