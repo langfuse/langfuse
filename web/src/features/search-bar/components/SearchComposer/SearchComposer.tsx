@@ -4,7 +4,7 @@ import {
   QueryInput,
   useQueryInputController,
   type QueryCompletionPlan,
-} from "@/src/components/design-system/QueryInput/QueryInput";
+} from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import {
   useSearchBarStore,
   useSearchBarStoreApi,

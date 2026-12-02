@@ -8,14 +8,14 @@ import React, {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import {
   DataTableColumnVisibilityFilter,
   type ColumnGroupTogglePayload,
 } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { FilterToggleButton } from "@/src/components/table/FilterToggleButton";
 import { ToolbarFilterBuilder } from "@/src/features/filters/components/ToolbarFilterBuilder";
-import { FilterBuilderEditor } from "@/src/features/filters/components/FilterBuilderEditor/FilterBuilderEditor";
+import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
 import {
   type FilterState,
   type ColumnDefinition,
