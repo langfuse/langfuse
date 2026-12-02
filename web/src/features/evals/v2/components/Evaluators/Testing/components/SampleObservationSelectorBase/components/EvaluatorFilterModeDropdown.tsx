@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { SelectDropdown } from "@/src/components/design-system/SelectDropdown/SelectDropdown";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
@@ -24,8 +25,10 @@ export function EvaluatorFilterModeDropdown({
   onChange: (mode: EvaluatorFilterExperience) => void;
   size?: "default" | "sm";
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <SelectDropdown
+    <SelectDropdown<EvaluatorFilterExperience>
+      openState={{ open, onOpenChange: setOpen }}
       aria-label="Filter editor mode"
       value={mode}
       options={FILTER_MODE_OPTIONS}
