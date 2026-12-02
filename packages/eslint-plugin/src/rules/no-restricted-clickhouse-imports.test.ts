@@ -122,6 +122,10 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       errors: [{ messageId: "dynamic" }],
     },
     {
+      code: "const { queryClickhouse } = await import(`@langfuse/shared/src/server`);",
+      errors: [{ messageId: "dynamic" }],
+    },
+    {
       code: `const raw = await import("@langfuse/shared/src/server/clickhouse");`,
       errors: [{ messageId: "dynamic" }],
     },

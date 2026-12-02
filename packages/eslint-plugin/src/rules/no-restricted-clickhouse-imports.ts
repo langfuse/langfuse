@@ -129,18 +129,17 @@ const rule = createRule<[], Reason>({
         context.report({ node, messageId: "reexport" });
       },
       ImportExpression(node) {
-        if (isStringLiteral(node.source)) {
-          checkDynamic(context, node, String(node.source.value));
-        }
+        const source = staticSource(node.source);
+        if (source !== undefined) checkDynamic(context, node, source);
       },
       CallExpression(node) {
         const [argument] = node.arguments;
         if (
           node.callee.type === "Identifier" &&
-          node.callee.name === "require" &&
-          isStringLiteral(argument)
+          node.callee.name === "require"
         ) {
-          checkDynamic(context, node, String(argument.value));
+          const source = staticSource(argument);
+          if (source !== undefined) checkDynamic(context, node, source);
         }
       },
       TSImportEqualsDeclaration(node) {
@@ -194,6 +193,17 @@ function isStringLiteral(
   node: TSESTree.Node | null | undefined,
 ): node is TSESTree.StringLiteral {
   return node?.type === "Literal" && typeof node.value === "string";
+}
+
+/** staticSource returns the module path of a string literal or a template literal without substitutions */
+function staticSource(
+  node: TSESTree.Node | null | undefined,
+): string | undefined {
+  if (isStringLiteral(node)) return String(node.value);
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+    return node.quasis[0]?.value.cooked ?? undefined;
+  }
+  return undefined;
 }
 
 /** checkDynamic reports a dynamic or CommonJS load of a restricted module unless it only destructures allowed barrel names */
