@@ -39,6 +39,7 @@ import {
   type ExpressionBuilder,
   type KyselyPlugin,
   type OperationNode,
+  type Operator,
   type PluginTransformQueryArgs,
   type PluginTransformResultArgs,
   type RootOperationNode,
@@ -273,8 +274,9 @@ export function sumMapValuesWhereKeyContains(
     mapValues(
       mapFilter(
         (entry) =>
-          greaterThan(
+          binaryOperation<SqlBool>(
             positionCaseInsensitive(tupleElement(entry, "1"), needle),
+            ">",
             literal(0),
           ),
         map,
@@ -295,6 +297,21 @@ type ChExpression<T> = ExpressionWrapper<
   keyof ClickHouseDatabase,
   T
 >;
+
+/** `left <operator> right`, e.g. `a > 0`, `x -> body`, `cols in {p}`. */
+function binaryOperation<T>(
+  left: OperationNodeSource,
+  operator: Operator,
+  right: OperationNodeSource,
+): ChExpression<T> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      toNode(left),
+      OperatorNode.create(operator),
+      toNode(right),
+    ),
+  );
+}
 
 function functionCall<T>(
   fn: string,
@@ -1079,13 +1096,7 @@ export function minusInterval(
   value: Expression<Date> | Date,
   step: Expression<IntervalValue>,
 ): ChExpression<Date> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      toNode(dateArg(value)),
-      OperatorNode.create("-"),
-      toNode(step),
-    ),
-  );
+  return binaryOperation(dateArg(value), "-", step);
 }
 
 /**
@@ -1245,11 +1256,11 @@ function lambda<U>(
   } finally {
     lambdaDepth--;
   }
-  return BinaryOperationNode.create(
+  return binaryOperation(
     params.length === 1 ? params[0] : TupleNode.create(params),
-    OperatorNode.create("->"),
+    "->",
     bodyNode,
-  );
+  ).toOperationNode();
 }
 
 /**
@@ -1280,38 +1291,12 @@ export function tupleIn(
   columns: Expression<unknown>,
   tuples: ReadonlyArray<TupleParam>,
 ): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      columns.toOperationNode(),
-      OperatorNode.create("in"),
-      ValueNode.create(tuples),
-    ),
-  );
-}
-
-/** `left > right`. */
-function greaterThan(
-  left: Expression<unknown>,
-  right: Expression<unknown>,
-): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      left.toOperationNode(),
-      OperatorNode.create(">"),
-      right.toOperationNode(),
-    ),
-  );
+  return binaryOperation(columns, "in", ValueNode.create(tuples));
 }
 
 /** `expression != ''`, with the empty string inlined rather than bound. */
 function nonEmpty(expression: Expression<string>): ChExpression<SqlBool> {
-  return new ExpressionWrapper(
-    BinaryOperationNode.create(
-      expression.toOperationNode(),
-      OperatorNode.create("!="),
-      ValueNode.createImmediate(""),
-    ),
-  );
+  return binaryOperation(expression, "!=", literal(""));
 }
 
 /** ClickHouse `argMaxIf(value, by, condition)`. */
