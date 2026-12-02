@@ -2,6 +2,7 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { v4 as uuidv4 } from "uuid";
 import {
   createOrgProjectAndApiKey,
+  convertWidgetToCharts,
   DashboardService,
 } from "@langfuse/shared/src/server";
 import {
@@ -120,6 +121,85 @@ describe("dashboard.allDashboards", () => {
         "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
       ),
     );
+    const managedWidget = await prisma.dashboardWidget.create({
+      data: {
+        ...widgetInput,
+        view: DashboardWidgetViews.OBSERVATIONS,
+        projectId: null,
+      },
+    });
+    const widgetCount = await prisma.dashboardWidget.count({
+      where: { projectId },
+    });
+    try {
+      const mutations = [
+        () =>
+          DashboardService.saveWidgetDefinition(projectId, {
+            dashboardId: unsupported.id,
+            definition: {
+              version: 1,
+              kind: "markdown",
+              config: { title: "", content: "Keep the saved layout" },
+            },
+          }),
+        () =>
+          convertWidgetToCharts(projectId, {
+            dashboardId: unsupported.id,
+            placement: {
+              id: "old-text",
+              type: "preset",
+              presetId: "home-model-costs",
+              x: 0,
+              y: 0,
+              x_size: 6,
+              y_size: 4,
+            },
+            definitions: [
+              {
+                version: 2,
+                kind: "multiQuery",
+                config: {
+                  title: "Records",
+                  description: "",
+                  queries: [
+                    {
+                      id: "a",
+                      label: "Records",
+                      view: "observations",
+                      metrics: [
+                        { id: "count", measure: "count", aggregation: "count" },
+                      ],
+                      filters: [],
+                      dimensions: [],
+                    },
+                  ],
+                  display: { chartType: "NUMBER" },
+                },
+              },
+            ],
+          }),
+        () =>
+          DashboardService.copyWidgetToProject({
+            sourceWidgetId: managedWidget.id,
+            projectId,
+            dashboardId: unsupported.id,
+            placementId: "old-text",
+          }),
+      ];
+      for (const mutate of mutations) {
+        await expect.soft(mutate()).rejects.toMatchObject({
+          name: "InvalidRequestError",
+          httpCode: 400,
+          message:
+            "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+        });
+        expect(
+          await prisma.dashboardWidget.count({ where: { projectId } }),
+        ).toBe(widgetCount);
+      }
+    } finally {
+      await prisma.dashboardWidget.delete({ where: { id: managedWidget.id } });
+    }
     expect(await prisma.dashboard.count({ where: { projectId } })).toBe(2);
     expect(
       (

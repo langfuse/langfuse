@@ -726,7 +726,14 @@ export class DashboardService {
         WHERE id = ${dashboardId} AND project_id = ${projectId} FOR UPDATE
       `;
       if (!dashboard) throw new LangfuseNotFoundError("Dashboard not found");
-      const layout = DashboardDefinitionSchema.parse(dashboard.definition);
+      const parsedLayout = DashboardDefinitionSchema.safeParse(
+        dashboard.definition,
+      );
+      if (!parsedLayout.success)
+        throw new InvalidRequestError(
+          "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+        );
+      const layout = parsedLayout.data;
       await tx.dashboard.update({
         where: { id: dashboardId, projectId },
         data: {

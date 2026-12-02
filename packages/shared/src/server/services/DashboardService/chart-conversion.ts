@@ -10,6 +10,7 @@ import {
 } from "../../../features/dashboards";
 import { LangfuseConflictError } from "../../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../../errors/NotFoundError";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { projectedWidget } from "./widget-definition-storage";
 import { WidgetDomainSchema } from "./types";
 
@@ -51,7 +52,14 @@ export async function convertWidgetToCharts(
       SELECT definition FROM dashboards WHERE id=${parsed.dashboardId} AND project_id=${projectId} FOR UPDATE
     `;
     if (!dashboard) throw new LangfuseNotFoundError("Dashboard not found");
-    const layout = DashboardDefinitionSchema.parse(dashboard.definition);
+    const parsedLayout = DashboardDefinitionSchema.safeParse(
+      dashboard.definition,
+    );
+    if (!parsedLayout.success)
+      throw new InvalidRequestError(
+        "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+      );
+    const layout = parsedLayout.data;
     const original = layout.widgets.find(
       (item) => item.id === parsed.placement.id,
     );

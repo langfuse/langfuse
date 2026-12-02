@@ -11,6 +11,7 @@ import {
 } from "../../../features/dashboards";
 import { LangfuseConflictError } from "../../../errors/ConflictError";
 import { LangfuseNotFoundError } from "../../../errors/NotFoundError";
+import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import {
   resolveDashboardWidgetMinVersion,
   validateDashboardWidgetQuery,
@@ -72,18 +73,28 @@ export const SaveWidgetDefinitionInput = z
       });
   });
 
+function markdownName(content: string): string {
+  const firstLine =
+    content
+      .split(/\r?\n/)
+      .find((line) => line.trim())
+      ?.trim() ?? "";
+  const heading = /^#{1,6}\s+/.exec(firstLine);
+  let name = firstLine.slice(heading?.[0].length ?? 0);
+  if (heading) {
+    let end = name.length;
+    while (end > 0 && name[end - 1] === "#") end--;
+    if (end < name.length && end > 0 && /\s/.test(name[end - 1]!)) {
+      name = name.slice(0, end).trimEnd();
+    }
+  }
+  return name.slice(0, 255) || "Text";
+}
+
 export function projectedWidget(definition: EditableWidgetDefinition) {
   if (definition.kind === "markdown")
     return {
-      name:
-        definition.config.title ||
-        definition.config.content
-          .split(/\r?\n/)
-          .find((line) => line.trim())
-          ?.trim()
-          .replace(/^#{1,6}\s+(.+?)(?:\s+#+)?$/, "$1")
-          .slice(0, 255) ||
-        "Text",
+      name: definition.config.title || markdownName(definition.config.content),
       description: `Text widget; upgrade to view formatted content.\n\n${definition.config.content}`,
       view: queryViewToDashboardWidgetView.observations,
       dimensions: [],
@@ -156,7 +167,12 @@ async function lockDashboard(
     SELECT definition FROM dashboards WHERE id=${dashboardId} AND project_id=${projectId} FOR UPDATE
   `;
   if (!row) throw new LangfuseNotFoundError("Dashboard not found");
-  return DashboardDefinitionSchema.parse(row.definition);
+  const layout = DashboardDefinitionSchema.safeParse(row.definition);
+  if (!layout.success)
+    throw new InvalidRequestError(
+      "This dashboard contains an unsupported saved layout. Its saved content has not been changed.",
+    );
+  return layout.data;
 }
 
 function addPlacement(
