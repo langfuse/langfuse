@@ -61,7 +61,7 @@ export function DashboardMarkdownEditor({
           onClick: onCancel,
         },
         {
-          label: "Save Markdown",
+          label: "Save",
           loading: pending,
           disabled: !form.formState.isValid || pending,
           type: "submit",
@@ -85,7 +85,7 @@ export function DashboardMarkdownEditor({
             }}
           >
             <Tabs.List variant="underline">
-              <Tabs.Trigger value="write" label="Markdown content" />
+              <Tabs.Trigger value="write" label="Content" />
               <Tabs.Trigger value="preview" label="Preview" />
             </Tabs.List>
             <Tabs.Content value="write">
@@ -93,7 +93,11 @@ export function DashboardMarkdownEditor({
                 <Textarea
                   {...form.register("content")}
                   aria-label="Markdown content"
-                  aria-describedby={`${formId}-help${form.formState.errors.content ? ` ${formId}-error` : ""}`}
+                  aria-describedby={
+                    form.formState.errors.content
+                      ? `${formId}-error`
+                      : undefined
+                  }
                   aria-invalid={Boolean(form.formState.errors.content)}
                   disabled={pending}
                   maxLength={100_000}
@@ -102,13 +106,6 @@ export function DashboardMarkdownEditor({
                     "## What changed\nAdd context, links, or a decision for your team."
                   }
                 />
-                <p
-                  id={`${formId}-help`}
-                  className="text-muted-foreground text-sm"
-                >
-                  Supports headings, lists, links, and tables. Raw HTML is not
-                  rendered.
-                </p>
                 {form.formState.errors.content && (
                   <p
                     id={`${formId}-error`}

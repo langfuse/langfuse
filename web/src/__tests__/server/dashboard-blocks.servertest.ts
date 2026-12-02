@@ -135,6 +135,55 @@ describe("project dashboard blocks", () => {
     });
   });
 
+  it("keeps Markdown library names when editing without a separate title", async () => {
+    const author = caller(projectId);
+    const created = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      definition: {
+        version: 1,
+        kind: "markdown",
+        config: { title: "Traffic overview", content: "Original explanation" },
+      },
+    });
+    const edited = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      widgetId: created.widget.id,
+      expectedRevision: created.widget.revision,
+      definition: {
+        version: 1,
+        kind: "markdown",
+        config: {
+          title: "",
+          content: "## Traffic overview\n\nUpdated explanation",
+        },
+      },
+    });
+    expect(edited.widget.name).toBe("Traffic overview");
+    expect(edited.widget.definition?.config.title).toBe("");
+
+    const namedFromContent = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      definition: {
+        version: 1,
+        kind: "markdown",
+        config: { title: "", content: "\n## Cost and usage\n\nExplanation" },
+      },
+    });
+    expect(namedFromContent.widget.name).toBe("Cost and usage");
+
+    const renamed = await author.dashboardWidgets.saveDefinition({
+      projectId,
+      widgetId: created.widget.id,
+      expectedRevision: edited.widget.revision,
+      definition: {
+        version: 1,
+        kind: "markdown",
+        config: { title: "Traffic summary", content: "Updated explanation" },
+      },
+    });
+    expect(renamed.widget.name).toBe("Traffic summary");
+  });
+
   it("edits a managed widget on a copy without changing the shared widget or other placements", async () => {
     const source = await caller(projectId).dashboardWidgets.saveDefinition({
       projectId,

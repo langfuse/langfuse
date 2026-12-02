@@ -75,7 +75,15 @@ export const SaveWidgetDefinitionInput = z
 export function projectedWidget(definition: EditableWidgetDefinition) {
   if (definition.kind === "markdown")
     return {
-      name: definition.config.title || "Text",
+      name:
+        definition.config.title ||
+        definition.config.content
+          .split(/\r?\n/)
+          .find((line) => line.trim())
+          ?.trim()
+          .replace(/^#{1,6}\s+(.+?)(?:\s+#+)?$/, "$1")
+          .slice(0, 255) ||
+        "Text",
       description: `Text widget; upgrade to view formatted content.\n\n${definition.config.content}`,
       view: queryViewToDashboardWidgetView.observations,
       dimensions: [],
@@ -233,7 +241,12 @@ export async function saveWidgetDefinition(
     if (parsed.widgetId) {
       const existing = await tx.dashboardWidget.findFirst({
         where: { id: parsed.widgetId, projectId },
-        select: { minVersion: true, definition: true, revision: true },
+        select: {
+          name: true,
+          minVersion: true,
+          definition: true,
+          revision: true,
+        },
       });
       if (!existing)
         throw new LangfuseNotFoundError("Dashboard widget not found");
@@ -247,6 +260,12 @@ export async function saveWidgetDefinition(
           throw new LangfuseConflictError(
             "This widget definition cannot be edited by this version of Langfuse.",
           );
+        if (
+          stored.data.kind === "markdown" &&
+          parsed.definition.kind === "markdown" &&
+          !parsed.definition.config.title
+        )
+          data.name = existing.name;
         if (
           stored.data.kind === "multiQuery" &&
           stored.data.version === 1 &&
