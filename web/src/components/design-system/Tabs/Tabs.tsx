@@ -456,7 +456,7 @@ function TabsTriggerLabel({
       {count !== undefined ? (
         <span
           className={cn(
-            "group-data-[state=active]/tab:text-muted-foreground ml-1 font-normal tabular-nums",
+            "group-data-[state=active]/tab:text-muted-foreground ml-1.5 inline-block font-normal tabular-nums",
             size === "sm" ? "text-2xs" : "text-xs",
           )}
         >
