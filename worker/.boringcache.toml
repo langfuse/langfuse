@@ -1,0 +1,9 @@
+[adapters.docker]
+tag = "langfuse-cache-pilot-worker"
+no-git = true
+fail-on-cache-error = true
+tool-cache = ["turbo:langfuse-cache-pilot-worker-turbo"]
+command = [
+  "docker", "buildx", "build", "--load", "--build-arg", "NEXT_PUBLIC_BUILD_ID",
+  "--file", "Dockerfile", "--tag", "langfuse-worker:cache-pilot", "..",
+]
