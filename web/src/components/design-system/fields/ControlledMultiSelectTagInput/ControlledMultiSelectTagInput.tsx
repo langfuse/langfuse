@@ -4,6 +4,7 @@ import * as React from "react";
 import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command as CommandPrimitive } from "cmdk";
 import { Tag, TagShell } from "@/src/components/design-system/Tag/Tag";
+import { cn } from "@/src/utils/tailwind";
 
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
@@ -46,6 +47,8 @@ type ControlledMultiSelectTagInputProps<V> = {
   };
   emptyMessage: string;
   selectAllLabel?: string;
+  /** Excludes selected tags and dropdown content from session replay. */
+  noCapture?: boolean;
   disabled?: boolean;
   error?: boolean;
   id?: string;
@@ -76,6 +79,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
   search,
   emptyMessage,
   selectAllLabel,
+  noCapture,
   disabled,
   error,
   id,
@@ -253,7 +257,10 @@ export function ControlledMultiSelectTagInput<V extends string>({
                 data-tag-input-layout
                 className="flex h-full min-w-0 flex-1 items-center gap-1"
               >
-                <div data-tags-container className="min-w-0 flex-1">
+                <div
+                  data-tags-container
+                  className={cn("min-w-0 flex-1", noCapture && "ph-no-capture")}
+                >
                   {selectedOptions.length === 0 ? (
                     <span className="text-muted-foreground">{placeholder}</span>
                   ) : (
@@ -305,6 +312,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
       <PopoverPrimitive.Portal container={container}>
         <InputDropdown.Content width={`popover-${dropdownWidth}`}>
           <PopoverPrimitive.Content
+            className={noCapture ? "ph-no-capture" : undefined}
             align="start"
             sideOffset={4}
             collisionPadding={dropdownWidth === "trigger" ? undefined : 8}

@@ -11,17 +11,21 @@ export function EnvironmentSelect({
   options: string[];
   onValueChange: (value: string[]) => void;
 }) {
-  const available = [...new Set([...options, ...value])].filter(Boolean);
+  const available = [...new Set([...options, ...value])];
   const allSelected = available.every((option) => value.includes(option));
   const selectAllLabel = allSelected ? "Deselect All" : "Select All";
 
   return (
-    <div className="max-w-full min-w-0">
+    <div className="w-full max-w-80 min-w-0">
       <MultiSelectTagInput
+        noCapture
         aria-label="Environment"
         value={value}
         onValueChange={onValueChange}
-        options={available.map((option) => ({ value: option, label: option }))}
+        options={available.map((option) => ({
+          value: option,
+          label: option === "" ? "(empty)" : option,
+        }))}
         label={label}
         placeholder="All environments"
         searchPlaceholder="Environment"
