@@ -4,9 +4,11 @@ import { type FilterState } from "@langfuse/shared";
 import {
   flattenMultiQueryTab,
   type EditableWidgetDefinition,
+  type MultiQueryConfig,
 } from "@langfuse/shared/dashboards";
 import { type DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
 import { HomeCardConversionDialog } from "./HomeCardConversionDialog";
+import { HomeChartTemplateDialog } from "./HomeChartTemplateDialog";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { api } from "@/src/utils/api";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -47,6 +49,7 @@ export function DashboardBlockEditor({
 }) {
   const utils = api.useUtils();
   const [sourcePlacement] = useState(placement);
+  const [chosenChart, setChosenChart] = useState<MultiQueryConfig>();
   const [recipe, setRecipe] = useState(() =>
     request.kind === "multiQuery" && request.preset
       ? buildHomeWidgetRecipe(request.preset.source.presetId, {
@@ -133,6 +136,11 @@ export function DashboardBlockEditor({
         onPreview={onPreview}
       />
     );
+  // The score analytics template asks for several scores, each with two
+  // charts, so one of them still has to be chosen.
+  const choosesChart =
+    request.preset?.template === true &&
+    request.preset.source.presetId === "home-score-analytics";
   if (recipe && "reason" in recipe) {
     if (
       request.preset &&
@@ -151,7 +159,11 @@ export function DashboardBlockEditor({
           filterState={filterState}
           version={readPath === "v4" ? "v2" : "v1"}
           onContinue={setRecipe}
-          actionLabel="Choose charts"
+          actionLabel={
+            request.preset.template && !choosesChart
+              ? "Open editor"
+              : "Choose charts"
+          }
         />
       );
     return (
@@ -213,14 +225,22 @@ export function DashboardBlockEditor({
     request.definition.version === 2
       ? request.definition.config
       : undefined;
-  // A template with several charts opens on its first one.
-  const templateConfig = recipe
+  if (recipe && choosesChart && !chosenChart && recipe.config.tabs.length > 1)
+    return (
+      <HomeChartTemplateDialog
+        config={recipe.config}
+        description="Choose a starting point. You can change its queries, filters and visualization in the editor."
+        onChoose={setChosenChart}
+      />
+    );
+  // Any other template with several charts opens on its first one.
+  const firstChart = recipe
     ? flattenMultiQueryTab(recipe.config, recipe.config.tabs[0]!)
     : undefined;
   return (
     <MultiQueryEditor
       isNew={!request.definition}
-      initial={savedConfig ?? templateConfig}
+      initial={savedConfig ?? chosenChart ?? firstChart}
       projectId={projectId}
       dateRange={dateRange}
       filterState={filterState}
