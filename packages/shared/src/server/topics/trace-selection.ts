@@ -19,6 +19,7 @@ import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "../repositories/clickhouse";
 import type { TopicCohortTraces } from "./clickhouse";
 import {

@@ -39,6 +39,7 @@ import {
   eventsSessionScoresAggregation,
 } from "../queries/clickhouse-sql/query-fragments";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   parseClickhouseUTCDateTimeFormat,
 } from "../repositories/clickhouse";

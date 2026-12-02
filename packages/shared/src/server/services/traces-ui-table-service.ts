@@ -29,6 +29,7 @@ import {
 } from "../repositories/constants";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "../repositories/clickhouse";
 import { reduceUsageOrCostDetails } from "../repositories/observations_converters";

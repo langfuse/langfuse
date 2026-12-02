@@ -49,8 +49,18 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
   ],
   invalid: [
     {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import { queryClickhouse } from "../repositories/clickhouse";`,
+      errors: [{ messageId: "rawSql" }],
+    },
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import { deriveFilters } from "../queries/public-api-filter-builder";`,
+      errors: [{ messageId: "builder" }],
+    },
+    {
       filename: "/repo/packages/shared/src/server/repositories/example.ts",
-      code: `import { queryClickhouse } from "../clickhouse/client";`,
+      code: `import { clickhouseClient } from "../clickhouse/client";`,
       errors: [{ messageId: "rawSql" }],
     },
     {

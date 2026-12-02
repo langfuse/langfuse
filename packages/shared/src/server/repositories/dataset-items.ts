@@ -29,6 +29,7 @@ import {
 
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
 import { postgresSearchCondition } from "../queries/postgres-sql/search";

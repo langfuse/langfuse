@@ -27,6 +27,7 @@ import {
   createFilterFromFilterState,
 } from "../queries/clickhouse-sql/factory";
 import { TRACE_TO_OBSERVATIONS_INTERVAL } from "../repositories/constants";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "../repositories/clickhouse";
 
 export type SessionDataReturnType = {

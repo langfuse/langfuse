@@ -194,7 +194,12 @@ function moduleKind(source: string, filename: string): ModuleKind | undefined {
       ? undefined
       : "rawSql";
   }
-  if (barrelPath.test(target)) return "barrel";
+  if (
+    barrelPath.test(target) ||
+    target.startsWith("packages/shared/src/server/")
+  ) {
+    return "barrel";
+  }
   return undefined;
 }
 
