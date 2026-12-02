@@ -17,7 +17,10 @@ import { buildDecisionModelStateFields } from "@/src/features/evals/v2/fns/varia
 import { variableFieldsForTarget } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { buildEvaluatorVariableMappings } from "@/src/features/evals/v2/fns/variableMapping/buildEvaluatorVariableMappings";
 import { useEvaluatorSetupSample } from "@/src/features/evals/v2/hooks/useEvaluatorSetupSample";
-import { useEvaluatorTraceSample } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
+import {
+  useEvaluatorTraceSample,
+  type TraceTranscriptUnavailableReason,
+} from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallbackDecisionModel";
 import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 
@@ -27,8 +30,17 @@ const SOURCE_UNAVAILABLE_MESSAGE =
   "Select a sample observation in the test panel to preview mapped values.";
 const TRACE_SOURCE_UNAVAILABLE_MESSAGE =
   "Select a sample trace in the test panel to preview mapped values.";
-const TRACE_NO_MESSAGES_MESSAGE =
-  "This trace has no messages. Pick another trace in the test panel.";
+const TRACE_UNAVAILABLE_MESSAGES: Record<
+  TraceTranscriptUnavailableReason,
+  string
+> = {
+  no_messages:
+    "This trace has no messages. Pick another trace in the test panel.",
+  too_large:
+    "This trace exceeds the 1,000,000-character limit. Pick another trace in the test panel.",
+  too_many_observations:
+    "This trace has too many observations to preview. Pick another trace in the test panel.",
+};
 
 export function VariableMappingEditorContainer({
   projectId,
@@ -87,8 +99,8 @@ export function VariableMappingEditorContainer({
     state.targetObject === TopicsTargetObject
       ? {
           displayedSample: traceSample.sourceObject,
-          sourceUnavailableMessage: traceSample.hasNoMessages
-            ? TRACE_NO_MESSAGES_MESSAGE
+          sourceUnavailableMessage: traceSample.unavailableReason
+            ? TRACE_UNAVAILABLE_MESSAGES[traceSample.unavailableReason]
             : TRACE_SOURCE_UNAVAILABLE_MESSAGE,
           sourceColumns: TRACE_TRANSCRIPT_SOURCE_COLUMNS,
         }

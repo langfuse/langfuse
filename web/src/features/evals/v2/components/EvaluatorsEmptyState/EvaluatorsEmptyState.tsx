@@ -1,5 +1,5 @@
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { EvaluatorsEmptyStateView } from "./components/EvaluatorsEmptyStateView/EvaluatorsEmptyStateView";
 import { prepareEvaluatorEmptyState } from "@/src/features/evals/v2/fns/templateGallery/prepareEvaluatorEmptyState";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
@@ -14,7 +14,7 @@ export function EvaluatorsEmptyState({
   onSelectTemplate: (template: GalleryTemplate) => void;
   onBrowseLibrary: () => void;
 }) {
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const emptyState = prepareEvaluatorEmptyState();
 

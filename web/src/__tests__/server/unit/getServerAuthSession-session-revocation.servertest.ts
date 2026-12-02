@@ -116,6 +116,34 @@ describe("NextAuth JWT session revocation", () => {
     expect(mockQueryRaw).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the profile picture out of the session token and serves it from the database", async () => {
+    const image = `data:image/jpeg;base64, ${"A".repeat(9_000)}`;
+    mockFindUnique.mockResolvedValue({ ...dbUser, image });
+    const { jwt, session } = await getCallbacks();
+
+    const signInToken = await jwt({
+      token: { email: "user@example.com", sub: "user-1", picture: image },
+      user: { id: "user-1" },
+    });
+    const refreshedToken = await jwt({
+      token: {
+        email: "user@example.com",
+        sub: "user-1",
+        loginAt,
+        picture: image,
+      },
+    });
+
+    expect(signInToken).not.toHaveProperty("picture");
+    expect(refreshedToken).not.toHaveProperty("picture");
+
+    const result = await session({
+      session: baseSession,
+      token: refreshedToken,
+    });
+    expect(result.user?.image).toBe(image);
+  });
+
   it("denies a token without a user id instead of matching on email alone", async () => {
     mockFindUnique.mockResolvedValue(dbUser);
 

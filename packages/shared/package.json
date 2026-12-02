@@ -111,6 +111,26 @@
       "import": "./dist/src/server/ee/fips/index.js",
       "require": "./dist/src/server/ee/fips/index.js"
     },
+    "./src/server/ee/encryption/keyring": {
+      "import": "./dist/src/server/ee/encryption/keyring.js",
+      "require": "./dist/src/server/ee/encryption/keyring.js"
+    },
+    "./src/server/ee/encryption/keyStore": {
+      "import": "./dist/src/server/ee/encryption/keyStore.js",
+      "require": "./dist/src/server/ee/encryption/keyStore.js"
+    },
+    "./src/server/ee/encryption/policy": {
+      "import": "./dist/src/server/ee/encryption/policy.js",
+      "require": "./dist/src/server/ee/encryption/policy.js"
+    },
+    "./src/server/ee/encryption/providers/envKey": {
+      "import": "./dist/src/server/ee/encryption/providers/envKey.js",
+      "require": "./dist/src/server/ee/encryption/providers/envKey.js"
+    },
+    "./src/server/ee/encryption/values": {
+      "import": "./dist/src/server/ee/encryption/values.js",
+      "require": "./dist/src/server/ee/encryption/values.js"
+    },
     "./src/server/ee/licenseCheck": {
       "import": "./dist/src/server/ee/licenseCheck/index.js",
       "require": "./dist/src/server/ee/licenseCheck/index.js"

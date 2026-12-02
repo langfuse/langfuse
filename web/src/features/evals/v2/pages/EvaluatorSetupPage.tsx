@@ -51,7 +51,7 @@ import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluat
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { detailPageListKeys } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { TableHeaderControls } from "@/src/components/table/TableHeaderControls";
 import { useTableDateRange } from "@/src/hooks/useTableDateRange";
@@ -244,7 +244,7 @@ export function EvaluatorSetupPage(
   );
   const router = useRouter();
   const utils = api.useUtils();
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const [filterExperience] = useLocalStorage<EvaluatorFilterExperience>(
     EVALUATOR_FILTER_EXPERIENCE_STORAGE_KEY,
     "query",
@@ -306,6 +306,7 @@ export function EvaluatorSetupPage(
       ? createEvalOnboardingAnalytics({
           capture,
           getEvaluatorType: () => evaluatorSetupStore.getState().type,
+          getTargetObject: () => evaluatorSetupStore.getState().targetObject,
         })
       : null,
   );
@@ -718,6 +719,7 @@ export function EvaluatorSetupPage(
         });
         capture("evaluators:update", {
           evaluatorType: state.type,
+          targetObject: state.targetObject,
           filterExperience,
           ...getFilterAnalyticsProperties(state.sampleFilter),
           ...(definition.type === "LLM_AS_JUDGE"
@@ -814,6 +816,7 @@ export function EvaluatorSetupPage(
                 }
               : undefined,
         }),
+        targetObject: state.targetObject,
         filterExperience,
         ...getFilterAnalyticsProperties(state.sampleFilter),
       });
@@ -863,6 +866,7 @@ export function EvaluatorSetupPage(
     const isTraceTest = state.targetObject === TopicsTargetObject;
     capture("evaluators:test", {
       evaluatorType: state.type,
+      targetObject: state.targetObject,
       isEditing: Boolean(initialEvaluator),
     });
     testEvaluator.mutate({
