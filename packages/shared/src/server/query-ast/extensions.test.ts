@@ -71,7 +71,7 @@ import {
   useFinal,
   withFill,
 } from "./extensions";
-import { FunctionAllowlistPlugin } from "./functions";
+import { FunctionAllowlistPlugin } from "./functionGuard";
 import {
   ArrayIndexNode,
   ParametricAggregateNode,

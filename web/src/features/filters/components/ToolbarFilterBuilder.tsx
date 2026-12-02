@@ -1,6 +1,6 @@
-import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
+import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { type ComponentProps } from "react";
-import { type FilterBuilderColumn } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { type FilterBuilderColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import { useToolbarAiFilterGeneration } from "@/src/features/filters/hooks/useToolbarAiFilterGeneration";
 import { getFilterSummaryTokens } from "./FilterSummary";

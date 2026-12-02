@@ -12,9 +12,9 @@ import {
   Table,
   type TableProps,
 } from "@/src/components/design-system/table/Table";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";

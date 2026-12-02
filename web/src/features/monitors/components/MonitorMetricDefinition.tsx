@@ -10,7 +10,8 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Label } from "@/src/components/ui/label";
-import { SelectDropdown } from "@/src/components/design-system/SelectDropdown/SelectDropdown";
+// eslint-disable-next-line boundaries/dependencies -- Existing standalone select trigger.
+import { SelectDropdown } from "@/src/components/design-system/fields/internal/SelectDropdown/SelectDropdown";
 import { CompactConnectorRow } from "@/src/features/filters/components/CompactConnectorRow";
 import { CompactPickerButton } from "@/src/features/filters/components/CompactPickerButton";
 import { ConnectedMetricsFilterBuilder } from "@/src/features/metrics/components/ConnectedMetricsFilterBuilder";
