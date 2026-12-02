@@ -128,7 +128,11 @@ export function ScoreAnalytics(props: {
             </p>
           </div>
           {actions?.inline ? (
-            <DataCardActionBar actions={actions} />
+            <DataCardActionBar
+              placement="inline"
+              noCapture={actions.noCapture}
+              actions={actions}
+            />
           ) : (
             <div className="text-muted-foreground flex items-center gap-2">
               {actions?.draggable && (

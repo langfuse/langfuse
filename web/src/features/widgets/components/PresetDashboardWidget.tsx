@@ -304,6 +304,7 @@ export function PresetDashboardWidget({
     return {
       ...actions,
       inline: touchActions,
+      noCapture: touchActions,
       buttons: [
         ...(!readOnly && hasRbacCUDAccess && onEditPreset
           ? [

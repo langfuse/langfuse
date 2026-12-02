@@ -20,7 +20,7 @@ import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
 import { EditorFieldRow } from "./EditorFieldRow";
-import { InlineNameField } from "./InlineNameField";
+import { ChartEditorDialog } from "./ChartEditorDialog";
 import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
 import { incompatibleTabUnits, unitName } from "./multiQueryTabEditing";
@@ -312,23 +312,13 @@ export function MultiQueryEditor({
     </div>
   );
   return (
-    <Dialog
+    <ChartEditorDialog
       title={isNew ? "New widget" : "Edit widget"}
-      renderTitle={() => (
-        <InlineNameField
-          size="lg"
-          label="Widget name"
-          placeholder="Widget name (optional)"
-          value={config.title}
-          autoFocus={!initial}
-          onChange={(title) => setValue("title", title)}
-        />
-      )}
-      size="xxl"
-      noCapture
-      requireExplicitClose={savePending}
+      name={config.title}
+      onNameChange={(title) => setValue("title", title)}
+      isSaving={savePending}
     >
       <Dialog.Body>{editor}</Dialog.Body>
-    </Dialog>
+    </ChartEditorDialog>
   );
 }

@@ -1,9 +1,6 @@
 import { type ComponentProps } from "react";
 import { Info } from "@langfuse/icons";
-import {
-  DataCardActionBar,
-  type DataCardActions,
-} from "../DataCardActionBar/DataCardActionBar";
+import { DataCardActionBar } from "../DataCardActionBar/DataCardActionBar";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
@@ -15,7 +12,12 @@ import {
   type Visualization,
 } from "../charts/VisualizationFrame/VisualizationFrame";
 
-export type { DataCardActions } from "../DataCardActionBar/DataCardActionBar";
+export type DataCardActions = ComponentProps<
+  typeof DataCardActionBar
+>["actions"] & {
+  inline?: boolean;
+  noCapture?: boolean;
+};
 
 export function DataCard({
   title,
@@ -137,7 +139,13 @@ export function DataCard({
     />
   ));
   const isToggle = tabs?.variant === "toggle";
-  const actionBar = actions && <DataCardActionBar actions={actions} />;
+  const actionBar = actions && (
+    <DataCardActionBar
+      actions={actions}
+      placement={actions.inline ? "inline" : "overlay"}
+      noCapture={actions.noCapture}
+    />
+  );
 
   const header = (
     <div className="flex shrink-0 flex-col p-4">

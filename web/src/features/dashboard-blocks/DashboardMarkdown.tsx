@@ -1,9 +1,7 @@
 import { cn } from "@/src/utils/tailwind";
 import { MarkdownView } from "@/src/components/ui/MarkdownView";
-import {
-  DataCardActionBar,
-  type DataCardActions,
-} from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 
 export function DashboardMarkdown({
   title,
@@ -26,7 +24,7 @@ export function DashboardMarkdown({
     >
       {actions && (
         <div className="absolute top-2 right-2 z-1">
-          <DataCardActionBar inline actions={actions} />
+          <DataCardActionBar placement="inline" noCapture actions={actions} />
         </div>
       )}
       {title && (

@@ -9,7 +9,6 @@ export function InlineNameField({
   label,
   placeholder,
   size = "sm",
-  autoFocus = false,
   maxLength = 200,
   emptyFallback,
 }: {
@@ -18,7 +17,6 @@ export function InlineNameField({
   label: string;
   placeholder: string;
   size?: "sm" | "lg";
-  autoFocus?: boolean;
   maxLength?: number;
   /** Restored on blur when the field is left empty. */
   emptyFallback?: string;
@@ -32,7 +30,6 @@ export function InlineNameField({
         placeholder={placeholder}
         value={value}
         maxLength={maxLength}
-        autoFocus={autoFocus}
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => {
           if (emptyFallback && !value.trim()) onChange(emptyFallback);
