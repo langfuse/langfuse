@@ -136,7 +136,7 @@ User message: {{input}}`,
     },
     {
       key: "conversation-signals",
-      name: "Catch conversation signals",
+      name: "Detect Conversation Signals",
       categories: ["conversation", "recommended"],
       icon: "messages-square",
       description:
@@ -1643,7 +1643,7 @@ Task text: {{task_text}}`,
     },
     {
       key: "agent-execution-quality",
-      name: "Assess agent execution quality",
+      name: "Agent execution quality",
       categories: ["quality", "recommended"],
       icon: "gauge",
       description:
