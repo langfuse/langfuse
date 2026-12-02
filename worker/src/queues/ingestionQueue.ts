@@ -1,5 +1,6 @@
 import { Job, Processor, UnrecoverableError } from "bullmq";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   getClickhouseEntityType,
   getCurrentSpan,
