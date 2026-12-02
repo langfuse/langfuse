@@ -22,7 +22,8 @@ export function EnvironmentSelect({
         value={value}
         onValueChange={onValueChange}
         options={available.map((option) => ({ value: option, label: option }))}
-        placeholder={label}
+        label={label}
+        placeholder="All environments"
         searchPlaceholder="Environment"
         emptyMessage="No results found."
         selectAllLabel={available.length > 0 ? selectAllLabel : undefined}
