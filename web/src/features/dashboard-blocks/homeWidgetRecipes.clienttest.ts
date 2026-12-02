@@ -29,6 +29,27 @@ function editable(presetId: string, context: HomeWidgetRecipeContext) {
 describe.each(["v1", "v2"] as const)(
   "Home widget recipes for metrics %s",
   (version) => {
+    it.each(["home-model-usage", "home-generation-latency"])(
+      "%s templates start with all models while conversion requires a selection",
+      (preset) => {
+        const { config } = editable(preset, { version, isTemplate: true });
+        const query = config.tabs[0]!.queries[0]!;
+        expect(query.dimensions).toEqual([{ field: "providedModelName" }]);
+        expect(query.filters).toEqual([
+          expect.objectContaining({
+            column: "type",
+            operator: "any of",
+            value: expect.arrayContaining(["GENERATION"]),
+          }),
+        ]);
+        expect(buildHomeWidgetRecipe(preset, { version })).toHaveProperty(
+          "reason",
+        );
+        expect(
+          buildHomeWidgetRecipe(preset, { version, models: [] }),
+        ).toHaveProperty("reason");
+      },
+    );
     it.each(HOME_DASHBOARD_PRESET_IDS)(
       "builds a saved, executable %s using the project's read path",
       (preset) => {

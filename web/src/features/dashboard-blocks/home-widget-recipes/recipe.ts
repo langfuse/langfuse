@@ -12,6 +12,7 @@ type ChartType = MultiQueryTab["display"]["chartType"];
 export type HomeWidgetRecipeContext = {
   version: ViewVersion;
   models?: string[];
+  isTemplate?: boolean;
   scores?: { name: string; source: string; dataType: string }[];
   activeTab?: string;
 };
