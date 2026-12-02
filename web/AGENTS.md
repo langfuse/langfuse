@@ -179,10 +179,11 @@ Sentry instrumentation skill first and decide whether it should capture at all
   in `_document.tsx`, ordered by that array (later = on top), carrying NO z-index.
   `panel` is for docked side surfaces like Sheet, Drawer, and the table peek;
   `modal` is for true blocking Dialog and AlertDialog surfaces.
-  **THE RULE (see `src/context/LayerContext/LayerContext.tsx` JSDoc — source of truth): every
-  overlay portals through a layer container; never let a Radix/Vaul `*.Portal`
+  **THE RULE: every overlay portals through a layer container; never let a
+  Radix/Vaul `*.Portal`
   fall back to `<body>`.** Radix/Vaul primitives route via their `*.Portal`'s
-  `container` (the `ui/*` wrappers do this with `useLayerContainer`); bespoke
+  `container` (the `ui/*` wrappers use `useLayerContainer` from
+  `src/context/LayerContext/useLayerContainer.pure.ts`); bespoke
   imperatively-positioned content renders via `<Layer name="…">`. z-index stays
   local to a layer or component (1–2 max), never to escape the app — the
   `@repo/no-overlay-zindex` lint rule enforces it.
