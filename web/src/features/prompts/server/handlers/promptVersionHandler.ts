@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { LATEST_PROMPT_LABEL } from "@langfuse/shared";
+import {
+  LATEST_PROMPT_LABEL,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+} from "@langfuse/shared";
 
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
@@ -10,6 +14,7 @@ const latestLabelMessage =
 
 const LabelListSchema = z
   .array(z.string())
+  .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR)
   .nullish()
   .transform((labels) => labels ?? [])
   .refine((labels) => !labels.includes(LATEST_PROMPT_LABEL), {

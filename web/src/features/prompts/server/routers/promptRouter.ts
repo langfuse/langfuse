@@ -21,10 +21,13 @@ import {
   CreatePromptTRPCSchema,
   LATEST_PROMPT_LABEL,
   optionalPaginationZod,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
   paginationZod,
   PromptLabelSchema,
   PromptNameSchema,
   promptsTableCols,
+  PromptTagListSchema,
   PromptType,
   StringNoHTMLNonEmpty,
   TracingSearchType,
@@ -830,7 +833,9 @@ export const promptRouter = createTRPCRouter({
       z.object({
         promptId: z.string(),
         projectId: z.string(),
-        labels: z.array(z.string()),
+        labels: z
+          .array(z.string())
+          .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -1108,7 +1113,7 @@ export const promptRouter = createTRPCRouter({
       z.object({
         projectId: z.string(),
         name: z.string(),
-        tags: z.array(z.string()),
+        tags: PromptTagListSchema,
       }),
     )
     .mutation(async ({ input, ctx }) => {

@@ -5244,7 +5244,7 @@ paths:
                   description: >-
                     New labels for the prompt version. Labels are unique across
                     versions. The "latest" label is reserved and managed by
-                    Langfuse.
+                    Langfuse. A version can have at most 4000 labels.
                 removeLabels:
                   type: array
                   items:
@@ -14885,13 +14885,17 @@ components:
           items:
             type: string
           nullable: true
-          description: List of deployment labels of this prompt version.
+          description: >-
+            List of deployment labels of this prompt version. At most 4000
+            labels.
         tags:
           type: array
           items:
             type: string
           nullable: true
-          description: List of tags to apply to all versions of this prompt.
+          description: >-
+            List of tags to apply to all versions of this prompt. At most 200
+            tags.
         commitMessage:
           type: string
           nullable: true
@@ -14921,13 +14925,17 @@ components:
           items:
             type: string
           nullable: true
-          description: List of deployment labels of this prompt version.
+          description: >-
+            List of deployment labels of this prompt version. At most 4000
+            labels.
         tags:
           type: array
           items:
             type: string
           nullable: true
-          description: List of tags to apply to all versions of this prompt.
+          description: >-
+            List of tags to apply to all versions of this prompt. At most 200
+            tags.
         commitMessage:
           type: string
           nullable: true

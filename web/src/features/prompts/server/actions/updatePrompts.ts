@@ -1,6 +1,11 @@
 import { logger, PromptService, redis } from "@langfuse/shared/src/server";
 import { removeLabelsFromPreviousPromptVersions } from "@/src/features/prompts/server/utils/updatePromptLabels";
-import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
+import {
+  InvalidRequestError,
+  LangfuseNotFoundError,
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+} from "@langfuse/shared";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
 import { promptChangeEventSourcing } from "@/src/features/prompts/server/promptChangeEventSourcing";
 
@@ -62,6 +67,9 @@ export const updatePrompt = async (params: UpdatePromptParams) => {
     const newLabelsSet = new Set([...prompt.labels, ...newLabels]);
     for (const label of removeLabels) {
       newLabelsSet.delete(label);
+    }
+    if (newLabelsSet.size > PROMPT_LABELS_MAX_COUNT) {
+      throw new InvalidRequestError(PROMPT_LABELS_MAX_COUNT_ERROR);
     }
     const removedLabels = [];
 

@@ -51,7 +51,11 @@ vi.mock(
 import { EvaluatorBlockReason, prisma, Role } from "@langfuse/shared/src/db";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { LLMAdapter, SkillVersionSchema } from "@langfuse/shared";
+import {
+  LLMAdapter,
+  PROMPT_LABELS_MAX_COUNT,
+  SkillVersionSchema,
+} from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
 import { handleUpdateSkillTags } from "@/src/features/mcp/server/skills/tools/updateSkillTags";
 import { handleGetSkill } from "@/src/features/mcp/server/skills/tools/getSkill";
@@ -2534,6 +2538,35 @@ describe("MCP Write Tools", () => {
       expect(result.labels).toContain("latest");
       expect(result.labels).toContain("stable");
       expect(result.labels).toContain("staging");
+    });
+
+    it("rejects additions that push a version past the label limit", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const promptName = `label-limit-${nanoid()}`;
+      const existingLabels = Array.from(
+        { length: PROMPT_LABELS_MAX_COUNT },
+        (_, i) => `label-${i}`,
+      );
+
+      const prompt = await createPromptInDb({
+        name: promptName,
+        prompt: "Test",
+        projectId,
+        labels: existingLabels,
+        version: 1,
+      });
+
+      await expect(
+        handleUpdatePromptLabels(
+          { name: promptName, version: 1, newLabels: ["one-too-many"] },
+          context,
+        ),
+      ).rejects.toThrow(/at most/);
+
+      const stored = await prisma.prompt.findUniqueOrThrow({
+        where: { id: prompt.id },
+      });
+      expect(stored.labels).toHaveLength(PROMPT_LABELS_MAX_COUNT);
     });
 
     it("should throw error for non-existent prompt", async () => {

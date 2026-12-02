@@ -17,7 +17,11 @@ import { updatePromptLabelsForApi } from "@/src/features/prompts/server/prompt-a
 import { buildPromptUrl } from "@langfuse/shared/src/server";
 import { runMcpTool } from "../../../core/run-mcp-tool";
 
-import { PROMPT_NAME_MAX_LENGTH } from "@langfuse/shared";
+import {
+  PROMPT_LABELS_MAX_COUNT,
+  PROMPT_LABELS_MAX_COUNT_ERROR,
+  PROMPT_NAME_MAX_LENGTH,
+} from "@langfuse/shared";
 
 /**
  * Base schema for JSON Schema generation (MCP client display)
@@ -36,6 +40,7 @@ const UpdatePromptLabelsBaseSchema = z.object({
     .describe("The version number to update (required)"),
   newLabels: z
     .array(z.string())
+    .max(PROMPT_LABELS_MAX_COUNT, PROMPT_LABELS_MAX_COUNT_ERROR)
     .optional()
     .describe(
       "Labels to add to the prompt version. Existing labels are kept. The 'latest' label is auto-managed and cannot be supplied.",
