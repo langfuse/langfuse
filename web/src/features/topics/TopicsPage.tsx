@@ -678,7 +678,7 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
-                {facetUpdates.backfillStatus && !facetUpdates.offerLabel && (
+                {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
                     {...facetUpdates.backfillStatus}
                     now={Date.now()}

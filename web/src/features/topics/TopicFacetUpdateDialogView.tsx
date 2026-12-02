@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { useForm } from "react-hook-form";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { RadioGroup } from "@/src/components/design-system/RadioGroup/RadioGroup";
@@ -13,7 +14,13 @@ import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
 const TOPIC_BACKFILL_SIZES = [500, 1000, 2000] as const;
 const MAX_TRACES_PER_MAP = 1000;
-export type TopicBackfillSize = (typeof TOPIC_BACKFILL_SIZES)[number];
+type TopicBackfillSize = (typeof TOPIC_BACKFILL_SIZES)[number];
+
+type UpdateForm = {
+  facetIds: string[];
+  mode: "going_forward" | "backfill";
+  traces: TopicBackfillSize;
+};
 
 type TopicFacetUpdateSubmit =
   | { facetIds: string[]; mode: "going_forward" }
@@ -49,13 +56,14 @@ export function TopicFacetUpdateDialogView({
   error,
   onSubmit,
 }: TopicFacetUpdateDialogViewProps) {
-  const [selected, setSelected] = useState(() =>
-    updates.map((update) => update.facetId),
-  );
-  const [mode, setMode] = useState<"going_forward" | "backfill">(
-    "going_forward",
-  );
-  const [traces, setTraces] = useState<TopicBackfillSize>(1000);
+  const form = useForm<UpdateForm>({
+    defaultValues: {
+      facetIds: updates.map((update) => update.facetId),
+      mode: "going_forward",
+      traces: 1000,
+    },
+  });
+  const { facetIds: selected, mode, traces } = form.watch();
   const single = updates.length === 1 ? updates[0] : null;
   const title = single
     ? `Update ${single.name} to v${single.latestVersion}`
@@ -83,12 +91,21 @@ export function TopicFacetUpdateDialogView({
               : "Update",
           disabled: selected.length === 0,
           loading: submitting,
-          onClick: () =>
-            onSubmit(
-              mode === "backfill"
-                ? { facetIds: selected, mode, backfillTraces: traces }
-                : { facetIds: selected, mode },
-            ),
+          onClick: () => {
+            form
+              .handleSubmit((values) =>
+                onSubmit(
+                  values.mode === "backfill"
+                    ? {
+                        facetIds: values.facetIds,
+                        mode: "backfill",
+                        backfillTraces: values.traces,
+                      }
+                    : { facetIds: values.facetIds, mode: "going_forward" },
+                ),
+              )()
+              .catch(() => undefined);
+          },
         },
       ]}
     >
@@ -105,10 +122,11 @@ export function TopicFacetUpdateDialogView({
                     <Checkbox
                       checked={selected.includes(update.facetId)}
                       onCheckedChange={(checked) =>
-                        setSelected((prev) =>
+                        form.setValue(
+                          "facetIds",
                           checked === true
-                            ? [...prev, update.facetId]
-                            : prev.filter((id) => id !== update.facetId),
+                            ? [...selected, update.facetId]
+                            : selected.filter((id) => id !== update.facetId),
                         )
                       }
                     />
@@ -135,7 +153,9 @@ export function TopicFacetUpdateDialogView({
             </h3>
             <RadioGroup
               value={mode}
-              onValueChange={(next) => setMode(next as typeof mode)}
+              onValueChange={(next) =>
+                form.setValue("mode", next as UpdateForm["mode"])
+              }
             >
               <Option
                 value="going_forward"
@@ -157,8 +177,11 @@ export function TopicFacetUpdateDialogView({
                     <Tabs
                       value={String(traces)}
                       onValueChange={(next) => {
-                        setMode("backfill");
-                        setTraces(Number(next) as TopicBackfillSize);
+                        form.setValue("mode", "backfill");
+                        form.setValue(
+                          "traces",
+                          Number(next) as TopicBackfillSize,
+                        );
                       }}
                     >
                       <Tabs.List

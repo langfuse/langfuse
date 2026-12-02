@@ -79,6 +79,30 @@ export async function writeTopicFacetBackfill(
   );
 }
 
+// Writes the record only while it is still the one held. KEYS: record. ARGV: its ID, record, expiry (ms).
+const UPDATE_SCRIPT = `
+  local current = redis.call('GET', KEYS[1])
+  if not current or cjson.decode(current).id ~= ARGV[1] then return 0 end
+  redis.call('SET', KEYS[1], ARGV[2], 'PXAT', ARGV[3])
+  return 1
+`;
+
+/** Saves a tick's changes; false when the record was released or claimed by a newer backfill meanwhile. */
+export async function updateTopicFacetBackfill(
+  record: TopicFacetBackfillRecord,
+): Promise<boolean> {
+  if (!redis) return false;
+  const written = await redis.eval(
+    UPDATE_SCRIPT,
+    1,
+    backfillKey(record.projectId),
+    record.id,
+    JSON.stringify(record),
+    expiresAt(record),
+  );
+  return written === 1;
+}
+
 /** Selected trace IDs, kept only to count their summaries. */
 export async function writeTopicFacetBackfillTraces(
   record: TopicFacetBackfillRecord,

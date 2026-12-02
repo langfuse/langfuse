@@ -15,7 +15,7 @@ import {
   readTopicFacetBackfill,
   readTopicFacetBackfillTraces,
   topicMatchingTraceIdsQuery,
-  writeTopicFacetBackfill,
+  updateTopicFacetBackfill,
   writeTopicFacetBackfillTraces,
   type TopicFacetBackfillRecord,
   TOPIC_FACET_BACKFILL_MAX_FITTING_MS,
@@ -60,6 +60,8 @@ export async function tickTopicFacetBackfill(
   if (!record || record.id !== backfillId) return false;
   if (!isTopicFacetBackfillActive(record)) return false;
   try {
+    // A previous tick's error is cleared before this tick runs; a fit failure set below stays.
+    if (record.failedTicks > 0) record.error = null;
     if (record.status === "selecting") await select(record, now);
     if (record.status === "summarizing") await settle(record, now);
     else if (record.status === "fitting") await followFits(record, now);
@@ -75,7 +77,8 @@ export async function tickTopicFacetBackfill(
       error,
     });
   }
-  await writeTopicFacetBackfill(record);
+  // A record released or claimed again during this tick is not overwritten.
+  if (!(await updateTopicFacetBackfill(record))) return false;
   if (!isTopicFacetBackfillActive(record))
     logger.info("Finished Topics facet backfill", {
       projectId,
