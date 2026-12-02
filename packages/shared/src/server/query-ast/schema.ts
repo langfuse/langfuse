@@ -499,12 +499,12 @@ export type ClickHouseDatabase = {
 // one the registry lacks, or its row type drifts from the registry columns.
 type RegistryDatabase = { [T in DatabaseTable]: RowOfTable<T> };
 type AssertTrue<T extends true> = T;
-type _DatabaseMatchesRegistry = AssertTrue<
-  [ClickHouseDatabase] extends [RegistryDatabase]
-    ? [RegistryDatabase] extends [ClickHouseDatabase]
-      ? true
-      : false
-    : false
+type Extends<A, B> = [A] extends [B] ? true : false;
+type _DatabaseCoversRegistry = AssertTrue<
+  Extends<ClickHouseDatabase, RegistryDatabase>
+>;
+type _RegistryCoversDatabase = AssertTrue<
+  Extends<RegistryDatabase, ClickHouseDatabase>
 >;
 
 /**
