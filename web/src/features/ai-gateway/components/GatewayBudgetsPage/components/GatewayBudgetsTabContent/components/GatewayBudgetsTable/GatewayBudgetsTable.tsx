@@ -189,7 +189,7 @@ const groupMemberDefaultColumn = createTableColumn<
         <CustomTooltip
           content={
             <span className="flex flex-col gap-0.5">
-              <span className="font-medium">Per-member default</span>
+              <span className="font-bold">Per-member default</span>
               <span className="text-muted-foreground text-xs">
                 Each member without a custom user budget gets {formattedLimit}{" "}
                 across all their keys. {resetSentence}
@@ -236,7 +236,7 @@ const groupColumn = createTableColumn<
   renderCell: (name) => (
     <span className="ph-no-capture inline-flex min-w-0 items-center gap-2">
       <Users size="sm" color="muted" aria-hidden />
-      <span className="truncate text-sm font-medium" title={name ?? undefined}>
+      <span className="truncate text-sm" title={name ?? undefined}>
         {name}
       </span>
     </span>

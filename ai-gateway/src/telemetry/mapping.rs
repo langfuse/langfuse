@@ -329,7 +329,10 @@ fn group_spend_limit_metadata(facts: &InferenceFacts) -> Map<String, Value> {
         return metadata;
     };
     for id in limit_ids.iter().filter_map(Value::as_str) {
-        metadata.insert(format!("langfuse.gateway.budgets.group.{id}"), json!("charged"));
+        metadata.insert(
+            format!("langfuse.gateway.budgets.group.{id}"),
+            json!("charged"),
+        );
     }
     metadata
 }
@@ -795,7 +798,10 @@ mod tests {
             assert!(metadata.get(key).is_none(), "{key}");
         }
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.team"], "search");
-        assert_eq!(metadata["langfuse.gateway.budgets.group.group-limit-1"], "charged");
+        assert_eq!(
+            metadata["langfuse.gateway.budgets.group.group-limit-1"],
+            "charged"
+        );
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],

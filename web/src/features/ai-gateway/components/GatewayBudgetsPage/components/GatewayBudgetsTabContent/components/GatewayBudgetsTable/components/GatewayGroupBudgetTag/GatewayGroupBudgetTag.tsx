@@ -15,7 +15,7 @@ export function GatewayGroupBudgetTag({
     <CustomTooltip
       content={
         <span className="flex flex-col gap-0.5">
-          <span className="font-medium">Group budget</span>
+          <span className="font-bold">Group budget</span>
           <span className="text-muted-foreground text-xs">
             Inherited from <span className="ph-no-capture">{groupName}</span>.
             Set a custom budget for this user to override it.
