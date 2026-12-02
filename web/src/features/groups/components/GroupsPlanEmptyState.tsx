@@ -32,9 +32,8 @@ export function GroupsPlanEmptyState() {
         Groups are not on your plan
       </EmptyState.Title>
       <EmptyState.Description>
-        {isCloud
-          ? "Give one role to many people. Sync groups from your identity provider with SCIM, or create them here. Included on the Team and Enterprise plans."
-          : "Give one role to many people. Sync groups from your identity provider with SCIM, or create them here. Requires the Enterprise plan."}
+        Give one role to many people. Sync groups from your identity provider
+        with SCIM, or create them here. Requires the Enterprise plan.
       </EmptyState.Description>
       <EmptyState.Actions>
         {showBilling && organization ? (
