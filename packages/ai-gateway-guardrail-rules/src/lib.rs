@@ -538,6 +538,7 @@ const MAX_PREVIEW_MATCHES: usize = 200;
 const MAX_PREVIEW_SCAN_BYTES: usize = 512 * 1024;
 const PREVIEW_DFA_CACHE_CAPACITY: usize = 1024 * 1024;
 const MAX_PREVIEW_PIKEVM_STEPS: usize = 1_000_000;
+const MAX_PREVIEW_CAPTURE_STEPS: usize = 4_000_000;
 /// Named capture group used by boundary-wrapped generated patterns so preview
 /// highlights only the matched token, matching the gateway's `for_each_match`.
 const MATCH_CAPTURE_GROUP_NAME: &str = "__lf_match";
@@ -645,8 +646,8 @@ fn collect_bounded_matches(
     let mut cursor = 0usize;
     let mut scanned_bytes = 0usize;
     let mut pikevm_steps = 0usize;
+    let mut capture_steps = 0usize;
     let mut use_hybrid = hybrid.is_some();
-    let mut truncated = false;
 
     while cursor < bytes.len() {
         let remaining = bytes.len() - cursor;
@@ -676,34 +677,30 @@ fn collect_bounded_matches(
                         };
                         let win_len = matched.end().saturating_sub(win_start);
                         let next_steps =
-                            pikevm_steps.saturating_add(nfa_states.saturating_mul(win_len));
-                        if next_steps > MAX_PREVIEW_PIKEVM_STEPS {
-                            // Fall back to the outer hybrid span so large keyword lists keep
-                            // reporting hits instead of aborting with zero highlights.
-                            truncated = true;
-                            Some((matched.start(), matched.end()))
-                        } else {
-                            pikevm_steps = next_steps;
-                            let (vm, vm_cache, caps) = match pikevm.as_mut() {
-                                Some(t) => t,
-                                None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
-                                    Ok(vm) => {
-                                        let c = vm.create_cache();
-                                        let caps = vm.create_captures();
-                                        pikevm.insert((vm, c, caps))
-                                    }
-                                    Err(_) => return (spans, true),
-                                },
-                            };
-                            vm.captures(
-                                vm_cache,
-                                Input::new(bytes).range(win_start..matched.end()),
-                                caps,
-                            );
-                            match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
-                                Some(g) => Some((g.start, g.end)),
-                                None => Some((matched.start(), matched.end())),
-                            }
+                            capture_steps.saturating_add(nfa_states.saturating_mul(win_len));
+                        if next_steps > MAX_PREVIEW_CAPTURE_STEPS {
+                            return (spans, true);
+                        }
+                        capture_steps = next_steps;
+                        let (vm, vm_cache, caps) = match pikevm.as_mut() {
+                            Some(t) => t,
+                            None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
+                                Ok(vm) => {
+                                    let c = vm.create_cache();
+                                    let caps = vm.create_captures();
+                                    pikevm.insert((vm, c, caps))
+                                }
+                                Err(_) => return (spans, true),
+                            },
+                        };
+                        vm.captures(
+                            vm_cache,
+                            Input::new(bytes).range(win_start..matched.end()),
+                            caps,
+                        );
+                        match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
+                            Some(g) => Some((g.start, g.end)),
+                            None => Some((matched.start(), matched.end())),
                         }
                     } else {
                         Some((matched.start(), matched.end()))
@@ -763,7 +760,7 @@ fn collect_bounded_matches(
         }
     }
 
-    (spans, truncated)
+    (spans, false)
 }
 
 fn byte_spans_to_utf16(text: &str, byte_spans: &[(usize, usize)]) -> Vec<MatchSpan> {
