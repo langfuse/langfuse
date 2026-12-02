@@ -1252,6 +1252,77 @@ describe(
       );
     });
 
+    it("stores no token count for an AI SDK span that reports none", async () => {
+      // A stream that ends before Anthropic reports usage carries `usage: null`.
+      const withoutUsage = stringAttribute(
+        "ai.response.providerMetadata",
+        JSON.stringify({ anthropic: { usage: null } }),
+      );
+      const tier = {
+        usage_pricing_tier_id: "otel-replay-tier",
+        usage_pricing_tier_name: "Replay default",
+      };
+      const noUsage = {
+        provided_usage_details: {},
+        usage_details: {},
+        cost_details: {},
+        usage_pricing_tier_id: null,
+        usage_pricing_tier_name: null,
+      };
+      const count = (name: string, value: number) =>
+        intAttribute(`gen_ai.usage.${name}_tokens`, value);
+      // OTLP JSON writes a count the SDK does not know as the text "NaN".
+      const unknownCount = (name: string) => ({
+        key: `gen_ai.usage.${name}_tokens`,
+        value: { doubleValue: "NaN" },
+      });
+      const cases = [
+        { attributes: [withoutUsage], stored: noUsage },
+        {
+          attributes: [unknownCount("input"), unknownCount("output")],
+          stored: noUsage,
+        },
+        {
+          attributes: [withoutUsage, count("input", 0), count("output", 0)],
+          stored: {
+            provided_usage_details: { input: 0, output: 0 },
+            usage_details: { input: 0, output: 0, total: 0 },
+            cost_details: { input: 0, output: 0, total: 0 },
+            ...tier,
+          },
+        },
+        {
+          attributes: [withoutUsage, count("input", 5)],
+          stored: {
+            provided_usage_details: { input: 5 },
+            usage_details: { input: 5, total: 5 },
+            cost_details: { input: 0.05, total: 0.05 },
+            ...tier,
+          },
+        },
+      ];
+      for (const { attributes, stored } of cases) {
+        const comparison = await runOtelReplayComparison({
+          bytes: focusedReplayBytes({
+            scopeName: "ai",
+            attributes: [
+              stringAttribute("ai.model.id", "gpt-4o-mini"),
+              ...attributes,
+            ],
+          }),
+          projectId: `${PROJECT_ID}-unreported-usage`,
+          fileKey: `${FILE_KEY}.unreported-usage`,
+        });
+        expectRawNativeParity(comparison);
+        const [row] = comparison.earlyRust.storedRows;
+        expect(
+          Object.fromEntries(
+            Object.keys(stored).map((column) => [column, row?.[column]]),
+          ),
+        ).toEqual(stored);
+      }
+    });
+
     it("dispatches batch evaluations together and writes each settled observation", async () => {
       const evaluations = [
         Promise.withResolvers<void>(),

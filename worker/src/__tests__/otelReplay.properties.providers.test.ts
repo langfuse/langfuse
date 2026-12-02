@@ -828,6 +828,34 @@ const directedProviderExamples: ProviderReplaySeed[][] = [
       },
     ]),
   ],
+  // A call whose name is not a string is kept, with the name stored as JSON text.
+  [
+    genericProviderSeed([
+      {
+        key: "langfuse.observation.output",
+        value: JSON.stringify({
+          tool_calls: [
+            {
+              id: "call-1",
+              type: "function",
+              function: {
+                name: { omitted: true, type: "text", chars: 13 },
+                arguments: '{"city":"Berlin"}',
+              },
+            },
+            { id: "call-2", name: 5, arguments: {} },
+            { name: { x: 1 }, arguments: {} },
+            { name: { y: 2 }, arguments: {} },
+            {
+              id: "call-3",
+              type: "function",
+              function: { name: "weather", arguments: {} },
+            },
+          ],
+        }),
+      },
+    ]),
+  ],
   [
     genericProviderSeed([
       {

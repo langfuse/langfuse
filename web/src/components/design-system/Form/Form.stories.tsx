@@ -2,7 +2,7 @@ import { useForm } from "react-hook-form";
 import { expect, fn, userEvent, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Form } from "./Form";
 
 function FormExample({

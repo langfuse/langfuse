@@ -50,6 +50,9 @@ tools:
   edit:
 
 safe-outputs:
+  github-app:
+    client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+    private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
   create-pull-request:
     title-prefix: "chore(ai-gateway): "
     base-branch: main
@@ -59,8 +62,6 @@ safe-outputs:
     allowed-files:
       - web/src/features/ai-gateway/constants/bedrockModelApiFormats.ts
     if-no-changes: ignore
-    # Trigger CI with a maintainer token after the bot creates the PR.
-    github-token-for-extra-empty-commit: ${{ secrets.GH_ACCESS_TOKEN }}
   create-issue:
     title-prefix: "Bedrock model API formats: "
     assignees: [wochinge]
