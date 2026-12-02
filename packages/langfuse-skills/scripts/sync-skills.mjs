@@ -5,11 +5,11 @@ import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { parseDocument } from "yaml";
 import process from "node:process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { format } from "oxfmt";
 import formatterConfig from "../../../.oxfmtrc.json" with { type: "json" };
 
-const packageRoot = resolve(new URL("..", import.meta.url).pathname);
+const packageRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const generatedPath = resolve(packageRoot, "src/generated/skills.js");
 const sourceRef = process.env.LANGFUSE_SKILLS_REF ?? "main";
 const isCheckMode = process.argv.includes("--check");
