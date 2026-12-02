@@ -583,6 +583,7 @@ export const topicsRouter = createTRPCRouter({
         done: record.done,
         startedAt: record.startedAt,
         deadlineAt: record.deadlineAt,
+        expectedEndAt: record.expectedEndAt ?? null,
         facetIds: record.facetIds,
         ruleIds: record.ruleIds,
         error:

@@ -35,6 +35,8 @@ export type TopicFacetBackfillRecord = TopicFacetBackfill & {
   embeddingConfig: TopicEmbeddingConfig;
   /** Start of the summary window: the selection window or a selected trace's first event. */
   from: string | null;
+  /** When the last dispatched trace should be summarized; null until traces are dispatched. */
+  expectedEndAt: number | null;
   /** Rules that got traces; only their maps are refit. */
   refitRuleIds: string[];
   runIds: string[];
@@ -286,6 +288,7 @@ export async function applyTopicFacetUpdates({
       embeddingDimensions: models.embedding.dimensions,
     },
     from: null,
+    expectedEndAt: null,
     refitRuleIds: [],
     runIds: [],
     failedTicks: 0,

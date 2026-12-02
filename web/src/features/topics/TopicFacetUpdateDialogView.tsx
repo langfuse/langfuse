@@ -1,11 +1,14 @@
 import { useId, useState, type ReactNode } from "react";
-import { Button } from "@/src/components/design-system/Button/Button";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { RadioGroup } from "@/src/components/design-system/RadioGroup/RadioGroup";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
 import { cn } from "@/src/utils/tailwind";
+import {
+  TopicCostEstimateCard,
+  type TopicCostForecast,
+} from "./TopicCostEstimateCard";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
 
 const TOPIC_BACKFILL_SIZES = [500, 1000, 2000] as const;
@@ -30,9 +33,8 @@ type TopicFacetUpdateDialogViewProps = {
     facetIds: readonly string[];
     filters: readonly string[];
   }[];
-  /** Estimated cost of summarizing one trace; null until an estimate exists. */
-  perTraceUsd: number | null;
-  estimate: { starting: boolean; onStart: () => void } | null;
+  /** The shared cost estimate, priced for the backfill's traces; null without a map to sample. */
+  costEstimate: TopicCostForecast | null;
   submitting: boolean;
   error: string | null;
   onSubmit: (update: TopicFacetUpdateSubmit) => void;
@@ -42,8 +44,7 @@ type TopicFacetUpdateDialogViewProps = {
 export function TopicFacetUpdateDialogView({
   updates,
   maps,
-  perTraceUsd,
-  estimate,
+  costEstimate,
   submitting,
   error,
   onSubmit,
@@ -94,7 +95,9 @@ export function TopicFacetUpdateDialogView({
       <Dialog.Body separators="both">
         <div className="ph-no-capture flex flex-col gap-5 text-sm">
           <section className="flex flex-col gap-3">
-            <h3 className="font-bold">Why update</h3>
+            <h3 className="font-bold">
+              {single ? "Why update" : "Select facets to update"}
+            </h3>
             {updates.map((update) => (
               <div key={update.facetId} className="flex flex-col gap-1.5">
                 {!single && (
@@ -146,12 +149,8 @@ export function TopicFacetUpdateDialogView({
                   value="backfill"
                   selected={mode === "backfill"}
                   title="Going forward and backfill recent traces"
-                  meta={
-                    perTraceUsd === null
-                      ? "Cost not estimated yet"
-                      : `About $${(perTraceUsd * backfillTraces).toFixed(2)}`
-                  }
-                  body="Also re-summarizes recent traces with the new version on your summary model, spread over 60 minutes in the background. Each map uses its own filters, as configured in the live map. The maps rebuild when it finishes."
+                  meta="Uses your summary model"
+                  body="Also re-summarizes recent traces with the new facet version. Each map uses its own filters and rebuilds in about an hour."
                 >
                   <span className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
                     Last
@@ -197,16 +196,12 @@ export function TopicFacetUpdateDialogView({
                       </span>
                     ))}
                   </span>
-                  {perTraceUsd === null && estimate && (
-                    <span>
-                      <Button
-                        text="Estimate cost"
-                        variant="secondary"
-                        size="sm"
-                        loading={estimate.starting}
-                        onClick={estimate.onStart}
-                      />
-                    </span>
+                  {costEstimate && mode === "backfill" && (
+                    <TopicCostEstimateCard
+                      {...costEstimate}
+                      newTraces={backfillTraces}
+                      newTracesPeriod="for this backfill"
+                    />
                   )}
                 </Option>
               )}

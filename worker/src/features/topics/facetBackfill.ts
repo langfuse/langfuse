@@ -41,6 +41,7 @@ const SPREAD_MS = 60 * 60_000;
 // Fails visibly if the refits never finish.
 // Past the 15 s per-pod facet cache, so no trace is summarized with the old version.
 const DISPATCH_DELAY_MS = 20_000;
+const SUMMARY_MARGIN_MS = 2 * 60_000;
 const MAX_FAILED_TICKS = 3;
 
 const isFinished = (status: string | undefined) =>
@@ -131,6 +132,9 @@ async function select(record: TopicFacetBackfillRecord, now: Date) {
   const dispatched = await dispatch(record, bounds, selected, now);
   await writeTopicFacetBackfillTraces(record, dispatched);
   record.total = dispatched.length;
+  // The last batch is due at the end of the spread; summarizing takes a little longer.
+  record.expectedEndAt =
+    now.getTime() + DISPATCH_DELAY_MS + SPREAD_MS + SUMMARY_MARGIN_MS;
   record.refitRuleIds = rules
     .filter((rule) =>
       dispatched.some((traceId) => selected.get(traceId)?.includes(rule.id)),

@@ -12,7 +12,7 @@ export function TopicFacetUpdateDialog({
   closeDialog: () => void;
 }) {
   const { data, error, apply } = useTopicFacetUpdates(projectId);
-  // Priced on the first affected map; the dialog multiplies by the trace count.
+  // Priced on the first affected map; the card scales it to the backfill size.
   const sample = data?.rules[0];
   const forecast = useTopicCostEstimate({
     projectId,
@@ -31,12 +31,7 @@ export function TopicFacetUpdateDialog({
         facetIds: rule.facetIds,
         filters: rule.filter.map(formatFilter),
       }))}
-      perTraceUsd={forecast.estimate?.prices?.perTraceUsd ?? null}
-      estimate={
-        sample
-          ? { starting: forecast.starting, onStart: forecast.onStart }
-          : null
-      }
+      costEstimate={sample ? forecast : null}
       submitting={apply.isPending}
       error={apply.error?.message ?? error}
       onSubmit={(update) =>

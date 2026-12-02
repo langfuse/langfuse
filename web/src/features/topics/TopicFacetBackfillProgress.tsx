@@ -9,8 +9,8 @@ type TopicFacetBackfillProgressProps = {
   phase: "selecting" | "summarizing" | "fitting" | "done" | "failed";
   done: number;
   total: number;
-  /** Expected end of summarizing, in epoch milliseconds. */
-  deadlineAt: number;
+  /** When summarizing is expected to finish, in epoch milliseconds. */
+  endsAt: number;
   /** Why the backfill failed, or which maps could not be rebuilt. */
   error: string | null;
   now: number;
@@ -26,12 +26,12 @@ export function TopicFacetBackfillProgress({
   phase,
   done,
   total,
-  deadlineAt,
+  endsAt,
   error,
   now,
 }: TopicFacetBackfillProgressProps) {
   const finished = phase === "done" || phase === "failed";
-  const minutesLeft = Math.max(1, Math.round((deadlineAt - now) / 60_000));
+  const minutesLeft = Math.max(1, Math.round((endsAt - now) / 60_000));
   const text = {
     selecting: `Updating ${label(facetNames)} · Picking traces`,
     summarizing: `Updating ${label(facetNames)} · ${done.toLocaleString()} of ${total.toLocaleString()}`,
@@ -55,8 +55,8 @@ export function TopicFacetBackfillProgress({
             <>
               <span className="text-muted-foreground text-xs">
                 Re-summarizing up to {total.toLocaleString()} recent traces
-                across {mapCount === 1 ? "1 live map" : `${mapCount} live maps`}
-                , spread over 60 minutes so your model provider is not flooded.
+                across {mapCount === 1 ? "1 live map" : `${mapCount} live maps`}{" "}
+                over 60 minutes to respect provider rate limits.
               </span>
               <Progress value={total > 0 ? (done / total) * 100 : 0} />
               <dl className="text-muted-foreground grid grid-cols-2 gap-y-1 text-xs">
@@ -68,14 +68,14 @@ export function TopicFacetBackfillProgress({
                   <>
                     <dt>Time left</dt>
                     <dd className="text-foreground text-right">
-                      about {minutesLeft} min
+                      ~{minutesLeft} min
                     </dd>
                   </>
                 )}
               </dl>
               <span className="text-muted-foreground text-xs">
-                New traces already use the new version. Maps keep their current
-                topics until the backfill finishes, then rebuild.
+                New traces already use the new version. Maps rebuild when the
+                backfill finishes.
               </span>
             </>
           )}

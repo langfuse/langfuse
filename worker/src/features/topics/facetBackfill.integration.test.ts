@@ -133,6 +133,7 @@ describe("Topics facet backfill", () => {
         embeddingDimensions: DIMENSIONS,
       },
       from: null,
+      expectedEndAt: null,
       refitRuleIds: [],
       runIds: [],
       failedTicks: 0,
