@@ -1063,6 +1063,8 @@ export async function countTopicTraceSummaries(
       ...embeddingConfig,
     },
     tags: { route: "topics-setup-progress", projectId },
+    // Polled by setup and backfill ticks; a slow read fails the tick instead of holding the worker.
+    clickhouseSettings: { max_execution_time: 10 },
   });
   return facets.map(({ facetId }) => {
     const row = rows.find((item) => item.facetId === facetId);
