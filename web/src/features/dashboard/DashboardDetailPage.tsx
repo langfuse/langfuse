@@ -14,12 +14,12 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
-import { PopoverFilterBuilder } from "@/src/features/filters/components/filter-builder";
+import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
+import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
 
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import {
-  type ColumnDefinition,
   type FilterState,
   LANGFUSE_HOME_DASHBOARD_ID,
   type HomeDashboardPresetId,
@@ -183,6 +183,7 @@ function DashboardDetailView({
   const utils = api.useUtils();
   const authoringEnabled = useCanAuthorDashboardWidgets();
   const capture = usePostHogClientCapture();
+  const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 
   const { addWidgetId } = router.query as { addWidgetId?: string };
   const mounted = useRef(true);
@@ -1285,7 +1286,7 @@ function DashboardDetailView({
     timeRange,
   });
 
-  const filterColumns: ColumnDefinition[] = [
+  const filterColumns: React.ComponentProps<typeof FilterInput>["columns"] = [
     {
       name: "Environment",
       id: "environment",
@@ -1591,14 +1592,11 @@ function DashboardDetailView({
                             options={environmentOptions}
                             className="my-0 w-auto overflow-hidden"
                           />
-                          <PopoverFilterBuilder
+                          <FilterInput
                             columns={filterColumns}
-                            filterState={currentFilters}
+                            value={currentFilters}
                             onChange={setCurrentFilters}
-                            // Analytics (LFE-10781): custom dashboard filter — a v3/legacy
-                            // surface (not the v4 events table).
-                            tableName="dashboard"
-                            isV4={false}
+                            onAnalyticsEvent={onFilterAnalyticsEvent}
                           />
                         </>
                       ),

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { Button } from "@/src/components/ui/button";
 import {
   type ToastErrorAnalytics,
@@ -22,6 +21,23 @@ interface ErrorNotificationProps {
   traceId?: string;
   analytics: ToastErrorAnalytics;
 }
+
+const formatReportIssueMessage = (details: {
+  error: string;
+  description: string;
+  path?: string;
+  traceId?: string;
+}) => {
+  const lines = [
+    "I received the following error:",
+    "",
+    `Error: ${details.error}`,
+  ];
+  if (details.description) lines.push(`Description: ${details.description}`);
+  if (details.path) lines.push(`Path: ${details.path}`);
+  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
+  return `${lines.join("\n")}\n\n`;
+};
 
 export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
   error,
@@ -148,21 +164,4 @@ export const ErrorNotification: React.FC<ErrorNotificationProps> = ({
       </button>
     </div>
   );
-};
-
-const formatReportIssueMessage = (details: {
-  error: string;
-  description: string;
-  path?: string;
-  traceId?: string;
-}) => {
-  const lines = [
-    "I received the following error:",
-    "",
-    `Error: ${details.error}`,
-  ];
-  if (details.description) lines.push(`Description: ${details.description}`);
-  if (details.path) lines.push(`Path: ${details.path}`);
-  if (details.traceId) lines.push(`Error ID: ${details.traceId}`);
-  return `${lines.join("\n")}\n\n`;
 };

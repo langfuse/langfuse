@@ -77,12 +77,65 @@ describe("AI gateway provider registry", () => {
     ).toEqual(["OPENAI", "VERCEL"]);
   });
 
-  it("routes Embeddings to OpenAI, Azure, aggregators and Google AI Studio", () => {
+  it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio and Alibaba Cloud", () => {
     expect(
       gatewayProviders.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.embeddings"),
       ),
-    ).toEqual(["OPENAI", "OPENROUTER", "VERCEL", "AZURE", "GOOGLE_AI_STUDIO"]);
+    ).toEqual([
+      "OPENAI",
+      "OPENROUTER",
+      "VERCEL",
+      "AZURE",
+      "GOOGLE_AI_STUDIO",
+      "ALIBABA_CLOUD",
+    ]);
+  });
+
+  it("routes Alibaba Cloud to legacy or workspace-dedicated hosts per API format", () => {
+    expect(
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "openai.responses",
+        config: { region: "ap-southeast-1" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toEqual({
+      baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      authType: "bearer",
+    });
+    expect(
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "anthropic.messages",
+        config: { region: "eu-central-1", workspaceId: "llm-abc123" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toEqual({
+      baseUrl:
+        "https://llm-abc123.eu-central-1.maas.aliyuncs.com/apps/anthropic/v1",
+      authType: "x-api-key",
+    });
+    expect(() =>
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "openai.chat-completions",
+        config: { region: "eu-central-1" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toThrow();
+    expect(() =>
+      getGatewayUpstream({
+        provider: "ALIBABA_CLOUD",
+        apiFormat: "openai.chat-completions",
+        config: { region: "ap-southeast-1", workspaceId: "evil.example" },
+        baseURL: null,
+        credential: "unused",
+      }),
+    ).toThrow();
   });
 
   it("rejects xAI keys that are disabled or blocked", () => {

@@ -495,6 +495,7 @@ export { type EventBatchIOToolCallFields } from "./repositories/events";
 export { type EventBatchIOWithExperimentOutput } from "./repositories/events";
 export { type EventBatchIOResult } from "./repositories/events";
 export { type ObservationIOSizeFields } from "./repositories/events";
+export { type EventsToolData } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_TRACE } from "./repositories/events";
 export { MAX_OBSERVATIONS_PER_SESSION } from "./repositories/events";
 export { getObservationsForSessionFromEventsTable } from "./repositories/events";

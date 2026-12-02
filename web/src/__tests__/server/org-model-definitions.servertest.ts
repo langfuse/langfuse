@@ -1,5 +1,6 @@
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { env } from "@/src/env.mjs";
+import { type Session } from "next-auth";
 import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   makeAPICall,
@@ -16,6 +17,7 @@ import {
 import { GetTraceV1Response } from "@/src/features/public-api/types/traces";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { type Action } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createEvent,
@@ -72,6 +74,7 @@ const createCaller = (
   orgId: string,
   projectId: string,
   role: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" = "OWNER",
+  deniedActions: Action[] = [],
 ) => {
   const session = createSession({
     user: { id: `user-${v4()}`, name: "Org models test user" },
@@ -92,7 +95,10 @@ const createCaller = (
       },
     ],
   });
-  const ctx = createInnerTRPCContext({ session, headers: {} });
+  const ctx = createInnerTRPCContext({
+    session: withoutActions(session, deniedActions),
+    headers: {},
+  });
   return appRouter.createCaller({ ...ctx, prisma });
 };
 
@@ -796,6 +802,37 @@ describe("organization model definitions", () => {
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 
+    it("rejects an admin reading another organization's gateway model prices", async () => {
+      const adminA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+
+      await expect(
+        adminA.aiGateway.getModelPrices({
+          orgId: orgB.orgId,
+          models: [orgBName],
+        }),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      });
+    });
+
+    // ADMIN passes the gateway:manage gate (see the batch lookup above), so only the model-read gate can deny.
+    it("denies gateway managers without organizationModels:read", async () => {
+      const adminWithoutModelRead = createCaller(
+        orgA.orgId,
+        orgA.projectId,
+        "ADMIN",
+        ["organizationModels:read"],
+      );
+
+      await expect(
+        adminWithoutModelRead.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
     it("caches org price lookups in Redis and invalidates on org model writes", async () => {
       const previousCacheFlag = sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED;
       sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = "true";
@@ -873,3 +910,18 @@ describe("organization model definitions", () => {
     });
   });
 });
+
+/** withoutActions drops the denied actions from every policy the session binds. */
+function withoutActions(session: Session, deniedActions: Action[]): Session {
+  return {
+    ...session,
+    policies: session.policies.map((policies) =>
+      policies.map((policy) => ({
+        ...policy,
+        actions: policy.actions.filter(
+          (action) => !deniedActions.includes(action),
+        ),
+      })),
+    ),
+  };
+}
