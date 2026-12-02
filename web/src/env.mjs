@@ -358,8 +358,10 @@ export const env = createEnv({
     // web/src/ee/features/ui-customization/instanceLinks.ts so a bad value
     // disables the instance switcher instead of failing the deployment.
     LANGFUSE_UI_INSTANCE_LINKS: z.string().optional(),
-    // Target of the "Book a call" links. With the entitlement, unset hides them.
-    LANGFUSE_UI_BOOK_A_CALL_HREF: z.url().optional(),
+    // Target of the "Book a call" links, or NONE to hide them.
+    LANGFUSE_UI_BOOK_A_CALL_HREF: z
+      .union([z.literal("NONE"), z.url()])
+      .optional(),
     // Forces public sharing of traces and sessions off for every organization.
     // Only takes effect with the self-host-ui-customization entitlement.
     LANGFUSE_DISABLE_PUBLIC_SHARING: z.enum(["true", "false"]).optional(),

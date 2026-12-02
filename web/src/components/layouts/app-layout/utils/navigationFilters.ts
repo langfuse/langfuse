@@ -60,7 +60,7 @@ const filters = {
   /**
    * Filter routes based on UI customization settings (enterprise feature)
    * Hides routes if their product module is not in visible modules list,
-   * and hides "Book a call" unless the instance sets its own booking link
+   * and hides "Book a call" while its booking link loads or when it is NONE
    */
   uiCustomization: (
     route: Route,
@@ -76,7 +76,7 @@ const filters = {
     if (
       route.id === "book-a-call" &&
       ctx.entitlements.includes("self-host-ui-customization") &&
-      !ctx.uiCustomization?.bookACallHref
+      (!ctx.uiCustomization || ctx.uiCustomization.bookACallHref === "NONE")
     ) {
       return null;
     }

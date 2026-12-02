@@ -507,9 +507,11 @@ export function V4MigrationDetailsContent({
   const { openWithMode: openSupportDrawerWithMode } = useSupportDrawer();
   const hasUiCustomization = useHasEntitlement("self-host-ui-customization");
   const uiCustomization = useUiCustomization();
-  const bookACallHref = hasUiCustomization
-    ? uiCustomization?.bookACallHref
-    : "https://cal.com/team/langfuse/v4-upgrade";
+  const customBookACallHref = uiCustomization?.bookACallHref;
+  const bookACallHref =
+    hasUiCustomization && (!uiCustomization || customBookACallHref === "NONE")
+      ? undefined
+      : (customBookACallHref ?? "https://cal.com/team/langfuse/v4-upgrade");
 
   const routeProjectId = router.query.projectId;
   const projectId =
