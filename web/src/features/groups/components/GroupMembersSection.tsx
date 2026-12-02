@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PlusIcon } from "@langfuse/icons";
 
 import { Button } from "@/src/components/design-system/Button/Button";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 import { GroupMemberList } from "@/src/features/groups/components/GroupMemberList";
 import {
   memberCountLabel,
