@@ -1,19 +1,16 @@
-import type { EvalTemplateType, TopicsTargetObject } from "@langfuse/shared";
+import type { EvalTemplateType } from "@langfuse/shared";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 
 // Funnel for creating an evaluator: gallery -> setup page -> saved dialog.
 // Metadata only — enums, counts, lengths, booleans and Langfuse-owned template
 // or section keys. Never search text, prompt content, evaluator/rule names,
 // filter values or custom template ids.
 
-export type EvalAnalyticsTargetObject =
-  | typeof TopicsTargetObject
-  | "observation";
-
 type EvaluatorContext = { evaluatorType: EvalTemplateType };
 // Setup page events also carry the selected test target.
 type SetupContext = EvaluatorContext & {
-  targetObject: EvalAnalyticsTargetObject;
+  targetObject: EvaluatorTargetObject;
 };
 
 type ExecutionPath = "test_filters" | "existing_rule" | "new_rule";

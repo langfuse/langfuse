@@ -31,7 +31,6 @@ import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { cn } from "@/src/utils/tailwind";
 import { classifySampleFiltersForRule } from "@/src/features/evals/v2/fns/rules/classifySampleFiltersForRule";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
-import { getAnalyticsTargetObject } from "@/src/features/evals/v2/fns/getAnalyticsTargetObject";
 import { EvaluatorSavedRuleFilterPreview } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSavedDialog/EvaluatorSavedRuleFilterPreview";
 import { EvaluatorBackfillSettings } from "@/src/features/evals/v2/components/Evaluators/EvaluatorBackfillSettings/EvaluatorBackfillSettings";
 import { useEvaluatorSavedBackfill } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSavedDialogContainer/hooks/useEvaluatorSavedBackfill";
@@ -73,9 +72,6 @@ export function EvaluatorSavedDialogContainer({
   const ruleTargetObjects = isTraceTranscript
     ? [TopicsTargetObject]
     : [EvalTargetObject.EVENT, EvalTargetObject.EXPERIMENT];
-  const analyticsTargetObject = getAnalyticsTargetObject(
-    evaluator.targetObject,
-  );
   const activation = useActivationEstimate({ projectId });
   const requestActivation = activation.requestActivation;
   const setActivationSampling = activation.setSampling;
@@ -206,7 +202,7 @@ export function EvaluatorSavedDialogContainer({
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source: "evaluator_create",
-        targetObject: analyticsTargetObject,
+        targetObject: evaluator.targetObject,
         evaluatorTypes: [evaluator.type],
       });
     }
@@ -245,14 +241,14 @@ export function EvaluatorSavedDialogContainer({
         samplingPercent: Math.round(sampling * 100),
         isEnabled: true,
         source: "evaluator_create_test_filters",
-        targetObject: analyticsTargetObject,
+        targetObject: evaluator.targetObject,
         evaluatorTypes: [evaluator.type],
       });
     } else {
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source: "evaluator_create_test_filters",
-        targetObject: analyticsTargetObject,
+        targetObject: evaluator.targetObject,
         evaluatorTypes: [evaluator.type],
       });
     }
@@ -460,7 +456,7 @@ export function EvaluatorSavedDialogContainer({
     if (mode === "test-filters") {
       capture("evaluators:saved_dialog_submit", {
         action: "test_filters",
-        targetObject: analyticsTargetObject,
+        targetObject: evaluator.targetObject,
         hasBackfill: backfill.enabled,
         backfillWindow: backfill.enabled ? backfill.window : undefined,
         backfillMaxItems: backfill.enabled
@@ -474,7 +470,7 @@ export function EvaluatorSavedDialogContainer({
     if (selectedRule) {
       capture("evaluators:saved_dialog_submit", {
         action: "existing_rule",
-        targetObject: analyticsTargetObject,
+        targetObject: evaluator.targetObject,
         hasBackfill: backfill.enabled,
         backfillWindow: backfill.enabled ? backfill.window : undefined,
         backfillMaxItems: backfill.enabled
@@ -486,7 +482,7 @@ export function EvaluatorSavedDialogContainer({
     } else {
       capture("evaluators:saved_dialog_submit", {
         action: "new_rule",
-        targetObject: analyticsTargetObject,
+        targetObject: evaluator.targetObject,
         hasBackfill: false,
       });
       onboardingAnalytics?.track("eval:onboarding_create_rule_opened", {});

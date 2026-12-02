@@ -1,13 +1,13 @@
 import type { EvalTemplateType } from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import type { EvalAnalyticsTargetObject } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { createEvalOnboardingAnalytics } from "./createEvalOnboardingAnalytics";
 
 function setup() {
   const capture = vi.fn();
   let evaluatorType: EvalTemplateType = "LLM_AS_JUDGE";
-  let targetObject: EvalAnalyticsTargetObject = "observation";
+  let targetObject: EvaluatorTargetObject = "event";
   const analytics = createEvalOnboardingAnalytics({
     capture,
     getEvaluatorType: () => evaluatorType,
@@ -19,7 +19,7 @@ function setup() {
     setEvaluatorType: (type: EvalTemplateType) => {
       evaluatorType = type;
     },
-    setTargetObject: (target: EvalAnalyticsTargetObject) => {
+    setTargetObject: (target: EvaluatorTargetObject) => {
       targetObject = target;
     },
   };
@@ -41,7 +41,7 @@ describe("createEvalOnboardingAnalytics", () => {
         {
           stepName: "evaluator_name_updated",
           evaluatorType: "LLM_AS_JUDGE",
-          targetObject: "observation",
+          targetObject: "event",
         },
       ],
       [
@@ -91,7 +91,7 @@ describe("createEvalOnboardingAnalytics", () => {
 
     const context = {
       evaluatorType: "LLM_AS_JUDGE",
-      targetObject: "observation",
+      targetObject: "event",
     };
     expect(capture.mock.calls).toEqual([
       [

@@ -19,7 +19,6 @@ import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
-import { getAnalyticsTargetObject } from "@/src/features/evals/v2/fns/getAnalyticsTargetObject";
 import { traceTranscriptAssignments } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 
 type Rule = RouterOutputs["evalsV2"]["rules"]["get"];
@@ -90,7 +89,6 @@ export function EditRuleDialogContent({
     const detachedTypes = rule.assignments
       .filter((assignment) => !nextIds.has(assignment.evaluator.id))
       .map(({ evaluator }) => evaluator.type);
-    const targetObject = getAnalyticsTargetObject(rule.targetObject);
     await update.mutateAsync({
       projectId,
       ruleId: rule.id,
@@ -110,7 +108,7 @@ export function EditRuleDialogContent({
       ...getFilterAnalyticsProperties(draft.filter),
       samplingPercent: Math.round(draft.sampling * 100),
       isEnabled: rule.enabled,
-      targetObject,
+      targetObject: rule.targetObject,
       evaluatorTypes: [
         ...new Set(draft.assignments.map(({ evaluatorType }) => evaluatorType)),
       ],
@@ -119,7 +117,7 @@ export function EditRuleDialogContent({
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: attachedTypes.length,
         source: "rule_detail",
-        targetObject,
+        targetObject: rule.targetObject,
         evaluatorTypes: [...new Set(attachedTypes)],
       });
     }
@@ -127,7 +125,7 @@ export function EditRuleDialogContent({
       capture("evaluation_rules:detach_evaluator", {
         evaluatorCount: detachedTypes.length,
         source: "rule_detail",
-        targetObject,
+        targetObject: rule.targetObject,
         evaluatorTypes: [...new Set(detachedTypes)],
       });
     }

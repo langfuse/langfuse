@@ -18,7 +18,6 @@ import { ActivationConfirmationController } from "@/src/features/evals/v2/compon
 import { CreateRuleDialog } from "@/src/features/evals/v2/components/Rules/CreateRuleDialog/CreateRuleDialog";
 import { EvaluationRulePicker } from "@/src/features/evals/v2/components/Rules/EvaluationRulePicker/EvaluationRulePicker";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
-import { getAnalyticsTargetObject } from "@/src/features/evals/v2/fns/getAnalyticsTargetObject";
 import { api } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
@@ -167,9 +166,8 @@ function EvaluatorRuleRelationshipsSheetContent({
       capture("evaluation_rules:attach_evaluator", {
         evaluatorCount: 1,
         source,
-        targetObject: getAnalyticsTargetObject(
-          rules.data?.rules.find((rule) => rule.id === ruleId)?.targetObject,
-        ),
+        targetObject: rules.data?.rules.find((rule) => rule.id === ruleId)
+          ?.targetObject,
         evaluatorTypes: [evaluatorType],
       });
       setPickerOpen(false);
@@ -182,11 +180,9 @@ function EvaluatorRuleRelationshipsSheetContent({
       capture("evaluation_rules:detach_evaluator", {
         evaluatorCount: 1,
         source,
-        targetObject: getAnalyticsTargetObject(
-          assignments.data?.find(
-            ({ evaluationRule }) => evaluationRule.id === ruleId,
-          )?.evaluationRule.targetObject,
-        ),
+        targetObject: assignments.data?.find(
+          ({ evaluationRule }) => evaluationRule.id === ruleId,
+        )?.evaluationRule.targetObject,
         evaluatorTypes: [evaluatorType],
       });
       await invalidate();

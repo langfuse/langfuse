@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback } from "react";
 import type { CaptureOptions } from "posthog-js";
 import { useQueryProject } from "@/src/features/projects/hooks";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -16,15 +16,10 @@ export function useEvalCapture(): Capture {
   const { project, organization } = useQueryProject();
   const projectId = project?.id;
   const orgId = organization?.id;
-  // Read at call time: callers such as the onboarding helper keep the first callback.
-  const ids = useRef({ projectId, orgId });
-  useLayoutEffect(() => {
-    ids.current = { projectId, orgId };
-  }, [projectId, orgId]);
   const captureWithIds = useCallback<UntypedCapture>(
     (event, properties, options) =>
-      capture(event, { ...properties, ...ids.current }, options),
-    [capture],
+      capture(event, { ...properties, projectId, orgId }, options),
+    [capture, projectId, orgId],
   );
   return captureWithIds as Capture;
 }

@@ -88,7 +88,6 @@ import {
 } from "@/src/features/evals/v2/fns/evaluators/getEvaluatorCreationAnalyticsProperties";
 import { getFilterAnalyticsProperties } from "@/src/features/evals/v2/fns/getFilterAnalyticsProperties";
 import { createEvalOnboardingAnalytics } from "@/src/features/evals/v2/fns/createEvalOnboardingAnalytics";
-import { getAnalyticsTargetObject } from "@/src/features/evals/v2/fns/getAnalyticsTargetObject";
 import { EvalOnboardingAnalyticsProvider } from "@/src/features/evals/v2/contexts/EvalOnboardingAnalyticsProvider";
 import { isJudgeModelAvailable } from "@/src/features/evals/v2/judgeModel";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
@@ -270,10 +269,7 @@ export function EvaluatorSetupPage(
       ? createEvalOnboardingAnalytics({
           capture,
           getEvaluatorType: () => evaluatorSetupStore.getState().type,
-          getTargetObject: () =>
-            getAnalyticsTargetObject(
-              evaluatorSetupStore.getState().targetObject,
-            ),
+          getTargetObject: () => evaluatorSetupStore.getState().targetObject,
         })
       : null,
   );
@@ -686,7 +682,7 @@ export function EvaluatorSetupPage(
         });
         capture("evaluators:update", {
           evaluatorType: state.type,
-          targetObject: getAnalyticsTargetObject(state.targetObject),
+          targetObject: state.targetObject,
           filterExperience,
           ...getFilterAnalyticsProperties(state.sampleFilter),
           ...(definition.type === "LLM_AS_JUDGE"
@@ -783,7 +779,7 @@ export function EvaluatorSetupPage(
                 }
               : undefined,
         }),
-        targetObject: getAnalyticsTargetObject(state.targetObject),
+        targetObject: state.targetObject,
         filterExperience,
         ...getFilterAnalyticsProperties(state.sampleFilter),
       });
@@ -833,7 +829,7 @@ export function EvaluatorSetupPage(
     const isTraceTest = state.targetObject === TopicsTargetObject;
     capture("evaluators:test", {
       evaluatorType: state.type,
-      targetObject: getAnalyticsTargetObject(state.targetObject),
+      targetObject: state.targetObject,
       isEditing: Boolean(initialEvaluator),
     });
     testEvaluator.mutate({

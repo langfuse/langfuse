@@ -1,9 +1,7 @@
 import type { EvalTemplateType } from "@langfuse/shared";
 import type { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import type {
-  EvalAnalyticsTargetObject,
-  EvalOnboardingEventMap,
-} from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type { EvalOnboardingEventMap } from "@/src/features/evals/v2/types/evalOnboardingAnalytics";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 
 type Capture = ReturnType<typeof usePostHogClientCapture>;
 type WithoutContext<T> = T extends unknown
@@ -12,7 +10,7 @@ type WithoutContext<T> = T extends unknown
 type OnboardingStep = EvalOnboardingEventMap["eval:onboarding_step_completed"];
 type SetupStep = Extract<
   OnboardingStep,
-  { targetObject: EvalAnalyticsTargetObject }
+  { targetObject: EvaluatorTargetObject }
 >;
 type ExecuteStep = Extract<OnboardingStep, { stepName: "execute" }>;
 // Gallery events fire before the setup page exists and are captured directly.
@@ -37,7 +35,7 @@ export function createEvalOnboardingAnalytics({
 }: {
   capture: Capture;
   getEvaluatorType: () => EvalTemplateType;
-  getTargetObject: () => EvalAnalyticsTargetObject;
+  getTargetObject: () => EvaluatorTargetObject;
 }) {
   const emittedKeys = new Set<string>();
   const claim = (key: string) => {
