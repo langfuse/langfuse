@@ -20,6 +20,7 @@ import { buildWidgetQuery } from "@/src/features/widgets/fns/buildWidgetQuery";
 import {
   getWidgetRowLimit,
   toWidgetChartDataPoints,
+  toWidgetCsvRows,
   toWidgetRenderChartConfig,
 } from "@/src/features/widgets/fns/widgetChartProps";
 import {
@@ -618,7 +619,10 @@ export function DashboardWidget({
                 ? { reason: "Chart data is still loading" }
                 : undefined,
               onClick: () =>
-                downloadChartDataCsv(transformedData, widget.data.name),
+                downloadChartDataCsv(
+                  toWidgetCsvRows(widget.data, queryResult.data ?? []),
+                  widget.data.name,
+                ),
             },
             ...(!readOnly && (hasCUDAccess || isLockedEditable)
               ? [
