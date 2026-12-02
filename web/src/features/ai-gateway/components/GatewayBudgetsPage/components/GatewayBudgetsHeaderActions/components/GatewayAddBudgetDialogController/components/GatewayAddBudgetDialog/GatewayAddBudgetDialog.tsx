@@ -1,4 +1,4 @@
-import { type ComponentProps, useId, useState } from "react";
+import { type ComponentProps, useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -111,6 +111,9 @@ export function GatewayAddBudgetDialog({
   const targetsDescriptionId = useId();
   const targetsErrorId = useId();
   const [targetsOpen, setTargetsOpen] = useState(false);
+  // Tracks explicit user edits to targets independently of react-hook-form's
+  // isDirty comparison against the initial scope's defaultValues.
+  const hasEditedTargetsRef = useRef(false);
   const form = useForm<GatewayAddBudgetFormValues>({
     resolver: zodResolver(gatewayAddBudgetFormSchema),
     defaultValues: {
@@ -129,15 +132,14 @@ export function GatewayAddBudgetDialog({
     if (next !== "GROUP" && next !== "GROUP_MEMBER_DEFAULT") return;
     groupScope?.onChange(next);
     if (groupScope?.resolveTargetsForScope) {
-      const isTargetsDirty = form.getFieldState("targets").isDirty;
       const nextTargets = groupScope.resolveTargetsForScope(
         form.getValues("targets"),
-        isTargetsDirty,
+        hasEditedTargetsRef.current,
         next,
       );
       form.setValue("targets", nextTargets, {
         shouldValidate: true,
-        shouldDirty: isTargetsDirty,
+        shouldDirty: hasEditedTargetsRef.current,
       });
     }
   };
@@ -232,7 +234,10 @@ export function GatewayAddBudgetDialog({
                       }}
                       id={targetsId}
                       value={field.value}
-                      onValueChange={field.onChange}
+                      onValueChange={(nextTargets) => {
+                        hasEditedTargetsRef.current = true;
+                        field.onChange(nextTargets);
+                      }}
                       options={targetPicker.options}
                       placeholder={labels.placeholder}
                       search={{
