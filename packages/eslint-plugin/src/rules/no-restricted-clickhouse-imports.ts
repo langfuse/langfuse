@@ -21,6 +21,7 @@ const rawSqlNames = new Set([
   "queryClickhouseWithProgress",
   "commandClickhouse",
   "clickhouseClient",
+  "ClickHouseClientManager",
 ]);
 
 const legacyBuilderNames = new Set([
@@ -64,6 +65,8 @@ const legacyBuilderNames = new Set([
   "eventSearchCondition",
   "groupEventsObservationFilters",
   "toLevelAgnosticScoreFilter",
+  "deriveFilters",
+  "convertApiProvidedFilterToClickhouseFilter",
 ]);
 
 /** rule flags new uses of the legacy ClickHouse query builders and raw ClickHouse SQL entry points */
@@ -77,9 +80,9 @@ const rule = createRule<[], Reason>({
     },
     messages: {
       rawSql:
-        "Raw ClickHouse SQL is not allowed in new code. Read through the query AST (compileClickhouseQuery) or an existing repository function.",
+        "Raw ClickHouse SQL is not allowed in new code. Read through the query AST or an existing repository function.",
       builder:
-        "The legacy ClickHouse query builders are not allowed in new code. Use the query AST (compileClickhouseQuery) instead.",
+        "The legacy ClickHouse query builders are not allowed in new code. Use the query AST instead.",
       dynamic:
         "Dynamic imports of the ClickHouse query layer bypass the static import rule. Import statically, or read through the query AST.",
       namespace:

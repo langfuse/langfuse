@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline: ClickHouse client manager used for shutdown only */
 // https://github.com/vercel/next.js/issues/51404
 // There is no official best way to gracefully shutdown a Next.js app in Docker.
 // This here is a workaround to handle SIGTERM and SIGINT signals.

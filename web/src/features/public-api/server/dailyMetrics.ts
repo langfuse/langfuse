@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline: legacy ClickHouse filter builders, pending query AST migration */
 import {
   generateDailyMetrics as _generateDailyMetrics,
   getDailyMetricsCount as _getDailyMetricsCount,

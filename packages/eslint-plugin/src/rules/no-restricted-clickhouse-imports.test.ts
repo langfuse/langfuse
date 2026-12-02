@@ -13,7 +13,7 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
   valid: [
     `import { prisma } from "@langfuse/shared/src/db";`,
     `import { createTrace } from "@langfuse/shared/src/server";`,
-    `import { compileClickhouseQuery } from "@langfuse/shared/src/server/query-ast";`,
+    `import { createTrace } from "@langfuse/shared/query/server";`,
     `import Shared from "@langfuse/shared/src/server";`,
     `import { "queryClickhouse" as raw } from "@langfuse/shared/src/db";`,
     `export const value = 1;`,
@@ -60,6 +60,10 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
     {
       code: `import { buildEventsStreamQuery } from "@langfuse/shared/src/server";`,
       errors: [{ messageId: "builder" }],
+    },
+    {
+      code: `import { ClickHouseClientManager, deriveFilters } from "@langfuse/shared/src/server";`,
+      errors: [{ messageId: "rawSql" }, { messageId: "builder" }],
     },
     {
       code: `import * as server from "@langfuse/shared/src/server";`,
