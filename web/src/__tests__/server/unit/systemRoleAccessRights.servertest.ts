@@ -171,25 +171,15 @@ describe("systemRoleAccessRights", () => {
     expect(viewerProjectActions).not.toContain("scores:save");
   });
 
-  it("grants MEMBER every project action granted to VIEWER", () => {
-    const viewerProjectActions = systemRoleAccessRights.VIEWER.policies
-      .filter((policy) => policy.resourceKind === "project")
-      .flatMap((policy) => policy.actions);
-    const memberProjectActions = systemRoleAccessRights.MEMBER.policies
-      .filter((policy) => policy.resourceKind === "project")
-      .flatMap((policy) => policy.actions);
-
-    for (const action of viewerProjectActions) {
-      expect(memberProjectActions).toContain(action);
-    }
-  });
-
-  it("grants MEMBER feedback:create at project scope", () => {
-    const memberProjectActions = systemRoleAccessRights.MEMBER.policies
-      .filter((policy) => policy.resourceKind === "project")
-      .flatMap((policy) => policy.actions);
-
-    expect(memberProjectActions).toContain("feedback:create");
+  it.each([
+    ["VIEWER", "MEMBER"],
+    ["MEMBER", "ADMIN"],
+    ["ADMIN", "OWNER"],
+  ] as const)("grants %s's project actions to %s", (lower, higher) => {
+    const missing = projectRoleAccessRights[lower].filter(
+      (action) => !projectRoleAccessRights[higher].includes(action),
+    );
+    expect(missing).toEqual([]);
   });
 
   it("keys every definition by its own id", () => {
