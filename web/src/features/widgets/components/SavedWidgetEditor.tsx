@@ -218,7 +218,6 @@ export function SavedWidgetEditor({
         if (definition?.kind === "markdown")
           return (
             <DashboardMarkdownEditor
-              sharedWidget={editingOwnedWidget}
               initial={definition.config}
               pending={mutation.isPending}
               error={error}
@@ -255,13 +254,7 @@ export function SavedWidgetEditor({
             onCancel={() => {
               back();
             }}
-          >
-            {editingOwnedWidget && (
-              <p className="text-muted-foreground text-sm">
-                Changes apply wherever this widget is used.
-              </p>
-            )}
-          </MultiQueryEditor>
+          />
         );
       }}
     />

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import {
   multiQueryConfigSaveSchema,
@@ -11,6 +11,7 @@ import { ChevronDown, ChevronRight, RefreshCw } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
+import { Input } from "@/src/components/design-system/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -18,6 +19,7 @@ import { formatDateRange } from "@/src/utils/date-range-utils";
 import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
+import { EditorFieldRow } from "./EditorFieldRow";
 import { InlineNameField } from "./InlineNameField";
 import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
@@ -28,8 +30,8 @@ import {
 } from "./useMultiQueryWidget";
 
 export function MultiQueryEditor({
-  children,
   initial,
+  isNew = !initial,
   projectId,
   dateRange,
   filterState,
@@ -39,8 +41,9 @@ export function MultiQueryEditor({
   savePending = false,
   saveError,
 }: MultiQueryWidgetContext & {
-  children: ReactNode;
   initial: MultiQueryConfig | undefined;
+  /** A prefilled draft, such as a template, still creates a widget. */
+  isNew?: boolean;
   onSave: (config: MultiQueryConfig) => void | Promise<void>;
   onCancel: () => void;
   savePending?: boolean;
@@ -88,7 +91,7 @@ export function MultiQueryEditor({
         formula,
         formula.expression.trim()
           ? issue.message
-          : "Choose a series or enter an expression.",
+          : "Choose a query or enter an expression.",
       );
     }
   }
@@ -113,7 +116,7 @@ export function MultiQueryEditor({
     } catch (error) {
       return error instanceof Error
         ? error.message
-        : "Check the series configuration";
+        : "Check the query configuration";
     }
   })();
   const schemaMessage =
@@ -169,7 +172,7 @@ export function MultiQueryEditor({
       <div className="p-4 pb-0 md:hidden">
         <Tabs value={mobileArea} onValueChange={setMobileArea}>
           <Tabs.List variant="inset" size="sm" aria-label="Chart editor areas">
-            <Tabs.Trigger value="series" label="Series" />
+            <Tabs.Trigger value="series" label="Queries" />
             <Tabs.Trigger value="preview" label="Preview" />
           </Tabs.List>
         </Tabs>
@@ -178,7 +181,6 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
         >
-          {children}
           <MultiQueryTabSources
             tab={active}
             context={context}
@@ -200,14 +202,26 @@ export function MultiQueryEditor({
               ) : (
                 <ChevronRight color="inherit" aria-hidden />
               )}
-              Display options
+              More options
             </button>
             {displayOpen && (
-              <MultiQueryDisplayOptions
-                tab={active}
-                onChange={changeTab}
-                track={track}
-              />
+              <>
+                <EditorFieldRow label="Description">
+                  <div className="min-w-0 flex-1">
+                    <Input
+                      aria-label="Widget description"
+                      value={config.description}
+                      maxLength={10000}
+                      onChange={(e) => setValue("description", e.target.value)}
+                    />
+                  </div>
+                </EditorFieldRow>
+                <MultiQueryDisplayOptions
+                  tab={active}
+                  onChange={changeTab}
+                  track={track}
+                />
+              </>
             )}
           </div>
         </div>
@@ -246,7 +260,7 @@ export function MultiQueryEditor({
           {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
               <p className="text-sm font-bold">
-                These series use different units
+                These queries use different units
               </p>
               <p className="text-muted-foreground text-xs">
                 {plotUnits.map(unitName).join(" · ")}. Choose Table to see the
@@ -288,7 +302,7 @@ export function MultiQueryEditor({
           disabled={savePending}
         />
         <Button
-          text={initial ? "Save widget" : "Add widget"}
+          text={isNew ? "Add widget" : "Save widget"}
           variant="primary"
           onClick={save}
           disabled={!canSave}
@@ -299,26 +313,16 @@ export function MultiQueryEditor({
   );
   return (
     <Dialog
-      title={initial ? "Edit widget" : "New widget"}
+      title={isNew ? "New widget" : "Edit widget"}
       renderTitle={() => (
-        <div className="flex min-w-0 flex-col gap-1">
-          <InlineNameField
-            size="lg"
-            label="Widget name"
-            placeholder="Widget name (optional)"
-            value={config.title}
-            autoFocus={!initial}
-            onChange={(title) => setValue("title", title)}
-          />
-          <input
-            aria-label="Widget description"
-            placeholder="Description"
-            value={config.description}
-            maxLength={10000}
-            onChange={(e) => setValue("description", e.target.value)}
-            className="text-muted-foreground placeholder:text-muted-foreground/70 hover:bg-muted focus:bg-muted -mx-1 min-w-0 rounded-sm border-0 bg-transparent px-1 py-0.5 text-sm leading-normal font-normal tracking-normal shadow-none outline-hidden focus:ring-0"
-          />
-        </div>
+        <InlineNameField
+          size="lg"
+          label="Widget name"
+          placeholder="Widget name (optional)"
+          value={config.title}
+          autoFocus={!initial}
+          onChange={(title) => setValue("title", title)}
+        />
       )}
       size="xxl"
       noCapture

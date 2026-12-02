@@ -4,11 +4,9 @@ import { type FilterState } from "@langfuse/shared";
 import {
   flattenMultiQueryTab,
   type EditableWidgetDefinition,
-  type MultiQueryConfig,
 } from "@langfuse/shared/dashboards";
 import { type DashboardPlacement } from "@/src/features/widgets/components/DashboardGrid";
 import { HomeCardConversionDialog } from "./HomeCardConversionDialog";
-import { HomeChartTemplateDialog } from "./HomeChartTemplateDialog";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { api } from "@/src/utils/api";
 import { type ResolvedReadPath } from "@/src/features/events/hooks/useReadPath";
@@ -57,7 +55,6 @@ export function DashboardBlockEditor({
         })
       : undefined,
   );
-  const [templateConfig, setTemplateConfig] = useState<MultiQueryConfig>();
   const convert = api.dashboardWidgets.convertToCharts.useMutation({
     onSuccess: async (_result, variables) => {
       onConversion?.(
@@ -124,7 +121,6 @@ export function DashboardBlockEditor({
   if (request.kind === "markdown")
     return (
       <DashboardMarkdownEditor
-        sharedWidget={Boolean(request.widgetId)}
         initial={
           request.definition?.kind === "markdown"
             ? request.definition.config
@@ -212,25 +208,19 @@ export function DashboardBlockEditor({
       />
     );
   }
-  if (recipe && !templateConfig && recipe.config.tabs.length > 1)
-    return (
-      <HomeChartTemplateDialog
-        config={recipe.config}
-        description="Choose a starting point. You can change its series, filters and visualization in the editor."
-        onChoose={setTemplateConfig}
-      />
-    );
+  const savedConfig =
+    request.definition?.kind === "multiQuery" &&
+    request.definition.version === 2
+      ? request.definition.config
+      : undefined;
+  // A template with several charts opens on its first one.
+  const templateConfig = recipe
+    ? flattenMultiQueryTab(recipe.config, recipe.config.tabs[0]!)
+    : undefined;
   return (
     <MultiQueryEditor
-      initial={
-        request.definition?.kind === "multiQuery" &&
-        request.definition.version === 2
-          ? request.definition.config
-          : (templateConfig ??
-            (recipe
-              ? flattenMultiQueryTab(recipe.config, recipe.config.tabs[0]!)
-              : undefined))
-      }
+      isNew={!request.definition}
+      initial={savedConfig ?? templateConfig}
       projectId={projectId}
       dateRange={dateRange}
       filterState={filterState}
@@ -239,13 +229,7 @@ export function DashboardBlockEditor({
       saveError={error}
       onSave={(config) => save({ version: 2, kind: "multiQuery", config })}
       onCancel={onCancel}
-    >
-      {request.widgetId && (
-        <p className="text-muted-foreground text-sm">
-          Changes apply wherever this widget is used.
-        </p>
-      )}
-    </MultiQueryEditor>
+    />
   );
 }
 

@@ -83,8 +83,8 @@ function SingleQueryChart({
           <Dialog title="Explore source records" noCapture>
             <Dialog.Body>
               <p className="text-muted-foreground mb-4 text-sm">
-                Choose a series from {active.label}. Formulas are calculated
-                from these sources and do not have their own records.
+                Choose a query from {active.label}. Formulas are calculated from
+                these sources and do not have their own records.
               </p>
               <div className="space-y-4">
                 {active.queries.map((source) => {
@@ -94,8 +94,8 @@ function SingleQueryChart({
                   if (!query)
                     return (
                       <p key={source.id}>
-                        {source.label} · Fix this series configuration to
-                        explore its records.
+                        {source.label} · Fix this query configuration to explore
+                        its records.
                       </p>
                     );
                   const target = source.view.startsWith("scores")

@@ -10,7 +10,7 @@ export function EditorFieldRow({
 }) {
   return (
     <div className="flex min-w-0 items-start gap-2 text-sm">
-      <span className="text-muted-foreground flex h-8 w-20 shrink-0 items-center">
+      <span className="text-muted-foreground flex h-8 w-18 shrink-0 items-center">
         {label}
       </span>
       <div className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5">

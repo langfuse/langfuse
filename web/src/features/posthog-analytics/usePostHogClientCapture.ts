@@ -317,6 +317,7 @@ const events = {
     "dashboard_json_imported",
     "add_widget_dialog_open",
     "add_widget_tab_switch",
+    "add_widget_suggestion_click",
     "widget_added",
     "chart_tab_switch",
     "date_range_changed",

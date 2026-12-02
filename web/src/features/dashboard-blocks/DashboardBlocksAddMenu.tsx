@@ -6,16 +6,11 @@ export function DashboardBlocksAddMenu({
 }: {
   onExistingWidget: () => void;
 }) {
-  const { capabilities, capabilitiesPending, canEdit, openEditor } =
-    useDashboardBlocks();
+  const { capabilitiesPending } = useDashboardBlocks();
   return (
     <DashboardBlocksAddControl
-      capabilities={
-        canEdit ? capabilities : { multiQuery: false, markdown: false }
-      }
       capabilitiesPending={capabilitiesPending}
-      onCreate={(kind) => openEditor({ kind })}
-      onExistingWidget={onExistingWidget}
+      onAdd={onExistingWidget}
     />
   );
 }

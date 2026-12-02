@@ -24,7 +24,7 @@ import {
 
 type MultiQuerySource = MultiQueryTab["queries"][number];
 
-/** The default series name: its data source. */
+/** The default query name: its data source. */
 function dataSourceName(view: string) {
   return view === "scores"
     ? "Score summary"
@@ -155,7 +155,7 @@ export function MultiQuerySourceEditor({
           {
             id: "duplicate",
             type: "item" as const,
-            title: "Duplicate series",
+            title: "Duplicate query",
             icon: CopyPlusIcon,
             onClick: onDuplicate,
           },
@@ -167,7 +167,7 @@ export function MultiQuerySourceEditor({
             id: "remove",
             type: "item" as const,
             variant: "destructive" as const,
-            title: "Remove series",
+            title: "Remove query",
             icon: TrashIcon,
             onClick: onRemove,
           },
@@ -180,7 +180,7 @@ export function MultiQuerySourceEditor({
         <button
           type="button"
           aria-pressed={!source.hidden}
-          aria-label={`${source.hidden ? "Show" : "Hide"} series ${letter}`}
+          aria-label={`${source.hidden ? "Show" : "Hide"} query ${letter}`}
           onClick={() => {
             onChange({ ...source, hidden: !source.hidden || undefined });
             track("multi_query_series_visibility_changed");
@@ -199,22 +199,19 @@ export function MultiQuerySourceEditor({
           className={`flex min-w-0 flex-1 items-center ${source.hidden ? "opacity-50" : ""}`}
         >
           <InlineNameField
-            label={`Series ${letter} name`}
-            placeholder="Series name"
+            label={`Query ${letter} name`}
+            placeholder="Query name"
             value={source.label}
             emptyFallback={dataSourceName(source.view)}
             onChange={(label) => onChange({ ...source, label })}
           />
         </div>
         {menuItems.length > 0 ? (
-          <DropdownMenu
-            ariaLabel={`Series ${letter} actions`}
-            items={menuItems}
-          >
+          <DropdownMenu ariaLabel={`Query ${letter} actions`} items={menuItems}>
             {({ getTriggerProps }) => (
               <IconButton
                 {...getTriggerProps()}
-                label={`Series ${letter} actions`}
+                label={`Query ${letter} actions`}
                 icon={EllipsisVertical}
                 size="sm"
               />
@@ -222,7 +219,7 @@ export function MultiQuerySourceEditor({
           </DropdownMenu>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3 pl-8">
         <EditorFieldRow label="From">
           <div className="w-50 min-w-0">
             <SelectInput
@@ -286,8 +283,8 @@ export function MultiQuerySourceEditor({
         {source.metrics.length > 1 && (
           <EditorFieldRow label="Aggregate">
             <p className="text-muted-foreground text-xs">
-              This saved series has several aggregates. They are preserved
-              below. For another aggregate, add a separate series.
+              This saved query has several aggregates. They are preserved below.
+              For another aggregate, add a separate query.
             </p>
           </EditorFieldRow>
         )}
@@ -362,46 +359,49 @@ export function MultiQuerySourceEditor({
         ))}
         <EditorFieldRow label="Group by">
           <div className="min-w-0 flex-1">
-            <SelectInput
-              aria-label="Group by"
-              value={
-                savedGrouping
-                  ? "__saved_grouping__"
-                  : source.dimensions[0]?.field
-              }
-              options={[
-                ...(savedGrouping
-                  ? [
-                      {
-                        value: "__saved_grouping__",
-                        disabled: true as const,
-                        disabledReason:
-                          "Choose one field to replace the saved breakdowns",
-                        label: source.dimensions
-                          .map(({ field }) => readableMultiQueryField(field))
-                          .join(" + "),
-                      },
-                    ]
-                  : []),
-                ...groupingFields.map((field) => ({
-                  value: field,
-                  label: readableMultiQueryField(field),
-                })),
-              ]}
-              placeholder="No breakdown"
-              search={{ placeholder: "Find a field" }}
-              emptyMessage="No grouping fields"
-              clearAction={{
-                label: "Remove breakdown",
-                onClear: () => setGrouping(undefined),
-              }}
-              onValueChange={(field) => {
-                if (field !== "__saved_grouping__") setGrouping(field);
-              }}
-            />
+            <div className="w-50 min-w-0">
+              <SelectInput
+                aria-label="Group by"
+                value={
+                  savedGrouping
+                    ? "__saved_grouping__"
+                    : source.dimensions[0]?.field
+                }
+                options={[
+                  ...(savedGrouping
+                    ? [
+                        {
+                          value: "__saved_grouping__",
+                          disabled: true as const,
+                          disabledReason:
+                            "Choose one field to replace the saved breakdowns",
+                          label: source.dimensions
+                            .map(({ field }) => readableMultiQueryField(field))
+                            .join(" + "),
+                        },
+                      ]
+                    : []),
+                  ...groupingFields.map((field) => ({
+                    value: field,
+                    label: readableMultiQueryField(field),
+                  })),
+                ]}
+                placeholder="None"
+                muted={!savedGrouping && !source.dimensions[0]}
+                search={{ placeholder: "Find a field" }}
+                emptyMessage="No grouping fields"
+                clearAction={{
+                  label: "Remove breakdown",
+                  onClear: () => setGrouping(undefined),
+                }}
+                onValueChange={(field) => {
+                  if (field !== "__saved_grouping__") setGrouping(field);
+                }}
+              />
+            </div>
             {savedGrouping && (
               <p className="text-muted-foreground mt-2 text-xs">
-                This saved series has several breakdowns. Choosing a field
+                This saved query has several breakdowns. Choosing a field
                 replaces them with one.
               </p>
             )}

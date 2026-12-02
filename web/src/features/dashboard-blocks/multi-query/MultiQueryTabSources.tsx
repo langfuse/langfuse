@@ -125,7 +125,7 @@ export function MultiQueryTabSources({
       ))}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          text="Add series"
+          text="Add query"
           size="sm"
           variant="outline"
           icon={PlusIcon}

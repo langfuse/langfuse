@@ -144,14 +144,14 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
       ctx.addIssue({
         code: "custom",
         path: [...queryPath, "id"],
-        message: "Series identifiers must be unique",
+        message: "Query identifiers must be unique",
       });
     ids.add(q.id);
     if (q.label.length === 0)
       ctx.addIssue({
         code: "custom",
         path: [...queryPath, "label"],
-        message: "Enter a series name",
+        message: "Enter a query name",
       });
 
     const view = getWidgetQueryView(q.view);
@@ -179,7 +179,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
         ctx.addIssue({
           code: "custom",
           path: [...path, "id"],
-          message: "Metric identifiers must be unique within a series",
+          message: "Metric identifiers must be unique within a query",
         });
       metricIds.add(m.id);
       const pair = `${m.aggregation}_${m.measure}`;
@@ -188,7 +188,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
           code: "custom",
           path,
           message:
-            "Choose distinct metric and aggregation pairs within each series",
+            "Choose distinct metric and aggregation pairs within each query",
         });
       metricPairs.add(pair);
       const declarations = [current, legacy].flatMap((v) =>
@@ -250,7 +250,7 @@ function validateTab(tab: MultiQueryTab, ctx: z.RefinementCtx) {
       ctx.addIssue({
         code: "custom",
         path,
-        message: "Series and formula identifiers must be unique in a chart",
+        message: "Query and formula identifiers must be unique in a chart",
       });
     ids.add(formula.id);
     try {

@@ -133,7 +133,7 @@ export function buildMultiQueryPlan(
     label: config.label || "Preview",
     queries: config.queries.map((source) => ({
       ...source,
-      label: source.label || "Series",
+      label: source.label || "Query",
     })),
   });
   if (!parsed.success)
@@ -331,7 +331,7 @@ export function normalizeMultiQueryResults(
       failures.push({
         id: item.source.id,
         label: item.source.label,
-        message: result.error ?? "This series could not be loaded",
+        message: result.error ?? "This query could not be loaded",
       });
       continue;
     }

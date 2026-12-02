@@ -56,7 +56,7 @@ export function formulaInputTokens(value: string, operands: FormulaOperand[]) {
       if (operators.some((op) => op.symbol === raw))
         return { ...token, kind: "operator" };
       const error = /^["\p{L}_]/u.test(raw)
-        ? "Choose a series or metric from this chart."
+        ? "Choose a query or metric from this chart."
         : "Use +, -, * or / as the operator.";
       return { ...token, kind: "freeText", error };
     },

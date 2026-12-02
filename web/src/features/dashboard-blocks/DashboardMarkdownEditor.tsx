@@ -22,10 +22,8 @@ export function DashboardMarkdownEditor({
   onSave,
   onCancel,
   onPreview,
-  sharedWidget = false,
 }: {
   initial: MarkdownConfig;
-  sharedWidget?: boolean;
   pending: boolean;
   error: string | undefined;
   onSave: (config: MarkdownConfig) => void;
@@ -133,11 +131,6 @@ export function DashboardMarkdownEditor({
             </Tabs.Content>
           </Tabs>
         </Form>
-        {sharedWidget && (
-          <p className="text-muted-foreground text-sm">
-            Changes apply wherever this widget is used.
-          </p>
-        )}
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}

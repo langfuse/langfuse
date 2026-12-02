@@ -31,6 +31,23 @@ import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
 import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
 import { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
+import { AddWidgetDialog } from "@/src/features/dashboard-blocks/AddWidgetDialog";
+
+const HALO_SUGGESTIONS = [
+  "P95 latency by model",
+  "Cost per user, top 10",
+  "Error rate over time",
+];
+
+function widgetIllustration(widget: WidgetItem) {
+  const definition = widget.definition;
+  if (definition?.kind === "markdown") return "MARKDOWN";
+  if (definition?.kind !== "multiQuery") return widget.chartType;
+  const config = definition.config;
+  return "tabs" in config
+    ? (config.tabs[0]?.display.chartType ?? widget.chartType)
+    : config.display.chartType;
+}
 
 export type WidgetItem = {
   id: string;
@@ -123,7 +140,6 @@ export function SelectWidgetDialog({
 }: SelectWidgetDialogProps) {
   const router = useRouter();
   const authoring = useContext(DashboardBlocksContext);
-  const useTemplates = Boolean(authoring?.capabilities.multiQuery);
   const capture = usePostHogClientCapture();
   const { isAvailable, openAssistant, submit } = useInAppAiAgent();
 
@@ -186,6 +202,96 @@ export function SelectWidgetDialog({
     onOpenChange(false);
   };
 
+  if (authoring?.capabilities.multiQuery) {
+    // An unresolved session reads as v3: wait rather than list v3 templates.
+    const ready = !widgets.isPending && isResolved;
+    return (
+      <AddWidgetDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        composer={
+          isAvailable && (
+            <InAppAgentWidgetComposer
+              suggestions={HALO_SUGGESTIONS}
+              onSuggestionClick={(suggestion) =>
+                capture("dashboard:add_widget_suggestion_click", {
+                  suggestion,
+                  dashboard_id: dashboardId,
+                })
+              }
+              onSubmitted={() => onOpenChange(false)}
+              openAssistant={openAssistant}
+              submit={submit}
+            />
+          )
+        }
+        onNewChart={() => {
+          capture("dashboard:new_widget_form_open", {
+            source: "add_widget_dialog",
+            dashboard_id: dashboardId,
+          });
+          onOpenChange(false);
+          authoring.openEditor({ kind: "multiQuery" });
+        }}
+        onMarkdown={
+          authoring.capabilities.markdown
+            ? () => {
+                onOpenChange(false);
+                authoring.openEditor({ kind: "markdown" });
+              }
+            : undefined
+        }
+        templates={
+          ready
+            ? HOME_DASHBOARD_PRESET_IDS.map((presetId) => {
+                const meta = getHomePresetMetadata(presetId, suggestedVersion);
+                return { id: presetId, ...meta };
+              })
+            : undefined
+        }
+        widgets={
+          ready && !widgets.isError
+            ? projectWidgets.map((widget) => ({
+                id: widget.id,
+                name: widget.name,
+                description: widget.description,
+                illustration: widgetIllustration(widget as WidgetItem),
+                disabled: widget.invalid,
+              }))
+            : undefined
+        }
+        error={widgets.error?.message}
+        onSelectTemplate={(id) => {
+          const presetId = HOME_DASHBOARD_PRESET_IDS.find(
+            (preset) => preset === id,
+          );
+          if (!presetId) return;
+          capture("dashboard:widget_added", {
+            kind: "home_preset",
+            preset_id: presetId,
+            dashboard_id: dashboardId,
+          });
+          onOpenChange(false);
+          authoring.openEditor({
+            kind: "multiQuery",
+            preset: {
+              source: { placementId: "", presetId },
+              selection: {},
+              template: true,
+            },
+          });
+        }}
+        onSelectWidget={(id) => {
+          const widget = projectWidgets.find((item) => item.id === id);
+          if (widget) selectWidget(widget as WidgetItem);
+        }}
+        onTabChange={(tab) =>
+          capture("dashboard:add_widget_tab_switch", { tab })
+        }
+      />
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[640px]">
@@ -218,14 +324,9 @@ export function SelectWidgetDialog({
                     source: "add_widget_dialog",
                     dashboard_id: dashboardId,
                   });
-                  if (useTemplates) {
-                    onOpenChange(false);
-                    authoring?.openEditor({ kind: "multiQuery" });
-                  } else {
-                    router.push(
-                      `/project/${projectId}/widgets/new?dashboardId=${dashboardId}`,
-                    );
-                  }
+                  router.push(
+                    `/project/${projectId}/widgets/new?dashboardId=${dashboardId}`,
+                  );
                 }}
                 className={`${rowClassName} border-dashed`}
               >
@@ -258,7 +359,7 @@ export function SelectWidgetDialog({
                   {onSelectPreset && (
                     <Tabs.Trigger
                       value="home-cards"
-                      label={`${useTemplates ? "Templates" : "Home cards"} (${HOME_DASHBOARD_PRESET_IDS.length})`}
+                      label={`Home cards (${HOME_DASHBOARD_PRESET_IDS.length})`}
                     />
                   )}
                 </Tabs.List>
@@ -305,18 +406,7 @@ export function SelectWidgetDialog({
                                   dashboard_id: dashboardId,
                                 });
                                 onOpenChange(false);
-                                if (useTemplates) {
-                                  authoring?.openEditor({
-                                    kind: "multiQuery",
-                                    preset: {
-                                      source: { placementId: "", presetId },
-                                      selection: {},
-                                      template: true,
-                                    },
-                                  });
-                                } else {
-                                  onSelectPreset(presetId);
-                                }
+                                onSelectPreset(presetId);
                               }}
                               className={rowClassName}
                             >
@@ -335,9 +425,7 @@ export function SelectWidgetDialog({
                                   {meta.description}
                                 </div>
                                 <div className="text-muted-foreground/80 mt-0.5 text-xs">
-                                  {useTemplates
-                                    ? "Editable widget template"
-                                    : "Home card · fixed configuration"}
+                                  Home card · fixed configuration
                                 </div>
                               </div>
                             </button>

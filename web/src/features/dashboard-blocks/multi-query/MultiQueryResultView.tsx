@@ -114,7 +114,7 @@ export function MultiQueryResultView({
     type: "table",
     columns: [
       { id: "time", label: "Time" },
-      { id: "series", label: "Series" },
+      { id: "series", label: "Query" },
       { id: "metric", label: "Metric" },
       { id: "group", label: "Breakdown" },
       { id: "value", label: "Value", align: "right" },
@@ -165,8 +165,8 @@ export function MultiQueryResultView({
     if (!runtime.hasVisibleMetrics)
       return {
         type: "empty",
-        message: "No series selected for display",
-        description: "Show a series or a formula in the chart editor.",
+        message: "No query selected for display",
+        description: "Show a query or a formula in the chart editor.",
       };
     if (showTable) {
       if (!tableCount) return { type: "empty", message: "No matching rows" };
@@ -185,7 +185,7 @@ export function MultiQueryResultView({
       return {
         type: "empty",
         message: "No matching data",
-        description: "Try a wider date range or different series filters.",
+        description: "Try a wider date range or different query filters.",
       };
     if (visibleSeries.length === 0 && result.series.length > 0)
       return {
@@ -196,7 +196,7 @@ export function MultiQueryResultView({
     if (groups.size > 1)
       return {
         type: "empty",
-        message: "These series use different units",
+        message: "These queries use different units",
         description:
           "Use separate widgets for these units, or choose a table to see the values together.",
       };
@@ -204,7 +204,7 @@ export function MultiQueryResultView({
       return {
         type: "empty",
         message: "No measured value",
-        description: "Try a different time range or check the series filters.",
+        description: "Try a different time range or check the query filters.",
       };
     if (
       config.display.chartType === "NUMBER" &&
@@ -225,7 +225,7 @@ export function MultiQueryResultView({
         type: "empty",
         message: "Choose one histogram metric",
         description:
-          "Use one series with a histogram aggregation and no grouping.",
+          "Use one query with a histogram aggregation and no grouping.",
       };
     return undefined;
   })();
@@ -254,7 +254,7 @@ export function MultiQueryResultView({
           role="status"
           className="text-muted-foreground shrink-0 px-4 py-1 text-xs"
         >
-          Loading the remaining series…
+          Loading the remaining queries…
         </p>
       ) : null}
       {runtime.plan && runtime.plan.warnings.length > 0 ? (
