@@ -1,0 +1,9 @@
+[adapters.docker]
+tag = "langfuse-cache-pilot-gateway"
+no-git = true
+fail-on-cache-error = true
+command = [
+  "docker", "buildx", "build", "--load", "--target", "runtime",
+  "--build-arg", "BUILD_ID", "--file", "Dockerfile",
+  "--tag", "langfuse-gateway:cache-pilot", "..",
+]
