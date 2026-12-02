@@ -1,7 +1,4 @@
-import {
-  CloudConfigSchema,
-  hasEntitlementBasedOnPlan,
-} from "@langfuse/shared";
+import { CloudConfigSchema, hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import type {
   ApiKeyScope,
   GatewayProvider,

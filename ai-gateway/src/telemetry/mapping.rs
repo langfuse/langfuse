@@ -795,7 +795,10 @@ mod tests {
             assert!(metadata.get(key).is_none(), "{key}");
         }
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.team"], "search");
-        assert_eq!(metadata["langfuse.gateway.budgets.group-limit-1"], "charged");
+        assert_eq!(
+            metadata["langfuse.gateway.budgets.group-limit-1"],
+            "charged"
+        );
         assert_eq!(metadata["langfuse.gateway.api_key.metadata.enabled"], true);
         assert_eq!(
             metadata["langfuse.gateway.api_key.metadata.cost_center"],
