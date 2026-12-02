@@ -1118,6 +1118,18 @@ export class GatewaySpendLimitService {
  * What ClickHouse has recorded against each budget in its current window,
  * counted from when the budget was set if that is later.
  */
+function effectiveLimitSince(
+  limit: Pick<GatewaySpendLimitRecord, "interval" | "countingStartedAt">,
+  now: Date,
+) {
+  return new Date(
+    Math.max(
+      getGatewaySpendLimitWindowStart(limit.interval, now).getTime(),
+      limit.countingStartedAt.getTime(),
+    ),
+  );
+}
+
 async function readSpend(
   projectId: string,
   scope: Parameters<typeof getGatewaySpendSinceFromEvents>[0]["scope"],
@@ -1132,12 +1144,7 @@ async function readSpend(
     scope,
     subjects: budgeted.map(({ subjectId, limit }) => ({
       id: subjectId,
-      since: new Date(
-        Math.max(
-          getGatewaySpendLimitWindowStart(limit.interval, now).getTime(),
-          limit.countingStartedAt.getTime(),
-        ),
-      ),
+      since: effectiveLimitSince(limit, now),
     })),
   });
   return new Map(spend.map(({ id, spendUsd }) => [id, spendUsd]));
@@ -1156,12 +1163,7 @@ async function readGroupTotalSpend(
     projectId,
     limits: limits.map((limit) => ({
       id: limit.id,
-      since: new Date(
-        Math.max(
-          getGatewaySpendLimitWindowStart(limit.interval, now).getTime(),
-          limit.countingStartedAt.getTime(),
-        ),
-      ),
+      since: effectiveLimitSince(limit, now),
     })),
   });
   return new Map(spend.map(({ id, spendUsd }) => [id, spendUsd]));

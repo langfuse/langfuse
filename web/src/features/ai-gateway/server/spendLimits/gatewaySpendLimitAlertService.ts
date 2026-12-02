@@ -17,7 +17,6 @@ import {
   getGatewaySpendLimitWindowEnd,
   getGatewaySpendLimitWindowStart,
 } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
-import { pickEffectiveGroupSpendLimit } from "@/src/features/ai-gateway/fns/spendLimits/pickEffectiveGroupSpendLimit";
 import {
   GATEWAY_DEFAULT_SPEND_LIMIT_ID_SEPARATOR,
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
@@ -233,29 +232,17 @@ async function findReportedLimits(
       ({ organizationId }) => organizationId === orgId,
     ),
   );
-  let winningGroupMemberDefaultId: string | null = null;
-  const userGroupTotalLimitIds = new Set<string>();
-  if (userId) {
-    const groupLimits = await new GatewaySpendLimitRepository(
-      prisma,
-    ).listGroupLimitsForUsers({
-      organizationId: orgId,
-      userIds: [userId],
-    });
-    for (const entry of groupLimits) {
-      if (entry.limit.scope === "GROUP") {
-        userGroupTotalLimitIds.add(entry.limit.id);
-      }
-    }
-    if (!hasOwnUserLimit) {
-      const winningGroupLimit = pickEffectiveGroupSpendLimit(
-        groupLimits
-          .filter((entry) => entry.limit.scope === "GROUP_MEMBER_DEFAULT")
-          .map((entry) => entry.limit),
-      );
-      winningGroupMemberDefaultId = winningGroupLimit?.id ?? null;
-    }
-  }
+  const { groupTotalLimits, winningGroupMemberDefault } = userId
+    ? await new GatewaySpendLimitRepository(prisma).resolveGroupLimitsForUser({
+        organizationId: orgId,
+        userId,
+        hasOwnUserLimit,
+      })
+    : { groupTotalLimits: [], winningGroupMemberDefault: null };
+  const userGroupTotalLimitIds = new Set(
+    groupTotalLimits.map((limit) => limit.id),
+  );
+  const winningGroupMemberDefaultId = winningGroupMemberDefault?.id ?? null;
 
   const defaultSubjects = new Map<GatewayDefaultSpendLimitScope, string>();
   if (

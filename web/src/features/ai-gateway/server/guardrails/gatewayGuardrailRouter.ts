@@ -388,15 +388,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      if (
-        input.assignments.some((assignment) => assignment.scope === "GROUP")
-      ) {
-        throwIfNoEntitlement({
-          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-          sessionUser: ctx.session.user,
-          orgId: input.orgId,
-        });
-      }
+      requireGroupsEntitlementIfAssigned({
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+        assignments: input.assignments,
+      });
       const service = new GatewayGuardrailService(ctx.prisma);
       if (input.type !== "REGEX") {
         return service.create({
@@ -439,15 +435,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      if (
-        input.assignments.some((assignment) => assignment.scope === "GROUP")
-      ) {
-        throwIfNoEntitlement({
-          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-          sessionUser: ctx.session.user,
-          orgId: input.orgId,
-        });
-      }
+      requireGroupsEntitlementIfAssigned({
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+        assignments: input.assignments,
+      });
       const service = new GatewayGuardrailService(ctx.prisma);
       if (input.type !== "REGEX") {
         return service.update({
@@ -497,15 +489,11 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      if (
-        input.assignments.some((assignment) => assignment.scope === "GROUP")
-      ) {
-        throwIfNoEntitlement({
-          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-          sessionUser: ctx.session.user,
-          orgId: input.orgId,
-        });
-      }
+      requireGroupsEntitlementIfAssigned({
+        sessionUser: ctx.session.user,
+        orgId: input.orgId,
+        assignments: input.assignments,
+      });
       return new GatewayGuardrailService(ctx.prisma).setAssignmentsForMany({
         organizationId: input.orgId,
         target: input.target,
@@ -532,3 +520,17 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
     }),
 });
+
+function requireGroupsEntitlementIfAssigned(params: {
+  sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];
+  orgId: string;
+  assignments: readonly { scope: string }[];
+}) {
+  if (params.assignments.some((assignment) => assignment.scope === "GROUP")) {
+    throwIfNoEntitlement({
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+      sessionUser: params.sessionUser,
+      orgId: params.orgId,
+    });
+  }
+}

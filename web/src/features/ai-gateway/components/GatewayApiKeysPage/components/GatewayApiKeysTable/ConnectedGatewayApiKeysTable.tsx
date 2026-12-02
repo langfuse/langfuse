@@ -6,10 +6,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
-import {
-  GATEWAY_GROUPS_ENTITLEMENT,
-  GATEWAY_GROUPS_ENTITLEMENT_REASON,
-} from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useGatewayApiKeysTableData } from "@/src/features/ai-gateway/hooks/useGatewayApiKeysTableData";
 import { useGatewayEntityFilter } from "@/src/features/ai-gateway/hooks/useGatewayEntityFilter";
@@ -79,6 +76,7 @@ export function ConnectedGatewayApiKeysTable({
     setPaginationState({ ...paginationState, pageIndex: 0 });
   };
 
+  const showGroupFilter = canManageGateway && hasGroupsEntitlement;
   const userFilter = useGatewayEntityFilter({
     organizationId,
     kind: "users",
@@ -89,10 +87,7 @@ export function ConnectedGatewayApiKeysTable({
   const groupFilter = useGatewayEntityFilter({
     organizationId,
     kind: "groups",
-    enabled: canManageGateway && !hasNoKeys,
-    disabledReason: hasGroupsEntitlement
-      ? undefined
-      : GATEWAY_GROUPS_ENTITLEMENT_REASON,
+    enabled: showGroupFilter && !hasNoKeys,
     value: groupIds,
     onChange: handleGroupIdsChange,
   });
@@ -180,7 +175,7 @@ export function ConnectedGatewayApiKeysTable({
                         onChange: handleSearchChange,
                       }}
                       userFilter={canManageGateway ? userFilter : undefined}
-                      groupFilter={canManageGateway ? groupFilter : undefined}
+                      groupFilter={showGroupFilter ? groupFilter : undefined}
                       onEdit={openEditDialog}
                       onResetBudget={(row) =>
                         openResetDialog({

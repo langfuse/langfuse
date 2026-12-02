@@ -9,6 +9,7 @@ import {
   DEFAULT_GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
   type GatewaySpendBudgetAlertThreshold,
 } from "@/src/features/ai-gateway/constants/gatewaySpendBudgetAlertThresholds";
+import { pickEffectiveGroupSpendLimit } from "@/src/features/ai-gateway/fns/spendLimits/pickEffectiveGroupSpendLimit";
 import {
   gatewayApiKeyOwnerFilter,
   gatewayApiKeySearch,
@@ -393,6 +394,36 @@ export class GatewaySpendLimitRepository {
     );
   }
 
+  /** Resolves one user's active shared GROUP totals and (when no explicit USER limit exists) winning GROUP_MEMBER_DEFAULT. */
+  async resolveGroupLimitsForUser(params: {
+    organizationId: string;
+    userId: string;
+    hasOwnUserLimit: boolean;
+  }) {
+    const entries = await this.listGroupLimitsForUsers({
+      organizationId: params.organizationId,
+      userIds: [params.userId],
+    });
+    const groupTotalLimits: GatewaySpendLimitRecord[] = [];
+    const memberDefaults: GatewaySpendLimitRecord[] = [];
+    for (const { limit } of entries) {
+      if (limit.scope === "GROUP") {
+        groupTotalLimits.push(limit);
+      } else if (
+        !params.hasOwnUserLimit &&
+        limit.scope === "GROUP_MEMBER_DEFAULT"
+      ) {
+        memberDefaults.push(limit);
+      }
+    }
+    return {
+      groupTotalLimits,
+      winningGroupMemberDefault: params.hasOwnUserLimit
+        ? null
+        : pickEffectiveGroupSpendLimit(memberDefaults),
+    };
+  }
+
   /** Searchable group or user options for AI Gateway table dropdown filters. */
   async searchFilterOptions(params: {
     organizationId: string;
@@ -571,22 +602,12 @@ export class GatewaySpendLimitRepository {
         `;
         break;
       case "GROUP":
-        await this.prisma.$queryRaw`
-          SELECT "id"
-          FROM "gateway_spend_limits"
-          WHERE "organization_id" = ${params.organizationId}
-            AND "scope" = 'GROUP'::"GatewaySpendLimitScope"
-            AND "group_id" = ${params.scope.groupId}
-          ORDER BY "id" ASC
-          FOR UPDATE
-        `;
-        break;
       case "GROUP_MEMBER_DEFAULT":
         await this.prisma.$queryRaw`
           SELECT "id"
           FROM "gateway_spend_limits"
           WHERE "organization_id" = ${params.organizationId}
-            AND "scope" = 'GROUP_MEMBER_DEFAULT'::"GatewaySpendLimitScope"
+            AND "scope" = ${params.scope.type}::"GatewaySpendLimitScope"
             AND "group_id" = ${params.scope.groupId}
           ORDER BY "id" ASC
           FOR UPDATE

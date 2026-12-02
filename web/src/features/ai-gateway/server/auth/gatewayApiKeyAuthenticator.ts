@@ -24,7 +24,6 @@ import {
 } from "@/src/features/ai-gateway/server/provider/registry";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
-import { pickEffectiveGroupSpendLimit } from "@/src/features/ai-gateway/fns/spendLimits/pickEffectiveGroupSpendLimit";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
@@ -186,33 +185,27 @@ export class GatewayApiKeyAuthenticator {
       : [];
     // Needs the key's organization and user, so it follows the key lookup, but
     // runs alongside the permission check rather than after it.
-    const [guardrails, , userGroupSpendLimits] = await Promise.all([
-      this.guardrails.resolveForKey({
-        organizationId,
-        apiKeyId: row.id,
-        userId: row.userId,
-      }),
-      // Any organization key may call the gateway when its roles grant
-      // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
-      assertCanInvokeGateway(this.prisma, row, organizationId),
-      row.userId
-        ? this.spendLimits.listGroupLimitsForUsers({
-            organizationId,
-            userIds: [row.userId],
-          })
-        : Promise.resolve([]),
-    ]);
-    const groupTotalLimits = userGroupSpendLimits
-      .filter((entry) => entry.limit.scope === "GROUP")
-      .map((entry) => entry.limit);
-    const winningGroupMemberDefault =
-      userOwnSpendLimits.length === 0
-        ? pickEffectiveGroupSpendLimit(
-            userGroupSpendLimits
-              .filter((entry) => entry.limit.scope === "GROUP_MEMBER_DEFAULT")
-              .map((entry) => entry.limit),
-          )
-        : null;
+    const [guardrails, , { groupTotalLimits, winningGroupMemberDefault }] =
+      await Promise.all([
+        this.guardrails.resolveForKey({
+          organizationId,
+          apiKeyId: row.id,
+          userId: row.userId,
+        }),
+        // Any organization key may call the gateway when its roles grant
+        // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
+        assertCanInvokeGateway(this.prisma, row, organizationId),
+        row.userId
+          ? this.spendLimits.resolveGroupLimitsForUser({
+              organizationId,
+              userId: row.userId,
+              hasOwnUserLimit: userOwnSpendLimits.length > 0,
+            })
+          : Promise.resolve({
+              groupTotalLimits: [],
+              winningGroupMemberDefault: null,
+            }),
+      ]);
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,

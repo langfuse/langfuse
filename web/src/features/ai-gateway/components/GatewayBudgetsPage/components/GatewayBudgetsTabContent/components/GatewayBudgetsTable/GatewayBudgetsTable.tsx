@@ -96,6 +96,10 @@ const intervalLabels = new Map(
   gatewaySpendBudgetIntervalOptions.map(({ value, label }) => [value, label]),
 );
 
+const unlimitedBudgetCell = (
+  <span className="text-muted-foreground font-mono text-xs">Unlimited</span>
+);
+
 const budgetColumn = (subject: "key" | "user") =>
   createTableColumn<GatewayBudgetRow, GatewayBudgetRow["spendLimit"]>({
     accessorFn: (row) => row.spendLimit,
@@ -105,13 +109,7 @@ const budgetColumn = (subject: "key" | "user") =>
     enableResizing: false,
     loadingCell: budgetSkeleton,
     renderCell: (spendLimit, { row }) => {
-      if (!spendLimit) {
-        return (
-          <span className="text-muted-foreground font-mono text-xs">
-            Unlimited
-          </span>
-        );
-      }
+      if (!spendLimit) return unlimitedBudgetCell;
       const originGroupName = row.original.budgetGroup?.name ?? null;
       return (
         <span className="inline-flex items-center gap-2">
@@ -143,13 +141,7 @@ const groupTotalBudgetColumn = createTableColumn<
   enableResizing: false,
   loadingCell: budgetSkeleton,
   renderCell: (spendLimit, { row }) => {
-    if (!spendLimit) {
-      return (
-        <span className="text-muted-foreground font-mono text-xs">
-          Unlimited
-        </span>
-      );
-    }
+    if (!spendLimit) return unlimitedBudgetCell;
     return (
       <GatewaySpendBudgetBadge
         subject="group"
@@ -172,13 +164,7 @@ const groupMemberDefaultColumn = createTableColumn<
   enableResizing: false,
   loadingCell: budgetSkeleton,
   renderCell: (memberDefaultLimit, { row }) => {
-    if (!memberDefaultLimit) {
-      return (
-        <span className="text-muted-foreground font-mono text-xs">
-          Unlimited
-        </span>
-      );
-    }
+    if (!memberDefaultLimit) return unlimitedBudgetCell;
     const formattedLimit = formatGatewaySpendBudget(memberDefaultLimit);
     const resetsAt = formatGatewaySpendBudgetResetsAt(
       memberDefaultLimit.interval,
@@ -319,9 +305,8 @@ const notEditableReasons = {
 
 const noBudgetResetReasons = {
   users: "This user has no budget to reset.",
-  groups: "This group has no custom budget to reset.",
   apiKeys: "This key has no budget to reset.",
-} as const satisfies Record<GatewaySpendTab, string>;
+} as const;
 
 const copyByTab = {
   apiKeys: {
@@ -429,8 +414,8 @@ export function GatewayBudgetsTable({
         id: "resetBudget",
         type: "item" as const,
         title: "Reset budget",
-        icon: isResetLockedByAdmin(row, tab) ? Ban : RotateCcw,
-        description: isResetLockedByAdmin(row, tab)
+        icon: isResetLockedByAdmin(row) ? Ban : RotateCcw,
+        description: isResetLockedByAdmin(row)
           ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
           : undefined,
         disabled: getResetBudgetDisabled(row, tab),
@@ -501,18 +486,19 @@ export function GatewayBudgetsTable({
   );
 }
 
-function getResetBudgetDisabled(row: GatewayBudgetRow, tab: GatewaySpendTab) {
-  if (!row.spendLimit || (tab === "groups" && row.isDefault)) {
-    return { reason: noBudgetResetReasons[tab] };
-  }
+function getResetBudgetDisabled(
+  row: GatewayBudgetRow,
+  tab: Exclude<GatewaySpendTab, "groups">,
+) {
+  if (!row.spendLimit) return { reason: noBudgetResetReasons[tab] };
   if (!row.canResetBudget) {
     return { reason: GATEWAY_ADMIN_SET_BUDGET_RESET_REASON };
   }
   return undefined;
 }
 
-function isResetLockedByAdmin(row: GatewayBudgetRow, tab: GatewaySpendTab) {
-  return tab !== "groups" && row.spendLimit !== null && !row.canResetBudget;
+function isResetLockedByAdmin(row: GatewayBudgetRow) {
+  return row.spendLimit !== null && !row.canResetBudget;
 }
 
 function toGatewayBudgetStatus(value: string): GatewayBudgetStatus {

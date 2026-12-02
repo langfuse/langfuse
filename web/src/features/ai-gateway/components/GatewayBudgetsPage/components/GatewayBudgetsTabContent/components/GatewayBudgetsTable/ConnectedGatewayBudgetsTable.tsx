@@ -12,10 +12,7 @@ import { useSetGatewayBudgets } from "@/src/features/ai-gateway/components/Gatew
 import { GatewayDefaultBudgetDialogController } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayDefaultBudgetDialogController/GatewayDefaultBudgetDialogController";
 import { formatGatewayDefaultBudgetLabel } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/fns/formatGatewayDefaultBudgetLabel";
 import { GatewayResetBudgetDialogController } from "@/src/features/ai-gateway/components/GatewayResetBudgetDialogController/GatewayResetBudgetDialogController";
-import {
-  GATEWAY_GROUPS_ENTITLEMENT,
-  GATEWAY_GROUPS_ENTITLEMENT_REASON,
-} from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewayEntityFilter } from "@/src/features/ai-gateway/hooks/useGatewayEntityFilter";
@@ -80,10 +77,12 @@ export function ConnectedGatewayBudgetsTable({
   const { setBudgets, mutation: removal } =
     useSetGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
+  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
   const showUserFilter = canManageGateway && tab === "apiKeys";
   const showGroupFilter =
-    canManageGateway && (tab === "users" || tab === "apiKeys");
-  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
+    canManageGateway &&
+    hasGroupsEntitlement &&
+    (tab === "users" || tab === "apiKeys");
   const userFilter = useGatewayEntityFilter({
     organizationId,
     kind: "users",
@@ -95,9 +94,6 @@ export function ConnectedGatewayBudgetsTable({
     organizationId,
     kind: "groups",
     enabled: showGroupFilter,
-    disabledReason: hasGroupsEntitlement
-      ? undefined
-      : GATEWAY_GROUPS_ENTITLEMENT_REASON,
     value: table.groupIds.value,
     onChange: table.groupIds.onChange,
   });
