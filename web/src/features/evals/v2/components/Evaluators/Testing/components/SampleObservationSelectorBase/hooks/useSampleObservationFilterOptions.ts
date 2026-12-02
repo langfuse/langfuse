@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import {
   TopicsTargetObject,
-  eventsEvalFilterColumns,
+  eventFilterDefinition,
   experimentEvalFilterColsWithOptions,
   observationEvalFilterColsWithOptions,
   traceTranscriptFilterDefinition,
@@ -48,9 +48,6 @@ const BUILDER_FILTER_OPTION_COLUMNS = [
   Parameters<typeof useEventsFilterOptions>[0]["columns"]
 >;
 
-const EVENT_BUILDER_FILTER_DEFINITION: typeof traceTranscriptFilterDefinition =
-  { columns: eventsEvalFilterColumns };
-
 type SampleObservationFilterOptionsProps = {
   projectId: string;
   startTimeFilter: TimeFilter[];
@@ -76,7 +73,7 @@ export function useSampleObservationFilterOptions({
   const builderDefinition =
     targetObject === TopicsTargetObject
       ? traceTranscriptFilterDefinition
-      : EVENT_BUILDER_FILTER_DEFINITION;
+      : eventFilterDefinition;
   const options = useEventsFilterOptions({
     projectId,
     startTimeFilter,
