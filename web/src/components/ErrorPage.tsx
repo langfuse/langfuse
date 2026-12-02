@@ -1,8 +1,7 @@
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { AlertCircle } from "@langfuse/icons";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/router";
-import Link from "next/link";
 import { stripBasePath } from "@/src/utils/redirect";
 
 export const ErrorPage = ({
@@ -39,20 +38,23 @@ export const ErrorPage = ({
       <div className="flex gap-3">
         {session.status === "unauthenticated" ? (
           <Button
+            text="Sign In"
             onClick={() => router.push(`/auth/sign-in${targetPathQuery}`)}
-          >
-            Sign In
-          </Button>
+          />
         ) : null}
         {additionalButton && "onClick" in additionalButton ? (
-          <Button variant="secondary" onClick={additionalButton.onClick}>
-            {additionalButton.label}
-          </Button>
+          <Button
+            text={additionalButton.label}
+            variant="secondary"
+            onClick={additionalButton.onClick}
+          />
         ) : null}
         {additionalButton && !("onClick" in additionalButton) ? (
-          <Button variant="secondary" asChild>
-            <Link href={additionalButton.href}>{additionalButton.label}</Link>
-          </Button>
+          <Button
+            text={additionalButton.label}
+            variant="secondary"
+            href={additionalButton.href}
+          />
         ) : null}
       </div>
     </div>
