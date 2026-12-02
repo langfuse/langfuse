@@ -2,6 +2,7 @@ import { STATUS_CODES } from "node:http";
 import { parseBedrockIamRole } from "@langfuse/shared";
 
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
+import { isAlibabaEmbeddingModel } from "@/src/features/ai-gateway/fns/isAlibabaEmbeddingModel";
 import { isGeminiEmbeddingModel } from "@/src/features/ai-gateway/fns/isGeminiEmbeddingModel";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import {
@@ -125,6 +126,7 @@ async function sendTestRequest(
       apiKey = await getGatewayUpstreamSecret({
         provider: params.provider,
         credential: params.credential,
+        baseURL: params.baseURL,
       });
     } catch {
       return {
@@ -191,6 +193,15 @@ function getTestApiFormats(
       return ["openai.decisions"];
     }
     if (reportedFormats?.includes("openai.embeddings")) {
+      return ["openai.embeddings"];
+    }
+    return ["openai.chat-completions"];
+  }
+  if (provider === "ALIBABA_CLOUD") {
+    if (
+      reportedFormats?.includes("openai.embeddings") ||
+      (!reportedFormats && isAlibabaEmbeddingModel(model))
+    ) {
       return ["openai.embeddings"];
     }
     return ["openai.chat-completions"];

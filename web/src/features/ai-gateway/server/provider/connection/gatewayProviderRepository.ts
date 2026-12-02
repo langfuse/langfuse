@@ -11,6 +11,10 @@ import {
   type GatewayCustomModel,
   parseGatewayCustomModels,
 } from "@/src/features/ai-gateway/fns/parseGatewayCustomModels";
+import {
+  type GatewayAzureAuthMethod,
+  getGatewayAzureAuthMethodFromDisplaySecret,
+} from "@/src/features/ai-gateway/server/provider/azure";
 import type { GatewayBedrockAuthMethod } from "@/src/features/ai-gateway/server/provider/bedrock";
 import {
   type GatewayProviderConfig,
@@ -45,6 +49,12 @@ function toSafeConnection<T extends SafeConnectionRow>(connection: T) {
       ? "iam_role"
       : "api_key";
   }
+  let azureAuthMethod: GatewayAzureAuthMethod | undefined;
+  if (connection.provider === "AZURE") {
+    azureAuthMethod = getGatewayAzureAuthMethodFromDisplaySecret(
+      connection.displaySecret,
+    );
+  }
   return {
     ...connection,
     allowedModels: parseGatewayAllowedModels(connection.allowedModels),
@@ -52,6 +62,7 @@ function toSafeConnection<T extends SafeConnectionRow>(connection: T) {
     config:
       GatewayProviderConfigSchema.safeParse(connection.config).data ?? null,
     ...(bedrockAuthMethod ? { bedrockAuthMethod } : {}),
+    ...(azureAuthMethod ? { azureAuthMethod } : {}),
   };
 }
 

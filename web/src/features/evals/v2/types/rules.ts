@@ -66,7 +66,7 @@ type RuleSetupStoreActions = {
   setTargetObject: (targetObject: RuleTargetObject) => void;
 };
 
-type RuleSetupStoreState = RuleDraft & {
+export type RuleSetupStoreState = RuleDraft & {
   initialDraft: RuleDraft;
   selectedObservation: SampleObservation | null;
   targetObject: RuleTargetObject;

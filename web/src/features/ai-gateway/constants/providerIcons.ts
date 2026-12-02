@@ -1,5 +1,6 @@
 import { AzureMark, OpenRouterMark, XaiMark } from "@langfuse/icons/brand";
 import {
+  SiAlibabacloud,
   SiAmazonwebservices,
   SiAnthropic,
   SiGooglecloud,
@@ -20,4 +21,5 @@ export const providerIcons = {
   AZURE: AzureMark,
   GOOGLE_AI_STUDIO: SiGooglegemini,
   VERTEX: SiGooglecloud,
+  ALIBABA_CLOUD: SiAlibabacloud,
 } satisfies Record<GatewayProvider, typeof SiOpenai>;

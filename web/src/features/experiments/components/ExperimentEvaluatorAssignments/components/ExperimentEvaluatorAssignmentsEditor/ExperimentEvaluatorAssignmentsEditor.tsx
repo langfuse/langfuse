@@ -6,6 +6,7 @@ import {
   createRuleSetupStore,
   isRuleDraftDirty,
 } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { EvaluatorAssignmentsEditor } from "@/src/features/evals/v2/components/Rules/EvaluatorAssignmentsEditor/EvaluatorAssignmentsEditor";
 import type {
   RuleDraft,
@@ -67,38 +68,39 @@ export const ExperimentEvaluatorAssignmentsEditor = forwardRef<
   useImperativeHandle(ref, () => ({ save }));
 
   return (
-    <div className="space-y-3">
-      <EvaluatorAssignmentsEditor
-        evaluatorOptions={evaluatorOptions}
-        store={store}
-        search={search}
-        onSearchChange={onSearchChange}
-        sampleObject={sampleObject}
-        unvalidatedSourceColumnIds={unvalidatedSourceColumnIds}
-        costEstimates={[]}
-        estimatingEvaluatorIds={[]}
-        footerTrailing={null}
-        pickerWidth="trigger"
-        emptyDescription="Attach an evaluator to score experiments on this dataset."
-        sourceUnavailableMessage="No dataset item is available to validate JSON paths."
-        disabled={disabled}
-      />
-      {showSaveButton ? (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            disabled={disabled || !isDirty}
-            onClick={() => {
-              save().catch(() => {
-                // The mutation displays its error toast and the draft remains dirty.
-              });
-            }}
-          >
-            Save
-          </Button>
-        </div>
-      ) : null}
-    </div>
+    <RuleSetupStoreProvider store={store}>
+      <div className="space-y-3">
+        <EvaluatorAssignmentsEditor
+          evaluatorOptions={evaluatorOptions}
+          search={search}
+          onSearchChange={onSearchChange}
+          sampleObject={sampleObject}
+          unvalidatedSourceColumnIds={unvalidatedSourceColumnIds}
+          costEstimates={[]}
+          estimatingEvaluatorIds={[]}
+          footerTrailing={null}
+          pickerWidth="trigger"
+          emptyDescription="Attach an evaluator to score experiments on this dataset."
+          sourceUnavailableMessage="No dataset item is available to validate JSON paths."
+          disabled={disabled}
+        />
+        {showSaveButton ? (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              disabled={disabled || !isDirty}
+              onClick={() => {
+                save().catch(() => {
+                  // The mutation displays its error toast and the draft remains dirty.
+                });
+              }}
+            >
+              Save
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </RuleSetupStoreProvider>
   );
 });

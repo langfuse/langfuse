@@ -4,6 +4,14 @@ import {
   PricingTierUsageConditionSchema,
 } from "@langfuse/shared";
 import {
+  alibabaCloudOrigin,
+  GatewayAlibabaCloudConfigSchema,
+} from "@/src/features/ai-gateway/server/provider/alibabaCloud";
+import {
+  getGatewayAzureAccessToken,
+  isGatewayAzureEntraCredential,
+} from "@/src/features/ai-gateway/server/provider/azure";
+import {
   bedrockRuntimeOrigin,
   decodeBedrockApiKey,
   GatewayBedrockConfigSchema,
@@ -32,6 +40,7 @@ export const gatewayProviders = [
   "AZURE",
   "GOOGLE_AI_STUDIO",
   "VERTEX",
+  "ALIBABA_CLOUD",
 ] as const;
 
 export type GatewayApiFormat = (typeof gatewayApiFormats)[number];
@@ -42,10 +51,12 @@ const metadataValueSchema = z.union([z.string(), z.number(), z.boolean()]);
 export const GatewayMetadataSchema = z.record(z.string(), metadataValueSchema);
 export type GatewayMetadata = z.infer<typeof GatewayMetadataSchema>;
 
-// Bedrock keeps its region and Vertex AI its location; other providers have no config.
+// Bedrock keeps its region, Vertex AI its location, and Alibaba Cloud its
+// region and optional workspace ID; other providers have no config.
 export const GatewayProviderConfigSchema = z.union([
   GatewayBedrockConfigSchema,
   GatewayVertexConfigSchema,
+  GatewayAlibabaCloudConfigSchema,
 ]);
 export type GatewayProviderConfig = z.infer<typeof GatewayProviderConfigSchema>;
 
@@ -59,6 +70,7 @@ const gatewayProviderIds = [
   "azure",
   "google_ai_studio",
   "vertex",
+  "alibaba_cloud",
 ] as const;
 export type GatewayProviderId = (typeof gatewayProviderIds)[number];
 
@@ -432,7 +444,7 @@ type ProviderDefinition = {
 
 type HostedGatewayProviderName = Exclude<
   GatewayProviderName,
-  "BEDROCK" | "AZURE" | "VERTEX"
+  "BEDROCK" | "AZURE" | "VERTEX" | "ALIBABA_CLOUD"
 >;
 type GatewayUpstream = Pick<ProviderDefinition, "baseUrl" | "authType">;
 
@@ -524,20 +536,20 @@ export function providerSupportsApiFormat(
       apiFormat !== "openai.decisions" && apiFormat !== "openai.embeddings"
     );
   }
-  if (provider === "AZURE") return apiFormat !== "openai.decisions";
+  if (provider === "AZURE" || provider === "ALIBABA_CLOUD") {
+    return apiFormat !== "openai.decisions";
+  }
   if (provider === "VERTEX") return apiFormat === "openai.chat-completions";
   return PROVIDER_REGISTRY[provider].apiFormats.includes(apiFormat);
 }
 
-// Bedrock and Azure serve each supported API format natively under its own path
-// and auth header, Bedrock on its regional runtime and Azure on the origin of
-// the resource stored as the connection's base URL. Vertex AI serves Chat
-// Completions on an OpenAI-compatible endpoint of the key's project in the
-// connection's location.
-// Throws if a Bedrock or Vertex AI connection has no valid config or an Azure
-// connection has no endpoint. OpenAI, Anthropic and OpenRouter connections may
-// override the official base URL; xAI, Vercel and Google AI Studio never store
-// one.
+// Bedrock, Azure and Alibaba Cloud serve each supported API format natively
+// under its own path and auth header. Vertex AI serves Chat Completions on an
+// OpenAI-compatible endpoint of the key's project in the connection's location.
+// Throws if a Bedrock, Vertex AI or Alibaba Cloud connection has no valid
+// config or an Azure connection has no endpoint. OpenAI, Anthropic and
+// OpenRouter connections may override the official base URL; other providers
+// never store one.
 export function getGatewayUpstream(params: {
   provider: GatewayProviderName;
   apiFormat: GatewayApiFormat;
@@ -548,10 +560,17 @@ export function getGatewayUpstream(params: {
 }): GatewayUpstream {
   if (params.provider === "AZURE") {
     if (!params.baseURL) throw new Error("Azure connection has no endpoint.");
-    return getPerFormatUpstream(
-      new URL(params.baseURL).origin,
-      params.apiFormat,
-    );
+    const origin = new URL(params.baseURL).origin;
+    if (isGatewayAzureEntraCredential(params.credential)) {
+      return {
+        baseUrl:
+          params.apiFormat === "anthropic.messages"
+            ? `${origin}/anthropic/v1`
+            : `${origin}/openai/v1`,
+        authType: "bearer",
+      };
+    }
+    return getPerFormatUpstream(origin, params.apiFormat);
   }
   if (params.provider === "VERTEX") {
     return {
@@ -561,6 +580,15 @@ export function getGatewayUpstream(params: {
       }),
       authType: "bearer",
     };
+  }
+  if (params.provider === "ALIBABA_CLOUD") {
+    const origin = alibabaCloudOrigin(
+      GatewayAlibabaCloudConfigSchema.parse(params.config),
+    );
+    if (params.apiFormat === "anthropic.messages") {
+      return { baseUrl: `${origin}/apps/anthropic/v1`, authType: "x-api-key" };
+    }
+    return { baseUrl: `${origin}/compatible-mode/v1`, authType: "bearer" };
   }
   if (params.provider !== "BEDROCK") {
     const { baseUrl, authType } = PROVIDER_REGISTRY[params.provider];
@@ -583,16 +611,23 @@ function getPerFormatUpstream(
   return { baseUrl: `${origin}/openai/v1`, authType: "bearer" };
 }
 
-/** The secret sent upstream for a decrypted stored credential. Vertex AI keys are exchanged for an access token. */
+/** The secret sent upstream for a decrypted stored credential. Vertex AI and Azure Entra ID credentials are exchanged for an access token. */
 export async function getGatewayUpstreamSecret(params: {
   provider: GatewayProviderName;
   credential: string;
+  baseURL?: string | null;
 }): Promise<string> {
   if (params.provider === "BEDROCK") {
     return decodeBedrockApiKey(params.credential);
   }
   if (params.provider === "VERTEX") {
     return getVertexAccessToken(params.credential);
+  }
+  if (params.provider === "AZURE") {
+    return getGatewayAzureAccessToken({
+      credential: params.credential,
+      baseURL: params.baseURL ?? null,
+    });
   }
   return params.credential;
 }
