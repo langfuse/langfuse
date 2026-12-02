@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import { type UseFormSetValue, useWatch } from "react-hook-form";
 import {
   FormControl,
@@ -72,6 +71,18 @@ export const StorageProviderFields = ({
     control,
     name: ["roleArn", "bucketName", "prefix"],
   });
+  const iamRoleSelectOption = isRoleOptionLocked
+    ? {
+        value: StorageIntegrationAuthType.ROLE_ARN,
+        label: "IAM role",
+        disabled: true as const,
+        disabledReason: ROLE_AUTH_UPGRADE_MESSAGE,
+        badges: [{ text: "Enterprise" }],
+      }
+    : {
+        value: StorageIntegrationAuthType.ROLE_ARN,
+        label: "IAM role",
+      };
 
   return (
     <>
@@ -141,13 +152,18 @@ export const StorageProviderFields = ({
               <Input {...field} />
             </FormControl>
             <FormDescription>
-              {integrationType === "AZURE_BLOB_STORAGE"
-                ? "Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only)"
-                : isGcsDefaultCredentials
-                  ? "GCS bucket name. With default credentials it must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS"
-                  : isGcs
-                    ? "GCS bucket name"
-                    : "The S3 bucket name"}
+              {(() => {
+                if (integrationType === "AZURE_BLOB_STORAGE") {
+                  return "Azure container name (3-63 chars, lowercase letters, numbers, and hyphens only)";
+                }
+                if (isGcsDefaultCredentials) {
+                  return "GCS bucket name. With default credentials it must be listed in LANGFUSE_BLOB_STORAGE_GCS_ALLOWED_BUCKETS";
+                }
+                if (isGcs) {
+                  return "GCS bucket name";
+                }
+                return "The S3 bucket name";
+              })()}
             </FormDescription>
             <FormMessage />
           </FormItem>
@@ -296,18 +312,7 @@ export const StorageProviderFields = ({
                       value: StorageIntegrationAuthType.ACCESS_KEYS,
                       label: "Access keys",
                     },
-                    isRoleOptionLocked
-                      ? {
-                          value: StorageIntegrationAuthType.ROLE_ARN,
-                          label: "IAM role",
-                          disabled: true,
-                          disabledReason: ROLE_AUTH_UPGRADE_MESSAGE,
-                          badges: [{ text: "Enterprise" }],
-                        }
-                      : {
-                          value: StorageIntegrationAuthType.ROLE_ARN,
-                          label: "IAM role",
-                        },
+                    iamRoleSelectOption,
                   ]}
                 />
               </FormControl>
@@ -370,11 +375,14 @@ export const StorageProviderFields = ({
           render={({ field }) => (
             <FormItem>
               <FormLabel>
-                {integrationType === "AZURE_BLOB_STORAGE"
-                  ? "Storage Account Name"
-                  : integrationType === "S3"
-                    ? "AWS Access Key ID"
-                    : "Access Key ID"}
+                {integrationType === "AZURE_BLOB_STORAGE" &&
+                  "Storage Account Name"}
+                {integrationType !== "AZURE_BLOB_STORAGE" &&
+                  integrationType === "S3" &&
+                  "AWS Access Key ID"}
+                {integrationType !== "AZURE_BLOB_STORAGE" &&
+                  integrationType !== "S3" &&
+                  "Access Key ID"}
                 {/* Show optional indicator for S3 types on self-hosted instances with entitlement */}
                 {isSelfHosted && integrationType === "S3" && (
                   <span className="text-muted-foreground"> (optional)</span>
@@ -384,13 +392,17 @@ export const StorageProviderFields = ({
                 <Input {...field} />
               </FormControl>
               <FormDescription>
-                {integrationType === "AZURE_BLOB_STORAGE"
-                  ? "Your Azure storage account name"
-                  : integrationType === "S3"
-                    ? isSelfHosted
+                {(() => {
+                  if (integrationType === "AZURE_BLOB_STORAGE") {
+                    return "Your Azure storage account name";
+                  }
+                  if (integrationType === "S3") {
+                    return isSelfHosted
                       ? "Your AWS IAM user access key ID. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
-                      : "Your AWS IAM user access key ID"
-                    : "Access key for your S3-compatible storage"}
+                      : "Your AWS IAM user access key ID";
+                  }
+                  return "Access key for your S3-compatible storage";
+                })()}
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -405,11 +417,14 @@ export const StorageProviderFields = ({
           render={({ field }) => (
             <FormItem>
               <FormLabel>
-                {integrationType === "AZURE_BLOB_STORAGE"
-                  ? "Storage Account Key"
-                  : integrationType === "S3"
-                    ? "AWS Secret Access Key"
-                    : "Secret Access Key"}
+                {integrationType === "AZURE_BLOB_STORAGE" &&
+                  "Storage Account Key"}
+                {integrationType !== "AZURE_BLOB_STORAGE" &&
+                  integrationType === "S3" &&
+                  "AWS Secret Access Key"}
+                {integrationType !== "AZURE_BLOB_STORAGE" &&
+                  integrationType !== "S3" &&
+                  "Secret Access Key"}
                 {/* Show optional indicator for S3 types on self-hosted instances with entitlement */}
                 {isSelfHosted && integrationType === "S3" && (
                   <span className="text-muted-foreground"> (optional)</span>
@@ -423,13 +438,17 @@ export const StorageProviderFields = ({
                 />
               </FormControl>
               <FormDescription>
-                {integrationType === "AZURE_BLOB_STORAGE"
-                  ? "Your Azure storage account access key"
-                  : integrationType === "S3"
-                    ? isSelfHosted
+                {(() => {
+                  if (integrationType === "AZURE_BLOB_STORAGE") {
+                    return "Your Azure storage account access key";
+                  }
+                  if (integrationType === "S3") {
+                    return isSelfHosted
                       ? "Your AWS IAM user secret access key. Leave empty to use host credentials (IAM roles, instance profiles, etc.)"
-                      : "Your AWS IAM user secret access key"
-                    : "Secret key for your S3-compatible storage"}
+                      : "Your AWS IAM user secret access key";
+                  }
+                  return "Secret key for your S3-compatible storage";
+                })()}
               </FormDescription>
               <FormMessage />
             </FormItem>
@@ -447,11 +466,15 @@ export const StorageProviderFields = ({
               <Input {...field} />
             </FormControl>
             <FormDescription>
-              {integrationType === "AZURE_BLOB_STORAGE"
-                ? 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")'
-                : integrationType === "S3"
-                  ? 'Optional prefix path for exported files in your S3 bucket (e.g., "langfuse-exports/")'
-                  : 'Optional prefix path for exported files (e.g., "langfuse-exports/")'}
+              {(() => {
+                if (integrationType === "AZURE_BLOB_STORAGE") {
+                  return 'Optional prefix path for exported files in your Azure container (e.g., "langfuse-exports/")';
+                }
+                if (integrationType === "S3") {
+                  return 'Optional prefix path for exported files in your S3 bucket (e.g., "langfuse-exports/")';
+                }
+                return 'Optional prefix path for exported files (e.g., "langfuse-exports/")';
+              })()}
             </FormDescription>
             <FormMessage />
           </FormItem>
