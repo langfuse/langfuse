@@ -120,7 +120,7 @@ export class GatewayApiKeyAuthenticator {
     };
   }
 
-  private async authenticateKey(params: {
+  async authenticateKey(params: {
     fastHashedSecretKey: string;
     apiFormat: GatewayApiFormat;
   }): Promise<CachedResolveContext> {

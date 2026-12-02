@@ -82,6 +82,7 @@ import { GatewayModelsResponseSchema } from "@/src/features/ai-gateway/server/pr
 import { GatewayApiKeyService } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyService";
 import { GatewaySpendLimitAlertService } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitAlertService";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
+import { GatewaySpendLimitService } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitService";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import { getGatewaySetupRedirect } from "@/src/features/ai-gateway/server/gatewaySetupRedirect";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
@@ -3820,6 +3821,72 @@ describe("AI gateway control plane", () => {
       expect(await statusFor(member)).toEqual({
         scope: "ORGANIZATION",
         interval: "MONTHLY",
+      });
+    },
+  );
+
+  itWithEventsTable(
+    "reads a key's total limit spend since counting started, for restoring its expired counter",
+    async () => {
+      const owner = await prepare();
+      await owner.caller.aiGateway.updateConfig({
+        orgId: owner.org.id,
+        defaultIngestionProjectId: owner.project.id,
+        ingestionMode: "USAGE",
+      });
+      const [key, other] = await Promise.all(
+        ["Total budget", "Other"].map((name) =>
+          owner.caller.aiGateway.createApiKey({
+            orgId: owner.org.id,
+            name,
+            metadata: {},
+            spendLimit: { interval: "TOTAL", limitUsd: 10 },
+          }),
+        ),
+      );
+      const countingStartedAt = new Date(Date.now() - 60_000);
+      const limit = await prisma.gatewaySpendLimit.update({
+        where: { apiKeyId_interval: { apiKeyId: key.id, interval: "TOTAL" } },
+        data: { countingStartedAt },
+      });
+      const gatewayEvent = (apiKeyId: string, startMs: number, cost: number) =>
+        SharedServer.createEvent({
+          project_id: owner.project.id,
+          type: "GENERATION",
+          start_time: startMs * 1000,
+          service_name: AI_GATEWAY_SERVICE_NAME,
+          ingestion_api_key: apiKeyId,
+          cost_details: { total: cost },
+        });
+      await SharedServer.createEventsCh([
+        gatewayEvent(key.id, countingStartedAt.getTime() - 60_000, 100),
+        gatewayEvent(key.id, Date.now(), 4),
+        gatewayEvent(other.id, Date.now(), 50),
+      ]);
+
+      const context = await new GatewayApiKeyAuthenticator(
+        prisma,
+      ).authenticateKey({
+        fastHashedSecretKey: createShaHash(key.secretKey, env.SALT),
+        apiFormat: "openai.chat-completions",
+      });
+      const recorded = (limitId: string, startedAt: Date) =>
+        new GatewaySpendLimitService(prisma).getRecordedTotalSpend({
+          context,
+          limitId,
+          countingStartedAt: startedAt.getTime(),
+        });
+
+      expect(await recorded(limit.id, countingStartedAt)).toBe(4);
+      // Another key's limit, or this limit from an earlier counting start, is not read.
+      const otherLimit = await prisma.gatewaySpendLimit.findFirstOrThrow({
+        where: { apiKeyId: other.id },
+      });
+      await expect(
+        recorded(otherLimit.id, otherLimit.countingStartedAt),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(recorded(limit.id, new Date(0))).rejects.toMatchObject({
+        status: 404,
       });
     },
   );

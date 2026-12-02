@@ -108,12 +108,20 @@ enum Failure {
     Redis(redis::RedisError),
 }
 
+/// When a counter, and the alert flags next to it, expire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Expiry {
+    /// At these Unix seconds, set by the first increment.
+    At(i64),
+    /// This many seconds after the last increment.
+    Idle(i64),
+}
+
 /// One Redis key holding the USD a scope spent in one window.
 #[derive(Clone, Debug)]
 pub(crate) struct Counter {
     pub key: String,
-    /// Unix seconds, set by the first increment; never for a total counter.
-    pub expires_at: Option<i64>,
+    pub expiry: Expiry,
 }
 
 impl Counter {
@@ -232,23 +240,31 @@ impl RedisCounters {
         .await
     }
 
-    /// Adds `usd` to each counter and returns their new totals.
-    pub(crate) async fn add<'a>(
+    /// Adds `usd` to each counter and returns their new totals. An idle expiry starts
+    /// over for the counter and its alert `flags`.
+    pub(crate) async fn add<'a, F: IntoIterator<Item = &'a str>>(
         &self,
-        counters: impl IntoIterator<Item = &'a Counter>,
+        counters: impl IntoIterator<Item = (&'a Counter, F)>,
         usd: f64,
     ) -> Result<Vec<f64>, Unavailable> {
         let mut pipeline = redis::pipe();
-        for Counter { key, expires_at } in counters {
+        for (Counter { key, expiry }, flags) in counters {
             pipeline.cmd("INCRBYFLOAT").arg(key).arg(usd);
-            if let Some(unix_seconds) = expires_at {
+            match *expiry {
                 // `NX` (Redis 7) leaves an expiry already set alone; it is the same time.
-                pipeline
-                    .cmd("EXPIREAT")
-                    .arg(key)
-                    .arg(*unix_seconds)
-                    .arg("NX")
-                    .ignore();
+                Expiry::At(unix_seconds) => {
+                    pipeline
+                        .cmd("EXPIREAT")
+                        .arg(key)
+                        .arg(unix_seconds)
+                        .arg("NX")
+                        .ignore();
+                }
+                Expiry::Idle(seconds) => {
+                    for key in std::iter::once(key.as_str()).chain(flags) {
+                        pipeline.cmd("EXPIRE").arg(key).arg(seconds).ignore();
+                    }
+                }
             }
         }
         self.run("add", move |mut connection| async move {
@@ -261,14 +277,15 @@ impl RedisCounters {
     /// Returns, per key, whether it was set.
     pub(crate) async fn claim<'a>(
         &self,
-        keys: impl IntoIterator<Item = (&'a str, Option<i64>)>,
+        keys: impl IntoIterator<Item = (&'a str, Expiry)>,
     ) -> Result<Vec<bool>, Unavailable> {
         let mut pipeline = redis::pipe();
-        for (key, expires_at) in keys {
+        for (key, expiry) in keys {
             pipeline.cmd("SET").arg(key).arg(1).arg("NX");
-            if let Some(unix_seconds) = expires_at {
-                pipeline.arg("EXAT").arg(unix_seconds);
-            }
+            match expiry {
+                Expiry::At(unix_seconds) => pipeline.arg("EXAT").arg(unix_seconds),
+                Expiry::Idle(seconds) => pipeline.arg("EX").arg(seconds),
+            };
         }
         if pipeline.cmd_iter().next().is_none() {
             return Ok(Vec::new());
@@ -279,6 +296,32 @@ impl RedisCounters {
             })
             .await?;
         Ok(set.into_iter().map(|set| set.is_some()).collect())
+    }
+
+    /// Sets an idle-expiring counter to `usd` unless it is set, and returns its value.
+    pub(crate) async fn restore(
+        &self,
+        key: &str,
+        usd: f64,
+        idle_seconds: i64,
+    ) -> Result<f64, Unavailable> {
+        let mut pipeline = redis::pipe();
+        pipeline
+            .cmd("SET")
+            .arg(key)
+            .arg(usd)
+            .arg("NX")
+            .arg("EX")
+            .arg(idle_seconds)
+            .ignore()
+            .cmd("GET")
+            .arg(key);
+        let (value,): (f64,) = self
+            .run("restore", move |mut connection| async move {
+                connection.query_pipeline(&pipeline).await
+            })
+            .await?;
+        Ok(value)
     }
 
     /// Deletes the keys in one round trip.

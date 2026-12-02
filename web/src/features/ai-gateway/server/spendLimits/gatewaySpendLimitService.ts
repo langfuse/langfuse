@@ -26,7 +26,9 @@ import { areGatewaySpendBudgetAlertThresholdsEqual } from "@/src/features/ai-gat
 import { getGatewaySpendLimitWindowStart } from "@/src/features/ai-gateway/fns/gatewaySpendLimitWindow";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
+import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
+  type CachedResolveContext,
   invalidateGatewayResolveCacheForApiKey,
   invalidateGatewayResolveCacheForOrganization,
 } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -666,6 +668,55 @@ export class GatewaySpendLimitService {
     };
   }
 
+  /**
+   * What ClickHouse has recorded against one of a gateway key's total limits
+   * since its counting start, so the gateway can restore the limit's counter
+   * after it expired while the limit was idle. Only limits in the key's resolve
+   * context are read, so a key cannot read another subject's spend.
+   */
+  async getRecordedTotalSpend(params: {
+    context: Pick<
+      CachedResolveContext,
+      "organizationId" | "apiKeyId" | "userId" | "spendLimits"
+    >;
+    limitId: string;
+    countingStartedAt: number;
+  }) {
+    const { context } = params;
+    const limit = context.spendLimits.find(
+      ({ id, counting_started_at }) =>
+        id === params.limitId &&
+        counting_started_at === params.countingStartedAt,
+    );
+    if (limit?.interval !== "total") {
+      throw new GatewayControlPlaneError("Unknown total spend limit", 404);
+    }
+    const recordingProjectId = await this.getRecordingProjectId(
+      context.organizationId,
+    );
+    if (!recordingProjectId) {
+      throw new GatewayControlPlaneError("Gateway spend is not recorded", 503);
+    }
+    const subject = getRecordedSpendSubject(
+      limit.scope,
+      context,
+      recordingProjectId,
+    );
+    if (!subject) {
+      throw new GatewayControlPlaneError("Unknown total spend limit", 404);
+    }
+    const spend = await readSpend(recordingProjectId, subject.scope, [
+      {
+        subjectId: subject.id,
+        limit: {
+          interval: "TOTAL",
+          countingStartedAt: new Date(limit.counting_started_at),
+        },
+      },
+    ]);
+    return spend.get(subject.id) ?? 0;
+  }
+
   /** Makes `limit` the organization's own budget, or removes it when null. */
   async setOrganizationBudget(params: {
     organizationId: string;
@@ -959,6 +1010,24 @@ async function readSpend(
     })),
   });
   return new Map(spend.map(({ id, spendUsd }) => [id, spendUsd]));
+}
+
+/** Whose spend a resolved limit caps, as the spend query names it. */
+function getRecordedSpendSubject(
+  scope: CachedResolveContext["spendLimits"][number]["scope"],
+  context: Pick<CachedResolveContext, "apiKeyId" | "userId">,
+  recordingProjectId: string,
+) {
+  switch (scope) {
+    case "api_key":
+      return { scope: "API_KEY" as const, id: context.apiKeyId };
+    case "user":
+      return context.userId
+        ? { scope: "USER" as const, id: context.userId }
+        : null;
+    case "organization":
+      return { scope: "ORGANIZATION" as const, id: recordingProjectId };
+  }
 }
 
 async function create(
