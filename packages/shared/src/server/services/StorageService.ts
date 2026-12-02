@@ -1384,7 +1384,9 @@ class GoogleCloudStorageService implements StorageService {
         });
         // V4 signing reads the signer email from GoogleAuth.getCredentials(),
         // which only knows it for JSON credentials, not a wrapped authClient.
-        this.storage.authClient.jsonContent = {
+        // In @google-cloud/storage v9 the GoogleAuth instance lives on
+        // storageTransport, not on Storage.authClient.
+        this.storage.storageTransport.authClient.jsonContent = {
           client_email: authClient.email,
         };
       } catch (err) {

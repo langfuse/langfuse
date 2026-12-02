@@ -484,12 +484,23 @@ describe("StorageServiceFactory GCS credentials", () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  const credentialEmailOf = (service: unknown) =>
-    (
+  const credentialEmailOf = (service: unknown) => {
+    const authClient = (
       service as {
-        storage: { authClient: { cachedCredential?: { email?: string } } };
+        storage: {
+          storageTransport: {
+            authClient: {
+              cachedCredential?: { email?: string };
+              jsonContent?: { client_email?: string };
+            };
+          };
+        };
       }
-    ).storage.authClient.cachedCredential?.email;
+    ).storage.storageTransport.authClient;
+    return (
+      authClient.cachedCredential?.email ?? authClient.jsonContent?.client_email
+    );
+  };
 
   it("uses ADC, not the deployment storage key, when GCS is selected explicitly without credentials", () => {
     env.LANGFUSE_GOOGLE_CLOUD_STORAGE_CREDENTIALS = deploymentKeyPath;
