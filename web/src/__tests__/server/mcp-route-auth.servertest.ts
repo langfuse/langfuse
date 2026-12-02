@@ -25,7 +25,11 @@ import { mockKeyContext } from "@/src/__tests__/server/mcp-auth-fixtures";
 
 type KeyPair = { publicKey: string; secretKey: string };
 
-const adminApiKey = "test-admin-api-key-mcp-route-auth";
+// The authenticator reads the admin key when imported.
+const { adminApiKey } = vi.hoisted(() => {
+  process.env.ADMIN_API_KEY = "test-admin-api-key-mcp-route-auth";
+  return { adminApiKey: process.env.ADMIN_API_KEY };
+});
 
 const initializeBody = {
   jsonrpc: "2.0",
@@ -95,12 +99,9 @@ describe("MCP route auth", () => {
   let agentKey: KeyPair;
   let orgKey: KeyPair;
   let originalMigration: string | undefined;
-  let originalAdminApiKey: string | undefined;
 
   beforeAll(async () => {
     originalMigration = (env as any).API_AUTH_MIGRATION;
-    originalAdminApiKey = (env as any).ADMIN_API_KEY;
-    (env as any).ADMIN_API_KEY = adminApiKey;
 
     const base = await createOrgProjectAndApiKey();
     orgId = base.orgId;
@@ -123,7 +124,6 @@ describe("MCP route auth", () => {
 
   afterAll(() => {
     (env as any).API_AUTH_MIGRATION = originalMigration;
-    (env as any).ADMIN_API_KEY = originalAdminApiKey;
   });
 
   it.each(["legacy", "shadow", "enforce"])(
@@ -196,9 +196,14 @@ describe("MCP route auth", () => {
 
   it("leaves deleted projects out", async () => {
     const deleted = await prisma.project.create({
-      data: { name: `deleted-${randomUUID()}`, orgId, deletedAt: new Date() },
+      data: { name: `deleted-${randomUUID()}`, orgId },
     });
-    const result = (await handleListProjects({}, await connect(orgKey))) as {
+    const context = await connect(await createKey({ orgId, role: "ADMIN" }));
+    await prisma.project.update({
+      where: { id: deleted.id },
+      data: { deletedAt: new Date() },
+    });
+    const result = (await handleListProjects({}, context)) as {
       projects: { id: string }[];
     };
     expect(result.projects.map((p) => p.id)).not.toContain(deleted.id);
