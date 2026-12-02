@@ -28,8 +28,12 @@ Outside contributions use the code and `CONTRIBUTING.md`. For maintainer work, c
 - Prefill local test data with the seed CLI (`pnpm run seed -- list` shows
   scenarios; runs print UI deep links) — never with ad-hoc scripts or raw
   ClickHouse inserts.
-- Every PR auto-builds (via GitHub Actions) a disposable, full-stack preview at
-  `pr-<N>.preview.langfuse.com` — nothing to spin up. Use the `langfuse-previews`
+- A same-repo PR gets a disposable, full-stack preview at
+  `pr-<N>.preview.langfuse.com` only once it has the `preview` label; nothing
+  adds it automatically. Preview slots are capped, so add the label
+  (`gh pr edit <N> --add-label preview`) only when a live deployment helps
+  verify the change, such as a UI or end-to-end flow change, not for docs, CI,
+  refactors, or backend changes that tests cover. Use the `langfuse-previews`
   skill to use or debug one, e.g. read a preview's web/worker error logs with
   `kubectl`.
 - For documentation screenshots in Markdown, avoid fixed `height` on `<img>`
@@ -129,9 +133,10 @@ langfuse/
   not be used to interpolate container service configuration.
 - After changing web or worker production code, rerun
   `bash scripts/agents/start-cursor-cloud.sh` before browser signoff.
-- Open a same-repo reviewable PR after local verification (not a draft) and
-  test the resulting `pr-<N>.preview.langfuse.com` deployment with synthetic
-  data. Previews normally run Mon-Fri 08:00-24:00 Europe/Berlin.
+- Open a same-repo reviewable PR after local verification (not a draft). When
+  a preview is useful (see above), add the `preview` label and test the
+  resulting `pr-<N>.preview.langfuse.com` deployment with synthetic data.
+  Previews normally run Mon-Fri 08:00-24:00 Europe/Berlin.
 - After opening a PR, apply the GitHub `cursor` label. Do not wait for a
   human to add it.
 - Follow the branch naming guidance in `git-workflow`, using an issue-provided name only when it is already available. Never create a `cursor/` branch or require a tracker lookup just to name one.
