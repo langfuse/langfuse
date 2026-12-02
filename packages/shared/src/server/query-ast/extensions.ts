@@ -224,15 +224,9 @@ export function dateDiff(
   start: Expression<unknown>,
   end: Expression<unknown>,
 ): ChExpression<number> {
-  return new ExpressionWrapper(
-    // ClickHouse requires the unit to be a constant, so it is inlined rather
-    // than bound. `DateDiffUnit` keeps it to known keywords.
-    FunctionNode.create("dateDiff", [
-      ValueNode.createImmediate(unit),
-      start.toOperationNode(),
-      end.toOperationNode(),
-    ]),
-  );
+  // ClickHouse requires the unit to be a constant, so it is inlined rather
+  // than bound. `DateDiffUnit` keeps it to known keywords.
+  return functionCall("dateDiff", [literal(unit), start, end]);
 }
 
 /**
@@ -267,35 +261,25 @@ function subscript<V>(
 
 /**
  * Sum of the map values whose key contains `needle`, case-insensitively:
- * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`.
- * The lambda is built as a `->` binary operation; Kysely has no lambda node.
- * Pass a code constant as `literal(...)` so it is inlined.
+ * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`,
+ * the lambda parameter named as {@link mapFilter} names it. Pass a code
+ * constant as `literal(...)` so it is inlined.
  */
 export function sumMapValuesWhereKeyContains(
-  map: Expression<Record<string, unknown>>,
+  map: Expression<Record<string, number>>,
   needle: Expression<string>,
 ): ChExpression<number> {
-  // `positionCaseInsensitive(x.1, needle) > 0`
-  const keyMatches = BinaryOperationNode.create(
-    FunctionNode.create("positionCaseInsensitive", [
-      qualifiedColumn("x", "1"),
-      needle.toOperationNode(),
-    ]),
-    OperatorNode.create(">"),
-    ValueNode.createImmediate(0),
-  );
-  // `x -> <keyMatches>`
-  const lambda = BinaryOperationNode.create(
-    ColumnNode.create("x"),
-    OperatorNode.create("->"),
-    keyMatches,
-  );
-  return new ExpressionWrapper(
-    FunctionNode.create("arraySum", [
-      FunctionNode.create("mapValues", [
-        FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
-      ]),
-    ]),
+  return arraySum(
+    mapValues(
+      mapFilter(
+        (entry) =>
+          greaterThan(
+            positionCaseInsensitive(tupleElement(entry, "1"), needle),
+            literal(0),
+          ),
+        map,
+      ),
+    ),
   );
 }
 
@@ -983,6 +967,13 @@ export function byteLength(
   return functionCall("length", [expression]);
 }
 
+/** ClickHouse `lengthUTF8(expression)`: length of a String in code points. */
+export function lengthUTF8(
+  expression: Expression<string>,
+): ChExpression<number> {
+  return functionCall("lengthUTF8", [expression]);
+}
+
 /** ClickHouse `xxHash32(expression)`. */
 export function xxHash32(expression: Expression<string>): ChExpression<number> {
   return functionCall("xxHash32", [expression]);
@@ -1294,6 +1285,20 @@ export function tupleIn(
       columns.toOperationNode(),
       OperatorNode.create("in"),
       ValueNode.create(tuples),
+    ),
+  );
+}
+
+/** `left > right`. */
+function greaterThan(
+  left: Expression<unknown>,
+  right: Expression<unknown>,
+): ChExpression<SqlBool> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      left.toOperationNode(),
+      OperatorNode.create(">"),
+      right.toOperationNode(),
     ),
   );
 }
