@@ -36,9 +36,11 @@ type SearchInputProps = {
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
   placeholder: string;
+  "aria-label"?: string;
   disabled?: boolean;
   autoFocus?: boolean;
   onBlur?: (value: string) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   dropdown?: {
     label: React.ReactNode;
     labelAccessory?: React.ReactNode;
@@ -53,9 +55,11 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       onChange,
       onSubmit,
       placeholder,
+      "aria-label": ariaLabel,
       disabled = false,
       autoFocus = false,
       onBlur,
+      onKeyDown,
       size = "default",
       dropdown,
     },
@@ -81,11 +85,13 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
           data-1p-ignore
           value={value}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           disabled={disabled}
           autoFocus={autoFocus}
           onChange={(event) => onChange(event.currentTarget.value)}
           onBlur={() => onBlur?.(value)}
           onKeyDown={(event) => {
+            onKeyDown?.(event);
             if (event.key === "Enter") {
               onSubmit(value);
             }
