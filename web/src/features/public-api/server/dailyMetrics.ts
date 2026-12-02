@@ -1,7 +1,7 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline: legacy ClickHouse filter builders, pending query AST migration */
 import {
   generateDailyMetrics as _generateDailyMetrics,
   getDailyMetricsCount as _getDailyMetricsCount,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- builds a legacy filter list for the public API
   convertApiProvidedFilterToClickhouseFilter,
 } from "@langfuse/shared/src/server";
 

@@ -1,8 +1,8 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline: legacy ClickHouse filter builders, pending query AST migration */
 import {
   generateTracesForPublicApi as _generateTracesForPublicApi,
   getTracesCountForPublicApi as _getTracesCountForPublicApi,
   createPublicApiTracesColumnMapping,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- builds a legacy filter list for the public API
   deriveFilters,
   tracesTableUiColumnDefinitions,
   type TraceQueryType,

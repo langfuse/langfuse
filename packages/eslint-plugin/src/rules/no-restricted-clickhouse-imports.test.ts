@@ -13,7 +13,7 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
   valid: [
     `import { prisma } from "@langfuse/shared/src/db";`,
     `import { createTrace } from "@langfuse/shared/src/server";`,
-    `import { createTrace } from "@langfuse/shared/query/server";`,
+    `import { EVENTS_CORE_TRUNCATIONS } from "@langfuse/shared/src/server/query-ast/schema";`,
     `import Shared from "@langfuse/shared/src/server";`,
     `import { "queryClickhouse" as raw } from "@langfuse/shared/src/db";`,
     `export const value = 1;`,
