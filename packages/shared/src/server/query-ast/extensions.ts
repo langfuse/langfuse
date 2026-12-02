@@ -239,6 +239,10 @@ export function groupingSets(
  * those rows apart from a real `''`. ClickHouse rejects an argument that is
  * not a GROUP BY key.
  *
+ * @example
+ * // groupingSets([[a, b], [a], []]) → grouping(a, b)
+ * // (a, b) rows: 0 · (a) rows: 1 · () grand total: 3
+ *
  * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function grouping(
