@@ -20,6 +20,7 @@ import {
 import { validateFilters } from "@/src/components/table/table-view-presets/validation";
 import { traceFilterConfig } from "./config/traces-config";
 import { observationFilterConfig } from "./config/observations-config";
+import { getScoreFilterConfig } from "./config/scores-config";
 import { transformFiltersForBackend } from "./lib/filter-transform";
 import {
   sessionEventsFilterConfig,
@@ -687,8 +688,9 @@ describe("Numeric metadata filters on legacy tables", () => {
   it.each([
     ["traces", traceFilterConfig],
     ["observations", observationFilterConfig],
+    ["scores", getScoreFilterConfig()],
   ] as const)(
-    "opens an events-table link on the %s table without its numeric metadata comparison",
+    "opens a shared link on the %s table without its numeric metadata comparison",
     (_label, config) => {
       expect(
         decodeAndNormalizeFilters(

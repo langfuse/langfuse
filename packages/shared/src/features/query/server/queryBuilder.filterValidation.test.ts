@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/queries/clickhouse-sql/events-core-truncation";
 import type { FilterCondition } from "../../../types";
-import { getViewDeclaration } from "../dataModel";
+import {
+  getViewDeclaration,
+  viewDeclarations,
+  viewHasMetadata,
+} from "../dataModel";
 import type { QueryType, ViewVersion } from "../types";
 import { validateQuery } from "../validateQuery";
 import { QueryBuilder } from "./queryBuilder";
@@ -644,13 +648,11 @@ describe("numeric metadata filters", () => {
     value: 200,
   } as FilterCondition;
 
-  it.each([
-    "observations",
-    "traces",
-    "scores-numeric",
-    "scores-categorical",
-    "scores-boolean",
-  ] as const)(
+  const v2ViewsWithMetadata = (
+    Object.keys(viewDeclarations.v2) as (keyof typeof viewDeclarations.v2)[]
+  ).filter((view) => viewHasMetadata(viewDeclarations.v2[view]));
+
+  it.each(v2ViewsWithMetadata)(
     "compiles a numeric metadata filter on the v2 %s view",
     async (view) => {
       const { query } = await buildQueryWithFilter(
