@@ -62,6 +62,49 @@ describe("findGuardrailMatches", () => {
     ]);
   });
 
+  it("matches non-ASCII keyword-list words with ASCII boundaries and exact non-ASCII case", () => {
+    expect(
+      findGuardrailMatches("기밀문서를 보내 주세요", {
+        presets: [],
+        containsWords: ["기밀문서"],
+      }),
+    ).toEqual([
+      { text: "기밀문서", matched: true },
+      { text: "를 보내 주세요", matched: false },
+    ]);
+
+    expect(
+      findGuardrailMatches("Office: Zürich, Zürichsee", {
+        presets: [],
+        containsWords: ["Zürich"],
+      }),
+    ).toEqual([
+      { text: "Office: ", matched: false },
+      { text: "Zürich", matched: true },
+      { text: ", Zürichsee", matched: false },
+    ]);
+
+    expect(
+      findGuardrailMatches("비금칙어", {
+        presets: [],
+        containsWords: ["금칙어"],
+      }),
+    ).toEqual([
+      { text: "비", matched: false },
+      { text: "금칙어", matched: true },
+    ]);
+
+    expect(
+      findGuardrailMatches("ПРИВЕТ Привет", {
+        presets: [],
+        containsWords: ["Привет"],
+      }),
+    ).toEqual([
+      { text: "ПРИВЕТ ", matched: false },
+      { text: "Привет", matched: true },
+    ]);
+  });
+
   it("returns plain text when nothing matches or empty", () => {
     expect(
       findGuardrailMatches("hello world", { presets: ["us_ssn"] }),

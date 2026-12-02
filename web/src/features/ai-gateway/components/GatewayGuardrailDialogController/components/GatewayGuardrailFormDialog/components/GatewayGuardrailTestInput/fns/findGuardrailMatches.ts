@@ -5,11 +5,12 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
+  asciiCaseFold,
   deduplicateContainsWords,
   GATEWAY_GUARDRAIL_PRESETS,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
+  isAllowedContainsWordText,
   PRINTABLE_ASCII_NO_WHITESPACE_REGEX,
-  PRINTABLE_ASCII_TEXT_REGEX,
   type GatewayGuardrailPreset,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
@@ -201,14 +202,14 @@ function collectContainsSpans(
   spans: Array<[number, number]>,
 ) {
   const deduped = deduplicateContainsWords(words).filter((word) =>
-    PRINTABLE_ASCII_TEXT_REGEX.test(word),
+    isAllowedContainsWordText(word),
   );
   if (deduped.length === 0) return;
 
   // Lowercase ASCII letters only (matching ASCII-mode regex semantics).
-  const lowerText = toAsciiLower(text);
+  const lowerText = asciiCaseFold(text);
   for (const word of deduped) {
-    const needle = toAsciiLower(word);
+    const needle = asciiCaseFold(word);
     let searchFrom = 0;
     while (searchFrom <= lowerText.length - needle.length) {
       const idx = lowerText.indexOf(needle, searchFrom);
@@ -223,13 +224,4 @@ function collectContainsSpans(
       searchFrom = idx + 1;
     }
   }
-}
-
-function toAsciiLower(value: string) {
-  let out = "";
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    out += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : value[i];
-  }
-  return out;
 }

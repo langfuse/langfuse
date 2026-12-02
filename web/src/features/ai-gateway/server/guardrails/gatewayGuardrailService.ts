@@ -70,6 +70,7 @@ import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-
 import { GATEWAY_USER_SCOPE } from "@/src/features/ai-gateway/server/team/gatewayTeamService";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import {
+  asciiCaseFold,
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
@@ -1220,8 +1221,8 @@ function isSameRegexRuleConfig(
     isSameStringSet(existing.presets, next.presets) &&
     isSameStringSet(existing.secretPrefixes, next.secretPrefixes ?? []) &&
     isSameStringSet(
-      existing.containsWords.map((word) => word.toLowerCase()),
-      (next.containsWords ?? []).map((word) => word.toLowerCase()),
+      existing.containsWords.map((word) => asciiCaseFold(word)),
+      (next.containsWords ?? []).map((word) => asciiCaseFold(word)),
     ) &&
     (existing.customRegex ?? undefined) === (next.customRegex ?? undefined)
   );

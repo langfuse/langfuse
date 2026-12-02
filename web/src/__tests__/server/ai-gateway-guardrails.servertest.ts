@@ -685,7 +685,7 @@ describe("aiGateway guardrails tRPC", () => {
     expect(createdAfterDelete.name).toBe("Guardrail 21");
   });
 
-  it("compiles custom secret prefixes, contains word lists, rejects non-ASCII words, and supports bulk applies-to", async () => {
+  it("compiles custom secret prefixes, contains word lists, accepts non-ASCII words, and supports bulk applies-to", async () => {
     Object.assign(env, {
       NODE_ENV: "production",
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
@@ -721,7 +721,7 @@ describe("aiGateway guardrails tRPC", () => {
       role: Role.MEMBER,
     });
 
-    // Rejects invalid custom secret prefix (too short / whitespace) and non-ASCII contains word
+    // Rejects invalid custom secret prefix (too short / whitespace) and control characters in word lists
     await expect(
       ownerCaller.aiGateway.guardrails.create({
         orgId,
@@ -741,12 +741,12 @@ describe("aiGateway guardrails tRPC", () => {
         name: "Bad contains",
         action: "BLOCK",
         presets: [],
-        containsWords: ["Zürich"],
+        containsWords: ["hello\u0000world"],
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: expect.stringMatching(/ASCII/i),
+      message: expect.stringMatching(/control characters or invalid Unicode/i),
     });
 
     // Create secret guardrail with built-in preset + custom prefix, and a contains guardrail
@@ -766,6 +766,16 @@ describe("aiGateway guardrails tRPC", () => {
       action: "LOG",
       presets: [],
       containsWords: ["Confidential", "internal only", "confidential"],
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+
+    const unicodeContainsRule = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "Localized terms",
+      action: "LOG",
+      presets: [],
+      containsWords: ["Zürich", "기밀문서", "Привет", "ПРИВЕТ"],
       assignments: [{ scope: "ORGANIZATION" }],
     });
 
@@ -793,6 +803,16 @@ describe("aiGateway guardrails tRPC", () => {
     expect(
       resolvedContains?.type === "regex" ? resolvedContains.patterns[0] : "",
     ).toContain("[Cc][Oo][Nn]");
+    const resolvedUnicode = resolved.find(
+      (item) => item.id === unicodeContainsRule.id,
+    );
+    const unicodePattern =
+      resolvedUnicode?.type === "regex" ? resolvedUnicode.patterns[0] : "";
+    expect(unicodePattern).toContain("Z");
+    expect(unicodePattern).toContain("ü");
+    expect(unicodePattern).toContain("기밀문서");
+    expect(unicodePattern).toContain("Привет");
+    expect(unicodePattern).toContain("ПРИВЕТ");
 
     // Bulk set applies-to denied for non-admin
     await expect(
