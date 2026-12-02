@@ -6,7 +6,7 @@ import {
 import {
   QueryInput,
   useQueryInputController,
-} from "@/src/components/design-system/QueryInput/QueryInput";
+} from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import {
   formatMultiQueryFormula,
   parseMultiQueryFormulaInput,

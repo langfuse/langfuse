@@ -1,7 +1,7 @@
 import { type RouterOutputs } from "@/src/utils/api";
 import { MoreHorizontal, X } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { ControlledMultiSelectTagInput } from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { useRef, useState } from "react";
 
 interface UserAssignmentSectionProps {

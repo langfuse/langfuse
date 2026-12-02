@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { type FilterState } from "@langfuse/shared";
-import { type FilterBuilderColumn } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { type FilterBuilderColumn } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { useState } from "react";
 
 import { Button } from "@/src/components/ui/button";
@@ -11,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/src/components/ui/dialog";
-import { FilterBuilderEditor } from "@/src/features/filters/components/FilterBuilderEditor/FilterBuilderEditor";
+import { FilterBuilderEditor } from "@/src/components/design-system/FilterBuilderEditor/FilterBuilderEditor";
 
 export type ModernSessionFilterDialogViewActions =
   | { type: "none" }

@@ -1,6 +1,6 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { EditorFieldRow } from "./EditorFieldRow";
 
 /** Chart settings that depend on the chart type: row limit, bins, missing values. */

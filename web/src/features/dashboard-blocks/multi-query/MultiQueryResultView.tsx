@@ -11,7 +11,7 @@ import { PaginationBar } from "@/src/components/design-system/PaginationBar/Pagi
 import {
   VisualizationFrame,
   type Visualization,
-} from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+} from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePreparedWidgetChart";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";

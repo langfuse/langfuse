@@ -6,7 +6,7 @@ import {
   CardTitle,
 } from "@/src/components/ui/card";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Separator } from "@/src/components/ui/separator";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
@@ -14,8 +14,8 @@ import { type ComponentProps, type ReactNode } from "react";
 import { useWatch, type Control } from "react-hook-form";
 import { TriggerEventSource, type ActionTypes } from "@langfuse/shared";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { ControlledFilterBuilderEditor } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
-import { useFilterEditorSession } from "@/src/features/filters/hooks/useFilterEditorSession";
+import { ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
 import { actionTypeLabel } from "@/src/features/automations/actionTypeLabels";
 import type { FormValues } from "../ConnectedAutomationForm";

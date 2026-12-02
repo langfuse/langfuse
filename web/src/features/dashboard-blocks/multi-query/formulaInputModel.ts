@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { type QueryTokens } from "@/src/components/design-system/QueryTokens/QueryTokens";
-import { type QueryCompletionPlan } from "@/src/components/design-system/QueryInput/QueryInput";
+import { type QueryCompletionPlan } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { tokenizeFormulaInput } from "./formulaOperands";
 
 type InputToken = ComponentProps<typeof QueryTokens>["tokens"][number];

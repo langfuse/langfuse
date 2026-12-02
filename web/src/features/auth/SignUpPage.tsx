@@ -25,7 +25,7 @@ import {
   useHuggingFaceRedirect,
   type PageProps,
 } from "@/src/features/auth/SignInPage";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useRouter } from "next/router";
 import { getSafeRedirectPath } from "@/src/utils/redirect";

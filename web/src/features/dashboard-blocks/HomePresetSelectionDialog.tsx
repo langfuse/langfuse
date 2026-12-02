@@ -3,7 +3,7 @@ import { type FilterState } from "@langfuse/shared";
 import { type ViewVersion } from "@langfuse/shared/query";
 import { api } from "@/src/utils/api";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { MultiSelectTagInput } from "@/src/components/design-system/MultiSelectTagInput/MultiSelectTagInput";
+import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import { useAllModels } from "@/src/features/dashboard/components/hooks";
 import { buildHomeWidgetRecipe } from "./homeWidgetRecipes";
 import { type HomePresetDraft } from "./dashboard-block-context";

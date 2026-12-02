@@ -1,5 +1,5 @@
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
-import { type Visualization } from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+import { type Visualization } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { type MetricFormatterFunction } from "@/src/features/widgets/chart-library/chart-props";
 import {
   formatMetric,

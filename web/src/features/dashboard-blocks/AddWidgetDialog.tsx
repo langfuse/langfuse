@@ -3,7 +3,7 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import { BarChart3, FileText, type IconComponent } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
 

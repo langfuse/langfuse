@@ -14,7 +14,7 @@ import {
 import { useDashboardFilterOptions } from "@/src/hooks/useDashboardFilterOptions";
 import Page from "@/src/components/layouts/Page";
 import { TimeRangePicker } from "@/src/components/date-picker";
-import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
+import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { useFilterBuilderAnalytics } from "@/src/features/filters/hooks/useFilterBuilderAnalytics";
 import { MultiSelect } from "@/src/features/filters/components/MultiSelect";
 

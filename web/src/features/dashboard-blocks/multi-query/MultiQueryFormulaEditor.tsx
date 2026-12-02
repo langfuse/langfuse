@@ -4,7 +4,7 @@ import {
 } from "@langfuse/shared/dashboards";
 import { EyeIcon, EyeOff, TrashIcon } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { EditorFieldRow } from "./EditorFieldRow";
 import { MultiQueryFormulaInput } from "./MultiQueryFormulaInput";
 
