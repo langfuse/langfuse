@@ -684,6 +684,9 @@ export function EvaluatorSetupPage(
       if (!definition) return;
       const { name, description } = metadata;
       const isTraceTranscript = state.targetObject === TopicsTargetObject;
+      const sampleFilter = isTraceTranscript
+        ? state.traceSampleFilter
+        : state.sampleFilter;
       const defaultVariableMapping = prepareModernRuleVariableMapping(
         definition.type === "CODE" ? undefined : definition.variableMapping,
         state.type,
@@ -697,9 +700,7 @@ export function EvaluatorSetupPage(
           name,
           type: state.type,
           defaultVariableMapping,
-          sampleFilter: isTraceTranscript
-            ? state.traceSampleFilter
-            : state.sampleFilter,
+          sampleFilter,
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
           targetObject: isTraceTranscript
@@ -721,7 +722,7 @@ export function EvaluatorSetupPage(
           evaluatorType: state.type,
           targetObject: state.targetObject,
           filterExperience,
-          ...getFilterAnalyticsProperties(state.sampleFilter),
+          ...getFilterAnalyticsProperties(sampleFilter),
           ...(definition.type === "LLM_AS_JUDGE"
             ? getJudgePromptAnalyticsProperties(definition.promptMessages)
             : {}),
@@ -818,7 +819,7 @@ export function EvaluatorSetupPage(
         }),
         targetObject: state.targetObject,
         filterExperience,
-        ...getFilterAnalyticsProperties(state.sampleFilter),
+        ...getFilterAnalyticsProperties(sampleFilter),
       });
       initialSnapshot.current = getCurrentSnapshot(state);
       await utils.evalsV2.filterOptions.invalidate({ projectId });
