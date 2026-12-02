@@ -203,7 +203,7 @@ function TemplatePreview({
     <span className="bg-popover/95 border-border/60 flex max-w-full min-w-0 items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs shadow-2xs">
       <span className="text-muted-foreground shrink-0">{preview.label}:</span>
       <span
-        className="text-foreground truncate font-medium"
+        className="text-foreground truncate font-bold"
         title={preview.value}
       >
         {preview.value}

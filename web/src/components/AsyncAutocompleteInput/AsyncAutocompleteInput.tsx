@@ -293,9 +293,9 @@ export function AsyncAutocompleteInput<V extends string = string>({
             data-async-autocomplete-input
             onMouseDown={handleContainerMouseDown}
             className={cn(
-              "ph-no-capture bg-background ring-offset-background border-input focus-within:ring-ring flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:ring-2 focus-within:ring-offset-2",
+              "ph-no-capture bg-background border-input flex min-h-8 w-full items-center gap-1 rounded-md border py-1 pr-1 pl-1.5 text-sm focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
               error &&
-                "border-destructive focus-within:ring-destructive/40 focus-within:ring-offset-0",
+                "border-destructive focus-within:border-destructive focus-within:ring-destructive/40",
               disabled && "cursor-not-allowed opacity-50",
             )}
           >

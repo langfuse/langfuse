@@ -67,7 +67,7 @@ const BreadcrumbComponent = ({
                 )}
                 {...getTriggerProps()}
               >
-                <span className="ph-no-capture font-medium">
+                <span className="ph-no-capture font-bold">
                   {organization?.name ?? "Organization"}
                 </span>
                 {isCloudPlan(organization.plan) &&
@@ -117,7 +117,7 @@ const BreadcrumbComponent = ({
                   className="text-primary -ml-3 flex h-5 items-center gap-1.5 py-0 pr-0 pl-3 leading-none"
                   {...getTriggerProps()}
                 >
-                  <span className="ph-no-capture font-medium">
+                  <span className="ph-no-capture font-bold">
                     {project.name}
                   </span>
                   <DropdownIndicator
