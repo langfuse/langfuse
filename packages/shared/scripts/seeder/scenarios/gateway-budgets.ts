@@ -628,6 +628,10 @@ const run = async (
           countingStartedAt,
         },
       });
+    } else {
+      await prisma.gatewaySpendLimit.deleteMany({
+        where: { organizationId: project.orgId, groupId, scope: "GROUP" },
+      });
     }
     if (group.memberDefaultBudget) {
       await prisma.gatewaySpendLimit.upsert({
@@ -650,6 +654,14 @@ const run = async (
           interval: group.memberDefaultBudget.interval,
           limitUsd: group.memberDefaultBudget.limitUsd,
           countingStartedAt,
+        },
+      });
+    } else {
+      await prisma.gatewaySpendLimit.deleteMany({
+        where: {
+          organizationId: project.orgId,
+          groupId,
+          scope: "GROUP_MEMBER_DEFAULT",
         },
       });
     }
