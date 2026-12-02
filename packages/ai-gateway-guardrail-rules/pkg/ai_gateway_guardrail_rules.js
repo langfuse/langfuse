@@ -5,45 +5,20 @@
  * @param {string[]} words
  * @param {number | null} [max_words]
  * @param {number | null} [max_word_length]
- * @param {number | null} [max_bytes]
  * @returns {ContainsWordsResult}
  */
-function compile_contains_words(words, max_words, max_word_length, max_bytes) {
+function compile_contains_words(words, max_words, max_word_length) {
     const val2 = +(isLikeNone(max_words) ? Number.MAX_SAFE_INTEGER : (max_words) >>> 0);
     const val3 = +(isLikeNone(max_word_length) ? Number.MAX_SAFE_INTEGER : (max_word_length) >>> 0);
-    const val4 = +(isLikeNone(max_bytes) ? Number.MAX_SAFE_INTEGER : (max_bytes) >>> 0);
     const ptr0 = passArrayJsValueToWasm0(words, wasm.__wbindgen_malloc);
     const len0 = WASM_VECTOR_LEN;
-    const ret = wasm.compile_contains_words(ptr0, len0, val2, val3, val4);
+    const ret = wasm.compile_contains_words(ptr0, len0, val2, val3);
     if (ret[2]) {
         throw takeFromExternrefTable0(ret[1]);
     }
     return takeFromExternrefTable0(ret[0]);
 }
 exports.compile_contains_words = compile_contains_words;
-
-/**
- * Returns whether two keyword lists compile to the same folded rule set.
- * @param {string[]} a
- * @param {string[]} b
- * @returns {boolean}
- */
-function contains_words_equal(a, b) {
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArrayJsValueToWasm0(a, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passArrayJsValueToWasm0(b, wasm.__wbindgen_malloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__externref_drop_slice(ptr1, len1); wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-        throw e;
-    }
-    const ret = wasm.contains_words_equal(ptr0, len0, ptr1, len1);
-    return ret !== 0;
-}
-exports.contains_words_equal = contains_words_equal;
 
 /**
  * Validates a single pattern and returns UTF-16 match spans against `text`.
@@ -72,38 +47,6 @@ function preview(pattern, text, max_bytes) {
     return takeFromExternrefTable0(ret[0]);
 }
 exports.preview = preview;
-
-/**
- * Validates and previews a keyword list against `text` with UTF-16 spans.
- * @param {string[]} words
- * @param {string} text
- * @param {number} max_words
- * @param {number} max_word_length
- * @param {number} max_bytes
- * @returns {ContainsWordsPreviewResult}
- */
-function preview_contains_words(words, text, max_words, max_word_length, max_bytes) {
-    const val3 = +max_words;
-    const val4 = +max_word_length;
-    const val5 = +max_bytes;
-    let ptr0, len0, ptr1, len1;
-    try {
-        ptr0 = passArrayJsValueToWasm0(words, wasm.__wbindgen_malloc);
-        len0 = WASM_VECTOR_LEN;
-        ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
-        len1 = WASM_VECTOR_LEN;
-    } catch (e) {
-        if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 1, 1); }
-        if (ptr0) { wasm.__externref_drop_slice(ptr0, len0); wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
-        throw e;
-    }
-    const ret = wasm.preview_contains_words(ptr0, len0, ptr1, len1, val3, val4, val5);
-    if (ret[2]) {
-        throw takeFromExternrefTable0(ret[1]);
-    }
-    return takeFromExternrefTable0(ret[0]);
-}
-exports.preview_contains_words = preview_contains_words;
 
 /**
  * Validates guardrail patterns against a combined compiled NFA limit `max_bytes`.
@@ -146,14 +89,6 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
-        },
-        __wbg_charCodeAt_851946d8f1279e11: function(arg0, arg1) {
-            const ret = arg0.charCodeAt(arg1 >>> 0);
-            return ret;
-        },
-        __wbg_length_e83e819f48c774e4: function(arg0) {
-            const ret = arg0.length;
-            return ret;
         },
         __wbg_new_37eb45aaf5eeb820: function() {
             const ret = new Array();

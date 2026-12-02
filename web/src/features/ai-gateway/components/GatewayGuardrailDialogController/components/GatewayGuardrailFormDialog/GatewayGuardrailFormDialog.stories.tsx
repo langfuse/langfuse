@@ -194,8 +194,8 @@ export const CreateKeywordBlocklist = meta.story({
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: containsTemplate.sampleTestText,
-    containsWordsPreview: {
-      containsText: "confidential\ninternal only",
+    customRegexPreview: {
+      pattern: "confidential\ninternal only",
       text: containsTemplate.sampleTestText,
       isFetching: false,
       result: {

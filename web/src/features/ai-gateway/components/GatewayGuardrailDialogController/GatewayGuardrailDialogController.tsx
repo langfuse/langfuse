@@ -27,7 +27,6 @@ import { targetOptionsToAssignments } from "@/src/features/ai-gateway/components
 import { summarizeGuardrailAssignments } from "@/src/features/ai-gateway/fns/summarizeGuardrailAssignments";
 import { toGuardrailConfigAnalytics } from "@/src/features/ai-gateway/fns/toGuardrailConfigAnalytics";
 import { useGatewayDecisionModelConnections } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
-import { useGatewayGuardrailContainsPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailContainsPreview";
 import { useGatewayGuardrailRegexPreview } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailRegexPreview";
 import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayGuardrailTargetPicker";
 import { useGatewayBedrockRoleAuth } from "@/src/features/ai-gateway/hooks/useGatewayBedrockRoleAuth";
@@ -537,7 +536,6 @@ function ConnectedGuardrailFormContent({
   ...props
 }: Omit<
   GatewayGuardrailFormDialogProps,
-  | "containsWordsPreview"
   | "customRegexPreview"
   | "bedrockRoleAuth"
   | "decisionModelConnections"
@@ -546,20 +544,19 @@ function ConnectedGuardrailFormContent({
   organizationId: string;
   guardrailId?: string;
 }) {
-  const isContains = props.templateKind === "contains";
-  const isCustomRegex = props.templateKind === "custom_regex";
+  const previewMode =
+    props.templateKind === "custom_regex" || props.templateKind === "contains"
+      ? props.templateKind
+      : null;
   const isBedrock = props.templateKind === "bedrock";
   const isDecisionModel = props.templateKind === "decision_model";
-  const containsWordsPreview = useGatewayGuardrailContainsPreview({
-    organizationId,
-    enabled: isContains,
-    initialContainsText: props.initialValues.containsWords.join("\n"),
-    initialText: props.initialTestText ?? "",
-  });
   const customRegexPreview = useGatewayGuardrailRegexPreview({
     organizationId,
-    enabled: isCustomRegex,
-    initialPattern: props.initialValues.customRegex ?? "",
+    mode: previewMode,
+    initialPattern:
+      previewMode === "contains"
+        ? props.initialValues.containsWords.join("\n")
+        : (props.initialValues.customRegex ?? ""),
     initialText: props.initialTestText ?? "",
   });
   const bedrockRoleAuth = useGatewayBedrockRoleAuth({
@@ -576,8 +573,7 @@ function ConnectedGuardrailFormContent({
   return (
     <GatewayGuardrailFormDialog
       {...props}
-      containsWordsPreview={isContains ? containsWordsPreview : undefined}
-      customRegexPreview={isCustomRegex ? customRegexPreview : undefined}
+      customRegexPreview={previewMode ? customRegexPreview : undefined}
       bedrockRoleAuth={isBedrock ? bedrockRoleAuth : undefined}
       decisionModelConnections={
         isDecisionModel ? decisionModelConnections : undefined

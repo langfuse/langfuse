@@ -20,13 +20,12 @@ gateway = [
     "regex-automata/nfa",
     "regex-automata/dfa-onepass",
 ]
-wasm = ["dep:js-sys", "dep:serde", "dep:tsify", "dep:wasm-bindgen"]
+wasm = ["dep:serde", "dep:tsify", "dep:wasm-bindgen"]
 
 [dependencies]
 regex-automata = { version = "=0.4.18", default-features = false, features = ["std", "syntax", "nfa-thompson", "nfa-pikevm", "hybrid"] }
 regex-syntax = { version = "=0.8.11", default-features = false, features = ["std"] }
 unicode-normalization = "0.1.26"
-js-sys = { version = "0.3", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 tsify = { version = "0.5", default-features = false, features = ["js"], optional = true }
 # Exact, so the generated glue matches the wasm-bindgen CLI pinned in scripts/build-wasm.sh.

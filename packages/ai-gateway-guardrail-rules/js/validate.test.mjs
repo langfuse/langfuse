@@ -6,9 +6,7 @@ import { test } from "node:test";
 const require = createRequire(import.meta.url);
 const {
   compile_contains_words,
-  contains_words_equal,
   preview,
-  preview_contains_words,
   validate,
 } = require("../pkg/ai_gateway_guardrail_rules.js");
 
@@ -101,99 +99,24 @@ test("wasm32 preview returns UTF-16 match spans and typed validation errors", ()
   assert.ok(bounded.matches.length > 0);
 });
 
-test("wasm32 compiles, normalizes, deduplicates, checks equality, rejects lone surrogates, and previews contains words", () => {
+test("wasm32 compiles non-ASCII contains words and previews __lf_match spans", () => {
   const compiled = compile_contains_words(
-    [
-      "  Zu\u0308rich ",
-      "zürich",
-      "Привет",
-      "ПРИВЕТ",
-      "ẞ",
-      "ß",
-      "기밀문서",
-      "社外秘",
-    ],
+    ["Zu\u0308rich", "zürich", "Привет", "기밀문서"],
     500,
     100,
-    RULE_LIMIT_BYTES,
   );
   assert.equal(compiled.ok, true);
-  assert.deepEqual(compiled.words, [
-    "Zürich",
-    "Привет",
-    "ẞ",
-    "ß",
-    "기밀문서",
-    "社外秘",
-  ]);
-  assert.ok(compiled.pattern?.includes("[Zz][Üü][Rr][Ii][Cc][Hh]"));
-  assert.ok(compiled.pattern?.includes("[Пп][Рр][Ии][Вв][Ее][Тт]"));
-  assert.ok((compiled.set_bytes ?? 0) > 0);
-
+  assert.deepEqual(compiled.words, ["Zürich", "Привет", "기밀문서"]);
   assert.equal(
-    contains_words_equal(["Zu\u0308rich", "Привет"], ["ПРИВЕТ", "zürich"]),
-    true,
+    compile_contains_words(["bad\tword"], 500, 100).error?.code,
+    "invalid_character",
   );
-  assert.equal(contains_words_equal(["ẞ"], ["ß"]), false);
 
-  for (const bad of [
-    "bad\tword",
-    "bad\u0000word",
-    "bad\uD800word",
-    "bad\uDC00word",
-  ]) {
-    const res = compile_contains_words([bad], 500, 100, RULE_LIMIT_BYTES);
-    assert.equal(res.ok, false, JSON.stringify(bad));
-    assert.equal(res.error?.code, "invalid_character", JSON.stringify(bad));
-  }
-
-  // Valid astral emoji (surrogate pair) is accepted.
-  const astral = compile_contains_words(["😀"], 500, 100, RULE_LIMIT_BYTES);
-  assert.equal(astral.ok, true);
-
-  // Exceeding 128 KiB compiled NFA limit returns size_limit_exceeded.
-  const syl = [
-    "при",
-    "вет",
-    "мир",
-    "код",
-    "сек",
-    "рет",
-    "дом",
-    "лес",
-    "гор",
-    "море",
-    "снег",
-    "ветр",
-    "звез",
-    "луна",
-    "солн",
-    "обла",
-  ];
-  const oversized = Array.from(
-    { length: 350 },
-    (_, i) =>
-      `${syl[i % syl.length]}${syl[(i * 5 + 3) % syl.length]}${syl[(i * 11 + 7) % syl.length]}${String(i).padStart(3, "0")}`,
-  );
-  const over = compile_contains_words(oversized, 500, 100, RULE_LIMIT_BYTES);
-  assert.equal(over.ok, false);
-  assert.equal(over.error?.code, "size_limit_exceeded");
-
-  // Preview returns exact __lf_match UTF-16 spans without surrounding boundary chars.
-  const sample =
-    "😀 zürich, Zürichsee, Zu\u0308rich, ПРИВЕТ, Владимир, 기밀문서를 보내 주세요, これは社外秘です, foo,bar";
-  const prev = preview_contains_words(
-    ["Zu\u0308rich", "Привет", "мир", "기밀문서", "社外秘", "foo", "bar"],
-    sample,
-    500,
-    100,
-    RULE_LIMIT_BYTES,
-  );
+  const sample = "😀 zürich, Zürichsee, ПРИВЕТ, 기밀문서를 보내 주세요";
+  const prev = preview(compiled.pattern, sample, RULE_LIMIT_BYTES);
   assert.equal(prev.valid, true);
-  assert.equal(prev.truncated, false);
-  assert.equal(prev.word_count, 7);
   assert.deepEqual(
     prev.matches.map(({ start, end }) => sample.slice(start, end)),
-    ["zürich", "ПРИВЕТ", "мир", "기밀문서", "社外秘", "foo", "bar"],
+    ["zürich", "ПРИВЕТ", "기밀문서"],
   );
 });

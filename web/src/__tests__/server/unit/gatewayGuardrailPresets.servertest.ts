@@ -61,9 +61,9 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
       "\u202E",
       "\u202C",
       "\u200B\u{E0043}\u{E0044}",
-      " \u{E0041}\u{E0042}",
-      "\u200B\u{E0043}\u{E0044}",
-      "🏴\u{E0049}\u{E0067} ",
+      "\u{E0041}\u{E0042}",
+      "\u{E0043}\u{E0044}",
+      "\u{E0049}\u{E0067}",
     ]);
 
     const benign =

@@ -1,8 +1,6 @@
 import {
   compile_contains_words as compileContainsWordsRule,
-  contains_words_equal as containsWordsEqual,
   preview as previewRegexRule,
-  preview_contains_words as previewContainsWordsRule,
   validate as validateRegexRules,
   type ValidationError,
 } from "@langfuse/ai-gateway-guardrail-rules";
@@ -128,6 +126,10 @@ const GATEWAY_MEMBER_ROLES = Object.values(Role).filter((role) =>
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DUPLICATE_NAME_MESSAGE = "A guardrail with this name already exists";
+// JS strings can hold lone UTF-16 surrogates that TextEncoder would turn into U+FFFD before WASM.
+const LONE_SURROGATE_REGEX = /\p{Cs}/u;
+const LONE_SURROGATE_ERROR_MESSAGE =
+  "Entries cannot contain control characters or invalid Unicode characters.";
 
 export type GatewayGuardrailDeleteTarget =
   | { type: "ids"; ids: string[] }
@@ -485,56 +487,49 @@ export class GatewayGuardrailService {
         truncated: false,
       };
     }
-    const result = previewRegexRule(
-      parsed.data,
-      params.text.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
-      GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
-    );
-    if (!result.valid) {
-      return {
-        valid: false,
-        error: result.error
-          ? formatRegexValidationError(result.error)
-          : "Enter a valid regular expression.",
-        errorCode: result.error?.code,
-        matches: [],
-        truncated: false,
-      };
-    }
-    return {
-      valid: true,
-      errorCode: undefined,
-      matches: result.matches,
-      truncated: result.truncated,
-    };
+    return runRegexPreview(parsed.data, params.text);
   }
 
   previewContainsWords(params: { words: string[]; text: string }) {
-    const result = previewContainsWordsRule(
-      params.words,
-      params.text.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
-      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
-      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
-      GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
-    );
-    if (!result.valid) {
+    if (params.words.some(hasLoneSurrogate)) {
       return {
         valid: false,
-        error: result.error
-          ? formatRegexValidationError(result.error)
+        error: LONE_SURROGATE_ERROR_MESSAGE,
+        errorCode: "invalid_character" as const,
+        wordCount: 0,
+        matches: [],
+        truncated: false,
+      };
+    }
+    const compiled = compileContainsWordsRule(
+      params.words,
+      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
+      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+    );
+    if (!compiled.ok) {
+      return {
+        valid: false,
+        error: compiled.error
+          ? formatRegexValidationError(compiled.error)
           : "Enter valid words or phrases.",
-        errorCode: result.error?.code,
-        wordCount: result.word_count,
+        errorCode: compiled.error?.code,
+        wordCount: compiled.words.length,
+        matches: [],
+        truncated: false,
+      };
+    }
+    if (!compiled.pattern) {
+      return {
+        valid: true,
+        errorCode: undefined,
+        wordCount: 0,
         matches: [],
         truncated: false,
       };
     }
     return {
-      valid: true,
-      errorCode: undefined,
-      wordCount: result.word_count,
-      matches: result.matches,
-      truncated: result.truncated,
+      ...runRegexPreview(compiled.pattern, params.text),
+      wordCount: compiled.words.length,
     };
   }
 
@@ -1192,6 +1187,35 @@ function assignmentKey(assignment: GatewayGuardrailAssignmentInput): string {
 
 const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
 
+function runRegexPreview(pattern: string, text: string) {
+  const result = previewRegexRule(
+    pattern,
+    text.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
+    GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
+  );
+  if (!result.valid) {
+    return {
+      valid: false,
+      error: result.error
+        ? formatRegexValidationError(result.error)
+        : "Enter a valid regular expression.",
+      errorCode: result.error?.code,
+      matches: [],
+      truncated: false,
+    };
+  }
+  return {
+    valid: true,
+    errorCode: undefined,
+    matches: result.matches,
+    truncated: result.truncated,
+  };
+}
+
+function hasLoneSurrogate(value: string) {
+  return LONE_SURROGATE_REGEX.test(value);
+}
+
 /** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
 function compileGuardrailConfigPatterns(config: {
   presets?: readonly string[];
@@ -1217,7 +1241,11 @@ function compileGuardrailConfigPatterns(config: {
       );
     }
   }
-  if (config.containsWords && config.containsWords.length > 0) {
+  if (
+    config.containsWords &&
+    config.containsWords.length > 0 &&
+    !config.containsWords.some(hasLoneSurrogate)
+  ) {
     const compiled = compileContainsWordsRule([...config.containsWords]);
     if (compiled.ok && compiled.pattern) {
       patterns.push(compiled.pattern);
@@ -1239,6 +1267,9 @@ function normalizeGuardrailConfig(input: {
   const secretPrefixes = [...new Set(input.secretPrefixes)];
   let containsWords: string[] = [];
   if (input.containsWords.length > 0) {
+    if (input.containsWords.some(hasLoneSurrogate)) {
+      throw new InvalidRequestError(LONE_SURROGATE_ERROR_MESSAGE);
+    }
     const compiled = compileContainsWordsRule(
       input.containsWords,
       GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
@@ -1307,13 +1338,16 @@ function isSameRegexRuleConfig(
     customRegex?: string;
   },
 ): boolean {
+  const nextWords = next.containsWords ?? [];
+  const sameContains =
+    !existing.containsWords.some(hasLoneSurrogate) &&
+    !nextWords.some(hasLoneSurrogate) &&
+    compileContainsWordsRule([...existing.containsWords]).pattern ===
+      compileContainsWordsRule([...nextWords]).pattern;
   return (
     isSameStringSet(existing.presets, next.presets) &&
     isSameStringSet(existing.secretPrefixes, next.secretPrefixes ?? []) &&
-    containsWordsEqual(
-      [...existing.containsWords],
-      [...(next.containsWords ?? [])],
-    ) &&
+    sameContains &&
     (existing.customRegex ?? undefined) === (next.customRegex ?? undefined)
   );
 }
