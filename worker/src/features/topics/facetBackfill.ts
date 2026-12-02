@@ -18,6 +18,7 @@ import {
   writeTopicFacetBackfill,
   writeTopicFacetBackfillTraces,
   type TopicFacetBackfillRecord,
+  TOPIC_FACET_BACKFILL_MAX_FITTING_MS,
 } from "@langfuse/shared/topics/server";
 import { env } from "../../env";
 import { traceKey } from "../eventsDispatch/traceEvents";
@@ -38,7 +39,8 @@ const SETTLED_SHARE = 0.9;
 // Spreads the re-summarize so the project's provider sees a steady trickle.
 const SPREAD_MS = 60 * 60_000;
 // Fails visibly if the refits never finish.
-const MAX_FITTING_MS = 45 * 60_000;
+// Past the 15 s per-pod facet cache, so no trace is summarized with the old version.
+const DISPATCH_DELAY_MS = 20_000;
 const MAX_FAILED_TICKS = 3;
 
 const isFinished = (status: string | undefined) =>
@@ -129,6 +131,11 @@ async function select(record: TopicFacetBackfillRecord, now: Date) {
   const dispatched = await dispatch(record, bounds, selected, now);
   await writeTopicFacetBackfillTraces(record, dispatched);
   record.total = dispatched.length;
+  record.refitRuleIds = rules
+    .filter((rule) =>
+      dispatched.some((traceId) => selected.get(traceId)?.includes(rule.id)),
+    )
+    .map(({ id }) => id);
   record.expected = Object.fromEntries(
     record.facets.map(({ facetId }) => [
       facetId,
@@ -206,7 +213,11 @@ async function dispatch(
         name: QueueJobs.EventsDispatchJob,
         payload: { traces },
       },
-      { jobId: id, delay: Math.round((index * SPREAD_MS) / batches.length) },
+      {
+        jobId: id,
+        delay:
+          DISPATCH_DELAY_MS + Math.round((index * SPREAD_MS) / batches.length),
+      },
     );
   }
   return candidates.map(({ trace }) => trace.traceId);
@@ -234,8 +245,9 @@ async function settle(record: TopicFacetBackfillRecord, now: Date) {
     now.getTime() < record.deadlineAt
   )
     return;
+  // A map that got no traces keeps its current topics.
   const rules = (await listTopicRules(projectId, { activeOnly: true })).filter(
-    (rule) => record.ruleIds.includes(rule.id),
+    (rule) => record.refitRuleIds.includes(rule.id),
   );
   for (const rule of rules)
     for (const facet of record.facets) {
@@ -257,6 +269,7 @@ async function settle(record: TopicFacetBackfillRecord, now: Date) {
           embeddingConfig: record.embeddingConfig,
           now,
           provisional: record.done < record.total,
+          smallSample: true,
         });
       else if (existing.status === "pending")
         await enqueueTopicRuleRefit(projectId, runId);
@@ -275,12 +288,17 @@ async function followFits(record: TopicFacetBackfillRecord, now: Date) {
     (id) => runs.find((run) => run.id === id)?.status,
   );
   if (statuses.every(isFinished)) {
-    const failed = runs.find((run) => run.status === "failed");
+    const failed = runs.filter((run) => run.status === "failed");
     const anyCompleted = runs.some((run) => run.status === "completed");
-    record.status = failed && !anyCompleted ? "failed" : "done";
+    record.status = failed.length > 0 && !anyCompleted ? "failed" : "done";
     if (record.status === "failed")
-      record.error = failed?.error ?? "The new maps could not be built.";
-  } else if (now.getTime() > record.deadlineAt + MAX_FITTING_MS) {
+      record.error = failed[0]?.error ?? "The new maps could not be built.";
+    else if (failed.length > 0)
+      record.error = `${failed.length} of ${runs.length} maps could not be rebuilt.`;
+  } else if (
+    now.getTime() >
+    record.deadlineAt + TOPIC_FACET_BACKFILL_MAX_FITTING_MS
+  ) {
     record.status = "failed";
     record.error = "The new maps did not finish in time.";
   }

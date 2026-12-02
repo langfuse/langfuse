@@ -559,8 +559,10 @@ export const topicsRouter = createTRPCRouter({
       readTopicFacetBackfill(input.projectId),
       listTopicRules(input.projectId, { activeOnly: true }),
     ]);
-    const running =
-      record && isTopicFacetBackfillActive(record) ? record.ruleIds : [];
+    const active = isTopicFacetBackfillActive(record);
+    const running = record && active ? record.ruleIds : [];
+    // A record past its time limit was lost, whatever status it still holds.
+    const lost = !!record && !active && record.status !== "done";
     return {
       updates,
       rules: rules
@@ -576,14 +578,15 @@ export const topicsRouter = createTRPCRouter({
           facetIds,
         })),
       backfill: record && {
-        status: record.status,
+        status: lost ? ("failed" as const) : record.status,
         total: record.total,
         done: record.done,
         startedAt: record.startedAt,
         deadlineAt: record.deadlineAt,
         facetIds: record.facetIds,
         ruleIds: record.ruleIds,
-        error: record.error,
+        error:
+          lost && !record.error ? "The update did not finish." : record.error,
       },
     };
   }),

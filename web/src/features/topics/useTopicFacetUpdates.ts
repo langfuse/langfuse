@@ -6,8 +6,9 @@ type ActivePhase = (typeof ACTIVE)[number];
 const isActive = (status: string | undefined): status is ActivePhase =>
   ACTIVE.some((phase) => phase === status);
 
-/** Pending built-in facet updates and a running backfill, polled while it runs. */
+/** Pending built-in facet updates, the latest backfill and the update action, polled while a backfill runs. */
 export function useTopicFacetUpdates(projectId: string) {
+  const utils = api.useUtils();
   const query = api.topics.facetUpdates.useQuery(
     { projectId },
     {
@@ -17,23 +18,44 @@ export function useTopicFacetUpdates(projectId: string) {
   );
   // Applied updates leave the pending list, so names come from all facets.
   const facets = api.topics.facets.useQuery({ projectId });
+  const apply = api.topics.applyFacetUpdates.useMutation({
+    onSuccess: () =>
+      Promise.all([
+        utils.topics.facetUpdates.invalidate({ projectId }),
+        utils.topics.facets.invalidate({ projectId }),
+        utils.topics.maps.invalidate({ projectId }),
+      ]),
+  });
   const data = query.data;
   const backfill = data?.backfill;
-  const progress =
-    data && backfill && isActive(backfill.status)
+  const facetNames = (backfill?.facetIds ?? []).map(
+    (id) => facets.data?.find((facet) => facet.id === id)?.name ?? "facet",
+  );
+  const status =
+    data && backfill
       ? {
-          facetNames: backfill.facetIds.map(
-            (id) =>
-              facets.data?.find((facet) => facet.id === id)?.name ?? "facet",
-          ),
+          facetNames,
           mapCount: backfill.ruleIds.length,
           phase: backfill.status,
           done: backfill.done,
           total: backfill.total,
           deadlineAt: backfill.deadlineAt,
+          error: backfill.error,
         }
       : null;
-  return { progress, offerLabel: progress ? null : offerLabel(data?.updates) };
+  // A clean finish needs no notice; failures stay visible while the record lasts.
+  const backfillStatus =
+    status && (isActive(status.phase) || status.error) ? status : null;
+  return {
+    data,
+    error: query.error?.message ?? null,
+    backfillStatus,
+    offerLabel:
+      backfillStatus && isActive(backfillStatus.phase)
+        ? null
+        : offerLabel(data?.updates),
+    apply,
+  };
 }
 
 function offerLabel(
