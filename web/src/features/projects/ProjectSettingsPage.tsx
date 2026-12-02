@@ -77,7 +77,6 @@ export function useProjectSettingsPages(): ProjectSettingsPageEntry[] {
     projectId: project?.id,
     scope: "projectGroups:read",
   });
-  // Same as organization settings: the tab stays up without the plan.
   const showGroups = canReadGroups;
   if (!project || !organization || !router.query.projectId) {
     return [];

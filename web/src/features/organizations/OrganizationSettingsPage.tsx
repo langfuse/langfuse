@@ -54,8 +54,6 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     organizationId: organization?.id,
     scope: "groups:read",
   });
-  // The tab stays visible without the plan so people can see what groups are.
-  // GroupsSettings explains that the plan does not include them.
   const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
   const canReadSettings = useHasOrganizationAccess({

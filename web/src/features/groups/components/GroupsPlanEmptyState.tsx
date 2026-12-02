@@ -8,10 +8,6 @@ import { useIsCloudBillingAvailable } from "@/src/ee/features/billing/utils/isCl
 const GROUPS_DOCS_HREF =
   "https://langfuse.com/docs/administration/scim-and-org-api";
 
-/**
- * Shown on the Groups settings pages when the organization can open them but
- * its plan does not include groups (`admin-api`).
- */
 export function GroupsPlanEmptyState() {
   const plan = usePlan();
   const isCloud = isCloudPlan(plan) ?? false;
