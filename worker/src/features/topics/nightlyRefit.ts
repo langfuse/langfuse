@@ -237,6 +237,10 @@ async function refitRuleFacet({
     });
     return false;
   }
+  // After a facet update, a quiet map would never reach the usual minimum and stop placing new traces.
+  const published = previous
+    ? null
+    : await getTopicRuleMap(projectId, ruleId, facet.facetId);
   await startRuleRefit({
     runId,
     projectId,
@@ -245,6 +249,7 @@ async function refitRuleFacet({
     embeddingConfig,
     now,
     priority: NIGHTLY_REFIT_PRIORITY,
+    smallSample: !!published && published.facetVersion < facet.version,
   });
   recordIncrement("langfuse.topics.nightly_refits", 1, { outcome: "started" });
   logger.info("Started nightly Topics refit", {
