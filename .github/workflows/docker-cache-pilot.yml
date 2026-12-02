@@ -2,16 +2,36 @@ name: Docker cache pilot
 
 on:
   workflow_dispatch:
+    inputs:
+      image:
+        description: Image to build
+        type: choice
+        default: all
+        options:
+          - all
+          - ai-gateway
+          - worker
 
 permissions:
   contents: read
 
 jobs:
   ai-gateway:
+    if: inputs.image == 'all' || inputs.image == 'ai-gateway'
     uses: ./.github/workflows/_docker-cache-pilot.yml
     permissions:
       contents: read
       id-token: write
     with:
       directory: ai-gateway
+      workspace: ${{ vars.LANGFUSE_DOCKER_CACHE_WORKSPACE }}
+
+  worker:
+    if: inputs.image == 'all' || inputs.image == 'worker'
+    uses: ./.github/workflows/_docker-cache-pilot.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      directory: worker
       workspace: ${{ vars.LANGFUSE_DOCKER_CACHE_WORKSPACE }}
