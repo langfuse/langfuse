@@ -57,6 +57,13 @@ export async function readTopicRuleSetup(
   return value ? (JSON.parse(value) as TopicRuleSetup) : null;
 }
 
+export async function clearTopicRuleSetup(
+  projectId: string,
+  ruleId: string,
+): Promise<void> {
+  await redis?.del(setupKey(projectId, ruleId), tracesKey(projectId, ruleId));
+}
+
 const expiresAt = (startedAt: string) =>
   Date.parse(startedAt) + TOPIC_RULE_SETUP_TTL_MS;
 

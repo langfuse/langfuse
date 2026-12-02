@@ -34,7 +34,6 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
 import { EvaluatorsEmptyState } from "../components/EvaluatorsEmptyState/EvaluatorsEmptyState";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { Skeleton } from "@/src/components/ui/skeleton";
 import { EvaluatorActionsCell } from "../components/Evaluators/EvaluatorActionsCell/EvaluatorActionsCell";
 import {
   EvaluatorBulkDeleteDialogController,
@@ -433,7 +432,7 @@ function EvaluatorsPageContent({
             !row.original.blockedAt &&
             row.original._count.assignments > 0
           ) {
-            return <Skeleton className="h-4 w-16" />;
+            return <div className="bg-skeleton h-4 w-16 rounded-md" />;
           }
           return (
             <EvaluatorStatusBadge

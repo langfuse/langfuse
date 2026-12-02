@@ -1,4 +1,3 @@
-/* eslint-disable @repo/storybook-play-no-implementation-detail-assertions */
 import { Keyboard, Play } from "@langfuse/icons";
 import { expect, within } from "storybook/test";
 
@@ -87,6 +86,20 @@ export const BesideTextAndIcons = meta.story({
   ),
 });
 
+/** Shift and option symbols (Mac) stay letter size beside a letter-only hint. */
+export const ShiftAndOption = meta.story({
+  render: () => (
+    <div className="flex flex-col gap-3">
+      {(["default", "sm", "xs"] as const).map((size) => (
+        <div key={size} className="flex items-center gap-4">
+          <KeyboardShortcut size={size} keys={["Shift", "Alt", "F"]} />
+          <KeyboardShortcut size={size} keys={["F"]} />
+        </div>
+      ))}
+    </div>
+  ),
+});
+
 export const TestRendersMultipleKeys = meta.story({
   name: "(Test) Renders Multiple Keys",
   args: {
@@ -98,8 +111,6 @@ export const TestRendersMultipleKeys = meta.story({
     const shortcut = canvas.getByText(modLabel).closest("kbd");
 
     await expect(shortcut).toBeInTheDocument();
-    await expect(shortcut).toHaveClass("inline-flex");
-    await expect(shortcut).not.toHaveClass("hidden");
     await expect(shortcut).toHaveTextContent(`${modLabel}↵`);
     await expect(shortcut?.querySelectorAll("span")).toHaveLength(2);
   },

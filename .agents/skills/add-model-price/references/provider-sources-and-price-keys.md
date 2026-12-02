@@ -59,6 +59,13 @@ Model Availability" in `automated-audit.md` for the removal criteria.
 - **OpenAI Fast-mode "Specialized models" section** — Codex-family Fast-mode
   prices (for example `gpt-5.3-codex`) appear only in this section of the
   aggregate table, not on the model's own page.
+- **Catalog pages can hallucinate a model ID that does not exist** — a
+  `developers.openai.com/api/docs/models/all` summary once asserted a
+  `gpt-6.2-terra` row (quoting an icon filename that didn't match its own
+  quoted heading); its own per-model page 404s. Before adding or trusting a
+  model ID seen only in a catalog/listing summary, fetch
+  `developers.openai.com/api/docs/models/<model-id>` directly and confirm it
+  returns that exact model, not a 404.
 - **`gpt-5-chat-latest`** — Absent from the aggregate table; confirm it on its
   own model page.
 - **OpenAI Standard vs. Fine-tuning tables** — Base models with a legacy
@@ -222,9 +229,7 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   cache-read rate, not always 10% of input (Argon/Carbon price it at 5%).
   Thinking is billed at the output rate; pricing is flat across the full 1M
   context (no Large Context tier). All four are in `googleAIStudioModels`
-  only, pending Vertex AI lifecycle confirmation. Argon and Carbon share one
-  introductory-pricing schedule (see Scheduled Changes); Neon and Hydrogen
-  have no announced step.
+  only, pending Vertex AI lifecycle confirmation.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
@@ -293,9 +298,8 @@ need action.
 
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-11-21 | `gpt-5.6-sol` promotional pricing is guaranteed only through this date. Re-check its price.                                                                                                                                                                                      |
-| 2026-11-30 | `claude-sonnet-4-5-20250929` retires. Remove it from `anthropicModels`.                                                                                                                                                                                                          |
-| 2026-12-01 | `gemini-4-argon` and `gemini-4-carbon` introductory pricing ($2/$10/$0.10 Standard, $3.60/$18/$0.18 Priority) step up to $4/$20/$0.20 Standard, $7.20/$36/$0.36 Priority.                                                                                                        |
+| 2026-12-01 | `gemini-2.5-pro` and `gemini-2.5-flash` are confirmed deprecated and no longer selectable in Google AI Studio (auto-routing to `gemini-3.8-flash` and `gemini-3.5-flash-lite` respectively, per `aistudio.google.com/docs/models`). `gemini-2.5-flash` is the current first (default) entry of `googleAIStudioModels` and `gemini-2.5-pro` (next in the array) shares the same status, so removing both at once needs a human to pick the new default; report it as unresolved instead of silently promoting another entry. Check the Vertex AI lifecycle page separately before touching `vertexAIModels` (AI Studio and Vertex retire on different schedules; Vertex's lifecycle page remains unreachable, see "Official Model Lifecycle Sources"). |
+| 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`.                                                                         |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma, type Prisma } from "../../db";
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
+import { LangfuseNotFoundError } from "../../errors/NotFoundError";
 import { BatchActionStatus } from "../../features/batchAction/types";
 import {
   topicExecutionInputSchema,
@@ -293,7 +294,8 @@ export async function writeTopicExecution(
   await prisma.$transaction(async (tx) => {
     await lockExecution(tx, projectId, id);
     const current = await storedExecution(projectId, id, tx);
-    if (!current) throw new Error("Topics execution does not exist.");
+    if (!current)
+      throw new LangfuseNotFoundError("Topics execution does not exist.");
     const state = batchMetadata(current);
     const facetKeys = new Set(execution.facets.map(facetKey));
     if (
@@ -346,7 +348,8 @@ export async function writeTopicSnapshotSummarizing(
   await prisma.$transaction(async (tx) => {
     await lockExecution(tx, projectId, executionId);
     const current = await storedExecution(projectId, executionId, tx);
-    if (!current) throw new Error("Topics execution does not exist.");
+    if (!current)
+      throw new LangfuseNotFoundError("Topics execution does not exist.");
     await tx.batchAction.update({
       where: { projectId, id: executionId },
       data: {
@@ -356,5 +359,28 @@ export async function writeTopicSnapshotSummarizing(
         } satisfies BatchMetadata),
       },
     });
+  });
+}
+
+export async function deleteTopicAnalysis(
+  projectId: string,
+  executionId: string,
+): Promise<{ id: string; label: string }> {
+  topicIdSchema.parse(projectId);
+  topicIdSchema.parse(executionId);
+  return prisma.$transaction(async (tx) => {
+    await lockExecution(tx, projectId, executionId);
+    const row = await storedExecution(projectId, executionId, tx);
+    const input = row ? storedInput(batchMetadata(row).inputSettings) : null;
+    if (!row || !input || input.operation !== "update" || !input.analysis)
+      throw new LangfuseNotFoundError(
+        "Topics snapshot not found in this project.",
+      );
+    await tx.batchAction.delete({ where: { projectId, id: executionId } });
+    // TopicClusteringRun has no FK on batchActionId, so delete its rows explicitly.
+    await tx.topicClusteringRun.deleteMany({
+      where: { projectId, batchActionId: executionId },
+    });
+    return { id: executionId, label: input.analysis.label };
   });
 }

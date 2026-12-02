@@ -4,6 +4,7 @@ import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
@@ -14,7 +15,6 @@ import {
   protectedOrganizationProcedureWithoutTracing,
 } from "@/src/server/api/trpc";
 import { env } from "@/src/env.mjs";
-import { canReadGatewayModels } from "@/src/features/ai-gateway/fns/canReadGatewayModels";
 import { getProductBaseUrl } from "@/src/utils/base-url";
 import {
   GatewayConnectionStatus,
@@ -30,7 +30,6 @@ import {
   GatewayApiKeyService,
   gatewayApiKeyCreatorScopes,
 } from "./apiKey/gatewayApiKeyService";
-import { requireGatewayEnabledForOrganization } from "./availability";
 import { getGatewayBaseUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/getGatewayBaseUrl";
 import {
   MAX_MEMBER_SEARCH_LENGTH,
@@ -44,7 +43,9 @@ import {
   getGatewayUsageScope,
   requireGatewayAdmin,
   requireGatewayInvoke,
+  requireGatewayRead,
 } from "./gatewayAccess";
+import { gatewayGuardrailRouter } from "./guardrails/gatewayGuardrailRouter";
 import {
   GATEWAY_SPEND_BUDGET_ALERT_THRESHOLDS,
   type GatewaySpendBudgetAlertThreshold,
@@ -59,10 +60,16 @@ import { GatewaySpendLimitService } from "./spendLimits/gatewaySpendLimitService
 import { GatewaySpendLimitRepository } from "./spendLimits/gatewaySpendLimitRepository";
 import { GatewayTeamService } from "./team/gatewayTeamService";
 import {
+  gatewayApiFormats,
   GatewayMetadataSchema,
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { isGatewayAzureManagedIdentityEnabled } from "@/src/features/ai-gateway/server/provider/azure";
+import {
+  getGatewayBedrockCrossAccountRole,
+  getGatewayBedrockExternalId,
+} from "@/src/features/ai-gateway/server/provider/bedrock";
 import { GatewayModelCatalogService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelCatalogService";
 import { GatewayProviderService } from "@/src/features/ai-gateway/server/provider/connection/gatewayProviderService";
 import { ProviderCredentialRejectedError } from "@/src/features/ai-gateway/server/provider/connection/ProviderCredentialRejectedError";
@@ -155,40 +162,8 @@ function requireBudgetScopeAccess(
   requireGatewayInvoke({ session, orgId });
 }
 
-function requireGatewayRead(params: { session: Session; orgId: string }) {
-  requireGatewayEnabledForOrganization(params.orgId);
-  const canManageGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:manage",
-  });
-  const canReadGateway = hasOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
-  if (
-    !canReadGatewayModels({
-      organizationId: params.orgId,
-      demoOrganizationId: env.NEXT_PUBLIC_DEMO_ORG_ID,
-      canReadGateway,
-      canManageGateway,
-    })
-  ) {
-    throwIfNoOrganizationAccess({
-      session: params.session,
-      organizationId: params.orgId,
-      scope: "gateway:manage",
-    });
-  }
-  throwIfNoOrganizationAccess({
-    session: params.session,
-    organizationId: params.orgId,
-    scope: "gateway:read",
-  });
-}
-
 export const aiGatewayRouter = createTRPCRouter({
+  guardrails: gatewayGuardrailRouter,
   getConfig: protectedOrganizationProcedure
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
@@ -262,7 +237,8 @@ export const aiGatewayRouter = createTRPCRouter({
           connection.provider === "BEDROCK" ||
           connection.provider === "OPENROUTER" ||
           connection.provider === "VERCEL" ||
-          connection.provider === "AZURE"
+          connection.provider === "AZURE" ||
+          connection.provider === "ALIBABA_CLOUD"
         ) {
           return ["OPENAI", "ANTHROPIC"] satisfies GatewayApiFamily[];
         }
@@ -395,6 +371,43 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** The deployment's AWS cross-account role ARN that Bedrock IAM roles must trust, or null when unconfigured. */
+  getBedrockCrossAccountRole: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return getGatewayBedrockCrossAccountRole();
+    }),
+
+  /** Whether self-hosted Azure managed identity auth is enabled on this deployment. */
+  getAzureManagedIdentityAvailability: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return { enabled: isGatewayAzureManagedIdentityEnabled() };
+    }),
+
+  /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
+  getBedrockExternalId: protectedOrganizationProcedureWithoutTracing
+    .input(
+      organizationInput.extend({
+        nonce: z.uuid(),
+        /** An edited connection or guardrail keeps the external ID it was saved with. */
+        connectionId: z.string().optional(),
+        guardrailId: z.string().optional(),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return getGatewayBedrockExternalId({
+        prisma: ctx.prisma,
+        organizationId: input.orgId,
+        nonce: input.nonce,
+        connectionId: input.connectionId,
+        guardrailId: input.guardrailId,
+      });
+    }),
+
   testConnection: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
@@ -403,6 +416,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -419,6 +433,7 @@ export const aiGatewayRouter = createTRPCRouter({
           config: input.config,
           baseURL: input.baseURL,
           extraHeaders: input.extraHeaders,
+          bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         });
         return { success: true as const, modelListingDenied };
       } catch (error) {
@@ -441,6 +456,7 @@ export const aiGatewayRouter = createTRPCRouter({
         provider: z.enum(GatewayProvider),
         credential: z.string().min(1),
         config: GatewayProviderConfigSchema.optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
       }),
     )
@@ -454,6 +470,7 @@ export const aiGatewayRouter = createTRPCRouter({
         config: input.config,
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
       return connection;
@@ -465,6 +482,7 @@ export const aiGatewayRouter = createTRPCRouter({
         id: z.string(),
         name: connectionNameSchema.optional(),
         credential: z.string().min(1).optional(),
+        bedrockExternalIdNonce: z.uuid().optional(),
         ...connectionEndpointInput,
         status: z
           .enum([
@@ -484,6 +502,7 @@ export const aiGatewayRouter = createTRPCRouter({
         baseURL: input.baseURL,
         extraHeaders: input.extraHeaders,
         status: input.status,
+        bedrockExternalIdNonce: input.bedrockExternalIdNonce,
         session: ctx.session,
       });
     }),
@@ -566,16 +585,25 @@ export const aiGatewayRouter = createTRPCRouter({
     }),
 
   listModelConnections: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({ session: ctx.session, orgId: input.orgId });
       return new GatewayModelCatalogService(ctx.prisma).listModelConnections(
         input.orgId,
+        { apiFormat: input.apiFormat },
       );
     }),
 
   refreshModels: protectedOrganizationProcedure
-    .input(organizationInput)
+    .input(
+      organizationInput.extend({
+        apiFormat: z.enum(gatewayApiFormats).optional(),
+      }),
+    )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({
         session: ctx.session,
@@ -589,8 +617,12 @@ export const aiGatewayRouter = createTRPCRouter({
       const catalogService = new GatewayModelCatalogService(ctx.prisma);
       // Readers see disabled models too; `listModelConnections` tells them which are enabled.
       return canManageGateway
-        ? await catalogService.refreshAllModels(input.orgId)
-        : await catalogService.listAllModels(input.orgId);
+        ? await catalogService.refreshAllModels(input.orgId, false, {
+            apiFormat: input.apiFormat,
+          })
+        : await catalogService.listAllModels(input.orgId, {
+            apiFormat: input.apiFormat,
+          });
     }),
 
   getConnectionModels: protectedOrganizationProcedure
@@ -600,6 +632,27 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayModelCatalogService(ctx.prisma).refreshModels({
         organizationId: input.orgId,
         connectionId: input.id,
+      });
+    }),
+
+  getModelPrices: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        models: z
+          .array(z.string().min(1).max(500))
+          .max(GATEWAY_MODEL_PRICES_BATCH_LIMIT),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "organizationModels:read",
+      });
+      return new GatewayModelCatalogService(ctx.prisma).getModelPrices({
+        organizationId: input.orgId,
+        models: input.models,
       });
     }),
 
@@ -785,6 +838,28 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
+  /** Zeros the current period's spend for one key or user budget while keeping its limit. */
+  resetSpendLimit: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        scope: gatewaySpendLimitScopeInput,
+        subjectId: z.string().min(1),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      await new GatewaySpendLimitService(ctx.prisma).resetForSubject({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
+        scope: input.scope,
+        subjectId: input.subjectId,
+        session: ctx.session,
+      });
+    }),
+
   /** Every key or user matching a search and status, for the spend chart when all of them are selected. */
   listMatchingBudgetSubjects: protectedOrganizationProcedure
     .input(
@@ -858,6 +933,20 @@ export const aiGatewayRouter = createTRPCRouter({
         organizationId: input.orgId,
         limit: input.spendLimit,
         session: ctx.session,
+      });
+    }),
+
+  /** Broadest exceeded spend budget blocking the caller's traffic and, for non-managers, their own user-level budget. */
+  getBudgetStatus: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      return new GatewaySpendLimitService(ctx.prisma).getBudgetStatus({
+        organizationId: input.orgId,
+        usageScope: getGatewayUsageScope({
+          session: ctx.session,
+          orgId: input.orgId,
+        }),
       });
     }),
 

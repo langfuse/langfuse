@@ -1,3 +1,4 @@
+/* eslint-disable @repo/no-length-as-boolean */
 import { compactEvents } from "@ag-ui/client";
 import { EventType } from "@ag-ui/core";
 

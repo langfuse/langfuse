@@ -1048,6 +1048,141 @@ async fn bedrock_connections_only_reach_the_regional_runtime_path_of_their_forma
     }
 }
 
+fn bedrock_sigv4_auth(region: &str) -> Value {
+    json!({
+        "type": "aws-sigv4",
+        "access_key_id": "ASIA-SIGV4-KEY-ID",
+        "secret_access_key": "sigv4-secret-access-key",
+        "session_token": "sigv4-session-token",
+        "region": region,
+        "service": "bedrock"
+    })
+}
+
+#[tokio::test]
+async fn bedrock_connections_and_guardrails_accept_aws_sigv4_auth() {
+    for (api_format, base_url, region) in [
+        (
+            ApiFormat::OpenAiResponses,
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1",
+            "us-east-1",
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1",
+            "eu-central-1",
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://bedrock-runtime.us-gov-west-1.amazonaws.com/anthropic/v1",
+            "us-gov-west-1",
+        ),
+    ] {
+        let mut body = bedrock_success(api_format.as_str(), base_url, &bedrock_sigv4_auth(region));
+        body["guardrails"] = json!([{
+            "id": "gr-bedrock-role",
+            "name": "Bedrock role guardrail",
+            "type": "bedrock",
+            "action": "enforce",
+            "scope": "last_turn",
+            "patterns": [],
+            "guardrail_id": "abc123def",
+            "guardrail_version": "1",
+            "region": region,
+            "auth": bedrock_sigv4_auth(region)
+        }]);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "bedrock:model",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            context.connection().credential(),
+            ProviderCredential::AwsSigV4(_)
+        ));
+        let debug = format!("{context:?}");
+        for secret in [
+            "ASIA-SIGV4-KEY-ID",
+            "sigv4-secret-access-key",
+            "sigv4-session-token",
+        ] {
+            assert!(!debug.contains(secret), "context debug leaked {secret}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn bedrock_sigv4_rejects_mismatched_regions_services_and_ambiguous_guardrails() {
+    let us_east = "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1";
+    let mut wrong_service = bedrock_sigv4_auth("us-east-1");
+    wrong_service["service"] = json!("s3");
+    let mut empty_token = bedrock_sigv4_auth("us-east-1");
+    empty_token["session_token"] = json!("");
+    let mut unknown_field = bedrock_sigv4_auth("us-east-1");
+    unknown_field["extra"] = json!(true);
+
+    for invalid in [
+        bedrock_success(
+            "openai.responses",
+            us_east,
+            &bedrock_sigv4_auth("us-west-2"),
+        ),
+        bedrock_success("openai.responses", us_east, &wrong_service),
+        bedrock_success("openai.responses", us_east, &empty_token),
+        bedrock_success("openai.responses", us_east, &unknown_field),
+        {
+            let mut openai = success("project-1", "unused");
+            openai["connection"]["auth"] = bedrock_sigv4_auth("us-east-1");
+            openai
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-bad-region",
+                "name": "Bad region",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "auth": bedrock_sigv4_auth("eu-west-1")
+            }]);
+            body
+        },
+        {
+            let mut body = success("project-1", "provider-token");
+            body["guardrails"] = json!([{
+                "id": "gr-both",
+                "name": "Both",
+                "type": "bedrock",
+                "action": "enforce",
+                "patterns": [],
+                "guardrail_id": "abc123",
+                "guardrail_version": "1",
+                "region": "us-east-1",
+                "api_key": "bearer-key",
+                "auth": bedrock_sigv4_auth("us-east-1")
+            }]);
+            body
+        },
+    ] {
+        assert_invalid_context_for(invalid, ApiFormat::OpenAiResponses).await;
+    }
+}
+
 fn openrouter_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
     let mut body = bedrock_success(api_format, base_url, auth);
     body["connection"]["provider"] = json!("openrouter");
@@ -1188,6 +1323,7 @@ async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
         (ApiFormat::OpenAiChatCompletions, &openai, &bearer),
         (ApiFormat::OpenAiEmbeddings, &openai, &bearer),
         (ApiFormat::AnthropicMessages, &anthropic, &x_api_key),
+        (ApiFormat::AnthropicMessages, &anthropic, &bearer),
     ] {
         let body = azure_success(api_format.as_str(), base_url, auth);
         let web = FakeWeb::start(move |_| {
@@ -1219,7 +1355,6 @@ async fn azure_connections_reach_their_resource_on_the_path_of_their_format() {
         (ApiFormat::OpenAiResponses, anthropic.clone(), &bearer),
         (ApiFormat::AnthropicMessages, openai.clone(), &x_api_key),
         (ApiFormat::OpenAiResponses, openai.clone(), &x_api_key),
-        (ApiFormat::AnthropicMessages, anthropic.clone(), &bearer),
         (ApiFormat::OpenAiResponses, RESOURCE.to_owned(), &bearer),
         (
             ApiFormat::OpenAiResponses,
@@ -1363,6 +1498,8 @@ async fn vertex_connections_only_reach_the_openai_compatible_endpoint_of_their_l
     let bearer = json!({"type": "Bearer", "token": "vertex-access-token"});
     for base_url in [
         GLOBAL,
+        "https://aiplatform.us.rep.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://aiplatform.eu.rep.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
         "https://europe-west4-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
     ] {
         let body = vertex_success("openai.chat-completions", base_url, &bearer);
@@ -1389,47 +1526,174 @@ async fn vertex_connections_only_reach_the_openai_compatible_endpoint_of_their_l
 
     let x_api_key =
         json!({"type": "x-api-key", "header": "x-api-key", "value": "vertex-access-token"});
+    for (api_format, auth) in [
+        (ApiFormat::OpenAiChatCompletions, &x_api_key),
+        (ApiFormat::OpenAiResponses, &bearer),
+        (ApiFormat::AnthropicMessages, &bearer),
+    ] {
+        let body = vertex_success(api_format.as_str(), GLOBAL, auth);
+        assert_invalid_context_for(body, api_format).await;
+    }
+
+    // The host's location must match the path's.
+    for base_url in [
+        "https://us-central1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://aiplatform.us.rep.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://us-aiplatform.googleapis.com/v1/projects/my-project/locations/us/endpoints/openapi",
+        "https://eu-aiplatform.googleapis.com/v1/projects/my-project/locations/eu/endpoints/openapi",
+        "https://aiplatform.us-central1.rep.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+        "https://aiplatform.ap.rep.googleapis.com/v1/projects/my-project/locations/ap/endpoints/openapi",
+        "https://attacker.example/x-aiplatform.googleapis.com/v1/projects/my-project/locations/x/endpoints/openapi",
+        "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi/",
+        "https://aiplatform.googleapis.com/v1/projects/a/b/locations/global/endpoints/openapi",
+        "http://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi",
+    ] {
+        let body = vertex_success("openai.chat-completions", base_url, &bearer);
+        assert_invalid_context_for(body, ApiFormat::OpenAiChatCompletions).await;
+    }
+}
+
+fn alibaba_cloud_success(api_format: &str, base_url: &str, auth: &Value) -> Value {
+    let mut body = bedrock_success(api_format, base_url, auth);
+    body["connection"]["provider"] = json!("alibaba_cloud");
+    body
+}
+
+#[tokio::test]
+async fn alibaba_cloud_connections_route_legacy_and_workspace_hosts_per_format() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
     for (api_format, base_url, auth) in [
-        (ApiFormat::OpenAiChatCompletions, GLOBAL, &x_api_key),
-        (ApiFormat::OpenAiResponses, GLOBAL, &bearer),
-        (ApiFormat::AnthropicMessages, GLOBAL, &bearer),
-        // The host's location must match the path's.
         (
-            ApiFormat::OpenAiChatCompletions,
-            "https://us-central1-aiplatform.googleapis.com/v1/projects/my-project/locations/europe-west4/endpoints/openapi",
+            ApiFormat::OpenAiResponses,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
             &bearer,
         ),
         (
             ApiFormat::OpenAiChatCompletions,
-            "https://aiplatform.googleapis.com/v1/projects/my-project/locations/us-central1/endpoints/openapi",
+            "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiEmbeddings,
+            "https://dashscope-us.aliyuncs.com/compatible-mode/v1",
             &bearer,
         ),
         (
             ApiFormat::OpenAiChatCompletions,
-            "https://attacker.example/x-aiplatform.googleapis.com/v1/projects/my-project/locations/x/endpoints/openapi",
+            "https://cn-hongkong.dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiResponses,
+            "https://llm-abc123.eu-central-1.maas.aliyuncs.com/compatible-mode/v1",
             &bearer,
         ),
         (
             ApiFormat::OpenAiChatCompletions,
-            "https://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi/",
+            "https://llm-abc123.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://llm-abc123.ap-southeast-1.maas.aliyuncs.com/apps/anthropic/v1",
+            &x_api_key,
+        ),
+    ] {
+        let body = alibaba_cloud_success(api_format.as_str(), base_url, auth);
+        let web = FakeWeb::start(move |_| {
+            let body = body.clone();
+            async move { response(body) }
+        })
+        .await;
+        let context = web
+            .control_plane()
+            .resolve_at(
+                GATEWAY_KEY,
+                api_format,
+                "alibaba:qwen4-max",
+                0,
+                NOW_TIME,
+                REQUEST_ID,
+            )
+            .await
+            .unwrap();
+        assert_eq!(context.connection().provider().as_str(), "alibaba_cloud");
+        assert_eq!(context.connection().base_url(), base_url);
+        assert!(!context.connection().has_custom_base_url());
+    }
+}
+
+#[tokio::test]
+async fn alibaba_cloud_connections_reject_invalid_formats_hosts_and_auth() {
+    let bearer = json!({"type": "Bearer", "token": "sk-alibaba-test"});
+    let x_api_key = json!({"type": "x-api-key", "header": "x-api-key", "value": "sk-alibaba-test"});
+    for (api_format, base_url, auth) in [
+        (
+            ApiFormat::OpenAiDecisions,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
             &bearer,
         ),
         (
             ApiFormat::OpenAiChatCompletions,
-            "https://aiplatform.googleapis.com/v1/projects/a/b/locations/global/endpoints/openapi",
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::AnthropicMessages,
+            "https://dashscope-intl.aliyuncs.com/apps/anthropic/v1",
             &bearer,
         ),
         (
             ApiFormat::OpenAiChatCompletions,
-            "http://aiplatform.googleapis.com/v1/projects/my-project/locations/global/endpoints/openapi",
+            "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &x_api_key,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://eu-central-1.dashscope.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://llm-abc123.us-west-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://-bad.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://a.b.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "https://attacker.example/dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            &bearer,
+        ),
+        (
+            ApiFormat::OpenAiChatCompletions,
+            "http://dashscope-intl.aliyuncs.com/compatible-mode/v1",
             &bearer,
         ),
     ] {
-        assert_invalid_context_for(
-            vertex_success(api_format.as_str(), base_url, auth),
-            api_format,
-        )
-        .await;
+        let body = alibaba_cloud_success(api_format.as_str(), base_url, auth);
+        assert_invalid_context_for(body, api_format).await;
     }
 }
 

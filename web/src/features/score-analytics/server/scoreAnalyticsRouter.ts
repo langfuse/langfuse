@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { z } from "zod";
 
 import {
@@ -13,6 +14,7 @@ import {
 import { buildEstimateQuery } from "./buildEstimateQuery";
 import { buildScoreComparisonQuery } from "./buildScoreComparisonQuery";
 
+/** @internal */
 export const createScoreAnalyticsRouter = ({
   adaptiveFinalThreshold = 100_000,
   samplingThreshold = 100_000,

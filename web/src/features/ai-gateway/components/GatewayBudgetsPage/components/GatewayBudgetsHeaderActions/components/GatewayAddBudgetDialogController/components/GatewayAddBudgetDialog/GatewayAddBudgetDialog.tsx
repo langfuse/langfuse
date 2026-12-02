@@ -1,4 +1,4 @@
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, useId, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { AsyncMultiSelectTagInput } from "@/src/components/design-system/AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
 import {
   GATEWAY_SPEND_TABS,
@@ -48,7 +48,9 @@ const gatewayAddBudgetFormSchema = z.object({
 type GatewayAddBudgetFormValues = z.infer<typeof gatewayAddBudgetFormSchema>;
 
 type TargetPicker = {
-  options: ComponentProps<typeof AsyncMultiSelectTagInput<string>>["options"];
+  options: NonNullable<
+    ComponentProps<typeof ControlledMultiSelectTagInput<string>>["options"]
+  >;
   search: string;
   onSearchChange: (query: string) => void;
   isLoading: boolean;
@@ -61,6 +63,8 @@ type GatewayAddBudgetDialogProps = {
   initialTargets: GatewayAddBudgetFormValues["targets"];
   /** Why a budget cannot be added; undefined when it can. */
   unavailableReason?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview. */
+  modelsHref?: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   onSubmit: (budget: {
@@ -75,6 +79,7 @@ export function GatewayAddBudgetDialog({
   targetPicker,
   initialTargets,
   unavailableReason,
+  modelsHref,
   errorMessage,
   isSubmitting,
   onSubmit,
@@ -83,6 +88,7 @@ export function GatewayAddBudgetDialog({
   const targetsId = useId();
   const targetsDescriptionId = useId();
   const targetsErrorId = useId();
+  const [targetsOpen, setTargetsOpen] = useState(false);
   const form = useForm<GatewayAddBudgetFormValues>({
     resolver: zodResolver(gatewayAddBudgetFormSchema),
     defaultValues: {
@@ -151,7 +157,11 @@ export function GatewayAddBudgetDialog({
                     </p>
                   </div>
                   <div className="flex flex-col gap-1">
-                    <AsyncMultiSelectTagInput
+                    <ControlledMultiSelectTagInput
+                      openState={{
+                        open: targetsOpen,
+                        onOpenChange: setTargetsOpen,
+                      }}
                       id={targetsId}
                       value={field.value}
                       onValueChange={field.onChange}
@@ -190,6 +200,7 @@ export function GatewayAddBudgetDialog({
             subject={GATEWAY_SPEND_TABS[targetType].subject}
             control={form.control}
             disabledReason={unavailableReason}
+            modelsHref={modelsHref}
           />
           {errorMessage !== null ? (
             <Banner variant="error" title="Budgets could not be added">

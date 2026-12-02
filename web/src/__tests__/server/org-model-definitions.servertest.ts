@@ -1,4 +1,7 @@
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { env } from "@/src/env.mjs";
+import { type Session } from "next-auth";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
@@ -14,6 +17,7 @@ import {
 import { GetTraceV1Response } from "@/src/features/public-api/types/traces";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
+import { type Action } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   createEvent,
@@ -29,7 +33,7 @@ import {
   getObservationsTableWithModelData,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 type ModelOwner =
   | { scope: "LANGFUSE" }
@@ -66,14 +70,19 @@ const createModel = async (
   return id;
 };
 
-const createCaller = (orgId: string, projectId: string) => {
+const createCaller = (
+  orgId: string,
+  projectId: string,
+  role: "OWNER" | "ADMIN" | "MEMBER" | "VIEWER" = "OWNER",
+  deniedActions: Action[] = [],
+) => {
   const session = createSession({
     user: { id: `user-${v4()}`, name: "Org models test user" },
     organizations: [
       {
         id: orgId,
         name: orgId,
-        role: "OWNER",
+        role,
         plan: "cloud:team",
         projects: [
           {
@@ -86,7 +95,10 @@ const createCaller = (orgId: string, projectId: string) => {
       },
     ],
   });
-  const ctx = createInnerTRPCContext({ session, headers: {} });
+  const ctx = createInnerTRPCContext({
+    session: withoutActions(session, deniedActions),
+    headers: {},
+  });
   return appRouter.createCaller({ ...ctx, prisma });
 };
 
@@ -269,28 +281,293 @@ describe("organization model definitions", () => {
         }),
       ).rejects.toThrow("Model not found");
     });
+
+    it("marks definitions whose name a higher-precedence scope also defines", async () => {
+      const caller = createCaller(orgA.orgId, orgA.projectId);
+      const { models } = await caller.models.getAll({
+        projectId: orgA.projectId,
+        page: 0,
+        limit: 100,
+        searchString: suffix,
+      });
+
+      expect(
+        Object.fromEntries(models.map((m) => [m.id, m.isOverridden])),
+      ).toEqual({
+        [ids.projectA1Shared]: false,
+        [ids.orgAShared]: true,
+        [ids.langfuseShared]: true,
+        [ids.orgAOnly]: false,
+      });
+    });
+
+    it("pages definitions across scopes with a stable total", async () => {
+      const caller = createCaller(orgA.orgId, orgA.projectId);
+      const getPage = (page: number, limit: number) =>
+        caller.models.getAll({
+          projectId: orgA.projectId,
+          page,
+          limit,
+          searchString: suffix,
+        });
+
+      const all = await getPage(0, 100);
+      const pages = await Promise.all([0, 1, 2].map((p) => getPage(p, 3)));
+
+      expect(pages.map((p) => p.models.length)).toEqual([3, 1, 0]);
+      expect(pages.map((p) => p.totalCount)).toEqual([4, 4, 4]);
+      expect(pages.flatMap((p) => p.models.map((m) => m.id))).toEqual(
+        all.models.map((m) => m.id),
+      );
+      expect(all.models.map((m) => m.id)).toEqual([
+        ids.projectA1Shared,
+        ids.orgAOnly,
+        ids.orgAShared,
+        ids.langfuseShared,
+      ]);
+    });
+  });
+
+  describe("tRPC organization models router", () => {
+    it("lists the organization's own and Langfuse definitions, never project ones", async () => {
+      const caller = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const { models, totalCount } = await caller.organizationModels.getAll({
+        orgId: orgA.orgId,
+        page: 0,
+        limit: 100,
+        searchString: suffix,
+      });
+
+      expect(totalCount).toBe(3);
+      expect(
+        Object.fromEntries(models.map((m) => [m.id, m.isOverridden])),
+      ).toEqual({
+        [ids.orgAShared]: false,
+        [ids.orgAOnly]: false,
+        [ids.langfuseShared]: true,
+      });
+    });
+
+    it("lets admins create, edit and delete definitions that apply to every project, with audit logs", async () => {
+      const caller = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const modelName = `org-crud-${suffix}`;
+      const resolve = async () =>
+        (await findModel({ projectId: projectA2Id, model: modelName })).model
+          ?.id ?? null;
+      const upsert = (modelId: string | null, input: string) =>
+        caller.organizationModels.upsert({
+          orgId: orgA.orgId,
+          modelId,
+          modelName,
+          matchPattern: exact(modelName),
+          pricingTiers: [
+            {
+              name: "Standard",
+              isDefault: true,
+              priority: 0,
+              conditions: [],
+              prices: { input: Number(input) },
+            },
+          ],
+        });
+
+      // Caches a miss, which the write must invalidate for every project.
+      expect(await resolve()).toBeNull();
+
+      const created = await upsert(null, "0.1");
+      expect(created).toMatchObject({
+        scope: "ORGANIZATION",
+        organizationId: orgA.orgId,
+        projectId: null,
+      });
+      expect(await resolve()).toBe(created.id);
+
+      await upsert(created.id, "0.2");
+      const match = await caller.organizationModels.testMatch({
+        orgId: orgA.orgId,
+        modelName,
+      });
+      expect(match.matched && match.matchedTier.prices).toEqual({
+        input: 0.2,
+      });
+
+      await caller.organizationModels.delete({
+        orgId: orgA.orgId,
+        modelId: created.id,
+      });
+      expect(await resolve()).toBeNull();
+
+      const logs = await prisma.auditLog.findMany({
+        where: { resourceType: "model", resourceId: created.id },
+      });
+      expect(
+        logs.map((log) => [log.action, log.orgId, log.projectId]).sort(),
+      ).toEqual([
+        ["create", orgA.orgId, null],
+        ["delete", orgA.orgId, null],
+        ["update", orgA.orgId, null],
+      ]);
+      const update = logs.find((log) => log.action === "update");
+      expect(update?.before).toContain('"0.1"');
+      expect(update?.after).toContain('"0.2"');
+    });
+
+    it("forbids members and viewers", async () => {
+      const member = createCaller(orgA.orgId, orgA.projectId, "MEMBER");
+      const viewer = createCaller(orgA.orgId, orgA.projectId, "VIEWER");
+
+      await expect(
+        member.organizationModels.getAll({
+          orgId: orgA.orgId,
+          page: 0,
+          limit: 10,
+          searchString: "",
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        viewer.organizationModels.delete({
+          orgId: orgA.orgId,
+          modelId: ids.orgAOnly,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("treats definitions owned by anyone else as missing", async () => {
+      const caller = createCaller(orgA.orgId, orgA.projectId, "OWNER");
+      const orgId = orgA.orgId;
+
+      for (const modelId of [ids.orgBOnly, ids.projectA1Shared]) {
+        await expect(
+          caller.organizationModels.getById({ orgId, modelId }),
+        ).rejects.toThrow("Model not found");
+      }
+      for (const modelId of [
+        ids.orgBOnly,
+        ids.projectA1Shared,
+        ids.langfuseShared,
+      ]) {
+        await expect(
+          caller.organizationModels.upsert({
+            orgId,
+            modelId,
+            modelName: `hijack-${suffix}`,
+            matchPattern: "x",
+            pricingTiers: [
+              {
+                name: "Standard",
+                isDefault: true,
+                priority: 0,
+                conditions: [],
+                prices: { input: 1 },
+              },
+            ],
+          }),
+        ).rejects.toThrow("Model not found");
+        await expect(
+          caller.organizationModels.delete({ orgId, modelId }),
+        ).rejects.toThrow("Model not found");
+      }
+    });
+
+    it("previews matches against organization and Langfuse definitions only", async () => {
+      const caller = createCaller(orgA.orgId, orgA.projectId);
+      const testMatch = (modelName: string) =>
+        caller.organizationModels.testMatch({ orgId: orgA.orgId, modelName });
+
+      const shared = await testMatch(sharedName);
+      expect(shared.matched && shared.model.id).toBe(ids.orgAShared);
+      expect((await testMatch(orgBName)).matched).toBe(false);
+    });
   });
 
   describe("public models API", () => {
-    it("lists own organization definitions as not Langfuse managed", async () => {
-      const listed = new Map<string, boolean>();
+    it("lists each definition's scope and marks organization definitions as read-only", async () => {
+      const listed = new Map<
+        string,
+        { scope: string; isLangfuseManaged: boolean }
+      >();
       for (let page = 1, totalPages = 1; page <= totalPages; page++) {
         const response = await makeZodVerifiedAPICall(
           GetModelsV1Response,
           "GET",
           `/api/public/models?page=${page}&limit=100`,
           undefined,
-          orgB.auth,
+          orgA.auth,
         );
         totalPages = response.body.meta.totalPages;
         for (const m of response.body.data) {
-          listed.set(m.id, m.isLangfuseManaged);
+          listed.set(m.id, {
+            scope: m.scope,
+            isLangfuseManaged: m.isLangfuseManaged,
+          });
         }
       }
 
-      expect(listed.get(ids.orgBOnly)).toBe(false);
-      expect(listed.has(ids.orgAOnly)).toBe(false);
-      expect(listed.has(ids.orgAShared)).toBe(false);
+      expect(listed.get(ids.projectA1Shared)).toEqual({
+        scope: "PROJECT",
+        isLangfuseManaged: false,
+      });
+      expect(listed.get(ids.orgAOnly)).toEqual({
+        scope: "ORGANIZATION",
+        isLangfuseManaged: true,
+      });
+      expect(listed.get(ids.langfuseShared)).toEqual({
+        scope: "LANGFUSE",
+        isLangfuseManaged: true,
+      });
+      expect(listed.has(ids.orgBOnly)).toBe(false);
+    });
+
+    it("forbids replacing or deleting own organization definitions, and hides another organization's", async () => {
+      const body = {
+        modelName: orgOnlyName,
+        matchPattern: exact(orgOnlyName),
+        unit: "TOKENS",
+        inputPrice: 1,
+      };
+
+      const put = await makeAPICall<{ message: string }>(
+        "PUT",
+        `/api/public/models/${ids.orgAOnly}`,
+        body,
+        orgA.auth,
+      );
+      expect(put.status).toBe(403);
+      expect(put.body.message).toContain("defined by the organization");
+
+      const del = await makeAPICall(
+        "DELETE",
+        `/api/public/models/${ids.orgAOnly}`,
+        undefined,
+        orgA.auth,
+      );
+      expect(del.status).toBe(403);
+
+      const unchanged = await prisma.model.findUniqueOrThrow({
+        where: { id: ids.orgAOnly },
+        include: { pricingTiers: { include: { prices: true } } },
+      });
+      expect(unchanged.scope).toBe("ORGANIZATION");
+      expect(unchanged.projectId).toBeNull();
+      expect(unchanged.pricingTiers[0]?.prices[0]?.price.toString()).toBe(
+        "0.004",
+      );
+
+      const otherPut = await makeAPICall(
+        "PUT",
+        `/api/public/models/${ids.orgBOnly}`,
+        { ...body, modelName: orgBName, matchPattern: exact(orgBName) },
+        orgA.auth,
+      );
+      expect(otherPut.status).toBe(404);
+
+      const otherDelete = await makeAPICall(
+        "DELETE",
+        `/api/public/models/${ids.orgBOnly}`,
+        undefined,
+        orgA.auth,
+      );
+      expect(otherDelete.status).toBe(404);
     });
 
     it("gets own organization definitions but not another organization's", async () => {
@@ -449,4 +726,202 @@ describe("organization model definitions", () => {
       expect(await cacheB.getModel(ids.orgAOnly)).toBeNull();
     });
   });
+
+  describe("AI Gateway model price lookup", () => {
+    const originalAllowlist = [
+      ...env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST,
+    ];
+
+    beforeAll(() => {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(
+        orgA.orgId,
+        orgB.orgId,
+      );
+    });
+
+    afterAll(() => {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.splice(
+        0,
+        env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.length,
+        ...originalAllowlist,
+      );
+    });
+
+    it("matches organization and Langfuse prices in one batch while ignoring project and other-org models", async () => {
+      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const callerB = createCaller(orgB.orgId, orgB.projectId, "OWNER");
+      const unknownModel = `unpriced-${suffix}`;
+
+      const pricesA = await callerA.aiGateway.getModelPrices({
+        orgId: orgA.orgId,
+        models: [sharedName, orgOnlyName, orgBName, unknownModel],
+      });
+      // Org A's organization definition beats Langfuse and ignores project A1's override.
+      expect(pricesA[sharedName]).toEqual({
+        modelId: ids.orgAShared,
+        prices: { input: 0.002 },
+      });
+      expect(pricesA[orgOnlyName]).toEqual({
+        modelId: ids.orgAOnly,
+        prices: { input: 0.004 },
+      });
+      expect(pricesA[orgBName]).toBeUndefined();
+      expect(pricesA[unknownModel]).toBeUndefined();
+
+      const pricesB = await callerB.aiGateway.getModelPrices({
+        orgId: orgB.orgId,
+        models: [sharedName, orgOnlyName, orgBName],
+      });
+      // Org B falls back to Langfuse for the shared name and cannot see Org A's model.
+      expect(pricesB[sharedName]).toEqual({
+        modelId: ids.langfuseShared,
+        prices: { input: 0.003 },
+      });
+      expect(pricesB[orgOnlyName]).toBeUndefined();
+      expect(pricesB[orgBName]).toEqual({
+        modelId: ids.orgBOnly,
+        prices: { input: 0.005 },
+      });
+    });
+
+    it("denies members and viewers from reading gateway model prices", async () => {
+      const member = createCaller(orgA.orgId, orgA.projectId, "MEMBER");
+      const viewer = createCaller(orgA.orgId, orgA.projectId, "VIEWER");
+
+      await expect(
+        member.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        viewer.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("rejects an admin reading another organization's gateway model prices", async () => {
+      const adminA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+
+      await expect(
+        adminA.aiGateway.getModelPrices({
+          orgId: orgB.orgId,
+          models: [orgBName],
+        }),
+      ).rejects.toMatchObject({
+        code: "UNAUTHORIZED",
+        message: "User is not a member of this organization",
+      });
+    });
+
+    // ADMIN passes the gateway:manage gate (see the batch lookup above), so only the model-read gate can deny.
+    it("denies gateway managers without organizationModels:read", async () => {
+      const adminWithoutModelRead = createCaller(
+        orgA.orgId,
+        orgA.projectId,
+        "ADMIN",
+        ["organizationModels:read"],
+      );
+
+      await expect(
+        adminWithoutModelRead.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("caches org price lookups in Redis and invalidates on org model writes", async () => {
+      const previousCacheFlag = sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED;
+      sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = "true";
+      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const cachedModel = `cached-org-model-${suffix}`;
+      let createdId: string | undefined;
+
+      try {
+        // First lookup caches `sharedName` (hit) and `cachedModel` (NOT_FOUND).
+        const before = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName, cachedModel],
+        });
+        expect(before[sharedName]?.modelId).toBe(ids.orgAShared);
+        expect(before[cachedModel]).toBeUndefined();
+
+        // Warm repeat hit returns the same values from Redis without hitting Postgres.
+        const queryRawSpy = vi.spyOn(prisma, "$queryRaw");
+        try {
+          const warm = await callerA.aiGateway.getModelPrices({
+            orgId: orgA.orgId,
+            models: [sharedName, cachedModel],
+          });
+          expect(warm).toEqual(before);
+          expect(queryRawSpy).not.toHaveBeenCalled();
+        } finally {
+          queryRawSpy.mockRestore();
+        }
+
+        // Creating an org definition rotates the org epoch so the new price appears immediately.
+        const created = await callerA.organizationModels.upsert({
+          orgId: orgA.orgId,
+          modelId: null,
+          modelName: cachedModel,
+          matchPattern: exact(cachedModel),
+          pricingTiers: [
+            {
+              name: "Standard",
+              isDefault: true,
+              priority: 0,
+              conditions: [],
+              prices: { input: 0.000001, output: 0.000002 },
+            },
+          ],
+        });
+        createdId = created.id;
+
+        const afterCreate = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName, cachedModel],
+        });
+        expect(afterCreate[cachedModel]).toEqual({
+          modelId: created.id,
+          prices: { input: 0.000001, output: 0.000002 },
+        });
+
+        // Deleting rotates the org epoch again so the model returns to unpriced immediately.
+        await callerA.organizationModels.delete({
+          orgId: orgA.orgId,
+          modelId: created.id,
+        });
+        createdId = undefined;
+
+        const afterDelete = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [cachedModel],
+        });
+        expect(afterDelete[cachedModel]).toBeUndefined();
+      } finally {
+        if (createdId) {
+          await prisma.model.deleteMany({ where: { id: createdId } });
+        }
+        sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = previousCacheFlag;
+      }
+    });
+  });
 });
+
+/** withoutActions drops the denied actions from every policy the session binds. */
+function withoutActions(session: Session, deniedActions: Action[]): Session {
+  return {
+    ...session,
+    policies: session.policies.map((policies) =>
+      policies.map((policy) => ({
+        ...policy,
+        actions: policy.actions.filter(
+          (action) => !deniedActions.includes(action),
+        ),
+      })),
+    ),
+  };
+}

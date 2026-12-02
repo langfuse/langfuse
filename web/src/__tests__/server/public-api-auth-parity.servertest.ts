@@ -120,6 +120,7 @@ const projectRoutes: Route[] = [
   { route: "otel/v1/metrics/index", methods: ["POST"] },
   { route: "prompts", methods: ["GET", "POST"] },
   { route: "v2/prompts/index", methods: ["GET", "POST"] },
+  { route: "v3/prompts/index", methods: ["GET"] },
   { route: "v2/prompts/[promptName]/index", methods: ["GET", "DELETE"] },
   {
     route: "v2/prompts/[promptName]/versions/[promptVersion]",
@@ -140,7 +141,7 @@ const projectRoutes: Route[] = [
   },
   { route: "unstable/skills/files/content", methods: ["GET"] },
   { route: "unstable/topics/index", methods: ["GET"] },
-  { route: "unstable/topics/[topicId]", methods: ["GET"] },
+  { route: "unstable/topics/[topicStableId]", methods: ["GET"] },
   { route: "unstable/topic-facets/index", methods: ["GET"] },
   { route: "unstable/topic-facets/[facetId]", methods: ["GET"] },
   { route: "unstable/topic-summaries/index", methods: ["GET"] },
@@ -160,6 +161,8 @@ const orgRoutes: Route[] = [
     route: "organizations/llm-connections/[id]",
     methods: ["DELETE"],
   },
+  { route: "organizations/models/index", methods: ["GET", "PUT"] },
+  { route: "organizations/models/[id]", methods: ["GET", "DELETE"] },
   {
     route: "organizations/memberships/index",
     methods: ["GET", "PUT", "DELETE"],

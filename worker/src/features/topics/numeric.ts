@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { cpus } from "node:os";
 import type { TopicClusteringSettings } from "@langfuse/native";
 import { z } from "zod";
 
@@ -9,7 +11,37 @@ const numericResultSchema = z.object({
 });
 type NumericResult = z.infer<typeof numericResultSchema>;
 
-export const TOPICS_NUMERIC_VERSION = "3-holomap-0.3.0-hdbscan-rs-0.6.1";
+/** Where a fit spent its time: native step durations, wall time, and CPU time the child got. */
+export type TopicFitProfile = {
+  steps: Record<string, number>;
+  wallMs: number;
+  cpuMs: number | null;
+  cpuModel: string | null;
+  cores: number;
+};
+
+const FIT_DEADLINE_MS = 450_000;
+
+export class TopicsFitTimeout extends Error {
+  constructor(readonly profile: TopicFitProfile) {
+    super(`Topics numerical fit exceeded ${FIT_DEADLINE_MS / 1000} seconds`);
+  }
+}
+
+// Linux only; the clock tick is USER_HZ, 100 on every supported platform.
+function childCpuMs(pid: number | undefined): number | null {
+  try {
+    const fields = readFileSync(`/proc/${pid}/stat`, "utf8")
+      .split(") ")[1]
+      .split(" ");
+    return (Number(fields[11]) + Number(fields[12])) * 10;
+  } catch {
+    return null;
+  }
+}
+
+export const TOPICS_NUMERIC_VERSION =
+  "4-holomap-0.3.1-hdbscan-rs-0.6.1-stacked";
 
 export const topicClusterSettings = (
   exploratory: boolean,
@@ -31,7 +63,10 @@ process.stdin.on("end", () => {
   try {
     const { embeddings, ...settings } = JSON.parse(input);
     input = "";
-    process.stdout.write(JSON.stringify(clusterTopicEmbeddings(embeddings, settings)));
+    const result = clusterTopicEmbeddings(embeddings, settings);
+    const cpu = process.cpuUsage();
+    process.stderr.write("topics-cpu " + Math.round((cpu.user + cpu.system) / 1000) + "\\n");
+    process.stdout.write(JSON.stringify(result));
   } catch (error) {
     process.stderr.write(error instanceof Error ? error.message : "Numerical fit failed");
     process.exitCode = 1;
@@ -42,7 +77,7 @@ process.stdin.on("end", () => {
 export async function runTopicClustering(
   embeddings: number[][],
   settings: TopicClusteringSettings,
-): Promise<NumericResult> {
+): Promise<NumericResult & { profile: TopicFitProfile }> {
   const payload = JSON.stringify({ embeddings, ...settings });
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
@@ -55,14 +90,25 @@ export async function runTopicClustering(
     );
     let output = "";
     let errorOutput = "";
+    let pendingStderr = "";
+    const startedAt = performance.now();
+    const profile: TopicFitProfile = {
+      steps: {},
+      wallMs: 0,
+      cpuMs: null,
+      cpuModel: cpus()[0]?.model ?? null,
+      cores: cpus().length,
+    };
     // Each member produces one label and two finite JSON numbers. Allow ample
     // per-member space without imposing a second, implicit cohort-size limit.
     const maximumOutputLength = 4096 + embeddings.length * 256;
     let outputExceeded = false;
     const timeout = setTimeout(() => {
-      reject(new Error("Topics numerical fit exceeded 120 seconds"));
+      profile.wallMs = performance.now() - startedAt;
+      profile.cpuMs = childCpuMs(child.pid);
+      reject(new TopicsFitTimeout(profile));
       child.kill("SIGKILL");
-    }, 120_000);
+    }, FIT_DEADLINE_MS);
     child.stdout.on("data", (data: Buffer) => {
       if (outputExceeded) return;
       output += data.toString();
@@ -72,7 +118,14 @@ export async function runTopicClustering(
       }
     });
     child.stderr.on("data", (data: Buffer) => {
-      errorOutput = (errorOutput + data.toString()).slice(-4000);
+      const lines = (pendingStderr + data.toString()).split("\n");
+      pendingStderr = lines.pop() ?? "";
+      for (const line of lines) {
+        const [kind, first, second] = line.split(" ");
+        if (kind === "topics-step") profile.steps[first] = Number(second);
+        else if (kind === "topics-cpu") profile.cpuMs = Number(first);
+        else errorOutput = `${errorOutput}${line}\n`.slice(-4000);
+      }
     });
     child.on("error", (error) => {
       clearTimeout(timeout);
@@ -80,6 +133,8 @@ export async function runTopicClustering(
     });
     child.on("close", (code, signal) => {
       clearTimeout(timeout);
+      errorOutput = `${errorOutput}${pendingStderr}`.slice(-4000);
+      profile.wallMs = performance.now() - startedAt;
       if (outputExceeded) {
         reject(new Error("Topics numerical fit returned oversized output"));
         return;
@@ -101,7 +156,7 @@ export async function runTopicClustering(
             result.coordinates.length !== embeddings.length)
         )
           throw new Error("Numeric result population mismatch");
-        resolveResult(result);
+        resolveResult({ ...result, profile });
       } catch (error) {
         reject(error);
       }

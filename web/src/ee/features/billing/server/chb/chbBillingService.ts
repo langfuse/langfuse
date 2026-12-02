@@ -5,11 +5,9 @@ import { type OrgAuthedContext } from "@/src/server/api/trpc";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { CloudConfigSchema, parseDbOrg } from "@langfuse/shared";
 import {
+  getBillableUnitCountsByProjectAndBucket,
   getBillingCycleEnd,
   getBillingCycleStart,
-  getObservationCountsByProjectInCreationInterval,
-  getScoreCountsByProjectInCreationInterval,
-  getTraceCountsByProjectInCreationInterval,
   logger,
 } from "@langfuse/shared/src/server";
 
@@ -29,6 +27,7 @@ import {
   IdempotencyKind,
   makeIdempotencyKey,
 } from "../../utils/stripeIdempotencyKey";
+import { CHB_CHECKOUT_RETURN_QUERY } from "../../constants";
 
 /**
  * ClickHouse Billing implementation of the router-facing billing surface.
@@ -77,6 +76,14 @@ export class ChbBillingService {
 
   private returnUrl(orgId: string) {
     return `${env.NEXTAUTH_URL}/organization/${orgId}/settings/billing`;
+  }
+
+  // The plan is attached by a webhook that lands after the user is back, so
+  // the marker lets the billing page wait for it instead of offering checkout
+  // again.
+  private checkoutReturnUrl(orgId: string) {
+    const { key, value } = CHB_CHECKOUT_RETURN_QUERY;
+    return `${this.returnUrl(orgId)}?${key}=${value}`;
   }
 
   private toBillingPeriod(
@@ -245,10 +252,12 @@ export class ChbBillingService {
       });
     }
     if (parsedOrg.cloudConfig?.clickhouse?.attachedPlanId) {
+      // Reached from a billing page whose session predates the webhook that
+      // attached the plan. The client refreshes its session on this code.
       throw new TRPCError({
-        code: "INTERNAL_SERVER_ERROR",
+        code: "CONFLICT",
         message:
-          "Organization already has an active attached plan; use changePlan instead of checkout",
+          "Your organization already has an active plan. Reload the page to see it, then use Change plan to switch plans.",
       });
     }
 
@@ -297,7 +306,7 @@ export class ChbBillingService {
       name: parsedOrg.name,
       email,
       planCode,
-      returnUrl: this.returnUrl(orgId),
+      returnUrl: this.checkoutReturnUrl(orgId),
       idempotencyKey,
     });
 
@@ -633,12 +642,12 @@ export class ChbBillingService {
 
   /**
    * With an attached plan, usage is counted live over CHB's own billing
-   * period, by ingestion time (`created_at`) in the trace, observation and
-   * score tables. CHB's metering reads the billable_events ledger instead,
-   * which deletes and retention never lower, so this figure can run slightly
-   * below what CHB invoices. Without an attached plan (or a period on it),
-   * usage falls back to the cached counter the hourly free-tier job maintains
-   * for the org's anchored cycle.
+   * period from the billable_events ledger that CHB's metering also reads.
+   * It is the per-day estimate the Usage tab and the free-tier job use, so it
+   * can differ slightly from what CHB invoices, which deduplicates each window
+   * against the 24 hours before it. Without an attached plan (or a period on
+   * it), usage falls back to the cached counter the hourly free-tier job
+   * maintains for the org's anchored cycle.
    */
   async getUsage(orgId: string) {
     const { org, parsedOrg } = await this.getParsedOrg(orgId);
@@ -672,9 +681,9 @@ export class ChbBillingService {
   }
 
   /**
-   * Billable units (traces + observations + scores) ingested into the org's
-   * live projects since the period start. Soft-deleted projects are left out,
-   * as they are when usage is metered.
+   * Billable units ingested into the org's live projects since the period
+   * start, summed over UTC days. Soft-deleted projects are left out, as they
+   * are when usage is metered.
    */
   private async countBillableUnits(
     orgId: string,
@@ -687,17 +696,13 @@ export class ChbBillingService {
     const end = new Date(Math.min(Date.now(), period.end.getTime()));
     if (projects.length === 0 || period.start >= end) return 0;
 
-    const interval = {
-      start: period.start,
-      end,
+    const counts = await getBillableUnitCountsByProjectAndBucket({
       projectIds: projects.map((project) => project.id),
-    };
-    const counts = await Promise.all([
-      getTraceCountsByProjectInCreationInterval(interval),
-      getObservationCountsByProjectInCreationInterval(interval),
-      getScoreCountsByProjectInCreationInterval(interval),
-    ]);
-    return counts.flat().reduce((sum, row) => sum + row.count, 0);
+      from: period.start,
+      to: end,
+      granularity: "day",
+    });
+    return counts.reduce((sum, row) => sum + row.count, 0);
   }
 
   async applyPromotionCode(

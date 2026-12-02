@@ -34,9 +34,10 @@ impl RelayOutcome {
 pub(crate) enum InputOmissionReason {
     SizeLimit,
     ContentEncoding,
-    InvalidJson,
     RecordLimit,
     TelemetryBuffer,
+    /// Refused before an active `REDACT` or `ENFORCE` guardrail could rewrite the input.
+    Guardrail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

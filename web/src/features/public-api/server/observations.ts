@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import {
   generateObservationsForPublicApi as _generateObservationsForPublicApi,
   getObservationsCountForPublicApi as _getObservationsCountForPublicApi,
@@ -26,11 +27,7 @@ type ObservationsApiQueryProps = {
 };
 
 const publicApiObservationsFilterParams =
-  createPublicApiObservationsColumnMapping(
-    "observations",
-    "o",
-    "parent_observation_id",
-  );
+  createPublicApiObservationsColumnMapping();
 
 function buildObservationsFilter(props: ObservationsApiQueryProps) {
   const { advancedFilters, ...simpleFilterProps } = props;

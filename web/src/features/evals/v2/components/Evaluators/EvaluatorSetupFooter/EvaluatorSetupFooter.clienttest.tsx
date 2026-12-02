@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { EvaluatorSetupFooter } from "./EvaluatorSetupFooter";
 
 describe("EvaluatorSetupFooter", () => {
@@ -17,17 +18,18 @@ describe("EvaluatorSetupFooter", () => {
 
     render(
       <TooltipProvider>
-        <EvaluatorSetupFooter
-          store={store}
-          initialSnapshot=""
-          isEditing={false}
-          isSaving={false}
-          nameAIAssistanceAvailable={false}
-          codeValidation={{ isValid: false, isPending: false }}
-          fallbackDecisionModel={null}
-          onClose={vi.fn()}
-          onSave={vi.fn()}
-        />
+        <EvaluatorSetupStoreProvider store={store}>
+          <EvaluatorSetupFooter
+            initialSnapshot=""
+            isEditing={false}
+            isSaving={false}
+            nameAIAssistanceAvailable={false}
+            codeValidation={{ isValid: false, isPending: false }}
+            fallbackDecisionModel={null}
+            onClose={vi.fn()}
+            onSave={vi.fn()}
+          />
+        </EvaluatorSetupStoreProvider>
       </TooltipProvider>,
     );
 
@@ -47,17 +49,18 @@ describe("EvaluatorSetupFooter", () => {
 
     render(
       <TooltipProvider delayDuration={0}>
-        <EvaluatorSetupFooter
-          store={store}
-          initialSnapshot=""
-          isEditing={false}
-          isSaving={false}
-          nameAIAssistanceAvailable={false}
-          codeValidation={null}
-          fallbackDecisionModel={null}
-          onClose={vi.fn()}
-          onSave={vi.fn()}
-        />
+        <EvaluatorSetupStoreProvider store={store}>
+          <EvaluatorSetupFooter
+            initialSnapshot=""
+            isEditing={false}
+            isSaving={false}
+            nameAIAssistanceAvailable={false}
+            codeValidation={null}
+            fallbackDecisionModel={null}
+            onClose={vi.fn()}
+            onSave={vi.fn()}
+          />
+        </EvaluatorSetupStoreProvider>
       </TooltipProvider>,
     );
 
@@ -91,17 +94,18 @@ describe("EvaluatorSetupFooter", () => {
 
     render(
       <TooltipProvider delayDuration={0}>
-        <EvaluatorSetupFooter
-          store={store}
-          initialSnapshot=""
-          isEditing={false}
-          isSaving={false}
-          nameAIAssistanceAvailable={false}
-          codeValidation={null}
-          fallbackDecisionModel={null}
-          onClose={vi.fn()}
-          onSave={vi.fn()}
-        />
+        <EvaluatorSetupStoreProvider store={store}>
+          <EvaluatorSetupFooter
+            initialSnapshot=""
+            isEditing={false}
+            isSaving={false}
+            nameAIAssistanceAvailable={false}
+            codeValidation={null}
+            fallbackDecisionModel={null}
+            onClose={vi.fn()}
+            onSave={vi.fn()}
+          />
+        </EvaluatorSetupStoreProvider>
       </TooltipProvider>,
     );
 

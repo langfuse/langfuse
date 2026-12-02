@@ -3,20 +3,22 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createEvent,
   createEventsCh,
+  recordIncrement,
   redis,
 } from "@langfuse/shared/src/server";
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
 import {
+  claimTopicRuleSetup,
   createTopicFacet,
+  createTopicRun,
+  deleteTopicRule,
   enqueueTopicRuleRefit,
   getEnabledTopicsModels,
-  createTopicRun,
   getTopicRun,
   readTopicRuleSetup,
   saveTopicRule,
   saveTopicRun,
-  claimTopicRuleSetup,
   TOPIC_RULE_SETUP_DEADLINE_MS,
   writeTopicRuleSetup,
   writeTopicSummaries,
@@ -26,11 +28,14 @@ import { seedTraceDispatch } from "../traceDispatch/traceRuleRecording";
 import { tickTopicRuleSetup } from "./ruleSetup";
 
 // Queue handoffs and model settings are not under test; seeding has its own dispatch test.
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@langfuse/shared/src/server")>()),
+  recordIncrement: vi.fn(),
+}));
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@langfuse/shared/topics/server")>()),
   enqueueTopicRuleRefit: vi.fn(),
   getEnabledTopicsModels: vi.fn(),
-  isTopicsProjectEnabled: () => true,
 }));
 vi.mock("../traceDispatch/traceRuleRecording", () => ({
   seedTraceDispatch: vi.fn(),
@@ -180,7 +185,7 @@ describe("Topics rule setup", () => {
         usageDetails: {},
         providedCostDetails: {},
         costDetails: {},
-        processedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
         metadata: {},
       })),
     );
@@ -240,7 +245,7 @@ describe("Topics rule setup", () => {
     await redis?.del(...setupKeys(rule.id));
   });
 
-  it("ends done when fits were only skipped, and failed when one failed and none completed", async () => {
+  it("ends done when fits were only skipped, and failed when one failed and none completed, recording that neither built a map", async () => {
     const outcome = async (statuses: ("skipped" | "failed")[]) => {
       const rule = await newRule();
       const facets = [];
@@ -277,5 +282,46 @@ describe("Topics rule setup", () => {
       phase: "failed",
       error: "Embedding failed.",
     });
+    // A done setup is not a built map; the tags tell them apart.
+    expect(
+      vi
+        .mocked(recordIncrement)
+        .mock.calls.filter(([name]) => name === "langfuse.topics.rule_setups")
+        .map(([, , tags]) => tags),
+    ).toEqual([
+      { outcome: "done", maps: "none" },
+      { outcome: "failed", maps: "none", reason: "fit_failed" },
+    ]);
+  });
+
+  it("drops setup state and refuses new runs after a rule is deleted", async () => {
+    await prisma.evaluationRule.deleteMany({ where: { projectId } });
+    const rule = await newRule();
+    const setup = setupRecord(rule.id, {
+      phase: "summarizing",
+      deadlineAt: new Date(Date.now() - 1).toISOString(),
+      days: 7,
+      facets: [setupFacet({})],
+    });
+    await deleteTopicRule(projectId, rule.id);
+    // Simulate a tick whose setup record was read before deleteTopicRule cleared Redis.
+    await writeTopicRuleSetup(setup);
+
+    expect(await tickTopicRuleSetup(projectId, rule.id)).toBe(false);
+    expect(await readTopicRuleSetup(projectId, rule.id)).toBeNull();
+    expect(
+      await prisma.topicClusteringRun.count({
+        where: { projectId, ruleId: rule.id },
+      }),
+    ).toBe(0);
+    await expect(
+      createTopicRun({
+        projectId,
+        facetId,
+        facetVersion: 1,
+        ruleId: rule.id,
+        config: {},
+      }),
+    ).rejects.toThrow("Topic rule not found in this project.");
   });
 });

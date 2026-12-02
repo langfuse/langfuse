@@ -10,6 +10,10 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { BillingUsageChart } from "./BillingUsageChart";
 import { BillingActionButtons } from "./BillingActionButtons";
 import { BillingScheduleNotification } from "./BillingScheduleNotification";
+import {
+  ChbCheckoutActivationBanner,
+  useChbCheckoutActivation,
+} from "./ChbCheckoutActivationBanner";
 import { ConnectedBillingInvoiceTable } from "./ConnectedBillingInvoiceTable";
 import { BillingDiscountView } from "./BillingDiscountView";
 import { BillingPlanPeriodView } from "@/src/ee/features/billing/components/BillingPlanPeriodView";
@@ -19,6 +23,7 @@ import { useBillingInformation } from "./useBillingInformation";
 import { api } from "@/src/utils/api";
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { MAX_EVENTS_FREE_PLAN } from "@/src/ee/features/billing/constants";
+import { ENTERPRISE_TRIAL_UNIT_LIMIT } from "@langfuse/shared";
 
 export const BillingSettings = () => {
   const router = useRouter();
@@ -39,6 +44,7 @@ export const BillingSettings = () => {
     cancellation,
     scheduledPlanSwitch,
   } = useBillingInformation();
+  const chbCheckoutActivation = useChbCheckoutActivation();
   const usage = api.cloudBilling.getUsage.useQuery(
     { orgId: organization?.id ?? "" },
     {
@@ -87,12 +93,29 @@ export const BillingSettings = () => {
 
       <Header title="Usage & Billing" />
       <div className="space-y-6">
+        {chbCheckoutActivation && (
+          <ChbCheckoutActivationBanner activation={chbCheckoutActivation} />
+        )}
+        {organization?.plan === "cloud:enterprise-trial" &&
+          organization.cloudConfig?.enterpriseTrial && (
+            <Banner variant="info" title="Enterprise trial">
+              {`Your enterprise trial ends on ${new Date(
+                organization.cloudConfig.enterpriseTrial.endsAt,
+              ).toLocaleDateString("en-US", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+              })}. Upgrade to a paid plan to keep Enterprise features and ingest without the trial limit.`}
+            </Banner>
+          )}
         {usage.data !== null && (
           <BillingUsageChart
             usage={usage.data}
-            hobbyPlanLimit={
-              organization?.cloudConfig?.monthlyObservationLimit ??
-              MAX_EVENTS_FREE_PLAN
+            planLimit={
+              organization?.plan === "cloud:enterprise-trial"
+                ? ENTERPRISE_TRIAL_UNIT_LIMIT
+                : (organization?.cloudConfig?.monthlyObservationLimit ??
+                  MAX_EVENTS_FREE_PLAN)
             }
             plan={organization?.plan ?? "cloud:hobby"}
           />

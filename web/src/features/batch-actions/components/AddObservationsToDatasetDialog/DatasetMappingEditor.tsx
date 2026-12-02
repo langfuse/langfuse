@@ -2,8 +2,7 @@
 import { useStore } from "zustand";
 import { Plus } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { Combobox } from "@/src/components/ui/Combobox";
-import { Skeleton } from "@/src/components/ui/skeleton";
+import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
 import { DialogBody, DialogFooter } from "@/src/components/ui/dialog";
 import { DatasetItemEditorLayout } from "@/src/features/datasets/components/DatasetItemEditorLayout";
 import { DatasetItemPreviewField } from "@/src/features/datasets/components/DatasetItemPreviewField";
@@ -57,20 +56,20 @@ export function DatasetMappingEditor({
             <div className="flex items-end gap-3">
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <span className="text-sm font-bold">Target dataset</span>
-                <Combobox
-                  name="Target dataset"
+                <SelectInput
+                  aria-label="Target dataset"
                   options={options.map((option) => ({
                     value: option.id,
                     label: option.name,
                   }))}
-                  value={datasetId ?? undefined}
+                  value={datasetId ?? ""}
                   onValueChange={(id) => {
                     const selected = options.find((option) => option.id === id);
                     if (selected) actions.selectDataset(selected);
                   }}
                   placeholder="Select dataset"
-                  searchPlaceholder="Search datasets..."
-                  emptyText="No datasets found."
+                  search={{ placeholder: "Search datasets..." }}
+                  emptyMessage="No datasets found."
                   disabled={pending}
                 />
               </div>
@@ -87,7 +86,7 @@ export function DatasetMappingEditor({
           previewDescription={`Sample from the first selected observation. The same mappings apply to all ${count} observations.`}
           preview={
             loading ? (
-              <Skeleton className="h-48 w-full" />
+              <div className="bg-skeleton h-48 w-full rounded-md" />
             ) : (
               <DatasetMappingPreview
                 fields={fields}

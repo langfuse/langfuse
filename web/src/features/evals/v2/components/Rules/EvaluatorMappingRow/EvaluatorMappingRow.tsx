@@ -1,11 +1,11 @@
 /* eslint-disable no-nested-ternary */
 import { Check, ChevronDown, TriangleAlert, Unlink } from "@langfuse/icons";
 import {
+  TopicsTargetObject,
   type EvalTemplateType,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import { memo, type ReactNode, useState } from "react";
-import { useStore } from "zustand";
 
 import { Button } from "@/src/components/ui/button";
 import {
@@ -15,16 +15,16 @@ import {
 } from "@/src/components/ui/collapsible";
 import { VariableMapping } from "@/src/features/evals/v2/components/VariableMapping/VariableMapping";
 import { extractVariableMappingValue } from "@/src/features/evals/v2/fns/variableMapping/extractVariableMappingValue";
+import { traceTranscriptMapping } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { useVariableMappingController } from "@/src/features/evals/v2/hooks/useVariableMappingController";
+import { useRuleSetupStore } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import type { VariableFieldState } from "@/src/features/evals/v2/types/variableMapping";
-import type { RuleSetupStore } from "@/src/features/evals/v2/types/rules";
 
 export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
   evaluatorId,
   evaluatorName,
   evaluatorType,
   defaultVariableMapping,
-  store,
   sampleObject,
   unvalidatedSourceColumnIds = [],
   sourceUnavailableMessage = "No matching observation is available to validate JSON paths.",
@@ -35,7 +35,6 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
   evaluatorName: string;
   evaluatorType: EvalTemplateType;
   defaultVariableMapping: ObservationVariableMapping[];
-  store: RuleSetupStore;
   sampleObject: Record<string, unknown> | null;
   unvalidatedSourceColumnIds?: string[];
   sourceUnavailableMessage?: string;
@@ -43,24 +42,29 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
   costEstimate: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const variableMappingOverride = useStore(
-    store,
+  const variableMappingOverride = useRuleSetupStore(
     (state) =>
       state.assignments.find(
         (assignment) => assignment.evaluatorId === evaluatorId,
       )?.variableMapping,
   );
-  const setVariableMapping = useStore(
-    store,
+  const setVariableMapping = useRuleSetupStore(
     (state) => state.actions.setVariableMapping,
   );
-  const detachEvaluator = useStore(
-    store,
+  const detachEvaluator = useRuleSetupStore(
     (state) => state.actions.detachEvaluator,
+  );
+  const isTraceTranscript = useRuleSetupStore(
+    (state) => state.targetObject === TopicsTargetObject,
   );
   const variableMapping = useVariableMappingController();
   const isCodeEvaluator = evaluatorType === "CODE";
-  const mapping = variableMappingOverride ?? defaultVariableMapping;
+  const codeEvaluatorMessage = isTraceTranscript
+    ? "The trace transcript is available directly in code evaluators, so no variable mapping is required."
+    : "Observation data is available directly in code evaluators, so no variable mapping is required.";
+  const mapping = isTraceTranscript
+    ? traceTranscriptMapping(variableMappingOverride ?? defaultVariableMapping)
+    : (variableMappingOverride ?? defaultVariableMapping);
   const mappings = mapping.map((entry) => ({
     variable: entry.templateVariable,
     fieldState: {
@@ -165,8 +169,7 @@ export const EvaluatorMappingRow = memo(function EvaluatorMappingRow({
         <CollapsibleContent className="border-t p-3">
           {isCodeEvaluator ? (
             <p className="text-muted-foreground text-sm">
-              Observation data is available directly in code evaluators, so no
-              variable mapping is required.
+              {codeEvaluatorMessage}
             </p>
           ) : mapping.length === 0 ? (
             <p className="text-muted-foreground text-sm">

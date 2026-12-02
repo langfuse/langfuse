@@ -10,12 +10,19 @@ import {
 import { useAddGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useAddGatewayBudgets";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 const TARGET_OPTION_LIMIT = 50;
 const ALREADY_BUDGETED = {
   disabled: true,
   secondaryLabel: "Has a budget",
+} as const;
+
+const ADMIN_DEFAULT_BUDGET = {
+  disabled: true,
+  secondaryLabel: "Default budget set by an admin",
 } as const;
 
 type GatewayAddBudgetDialogProps = ComponentProps<
@@ -43,8 +50,11 @@ export function GatewayAddBudgetDialogController({
   organizationId,
   children,
 }: GatewayAddBudgetDialogControllerProps) {
-  const { spendBudgetUnavailableReason } =
+  const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
+  const modelsHref = canManageGateway
+    ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
+    : undefined;
   const { addBudgets, mutation } = useAddGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
 
@@ -60,6 +70,7 @@ export function GatewayAddBudgetDialogController({
             .map((row) => toTargetOption(state.targetType, row))
             .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
+          modelsHref={modelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }
@@ -131,9 +142,7 @@ function toTargetOption(
   targetType: GatewaySpendTab,
   row: GatewayBudgetRow,
 ): GatewayAddBudgetDialogProps["targetPicker"]["options"][number] {
-  // Rows on the default have no budget of their own, so one can be added.
-  const budgeted =
-    row.spendLimit !== null && !row.isDefault ? ALREADY_BUDGETED : undefined;
+  const budgeted = toUnavailableTarget(row);
   if (targetType === "apiKeys") {
     return {
       value: row.subjectId,
@@ -150,4 +159,11 @@ function toTargetOption(
         : row.name,
     ...budgeted,
   };
+}
+
+/** Rows on the default have no budget of their own, but only admins may replace it. */
+function toUnavailableTarget(row: GatewayBudgetRow) {
+  if (row.spendLimit !== null && !row.isDefault) return ALREADY_BUDGETED;
+  if (!row.isEditable) return ADMIN_DEFAULT_BUDGET;
+  return undefined;
 }
