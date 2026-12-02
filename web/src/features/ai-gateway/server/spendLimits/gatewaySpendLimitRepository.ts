@@ -76,18 +76,10 @@ export class GatewaySpendLimitRepository {
   }
 
   list(params: { organizationId: string; scope: GatewaySpendLimitScope }) {
-    const scopeWhere =
-      params.scope.type === "GROUP" ||
-      params.scope.type === "GROUP_MEMBER_DEFAULT"
-        ? {
-            groupId: params.scope.groupId,
-            scope: { in: ["GROUP" as const, "GROUP_MEMBER_DEFAULT" as const] },
-          }
-        : toScopeColumns(params.scope);
     return this.prisma.gatewaySpendLimit.findMany({
       where: {
         organizationId: params.organizationId,
-        ...scopeWhere,
+        ...toScopeColumns(params.scope),
       },
       select: GATEWAY_SPEND_LIMIT_SELECT,
       orderBy: { createdAt: "asc" },
@@ -211,6 +203,7 @@ export class GatewaySpendLimitRepository {
           user: key.user,
           memberCount: undefined,
           limit: key.gatewaySpendLimits[0] ?? null,
+          memberDefaultLimit: null as GatewaySpendLimitRecord | null,
           limitsNotOwnedCount: key._count.gatewaySpendLimits,
         })),
       };
@@ -248,7 +241,6 @@ export class GatewaySpendLimitRepository {
               },
               select: GATEWAY_SPEND_LIMIT_SELECT,
               orderBy: { createdAt: "asc" },
-              take: 1,
             },
             _count: {
               select: {
@@ -270,7 +262,14 @@ export class GatewaySpendLimitRepository {
           name: group.displayName,
           user: null,
           memberCount: group._count.members,
-          limit: group.gatewaySpendLimits[0] ?? null,
+          limit:
+            group.gatewaySpendLimits.find(
+              (candidate) => candidate.scope === "GROUP",
+            ) ?? null,
+          memberDefaultLimit:
+            group.gatewaySpendLimits.find(
+              (candidate) => candidate.scope === "GROUP_MEMBER_DEFAULT",
+            ) ?? null,
           limitsNotOwnedCount: group._count.gatewaySpendLimits,
         })),
       };
@@ -342,6 +341,7 @@ export class GatewaySpendLimitRepository {
           user,
           memberCount: undefined,
           limit: gatewaySpendLimits[0] ?? null,
+          memberDefaultLimit: null as GatewaySpendLimitRecord | null,
           limitsNotOwnedCount: _count.gatewaySpendLimits,
         }),
       ),
@@ -579,7 +579,7 @@ export class GatewaySpendLimitRepository {
           SELECT "id"
           FROM "gateway_spend_limits"
           WHERE "organization_id" = ${params.organizationId}
-            AND "scope" IN ('GROUP'::"GatewaySpendLimitScope", 'GROUP_MEMBER_DEFAULT'::"GatewaySpendLimitScope")
+            AND "scope" = ${params.scope.type}::"GatewaySpendLimitScope"
             AND "group_id" = ${params.scope.groupId}
           ORDER BY "id" ASC
           FOR UPDATE

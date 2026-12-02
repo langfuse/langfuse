@@ -63,8 +63,14 @@ type GatewayBudgetsTableProps = Pick<
   /** Selects rows for the spend chart and bulk changes. */
   selectColumn: LangfuseColumnDef<GatewayBudgetRow>;
   multiSelect: MultiSelect;
-  onEditBudget: (row: GatewayBudgetRow) => void;
-  onResetBudget: (row: GatewayBudgetRow) => void;
+  onEditBudget: (
+    row: GatewayBudgetRow,
+    groupScope?: "GROUP" | "GROUP_MEMBER_DEFAULT",
+  ) => void;
+  onResetBudget: (
+    row: GatewayBudgetRow,
+    groupScope?: "GROUP" | "GROUP_MEMBER_DEFAULT",
+  ) => void;
   /** Configured ingestion project the user can open; hides "Show traces" when absent. */
   ingestionProjectId?: string | null;
   /** Right of the search and filter, e.g. the default budget. */
@@ -124,33 +130,45 @@ const budgetColumn = (subject: "key" | "user") =>
     },
   });
 
-const groupBudgetColumn = createTableColumn<
+const groupTotalBudgetColumn = createTableColumn<
   GatewayBudgetRow,
   GatewayBudgetRow["spendLimit"]
 >({
   accessorFn: (row) => row.spendLimit,
-  id: "budget",
-  header: "Budget",
-  size: 260,
+  id: "groupBudget",
+  header: "Group budget",
+  size: 240,
   enableResizing: false,
   loadingCell: budgetSkeleton,
   renderCell: (spendLimit, { row }) => {
     if (!spendLimit) return unlimitedBudgetCell;
-    if (row.original.groupBudgetScope === "GROUP") {
-      return (
-        <span className="inline-flex items-center gap-2">
-          <GatewaySpendBudgetBadge
-            subject="group"
-            spendLimit={spendLimit}
-            spentUsd={row.original.spentUsd}
-            format="amounts"
-          />
-          <span className="text-muted-foreground text-xs">Total</span>
-        </span>
-      );
-    }
-    const formattedLimit = formatGatewaySpendBudget(spendLimit);
-    const resetsAt = formatGatewaySpendBudgetResetsAt(spendLimit.interval);
+    return (
+      <GatewaySpendBudgetBadge
+        subject="group"
+        spendLimit={spendLimit}
+        spentUsd={row.original.spentUsd}
+        format="withInterval"
+      />
+    );
+  },
+});
+
+const groupMemberDefaultColumn = createTableColumn<
+  GatewayBudgetRow,
+  GatewayBudgetRow["memberDefaultLimit"]
+>({
+  accessorFn: (row) => row.memberDefaultLimit,
+  id: "memberDefault",
+  header: "Member default",
+  size: 240,
+  enableResizing: false,
+  loadingCell: budgetSkeleton,
+  renderCell: (memberDefaultLimit, { row }) => {
+    if (!memberDefaultLimit) return unlimitedBudgetCell;
+    const formattedLimit = formatGatewaySpendBudget(memberDefaultLimit);
+    const resetsAt = formatGatewaySpendBudgetResetsAt(
+      memberDefaultLimit.interval,
+    );
     const resetSentence = resetsAt ? `Resets on ${resetsAt}.` : "Never resets.";
     return (
       <span className="inline-flex items-center gap-2">
@@ -176,7 +194,9 @@ const groupBudgetColumn = createTableColumn<
             </span>
           )}
         </CustomTooltip>
-        {row.original.isDefault && <GatewayDefaultBudgetTag subject="group" />}
+        {row.original.isMemberDefaultInherited && (
+          <GatewayDefaultBudgetTag subject="group" />
+        )}
       </span>
     );
   },
@@ -272,9 +292,8 @@ const columnsByTab: Record<
   groups: [
     groupColumn,
     membersColumn,
-    groupBudgetColumn,
-    resetsColumn,
-    nextResetColumn,
+    groupTotalBudgetColumn,
+    groupMemberDefaultColumn,
   ],
 };
 
@@ -286,9 +305,8 @@ const notEditableReasons = {
 
 const noBudgetResetReasons = {
   users: "This user has no budget to reset.",
-  groups: "This group has no custom budget to reset.",
   apiKeys: "This key has no budget to reset.",
-} as const satisfies Record<GatewaySpendTab, string>;
+} as const;
 
 const copyByTab = {
   apiKeys: {
@@ -331,48 +349,95 @@ export function GatewayBudgetsTable({
     status.value !== "all" ||
     (userFilter?.value.length ?? 0) > 0 ||
     (groupFilter?.value.length ?? 0) > 0;
-  const getRowActions = (row: GatewayBudgetRow) => [
-    {
-      id: "editBudget",
-      type: "item" as const,
-      title: "Edit budget",
-      icon: Pencil,
-      description:
-        tab === "apiKeys" && !row.isEditable
+  const getRowActions = (row: GatewayBudgetRow) => {
+    if (tab === "groups") {
+      return [
+        {
+          id: "editGroupBudget",
+          type: "item" as const,
+          title: "Edit group budget",
+          icon: Pencil,
+          disabled: row.isEditable
+            ? undefined
+            : { reason: notEditableReasons.groups },
+          onClick: () => onEditBudget(row, "GROUP"),
+        },
+        {
+          id: "editMemberDefault",
+          type: "item" as const,
+          title: "Edit member default",
+          icon: Pencil,
+          disabled: row.isEditable
+            ? undefined
+            : { reason: notEditableReasons.groups },
+          onClick: () => onEditBudget(row, "GROUP_MEMBER_DEFAULT"),
+        },
+        {
+          id: "resetGroupBudget",
+          type: "item" as const,
+          title: "Reset group budget",
+          icon: RotateCcw,
+          disabled: row.canResetBudget
+            ? undefined
+            : { reason: "This group has no shared group budget to reset." },
+          onClick: () => onResetBudget(row, "GROUP"),
+        },
+        {
+          id: "resetMemberDefault",
+          type: "item" as const,
+          title: "Reset member default",
+          icon: RotateCcw,
+          disabled: row.canResetMemberDefault
+            ? undefined
+            : { reason: "This group has no custom member default to reset." },
+          onClick: () => onResetBudget(row, "GROUP_MEMBER_DEFAULT"),
+        },
+      ];
+    }
+
+    return [
+      {
+        id: "editBudget",
+        type: "item" as const,
+        title: "Edit budget",
+        icon: Pencil,
+        description:
+          tab === "apiKeys" && !row.isEditable
+            ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
+            : undefined,
+        disabled: row.isEditable
+          ? undefined
+          : { reason: notEditableReasons[tab] },
+        onClick: () => onEditBudget(row),
+      },
+      {
+        id: "resetBudget",
+        type: "item" as const,
+        title: "Reset budget",
+        icon: isResetLockedByAdmin(row) ? Ban : RotateCcw,
+        description: isResetLockedByAdmin(row)
           ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
           : undefined,
-      disabled: row.isEditable
-        ? undefined
-        : { reason: notEditableReasons[tab] },
-      onClick: () => onEditBudget(row),
-    },
-    {
-      id: "resetBudget",
-      type: "item" as const,
-      title: "Reset budget",
-      icon: isResetLockedByAdmin(row, tab) ? Ban : RotateCcw,
-      description: isResetLockedByAdmin(row, tab)
-        ? GATEWAY_ADMIN_SET_BUDGET_SHORT_REASON
-        : undefined,
-      disabled: getResetBudgetDisabled(row, tab),
-      onClick: () => onResetBudget(row),
-    },
-    ...(ingestionProjectId && tab !== "groups"
-      ? [
-          {
-            id: "showTraces",
-            type: "item" as const,
-            title: "Show traces",
-            icon: ListTree,
-            href: buildGatewayTracesHref({
-              projectId: ingestionProjectId,
-              subject: tab === "apiKeys" ? "key" : "user",
-              subjectId: row.subjectId,
-            }),
-          },
-        ]
-      : []),
-  ];
+        disabled: getResetBudgetDisabled(row, tab),
+        onClick: () => onResetBudget(row),
+      },
+      ...(ingestionProjectId
+        ? [
+            {
+              id: "showTraces",
+              type: "item" as const,
+              title: "Show traces",
+              icon: ListTree,
+              href: buildGatewayTracesHref({
+                projectId: ingestionProjectId,
+                subject: tab === "apiKeys" ? "key" : "user",
+                subjectId: row.subjectId,
+              }),
+            },
+          ]
+        : []),
+    ];
+  };
 
   return (
     <TableCard
@@ -421,18 +486,19 @@ export function GatewayBudgetsTable({
   );
 }
 
-function getResetBudgetDisabled(row: GatewayBudgetRow, tab: GatewaySpendTab) {
-  if (!row.spendLimit || (tab === "groups" && row.isDefault)) {
-    return { reason: noBudgetResetReasons[tab] };
-  }
+function getResetBudgetDisabled(
+  row: GatewayBudgetRow,
+  tab: Exclude<GatewaySpendTab, "groups">,
+) {
+  if (!row.spendLimit) return { reason: noBudgetResetReasons[tab] };
   if (!row.canResetBudget) {
     return { reason: GATEWAY_ADMIN_SET_BUDGET_RESET_REASON };
   }
   return undefined;
 }
 
-function isResetLockedByAdmin(row: GatewayBudgetRow, tab: GatewaySpendTab) {
-  return tab !== "groups" && row.spendLimit !== null && !row.canResetBudget;
+function isResetLockedByAdmin(row: GatewayBudgetRow) {
+  return row.spendLimit !== null && !row.canResetBudget;
 }
 
 function toGatewayBudgetStatus(value: string): GatewayBudgetStatus {

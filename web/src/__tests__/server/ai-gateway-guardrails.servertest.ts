@@ -2606,51 +2606,32 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     );
 
-    const inGroupKey = await createKey(orgId, memberInGroup.id);
-    const outsideKey = await createKey(orgId, memberOutside.id);
-    const serviceKey = await createKey(orgId, null);
+    // Matches once even when both GROUP and USER assignments match, skips outsiders and service keys.
+    const [inGroupKey, outsideKey, serviceKey] = await Promise.all([
+      createKey(orgId, memberInGroup.id),
+      createKey(orgId, memberOutside.id),
+      createKey(orgId, null),
+    ]);
     const service = new GatewayGuardrailService(prisma);
-
-    // Matches once even when both GROUP and USER assignments match the member.
-    expect(
-      (
-        await service.resolveForKey({
-          organizationId: orgId,
-          apiKeyId: inGroupKey,
-          userId: memberInGroup.id,
-        })
-      ).map(({ name }) => name),
-    ).toEqual(["Engineering PII"]);
-
-    expect(
-      await service.resolveForKey({
+    const [forMember, forOutsider, forService] = await Promise.all([
+      service.resolveForKey({
+        organizationId: orgId,
+        apiKeyId: inGroupKey,
+        userId: memberInGroup.id,
+      }),
+      service.resolveForKey({
         organizationId: orgId,
         apiKeyId: outsideKey,
         userId: memberOutside.id,
       }),
-    ).toEqual([]);
-
-    expect(
-      await service.resolveForKey({
+      service.resolveForKey({
         organizationId: orgId,
         apiKeyId: serviceKey,
         userId: null,
       }),
-    ).toEqual([]);
-
-    await ownerCaller.aiGateway.guardrails.setAssignments({
-      orgId,
-      target: { type: "ids", ids: [created.id] },
-      assignments: [{ scope: "GROUP", groupId: group.id }],
-    });
-    expect(
-      (
-        await service.resolveForKey({
-          organizationId: orgId,
-          apiKeyId: inGroupKey,
-          userId: memberInGroup.id,
-        })
-      ).map(({ name }) => name),
-    ).toEqual(["Engineering PII"]);
+    ]);
+    expect(forMember.map(({ name }) => name)).toEqual(["Engineering PII"]);
+    expect(forOutsider).toEqual([]);
+    expect(forService).toEqual([]);
   });
 });

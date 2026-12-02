@@ -6,7 +6,6 @@ import { z } from "zod";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
 import {
   toGatewaySpendBudgetFormValue,
@@ -29,11 +28,6 @@ type GatewayBudgetDialogProps = {
   warning?: string;
   /** What the budget caps: one key, all keys of a user, a group total, each member of a group, or the whole organization. */
   subject: "key" | "user" | "group" | "groupMemberDefault" | "organization";
-  /** Selects shared group total vs per-member default when editing a group budget. */
-  groupScope?: {
-    value: "GROUP" | "GROUP_MEMBER_DEFAULT";
-    onChange: (scope: "GROUP" | "GROUP_MEMBER_DEFAULT") => void;
-  };
   /** Prefills the form; null when there is no budget yet. */
   spendLimit: GatewaySpendLimit | null;
   saveLabel: string;
@@ -55,7 +49,6 @@ export function GatewayBudgetDialog({
   description,
   warning,
   subject,
-  groupScope,
   spendLimit,
   saveLabel,
   removeLabel,
@@ -74,12 +67,6 @@ export function GatewayBudgetDialog({
     },
     mode: "onChange",
   });
-
-  const handleGroupScopeChange = (next: string) => {
-    if (next === "GROUP" || next === "GROUP_MEMBER_DEFAULT") {
-      groupScope?.onChange(next);
-    }
-  };
 
   const handleValidSubmit = (values: GatewayBudgetFormValues) => {
     onSubmit(toGatewaySpendLimit(values.spendBudget));
@@ -120,31 +107,6 @@ export function GatewayBudgetDialog({
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
           <p className="text-muted-foreground text-sm">{description}</p>
-          {groupScope ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-sm leading-none font-bold">
-                Budget type
-              </span>
-              <Tabs
-                activationMode="manual"
-                value={groupScope.value}
-                onValueChange={handleGroupScopeChange}
-              >
-                <Tabs.List
-                  variant="inset"
-                  size="md"
-                  layout="full"
-                  aria-label="Group budget type"
-                >
-                  <Tabs.Trigger value="GROUP" label="Group total" />
-                  <Tabs.Trigger
-                    value="GROUP_MEMBER_DEFAULT"
-                    label="Member default"
-                  />
-                </Tabs.List>
-              </Tabs>
-            </div>
-          ) : null}
           {warning !== undefined ? (
             <Banner variant="warning">{warning}</Banner>
           ) : null}

@@ -131,8 +131,8 @@ const SEEDED_GROUPS: ReadonlyArray<{
   displayName: string;
   source: "MANUAL" | "SCIM";
   memberRanks: number[];
-  budget: {
-    scope: "GROUP" | "GROUP_MEMBER_DEFAULT";
+  totalBudget: { interval: GatewaySpendLimitInterval; limitUsd: number } | null;
+  memberDefaultBudget: {
     interval: GatewaySpendLimitInterval;
     limitUsd: number;
   } | null;
@@ -142,31 +142,33 @@ const SEEDED_GROUPS: ReadonlyArray<{
     displayName: "ML Engineering",
     source: "MANUAL",
     memberRanks: [0, 1, 2, 4, 6],
-    budget: { scope: "GROUP", interval: "MONTHLY", limitUsd: 1500 },
+    totalBudget: { interval: "MONTHLY", limitUsd: 1500 },
+    memberDefaultBudget: { interval: "MONTHLY", limitUsd: 300 },
   },
   {
     slug: "customer-support",
     displayName: "Customer Support",
     source: "MANUAL",
+    // Overlaps rank 4 with ML Engineering to demonstrate highest-group-wins precedence.
     memberRanks: [4, 7, 8, 9],
-    budget: {
-      scope: "GROUP_MEMBER_DEFAULT",
-      interval: "MONTHLY",
-      limitUsd: 75,
-    },
+    totalBudget: null,
+    memberDefaultBudget: { interval: "MONTHLY", limitUsd: 75 },
   },
   {
     slug: "platform-infra",
     displayName: "Platform Infra",
     source: "SCIM",
     memberRanks: [1, 2, 3],
-    budget: null,
+    totalBudget: null,
+    memberDefaultBudget: null,
   },
 ];
 
-const GROUP_BUDGET_COUNT = SEEDED_GROUPS.filter(
-  (group) => group.budget !== null,
-).length;
+const GROUP_BUDGET_COUNT = SEEDED_GROUPS.reduce(
+  (count, group) =>
+    count + (group.totalBudget ? 1 : 0) + (group.memberDefaultBudget ? 1 : 0),
+  0,
+);
 
 /** Limit for a key whose window has no spend yet, e.g. on the first day of a month. */
 const FALLBACK_LIMIT_USD = 100;
@@ -428,7 +430,7 @@ const run = async (
     .toSorted((a, b) => b.weight - a.weight);
   const groupTotalLimitIdsByUserId = new Map<string, string[]>();
   for (const group of SEEDED_GROUPS) {
-    if (group.budget?.scope !== "GROUP") continue;
+    if (!group.totalBudget) continue;
     const limitId = `${ctx.idPrefix}-${project.orgId}-group-total-${group.slug}`;
     for (const rank of group.memberRanks) {
       const userId = userKeysByRank[rank]?.userId;
@@ -599,33 +601,54 @@ const run = async (
         skipDuplicates: true,
       });
     }
-    if (group.budget) {
-      const limitId =
-        group.budget.scope === "GROUP"
-          ? `${ctx.idPrefix}-${project.orgId}-group-total-${group.slug}`
-          : `${ctx.idPrefix}-${project.orgId}-group-member-default-${group.slug}`;
+    if (group.totalBudget) {
+      const totalLimitId = `${ctx.idPrefix}-${project.orgId}-group-total-${group.slug}`;
       await prisma.gatewaySpendLimit.deleteMany({
         where: {
           organizationId: project.orgId,
           groupId,
-          id: { not: limitId },
+          scope: "GROUP",
+          id: { not: totalLimitId },
         },
       });
       await prisma.gatewaySpendLimit.upsert({
-        where: { id: limitId },
+        where: { id: totalLimitId },
         create: {
-          id: limitId,
+          id: totalLimitId,
           organizationId: project.orgId,
-          scope: group.budget.scope,
+          scope: "GROUP",
           groupId,
-          interval: group.budget.interval,
-          limitUsd: group.budget.limitUsd,
+          interval: group.totalBudget.interval,
+          limitUsd: group.totalBudget.limitUsd,
           countingStartedAt,
         },
         update: {
-          scope: group.budget.scope,
-          interval: group.budget.interval,
-          limitUsd: group.budget.limitUsd,
+          interval: group.totalBudget.interval,
+          limitUsd: group.totalBudget.limitUsd,
+          countingStartedAt,
+        },
+      });
+    }
+    if (group.memberDefaultBudget) {
+      await prisma.gatewaySpendLimit.upsert({
+        where: {
+          organizationId_groupId_scope: {
+            organizationId: project.orgId,
+            groupId,
+            scope: "GROUP_MEMBER_DEFAULT",
+          },
+        },
+        create: {
+          organizationId: project.orgId,
+          scope: "GROUP_MEMBER_DEFAULT",
+          groupId,
+          interval: group.memberDefaultBudget.interval,
+          limitUsd: group.memberDefaultBudget.limitUsd,
+          countingStartedAt,
+        },
+        update: {
+          interval: group.memberDefaultBudget.interval,
+          limitUsd: group.memberDefaultBudget.limitUsd,
           countingStartedAt,
         },
       });

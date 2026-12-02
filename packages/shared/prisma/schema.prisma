@@ -483,7 +483,7 @@ model GatewaySpendLimit {
 
   @@unique([apiKeyId, interval])
   @@unique([organizationId, userId, interval])
-  @@unique([organizationId, groupId])
+  @@unique([organizationId, groupId, scope])
   @@index([organizationId])
   @@index([userId])
   @@index([groupId])

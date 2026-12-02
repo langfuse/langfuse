@@ -69,9 +69,7 @@ export function GatewayAddBudgetDialogController({
         <ConnectedGatewayAddBudgetDialog
           organizationId={organizationId}
           targetType={state.targetType}
-          initialTargets={state.selectedRows
-            .map((row) => toTargetOption(state.targetType, row))
-            .filter((option) => !option.disabled)}
+          selectedRows={state.selectedRows}
           unavailableReason={spendBudgetUnavailableReason}
           modelsHref={modelsHref}
           errorMessage={
@@ -106,13 +104,15 @@ export function GatewayAddBudgetDialogController({
 /** Searches the keys, users, or groups the budget can be added to while the dialog is open. */
 function ConnectedGatewayAddBudgetDialog({
   organizationId,
+  selectedRows,
   onSubmit,
   ...props
 }: Omit<
   GatewayAddBudgetDialogProps,
-  "targetPicker" | "groupScope" | "onSubmit"
+  "targetPicker" | "initialTargets" | "groupScope" | "onSubmit"
 > & {
   organizationId: string;
+  selectedRows: GatewayBudgetRow[];
   onSubmit: (budget: {
     targetIds: string[];
     spendLimit: Parameters<
@@ -137,18 +137,46 @@ function ConnectedGatewayAddBudgetDialog({
     { placeholderData: keepPreviousData },
   );
   const effectiveGroupScope = targetType === "groups" ? groupScope : undefined;
-  const options = (candidates.data?.rows ?? []).map((row) =>
-    toTargetOption(targetType, row),
+  const candidateRows = candidates.data?.rows ?? [];
+  const options = candidateRows.map((row) =>
+    toTargetOption(targetType, row, effectiveGroupScope),
   );
+  const initialTargets = selectedRows
+    .map((row) => toTargetOption(targetType, row, effectiveGroupScope))
+    .filter((option) => !option.disabled);
+  const resolveTargetsForScope = (
+    currentTargets: GatewayAddBudgetDialogProps["initialTargets"],
+    isTargetsDirty: boolean,
+    nextScope: GroupBudgetScopeChoice,
+  ) => {
+    if (!isTargetsDirty) {
+      return selectedRows
+        .map((row) => toTargetOption(targetType, row, nextScope))
+        .filter((option) => !option.disabled);
+    }
+    return currentTargets.filter((target) => {
+      const row =
+        candidateRows.find(
+          (candidate) => candidate.subjectId === target.value,
+        ) ??
+        selectedRows.find((candidate) => candidate.subjectId === target.value);
+      return !row || toUnavailableTarget(row, nextScope) === undefined;
+    });
+  };
 
   return (
     <GatewayAddBudgetDialog
       {...props}
       groupScope={
         targetType === "groups"
-          ? { value: groupScope, onChange: setGroupScope }
+          ? {
+              value: groupScope,
+              onChange: setGroupScope,
+              resolveTargetsForScope,
+            }
           : undefined
       }
+      initialTargets={initialTargets}
       targetPicker={{
         options,
         search,
@@ -166,8 +194,9 @@ function ConnectedGatewayAddBudgetDialog({
 function toTargetOption(
   targetType: GatewaySpendTab,
   row: GatewayBudgetRow,
+  groupScope?: GroupBudgetScopeChoice,
 ): GatewayAddBudgetDialogProps["targetPicker"]["options"][number] {
-  const budgeted = toUnavailableTarget(row);
+  const budgeted = toUnavailableTarget(row, groupScope);
   if (targetType === "apiKeys") {
     return {
       value: row.subjectId,
@@ -196,7 +225,16 @@ function toTargetOption(
 }
 
 /** Rows on the default have no budget of their own, but only admins may replace it. */
-function toUnavailableTarget(row: GatewayBudgetRow) {
+function toUnavailableTarget(
+  row: GatewayBudgetRow,
+  groupScope?: GroupBudgetScopeChoice,
+) {
+  if (groupScope === "GROUP_MEMBER_DEFAULT") {
+    if (row.memberDefaultLimit !== null && !row.isMemberDefaultInherited) {
+      return ALREADY_BUDGETED;
+    }
+    return undefined;
+  }
   if (row.spendLimit !== null && !row.isDefault) return ALREADY_BUDGETED;
   if (!row.isEditable) return ADMIN_DEFAULT_BUDGET;
   return undefined;

@@ -302,11 +302,11 @@ export class GatewaySpendLimitService {
         : new Map<string, WinningGroupLimit>();
 
     const budgeted = params.rows.flatMap(({ subjectId, limit }) => {
-      if (isGroup) {
-        return limit?.scope === "GROUP" ? [{ subjectId, limit }] : [];
-      }
-      const applied =
-        limit ?? winningGroupByUserId.get(subjectId)?.limit ?? params.fallback;
+      const applied = isGroup
+        ? limit
+        : (limit ??
+          winningGroupByUserId.get(subjectId)?.limit ??
+          params.fallback);
       return applied ? [{ subjectId, limit: applied }] : [];
     });
     const recordingProjectId =
@@ -325,23 +325,24 @@ export class GatewaySpendLimitService {
     }
 
     return params.rows.map(
-      ({ subjectId, name, user, memberCount, limit, limitsNotOwnedCount }) => {
+      ({
+        subjectId,
+        name,
+        user,
+        memberCount,
+        limit,
+        memberDefaultLimit,
+        limitsNotOwnedCount,
+      }) => {
         const winningGroup = winningGroupByUserId.get(subjectId);
         const applied = isGroup
-          ? (limit ?? params.fallback)
+          ? limit
           : (limit ?? winningGroup?.limit ?? params.fallback);
-        let groupBudgetScope: "GROUP" | "GROUP_MEMBER_DEFAULT" | null = null;
-        if (isGroup && applied) {
-          groupBudgetScope =
-            limit?.scope === "GROUP" ? "GROUP" : "GROUP_MEMBER_DEFAULT";
-        }
+        const appliedMemberDefault = isGroup
+          ? (memberDefaultLimit ?? params.fallback)
+          : null;
         const ownsAllLimits = limit !== null && limitsNotOwnedCount === 0;
-        let spendKey: string | undefined;
-        if (isGroup) {
-          spendKey = limit?.scope === "GROUP" ? limit.id : undefined;
-        } else {
-          spendKey = subjectId;
-        }
+        const spendKey = isGroup ? limit?.id : subjectId;
         return {
           id: subjectId,
           subjectId,
@@ -349,8 +350,14 @@ export class GatewaySpendLimitService {
           user,
           memberCount,
           spendLimit: applied ? toGatewaySpendLimitDto(applied) : null,
-          isDefault: limit === null && applied !== null,
-          groupBudgetScope,
+          isDefault: !isGroup && limit === null && applied !== null,
+          memberDefaultLimit: appliedMemberDefault
+            ? toGatewaySpendLimitDto(appliedMemberDefault)
+            : null,
+          isMemberDefaultInherited:
+            isGroup &&
+            memberDefaultLimit === null &&
+            appliedMemberDefault !== null,
           budgetGroup:
             !isGroup && limit === null && winningGroup
               ? {
@@ -370,6 +377,8 @@ export class GatewaySpendLimitService {
           canResetBudget: isGroup
             ? ownUserId === undefined && limit !== null
             : ownUserId === undefined || ownsAllLimits,
+          canResetMemberDefault:
+            isGroup && ownUserId === undefined && memberDefaultLimit !== null,
         };
       },
     );
@@ -407,8 +416,9 @@ export class GatewaySpendLimitService {
         const messageByScope: Record<GatewaySpendLimitScope["type"], string> = {
           API_KEY: "A selected key already has a spend budget",
           USER: "A selected user already has a spend budget",
-          GROUP: "A selected group already has a spend budget",
-          GROUP_MEMBER_DEFAULT: "A selected group already has a spend budget",
+          GROUP: "A selected group already has a group budget",
+          GROUP_MEMBER_DEFAULT:
+            "A selected group already has a member default budget",
         };
         throw new LangfuseConflictError(messageByScope[params.scope]);
       }
@@ -453,12 +463,14 @@ export class GatewaySpendLimitService {
   async resetForSubject(params: {
     organizationId: string;
     usageScope: GatewayUsageScope;
-    scope: "API_KEY" | "USER" | "GROUP";
+    scope: GatewaySpendLimitScope["type"];
     subjectId: string;
     session: OrgAuthedContext["session"];
   }) {
     if (
-      (params.scope === "USER" || params.scope === "GROUP") &&
+      (params.scope === "USER" ||
+        params.scope === "GROUP" ||
+        params.scope === "GROUP_MEMBER_DEFAULT") &&
       params.usageScope.scope !== "organization"
     ) {
       throw new ForbiddenError(
@@ -508,7 +520,10 @@ export class GatewaySpendLimitService {
           return;
         }
 
-        if (params.scope === "GROUP") {
+        if (
+          params.scope === "GROUP" ||
+          params.scope === "GROUP_MEMBER_DEFAULT"
+        ) {
           throw new LangfuseNotFoundError("Group has no spend budget");
         }
 
@@ -634,11 +649,7 @@ export class GatewaySpendLimitService {
     const subject = await this.requireSubject(params);
     const existing = await this.repository.list({ organizationId, scope });
     const kept = limit
-      ? existing.find(
-          (candidate) =>
-            candidate.scope === scope.type &&
-            candidate.interval === limit.interval,
-        )
+      ? existing.find((candidate) => candidate.interval === limit.interval)
       : undefined;
     const { alertThresholds: normalizedThresholds, isUnchanged } =
       resolveSpendLimitChange(kept, limit);
