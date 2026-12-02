@@ -6,7 +6,8 @@
 use std::collections::HashSet;
 
 use super::super::attributes::{
-    is_js_truthy, javascript_json_stringify, javascript_number_to_string, JsonParseCache,
+    is_js_truthy, javascript_json_stringify, javascript_number_to_string, javascript_string,
+    JsonParseCache,
 };
 use super::super::types::JsonObject;
 use super::super::value::{JsString, Value};
@@ -254,14 +255,21 @@ impl<'a> ToolColumns<'a> {
         {
             return Err(PropertyKeyTypeError);
         }
-        let Some(name) = name.and_then(string_value_js) else {
+        // TypeScript keeps a call whose name is truthy. ClickHouse stores a name that is not a
+        // string as its JSON text.
+        let Some(name) = name.filter(|name| is_js_truthy(name)) else {
             return Ok(());
         };
+        let stored_name = match name {
+            Value::String(name) => match name.as_utf8() {
+                Some(name) => name.to_owned(),
+                None => return Ok(()),
+            },
+            name => javascript_json_stringify(name),
+        };
         let arguments = call_arguments(object, function, content_tool_use);
-        let identity = call_identity(raw_id, &name, &arguments);
-        if name.is_empty()
-            || name.as_utf8().is_none()
-            || identity.is_some_and(|identity| !self.calls.insert(identity))
+        if call_identity(raw_id, name, &arguments)
+            .is_some_and(|identity| !self.calls.insert(identity))
         {
             return Ok(());
         }
@@ -289,7 +297,7 @@ impl<'a> ToolColumns<'a> {
             ("type".into(), Value::String(kind)),
             ("index".into(), index.unwrap_or_else(|| Value::from(0))),
         ]));
-        self.result.tool_call_names.push(name.into_utf8_lossy());
+        self.result.tool_call_names.push(stored_name);
         self.result
             .tool_calls
             .push(javascript_json_stringify(&call));
@@ -367,9 +375,11 @@ fn is_tool_call_like(object: &JsonObject) -> bool {
                 )))
 }
 
+/// A call without a truthy id is keyed by `${name}-${arguments}`, which reads the name with
+/// `String(name)`: every object without its own `toString` reads as `[object Object]`.
 fn call_identity(
     raw_id: Option<&Value>,
-    name: &JsString,
+    name: &Value,
     arguments: &JsString,
 ) -> Option<CallIdentity> {
     match raw_id.filter(|value| is_js_truthy(value)) {
@@ -382,7 +392,10 @@ fn call_identity(
         // occurrences are therefore emitted without content-based deduplication.
         Some(Value::Array(_) | Value::Object(_)) => None,
         Some(Value::Null | Value::Bool(false)) | None => Some(CallIdentity::NameAndArguments(
-            name.clone(),
+            match name {
+                Value::String(name) => name.clone(),
+                name => javascript_string(name).into(),
+            },
             arguments.clone(),
         )),
     }

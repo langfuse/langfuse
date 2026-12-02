@@ -1,7 +1,8 @@
 import { JobConfigState, prisma, Prisma } from "../../db";
 import {
-  DEFAULT_TOPIC_FACETS,
+  BUILT_IN_TOPIC_FACETS,
   DEFAULT_TOPIC_RULE_NAME,
+  latestBuiltInTopicFacetVersion,
   TOPICS_MAX_RULES,
   topicRuleSettingsSchema,
   topicTimeRangeSchema,
@@ -141,7 +142,7 @@ export async function createTopicFacetVersion(
 export async function ensureDefaultTopicFacets(
   projectId: string,
 ): Promise<TopicFacet[]> {
-  const presets = DEFAULT_TOPIC_FACETS;
+  const presets = BUILT_IN_TOPIC_FACETS;
   const facets = await listTopicFacets(projectId);
   if (
     presets.every((preset) =>
@@ -158,15 +159,26 @@ export async function ensureDefaultTopicFacets(
       where: { projectId, type: "FACET", isBuiltIn: true },
       select: { name: true },
     });
-    for (const { prompt, ...preset } of presets) {
+    for (const preset of presets) {
+      const latest = latestBuiltInTopicFacetVersion(preset);
       if (!existing.some((facet) => facet.name === preset.name))
         await tx.evaluator.create({
           data: {
             projectId,
-            ...preset,
+            name: preset.name,
+            description: preset.description,
             type: "FACET",
             isBuiltIn: true,
-            versions: { create: { version: 1, prompt } },
+            versions: {
+              create: {
+                // Numbered like the catalog, so a version compares across projects.
+                version: latest.version,
+                prompt: latest.prompt,
+                outputDefinition: latest.outputDefinition as
+                  | Prisma.InputJsonValue
+                  | undefined,
+              },
+            },
           },
         });
     }

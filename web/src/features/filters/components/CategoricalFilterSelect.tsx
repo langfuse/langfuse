@@ -1,7 +1,7 @@
 import { Fragment, useId, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { rankFacetOptions } from "../lib/facet-display";
