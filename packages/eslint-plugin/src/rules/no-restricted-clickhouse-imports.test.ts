@@ -28,6 +28,7 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
     `const mod = require();`,
     `load("@langfuse/shared/src/server");`,
     `export * from "./other";`,
+    `import { quoteClickhouseIdentifier } from "@langfuse/shared/src/server/clickhouse/clickhouseIdentifiers";`,
     `import x = Foo.Bar;`,
     `import y = require("./other");`,
   ],

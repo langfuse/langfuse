@@ -9,6 +9,10 @@ const builderModule =
 
 const clickhouseModule = /^@langfuse\/shared\/src\/server\/clickhouse(\/|$)/;
 
+/** identifier-quoting helpers run no query, so their subpath is allowed */
+const clickhouseIdentifiersModule =
+  /^@langfuse\/shared\/src\/server\/clickhouse\/clickhouseIdentifiers$/;
+
 const rawSqlNames = new Set([
   "queryClickhouse",
   "queryClickhouseStream",
@@ -164,6 +168,7 @@ type ModuleKind = "barrel" | "rawSql" | "builder";
 /** moduleKind classifies a module specifier, or returns undefined when the rule does not apply to it */
 function moduleKind(source: string): ModuleKind | undefined {
   if (builderModule.test(source)) return "builder";
+  if (clickhouseIdentifiersModule.test(source)) return undefined;
   if (clickhouseModule.test(source)) return "rawSql";
   if (source === barrel) return "barrel";
   return undefined;
