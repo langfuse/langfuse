@@ -43,6 +43,8 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "topic-decision-model",
+      "conversation-signals",
+      "agent-execution-quality",
       "out-of-scope-request",
       "quality-criterion",
     ]);
@@ -55,12 +57,12 @@ describe("prepareEvaluatorGallery", () => {
       ),
     ).toEqual([
       "chat-intent",
+      "conversation-signals",
       "out-of-scope-request",
       "user-disagreement",
       "all-caps",
       "user-distress",
       "frustration-decision-model",
-      "conversation-signals",
     ]);
     const qualitySection = gallery.sections.find(
       ({ key }) => key === "quality",

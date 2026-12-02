@@ -16,10 +16,12 @@ describe("managedEvaluatorTemplateService", () => {
       "exact-match",
     ]);
     expect(recommendedTemplates.templates.map(({ key }) => key)).toEqual([
+      "conversation-signals",
       "out-of-scope-request",
       "quality-criterion",
       "topic-classifier",
       "topic-decision-model",
+      "agent-execution-quality",
     ]);
     expect(codeTemplates.categories.length).toBeGreaterThan(0);
   });
