@@ -15,9 +15,9 @@ import {
 import { z } from "zod";
 
 import {
-  AsyncMultiSelectTagInput,
+  ControlledMultiSelectTagInput,
   type MultiSelectTagOption,
-} from "@/src/components/design-system/AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
+} from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import {
   Banner,
   type BannerAction,
@@ -1524,6 +1524,7 @@ function PresetMultiSelectField({
   const inputId = useId();
   const errorId = useId();
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
   const trimmed = query.trim();
 
   const selectedItems = useMemo<MultiSelectTagOption<string>[]>(
@@ -1670,7 +1671,8 @@ function PresetMultiSelectField({
         ) : null}
       </div>
       <div className="flex flex-col gap-1">
-        <AsyncMultiSelectTagInput
+        <ControlledMultiSelectTagInput
+          openState={{ open, onOpenChange: setOpen }}
           id={inputId}
           aria-label="Detect"
           aria-describedby={errorMessage ? errorId : undefined}

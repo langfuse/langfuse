@@ -1,18 +1,18 @@
 "use client";
 
 import * as React from "react";
-import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { Command } from "cmdk";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 
+import type { SelectDropdown } from "../SelectDropdown/SelectDropdown";
+import type { InputControl } from "../internal/InputControl/InputControl";
+import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { stopScrollPropagation } from "@/src/hooks/stopScrollPropagation";
 import { cn } from "@/src/utils/tailwind";
 import { assertUnreachable } from "@/src/utils/types";
-import { type SelectDropdown } from "../SelectDropdown/SelectDropdown";
-import type { InputControl } from "../internal/InputControl/InputControl";
-import { InputDropdown } from "../internal/InputDropdown/InputDropdown";
-import { SelectControl } from "../internal/SelectControl/SelectControl";
+import { SelectControl } from "../SelectControl/SelectControl";
 
 type SelectedOption<V extends string> = Pick<
   Extract<
@@ -23,11 +23,13 @@ type SelectedOption<V extends string> = Pick<
 >;
 
 /** Search and selection are caller-owned; options are rendered without filtering. */
-export function AsyncSelectInput<V extends string>({
+export function ControlledSelectInput<V extends string>({
   value,
   options,
   onValueChange,
   search,
+  openState,
+  noCapture,
   placeholder,
   loading,
   callToActionOption,
@@ -61,12 +63,16 @@ export function AsyncSelectInput<V extends string>({
   value: SelectedOption<V> | null;
   onValueChange: (option: SelectedOption<V>) => void;
   placeholder: string;
-  search: {
-    placeholder: string;
-    value: string;
-    onValueChange: (value: string) => void;
-  };
+  search:
+    | false
+    | {
+        placeholder: string;
+        value: string;
+        onValueChange: (value: string) => void;
+      };
   loading?: { message: string };
+  openState: React.ComponentProps<typeof SelectDropdown<V>>["openState"];
+  noCapture?: boolean;
   callToActionOption?: {
     label: string;
     position: "first" | "last";
@@ -80,10 +86,11 @@ export function AsyncSelectInput<V extends string>({
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const container = useLayerContainer("popover");
-  const [open, setOpen] = React.useState(false);
+  const commandRef = React.useRef<HTMLDivElement>(null);
+  const { open } = openState;
   const handleOpenChange = (nextOpen: boolean) => {
-    setOpen(nextOpen);
-    if (!nextOpen) search.onValueChange("");
+    if (!nextOpen && search) search.onValueChange("");
+    openState.onOpenChange(nextOpen);
   };
   const listId = React.useId();
   const actionId = React.useId();
@@ -206,7 +213,7 @@ export function AsyncSelectInput<V extends string>({
               title={value?.label}
               className={cn(
                 "min-w-0 flex-1 truncate text-left",
-                muted && "text-muted-foreground",
+                (muted || !value) && "text-muted-foreground",
               )}
             >
               {value?.label ?? placeholder}
@@ -219,14 +226,22 @@ export function AsyncSelectInput<V extends string>({
           width={dropdownWidth === "wide" ? "popover-wide" : "popover-trigger"}
         >
           <PopoverPrimitive.Content
+            className={noCapture ? "ph-no-capture" : undefined}
             align={align}
             sideOffset={4}
             collisionPadding={dropdownWidth === "wide" ? 8 : undefined}
+            onOpenAutoFocus={(event) => {
+              if (search !== false || !commandRef.current) return;
+              event.preventDefault();
+              commandRef.current.focus();
+            }}
             onWheel={stopScrollPropagation()}
             onTouchMove={stopScrollPropagation()}
           >
             <InputDropdown.Root>
               <Command
+                ref={commandRef}
+                tabIndex={search === false ? -1 : undefined}
                 shouldFilter={false}
                 value={activeValue}
                 onValueChange={setActiveValue}
@@ -259,16 +274,18 @@ export function AsyncSelectInput<V extends string>({
                   virtualizer.scrollToIndex(item.index, { align: "auto" });
                 }}
               >
-                <InputDropdown.Search>
-                  <Command.Input
-                    placeholder={search.placeholder}
-                    value={search.value}
-                    onValueChange={(nextValue) => {
-                      if (scrollNode) scrollNode.scrollTop = 0;
-                      search.onValueChange(nextValue);
-                    }}
-                  />
-                </InputDropdown.Search>
+                {search !== false && (
+                  <InputDropdown.Search>
+                    <Command.Input
+                      placeholder={search.placeholder}
+                      value={search.value}
+                      onValueChange={(nextValue) => {
+                        if (scrollNode) scrollNode.scrollTop = 0;
+                        search.onValueChange(nextValue);
+                      }}
+                    />
+                  </InputDropdown.Search>
+                )}
                 {!loading && !callToActionOption && (
                   <InputDropdown.Empty>
                     <Command.Empty>{emptyMessage}</Command.Empty>
