@@ -1,0 +1,17 @@
+[adapters.docker]
+tag = "langfuse-cache-pilot-web"
+no-git = true
+fail-on-cache-error = true
+mount-cache = true
+tool-cache = [
+  "turbo:langfuse-cache-pilot-web-turbo",
+  "go:langfuse-cache-pilot-web-go",
+]
+command = [
+  "docker", "buildx", "build", "--load",
+  "--build-arg", "NEXT_PUBLIC_BUILD_ID",
+  "--build-arg", "NEXT_PUBLIC_SIGN_UP_DISABLED=false",
+  "--build-arg", "NEXT_PUBLIC_LANGFUSE_CLOUD_REGION=DEV",
+  "--build-arg", "NEXT_PUBLIC_PREVIEW_DEMO_AUTO_SIGN_IN=true",
+  "--file", "Dockerfile", "--tag", "langfuse-web:cache-pilot", "..",
+]

@@ -11,6 +11,7 @@ on:
           - all
           - ai-gateway
           - worker
+          - web
 
 permissions:
   contents: read
@@ -34,4 +35,14 @@ jobs:
       id-token: write
     with:
       directory: worker
+      workspace: ${{ vars.LANGFUSE_DOCKER_CACHE_WORKSPACE }}
+
+  web:
+    if: inputs.image == 'all' || inputs.image == 'web'
+    uses: ./.github/workflows/_docker-cache-pilot.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      directory: web
       workspace: ${{ vars.LANGFUSE_DOCKER_CACHE_WORKSPACE }}

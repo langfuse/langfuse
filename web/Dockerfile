@@ -140,14 +140,14 @@ ENV GOFIPS140=v1.0.0
 # compile this ourselves instead of downloading the upstream release
 # because prebuilt bins bundle many unused drivers and thus inherit CVEs
 # eg.: https://github.com/golang-migrate/migrate/issues/1357
-RUN /usr/local/go/bin/go install -trimpath -tags 'clickhouse' -ldflags='-s -w' \
+RUN --mount=type=cache,id=langfuse-migrate-go-mod,target=/go/pkg/mod,sharing=locked /usr/local/go/bin/go install -trimpath -tags 'clickhouse' -ldflags='-s -w' \
     github.com/golang-migrate/migrate/v4/cmd/migrate@v4.19.1
 # The migrate CLI cannot send a ClickHouse access token. Migrations with
 # CLICKHOUSE_AUTH_MODE=jwt run through this wrapper around the same driver.
 # Its unit tests run here, for the build platform, because no CI job has a Go
 # toolchain.
 COPY packages/shared/clickhouse/jwt-migrate /src/clickhouse-jwt-migrate
-RUN cd /src/clickhouse-jwt-migrate && \
+RUN --mount=type=cache,id=langfuse-migrate-go-mod,target=/go/pkg/mod,sharing=locked cd /src/clickhouse-jwt-migrate && \
     GOOS= GOARCH= /usr/local/go/bin/go test ./... && \
     /usr/local/go/bin/go build -trimpath -ldflags='-s -w' -o /out/clickhouse-jwt-migrate .
 
@@ -196,12 +196,6 @@ ARG NEXT_PUBLIC_SIGN_UP_DISABLED
 ENV NEXT_PUBLIC_SIGN_UP_DISABLED=$NEXT_PUBLIC_SIGN_UP_DISABLED
 ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
-ARG NEXT_PUBLIC_PREVIEW_PR_URL
-ENV NEXT_PUBLIC_PREVIEW_PR_URL=$NEXT_PUBLIC_PREVIEW_PR_URL
-ARG NEXT_PUBLIC_PREVIEW_PR_AUTHOR
-ENV NEXT_PUBLIC_PREVIEW_PR_AUTHOR=$NEXT_PUBLIC_PREVIEW_PR_AUTHOR
-ARG NEXT_PUBLIC_PREVIEW_LAST_UPDATED
-ENV NEXT_PUBLIC_PREVIEW_LAST_UPDATED=$NEXT_PUBLIC_PREVIEW_LAST_UPDATED
 ARG NEXT_PUBLIC_PREVIEW_DEMO_AUTO_SIGN_IN
 ENV NEXT_PUBLIC_PREVIEW_DEMO_AUTO_SIGN_IN=$NEXT_PUBLIC_PREVIEW_DEMO_AUTO_SIGN_IN
 ARG NEXT_PUBLIC_POSTHOG_KEY
@@ -231,11 +225,6 @@ ENV SENTRY_ORG=$SENTRY_ORG
 ARG SENTRY_PROJECT
 ENV SENTRY_PROJECT=$SENTRY_PROJECT
 
-# Accept build id as NEXT_PUBLIC_BUILD_ID
-ARG NEXT_PUBLIC_BUILD_ID
-ENV NEXT_PUBLIC_BUILD_ID=$NEXT_PUBLIC_BUILD_ID
-ENV SENTRY_RELEASE=$NEXT_PUBLIC_BUILD_ID
-
 # Copy source code of isolated subworkspace
 COPY --from=pruner /app/out/full/ .
 
@@ -259,7 +248,23 @@ ENV NEXT_MANUAL_SIG_HANDLE true
 # set the CI flag to true to get CI specific logs
 ENV CI true
 
-RUN NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter=web...
+# Build dependency tasks before assigning the per-revision web metadata.
+RUN NODE_OPTIONS='--max-old-space-size-percentage=75' turbo run build --filter='web^...'
+
+ARG NEXT_PUBLIC_PREVIEW_PR_URL
+ENV NEXT_PUBLIC_PREVIEW_PR_URL=$NEXT_PUBLIC_PREVIEW_PR_URL
+ARG NEXT_PUBLIC_PREVIEW_PR_AUTHOR
+ENV NEXT_PUBLIC_PREVIEW_PR_AUTHOR=$NEXT_PUBLIC_PREVIEW_PR_AUTHOR
+ARG NEXT_PUBLIC_PREVIEW_LAST_UPDATED
+ENV NEXT_PUBLIC_PREVIEW_LAST_UPDATED=$NEXT_PUBLIC_PREVIEW_LAST_UPDATED
+# Accept build id as NEXT_PUBLIC_BUILD_ID
+ARG NEXT_PUBLIC_BUILD_ID
+ENV NEXT_PUBLIC_BUILD_ID=$NEXT_PUBLIC_BUILD_ID
+ENV SENTRY_RELEASE=$NEXT_PUBLIC_BUILD_ID
+
+ARG TARGETARCH
+RUN --mount=type=cache,id=langfuse-web-next-cache-${TARGETARCH},target=/app/web/.next/cache,sharing=locked \
+    NODE_OPTIONS='--max-old-space-size-percentage=75' pnpm --filter=web run build
 
 # Next copies .next/server/pages into the standalone output wholesale, including
 # the *.nft.json build traces (~300MB) that server.js never reads.
