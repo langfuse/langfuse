@@ -1,28 +1,34 @@
-import { prisma, Prisma } from "../../../db";
-import { selectCuratedDashboard } from "../../../features/dashboards";
-import type { DashboardDomain } from "./types";
+import {
+  curatedDashboardWidgets,
+  selectCuratedDashboard,
+} from "../../../features/dashboards";
+import { projectedWidget } from "./widget-definition-storage";
+import { WidgetDomainSchema, type DashboardDomain } from "./types";
 
-/** Keep the previous dashboard usable until the worker has published its replacement widgets. */
-export async function resolveCuratedDashboard(
+/** Managed definitions travel with the application version that reads them. */
+export function getCuratedWidget(widgetId: string) {
+  const widget = curatedDashboardWidgets.find(({ id }) => id === widgetId);
+  if (!widget) return null;
+  return WidgetDomainSchema.parse({
+    ...projectedWidget(widget.definition),
+    id: widget.id,
+    definition: widget.definition,
+    createdAt: new Date(widget.createdAt),
+    updatedAt: new Date(widget.updatedAt),
+    createdBy: null,
+    updatedBy: null,
+    projectId: null,
+    owner: "LANGFUSE",
+    invalid: false,
+    // Catalog publication identifies the revision for an in-flight edit.
+    revision: new Date(widget.updatedAt).getTime(),
+  });
+}
+
+export function resolveCuratedDashboard(
   dashboard: DashboardDomain,
   enabled: boolean,
   isV4 = false,
-): Promise<DashboardDomain> {
-  const selected = selectCuratedDashboard(dashboard, enabled, isV4);
-  if (selected === dashboard) return dashboard;
-  const ids = [
-    ...new Set(
-      selected.definition.widgets.flatMap((placement) =>
-        placement.type === "widget" ? [placement.widgetId] : [],
-      ),
-    ),
-  ];
-  const published = await prisma.dashboardWidget.count({
-    where: {
-      projectId: null,
-      id: { in: ids },
-      definition: { not: Prisma.DbNull },
-    },
-  });
-  return published === ids.length ? selected : dashboard;
+): DashboardDomain {
+  return selectCuratedDashboard(dashboard, enabled, isV4);
 }

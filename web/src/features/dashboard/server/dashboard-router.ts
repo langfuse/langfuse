@@ -45,6 +45,7 @@ import {
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
 import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
+import { curatedDashboardWidgets } from "@langfuse/shared/dashboards";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
@@ -640,6 +641,27 @@ export const dashboardRouter = createTRPCRouter({
           canAuthorDashboardBlocks(ctx.session),
           ctx.session.user.v4BetaEnabled === true,
         ));
+      if (input.definition && !canAuthorDashboardBlocks(ctx.session)) {
+        const sourceWidgetIds = new Set(
+          viewedSource?.definition.widgets.flatMap((placement) =>
+            placement.type === "widget" ? [placement.widgetId] : [],
+          ),
+        );
+        const addsManagedWidget = input.definition.widgets.some(
+          (placement) =>
+            placement.type === "widget" &&
+            !sourceWidgetIds.has(placement.widgetId) &&
+            curatedDashboardWidgets.some(
+              (widget) => widget.id === placement.widgetId,
+            ),
+        );
+        if (addsManagedWidget)
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "Widget authoring requires an employee account in Internal view.",
+          });
+      }
       return DashboardService.cloneDashboard({
         ...input,
         definition: input.definition ?? viewedSource?.definition,

@@ -3,11 +3,15 @@ import { useRouter } from "next/router";
 import { ConnectedCloneDashboardDialogController } from "@/src/features/dashboard/components/ConnectedCloneDashboardDialogController";
 import { openPresetInDashboardCopy } from "./homePresetNavigation";
 import { type ComponentProps } from "react";
+import { api } from "@/src/utils/api";
+import { showErrorToast } from "@/src/features/notifications/showErrorToast";
+import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
 import { DashboardGrid } from "@/src/features/widgets/components/DashboardGrid";
 import {
   useDashboardBlocks,
   type HomePresetDraft,
+  type BlockEditorRequest,
   DashboardBlocksContext,
 } from "./dashboard-block-context";
 type GridProps = ComponentProps<typeof DashboardGrid>;
@@ -42,7 +46,56 @@ function ManagedDashboardCanvas({
 }) {
   const router = useRouter();
   const context = useDashboardBlocks();
+  const utils = api.useUtils();
   const { projectId, dashboardId, track } = context;
+  const openWidgetInCopy = async (
+    copyId: string,
+    request: BlockEditorRequest,
+  ) => {
+    try {
+      const copy = await utils.dashboard.getDashboard.fetch({
+        projectId,
+        dashboardId: copyId,
+      });
+      const placement = copy.definition.widgets.find(
+        (item) => item.id === request.placementId,
+      );
+      let widgetRequest = request;
+      if (
+        placement?.type === "widget" &&
+        placement.widgetId !== request.managedSource?.widgetId
+      ) {
+        const widget = await utils.dashboardWidgets.get.fetch({
+          projectId,
+          widgetId: placement.widgetId,
+        });
+        if (!widget.invalid && widget.definition && widget.owner === "PROJECT")
+          widgetRequest = {
+            kind: widget.definition.kind,
+            definition: widget.definition,
+            widgetId: widget.id,
+            expectedRevision: widget.revision,
+            placementId: placement.id,
+          };
+      }
+      await openPresetInDashboardCopy(router, {
+        projectId,
+        dashboardId: copyId,
+        widget: widgetRequest,
+        preview: {
+          dateRange: gridProps.dateRange,
+          filterState: gridProps.filterState,
+          readPath: gridProps.readPath,
+        },
+      });
+    } catch (error) {
+      showErrorToast(
+        "Could not open widget",
+        "Your dashboard copy is saved. Open it to continue editing.",
+        classifyTrpcToastError(error, "dashboardWidgets.get"),
+      );
+    }
+  };
   return (
     <ConnectedCloneDashboardDialogController>
       {({ openDialog }) => (
@@ -57,17 +110,7 @@ function ManagedDashboardCanvas({
                 projectId,
                 dashboardId,
                 dashboardName,
-                onOpenCopy: (copyId) =>
-                  openPresetInDashboardCopy(router, {
-                    projectId,
-                    dashboardId: copyId,
-                    widget: request,
-                    preview: {
-                      dateRange: gridProps.dateRange,
-                      filterState: gridProps.filterState,
-                      readPath: gridProps.readPath,
-                    },
-                  }),
+                onOpenCopy: (copyId) => openWidgetInCopy(copyId, request),
               });
             },
           }}

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getCuratedWidget } from "./curated-dashboard";
 import { getWidgetRequiredVersion } from "../../../features/query";
 import { Prisma, prisma } from "../../../db";
 import { z } from "zod";
@@ -340,15 +341,16 @@ export async function saveWidgetDefinition(
             throw new LangfuseConflictError(
               "This widget placement changed. Reload it and try again.",
             );
-          const managed = await tx.dashboardWidget.findFirst({
-            where: {
-              id: parsed.managedSource.widgetId,
-              projectId: null,
-              revision: parsed.managedSource.revision,
-            },
-            select: { id: true },
-          });
-          if (!managed)
+          const managed =
+            getCuratedWidget(parsed.managedSource.widgetId) ??
+            (await tx.dashboardWidget.findFirst({
+              where: {
+                id: parsed.managedSource.widgetId,
+                projectId: null,
+              },
+              select: { revision: true },
+            }));
+          if (!managed || managed.revision !== parsed.managedSource.revision)
             throw new LangfuseConflictError(
               "The managed widget changed. Reload it and try again.",
             );

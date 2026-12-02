@@ -348,7 +348,7 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
   name: "getDashboard",
   action: "dashboards:read",
   description:
-    "Get a project dashboard by ID, or a read-only Langfuse-managed example when the new dashboard feature is enabled in Halo. Its definition.widgets array places saved widgets and presets on a 12-column grid. Managed dashboards cannot be edited; create a project dashboard using their placements instead.",
+    "Get a project dashboard by ID, or a read-only Langfuse-managed example when the new dashboard feature is enabled in Halo. Its definition.widgets array places widgets and presets on a 12-column grid. To copy a managed example, first getDashboardWidget for each unique widgetId, save each definition with saveDashboardWidget without widgetId or expectedRevision, then createDashboard with the returned project widget IDs and original placement coordinates. Do not reuse managed widget IDs for an editable copy. See getDashboardWidgetGuide.",
   baseSchema: DashboardIdQuery,
   inputSchema: DashboardIdQuery,
   annotations: { readOnlyHint: true },
