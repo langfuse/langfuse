@@ -192,6 +192,9 @@ function McpClientPanel({ client }: { client: McpHarnessCommand }) {
         information see the{" "}
         <DocsLink href={mcpDocsUrl}>MCP setup docs</DocsLink>.
       </p>
+      {client.note && (
+        <p className="text-muted-foreground text-sm">{client.note}</p>
+      )}
       <McpClientSetup client={client} />
     </div>
   );
@@ -270,9 +273,9 @@ function buildMcpHarnessCommands(mcpUrl: string): McpHarnessCommand[] {
       label: "Codex",
       product: "Codex",
       icon: SiOpenai,
+      note: "Add the export to your shell profile (for example ~/.zshrc or ~/.bashrc) so new terminals have it.",
       // Codex sends HTTP MCP credentials only as a bearer token read from an environment variable.
       code: [
-        "# Add this export to your shell profile (for example ~/.zshrc or ~/.bashrc) so new terminals have it.",
         `export ${codexTokenEnvVar}="${GATEWAY_KEY_PLACEHOLDER}"`,
         shellCommand(
           `codex mcp add ${mcpServerName}`,
@@ -357,6 +360,8 @@ type McpHarnessCommand = {
   icon: IconComponent;
   /** Product name used in the install instruction. */
   product: string;
+  /** Setup advice shown above the command, kept out of the copied text. */
+  note?: string;
 } & (
   | {
       /** Terminal command with GATEWAY_KEY_PLACEHOLDER where the secret key goes. */
