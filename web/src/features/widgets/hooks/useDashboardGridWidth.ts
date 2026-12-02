@@ -83,8 +83,9 @@ function settleNarrower(
 }
 
 /**
- * Publish a jump that is clearly larger than a scrollbar immediately.
- * Smaller changes wait for the trailing settle.
+ * A return to a width from the last second keeps the narrower one, whatever
+ * the jump size. Otherwise a jump clearly larger than a scrollbar publishes
+ * immediately, and a smaller change waits for the trailing settle.
  */
 function reduceWidthSample(
   memory: WidthMemory,
@@ -94,6 +95,9 @@ function reduceWidthSample(
   if (sample <= 0 || sample === memory.committed) {
     return { memory, publish: null, sync: false, armTimer: false };
   }
+
+  if (isRecentWidth(memory, sample, at))
+    return settleNarrower(memory, sample, at);
 
   const jump =
     memory.committed == null
@@ -107,9 +111,6 @@ function reduceWidthSample(
       armTimer: true,
     };
   }
-
-  if (isRecentWidth(memory, sample, at))
-    return settleNarrower(memory, sample, at);
 
   return {
     memory: { ...memory, phase: "pending" },

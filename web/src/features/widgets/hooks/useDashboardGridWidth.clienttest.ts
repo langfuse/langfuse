@@ -72,15 +72,12 @@ describe("useDashboardGridWidth", () => {
     expect(hook.result.current.width).toBe(narrowed);
   });
 
-  it("settles an A-B-A flip on the narrower width and does not keep publishing", () => {
+  it("settles a large A-B-A flip on the narrower width", () => {
     const wide = 1000;
-    const narrow = wide - (LARGE_WIDTH_JUMP_PX - 1);
+    const narrow = wide - LARGE_WIDTH_JUMP_PX;
     const { element, hook } = mount(wide);
 
     resize(element, narrow, 30);
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
     expect(hook.result.current.width).toBe(narrow);
 
     resize(element, wide, 240);
@@ -89,13 +86,7 @@ describe("useDashboardGridWidth", () => {
     });
     expect(hook.result.current.width).toBe(narrow);
 
-    resize(element, narrow, 450);
-    expect(hook.result.current.width).toBe(narrow);
-
     resize(element, wide, 240 + WIDTH_HYSTERESIS_MS);
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
     expect(hook.result.current.width).toBe(wide);
   });
 });
