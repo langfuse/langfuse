@@ -1,4 +1,7 @@
-import { CloudConfigSchema } from "@langfuse/shared";
+import {
+  CloudConfigSchema,
+  hasEntitlementBasedOnPlan,
+} from "@langfuse/shared";
 import type {
   ApiKeyScope,
   GatewayProvider,
@@ -12,6 +15,7 @@ import { OrganizationId } from "@langfuse/shared/rbac";
 import { authorize } from "@/src/features/rbac/authorize";
 import { getPoliciesForApiKey } from "@/src/features/auth/policy/contextResolver";
 import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -178,6 +182,10 @@ export class GatewayApiKeyAuthenticator {
     const cloudConfig = organization.cloudConfig
       ? CloudConfigSchema.safeParse(organization.cloudConfig).data
       : undefined;
+    const hasGroupsEntitlement = hasEntitlementBasedOnPlan({
+      plan: getOrganizationPlanServerSide(cloudConfig),
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+    });
     const userOwnSpendLimits = row.userId
       ? (row.user?.gatewaySpendLimits ?? []).filter(
           (limit) => limit.organizationId === organizationId,
@@ -191,11 +199,12 @@ export class GatewayApiKeyAuthenticator {
           organizationId,
           apiKeyId: row.id,
           userId: row.userId,
+          includeGroups: hasGroupsEntitlement,
         }),
         // Any organization key may call the gateway when its roles grant
         // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
         assertCanInvokeGateway(this.prisma, row, organizationId),
-        row.userId
+        row.userId && hasGroupsEntitlement
           ? this.spendLimits.resolveGroupLimitsForUser({
               organizationId,
               userId: row.userId,

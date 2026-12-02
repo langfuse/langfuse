@@ -217,8 +217,9 @@ function SubjectIntro({
   }
   return (
     <>
-      {subject.label} <strong>{subject.name}</strong> ({subject.identifier}) in
-      the <strong>{orgName}</strong> organization
+      {subject.label} <strong>{subject.name}</strong>
+      {subject.identifier ? ` (${subject.identifier})` : ""} in the{" "}
+      <strong>{orgName}</strong> organization
     </>
   );
 }

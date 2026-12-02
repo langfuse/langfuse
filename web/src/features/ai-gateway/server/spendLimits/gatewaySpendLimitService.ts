@@ -826,12 +826,14 @@ export class GatewaySpendLimitService {
   async getBudgetStatus(params: {
     organizationId: string;
     usageScope: GatewayUsageScope;
+    includeGroups?: boolean;
   }): Promise<GatewayBudgetStatusResult> {
     const recordingProjectId = await this.getRecordingProjectId(
       params.organizationId,
     );
     if (!recordingProjectId) return { exceeded: null, userBudget: null };
 
+    const includeGroups = params.includeGroups ?? true;
     const userId =
       params.usageScope.scope === "ownUsage" ? params.usageScope.userId : null;
     const [orgLimit, userLimit, groupTotalLimits] = await Promise.all([
@@ -840,9 +842,13 @@ export class GatewaySpendLimitService {
         scope: GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
       }),
       userId
-        ? this.findEffectiveUserLimit(params.organizationId, userId)
+        ? this.findEffectiveUserLimit(
+            params.organizationId,
+            userId,
+            includeGroups,
+          )
         : Promise.resolve(null),
-      userId
+      userId && includeGroups
         ? this.repository.listGroupLimitsForUsers({
             organizationId: params.organizationId,
             userIds: [userId],
@@ -958,18 +964,24 @@ export class GatewaySpendLimitService {
     };
   }
 
-  private async findEffectiveUserLimit(organizationId: string, userId: string) {
+  private async findEffectiveUserLimit(
+    organizationId: string,
+    userId: string,
+    includeGroups = true,
+  ) {
     const [ownUserLimit] = await this.repository.list({
       organizationId,
       scope: { type: "USER", userId },
     });
     if (ownUserLimit) return ownUserLimit;
-    const winningGroupLimit = await findWinningGroupLimit(
-      this.repository,
-      organizationId,
-      userId,
-    );
-    if (winningGroupLimit) return winningGroupLimit;
+    if (includeGroups) {
+      const winningGroupLimit = await findWinningGroupLimit(
+        this.repository,
+        organizationId,
+        userId,
+      );
+      if (winningGroupLimit) return winningGroupLimit;
+    }
     return this.repository.findDefault({
       organizationId,
       scope: "USER",

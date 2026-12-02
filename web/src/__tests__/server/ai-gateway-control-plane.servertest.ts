@@ -76,7 +76,10 @@ import {
   type GatewayResolveError,
   GatewayResolveService,
 } from "@/src/features/ai-gateway/server/resolve/resolveService";
-import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
+import {
+  invalidateGatewayResolveCacheForApiKey,
+  invalidateGatewayResolveCacheForOrganization,
+} from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import { GatewayModelsService } from "@/src/features/ai-gateway/server/provider/models/gatewayModelsService";
 import { GatewayModelsResponseSchema } from "@/src/features/ai-gateway/server/provider/registry";
 import { GatewayApiKeyService } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyService";
@@ -290,6 +293,7 @@ async function createCallerForOrganizationRole(
     project: setup.project,
     role,
     projectRole,
+    plan: setup.session.user.organizations[0]?.plan,
   });
   const ctx = createInnerTRPCContext({ session, headers: {} });
   return appRouter.createCaller({ ...ctx, prisma });
@@ -6481,14 +6485,21 @@ describe("AI gateway control plane", () => {
   });
 
   it("enforces group per-member budgets with explicit user > highest group > user default precedence, resets, and alerts", async () => {
-    configureGatewayJwtSigning();
-    Object.assign(env, {
-      SMTP_CONNECTION_URL: "smtp://localhost:1025",
-      EMAIL_FROM_ADDRESS: "gateway@example.test",
-    });
-    const owner = await prepare(Role.OWNER, "cloud:enterprise");
-    const unentitledOwner = await prepare(Role.OWNER, "cloud:pro");
-    const otherOrg = await prepare(Role.OWNER, "cloud:enterprise");
+    const previousCloudRegion = sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION;
+    sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+    try {
+      configureGatewayJwtSigning();
+      Object.assign(env, {
+        SMTP_CONNECTION_URL: "smtp://localhost:1025",
+        EMAIL_FROM_ADDRESS: "gateway@example.test",
+      });
+      const owner = await prepare(Role.OWNER, "cloud:enterprise");
+      const unentitledOwner = await prepare(Role.OWNER, "cloud:pro");
+      const otherOrg = await prepare(Role.OWNER, "cloud:enterprise");
+      await prisma.organization.update({
+        where: { id: owner.org.id },
+        data: { cloudConfig: { plan: "Enterprise" } },
+      });
     await owner.caller.aiGateway.updateConfig({
       orgId: owner.org.id,
       defaultIngestionProjectId: owner.project.id,
@@ -6930,5 +6941,48 @@ describe("AI gateway control plane", () => {
         limit_usd: 1500,
       },
     ]);
+
+    // A group with only a shared GROUP total (no custom member default) must appear under
+    // `budgeted` only — never under `default`, so bulk-removing default groups never deletes it.
+    await owner.caller.aiGateway.setSpendLimits({
+      orgId: owner.org.id,
+      scope: "GROUP_MEMBER_DEFAULT",
+      subjects: { type: "ids", subjectIds: [engineeringGroup.id] },
+      spendLimit: null,
+    });
+    const [budgetedGroups, defaultGroups] = await Promise.all([
+      owner.caller.aiGateway.listBudgets({
+        orgId: owner.org.id,
+        scope: "GROUP",
+        status: "budgeted",
+      }),
+      owner.caller.aiGateway.listBudgets({
+        orgId: owner.org.id,
+        scope: "GROUP",
+        status: "default",
+      }),
+    ]);
+    expect(budgetedGroups.rows.map((row) => row.subjectId)).toContain(
+      engineeringGroup.id,
+    );
+    expect(defaultGroups.rows.map((row) => row.subjectId)).not.toContain(
+      engineeringGroup.id,
+    );
+    expect(defaultGroups.rows.map((row) => row.subjectId)).toEqual([
+      unbudgetedGroup.id,
+    ]);
+
+    // Downgrading the organization off Enterprise stops enforcing group budgets on /resolve.
+    await prisma.organization.update({
+      where: { id: owner.org.id },
+      data: { cloudConfig: { plan: "Pro" } },
+    });
+    await invalidateGatewayResolveCacheForOrganization(owner.org.id);
+    expect(await resolvedLimits(memberKey.secretKey)).toEqual([
+      expect.objectContaining({ scope: "user", limit_usd: 50 }),
+    ]);
+    } finally {
+      sharedEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = previousCloudRegion;
+    }
   });
 });

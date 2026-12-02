@@ -651,10 +651,6 @@ function toGroupBudgetWhere(
     scope: { in: ["GROUP" as const, "GROUP_MEMBER_DEFAULT" as const] },
   };
   const totalLimit = { organizationId, scope: "GROUP" as const };
-  const memberDefaultLimit = {
-    organizationId,
-    scope: "GROUP_MEMBER_DEFAULT" as const,
-  };
 
   switch (budget) {
     case "any":
@@ -662,7 +658,6 @@ function toGroupBudgetWhere(
     case "with":
       return { gatewaySpendLimits: { some: anyGroupLimit } };
     case "without":
-      return { gatewaySpendLimits: { none: memberDefaultLimit } };
     case "unbudgeted":
       return { gatewaySpendLimits: { none: anyGroupLimit } };
     case "withGroupTotal":

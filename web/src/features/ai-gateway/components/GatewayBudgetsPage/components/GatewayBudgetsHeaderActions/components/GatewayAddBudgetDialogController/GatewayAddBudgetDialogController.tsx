@@ -137,20 +137,33 @@ function ConnectedGatewayAddBudgetDialog({
     { placeholderData: keepPreviousData },
   );
   const effectiveGroupScope = targetType === "groups" ? groupScope : undefined;
-  const options = (candidates.data?.rows ?? []).map((row) =>
+  const candidateRows = candidates.data?.rows ?? [];
+  const options = candidateRows.map((row) =>
     toTargetOption(targetType, row, effectiveGroupScope),
   );
   const initialTargets = selectedRows
     .map((row) => toTargetOption(targetType, row, effectiveGroupScope))
     .filter((option) => !option.disabled);
+  const isGroupTargetUnavailable = (
+    targetId: string,
+    nextScope: GroupBudgetScopeChoice,
+  ) => {
+    const row =
+      candidateRows.find((candidate) => candidate.subjectId === targetId) ??
+      selectedRows.find((candidate) => candidate.subjectId === targetId);
+    return row ? toUnavailableTarget(row, nextScope) !== undefined : false;
+  };
 
   return (
     <GatewayAddBudgetDialog
       {...props}
-      key={effectiveGroupScope ?? targetType}
       groupScope={
         targetType === "groups"
-          ? { value: groupScope, onChange: setGroupScope }
+          ? {
+              value: groupScope,
+              onChange: setGroupScope,
+              isTargetUnavailable: isGroupTargetUnavailable,
+            }
           : undefined
       }
       initialTargets={initialTargets}

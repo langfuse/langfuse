@@ -72,6 +72,11 @@ type GatewayAddBudgetDialogProps = {
   groupScope?: {
     value: GroupBudgetScopeChoice;
     onChange: (scope: GroupBudgetScopeChoice) => void;
+    /** Drops selected targets that already have a budget in the newly chosen scope. */
+    isTargetUnavailable?: (
+      targetId: string,
+      nextScope: GroupBudgetScopeChoice,
+    ) => boolean;
   };
   targetPicker: TargetPicker;
   /** The keys or users the form starts with. */
@@ -120,8 +125,16 @@ export function GatewayAddBudgetDialog({
       : GATEWAY_SPEND_TABS[targetType].subject;
 
   const handleGroupScopeChange = (next: string) => {
-    if (next === "GROUP" || next === "GROUP_MEMBER_DEFAULT") {
-      groupScope?.onChange(next);
+    if (next !== "GROUP" && next !== "GROUP_MEMBER_DEFAULT") return;
+    groupScope?.onChange(next);
+    if (groupScope?.isTargetUnavailable) {
+      const currentTargets = form.getValues("targets");
+      const remaining = currentTargets.filter(
+        (target) => !groupScope.isTargetUnavailable?.(target.value, next),
+      );
+      if (remaining.length !== currentTargets.length) {
+        form.setValue("targets", remaining, { shouldValidate: true });
+      }
     }
   };
 

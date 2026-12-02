@@ -6,7 +6,10 @@ import type { Session } from "next-auth";
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
-import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
+import {
+  hasEntitlement,
+  throwIfNoEntitlement,
+} from "@/src/features/entitlements/server/hasEntitlement";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
@@ -935,6 +938,8 @@ export const aiGatewayRouter = createTRPCRouter({
           input.subjects,
         );
       }
+      const listScope =
+        input.scope === "GROUP_MEMBER_DEFAULT" ? "GROUP" : input.scope;
       const subjectIds =
         input.subjects.type === "ids"
           ? input.subjects.subjectIds
@@ -942,10 +947,7 @@ export const aiGatewayRouter = createTRPCRouter({
               await service.listMatchingSubjects({
                 organizationId: input.orgId,
                 usageScope,
-                scope:
-                  input.scope === "GROUP_MEMBER_DEFAULT"
-                    ? "GROUP"
-                    : input.scope,
+                scope: listScope,
                 searchQuery: input.subjects.searchQuery,
                 userIds: input.subjects.userIds,
                 groupIds: input.subjects.groupIds,
@@ -1076,12 +1078,20 @@ export const aiGatewayRouter = createTRPCRouter({
     .input(organizationInput)
     .query(async ({ input, ctx }) => {
       requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
+      const includeGroups = Boolean(
+        hasEntitlement({
+          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+          sessionUser: ctx.session.user,
+          orgId: input.orgId,
+        }),
+      );
       return new GatewaySpendLimitService(ctx.prisma).getBudgetStatus({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
           session: ctx.session,
           orgId: input.orgId,
         }),
+        includeGroups,
       });
     }),
 

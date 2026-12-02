@@ -37,7 +37,7 @@ export function GatewaySubjectFilterDropdown({
   onChange,
 }: GatewaySubjectFilterDropdownProps) {
   return (
-    <div className="w-44 shrink-0">
+    <div className="ph-no-capture w-44 shrink-0">
       <ControlledMultiSelectInput
         aria-label={ariaLabel}
         value={value}
