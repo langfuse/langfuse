@@ -902,6 +902,7 @@ export default function ObservationsEventsTable({
     store: searchBarStore,
     commit: searchBarCommit,
     applyFilters: searchBarApplyFilters,
+    hiddenFilters: searchBarHiddenFilters,
     resetDraft: resetSearchBarDraft,
   } = useEventsSearchBar({
     projectId,
@@ -2081,6 +2082,7 @@ export default function ObservationsEventsTable({
                       isV4={true}
                       store={searchBarStore}
                       commit={searchBarCommit}
+                      hiddenFilters={searchBarHiddenFilters}
                       observed={observedOptions}
                       erroredColumns={erroredColumns}
                       fieldReason={
@@ -2225,6 +2227,7 @@ export default function ObservationsEventsTable({
                     isV4={true}
                     store={searchBarStore}
                     commit={searchBarCommit}
+                    hiddenFilters={searchBarHiddenFilters}
                     observed={observedOptions}
                     erroredColumns={erroredColumns}
                     fieldReason={

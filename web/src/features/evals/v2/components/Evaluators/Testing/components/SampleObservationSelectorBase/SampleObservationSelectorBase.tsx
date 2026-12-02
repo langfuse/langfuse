@@ -650,6 +650,7 @@ export function SampleObservationSelectorBase(
             tableName={tableName}
             store={search.store}
             commit={search.commit}
+            hiddenFilters={search.hiddenFilters}
             observed={observed}
             erroredColumns={options.erroredColumns}
             registry={searchRegistry}

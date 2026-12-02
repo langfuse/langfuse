@@ -185,6 +185,8 @@ committedText ──resetTo──▶ store.draft ──(type/pick/remove)──�
   preserved untouched via `skippedFilters` (shapes the grammar can't express —
   `positionInTrace`, single-value `all of`), or a commit-blocking diagnostic.
   Never silently dropped, reordered into a different filter, or rewritten.
+  Preserved filters stay visible: `EventsSearchBarRow` shows a
+  `HiddenFiltersHint` count beside the bar that lists them on hover.
   (Score/metadata keys with grammar chars are no longer skipped — they render
   with a quoted segment, `scores."Rouge Score"`, and round-trip.)
 - **validate ↔ lower parity, across _every_ site.** `draftValid` (store),

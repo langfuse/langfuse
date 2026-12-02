@@ -169,6 +169,8 @@ export function useEventsSearchBar({
   store: SearchBarStore;
   commit: SearchCommit;
   applyFilters: (filters: FilterState) => void;
+  /** Applied filters the bar cannot show; the row lists them in a hint. */
+  hiddenFilters: FilterState;
   resetDraft: (state: {
     filters: FilterState;
     searchQuery: string | null;
@@ -538,7 +540,13 @@ export function useEventsSearchBar({
     ],
   );
 
-  return { store, commit, applyFilters, resetDraft };
+  return {
+    store,
+    commit,
+    applyFilters,
+    hiddenFilters: derived.skippedFilters,
+    resetDraft,
+  };
 }
 
 /**
