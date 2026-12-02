@@ -54,6 +54,7 @@ export function DashboardBlockEditor({
     request.kind === "multiQuery" && request.preset
       ? buildHomeWidgetRecipe(request.preset.source.presetId, {
           ...request.preset.selection,
+          isTemplate: request.preset.template === true,
           version: readPath === "v4" ? "v2" : "v1",
         })
       : undefined,

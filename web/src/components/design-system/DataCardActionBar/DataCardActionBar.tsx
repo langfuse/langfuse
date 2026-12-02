@@ -1,3 +1,4 @@
+import { cva } from "class-variance-authority";
 import {
   GripVerticalIcon,
   MoreVerticalIcon,
@@ -6,41 +7,50 @@ import {
 import {
   DropdownMenu,
   type DropdownMenuItemDefinition,
-} from "@/src/components/design-system/DropdownMenu/DropdownMenu";
+} from "../DropdownMenu/DropdownMenu";
+import { IconButton } from "../IconButton/IconButton";
+import { Tooltip } from "../Tooltip/Tooltip";
 import { cn } from "@/src/utils/tailwind";
 
-export type DataCardActions = {
-  inline?: boolean;
-  draggable?: boolean;
-  buttons?: {
-    id: string;
-    label: string;
-    icon: IconComponent;
-    onClick: () => void;
-    disabled?: boolean;
-  }[];
-  menu?: DropdownMenuItemDefinition[];
-};
+const actionBarVariants = cva(
+  "text-muted-foreground flex shrink-0 items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100",
+  {
+    variants: {
+      placement: {
+        inline: "gap-1",
+        overlay:
+          "bg-card absolute top-2 right-2 z-1 gap-2 rounded-md border p-1.5 shadow-sm",
+      },
+    },
+  },
+);
 
+/** Actions for a containing `group` card, revealed by hover or keyboard focus. */
 export function DataCardActionBar({
   actions,
-  inline = actions.inline,
+  placement = "overlay",
+  noCapture = false,
 }: {
-  actions: DataCardActions;
-  inline?: boolean;
+  actions: {
+    draggable?: boolean;
+    buttons?: {
+      id: string;
+      label: string;
+      icon: IconComponent;
+      onClick: () => void;
+      disabled?: boolean;
+    }[];
+    menu?: DropdownMenuItemDefinition[];
+  };
+  placement?: "inline" | "overlay";
+  noCapture?: boolean;
 }) {
-  const buttonClassName = cn(
-    "hover:text-foreground disabled:opacity-50",
-    inline &&
-      "hover:bg-accent focus-visible:ring-ring flex size-7 cursor-pointer items-center justify-center rounded focus-visible:ring-2 pointer-coarse:size-9",
-  );
   return (
     <div
-      className={
-        inline
-          ? "ph-no-capture text-muted-foreground flex shrink-0 items-center gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100 [@media(hover:none)]:opacity-100"
-          : "bg-card text-muted-foreground absolute top-2 right-2 z-1 flex items-center gap-2 rounded-md border p-1.5 opacity-0 shadow-sm group-focus-within:opacity-100 group-hover:opacity-100 has-aria-expanded:opacity-100"
-      }
+      className={cn(
+        actionBarVariants({ placement }),
+        noCapture && "ph-no-capture",
+      )}
     >
       {actions.draggable && (
         <GripVerticalIcon
@@ -48,34 +58,32 @@ export function DataCardActionBar({
           __rawClassName="drag-handle hidden cursor-grab active:cursor-grabbing lg:block"
         />
       )}
-      {actions.buttons?.map(({ id, label, icon: Icon, onClick, disabled }) => (
-        <button
-          key={id}
-          type="button"
-          aria-label={label}
-          title={label}
-          onClick={onClick}
-          disabled={disabled}
-          className={buttonClassName}
-        >
-          <Icon size="base" />
-        </button>
+      {actions.buttons?.map(({ id, label, icon, onClick, disabled }) => (
+        <Tooltip key={id} label={label}>
+          {({ getTriggerProps }) => (
+            <IconButton
+              label={label}
+              icon={icon}
+              size={placement === "inline" ? "md" : "xsTouch"}
+              disabled={disabled}
+              {...getTriggerProps({ onClick })}
+            />
+          )}
+        </Tooltip>
       ))}
       {actions.menu && actions.menu.length > 0 && (
         <DropdownMenu
-          noCapture={inline}
+          noCapture={noCapture}
           placement="bottom-end"
           items={actions.menu}
         >
           {({ getTriggerProps }) => (
-            <button
-              type="button"
-              aria-label="Widget actions"
-              className={buttonClassName}
+            <IconButton
+              label="Card actions"
+              icon={MoreVerticalIcon}
+              size={placement === "inline" ? "md" : "xsTouch"}
               {...getTriggerProps()}
-            >
-              <MoreVerticalIcon size="base" />
-            </button>
+            />
           )}
         </DropdownMenu>
       )}

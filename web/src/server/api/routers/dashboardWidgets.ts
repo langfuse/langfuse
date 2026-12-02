@@ -223,6 +223,7 @@ export const dashboardWidgetRouter = createTRPCRouter({
         projectId: input.projectId,
         dashboardId: input.dashboardId,
         placementId: input.placementId,
+        canAuthorDashboardBlocks: canAuthorDashboardBlocks(ctx.session),
         userId: ctx.session.user?.id,
       });
 

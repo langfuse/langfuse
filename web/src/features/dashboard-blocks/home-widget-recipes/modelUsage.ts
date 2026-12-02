@@ -16,22 +16,24 @@ export function modelRecipe(
   id: "home-model-usage" | "home-generation-latency",
   ctx: HomeWidgetRecipeContext,
 ): HomeWidgetRecipe {
-  if (ctx.models === undefined || ctx.models.length === 0)
+  const selectedModels = ctx.models ?? [];
+  if (!ctx.isTemplate && selectedModels.length === 0)
     return {
       reason:
         "Select at least one model on the Home card to keep its population in the editable widget.",
     };
-  const filters: FilterState = [
-    ...generationFilter(),
-    {
+  const filters: FilterState = generationFilter();
+  if (selectedModels.length > 0)
+    filters.push({
       column: "providedModelName",
       type: "stringOptions",
       operator: "any of",
-      value: [...ctx.models],
-    },
-  ];
+      value: [...selectedModels],
+    });
   const snapshot =
-    "The selected models become saved filters. Update the filters in the widget editor when the model list changes.";
+    selectedModels.length > 0
+      ? "The selected models become saved filters. Update the filters in the widget editor when the model list changes."
+      : "Includes all models. Add a model filter in the widget editor to narrow the population.";
   if (id === "home-generation-latency") {
     const percentiles = ["p50", "p75", "p90", "p95", "p99"] as const;
     return recipe(
@@ -113,7 +115,7 @@ export function modelRecipe(
   );
   const limitations = [
     snapshot,
-    "Cost and usage totals each have a tab covering the selected models and the full dashboard time range.",
+    "Cost and usage totals each have a tab covering the same population and the full dashboard time range.",
   ];
   if (ctx.version === "v1")
     limitations.push(

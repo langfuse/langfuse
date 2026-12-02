@@ -5,7 +5,7 @@ import * as React from "react";
 
 type DialogControllerProps<State = void> = {
   initialState?: () => State | undefined;
-  children?: (control: {
+  children: (control: {
     isOpen: boolean;
     openDialog: (...args: [State] extends [void] ? [] : [state: State]) => void;
   }) => React.ReactNode;
@@ -62,7 +62,7 @@ function DialogController<State = void>({
         if (closeDialog()) onDismiss?.();
       }}
     >
-      {children?.({
+      {children({
         isOpen:
           controllerState.status === "initialized" && controllerState.isOpen,
         openDialog: (...args) =>

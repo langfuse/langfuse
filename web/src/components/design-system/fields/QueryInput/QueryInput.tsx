@@ -147,32 +147,56 @@ function positionTokenTooltip({
   };
 }
 
-function TokenTooltipBody({
+function TokenExplanationTooltip({
+  position,
+  ref,
   error,
   explanation,
   deactivatedNote,
 }: {
+  position: ReturnType<typeof positionTokenTooltip>;
+  ref: React.Ref<HTMLDivElement>;
   error: string | null;
   explanation: { subject: string; predicate: string } | null;
   deactivatedNote: string | null;
 }) {
-  const note =
-    deactivatedNote === null ? null : (
-      <span className="text-muted-foreground block pt-0.5">
-        {deactivatedNote}
-      </span>
-    );
-  if (error !== null) return error;
-  const predicate =
-    explanation !== null && explanation.predicate !== ""
-      ? explanation.predicate
-      : null;
   return (
-    <>
-      <span className="font-bold">{explanation?.subject}</span>
-      {predicate !== null ? <> {predicate}</> : null}
-      {note}
-    </>
+    <Layer name="tooltip">
+      <div
+        ref={ref}
+        style={{
+          left: position.left,
+          top: position.top,
+          maxWidth: position.maxWidth,
+        }}
+        className="pointer-events-none fixed w-max"
+      >
+        <div
+          role="tooltip"
+          data-testid="search-bar-token-tooltip"
+          style={{ maxHeight: position.maxHeight }}
+          className={cn(
+            "ph-no-capture bg-popover rounded-md border",
+            "overflow-x-hidden overflow-y-auto px-2 py-1 font-sans text-xs leading-snug break-words shadow-md",
+            error !== null
+              ? "border-destructive/40 text-destructive"
+              : "border-border text-popover-foreground",
+          )}
+        >
+          {error ?? (
+            <>
+              <span className="font-bold">{explanation?.subject}</span>
+              {explanation?.predicate ? <> {explanation.predicate}</> : null}
+              {deactivatedNote !== null && (
+                <span className="text-muted-foreground block pt-0.5">
+                  {deactivatedNote}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </Layer>
   );
 }
 
@@ -1610,38 +1634,6 @@ function QueryInputEditor({
     };
   }, [measurePositions, removeTargetIdActual, tooltipTargetId]);
 
-  const tokenTooltip =
-    tooltipPosition === null ? null : (
-      <div
-        ref={attachTooltip}
-        style={{
-          left: tooltipPosition.left,
-          top: tooltipPosition.top,
-          maxWidth: tooltipPosition.maxWidth,
-        }}
-        className="pointer-events-none fixed w-max"
-      >
-        <div
-          role="tooltip"
-          data-testid="search-bar-token-tooltip"
-          style={{ maxHeight: tooltipPosition.maxHeight }}
-          className={cn(
-            "ph-no-capture bg-popover rounded-md border",
-            "overflow-x-hidden overflow-y-auto px-2 py-1 font-sans text-xs leading-snug break-words shadow-md",
-            errorTarget !== null
-              ? "border-destructive/40 text-destructive"
-              : "border-border text-popover-foreground",
-          )}
-        >
-          <TokenTooltipBody
-            error={errorTarget?.error ?? null}
-            explanation={explanation}
-            deactivatedNote={tooltipDeactivatedNote}
-          />
-        </div>
-      </div>
-    );
-
   return (
     <div
       ref={containerRef}
@@ -1858,8 +1850,16 @@ function QueryInputEditor({
         </QueryInputSuggestions>
       )}
 
-      {(errorTarget !== null || explanation !== null) &&
-        tokenTooltip !== null && <Layer name="tooltip">{tokenTooltip}</Layer>}
+      {tooltipPosition !== null &&
+        (errorTarget !== null || explanation !== null) && (
+          <TokenExplanationTooltip
+            position={tooltipPosition}
+            ref={attachTooltip}
+            error={errorTarget?.error ?? null}
+            explanation={explanation}
+            deactivatedNote={tooltipDeactivatedNote}
+          />
+        )}
     </div>
   );
 }

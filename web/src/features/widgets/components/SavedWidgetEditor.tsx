@@ -17,7 +17,7 @@ import {
 import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
 import { api, type RouterOutputs } from "@/src/utils/api";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
-import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { MultiQueryEditor } from "@/src/features/dashboard-blocks/multi-query/MultiQueryEditor";
 import { DashboardMarkdownEditor } from "@/src/features/dashboard-blocks/DashboardMarkdownEditor";
@@ -43,6 +43,7 @@ export function SavedWidgetEditor({
   const capture = usePostHogClientCapture();
   const { readPath, isResolved } = useReadPath();
   const capabilities = useDashboardBlockCapabilities(projectId, true);
+  const [isOpen, setIsOpen] = useState(true);
   const [fallbackRange] = useState(() => ({
     from: new Date(Date.now() - 30 * 86400000),
     to: new Date(),
@@ -78,12 +79,14 @@ export function SavedWidgetEditor({
           config: { title: "", content: "" },
         }
       : undefined);
-  const back = () =>
-    router.push(
+  const back = () => {
+    setIsOpen(false);
+    return router.push(
       dashboardId
         ? `/project/${projectId}/dashboards/${dashboardId}`
         : `/project/${projectId}/widgets`,
     );
+  };
   const editingOwnedWidget = widget?.owner === "PROJECT";
   const mutation = api.dashboardWidgets.saveDefinition.useMutation({
     onSuccess: async () => {
@@ -107,6 +110,9 @@ export function SavedWidgetEditor({
       definition: next,
     });
   const error = mutation.error?.message;
+  const dismiss = () => {
+    if (!mutation.isPending) back();
+  };
   if (
     widget?.definition &&
     router.isReady &&
@@ -143,108 +149,103 @@ export function SavedWidgetEditor({
       </Page>
     );
   }
+  const renderEditor = () => {
+    if (
+      !router.isReady ||
+      !isResolved ||
+      readPath === "unknown" ||
+      capabilities.isPending
+    )
+      return (
+        <Dialog title="Opening widget" noCapture>
+          <Dialog.Body>Loading widget editor…</Dialog.Body>
+        </Dialog>
+      );
+    if (adapted.error)
+      return (
+        <Dialog title="Cannot open widget" noCapture>
+          <Dialog.Body>{adapted.error}</Dialog.Body>
+        </Dialog>
+      );
+    if (!capabilities.data?.[definition?.kind ?? "multiQuery"])
+      return (
+        <Dialog title="Widget authoring unavailable" noCapture>
+          <Dialog.Body>
+            Widget authoring is available to employees in Internal view.
+          </Dialog.Body>
+        </Dialog>
+      );
+    const template = router.query.template;
+    if (
+      !widget &&
+      dashboardId &&
+      typeof template === "string" &&
+      HOME_DASHBOARD_PRESET_IDS.includes(template as HomeDashboardPresetId)
+    )
+      return (
+        <DashboardBlockEditor
+          placement={undefined}
+          request={{
+            kind: "multiQuery",
+            preset: {
+              source: {
+                placementId: "",
+                presetId: template as HomeDashboardPresetId,
+              },
+              selection: {},
+              template: true,
+            },
+          }}
+          projectId={projectId}
+          dashboardId={dashboardId}
+          canEdit
+          readPath={readPath}
+          dateRange={dateRange}
+          filterState={[]}
+          onPreview={() => {}}
+          onSaved={() => {
+            back();
+          }}
+          onCancel={dismiss}
+        />
+      );
+    if (definition?.kind === "markdown")
+      return (
+        <DashboardMarkdownEditor
+          initial={definition.config}
+          pending={mutation.isPending}
+          error={error}
+          onPreview={() => {}}
+          onSave={(config) =>
+            save({ schemaVersion: 1, kind: "markdown", config })
+          }
+          onCancel={dismiss}
+        />
+      );
+    return (
+      <MultiQueryEditor
+        initial={definition?.config}
+        projectId={projectId}
+        dateRange={dateRange}
+        filterState={[]}
+        readPath={readPath}
+        savePending={mutation.isPending}
+        saveError={error}
+        onSave={(config) =>
+          save({ schemaVersion: 1, kind: "multiQuery", config })
+        }
+        onCancel={dismiss}
+      />
+    );
+  };
   return (
-    <DialogController
-      initialState={() => true}
-      onDismiss={() => {
-        back();
+    <DialogPrimitive.Root
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (!open) dismiss();
       }}
-      onBeforeClose={() => !mutation.isPending}
-      renderDialog={() => {
-        if (
-          !router.isReady ||
-          !isResolved ||
-          readPath === "unknown" ||
-          capabilities.isPending
-        )
-          return (
-            <Dialog title="Opening widget" noCapture>
-              <Dialog.Body>Loading widget editor…</Dialog.Body>
-            </Dialog>
-          );
-        if (adapted.error)
-          return (
-            <Dialog title="Cannot open widget" noCapture>
-              <Dialog.Body>{adapted.error}</Dialog.Body>
-            </Dialog>
-          );
-        if (!capabilities.data?.[definition?.kind ?? "multiQuery"])
-          return (
-            <Dialog title="Widget authoring unavailable" noCapture>
-              <Dialog.Body>
-                Widget authoring is available to employees in Internal view.
-              </Dialog.Body>
-            </Dialog>
-          );
-        const template = router.query.template;
-        if (
-          !widget &&
-          dashboardId &&
-          typeof template === "string" &&
-          HOME_DASHBOARD_PRESET_IDS.includes(template as HomeDashboardPresetId)
-        )
-          return (
-            <DashboardBlockEditor
-              placement={undefined}
-              request={{
-                kind: "multiQuery",
-                preset: {
-                  source: {
-                    placementId: "",
-                    presetId: template as HomeDashboardPresetId,
-                  },
-                  selection: {},
-                  template: true,
-                },
-              }}
-              projectId={projectId}
-              dashboardId={dashboardId}
-              canEdit
-              readPath={readPath}
-              dateRange={dateRange}
-              filterState={[]}
-              onPreview={() => {}}
-              onSaved={() => {
-                back();
-              }}
-              onCancel={() => {
-                back();
-              }}
-            />
-          );
-        if (definition?.kind === "markdown")
-          return (
-            <DashboardMarkdownEditor
-              initial={definition.config}
-              pending={mutation.isPending}
-              error={error}
-              onPreview={() => {}}
-              onSave={(config) =>
-                save({ schemaVersion: 1, kind: "markdown", config })
-              }
-              onCancel={() => {
-                back();
-              }}
-            />
-          );
-        return (
-          <MultiQueryEditor
-            initial={definition?.config}
-            projectId={projectId}
-            dateRange={dateRange}
-            filterState={[]}
-            readPath={readPath}
-            savePending={mutation.isPending}
-            saveError={error}
-            onSave={(config) =>
-              save({ schemaVersion: 1, kind: "multiQuery", config })
-            }
-            onCancel={() => {
-              back();
-            }}
-          />
-        );
-      }}
-    />
+    >
+      {renderEditor()}
+    </DialogPrimitive.Root>
   );
 }

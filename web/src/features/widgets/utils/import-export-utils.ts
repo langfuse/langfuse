@@ -79,6 +79,16 @@ const widgetImportSchema = widgetImportBaseSchema.superRefine((widget, ctx) => {
 
 export type WidgetImport = z.infer<typeof widgetImportSchema>;
 
+/** Check the complete batch before creating any imported widget rows. */
+export function getWidgetImportAccessError(
+  widgets: readonly Pick<WidgetImport, "definition">[],
+  authoringEnabled: boolean,
+): string | undefined {
+  if (!authoringEnabled && widgets.some((widget) => widget.definition))
+    return "Widget authoring is available to employees in Internal view";
+  return undefined;
+}
+
 /**
  * True when a parsed JSON payload carries the Langfuse widget envelope.
  * Clipboard and drag-drop flows use this to distinguish "not a widget at all"

@@ -12,10 +12,8 @@ import {
   singleChart,
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
-import {
-  DataCardActionBar,
-  type DataCardActions,
-} from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
+import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import {
   useMultiQueryWidget,
@@ -62,6 +60,16 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
               </p>
               <div className="space-y-4">
                 {active.queries.map((source) => {
+                  if (source.view === "billable-units")
+                    return (
+                      <p
+                        key={source.id}
+                        className="text-muted-foreground text-sm"
+                      >
+                        {source.label} · Billing records do not have a record
+                        table to explore.
+                      </p>
+                    );
                   const query = runtime.plan?.queries.find(
                     (item) => item.source.id === source.id,
                   )?.query;
@@ -134,7 +142,8 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
               {config.title}
             </h3>
             <DataCardActionBar
-              inline
+              placement="inline"
+              noCapture
               actions={{
                 ...actions,
                 menu: [
