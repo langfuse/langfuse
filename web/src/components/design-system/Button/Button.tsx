@@ -37,7 +37,13 @@ const buttonVariants = cva(
       },
     },
     compoundVariants: [
-      { variant: "text", class: "h-auto px-0 py-0" },
+      {
+        variant: "text",
+        // Keyboard focus adds padding so the focus line clears the letters
+        // and the underline; the negative margin cancels it in layout.
+        class:
+          "h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
+      },
       {
         variant: "outline",
         class: "aria-pressed:border-primary aria-pressed:bg-primary/5",
