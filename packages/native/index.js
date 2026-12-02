@@ -711,5 +711,5 @@ module.exports.hasOtelMediaCandidate = nativeBinding.hasOtelMediaCandidate
 module.exports.hello = nativeBinding.hello
 module.exports.initTelemetry = nativeBinding.initTelemetry
 module.exports.prepareOtelJson = nativeBinding.prepareOtelJson
-module.exports.shadowInputMismatchRule = nativeBinding.shadowInputMismatchRule
+module.exports.shadowMismatchRule = nativeBinding.shadowMismatchRule
 module.exports.validateOtelJson = nativeBinding.validateOtelJson
