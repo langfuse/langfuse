@@ -54,7 +54,6 @@ jobs:
         run: pnpm --filter @repo/langfuse-skills run sync
 
       - name: Validate changes
-        id: changes
         env:
           GITHUB_TOKEN: ${{ github.token }}
           LANGFUSE_SKILLS_REF: ${{ steps.upstream.outputs.commit }}
@@ -70,7 +69,6 @@ jobs:
 
           if [ "${#changed_files[@]}" -eq 0 ]; then
             echo "No skill changes detected."
-            echo "has_changes=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -84,16 +82,16 @@ jobs:
           pnpm --filter @repo/langfuse-skills run sync:check
           node --check "$GENERATED_FILE"
           git diff --check -- "$GENERATED_FILE"
-          echo "has_changes=true" >> "$GITHUB_OUTPUT"
 
-      - name: Create or update pull request
-        if: steps.changes.outputs.has_changes == 'true'
+      # A clean render must also reconcile any open PR after an upstream revert.
+      - name: Reconcile skill refresh pull request
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         env:
           HUSKY: "0"
         with:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
           branch: ${{ env.BOT_BRANCH }}
+          delete-branch: true
           base: main
           add-paths: |
             ${{ env.GENERATED_FILE }}
