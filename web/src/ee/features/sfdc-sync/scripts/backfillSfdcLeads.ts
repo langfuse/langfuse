@@ -128,7 +128,8 @@
  *                              getBillingClickhouseOrgId). Skips member Leads,
  *                              bridges, and the orphan sweep. Every org it
  *                              sends is logged, and the run ends with the
- *                              orgId,clickhouseOrgId list. Mulesoft acks with a
+ *                              orgId,clickhouseOrgId list. Runs without
+ *                              NEXT_PUBLIC_DEMO_ORG_ID. Mulesoft acks with a
  *                              2xx even when the ClickHouse org is not in SFDC
  *                              yet and the link is skipped, so check the links
  *                              in SFDC afterwards.
@@ -205,14 +206,17 @@ function parseCli(): Cli {
   // a VIEWER membership in the demo org (created at signup, never synced by
   // the live sync), so an unexcluded demo org would bridge every user to one
   // Account and flip every organic signup's lead source to "Invite".
-  if (!env.NEXT_PUBLIC_DEMO_ORG_ID)
+  // --billing-org-links-only sends no Leads or bridges, so it runs without.
+  const billingOrgLinksOnly = values["billing-org-links-only"] as boolean;
+  if (!env.NEXT_PUBLIC_DEMO_ORG_ID && !billingOrgLinksOnly)
     throw new Error(
       "NEXT_PUBLIC_DEMO_ORG_ID is not set — refusing to run. Set it to the " +
         "region's demo org id (same value as the region's web deployment) so " +
         "the demo org is excluded from sync, lead sources, and the orphan sweep.",
     );
   const excludeOrgIds = new Set<string>(values["exclude-org"] as string[]);
-  excludeOrgIds.add(env.NEXT_PUBLIC_DEMO_ORG_ID);
+  if (env.NEXT_PUBLIC_DEMO_ORG_ID)
+    excludeOrgIds.add(env.NEXT_PUBLIC_DEMO_ORG_ID);
 
   const alreadyDoneOrgIds = new Set<string>(
     values["exclude-org-csv"]
@@ -231,7 +235,7 @@ function parseCli(): Cli {
     excludeOrgIds,
     alreadyDoneOrgIds,
     skipRecentMinutes: toInt(values["skip-recent-minutes"] as string, 0),
-    billingOrgLinksOnly: values["billing-org-links-only"] as boolean,
+    billingOrgLinksOnly,
   };
 }
 
@@ -725,8 +729,10 @@ async function main() {
   }
   if (!cli.execute)
     logger.info(
-      "[SFDC backfill] DRY-RUN complete — re-run with --execute to send. " +
-        "Confirm Mulesoft Lead idempotency first.",
+      "[SFDC backfill] DRY-RUN complete — re-run with --execute to send." +
+        (cli.billingOrgLinksOnly
+          ? ""
+          : " Confirm Mulesoft Lead idempotency first."),
     );
 }
 
