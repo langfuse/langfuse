@@ -84,12 +84,18 @@ describe("useDashboardGridWidth", () => {
     expect(hook.result.current.width).toBe(narrow);
 
     resize(element, wide, 240);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
     expect(hook.result.current.width).toBe(narrow);
 
-    resize(element, narrow, 250);
+    resize(element, narrow, 450);
     expect(hook.result.current.width).toBe(narrow);
 
     resize(element, wide, 240 + WIDTH_HYSTERESIS_MS);
-    expect(hook.result.current.width).toBe(narrow);
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(hook.result.current.width).toBe(wide);
   });
 });
