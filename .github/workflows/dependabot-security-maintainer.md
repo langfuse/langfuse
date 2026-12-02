@@ -134,21 +134,7 @@ tools:
     - "sort:*"
   edit:
 
-# gh-aw sets up its engine before these steps. Workspace commands use Node 26.
-pre-agent-steps:
-  - name: Set up Node.js for workspace commands
-    uses: actions/setup-node@v7.1.0
-    with:
-      node-version: "26"
-      package-manager-cache: false
-
 steps:
-  - name: Set up Node.js for workspace commands
-    uses: actions/setup-node@v7.1.0
-    with:
-      node-version: "26"
-      package-manager-cache: false
-
   - name: Verify security automation helpers
     run: node --test scripts/ci/code-scanning-alerts.test.mjs scripts/ci/cargo-security.test.mjs
 

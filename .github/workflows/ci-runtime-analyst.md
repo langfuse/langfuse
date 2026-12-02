@@ -63,18 +63,6 @@ jobs:
 # could finish or report anything useful.
 max-ai-credits: 4500
 
-# gh-aw sets up its engine before these steps. Workspace commands use Node 26.
-pre-agent-steps:
-  - name: Set up Node.js for workspace commands
-    uses: actions/setup-node@v7.1.0
-    with:
-      node-version: "26"
-      package-manager-cache: false
-  - name: Enable the workspace pnpm version
-    run: |
-      npm install --global corepack@0.36.0
-      corepack enable pnpm
-
 strict: false
 
 # DB-backed sandbox provisioning is DISABLED for now — do not re-add a
@@ -377,7 +365,7 @@ Extract and keep only the parsed blocks for each run, never the raw log text:
 
 ```json
 {"runId": 123, "event": "merge_group", "conclusion": "success",
- "job": "tests-web (node26, pg15, mode, otel-worker-shadow=true)",
+ "job": "tests-web (node24, pg15, mode, otel-worker-shadow=true)",
  "slowest": [{"file": "src/x.test.ts", "test": "name", "ms": 4210}],
  "slowestFiles": [{"file": "src/x.test.ts", "ms": 9100}],
  "retried": [{"file": "src/y.test.ts", "test": "name", "retries": 2,
@@ -507,7 +495,7 @@ Keep one small record per failed run, never the raw log:
 
 ```json
 {"runId": 123, "conclusion": "failure", "createdAt": "2026-10-13T15:57:55Z",
- "failedJobs": [{"name": "tests-worker (node26, pg15, mode-redis-cluster)",
+ "failedJobs": [{"name": "tests-worker (node24, pg15, mode-redis-cluster)",
                  "kind": "test",
                  "failed": [{"file": "src/__tests__/x.test.ts",
                              "test": "name", "retries": 0}]}]}
@@ -528,7 +516,7 @@ Aggregate across the week:
   reporter prints vitest's module id *relative to the package it ran from*,
   so a web test and a worker test both read as `src/…` and would silently
   merge. Base job name means the text before the first ` (` in a matrix leg
-  — `tests-worker`, not `tests-worker (node26, pg15, mode-redis-cluster)` —
+  — `tests-worker`, not `tests-worker (node24, pg15, mode-redis-cluster)` —
   so a test that ejects two PRs on different legs counts as two failures of
   one test, not one failure each of two tests. Keep the legs seen as a
   separate field for diagnostics.
