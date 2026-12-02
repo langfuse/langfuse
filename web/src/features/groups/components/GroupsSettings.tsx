@@ -207,35 +207,38 @@ function GroupsTable({ orgId, canEdit }: { orgId: string; canEdit: boolean }) {
             }}
           />
         )}
-      />
-      <DialogController
-        renderDialog={({ closeDialog }) => (
-          <ConnectedCreateGroupDialog
-            orgId={orgId}
-            onPartlySaved={openGroup}
-            onDone={closeDialog}
-          />
-        )}
       >
-        {({ openDialog: openCreate }) => (
-          <RenameGroupDialogController orgId={orgId}>
-            {(openRename) => (
-              <DeleteGroupDialogController orgId={orgId}>
-                {(openDelete) => (
-                  <GroupsSettingsTable
-                    data={data}
-                    canEdit={canEdit}
-                    search={search}
-                    onSearchChange={setSearch}
-                    onCreate={() => openCreate()}
-                    onOpenGroup={openGroup}
-                    onRename={openRename}
-                    onDelete={openDelete}
-                  />
-                )}
-              </DeleteGroupDialogController>
+        {() => (
+          <DialogController
+            renderDialog={({ closeDialog }) => (
+              <ConnectedCreateGroupDialog
+                orgId={orgId}
+                onPartlySaved={openGroup}
+                onDone={closeDialog}
+              />
             )}
-          </RenameGroupDialogController>
+          >
+            {({ openDialog: openCreate }) => (
+              <RenameGroupDialogController orgId={orgId}>
+                {(openRename) => (
+                  <DeleteGroupDialogController orgId={orgId}>
+                    {(openDelete) => (
+                      <GroupsSettingsTable
+                        data={data}
+                        canEdit={canEdit}
+                        search={search}
+                        onSearchChange={setSearch}
+                        onCreate={() => openCreate()}
+                        onOpenGroup={openGroup}
+                        onRename={openRename}
+                        onDelete={openDelete}
+                      />
+                    )}
+                  </DeleteGroupDialogController>
+                )}
+              </RenameGroupDialogController>
+            )}
+          </DialogController>
         )}
       </DialogController>
     </>
