@@ -59,6 +59,11 @@ import {
   readTopicCostEstimate,
   startTopicCostEstimate,
   topicCostEstimateKey,
+  applyTopicFacetUpdates,
+  isTopicFacetBackfillActive,
+  listTopicFacetUpdates,
+  listTopicRules,
+  readTopicFacetBackfill,
 } from "@langfuse/shared/topics/server";
 import {
   createTRPCRouter,
@@ -547,6 +552,57 @@ export const topicsRouter = createTRPCRouter({
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
     }),
+  /** Pending built-in facet updates, the live maps they affect, and the latest backfill. */
+  facetUpdates: topicsProcedure.query(async ({ input }) => {
+    const [updates, record, rules] = await Promise.all([
+      listTopicFacetUpdates(input.projectId),
+      readTopicFacetBackfill(input.projectId),
+      listTopicRules(input.projectId, { activeOnly: true }),
+    ]);
+    const active = isTopicFacetBackfillActive(record);
+    const running = record && active ? record.ruleIds : [];
+    // A record past its time limit was lost, whatever status it still holds.
+    const lost = !!record && !active && record.status !== "done";
+    return {
+      updates,
+      rules: rules
+        .filter(
+          (rule) =>
+            running.includes(rule.id) ||
+            updates.some(({ facetId }) => rule.facetIds.includes(facetId)),
+        )
+        .map(({ id, name, filter, facetIds }) => ({
+          id,
+          name,
+          filter,
+          facetIds,
+        })),
+      backfill: record && {
+        status: lost ? ("failed" as const) : record.status,
+        total: record.total,
+        done: record.done,
+        startedAt: record.startedAt,
+        deadlineAt: record.deadlineAt,
+        expectedEndAt: record.expectedEndAt ?? null,
+        facetIds: record.facetIds,
+        ruleIds: record.ruleIds,
+        error:
+          lost && !record.error ? "The update did not finish." : record.error,
+      },
+    };
+  }),
+  /** Updates built-in facets going forward, or also re-summarizes recent traces of their live maps. */
+  applyFacetUpdates: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        facetIds: z.array(topicIdSchema).min(1),
+        mode: z.enum(["going_forward", "backfill"]),
+        backfillTraces: z
+          .union([z.literal(500), z.literal(1000), z.literal(2000)])
+          .optional(),
+      }),
+    )
+    .mutation(({ input }) => applyTopicFacetUpdates(input)),
   saveRule: topicsWriteProcedure
     .input(
       topicRuleConfigSchema.extend({

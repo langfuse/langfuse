@@ -478,6 +478,16 @@ describe("Topics tRPC access", () => {
         expect(
           admin.mapMatches({ projectId, runId: b.runId, filter: [] }),
         ).rejects.toMatchObject(notFound),
+      applyFacetUpdates: () =>
+        expect(
+          admin.applyFacetUpdates({
+            projectId,
+            facetIds: [b.facetId],
+            mode: "going_forward",
+          }),
+        ).rejects.toThrow(
+          "Only built-in facets with an available update can be updated.",
+        ),
     };
     // Inputs that name nothing outside the project itself.
     const projectOnly = [
@@ -492,6 +502,7 @@ describe("Topics tRPC access", () => {
       "setupTraceCounts",
       "setupTraceNames",
       "ruleMapCosts",
+      "facetUpdates",
       // Resolves LLM providers in the project; see the connection test below.
       "testModelSettings",
     ];

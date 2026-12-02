@@ -217,8 +217,8 @@ export const CreateCustomRegex = meta.story({
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: customRegexTemplate.sampleTestText,
-    customRegexPreview: {
-      pattern: String.raw`\bORD-\d{6}\b`,
+    regexPreview: {
+      configKey: JSON.stringify({ customRegex: String.raw`\bORD-\d{6}\b` }),
       text: customRegexTemplate.sampleTestText,
       isFetching: false,
       result: { valid: true, matches: [{ start: 6, end: 16 }] },
