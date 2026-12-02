@@ -100,7 +100,7 @@ import {
   metadataFilterIsEventsCoreSafe,
 } from "../queries/clickhouse-sql/events-core-truncation";
 import { QueryCompileError } from "./errors";
-import { arrayMap, leftUTF8 } from "./extensions";
+import { arrayMap, leftUTF8, lengthUTF8 } from "./extensions";
 import {
   ArrayIndexNode,
   FinalTableNode,
@@ -697,7 +697,7 @@ function cutTruncatedColumn(
         new ExpressionWrapper<never, never, string[]>(reference),
       ).toOperationNode();
     case "length":
-      return FunctionNode.create("lengthUTF8", [
+      return lengthUTF8(
         cutText(
           new ExpressionWrapper<never, never, string>(
             ReferenceNode.create(
@@ -705,8 +705,8 @@ function cutTruncatedColumn(
               reference.table,
             ),
           ),
-        ).toOperationNode(),
-      ]);
+        ),
+      ).toOperationNode();
   }
 }
 
