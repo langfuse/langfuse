@@ -1,12 +1,5 @@
-/** Who a data key belongs to. The S3 event bucket uses the instance scope. */
-export type KeyScope =
-  | { type: "instance" }
-  | { type: "project"; projectId: string };
-
-export const INSTANCE_SCOPE: KeyScope = { type: "instance" };
-
-/** Bound to every wrapped key, so a wrapped key cannot be moved to another scope or version. */
-export type KeyWrapContext = { scope: KeyScope; version: number };
+/** Bound to every wrapped key, so a wrapped key cannot be moved to another version. */
+export type KeyWrapContext = { version: number };
 
 /**
  * Wraps and unwraps data keys with a key-encryption key (KEK). Providers never
@@ -24,8 +17,4 @@ export interface KeyProvider {
   readonly kekRef: string;
   wrap(dataKey: Uint8Array, context: KeyWrapContext): Promise<Uint8Array>;
   unwrap(wrappedKey: Uint8Array, context: KeyWrapContext): Promise<Uint8Array>;
-}
-
-export function scopeLabel(scope: KeyScope): string {
-  return scope.type === "instance" ? "instance" : `project:${scope.projectId}`;
 }

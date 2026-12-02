@@ -2562,28 +2562,20 @@ model TopicClusteringRun {
   @@map("topic_clustering_runs")
 }
 
-enum EncryptionKeyScope {
-  INSTANCE
-  PROJECT
-}
-
 enum EncryptionKeyStatus {
   ACTIVE
   DECRYPT_ONLY
 }
 
-// Data keys for application-level encryption (EE). Keys are stored only
-// wrapped by a key-encryption key; `provider` and `kekRef` name the provider
-// and KEK that unwrap them. Unwrapped keys live only in process memory.
-// Partial unique indexes in the migration keep one row per scope and version,
-// because project_id is NULL for the instance scope.
+// Instance data keys for application-level encryption (EE), one row per
+// version. Keys are stored only wrapped by a key-encryption key; `provider`
+// and `kekRef` name the provider and KEK that unwrap them. Unwrapped keys live
+// only in process memory.
 model EncryptionKey {
   id         String              @id @default(cuid())
   createdAt  DateTime            @default(now()) @map("created_at")
   updatedAt  DateTime            @default(now()) @updatedAt @map("updated_at")
-  scope      EncryptionKeyScope
-  projectId  String?             @map("project_id")
-  version    Int
+  version    Int                 @unique
   wrappedKey Bytes               @map("wrapped_key")
   provider   String
   kekRef     String              @map("kek_ref")

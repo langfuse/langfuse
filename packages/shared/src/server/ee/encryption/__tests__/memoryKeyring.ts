@@ -1,7 +1,6 @@
 import { Keyring } from "../keyring";
 import { type EncryptionKeyStore, type StoredEncryptionKey } from "../keyStore";
 import { createEnvKeyProvider } from "../providers/envKey";
-import { scopeLabel } from "../providers/types";
 
 const TEST_ENCRYPTION_KEY = "ab".repeat(32);
 
@@ -10,42 +9,37 @@ type MemoryRow = StoredEncryptionKey & {
 };
 
 type MemoryKeyStore = EncryptionKeyStore & {
-  /** By `<scope label>/<version>`, e.g. `instance/1`. */
-  rows: Map<string, MemoryRow>;
+  /** By version. */
+  rows: Map<number, MemoryRow>;
   /** Makes the next `findActive` fail, like a Postgres outage. */
   failNext: boolean;
 };
 
-/** Mirrors the Postgres store: one row per scope and version, first insert wins. */
+/** Mirrors the Postgres store: one row per version, first insert wins. */
 export function memoryKeyStore(): MemoryKeyStore {
-  const rows = new Map<string, MemoryRow>();
-  const scopeRows = (label: string) =>
-    [...rows.entries()]
-      .filter(([key]) => key.startsWith(`${label}/`))
-      .map(([, row]) => row)
-      .sort((a, b) => b.version - a.version);
+  const rows = new Map<number, MemoryRow>();
+  const newestFirst = () =>
+    [...rows.values()].sort((a, b) => b.version - a.version);
   const store: MemoryKeyStore = {
     rows,
     failNext: false,
-    async findActive(scope) {
+    async findActive() {
       if (store.failNext) {
         store.failNext = false;
         throw new Error("connection refused");
       }
-      return (
-        scopeRows(scopeLabel(scope)).find((row) => row.status === "ACTIVE") ??
-        null
-      );
+      return newestFirst().find((row) => row.status === "ACTIVE") ?? null;
     },
-    async findVersion(scope, version) {
-      return rows.get(`${scopeLabel(scope)}/${version}`) ?? null;
+    async findVersion(version) {
+      return rows.get(version) ?? null;
     },
-    async findLatestVersion(scope) {
-      return scopeRows(scopeLabel(scope))[0]?.version ?? null;
+    async findLatestVersion() {
+      return newestFirst()[0]?.version ?? null;
     },
-    async insertIfAbsent(scope, key) {
-      const rowKey = `${scopeLabel(scope)}/${key.version}`;
-      if (!rows.has(rowKey)) rows.set(rowKey, { ...key, status: "ACTIVE" });
+    async insertIfAbsent(row) {
+      if (!rows.has(row.version)) {
+        rows.set(row.version, { ...row, status: "ACTIVE" });
+      }
     },
   };
   return store;

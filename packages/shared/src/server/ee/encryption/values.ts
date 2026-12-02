@@ -6,11 +6,10 @@ import {
   readEnvelopeHeader,
   sealEnvelope,
 } from "./envelope";
-import { DecryptionError, EncryptionKeyUnavailableError } from "./errors";
+import { EncryptionKeyUnavailableError } from "./errors";
 import { Keyring } from "./keyring";
 import { createPrismaEncryptionKeyStore } from "./keyStore";
 import { createEnvKeyProvider } from "./providers/envKey";
-import { INSTANCE_SCOPE, type KeyScope } from "./providers/types";
 
 let defaultKeyring: Keyring | undefined;
 
@@ -42,14 +41,13 @@ export async function encryptInstanceValue(
   params: { plaintext: Uint8Array; context: string; compress: boolean },
   keyring?: Keyring,
 ): Promise<Buffer> {
-  const { version, key } = await (keyring ?? getDefaultKeyring()).getActiveKey(
-    INSTANCE_SCOPE,
-  );
+  const { version, key } = await (
+    keyring ?? getDefaultKeyring()
+  ).getActiveKey();
   return sealEnvelope({
     plaintext: params.plaintext,
     dataKey: key,
     keyVersion: version,
-    scope: "instance",
     context: params.context,
     compress: params.compress,
   });
@@ -59,29 +57,15 @@ export async function encryptInstanceValue(
  * Decrypts an LFE1 value and returns any other value unchanged, so plaintext
  * written before encryption was turned on stays readable. Ignores the license
  * and the setting: once written, encrypted data stays readable.
- *
- * @param params.projectId - Required for project-scoped values.
  */
 export async function decryptValue(
-  params: { value: Uint8Array; context: string; projectId?: string },
+  params: { value: Uint8Array; context: string },
   keyring?: Keyring,
 ): Promise<Uint8Array> {
   if (!isEnvelope(params.value)) return params.value;
 
-  const header = readEnvelopeHeader(params.value);
-  let scope: KeyScope = INSTANCE_SCOPE;
-  if (header.scope === "project") {
-    if (!params.projectId) {
-      throw new DecryptionError(
-        "Project-scoped LFE1 value read without a project id",
-      );
-    }
-    scope = { type: "project", projectId: params.projectId };
-  }
-  const key = await (keyring ?? getDefaultKeyring()).getKey(
-    scope,
-    header.keyVersion,
-  );
+  const { keyVersion } = readEnvelopeHeader(params.value);
+  const key = await (keyring ?? getDefaultKeyring()).getKey(keyVersion);
   return openEnvelope({
     envelope: params.value,
     dataKey: key,

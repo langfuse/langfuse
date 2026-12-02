@@ -35,8 +35,7 @@ describe("LFE1 envelope", () => {
 
     expect(readEnvelopeHeader(envelope)).toEqual({
       keyVersion: vector.keyVersion,
-      scope: vector.flags >= 2 ? "project" : "instance",
-      compressed: vector.flags % 2 === 1,
+      compressed: vector.flags === 1,
     });
     expect(
       openEnvelope({
@@ -53,7 +52,6 @@ describe("LFE1 envelope", () => {
       plaintext,
       dataKey,
       keyVersion: 3,
-      scope: "instance",
       context: "project-a/trace/t/e.json",
       compress,
     });
@@ -71,7 +69,6 @@ describe("LFE1 envelope", () => {
       plaintext: Buffer.from('{"input":"secret"}'),
       dataKey,
       keyVersion: 1,
-      scope: "instance",
       context,
       compress: false,
     });
@@ -94,7 +91,7 @@ describe("LFE1 envelope", () => {
     expect(open(envelope.subarray(0, 40))).toThrow(DecryptionError);
 
     const unknownFlag = Buffer.from(envelope);
-    unknownFlag[8] = 4;
+    unknownFlag[8] = 2;
     expect(open(unknownFlag)).toThrow(/unknown flags/);
   });
 

@@ -4,7 +4,6 @@ import {
   memoryKeyStore as memoryStore,
 } from "./__tests__/memoryKeyring";
 import { DecryptionError, EncryptionKeyUnavailableError } from "./errors";
-import { INSTANCE_SCOPE } from "./providers/types";
 import { decryptValue, encryptInstanceValue } from "./values";
 
 describe("Keyring", () => {
@@ -12,9 +11,7 @@ describe("Keyring", () => {
     const store = memoryStore();
     const pods = [keyringFor(store), keyringFor(store), keyringFor(store)];
 
-    const keys = await Promise.all(
-      pods.map((pod) => pod.getActiveKey(INSTANCE_SCOPE)),
-    );
+    const keys = await Promise.all(pods.map((pod) => pod.getActiveKey()));
 
     expect(store.rows.size).toBe(1);
     const [row] = store.rows.values();
@@ -69,10 +66,10 @@ describe("Keyring", () => {
       { plaintext: Buffer.from("old"), context, compress: false },
       keyringFor(store),
     );
-    store.rows.get("instance/1")!.status = "DECRYPT_ONLY";
+    store.rows.get(1)!.status = "DECRYPT_ONLY";
 
     const keyring = keyringFor(store);
-    await expect(keyring.getActiveKey(INSTANCE_SCOPE)).resolves.toMatchObject({
+    await expect(keyring.getActiveKey()).resolves.toMatchObject({
       version: 2,
     });
     expect(
@@ -85,10 +82,10 @@ describe("Keyring", () => {
     const keyring = keyringFor(store);
     store.failNext = true;
 
-    await expect(keyring.getActiveKey(INSTANCE_SCOPE)).rejects.toThrow(
+    await expect(keyring.getActiveKey()).rejects.toThrow(
       EncryptionKeyUnavailableError,
     );
-    await expect(keyring.getActiveKey(INSTANCE_SCOPE)).resolves.toMatchObject({
+    await expect(keyring.getActiveKey()).resolves.toMatchObject({
       version: 1,
     });
   });

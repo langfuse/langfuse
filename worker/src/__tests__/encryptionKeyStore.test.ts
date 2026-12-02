@@ -1,17 +1,13 @@
-import { randomUUID } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@langfuse/shared/src/db";
 import { Keyring } from "@langfuse/shared/src/server/ee/encryption/keyring";
 import { createPrismaEncryptionKeyStore } from "@langfuse/shared/src/server/ee/encryption/keyStore";
 import { createEnvKeyProvider } from "@langfuse/shared/src/server/ee/encryption/providers/envKey";
 
 describe("Postgres encryption key store", () => {
-  // A random project scope keeps this test away from the instance key that
-  // other test files may be using concurrently.
-  const projectId = `encryption-key-store-${randomUUID()}`;
-
-  afterEach(async () => {
-    await prisma.encryptionKey.deleteMany({ where: { projectId } });
+  // The keyring creates the first key only when the table is empty.
+  beforeEach(async () => {
+    await prisma.encryptionKey.deleteMany();
   });
 
   it("keeps one first key when pods create it concurrently", async () => {
@@ -26,13 +22,12 @@ describe("Postgres encryption key store", () => {
     });
     const racingStore: typeof store = {
       ...store,
-      async insertIfAbsent(scope, key) {
+      async insertIfAbsent(row) {
         if (++arrived === podCount) releaseInserts();
         await allArrived;
-        return store.insertIfAbsent(scope, key);
+        return store.insertIfAbsent(row);
       },
     };
-    const scope = { type: "project" as const, projectId };
     const pods = Array.from(
       { length: podCount },
       () =>
@@ -42,12 +37,12 @@ describe("Postgres encryption key store", () => {
         }),
     );
 
-    const keys = await Promise.all(pods.map((pod) => pod.getActiveKey(scope)));
+    const keys = await Promise.all(pods.map((pod) => pod.getActiveKey()));
 
-    const rows = await prisma.encryptionKey.findMany({ where: { projectId } });
+    const rows = await prisma.encryptionKey.findMany();
     expect(arrived).toBe(podCount);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ scope: "PROJECT", version: 1 });
+    expect(rows[0]).toMatchObject({ version: 1 });
     for (const key of keys) expect(key).toEqual(keys[0]);
   });
 
@@ -58,8 +53,8 @@ describe("Postgres encryption key store", () => {
     });
 
     // LFE1 headers carry a uint32; encryption_keys.version is an INTEGER.
-    await expect(
-      keyring.getKey({ type: "project", projectId }, 2 ** 31),
-    ).rejects.toMatchObject({ name: "DecryptionError" });
+    await expect(keyring.getKey(2 ** 31)).rejects.toMatchObject({
+      name: "DecryptionError",
+    });
   });
 });

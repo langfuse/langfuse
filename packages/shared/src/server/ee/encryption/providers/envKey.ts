@@ -5,7 +5,7 @@ import {
   randomBytes,
 } from "node:crypto";
 import { EncryptionKeyUnavailableError } from "../errors";
-import { scopeLabel, type KeyProvider, type KeyWrapContext } from "./types";
+import { type KeyProvider, type KeyWrapContext } from "./types";
 
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
@@ -20,7 +20,7 @@ const ENV_KEY_KEK_REF = "v1";
  * value that already encrypts LLM API keys is not reused directly.
  *
  * Wrapped key: nonce (12 B) | AES-256-GCM ciphertext (32 B) | tag (16 B). The
- * scope and version are additional authenticated data.
+ * version is additional authenticated data.
  */
 export function createEnvKeyProvider(encryptionKeyHex: string): KeyProvider {
   if (!/^[0-9a-fA-F]{64}$/.test(encryptionKeyHex)) {
@@ -63,7 +63,7 @@ export function createEnvKeyProvider(encryptionKeyHex: string): KeyProvider {
     async unwrap(wrappedKey, context) {
       if (wrappedKey.byteLength !== WRAPPED_KEY_BYTES) {
         throw new EncryptionKeyUnavailableError(
-          `Wrapped ${scopeLabel(context.scope)} key v${context.version} has ${wrappedKey.byteLength} bytes, expected ${WRAPPED_KEY_BYTES}`,
+          `Wrapped data key v${context.version} has ${wrappedKey.byteLength} bytes, expected ${WRAPPED_KEY_BYTES}`,
         );
       }
       const bytes = Buffer.from(wrappedKey);
@@ -84,7 +84,7 @@ export function createEnvKeyProvider(encryptionKeyHex: string): KeyProvider {
         ]);
       } catch (error) {
         throw new EncryptionKeyUnavailableError(
-          `ENCRYPTION_KEY does not unwrap the ${scopeLabel(context.scope)} data key v${context.version}. Was ENCRYPTION_KEY changed after the key was created?`,
+          `ENCRYPTION_KEY does not unwrap the data key v${context.version}. Was ENCRYPTION_KEY changed after the key was created?`,
           { cause: error },
         );
       }
@@ -94,7 +94,7 @@ export function createEnvKeyProvider(encryptionKeyHex: string): KeyProvider {
 
 function wrapAdditionalData(context: KeyWrapContext): Buffer {
   return Buffer.from(
-    `langfuse/encryption-keys/${scopeLabel(context.scope)}/v${context.version}`,
+    `langfuse/encryption-keys/instance/v${context.version}`,
     "utf8",
   );
 }

@@ -39,20 +39,16 @@ const HKDF_INFO = Buffer.from("langfuse/lfe1/value-key", "ascii");
 
 const ENVELOPE_OVERHEAD_BYTES = HEADER_BYTES + TAG_BYTES;
 
-// Flags byte: bit 0 = zstd-compressed, bit 1 = project-scoped key. Any other
-// bit set is unknown and rejected.
+// Flags byte: bit 0 = zstd-compressed. Any other bit set is unknown and
+// rejected.
 const FLAG_COMPRESSED = 1;
-const FLAG_PROJECT_SCOPE = 2;
-const MAX_KNOWN_FLAGS = FLAG_COMPRESSED + FLAG_PROJECT_SCOPE;
+const MAX_KNOWN_FLAGS = FLAG_COMPRESSED;
 
 const hasFlag = (flags: number, flag: number) =>
   Math.floor(flags / flag) % 2 === 1;
 
-export type EnvelopeScope = "instance" | "project";
-
 export type EnvelopeHeader = {
   keyVersion: number;
-  scope: EnvelopeScope;
   compressed: boolean;
 };
 
@@ -86,7 +82,6 @@ export function readEnvelopeHeader(envelope: Uint8Array): EnvelopeHeader {
   }
   return {
     keyVersion: bytes.readUInt32BE(KEY_VERSION_OFFSET),
-    scope: hasFlag(flags, FLAG_PROJECT_SCOPE) ? "project" : "instance",
     compressed: hasFlag(flags, FLAG_COMPRESSED),
   };
 }
@@ -95,7 +90,6 @@ export function sealEnvelope(params: {
   plaintext: Uint8Array;
   dataKey: Uint8Array;
   keyVersion: number;
-  scope: EnvelopeScope;
   /** Bound as additional authenticated data; required again to open. */
   context: string;
   /** zstd before encryption. Worth it for JSON; skip for small values. */
@@ -115,11 +109,7 @@ export function sealEnvelope(params: {
   const header = Buffer.alloc(HEADER_BYTES);
   MAGIC.copy(header, 0);
   header.writeUInt32BE(params.keyVersion, KEY_VERSION_OFFSET);
-  header.writeUInt8(
-    (params.compress ? FLAG_COMPRESSED : 0) +
-      (params.scope === "project" ? FLAG_PROJECT_SCOPE : 0),
-    FLAGS_OFFSET,
-  );
+  header.writeUInt8(params.compress ? FLAG_COMPRESSED : 0, FLAGS_OFFSET);
   const salt = randomBytes(SALT_BYTES);
   salt.copy(header, SALT_OFFSET);
 
