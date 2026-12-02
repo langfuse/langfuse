@@ -130,6 +130,7 @@ const stressCases: typeof variants = [
     name: "Zero count",
     props: {
       label: "No matches",
+      title: "No matches",
       checked: false,
       count: 0,
     },
@@ -138,6 +139,7 @@ const stressCases: typeof variants = [
     name: "Marker and single-digit count",
     props: {
       label: runName,
+      title: runName,
       checked: false,
       markerColor: "teal",
       count: 7,
@@ -147,6 +149,7 @@ const stressCases: typeof variants = [
     name: "Marker, badge, and large count",
     props: {
       label: runName,
+      title: runName,
       checked: true,
       markerColor: "violet",
       badges: [{ text: "BASELINE" }],
@@ -157,6 +160,7 @@ const stressCases: typeof variants = [
     name: "Secondary text and zero count",
     props: {
       label: "Archived run",
+      title: "Archived run",
       checked: false,
       secondaryLabel: "Yesterday",
       count: 0,

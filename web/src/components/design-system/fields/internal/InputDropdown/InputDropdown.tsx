@@ -287,7 +287,7 @@ function OptionLabel({
       {count !== undefined && (
         <span
           className="bg-muted text-muted-foreground shrink-0 self-start rounded-full px-1.5 text-xs whitespace-nowrap tabular-nums"
-          title={numberFormatter(count)}
+          title={numberFormatter(count, 0)}
         >
           {compactNumberFormatter(count, 1).toLowerCase()}
         </span>
