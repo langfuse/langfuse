@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TopicSummary } from "@langfuse/shared/topics";
-import { createEvent, createEventsCh } from "@langfuse/shared/src/server";
+import {
+  createEvent,
+  createEventsCh,
+  OBSERVATIONS_TO_TRACE_INTERVAL_DAYS,
+} from "@langfuse/shared/src/server";
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
 import {
@@ -157,6 +161,10 @@ describe("Topics facet backfill", () => {
     expect(await readTopicFacetBackfill(projectId)).toMatchObject({
       status: "summarizing",
       total: 3,
+      // Progress reads from the selected traces' earliest start, not the 14-day window.
+      from: new Date(
+        start.getTime() - OBSERVATIONS_TO_TRACE_INTERVAL_DAYS * 86_400_000,
+      ).toISOString(),
     });
 
     // B is complete, A has two of three: below 90%, nothing refits yet.

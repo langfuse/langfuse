@@ -6,6 +6,7 @@ import {
   getTopicSetupTraceIds,
   logger,
   QueueJobs,
+  OBSERVATIONS_TO_TRACE_INTERVAL_DAYS,
 } from "@langfuse/shared/src/server";
 import {
   countTopicTraceSummaries,
@@ -155,8 +156,13 @@ async function select(record: TopicFacetBackfillRecord, now: Date) {
       ).length,
     ]),
   );
+  // Newest traces start well inside the window, so progress reads only from their earliest start,
+  // less the gap a trace timestamp may have to its first observation.
   record.from = new Date(
-    Math.min(from.getTime(), ...bounds.map(({ minStart }) => minStart)),
+    bounds.length > 0
+      ? Math.min(...bounds.map(({ minStart }) => minStart)) -
+          OBSERVATIONS_TO_TRACE_INTERVAL_DAYS * DAY_MS
+      : from.getTime(),
   ).toISOString();
   record.status = dispatched.length > 0 ? "summarizing" : "done";
   logger.info("Started Topics facet backfill", {
