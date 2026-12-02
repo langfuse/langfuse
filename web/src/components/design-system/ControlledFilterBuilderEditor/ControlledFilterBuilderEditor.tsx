@@ -667,9 +667,10 @@ function FilterValueFields({
       ).map((value) => ({ value, label: value }));
     }
     if (column?.type === "arrayOptions" || column?.type === "stringOptions") {
-      return column.options.map(({ value, displayValue }) => ({
+      return column.options.map(({ value, displayValue, count }) => ({
         value,
         label: displayValue ?? value,
+        count,
       }));
     }
     return undefined;

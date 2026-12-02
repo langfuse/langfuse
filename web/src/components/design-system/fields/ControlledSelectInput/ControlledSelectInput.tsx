@@ -159,6 +159,7 @@ export function ControlledSelectInput<V extends string>({
             checked={value?.value === option.value}
             label={option.label}
             secondaryLabel={option.secondaryLabel}
+            count={option.count}
             title={option.disabled ? option.disabledReason : option.label}
             badges={option.badges}
           />

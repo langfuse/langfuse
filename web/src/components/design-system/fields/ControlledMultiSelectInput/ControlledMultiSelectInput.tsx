@@ -15,6 +15,7 @@ type MultiSelectOption<V> = {
   value: V;
   label: string;
   secondaryLabel?: string;
+  count?: number;
   disabled?: boolean;
 };
 
@@ -192,6 +193,7 @@ export function ControlledMultiSelectInput<V extends string>({
                               <InputDropdown.MultiSelectOptionContent
                                 label={option.label}
                                 title={option.label}
+                                count={option.count}
                                 secondaryLabel={option.secondaryLabel}
                                 checked={isSelected}
                               />
