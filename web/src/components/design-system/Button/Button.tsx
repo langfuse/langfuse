@@ -26,7 +26,7 @@ const buttonVariants = cva(
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         /** Inline text action: muted, underlined, no box. */
-        text: "text-muted-foreground hover:text-foreground underline focus-visible:bg-accent focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        text: "text-muted-foreground hover:text-foreground underline focus-visible:bg-accent focus-visible:ring-foreground/10",
       },
       size: {
         default: "h-8 px-3 py-1 text-sm",
@@ -39,8 +39,8 @@ const buttonVariants = cva(
     compoundVariants: [
       {
         variant: "text",
-        // Keyboard focus adds padding so the focus line clears the letters
-        // and the underline; the negative margin cancels it in layout.
+        // Keyboard focus adds padding so the focus fill clears the letters;
+        // the negative margin cancels it in layout.
         class:
           "h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
       },

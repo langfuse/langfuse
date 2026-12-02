@@ -35,7 +35,7 @@ const buttonVariants = cva(
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         // Same color as real hyperlinks (--link pair), not text-primary —
         // one link color across the app.
-        link: "text-link hover:text-link-hover underline-offset-4 hover:underline focus-visible:bg-accent focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
+        link: "text-link hover:text-link-hover underline-offset-4 hover:underline focus-visible:bg-accent focus-visible:ring-foreground/10",
         errorNotification:
           "bg-destructive-foreground/90 text-destructive hover:bg-destructive-foreground/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
       },
