@@ -111,3 +111,14 @@ it("offers operators after numeric or series operands and closes only an open gr
     suggestions("A1 |/ B").options.find((o) => o.label === "*")?.edit.next,
   ).toBe("A1 * B");
 });
+
+it("describes a metric by its query name when the query has one", () => {
+  const named = operands.map((op) =>
+    op.label === "B" ? { ...op, queryName: "Checkout errors" } : op,
+  );
+  const options = formulaSuggestions("", 0, named, [], () => {}).options;
+  const detail = (label: string) =>
+    options.find((option) => option.label === label)?.detail;
+  expect(detail("Search")).toBe("Checkout errors");
+  expect(detail("Search errors")).toBe("Count");
+});

@@ -10,6 +10,7 @@ export type FormulaOperand = {
   inputText: string;
   metric: string;
   scalar: boolean;
+  queryName?: string;
 };
 
 const operators = [
@@ -140,7 +141,7 @@ export function formulaSuggestions(
       if (!op.scalar) continue;
       if (
         prefix &&
-        !`${op.label} ${op.inputText} ${op.metric}`
+        !`${op.label} ${op.inputText} ${op.metric} ${op.queryName ?? ""}`
           .toLowerCase()
           .includes(prefix)
       )
@@ -148,7 +149,9 @@ export function formulaSuggestions(
       const option = {
         id: op.label,
         symbol: op.inputText,
-        name: op.inputText.includes(op.metric) ? undefined : op.metric,
+        name:
+          op.queryName ||
+          (op.inputText.includes(op.metric) ? undefined : op.metric),
         section: "Metrics" as const,
       };
       if (prefix && op.label.toLowerCase() === prefix) choices.unshift(option);

@@ -89,9 +89,9 @@ export function ChartTypePicker({
     return (
       <div className="@container flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
         {/* Keep every chart type accessible when the preview column is narrow. */}
-        <div className="hidden @2xl:block">
+        <div className="hidden @3xl:block">
           <Tabs value={shown} onValueChange={select} activationMode="manual">
-            <Tabs.List variant="inset" size="sm" aria-label="Chart type">
+            <Tabs.List variant="inset" size="md" aria-label="Chart type">
               {fieldOptions.map((option) => (
                 <Tabs.Trigger
                   key={option.value}
@@ -103,7 +103,7 @@ export function ChartTypePicker({
             </Tabs.List>
           </Tabs>
         </div>
-        <div className="@2xl:hidden">
+        <div className="@3xl:hidden">
           <ChartTypePicker
             value={value}
             onValueChange={onValueChange}
@@ -113,7 +113,7 @@ export function ChartTypePicker({
         {shown === "VERTICAL_BAR" && (
           <label
             htmlFor={overTimeId}
-            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @2xl:flex"
+            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @3xl:flex"
           >
             <Switch
               id={overTimeId}
