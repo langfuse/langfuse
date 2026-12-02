@@ -192,6 +192,13 @@ Sentry instrumentation skill first and decide whether it should capture at all
   Dialog as a SIBLING (trigger inside, dialog outside), as
   `useAddLlmConnectionSelect` in `src/components/ModelParameters/index.tsx` does
   (LFE-10615).
+- **Pure modules (`*.pure.ts`, `*.pure.tsx`)** must work with fixture data and
+  explicit callbacks, without app services. Runtime imports may resolve only
+  to other checked pure modules in `web`, CSS modules, or approved entry
+  points listed in `oxlint.config.mts`. Type-only imports are exempt. Use
+  literal dynamic import specifiers. Pass data and actions explicitly instead
+  of relying on ambient browser I/O such as `fetch`, storage, cookies, or
+  navigation state. The lint rules allow selected browser APIs for presentation.
 - Never import `prettier/plugins/typescript` in client code — it embeds the
   TypeScript compiler, which the SWC minifier miscompiles (dropped bindings →
   production-only `ReferenceError`; caught by the CI client-bundle scan,
