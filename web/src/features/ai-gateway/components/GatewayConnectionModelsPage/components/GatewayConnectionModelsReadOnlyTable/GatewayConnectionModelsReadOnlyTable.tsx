@@ -76,6 +76,8 @@ const columns: LangfuseColumnDef<ReadOnlyModelRow>[] = [
 export type GatewayConnectionModelsReadOnlyTableProps = {
   connectionName: string;
   provider: GatewayProvider;
+  /** Whether the connection is an OpenAI connection behind a custom base URL. */
+  customBaseUrl?: boolean;
   models: string[];
   /** The formats of the models the provider's catalog reports them for. */
   modelApiFormats?: Readonly<Record<string, GatewayApiFormat[]>>;
@@ -88,6 +90,7 @@ export type GatewayConnectionModelsReadOnlyTableProps = {
 export function GatewayConnectionModelsReadOnlyTable({
   connectionName,
   provider,
+  customBaseUrl,
   models,
   modelApiFormats,
   enabledModels,
@@ -114,6 +117,7 @@ export function GatewayConnectionModelsReadOnlyTable({
         provider,
         id,
         modelApiFormats?.[id],
+        customBaseUrl,
       ),
     })),
     selectedApiFormats,

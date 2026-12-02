@@ -272,6 +272,8 @@ function createGatewayConnectionModelsColumns({
 export type GatewayConnectionModelsTableProps = {
   connectionName: string;
   provider: GatewayProvider;
+  /** Whether the connection is an OpenAI connection behind a custom base URL. */
+  customBaseUrl?: boolean;
   models: string[];
   /** The formats of the models the provider's catalog reports them for. */
   modelApiFormats?: Readonly<Record<string, GatewayApiFormat[]>>;
@@ -300,6 +302,7 @@ export const GatewayConnectionModelsTable = memo(
   function GatewayConnectionModelsTable({
     connectionName,
     provider,
+    customBaseUrl,
     models,
     modelApiFormats,
     modelPrices,
@@ -381,6 +384,7 @@ export const GatewayConnectionModelsTable = memo(
           provider,
           id,
           modelApiFormats?.[id],
+          customBaseUrl,
         ),
       })),
       selectedApiFormats,

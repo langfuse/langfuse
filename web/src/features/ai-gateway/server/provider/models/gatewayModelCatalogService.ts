@@ -18,6 +18,7 @@ import {
 import type { Cluster, Redis } from "ioredis";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { isCustomOpenAiBaseUrl } from "@/src/features/ai-gateway/fns/isCustomOpenAiBaseUrl";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import { resolveGatewayModelApiFormats } from "@/src/features/ai-gateway/fns/resolveGatewayModelApiFormats";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -160,12 +161,15 @@ export class GatewayModelCatalogService {
       "ENABLED",
       options?.apiFormat,
     );
-    return connections.map(({ id, name, provider, allowedModels }) => ({
-      id,
-      name,
-      provider,
-      allowedModels,
-    }));
+    return connections.map(
+      ({ id, name, provider, baseURL, allowedModels }) => ({
+        id,
+        name,
+        provider,
+        customBaseUrl: isCustomOpenAiBaseUrl(provider, baseURL),
+        allowedModels,
+      }),
+    );
   }
 
   async refreshModels(params: {

@@ -11,12 +11,19 @@ const apiFormatLabels = {
   "anthropic.messages": "Anthropic Messages",
 } as const satisfies Record<GatewayApiFormat, string>;
 
-/** `reportedFormats` are the formats the provider's catalog lists the model for. */
+/**
+ * `reportedFormats` are the formats the provider's catalog lists the model for.
+ * `customBaseUrl` marks an OpenAI connection behind a non-preset base URL: an
+ * OpenAI-compatible server may serve any kind of model, so its formats are not
+ * guessed.
+ */
 export function getGatewayModelApiFormats(
   provider: GatewayProvider,
   modelId: string,
   reportedFormats?: readonly GatewayApiFormat[],
+  customBaseUrl?: boolean,
 ): ApiFormat[] {
+  if (!reportedFormats && provider === "OPENAI" && customBaseUrl) return [];
   return resolveGatewayModelApiFormats(provider, modelId, reportedFormats).map(
     (apiFormat) => apiFormatLabels[apiFormat],
   );

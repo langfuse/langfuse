@@ -6,6 +6,7 @@ import { AddCustomModelDialogController } from "@/src/features/ai-gateway/compon
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
 import { useGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayModelAccess";
+import { isCustomOpenAiBaseUrl } from "@/src/features/ai-gateway/fns/isCustomOpenAiBaseUrl";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
@@ -91,6 +92,10 @@ export function ConnectionModelsEditor({
           <GatewayConnectionModelsTable
             connectionName={connection.name}
             provider={connection.provider}
+            customBaseUrl={isCustomOpenAiBaseUrl(
+              connection.provider,
+              connection.baseURL,
+            )}
             models={models}
             modelApiFormats={modelApiFormats}
             modelPrices={tableModelPrices}
