@@ -3,6 +3,9 @@ import { flushSync } from "react-dom";
 
 const SETTLE_MS = 200;
 const LARGE_WIDTH_JUMP_PX = 24;
+// A recent flip no wider than this is a scrollbar. A sidebar toggle is wider,
+// and must still publish when it returns to a width seen in the last second.
+const SCROLLBAR_FLIP_MAX_PX = 48;
 const WIDTH_HYSTERESIS_MS = 1000;
 // Floor so tiles stay usable on a narrow screen. Below it, chart and table
 // content no longer fits and the tile scrolls internally.
@@ -83,9 +86,9 @@ function settleNarrower(
 }
 
 /**
- * A return to a width from the last second keeps the narrower one, whatever
- * the jump size. Otherwise a jump clearly larger than a scrollbar publishes
- * immediately, and a smaller change waits for the trailing settle.
+ * A recent scrollbar-sized flip keeps the narrower width. A larger jump,
+ * including a return to a wider sidebar width, publishes immediately.
+ * Anything smaller waits for the trailing settle.
  */
 function reduceWidthSample(
   memory: WidthMemory,
@@ -96,13 +99,13 @@ function reduceWidthSample(
     return { memory, publish: null, sync: false, armTimer: false };
   }
 
-  if (isRecentWidth(memory, sample, at))
-    return settleNarrower(memory, sample, at);
-
   const jump =
     memory.committed == null
       ? Number.POSITIVE_INFINITY
       : Math.abs(sample - memory.committed);
+  if (isRecentWidth(memory, sample, at) && jump <= SCROLLBAR_FLIP_MAX_PX)
+    return settleNarrower(memory, sample, at);
+
   if (jump >= LARGE_WIDTH_JUMP_PX) {
     return {
       memory: remember(memory, sample, at, "pending"),
@@ -135,7 +138,8 @@ function reduceWidthSettle(
     };
   }
 
-  if (isRecentWidth(memory, sample, at))
+  const jump = Math.abs(sample - (memory.committed ?? sample));
+  if (isRecentWidth(memory, sample, at) && jump <= SCROLLBAR_FLIP_MAX_PX)
     return settleNarrower(memory, sample, at);
 
   return {

@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDashboardGridWidth } from "./useDashboardGridWidth";
 
 const LARGE_WIDTH_JUMP_PX = 24;
+const SCROLLBAR_FLIP_MAX_PX = 48;
 const WIDTH_HYSTERESIS_MS = 1000;
+const SIDEBAR_JUMP_PX = 156;
 
 let notify: (() => void) | null = null;
 
@@ -57,6 +59,16 @@ describe("useDashboardGridWidth", () => {
 
     resize(element, 800, 80);
     expect(hook.result.current.width).toBe(800);
+
+    const widened = 800 + SIDEBAR_JUMP_PX;
+    resize(element, widened, 100);
+    expect(hook.result.current.width).toBe(widened);
+
+    resize(element, 800, 140);
+    expect(hook.result.current.width).toBe(800);
+
+    resize(element, widened, 180);
+    expect(hook.result.current.width).toBe(widened);
   });
 
   it("holds a scrollbar-sized change for the trailing settle", () => {
@@ -74,7 +86,7 @@ describe("useDashboardGridWidth", () => {
 
   it("settles a large A-B-A flip on the narrower width", () => {
     const wide = 1000;
-    const narrow = wide - LARGE_WIDTH_JUMP_PX;
+    const narrow = wide - SCROLLBAR_FLIP_MAX_PX;
     const { element, hook } = mount(wide);
 
     resize(element, narrow, 30);
