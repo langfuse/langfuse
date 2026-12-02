@@ -33,11 +33,14 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       code: `import { FilterList } from "./filter";`,
     },
     {
-      filename: "/repo/packages/shared/src/server/clickhouse/client.ts",
-      code: `import { ClickHouseClientManager } from "./clickhouseIdentifiers";`,
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import { ClickHouseClientManager } from "../clickhouse/clickhouseIdentifiers";`,
     },
     `import { prisma } from "@langfuse/shared/src/db";`,
-    `import type { clickhouseClient } from "../clickhouse/client";`,
+    {
+      filename: "/repo/packages/shared/src/server/services/example.ts",
+      code: `import type { clickhouseClient } from "../clickhouse/client";`,
+    },
     `export type { clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";`,
     `export { type clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";`,
     `import { type queryClickhouse } from "@langfuse/shared/src/server";`,
