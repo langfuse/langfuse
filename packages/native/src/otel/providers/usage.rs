@@ -55,9 +55,13 @@ const AI_USAGE_RULES: &[UsageRule] = &[
     ("total", &["ai.usage.tokens"]),
 ];
 
-/// Parse complete numeric strings so `"1e3"` means 1000 and `"12abc"` is rejected.
-/// Failed parses are omitted.
-fn read_usage(
+/// Read each rule's first present source field and keep the counts that are numbers.
+///
+/// With the rule `("input", &["inputTokens"])`, `{"inputTokens": 12}` and
+/// `{"inputTokens": "1e3"}` give `input` 12 and 1000. `{"inputTokens": "12abc"}`,
+/// `{"inputTokens": true}` and `{}` give no `input` at all, and so does any count that
+/// `coerce` turns down.
+fn read_numeric_counts(
     attributes: &JsonObject,
     rules: &[UsageRule],
     coerce: impl Fn(f64) -> Option<f64>,
@@ -161,7 +165,7 @@ fn genkit_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
         (count("inputTokens"), count("outputTokens"), count("totalTokens")),
         (Some(input), Some(output), Some(total)) if total != 0.0 && input + output != total
     );
-    let mut usage = read_usage(value, GENKIT_USAGE_RULES, |value| {
+    let mut usage = read_numeric_counts(value, GENKIT_USAGE_RULES, |value| {
         (value != 0.0).then_some(value)
     });
     if let Some(output) = usage.get("output").copied() {
@@ -175,18 +179,25 @@ fn genkit_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
     Some(usage)
 }
 
-/// Read AI SDK counts. `None` means the span's usage attributes cannot be read as the AI SDK
-/// writes them; the caller then reads the generic usage attributes instead, as the TypeScript
-/// path does.
+/// Read AI SDK counts, as the TypeScript path does.
+///
+/// A span with `gen_ai.usage.input_tokens = 120` and no output count gives
+/// `{input: 120, output: 0}`. `None` means the span's usage attributes are not in the form
+/// the AI SDK writes, and the caller reads the generic usage attributes instead. A span
+/// whose `ai.usage.reasoningTokens` is the text `n/a`, or whose
+/// `ai.response.providerMetadata` is the cut-off JSON `{"anthropic":`, is such a span: with
+/// no other usage attribute it has no usage, and with `gen_ai.usage.input_tokens = 120` it
+/// has `{input: 120}`.
 fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Option<Usage> {
     let mut usage = Usage::new();
     for &(destination, sources) in AI_USAGE_RULES {
         let count = match select_first(attributes, sources, |_| true) {
-            // Without the attribute, input and output are zero, as on the TypeScript path.
+            // An absent or null input or output count is zero; an absent total stays absent.
             None if destination != "total" => Some(0.0),
             Some(Value::Null) => Some(0.0),
-            // A count that is present but is not a number is unknown, not zero. Complete
-            // numeric strings are read, so `"1e3"` means 1000 where `parseInt` reads 1.
+            // A count that is present but is not a number is unknown, not zero:
+            // `gen_ai.usage.output_tokens = "NaN"` gives no `output`. Text is read when all of
+            // it is a number, so `"1e3"` is 1000 where `parseInt` reads 1.
             source => value_as_f64(source)
                 .map(f64::trunc)
                 .and_then(check_usage_upper_bound),
@@ -203,6 +214,8 @@ fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
             continue;
         };
         match parse_cache.parse(Some(attribute)) {
+            // Text that is not JSON, such as `n/a`, or a null. A number such as `7` and JSON
+            // such as `{"intValue": 7}` are read below.
             None | Some(Value::Null) => return None,
             Some(parsed) => {
                 if let Some(value) = ai_usage_number(parsed) {
@@ -276,6 +289,10 @@ fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Op
 /// Whether the TypeScript path can read this provider metadata. It gives up on AI SDK usage
 /// when the metadata or its Anthropic entry is not an object or array, or when the Anthropic
 /// usage, the OpenAI entry or the Bedrock entry is null.
+///
+/// Readable: `{"openai": {"cachedPromptTokens": 3}}`, `{"anthropic": {"usage": {}}}`, `{}`.
+/// Not readable: `7`, `{"anthropic": "x"}`, `{"anthropic": {"usage": null}}`,
+/// `{"openai": null}`, `{"bedrock": null}`.
 fn ai_sdk_metadata_is_readable(provider: &Value) -> bool {
     let is_container = |value: &Value| matches!(value, Value::Object(_) | Value::Array(_));
     let is_null = |value: Option<&Value>| matches!(value, Some(Value::Null));
