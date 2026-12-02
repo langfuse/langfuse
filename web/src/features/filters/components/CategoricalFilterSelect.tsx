@@ -24,6 +24,8 @@ export type CategoricalFilterSelectProps = {
   operator?: "any of" | "all of" | "none of";
   onOperatorChange?: (operator: "any of" | "all of" | "none of") => void;
   tableName?: string;
+  /** Rows sit 4px from the host's edge, as in a menu. The default suits the filter sidebar. */
+  compact?: boolean;
 };
 
 // Values shown per facet before "Show more values" gates the rest.
@@ -48,6 +50,7 @@ export function CategoricalFilterSelect({
   operator,
   onOperatorChange,
   tableName = "data",
+  compact = false,
 }: CategoricalFilterSelectProps) {
   const id = useId();
   // "Show more values" reveals the next PORTION (it does what it says — not
@@ -131,6 +134,7 @@ export function CategoricalFilterSelect({
           onChange(newValues);
         }}
         onLabelClick={onOnlyChange ? () => onOnlyChange(option) : undefined}
+        compact={compact}
         onFocusChange={(focused) =>
           setFocusedOptions(focused ? visibleOptions : null)
         }
@@ -141,7 +145,7 @@ export function CategoricalFilterSelect({
 
   return (
     <div
-      className="ph-no-capture px-3"
+      className={cn("ph-no-capture", compact ? "px-1" : "px-3")}
       onKeyDown={(event) => {
         if (
           event.defaultPrevented ||
@@ -184,7 +188,7 @@ export function CategoricalFilterSelect({
     >
       {/* Array columns support any-of, all-of, and exclusion matching. */}
       {onOperatorChange && (
-        <div className="mb-2">
+        <div className={cn("mb-2", compact && "px-2")}>
           <Tabs
             value={operator ?? "any of"}
             onValueChange={(newOperator) =>
@@ -244,7 +248,7 @@ export function CategoricalFilterSelect({
         <>
           {/* Search box for many options */}
           {hasMoreOptions && (
-            <div className="mb-2">
+            <div className={cn("mb-2", compact && "px-2")}>
               <div className="relative">
                 <Input
                   ref={searchRef}
@@ -334,6 +338,7 @@ interface FilterValueCheckboxProps {
   onFocusChange: (focused: boolean) => void;
   totalSelected?: number;
   disabled?: boolean;
+  compact?: boolean;
 }
 
 function FilterValueCheckbox({
@@ -347,6 +352,7 @@ function FilterValueCheckbox({
   onCheckedChange,
   onLabelClick,
   onFocusChange,
+  compact = false,
   totalSelected,
   disabled = false,
 }: FilterValueCheckboxProps) {
@@ -396,7 +402,12 @@ function FilterValueCheckbox({
       }}
     >
       {/* One hover tint for the whole row, same inset as the header box above. */}
-      <div className="hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md px-2 py-0.5 transition-colors">
+      <div
+        className={cn(
+          "hover:bg-accent flex min-h-6 min-w-0 flex-1 items-center rounded-md transition-colors",
+          compact ? "px-1" : "px-2 py-0.5",
+        )}
+      >
         <label
           htmlFor={id}
           className={cn(

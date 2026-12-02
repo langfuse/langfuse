@@ -159,14 +159,14 @@ export function QueryTokens({
               className={cn(
                 "focus-visible:ring-ring max-w-full cursor-pointer text-left transition-colors focus-visible:ring-2 focus-visible:outline-none",
                 collection.compact
-                  ? "border-border-contrast bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-md border px-1.5"
+                  ? "bg-secondary hover:border-foreground/40 hover:bg-accent aria-expanded:border-foreground/40 aria-expanded:bg-accent inline-flex h-5.5 min-w-0 items-center gap-1 rounded-md border border-transparent px-1.5"
                   : "text-qlang-value hover:bg-accent aria-expanded:bg-accent inline rounded-sm align-baseline wrap-anywhere whitespace-pre-wrap",
               )}
             >
               {collection.compact ? (
                 <>
                   {renderGroups(collection.groups.slice(1, 2), true)}
-                  <span className="bg-background/70 text-muted-foreground shrink-0 rounded-sm px-1 font-sans text-[10px] leading-4">
+                  <span className="text-foreground-secondary shrink-0">
                     +{collection.values.length - 1}
                   </span>
                   <ChevronDown

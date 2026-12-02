@@ -35,7 +35,6 @@ import {
 } from "@langfuse/icons";
 
 import { Layer } from "@/src/components/design-system/Layer/Layer";
-import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { InputControl } from "../internal/InputControl/InputControl";
@@ -114,21 +113,18 @@ function positionTokenTooltip({
   size,
   viewport,
   preferAbove,
-  hoverable,
 }: {
   anchor: DOMRect;
   size: { width: number; height: number };
   viewport: { left: number; top: number; width: number; height: number };
   preferAbove: boolean;
-  hoverable: boolean;
 }) {
   const padding = 8;
-  const bridge = hoverable ? 6 : 0;
-  const gap = hoverable ? 0 : 6;
+  const gap = 6;
   const maxWidth = Math.max(0, Math.min(360, viewport.width - 32));
-  const maxHeight = Math.max(0, viewport.height - padding * 2 - bridge);
+  const maxHeight = Math.max(0, viewport.height - padding * 2);
   const width = Math.min(size.width, maxWidth);
-  const height = Math.min(size.height, maxHeight + bridge);
+  const height = Math.min(size.height, maxHeight);
   const roomAbove = anchor.top - viewport.top - padding - gap;
   const roomBelow =
     viewport.top + viewport.height - padding - anchor.bottom - gap;
@@ -151,112 +147,14 @@ function positionTokenTooltip({
   };
 }
 
-function moreValuesLabel(hidden: number): string | null {
-  if (hidden <= 0) return null;
-  const noun = hidden === 1 ? "value" : "values";
-  return `${hidden} more ${noun}`;
-}
-
-function CollectionValuePreview({
-  title,
-  detail,
-  values,
-  included,
-  editable,
-  onEdit,
-}: {
-  title: string;
-  detail: string;
-  values: readonly string[];
-  included: boolean;
-  editable: boolean;
-  onEdit: (valueToToggle?: string) => void;
-}) {
-  const shown = values.slice(0, 6);
-  const overflow = moreValuesLabel(values.length - shown.length);
-  return (
-    <div className="min-w-52">
-      <span className="block font-bold">{title}</span>
-      <span className="text-muted-foreground mt-0.5 block font-normal">
-        {detail}
-      </span>
-      <ul className="mt-1 flex flex-col border-t pt-1">
-        {shown.map((value, index) => (
-          <li key={`${index}:${value}`}>
-            <label
-              className={cn(
-                "flex h-7 min-w-0 items-center gap-2 rounded-sm",
-                editable && "hover:bg-accent cursor-pointer",
-              )}
-              onMouseDown={(event) => {
-                // Keep the preview mounted until the checkbox click opens its picker.
-                event.preventDefault();
-              }}
-            >
-              <Checkbox
-                size="sm"
-                checked={included}
-                disabled={!editable}
-                onCheckedChange={() => onEdit(value)}
-              />
-              <span
-                title=""
-                className={cn(
-                  "min-w-0 flex-1 truncate font-mono",
-                  value === "" && "text-muted-foreground italic",
-                )}
-              >
-                {value || "(empty)"}
-              </span>
-            </label>
-          </li>
-        ))}
-      </ul>
-      {overflow !== null ? (
-        <span className="text-muted-foreground mt-1 block font-normal">
-          {overflow}
-        </span>
-      ) : null}
-      {editable ? (
-        <button
-          type="button"
-          className="text-foreground focus-visible:ring-ring mt-1 block w-full cursor-pointer border-0 bg-transparent p-0 text-left font-sans text-xs font-normal underline focus-visible:ring-2 focus-visible:outline-hidden"
-          onMouseDown={(event) => {
-            // Blurring the editor unmounts this preview before click. Keep focus.
-            event.preventDefault();
-          }}
-          onClick={() => onEdit()}
-        >
-          Edit values
-        </button>
-      ) : (
-        <span className="text-muted-foreground mt-1 block font-normal">
-          Choose a valid field to edit values
-        </span>
-      )}
-    </div>
-  );
-}
-
 function TokenTooltipBody({
   error,
-  collection,
-  editable,
   explanation,
   deactivatedNote,
-  onEdit,
 }: {
   error: string | null;
-  collection: {
-    previewLabel: string;
-    previewDetail: string;
-    values: readonly string[];
-    selection: "included" | "excluded";
-  } | null;
-  editable: boolean;
   explanation: { subject: string; predicate: string } | null;
   deactivatedNote: string | null;
-  onEdit: (valueToToggle?: string) => void;
 }) {
   const note =
     deactivatedNote === null ? null : (
@@ -265,21 +163,6 @@ function TokenTooltipBody({
       </span>
     );
   if (error !== null) return error;
-  if (collection !== null) {
-    return (
-      <>
-        <CollectionValuePreview
-          title={collection.previewLabel}
-          detail={collection.previewDetail}
-          values={collection.values}
-          included={collection.selection === "included"}
-          editable={editable}
-          onEdit={onEdit}
-        />
-        {note}
-      </>
-    );
-  }
   const predicate =
     explanation !== null && explanation.predicate !== ""
       ? explanation.predicate
@@ -1081,14 +964,13 @@ function QueryInputEditor({
     return hoveredOtherSegment ?? focusedSegment ?? caretSegment;
   })();
   const explainTargetId = explainTarget?.id ?? null;
-  const collectionPreview =
-    onEditToken !== undefined && explainTarget?.collection !== undefined;
   const explanation = (() => {
+    // A collection opens its value picker on click. It only needs a tooltip
+    // to say why it is not applied.
     if (onEditToken !== undefined && explainTarget?.collection !== undefined) {
-      return {
-        subject: explainTarget.collection.previewLabel,
-        predicate: "",
-      };
+      return explainTarget.inactiveReason === null
+        ? null
+        : { subject: explainTarget.collection.previewLabel, predicate: "" };
     }
     return explainTarget?.explanation ?? null;
   })();
@@ -1560,10 +1442,6 @@ function QueryInputEditor({
 
   const explainDeactivatedReason =
     explainTarget === null ? null : explainTarget.inactiveReason;
-  const tooltipCollection =
-    onEditToken !== undefined && explainTarget?.collection !== undefined
-      ? explainTarget.collection
-      : null;
   const tooltipDeactivatedNote =
     explainDeactivatedReason === null
       ? null
@@ -1668,7 +1546,6 @@ function QueryInputEditor({
         height: viewport?.height ?? window.innerHeight,
       },
       preferAbove: preferTooltipAbove,
-      hoverable: collectionPreview,
     });
     setTooltipPosition((previous) =>
       previous !== null &&
@@ -1681,7 +1558,6 @@ function QueryInputEditor({
         : next,
     );
   }, [
-    collectionPreview,
     collectionRemoveTarget,
     preferTooltipAbove,
     removeTargetIdActual,
@@ -1734,51 +1610,16 @@ function QueryInputEditor({
     };
   }, [measurePositions, removeTargetIdActual, tooltipTargetId]);
 
-  const editCollection = (token: QueryToken, valueToToggle?: string) => {
-    if (onEditToken === undefined) return;
-    const anchor = containerRef.current?.querySelector(
-      `[data-segment-id="${CSS.escape(token.id)}"] [data-query-collection]`,
-    );
-    if (!(anchor instanceof HTMLButtonElement) || anchor.disabled) return;
-    hasInteractedRef.current = true;
-    setAutocompleteOpen(false);
-    setHoveredTokenId(null);
-    if (valueToToggle === undefined) onEditToken(token, anchor);
-    else onEditToken(token, anchor, valueToToggle);
-  };
-
-  // Include the visual gap in the collection preview's hover area so the
-  // pointer can travel from the token into the portaled content.
   const tokenTooltip =
     tooltipPosition === null ? null : (
       <div
         ref={attachTooltip}
-        onMouseLeave={
-          collectionPreview
-            ? (event) => {
-                if (
-                  event.relatedTarget instanceof Node &&
-                  containerRef.current?.contains(event.relatedTarget)
-                )
-                  return;
-                setHoveredTokenId(null);
-              }
-            : undefined
-        }
         style={{
           left: tooltipPosition.left,
           top: tooltipPosition.top,
           maxWidth: tooltipPosition.maxWidth,
         }}
-        className={cn(
-          "fixed w-max",
-          collectionPreview
-            ? [
-                "pointer-events-auto",
-                tooltipPosition.above ? "pb-1.5" : "pt-1.5",
-              ]
-            : "pointer-events-none",
-        )}
+        className="pointer-events-none fixed w-max"
       >
         <div
           role="tooltip"
@@ -1794,14 +1635,8 @@ function QueryInputEditor({
         >
           <TokenTooltipBody
             error={errorTarget?.error ?? null}
-            collection={tooltipCollection}
-            editable={explainTarget?.error === null}
             explanation={explanation}
             deactivatedNote={tooltipDeactivatedNote}
-            onEdit={(valueToToggle) => {
-              if (explainTarget !== null)
-                editCollection(explainTarget, valueToToggle);
-            }}
           />
         </div>
       </div>
@@ -1825,15 +1660,7 @@ function QueryInputEditor({
         <div
           data-testid="search-bar-surface"
           data-composer-text={draft}
-          onMouseLeave={(event) => {
-            if (
-              collectionPreview &&
-              event.relatedTarget instanceof Node &&
-              tooltipRef.current?.contains(event.relatedTarget)
-            )
-              return;
-            setHoveredTokenId(null);
-          }}
+          onMouseLeave={() => setHoveredTokenId(null)}
         >
           {draft.length === 0 && (
             <div
@@ -2032,23 +1859,7 @@ function QueryInputEditor({
       )}
 
       {(errorTarget !== null || explanation !== null) &&
-        tokenTooltip !== null && (
-          <Layer name={collectionPreview ? "popover" : "tooltip"}>
-            {collectionPreview ? (
-              <DismissableLayer
-                asChild
-                onEscapeKeyDown={(event) => {
-                  event.preventDefault();
-                  setTooltipDismissed(true);
-                }}
-              >
-                {tokenTooltip}
-              </DismissableLayer>
-            ) : (
-              tokenTooltip
-            )}
-          </Layer>
-        )}
+        tokenTooltip !== null && <Layer name="tooltip">{tokenTooltip}</Layer>}
     </div>
   );
 }

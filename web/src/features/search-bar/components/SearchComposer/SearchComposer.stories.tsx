@@ -220,12 +220,11 @@ export const TestCompactGroupEditing = meta.story({
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(group).toHaveFocus());
     await expect(group).toHaveAttribute("aria-expanded", "false");
-    await userEvent.hover(group);
-    const preview = await body.findByTestId("search-bar-token-tooltip");
-    await userEvent.click(
-      within(preview).getByRole("checkbox", { name: "request-c" }),
-    );
+    await userEvent.click(group);
     dialog = await body.findByRole("dialog", { name: "Edit filter values" });
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "request-c" }),
+    );
     await expect(
       within(dialog).getByRole("checkbox", { name: "request-c" }),
     ).not.toBeChecked();
