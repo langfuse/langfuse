@@ -1,6 +1,9 @@
+import { useSession } from "next-auth/react";
+
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { evaluatorToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/evaluatorToEvaluatorSetupDraft";
 import { managedEvaluatorTemplateService } from "@/src/features/evals/v2/fns/templateGallery/managedEvaluatorTemplateService";
+import { managedTemplateDefaultsToTraces } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateDefaultsToTraces";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 import { api } from "@/src/utils/api";
 
@@ -15,6 +18,7 @@ export function useEvalTemplate({
   evaluatorId: string | null;
   enabled: boolean;
 }) {
+  const sessionStatus = useSession().status;
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const projectEvaluator = api.evalsV2.get.useQuery(
     { projectId, evaluatorId: evaluatorId ?? "" },
@@ -23,6 +27,11 @@ export function useEvalTemplate({
   const managedTemplate = templateKey
     ? managedEvaluatorTemplateService.get(templateKey)
     : null;
+  const waitingForTraceAccess = Boolean(
+    managedTemplate &&
+    managedTemplateDefaultsToTraces(managedTemplate) &&
+    sessionStatus === "loading",
+  );
   const draft = (() => {
     if (managedTemplate) {
       return managedTemplateToEvaluatorSetupDraft(managedTemplate, {
@@ -38,7 +47,9 @@ export function useEvalTemplate({
   return {
     draft:
       evaluatorId && draft ? { ...draft, name: `${draft.name} copy` } : draft,
-    isPending: Boolean(evaluatorId && projectEvaluator.isPending),
+    isPending:
+      Boolean(evaluatorId && projectEvaluator.isPending) ||
+      waitingForTraceAccess,
     isNotFound: Boolean(
       (templateKey && !managedTemplate) ||
       (evaluatorId && (!projectEvaluator.data || !draft)),
