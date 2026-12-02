@@ -1,6 +1,8 @@
 // Query-AST compiler entry points: run every compiler pass over a Kysely query
 // or condition and render ClickHouse SQL with its binds.
 
+import { isDeepStrictEqual } from "node:util";
+
 import {
   AliasNode,
   createQueryId,
@@ -67,12 +69,14 @@ export type ClickhouseCompilable = {
  * - The dialect compiler refuses to emit SQL unless the tenancy and dedup
  *   passes identity-stamped the tree (a copied property is not enough).
  *
- * `paramPrefix` names the placeholders (`<prefix>1`, `<prefix>2`, …) and
- * defaults to `p`. A query compiled on its own keeps the default. Pass a
- * prefix of its own only to a compile whose SQL is spliced into SQL that is
- * not on the AST and binds its own parameters: one AST query numbers all of
- * its placeholders once. The rules of {@link compileClickhouseCondition}
- * apply: a plain identifier not ending in a digit.
+ * `paramPrefix` names the placeholders (`<prefix>1`, `<prefix>2`, …):
+ * - Defaults to `p`; a query compiled on its own keeps the default, since
+ *   one AST query numbers all of its placeholders once.
+ * - Pass a prefix of its own only to a compile whose SQL is spliced into SQL
+ *   that is not on the AST and binds its own parameters.
+ * - Merge the params of the spliced parts with {@link mergeClickhouseParams}.
+ * - The rules of {@link compileClickhouseCondition} apply: a plain
+ *   identifier not ending in a digit.
  */
 export function compileClickhouseQuery(
   query: ClickhouseCompilable,
@@ -186,6 +190,31 @@ export function compileClickhouseCondition(
       ({ table }) => table?.table.identifier.name === "events_full",
     ),
   };
+}
+
+/**
+ * The params of several compiles (and legacy builders) spliced into one
+ * query, as one map: `({ p1: "proj" }, { sti_1: "proj", projectId: "proj" })`
+ * → `{ p1: "proj", sti_1: "proj", projectId: "proj" }`.
+ * - A name bound to deep-equal values in several maps keeps that value.
+ * - A name bound to two different values throws `QueryCompileError` naming
+ *   it: one of the spliced queries would otherwise read the other's value.
+ */
+export function mergeClickhouseParams(
+  ...maps: ReadonlyArray<Record<string, unknown>>
+): Record<string, unknown> {
+  const merged = new Map<string, unknown>();
+  for (const map of maps) {
+    for (const [name, value] of Object.entries(map)) {
+      if (merged.has(name) && !isDeepStrictEqual(merged.get(name), value)) {
+        throw new QueryCompileError(
+          `Parameter "${name}" is bound to two different values by the queries spliced together; give each compile its own paramPrefix.`,
+        );
+      }
+      merged.set(name, value);
+    }
+  }
+  return Object.fromEntries(merged);
 }
 
 /** Throws on a placeholder prefix that is not {@link PARAM_NAME}. */
