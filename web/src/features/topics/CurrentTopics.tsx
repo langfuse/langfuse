@@ -1,5 +1,6 @@
 import { type ComponentProps, useMemo, useRef } from "react";
-import { CircleAlert } from "@langfuse/icons";
+import { CircleAlert, EyeOff } from "@langfuse/icons";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { TopicsCenteredState } from "./TopicsCenteredState";
 import { Spinner } from "@/src/components/layouts/Spinner";
 import { cn } from "@/src/utils/tailwind";
@@ -22,10 +23,14 @@ import { MobileTopicsView } from "./MobileTopicsView";
 import { type TopicsActions } from "./prepare-topics-actions";
 import { partitionTopicTraceFilters } from "./topic-trace-filters";
 import {
+  defaultVisibleTopicLabels,
+  facetForVisibleLabels,
   facetWithoutUnassigned,
+  mapForVisibleLabels,
   mapWithoutUnassigned,
   UNASSIGNED_TOPIC_ID,
 } from "./prepare-topic-display";
+import { TopicCategoryFilter } from "./TopicCategoryFilter";
 import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
 import {
   FacetTraceSource,
@@ -43,6 +48,8 @@ export function CurrentTopics({
   traceFilters,
   showUnassigned,
   mapActions,
+  visibleLabelsByFacet,
+  onVisibleLabelsChange,
 }: CurrentTopicsProps) {
   const selectedFacet = result.data?.facets.find(
     (facet) => facet.facetId === selectedFacetId,
@@ -98,6 +105,8 @@ export function CurrentTopics({
           traceFilters={traceFilters}
           showUnassigned={showUnassigned}
           mapActions={mapActions}
+          visibleLabelsByFacet={visibleLabelsByFacet}
+          onVisibleLabelsChange={onVisibleLabelsChange}
         />
       )}
     </section>
@@ -114,9 +123,30 @@ function CurrentFacet({
   traceFilters,
   showUnassigned,
   mapActions,
+  visibleLabelsByFacet,
+  onVisibleLabelsChange,
 }: CurrentFacetProps) {
   const isHandheld = useIsHandheld();
   const mobileVisualization = useMobileTopicsVisualization();
+  const categories = useMemo(
+    () => resultFacet.labelDefinition?.categories ?? [],
+    [resultFacet.labelDefinition?.categories],
+  );
+  const hasCategories = categories.length > 0;
+  const visibleLabels = hasCategories
+    ? (visibleLabelsByFacet[resultFacet.facetId] ??
+      defaultVisibleTopicLabels(resultFacet))
+    : undefined;
+  const allCategoriesVisible =
+    !hasCategories ||
+    (visibleLabels !== undefined &&
+      visibleLabels.length === categories.length &&
+      categories.every((category) => visibleLabels.includes(category)));
+  const activeLabelsFilter =
+    hasCategories && !allCategoriesVisible ? visibleLabels : undefined;
+  const showAllLabels = () =>
+    onVisibleLabelsChange(resultFacet.facetId, [...categories]);
+
   // Only the Map view needs the run's projection.
   const mapQuery = useCurrentTopicMap(
     projectId,
@@ -125,23 +155,36 @@ function CurrentFacet({
       : undefined,
   );
   // Stable identities keep the map camera and grid layout across re-renders.
-  const facet = useMemo(
-    () => (showUnassigned ? resultFacet : facetWithoutUnassigned(resultFacet)),
-    [resultFacet, showUnassigned],
-  );
+  const facet = useMemo(() => {
+    const labeled = facetForVisibleLabels(resultFacet, activeLabelsFilter);
+    return showUnassigned ? labeled : facetWithoutUnassigned(labeled);
+  }, [resultFacet, activeLabelsFilter, showUnassigned]);
 
   const { ruleId, analysisId } = scope;
   const traceSource = useMemo(
-    () => ({ projectId, facetId: facet.facetId, ruleId, analysisId }),
-    [projectId, facet.facetId, ruleId, analysisId],
+    () => ({
+      projectId,
+      facetId: facet.facetId,
+      ruleId,
+      analysisId,
+      labels: activeLabelsFilter,
+      categories: hasCategories ? categories : undefined,
+    }),
+    [
+      projectId,
+      facet.facetId,
+      ruleId,
+      analysisId,
+      activeLabelsFilter,
+      hasCategories,
+      categories,
+    ],
   );
-  const mapData = useMemo(
-    () =>
-      showUnassigned || !mapQuery.data
-        ? mapQuery.data
-        : mapWithoutUnassigned(mapQuery.data),
-    [mapQuery.data, showUnassigned],
-  );
+  const mapData = useMemo(() => {
+    if (!mapQuery.data) return mapQuery.data;
+    const labeled = mapForVisibleLabels(mapQuery.data, activeLabelsFilter);
+    return showUnassigned ? labeled : mapWithoutUnassigned(labeled);
+  }, [mapQuery.data, activeLabelsFilter, showUnassigned]);
   const mapResult = { data: mapData, error: mapQuery.error };
   const peekNavigation = usePeekNavigation({
     tableName: "topics-traces",
@@ -149,9 +192,39 @@ function CurrentFacet({
     queryParams: ["observation", "display", "timestamp", "traceId"],
   });
   const peekView = { itemType: "TRACE" as const, ...peekNavigation };
+  const hiddenByCategoryFilter =
+    hasCategories && resultFacet.topics.length > 0 && facet.topics.length === 0;
   return (
     <FacetTraceSource.Provider value={traceSource}>
-      {renderView()}
+      {isHandheld && hasCategories && visibleLabels && (
+        <div className="flex shrink-0 px-4 py-2">
+          <TopicCategoryFilter
+            categories={categories}
+            defaultHidden={resultFacet.labelDefinition?.defaultHidden}
+            visibleLabels={visibleLabels}
+            labelCounts={resultFacet.labelCounts}
+            onChange={(labels) =>
+              onVisibleLabelsChange(resultFacet.facetId, labels)
+            }
+          />
+        </div>
+      )}
+      {hiddenByCategoryFilter ? (
+        <TopicsCenteredState
+          icon={<EyeOff size="lg" color="muted" aria-hidden />}
+          title="No categories selected"
+          body="Pick one or more categories to view their topics and traces."
+        >
+          <Button
+            text="Show all categories"
+            variant="secondary"
+            size="sm"
+            onClick={showAllLabels}
+          />
+        </TopicsCenteredState>
+      ) : (
+        renderView()
+      )}
     </FacetTraceSource.Provider>
   );
   function renderView() {
@@ -327,6 +400,9 @@ type CurrentTopicsProps = {
   showUnassigned: boolean;
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
+  /** Categories picked per facet; facets without an entry show their defaults. */
+  visibleLabelsByFacet: Readonly<Record<string, string[]>>;
+  onVisibleLabelsChange: (facetId: string, labels: string[]) => void;
 };
 
 type CurrentFacetProps = {
@@ -340,6 +416,9 @@ type CurrentFacetProps = {
   showUnassigned: boolean;
   /** Offered on phones under an empty topic list. */
   mapActions: TopicsActions;
+  /** Categories picked per facet; facets without an entry show their defaults. */
+  visibleLabelsByFacet: Readonly<Record<string, string[]>>;
+  onVisibleLabelsChange: (facetId: string, labels: string[]) => void;
 };
 
 type Facet = RouterOutputs["topics"]["currentResults"]["facets"][number];

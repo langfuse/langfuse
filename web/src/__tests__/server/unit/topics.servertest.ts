@@ -529,6 +529,7 @@ describe("Topics published scatter map", () => {
       {
         traceId: "trace-a",
         summary: "Latest refund summary",
+        labels: [],
         unitStartTime: summary.unitStartTime,
         topicId: "topic-a",
         outcome: "assigned",
@@ -538,6 +539,7 @@ describe("Topics published scatter map", () => {
       {
         traceId: "trace-b",
         summary: summary.summary,
+        labels: [],
         unitStartTime: summary.unitStartTime,
         topicId: null,
         outcome: "outlier",

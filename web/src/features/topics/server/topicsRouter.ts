@@ -9,6 +9,7 @@ import {
   TOPICS_COST_ESTIMATE_MAX_FACETS,
   crossFacetTopicFilterSchema,
   topicIdSchema,
+  topicFacetOutputDefinitionSchema,
   topicFacetRefSchema,
   topicRuleConfigSchema,
   topicTimeRangeSchema,
@@ -155,6 +156,7 @@ const tracesInput = projectInput.extend({
     })
     .optional(),
   assigned: z.boolean().optional(),
+  labels: z.array(z.string().min(1)).max(50).optional(),
   traceId: z.string().min(1).optional(),
   otherFacetTopics: otherFacetTopicsInput.optional(),
   filter: traceFilterInput.optional(),
@@ -306,6 +308,7 @@ type TopicMap = {
   points: {
     traceId: string;
     summary: string;
+    labels?: string[];
     unitStartTime: string;
     topicId: string | null;
     outcome: "assigned" | "outlier" | "unassigned";
@@ -399,6 +402,7 @@ async function publishedTopicMap(input: {
         {
           traceId: row.traceId,
           summary: row.summary,
+          labels: row.labels ?? [],
           unitStartTime: row.unitStartTime,
           topicId: assignment?.topicId ?? null,
           outcome,
@@ -545,6 +549,9 @@ export const topicsRouter = createTRPCRouter({
         name: z.string().trim().min(1).max(100),
         description: z.string().max(500).default(""),
         prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema
+          .nullable()
+          .optional(),
       }),
     )
     .mutation(async ({ input }) => {
