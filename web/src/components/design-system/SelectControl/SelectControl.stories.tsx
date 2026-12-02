@@ -1,4 +1,4 @@
-import preview from "../../../../../.storybook/preview";
+import preview from "@/.storybook/preview";
 import { SelectControl } from "./SelectControl";
 
 const meta = preview.meta({

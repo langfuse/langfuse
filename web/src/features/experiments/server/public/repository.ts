@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import {
   DateTimeFilter,
   deriveFilters,

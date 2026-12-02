@@ -4,20 +4,24 @@ import * as React from "react";
 import { defaultFilter } from "cmdk";
 
 import {
-  AsyncMultiSelectTagInput,
+  ControlledMultiSelectTagInput,
   type MultiSelectTagOption,
-} from "../AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
+} from "../ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
 type MultiSelectTagInputProps<V extends string> = Omit<
   Extract<
-    React.ComponentProps<typeof AsyncMultiSelectTagInput<V>>,
+    React.ComponentProps<typeof ControlledMultiSelectTagInput<V>>,
     { options: MultiSelectTagOption<V>[] }
   >,
-  "value" | "onValueChange" | "search" | "loading" | "groups"
+  "value" | "onValueChange" | "openState" | "search" | "loading" | "groups"
 > & {
   value: V[];
   onValueChange: (newValue: V[]) => void;
   searchPlaceholder: string;
+  /** Pure resolver; the search query is trimmed. */
+  getAdditionalOption?: (context: {
+    query: string;
+  }) => MultiSelectTagOption<V> | undefined;
 };
 
 /** Filters `options` locally as the user types. */
@@ -27,13 +31,24 @@ export function MultiSelectTagInput<V extends string>({
   onValueChange,
   searchPlaceholder,
   selectAllLabel,
+  getAdditionalOption,
   ...props
 }: MultiSelectTagInputProps<V>) {
   const [searchValue, setSearchValue] = React.useState("");
+  const [open, setOpen] = React.useState(false);
   const query = searchValue.trim();
+  const candidate = getAdditionalOption?.({ query });
+  const additionalOption =
+    candidate && !options.some((option) => option.value === candidate.value)
+      ? candidate
+      : undefined;
+  const filteredOptions = query ? rankOptions(options, query) : options;
   const selected = value.map(
     (selectedValue) =>
-      options.find((option) => option.value === selectedValue) ?? {
+      options.find((option) => option.value === selectedValue) ??
+      (additionalOption?.value === selectedValue
+        ? additionalOption
+        : undefined) ?? {
         value: selectedValue,
         label: selectedValue,
       },
@@ -43,10 +58,15 @@ export function MultiSelectTagInput<V extends string>({
     onValueChange(newValue.map((option) => option.value));
 
   return (
-    <AsyncMultiSelectTagInput
+    <ControlledMultiSelectTagInput
       {...props}
+      openState={{ open, onOpenChange: setOpen }}
       value={selected}
-      options={query ? rankOptions(options, query) : options}
+      options={
+        additionalOption
+          ? [...filteredOptions, additionalOption]
+          : filteredOptions
+      }
       onValueChange={handleValueChange}
       // Selecting all while a search hides some options would be ambiguous.
       selectAllLabel={query ? undefined : selectAllLabel}

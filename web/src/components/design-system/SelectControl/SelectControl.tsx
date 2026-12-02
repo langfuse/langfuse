@@ -3,8 +3,8 @@ import { X } from "@langfuse/icons";
 import { type ComponentProps, type ReactNode } from "react";
 
 import { cn } from "@/src/utils/tailwind";
-import { DropdownIndicator } from "../../DropdownIndicator/DropdownIndicator";
-import { InputControl } from "../InputControl/InputControl";
+import { DropdownIndicator } from "../DropdownIndicator/DropdownIndicator";
+import { InputControl } from "../internal/InputControl/InputControl";
 
 const triggerPadding = {
   // Reserves the shared 14px indicator, 6px from the border, plus a 4px gap.

@@ -115,7 +115,7 @@ it.each([
   },
 );
 
-it("hides Book a call when UI customization hides it", () => {
+it("hides Book a call only when the booking link is NONE", () => {
   const route = ROUTES.find((route) => route.title === "Book a call")!;
   const context: NavigationFilterContext = {
     routerProjectId: "project-1",
@@ -123,14 +123,16 @@ it("hides Book a call when UI customization hides it", () => {
     session: createSession({ user: { featureFlags: testFeatureFlags() } }),
     enableExperimentalFeatures: false,
     internalFeaturesEnabled: false,
-    entitlements: [],
-    uiCustomization: { visibleModules: [], hideBookACall: true },
+    entitlements: ["self-host-ui-customization"],
+    uiCustomization: { visibleModules: [], bookACallHref: "NONE" },
     isLangfuseCloud: false,
     hasActiveCloudIncident: false,
     forceV3Experience: false,
   };
 
   expect(applyNavigationFilters([route], context, undefined)).toEqual([]);
+  context.uiCustomization = { visibleModules: [] };
+  expect(applyNavigationFilters([route], context, undefined)).toEqual([route]);
 });
 
 it.each<{

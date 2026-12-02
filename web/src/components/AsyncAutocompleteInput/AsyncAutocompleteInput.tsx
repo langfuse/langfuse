@@ -69,7 +69,7 @@ export type AsyncAutocompleteInputProps<V extends string = string> = {
 
 /**
  * Search and selection are caller-owned; options are rendered without filtering.
- * Mirrors `AsyncMultiSelectTagInput` with an inline text input for autocomplete.
+ * Mirrors `ControlledMultiSelectTagInput` with an inline text input for autocomplete.
  */
 export function AsyncAutocompleteInput<V extends string = string>({
   value: selected,

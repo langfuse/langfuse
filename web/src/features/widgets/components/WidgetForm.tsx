@@ -1132,6 +1132,7 @@ function FiltersField({
       <Label>Filters</Label>
       <MetricsFilterBuilder
         {...filterData}
+        layout="indented"
         view={selectedView}
         filters={field.value}
         onChange={(next: FilterState) => field.onChange(next)}
