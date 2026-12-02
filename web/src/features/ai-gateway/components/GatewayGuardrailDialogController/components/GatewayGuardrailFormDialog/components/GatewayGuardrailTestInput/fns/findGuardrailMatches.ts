@@ -5,11 +5,8 @@ import {
   GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
 import {
-  deduplicateContainsWords,
-  foldContainsWord,
   GATEWAY_GUARDRAIL_PRESETS,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
-  isValidContainsWord,
   PRINTABLE_ASCII_NO_WHITESPACE_REGEX,
   type GatewayGuardrailPreset,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
@@ -31,15 +28,14 @@ for (const preset of GATEWAY_GUARDRAIL_PRESET_KEYS) {
 }
 
 /**
- * Matches `text` client-side against selected built-in presets, custom secret
- * prefixes, and contains word lists, returning contiguous highlight segments.
+ * Matches `text` client-side against selected built-in presets and custom
+ * secret prefixes, returning contiguous highlight segments.
  */
 export function findGuardrailMatches(
   text: string,
   config: {
     presets: readonly GatewayGuardrailPreset[];
     secretPrefixes?: readonly string[];
-    containsWords?: readonly string[];
   },
 ): GuardrailTestSegment[] {
   if (!text) return [];
@@ -49,9 +45,6 @@ export function findGuardrailMatches(
   collectPresetSpans(text, config.presets, spans);
   if (config.secretPrefixes && config.secretPrefixes.length > 0) {
     collectSecretPrefixSpans(text, config.secretPrefixes, spans);
-  }
-  if (config.containsWords && config.containsWords.length > 0) {
-    collectContainsSpans(text, config.containsWords, spans);
   }
 
   if (spans.length === 0) return [{ text, matched: false }];
@@ -180,43 +173,6 @@ function collectSecretPrefixSpans(
           searchFrom = end;
           continue;
         }
-      }
-      searchFrom = idx + 1;
-    }
-  }
-}
-
-function isAsciiWordChar(code: number) {
-  return (
-    (code >= 48 && code <= 57) || // 0-9
-    (code >= 65 && code <= 90) || // A-Z
-    (code >= 97 && code <= 122) || // a-z
-    code === 95 // _
-  );
-}
-
-/** Matches words/phrases with simple Unicode case folding bounded by `[^A-Za-z0-9_]`, mirroring `compileContainsPattern`. */
-function collectContainsSpans(
-  text: string,
-  words: readonly string[],
-  spans: Array<[number, number]>,
-) {
-  const deduped = deduplicateContainsWords(words).filter(isValidContainsWord);
-  if (deduped.length === 0) return;
-
-  const foldedText = foldContainsWord(text);
-  for (const word of deduped) {
-    const needle = foldContainsWord(word);
-    let searchFrom = 0;
-    while (searchFrom <= foldedText.length - needle.length) {
-      const idx = foldedText.indexOf(needle, searchFrom);
-      if (idx === -1) break;
-      const end = idx + needle.length;
-      const beforeOk = idx === 0 || !isAsciiWordChar(text.charCodeAt(idx - 1));
-      const afterOk =
-        end === text.length || !isAsciiWordChar(text.charCodeAt(end));
-      if (beforeOk && afterOk) {
-        spans.push([idx, end]);
       }
       searchFrom = idx + 1;
     }

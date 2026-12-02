@@ -1,5 +1,4 @@
 import { randomUUID } from "crypto";
-import { preview as previewRegexRule } from "@langfuse/ai-gateway-guardrail-rules";
 import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import { Prisma, prisma, Role } from "@langfuse/shared/src/db";
 import {
@@ -866,33 +865,57 @@ describe("aiGateway guardrails tRPC", () => {
     expect(containsPatterns[0]).toContain("[Пп][Рр][Ии][Вв][Ее][Тт]");
     expect(containsPatterns[0]).toContain("기밀문서");
 
-    // Verify compiled pattern matches via the Rust/WASM engine
+    // Preview via tRPC uses the WASM engine for non-ASCII matching, validation, and 128 KiB limit reporting
     const sample =
-      "Office: zürich, Zürichsee, ПРИВЕТ, 기밀문서를 보내 주세요, これは社外秘です。";
-    const enginePreview = previewRegexRule(
-      containsPatterns[0]!,
-      sample,
-      128 * 1024,
-    );
-    expect(enginePreview.valid).toBe(true);
-    const matchedSnippets = enginePreview.matches.map(({ start, end }) =>
-      sample.slice(start, end),
-    );
-    expect(matchedSnippets.some((snippet) => snippet.includes("zürich"))).toBe(
-      true,
-    );
+      "😀 zürich, Zürichsee, Zu\u0308rich, ПРИВЕТ, Владимир, 기밀문서를 보내 주세요, これは社外秘です。";
+    const previewValid =
+      await ownerCaller.aiGateway.guardrails.previewContainsWords({
+        orgId,
+        words: [
+          "Zu\u0308rich",
+          "zürich",
+          "Привет",
+          "мир",
+          "기밀문서",
+          "社外秘",
+        ],
+        text: sample,
+      });
+    expect(previewValid.valid).toBe(true);
+    expect(previewValid.wordCount).toBe(5);
     expect(
-      matchedSnippets.some((snippet) => snippet.includes("Zürichsee")),
-    ).toBe(false);
-    expect(matchedSnippets.some((snippet) => snippet.includes("ПРИВЕТ"))).toBe(
-      true,
+      previewValid.matches.map(({ start, end }) => sample.slice(start, end)),
+    ).toEqual(["zürich", "ПРИВЕТ", "мир", "기밀문서", "社外秘"]);
+
+    const previewInvalid =
+      await ownerCaller.aiGateway.guardrails.previewContainsWords({
+        orgId,
+        words: ["bad\uD800word"],
+        text: sample,
+      });
+    expect(previewInvalid.valid).toBe(false);
+    expect(previewInvalid.errorCode).toBe("invalid_character");
+
+    const previewOversized =
+      await ownerCaller.aiGateway.guardrails.previewContainsWords({
+        orgId,
+        words: oversizedWords,
+        text: sample,
+      });
+    expect(previewOversized.valid).toBe(false);
+    expect(previewOversized.errorCode).toBe("size_limit_exceeded");
+    expect(previewOversized.error).toBe(
+      GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
     );
-    expect(
-      matchedSnippets.some((snippet) => snippet.includes("기밀문서")),
-    ).toBe(true);
-    expect(matchedSnippets.some((snippet) => snippet.includes("社外秘"))).toBe(
-      true,
-    );
+
+    // Non-admins and outsiders cannot call previewContainsWords
+    await expect(
+      memberCaller.aiGateway.guardrails.previewContainsWords({
+        orgId,
+        words: ["Zürich"],
+        text: "Zürich",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     // Updating only a non-folding variant (ẞ -> ß) is treated as a config change, not a no-op
     const nonFoldingRule = await ownerCaller.aiGateway.guardrails.create({

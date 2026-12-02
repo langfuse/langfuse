@@ -46,45 +46,6 @@ describe("findGuardrailMatches", () => {
     ]);
   });
 
-  it("matches ASCII case-insensitive whole words/phrases in contains list", () => {
-    const segments = findGuardrailMatches(
-      "Confidential project: DO NOT SHARE unconfidentially.",
-      {
-        presets: [],
-        containsWords: ["confidential", "do not share"],
-      },
-    );
-    expect(segments).toEqual([
-      { text: "Confidential", matched: true },
-      { text: " project: ", matched: false },
-      { text: "DO NOT SHARE", matched: true },
-      { text: " unconfidentially.", matched: false },
-    ]);
-  });
-
-  it("matches non-ASCII contains words with Unicode simple case folding, NFC keywords, and ASCII boundaries", () => {
-    const segments = findGuardrailMatches(
-      "Office: zürich, Zürichsee, Zu\u0308rich, ПРИВЕТ, Владимир, 기밀문서를 보내 주세요, これは社外秘です。",
-      {
-        presets: [],
-        containsWords: [
-          "Zu\u0308rich",
-          "Привет",
-          "мир",
-          "기밀문서",
-          "社外秘",
-          "bad\tword",
-          "bad\uD800word",
-        ],
-      },
-    );
-    expect(
-      segments
-        .filter((segment) => segment.matched)
-        .map((segment) => segment.text),
-    ).toEqual(["zürich", "ПРИВЕТ", "мир", "기밀문서", "社外秘"]);
-  });
-
   it("returns plain text when nothing matches or empty", () => {
     expect(
       findGuardrailMatches("hello world", { presets: ["us_ssn"] }),

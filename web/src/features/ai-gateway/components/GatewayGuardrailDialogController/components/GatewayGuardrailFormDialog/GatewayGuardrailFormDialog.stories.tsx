@@ -194,6 +194,17 @@ export const CreateKeywordBlocklist = meta.story({
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: containsTemplate.sampleTestText,
+    containsWordsPreview: {
+      containsText: "confidential\ninternal only",
+      text: containsTemplate.sampleTestText,
+      isFetching: false,
+      result: {
+        valid: true,
+        wordCount: 2,
+        matches: [{ start: 44, end: 57 }],
+      },
+      onChange: fn(),
+    },
     isSubmitting: false,
     errorMessage: null,
     onBack: fn(),

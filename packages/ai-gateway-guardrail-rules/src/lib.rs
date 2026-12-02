@@ -9,6 +9,8 @@
 //! All size limits are supplied by the caller to [`validate`] and [`preview`]
 //! (control plane); no limits are hardcoded in the WebAssembly module or
 //! enforced in [`compile_set`] / [`compile_captures`] (gateway).
+use std::collections::HashSet;
+
 use regex_automata::{
     Input, MatchKind,
     hybrid::{dfa as hybrid_dfa, regex as hybrid_regex},
@@ -23,6 +25,13 @@ use regex_syntax::{
     },
     hir::{self, Hir},
 };
+use unicode_normalization::UnicodeNormalization;
+
+/// Named capture group emitted by boundary-wrapped generated patterns so
+/// preview and redaction highlight/replace only the matched keyword.
+const MATCH_CAPTURE_GROUP_NAME: &str = "__lf_match";
+const INVALID_CONTAINS_WORD_CHAR_MESSAGE: &str =
+    "Entries cannot contain control characters or invalid Unicode characters.";
 
 /// Machine-readable reason a guardrail pattern or rule set failed validation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +45,9 @@ pub enum ValidationErrorCode {
     UnsupportedBackreference,
     SyntaxError,
     SizeLimitExceeded,
+    InvalidCharacter,
+    WordTooLong,
+    TooManyWords,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -104,6 +116,50 @@ pub struct PreviewResult {
         tsify(optional)
     )]
     pub error: Option<ValidationError>,
+    pub matches: Vec<MatchSpan>,
+    /// True when preview stopped early to stay within the per-call scan budget.
+    pub truncated: bool,
+}
+
+/// Result of validating, NFC-normalizing, deduplicating, and compiling a
+/// keyword list into a single ASCII-boundary regex pattern.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, tsify::Tsify))]
+pub struct ContainsWordsResult {
+    pub ok: bool,
+    pub words: Vec<String>,
+    #[cfg_attr(
+        feature = "wasm",
+        serde(skip_serializing_if = "Option::is_none"),
+        tsify(optional)
+    )]
+    pub pattern: Option<String>,
+    #[cfg_attr(
+        feature = "wasm",
+        serde(skip_serializing_if = "Option::is_none"),
+        tsify(optional)
+    )]
+    pub error: Option<ValidationError>,
+    #[cfg_attr(
+        feature = "wasm",
+        serde(skip_serializing_if = "Option::is_none"),
+        tsify(optional)
+    )]
+    pub set_bytes: Option<u32>,
+}
+
+/// Result of validating and previewing a keyword list against sample text.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "wasm", derive(serde::Serialize, tsify::Tsify))]
+pub struct ContainsWordsPreviewResult {
+    pub valid: bool,
+    #[cfg_attr(
+        feature = "wasm",
+        serde(skip_serializing_if = "Option::is_none"),
+        tsify(optional)
+    )]
+    pub error: Option<ValidationError>,
+    pub word_count: usize,
     pub matches: Vec<MatchSpan>,
     /// True when preview stopped early to stay within the per-call scan budget.
     pub truncated: bool,
@@ -569,13 +625,341 @@ pub fn preview(pattern: &str, text: &str, max_bytes: u32) -> PreviewResult {
         };
     }
 
-    let (byte_spans, truncated) = collect_bounded_matches(&hir, fwd_nfa, text, max_bytes);
+    let (byte_spans, truncated) = collect_bounded_matches(&hir, fwd_nfa, text, max_bytes, None);
     PreviewResult {
         valid: true,
         error: None,
         matches: byte_spans_to_utf16(text, &byte_spans),
         truncated,
     }
+}
+
+/// Returns `(upper, lower)` when `c` belongs to a round-tripping 1-to-1
+/// Unicode case pair (e.g. `A`/`a`, `Ü`/`ü`, `П`/`п`). Multi-char folds
+/// (`ß`/`SS`, `İ`/`i\u{307}`) and asymmetric characters (`ı`, `ς`, `ẞ`) return
+/// `None` so compiled classes, deduplication, and equality agree.
+fn simple_case_pair(c: char) -> Option<(char, char)> {
+    let mut lo = c.to_lowercase();
+    let lower = lo.next()?;
+    if lo.next().is_some() {
+        return None;
+    }
+    let mut hi = c.to_uppercase();
+    let upper = hi.next()?;
+    if hi.next().is_some() || lower == upper {
+        return None;
+    }
+    let mut lo_hi = lower.to_uppercase();
+    let mut hi_lo = upper.to_lowercase();
+    if lo_hi.next() == Some(upper)
+        && lo_hi.next().is_none()
+        && hi_lo.next() == Some(lower)
+        && hi_lo.next().is_none()
+    {
+        Some((upper, lower))
+    } else {
+        None
+    }
+}
+
+fn fold_contains_word(word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    for c in word.chars() {
+        out.push(simple_case_pair(c).map_or(c, |(_, lower)| lower));
+    }
+    out
+}
+
+fn escape_contains_word_case_insensitive(word: &str) -> String {
+    let mut out = String::with_capacity(word.len() * 2);
+    for c in word.chars() {
+        if let Some((upper, lower)) = simple_case_pair(c) {
+            out.push('[');
+            out.push(upper);
+            out.push(lower);
+            out.push(']');
+        } else {
+            if regex_syntax::is_meta_character(c) {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn decode_utf16_word(units: &[u16]) -> Result<String, ValidationError> {
+    String::from_utf16(units).map_err(|_| {
+        ValidationError::new(
+            ValidationErrorCode::InvalidCharacter,
+            INVALID_CONTAINS_WORD_CHAR_MESSAGE,
+        )
+    })
+}
+
+fn normalize_and_deduplicate_words(
+    words: &[String],
+    max_words: Option<u32>,
+    max_word_length: Option<u32>,
+) -> Result<Vec<String>, ValidationError> {
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    for raw in words {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let normalized: String = trimmed.nfc().collect();
+        if normalized.chars().any(char::is_control) {
+            return Err(ValidationError::new(
+                ValidationErrorCode::InvalidCharacter,
+                INVALID_CONTAINS_WORD_CHAR_MESSAGE,
+            ));
+        }
+        if let Some(limit) = max_word_length
+            && normalized.chars().count() > limit as usize
+        {
+            return Err(ValidationError::new(
+                ValidationErrorCode::WordTooLong,
+                format!("Each entry must be at most {limit} characters."),
+            ));
+        }
+        let key = fold_contains_word(&normalized);
+        if !seen.insert(key) {
+            continue;
+        }
+        result.push(normalized);
+        if let Some(limit) = max_words
+            && result.len() > limit as usize
+        {
+            return Err(ValidationError::new(
+                ValidationErrorCode::TooManyWords,
+                format!("At most {limit} entries are allowed."),
+            ));
+        }
+    }
+    Ok(result)
+}
+
+fn compile_pattern_from_words(words: &[String]) -> Option<String> {
+    if words.is_empty() {
+        return None;
+    }
+    // Longest first so phrases win over shorter prefixes in leftmost-first engines.
+    let mut sorted: Vec<&str> = words.iter().map(String::as_str).collect();
+    sorted.sort_by_key(|word| std::cmp::Reverse(word.len()));
+    let alternatives: Vec<String> = sorted
+        .into_iter()
+        .map(escape_contains_word_case_insensitive)
+        .collect();
+    Some(format!(
+        "(?:^|[^A-Za-z0-9_])(?<{MATCH_CAPTURE_GROUP_NAME}>(?:{}))(?:$|[^A-Za-z0-9_])",
+        alternatives.join("|")
+    ))
+}
+
+/// Validates, NFC-normalizes, deduplicates, and compiles a keyword list into a
+/// single ASCII-boundary regex pattern with Unicode simple case folding.
+///
+/// Caller-supplied `max_words`, `max_word_length`, and `max_bytes` enforce
+/// list length, per-entry length, and compiled Thompson NFA size limits when
+/// present.
+pub fn compile_contains_words(
+    words: &[String],
+    max_words: Option<u32>,
+    max_word_length: Option<u32>,
+    max_bytes: Option<u32>,
+) -> ContainsWordsResult {
+    let deduped = match normalize_and_deduplicate_words(words, max_words, max_word_length) {
+        Ok(deduped) => deduped,
+        Err(error) => {
+            return ContainsWordsResult {
+                ok: false,
+                words: Vec::new(),
+                pattern: None,
+                error: Some(error),
+                set_bytes: None,
+            };
+        }
+    };
+    let Some(pattern) = compile_pattern_from_words(&deduped) else {
+        return ContainsWordsResult {
+            ok: true,
+            words: deduped,
+            pattern: None,
+            error: None,
+            set_bytes: None,
+        };
+    };
+    let Some(limit) = max_bytes else {
+        return ContainsWordsResult {
+            ok: true,
+            words: deduped,
+            pattern: Some(pattern),
+            error: None,
+            set_bytes: None,
+        };
+    };
+    match check_pattern(&pattern).and_then(|hir| compile_bounded_nfa(&[&hir], limit)) {
+        Ok((_, bytes)) => ContainsWordsResult {
+            ok: true,
+            words: deduped,
+            pattern: Some(pattern),
+            error: None,
+            set_bytes: Some(bytes),
+        },
+        Err(error) => ContainsWordsResult {
+            ok: false,
+            words: deduped,
+            pattern: Some(pattern),
+            error: Some(error),
+            set_bytes: None,
+        },
+    }
+}
+
+/// UTF-16 variant of [`compile_contains_words`] that rejects lone surrogates.
+pub fn compile_contains_words_utf16(
+    words: &[Vec<u16>],
+    max_words: Option<u32>,
+    max_word_length: Option<u32>,
+    max_bytes: Option<u32>,
+) -> ContainsWordsResult {
+    let mut decoded = Vec::with_capacity(words.len());
+    for units in words {
+        match decode_utf16_word(units) {
+            Ok(word) => decoded.push(word),
+            Err(error) => {
+                return ContainsWordsResult {
+                    ok: false,
+                    words: Vec::new(),
+                    pattern: None,
+                    error: Some(error),
+                    set_bytes: None,
+                };
+            }
+        }
+    }
+    compile_contains_words(&decoded, max_words, max_word_length, max_bytes)
+}
+
+/// Returns whether two keyword lists compile to the same folded rule set.
+pub fn contains_words_equal(a: &[String], b: &[String]) -> bool {
+    let key_set = |words: &[String]| -> HashSet<String> {
+        words
+            .iter()
+            .filter_map(|raw| {
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return None;
+                }
+                let normalized: String = trimmed.nfc().collect();
+                Some(fold_contains_word(&normalized))
+            })
+            .collect()
+    };
+    key_set(a) == key_set(b)
+}
+
+/// Validates and previews a keyword list against `text`, returning UTF-16
+/// spans for only the matched keyword (`__lf_match`), not surrounding boundary
+/// characters.
+pub fn preview_contains_words(
+    words: &[String],
+    text: &str,
+    max_words: u32,
+    max_word_length: u32,
+    max_bytes: u32,
+) -> ContainsWordsPreviewResult {
+    let compiled = compile_contains_words(
+        words,
+        Some(max_words),
+        Some(max_word_length),
+        Some(max_bytes),
+    );
+    let word_count = compiled.words.len();
+    if !compiled.ok {
+        return ContainsWordsPreviewResult {
+            valid: false,
+            error: compiled.error,
+            word_count,
+            matches: Vec::new(),
+            truncated: false,
+        };
+    }
+    let Some(pattern) = compiled.pattern else {
+        return ContainsWordsPreviewResult {
+            valid: true,
+            error: None,
+            word_count,
+            matches: Vec::new(),
+            truncated: false,
+        };
+    };
+    if text.is_empty() {
+        return ContainsWordsPreviewResult {
+            valid: true,
+            error: None,
+            word_count,
+            matches: Vec::new(),
+            truncated: false,
+        };
+    }
+    let (hir, fwd_nfa) = match check_pattern(&pattern).and_then(|hir| {
+        let (nfa, _) = compile_bounded_nfa(&[&hir], max_bytes)?;
+        Ok((hir, nfa))
+    }) {
+        Ok(pair) => pair,
+        Err(error) => {
+            return ContainsWordsPreviewResult {
+                valid: false,
+                error: Some(error),
+                word_count,
+                matches: Vec::new(),
+                truncated: false,
+            };
+        }
+    };
+    let (byte_spans, truncated) = collect_bounded_matches(
+        &hir,
+        fwd_nfa,
+        text,
+        max_bytes,
+        Some(MATCH_CAPTURE_GROUP_NAME),
+    );
+    ContainsWordsPreviewResult {
+        valid: true,
+        error: None,
+        word_count,
+        matches: byte_spans_to_utf16(text, &byte_spans),
+        truncated,
+    }
+}
+
+/// UTF-16 variant of [`preview_contains_words`] that rejects lone surrogates.
+pub fn preview_contains_words_utf16(
+    words: &[Vec<u16>],
+    text: &str,
+    max_words: u32,
+    max_word_length: u32,
+    max_bytes: u32,
+) -> ContainsWordsPreviewResult {
+    let mut decoded = Vec::with_capacity(words.len());
+    for units in words {
+        match decode_utf16_word(units) {
+            Ok(word) => decoded.push(word),
+            Err(error) => {
+                return ContainsWordsPreviewResult {
+                    valid: false,
+                    error: Some(error),
+                    word_count: 0,
+                    matches: Vec::new(),
+                    truncated: false,
+                };
+            }
+        }
+    }
+    preview_contains_words(&decoded, text, max_words, max_word_length, max_bytes)
 }
 
 fn build_preview_hybrid(hir: &Hir, max_bytes: u32) -> Option<hybrid_regex::Regex> {
@@ -618,17 +1002,38 @@ fn build_preview_hybrid(hir: &Hir, max_bytes: u32) -> Option<hybrid_regex::Regex
     Some(hybrid_regex::Builder::new().build_from_dfas(fwd_dfa, rev_dfa))
 }
 
+struct PikeVmState {
+    vm: PikeVM,
+    cache: regex_automata::nfa::thompson::pikevm::Cache,
+    caps: regex_automata::util::captures::Captures,
+}
+
+fn get_or_init_pikevm<'a>(
+    slot: &'a mut Option<PikeVmState>,
+    nfa: &thompson::NFA,
+) -> Option<&'a mut PikeVmState> {
+    if slot.is_none()
+        && let Ok(vm) = PikeVM::new_from_nfa(nfa.clone())
+    {
+        let cache = vm.create_cache();
+        let caps = vm.create_captures();
+        *slot = Some(PikeVmState { vm, cache, caps });
+    }
+    slot.as_mut()
+}
+
 fn collect_bounded_matches(
     hir: &Hir,
     fwd_nfa: thompson::NFA,
     text: &str,
     max_bytes: u32,
+    capture_group: Option<&str>,
 ) -> (Vec<(usize, usize)>, bool) {
     let bytes = text.as_bytes();
     let nfa_states = fwd_nfa.states().len().max(1);
     let hybrid = build_preview_hybrid(hir, max_bytes);
     let mut hybrid_cache = hybrid.as_ref().map(hybrid_regex::Regex::create_cache);
-    let mut pikevm: Option<(PikeVM, regex_automata::nfa::thompson::pikevm::Cache)> = None;
+    let mut pikevm: Option<PikeVmState> = None;
 
     let mut spans = Vec::new();
     let mut cursor = 0usize;
@@ -646,15 +1051,41 @@ fn collect_bounded_matches(
         }
 
         let input = Input::new(bytes).range(cursor..);
-        let found = if use_hybrid {
+        let found: Option<(usize, usize)> = if use_hybrid {
             let re = hybrid.as_ref().expect("hybrid present when use_hybrid");
             let cache = hybrid_cache
                 .as_mut()
                 .expect("cache present when use_hybrid");
             match re.try_search(cache, &input) {
-                Ok(found) => {
+                Ok(Some(matched)) => {
                     scanned_bytes = scanned_bytes.saturating_add(remaining);
-                    found
+                    if let Some(group_name) = capture_group {
+                        // Preserve StartText semantics: when the outer match starts after
+                        // `cursor`, step back one char so `^` cannot spuriously match at
+                        // `matched.start()` and strip a leading boundary character.
+                        let win_start = if matched.start() == cursor {
+                            cursor
+                        } else {
+                            text.floor_char_boundary(matched.start().saturating_sub(1))
+                        };
+                        let win_input = Input::new(bytes).range(win_start..matched.end());
+                        let Some(state) = get_or_init_pikevm(&mut pikevm, &fwd_nfa) else {
+                            return (spans, true);
+                        };
+                        state
+                            .vm
+                            .captures(&mut state.cache, win_input, &mut state.caps);
+                        match state.caps.get_group_by_name(group_name) {
+                            Some(group) => Some((group.start, group.end)),
+                            None => Some((matched.start(), matched.end())),
+                        }
+                    } else {
+                        Some((matched.start(), matched.end()))
+                    }
+                }
+                Ok(None) => {
+                    scanned_bytes = scanned_bytes.saturating_add(remaining);
+                    None
                 }
                 Err(_) => {
                     use_hybrid = false;
@@ -667,25 +1098,36 @@ fn collect_bounded_matches(
                 return (spans, true);
             }
             pikevm_steps = next_steps;
-            let (vm, cache) = match pikevm.as_mut() {
-                Some(pair) => pair,
-                None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
-                    Ok(vm) => {
-                        let cache = vm.create_cache();
-                        pikevm.insert((vm, cache))
-                    }
-                    Err(_) => return (spans, true),
-                },
+            let Some(state) = get_or_init_pikevm(&mut pikevm, &fwd_nfa) else {
+                return (spans, true);
             };
-            vm.find(cache, input)
+            if let Some(group_name) = capture_group {
+                state.vm.captures(&mut state.cache, input, &mut state.caps);
+                state.caps.get_match().map(|full| {
+                    state
+                        .caps
+                        .get_group_by_name(group_name)
+                        .map_or((full.start(), full.end()), |g| (g.start, g.end))
+                })
+            } else {
+                state
+                    .vm
+                    .find(&mut state.cache, input)
+                    .map(|m| (m.start(), m.end()))
+            }
         };
 
-        let Some(matched) = found else {
+        let Some((start, end)) = found else {
             break;
         };
-        if matched.start() < matched.end() {
-            spans.push((matched.start(), matched.end()));
-            cursor = matched.end();
+        if start < end {
+            spans.push((start, end));
+            cursor = if end > cursor {
+                end
+            } else {
+                let next_char = text[cursor..].chars().next().map_or(1, char::len_utf8);
+                cursor.saturating_add(next_char)
+            };
         } else {
             // Defense-in-depth: empty matches are rejected at validation time,
             // but advance by one UTF-8 character so the loop always makes progress.
@@ -785,8 +1227,16 @@ pub fn compile_captures_set<S: AsRef<str>>(patterns: &[S]) -> Result<meta::Regex
 
 #[cfg(feature = "wasm")]
 mod wasm {
+    use js_sys::JsString;
     use tsify::{Ts, Tsify};
     use wasm_bindgen::prelude::*;
+
+    fn js_strings_to_utf16(words: Vec<JsString>) -> Vec<Vec<u16>> {
+        words
+            .into_iter()
+            .map(|word| word.iter().collect())
+            .collect()
+    }
 
     /// Validates guardrail patterns against a combined compiled NFA limit `max_bytes`.
     #[wasm_bindgen]
@@ -802,6 +1252,56 @@ mod wasm {
         max_bytes: u32,
     ) -> Result<Ts<super::PreviewResult>, JsError> {
         Ok(super::preview(&pattern, &text, max_bytes).into_ts()?)
+    }
+
+    /// Validates, NFC-normalizes, deduplicates, and compiles a keyword list.
+    #[wasm_bindgen]
+    pub fn compile_contains_words(
+        words: Vec<JsString>,
+        max_words: Option<u32>,
+        max_word_length: Option<u32>,
+        max_bytes: Option<u32>,
+    ) -> Result<Ts<super::ContainsWordsResult>, JsError> {
+        let utf16 = js_strings_to_utf16(words);
+        Ok(
+            super::compile_contains_words_utf16(&utf16, max_words, max_word_length, max_bytes)
+                .into_ts()?,
+        )
+    }
+
+    /// Validates and previews a keyword list against `text` with UTF-16 spans.
+    #[wasm_bindgen]
+    pub fn preview_contains_words(
+        words: Vec<JsString>,
+        text: String,
+        max_words: u32,
+        max_word_length: u32,
+        max_bytes: u32,
+    ) -> Result<Ts<super::ContainsWordsPreviewResult>, JsError> {
+        let utf16 = js_strings_to_utf16(words);
+        Ok(super::preview_contains_words_utf16(
+            &utf16,
+            &text,
+            max_words,
+            max_word_length,
+            max_bytes,
+        )
+        .into_ts()?)
+    }
+
+    /// Returns whether two keyword lists compile to the same folded rule set.
+    #[wasm_bindgen]
+    pub fn contains_words_equal(a: Vec<JsString>, b: Vec<JsString>) -> bool {
+        let decode = |words: Vec<JsString>| -> Option<Vec<String>> {
+            words
+                .into_iter()
+                .map(|word| String::from_utf16(&word.iter().collect::<Vec<u16>>()).ok())
+                .collect()
+        };
+        match (decode(a), decode(b)) {
+            (Some(a), Some(b)) => super::contains_words_equal(&a, &b),
+            _ => false,
+        }
     }
 }
 
@@ -1037,5 +1537,215 @@ mod tests {
         assert!(report.ok);
         let large_set = compile_set(&large_patterns).unwrap();
         assert!(large_set.is_match("contains word_0399_token here"));
+    }
+
+    #[test]
+    fn compiles_normalizes_and_deduplicates_non_ascii_contains_words() {
+        let words: Vec<String> = [
+            "  Confidential ",
+            "internal only",
+            "confidential",
+            "Zu\u{0308}rich",
+            "zürich",
+            "Привет",
+            "ПРИВЕТ",
+            "ẞ",
+            "ß",
+            "Straße",
+            "STRASSE",
+            "ı",
+            "I",
+            "기밀문서",
+            "社外秘",
+            "a.b+c[0]",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+
+        let res = compile_contains_words(&words, Some(500), Some(100), Some(RULE_LIMIT_BYTES));
+        assert!(res.ok, "{:?}", res.error);
+        assert_eq!(
+            res.words,
+            vec![
+                "Confidential",
+                "internal only",
+                "Zürich",
+                "Привет",
+                "ẞ",
+                "ß",
+                "Straße",
+                "STRASSE",
+                "ı",
+                "I",
+                "기밀문서",
+                "社外秘",
+                "a.b+c[0]",
+            ]
+        );
+        let pattern = res.pattern.as_deref().expect("pattern");
+        assert!(pattern.contains("[Zz][Üü][Rr][Ii][Cc][Hh]"));
+        assert!(pattern.contains("[Пп][Рр][Ии][Вв][Ее][Тт]"));
+        assert!(pattern.contains("기밀문서"));
+        assert!(pattern.contains(r"[Aa]\.[Bb]\+[Cc]\[0\]"));
+
+        // Equality uses the same NFC + simple case-pair folding.
+        assert!(contains_words_equal(
+            &["Zu\u{0308}rich".to_owned(), "Привет".to_owned()],
+            &["ПРИВЕТ".to_owned(), "zürich".to_owned()],
+        ));
+        assert!(!contains_words_equal(&["ẞ".to_owned()], &["ß".to_owned()]));
+        assert!(!contains_words_equal(&["σ".to_owned()], &["ς".to_owned()]));
+        assert!(!contains_words_equal(&["ı".to_owned()], &["i".to_owned()]));
+    }
+
+    #[test]
+    fn rejects_invalid_contains_words_and_enforces_limits() {
+        // Control characters (C0, DEL, C1).
+        for bad in ["bad\tword", "bad\x00word", "bad\x7Fword", "bad\u{0085}word"] {
+            let res = compile_contains_words(
+                &[bad.to_owned()],
+                Some(500),
+                Some(100),
+                Some(RULE_LIMIT_BYTES),
+            );
+            assert!(!res.ok, "{bad:?}");
+            assert_eq!(
+                res.error.as_ref().map(|e| e.code),
+                Some(ValidationErrorCode::InvalidCharacter)
+            );
+        }
+
+        // Lone UTF-16 surrogates (high and low); valid surrogate pairs (😀) pass.
+        let lone_high = compile_contains_words_utf16(
+            &[vec![b'a' as u16, 0xD800, b'b' as u16]],
+            Some(500),
+            Some(100),
+            Some(RULE_LIMIT_BYTES),
+        );
+        assert!(!lone_high.ok);
+        assert_eq!(
+            lone_high.error.as_ref().map(|e| e.code),
+            Some(ValidationErrorCode::InvalidCharacter)
+        );
+        let valid_astral = compile_contains_words_utf16(
+            &["😀".encode_utf16().collect()],
+            Some(500),
+            Some(100),
+            Some(RULE_LIMIT_BYTES),
+        );
+        assert!(valid_astral.ok);
+
+        // Word length and word count limits.
+        let too_long = compile_contains_words(
+            &["ü".repeat(101)],
+            Some(500),
+            Some(100),
+            Some(RULE_LIMIT_BYTES),
+        );
+        assert_eq!(
+            too_long.error.as_ref().map(|e| e.code),
+            Some(ValidationErrorCode::WordTooLong)
+        );
+        let too_many = compile_contains_words(
+            &["a".to_owned(), "b".to_owned(), "c".to_owned()],
+            Some(2),
+            Some(100),
+            Some(RULE_LIMIT_BYTES),
+        );
+        assert_eq!(
+            too_many.error.as_ref().map(|e| e.code),
+            Some(ValidationErrorCode::TooManyWords)
+        );
+
+        // 128 KiB compiled NFA limit.
+        let syl = [
+            "при", "вет", "мир", "код", "сек", "рет", "дом", "лес", "гор", "море", "снег", "ветр",
+            "звез", "луна", "солн", "обла",
+        ];
+        let oversized: Vec<String> = (0..350)
+            .map(|i| {
+                format!(
+                    "{}{}{}{i:03}",
+                    syl[i % syl.len()],
+                    syl[(i * 5 + 3) % syl.len()],
+                    syl[(i * 11 + 7) % syl.len()]
+                )
+            })
+            .collect();
+        let over_res =
+            compile_contains_words(&oversized, Some(500), Some(100), Some(RULE_LIMIT_BYTES));
+        assert!(!over_res.ok);
+        assert_eq!(
+            over_res.error.as_ref().map(|e| e.code),
+            Some(ValidationErrorCode::SizeLimitExceeded)
+        );
+    }
+
+    #[test]
+    fn preview_contains_words_matches_gateway_capture_semantics() {
+        let words: Vec<String> = [
+            "Zu\u{0308}rich",
+            "Привет",
+            "мир",
+            "기밀문서",
+            "社外秘",
+            "foo",
+            "bar",
+            "!",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let text = "😀 zürich, Zürichsee, Zu\u{0308}rich, ПРИВЕТ, Владимир, 기밀문서를 보내 주세요, これは社外秘です, foo,bar, a!! ";
+        let res = preview_contains_words(&words, text, 500, 100, RULE_LIMIT_BYTES);
+        assert!(res.valid && !res.truncated, "{:?}", res.error);
+        assert_eq!(res.word_count, words.len());
+
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let preview_hits: Vec<String> = res
+            .matches
+            .iter()
+            .map(|m| String::from_utf16(&utf16[m.start..m.end]).unwrap())
+            .collect();
+        assert_eq!(
+            preview_hits,
+            vec![
+                "zürich",
+                "ПРИВЕТ",
+                "мир",
+                "기밀문서",
+                "社外秘",
+                "foo",
+                "bar",
+                "!"
+            ]
+        );
+
+        // Verify exact parity with the gateway's `compile_captures` engine.
+        let compiled = compile_contains_words(&words, Some(500), Some(100), Some(RULE_LIMIT_BYTES));
+        let gateway_re = compile_captures(compiled.pattern.as_deref().unwrap()).unwrap();
+        let mut caps = gateway_re.create_captures();
+        let mut gateway_hits = Vec::new();
+        let mut pos = 0usize;
+        while pos <= text.len() {
+            gateway_re.captures(
+                Input::new(text.as_bytes()).range(pos..text.len()),
+                &mut caps,
+            );
+            let Some(full) = caps.get_match() else {
+                break;
+            };
+            let (s, e) = caps
+                .get_group_by_name(MATCH_CAPTURE_GROUP_NAME)
+                .map_or((full.start(), full.end()), |g| (g.start, g.end));
+            gateway_hits.push(text[s..e].to_owned());
+            pos = if e > pos {
+                e
+            } else {
+                text.ceil_char_boundary(pos.saturating_add(1))
+            };
+        }
+        assert_eq!(preview_hits, gateway_hits);
     }
 }

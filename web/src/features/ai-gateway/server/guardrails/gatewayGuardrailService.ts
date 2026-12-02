@@ -1,5 +1,8 @@
 import {
+  compile_contains_words as compileContainsWordsRule,
+  contains_words_equal as containsWordsEqual,
   preview as previewRegexRule,
+  preview_contains_words as previewContainsWordsRule,
   validate as validateRegexRules,
   type ValidationError,
 } from "@langfuse/ai-gateway-guardrail-rules";
@@ -29,12 +32,17 @@ import {
   GATEWAY_GUARDRAIL_FLAGGED_WINDOW_DAYS,
   GATEWAY_GUARDRAIL_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_MAX_BULK_DELETE,
+  GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+  GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_ORG_BYTES,
   GATEWAY_GUARDRAIL_MAX_PER_ORGANIZATION,
   GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
   GATEWAY_GUARDRAIL_ORG_SIZE_LIMIT_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH,
   GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+  GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH,
+  GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH,
+  GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH,
   GATEWAY_GUARDRAIL_UNICODE_NOT_ALLOWED_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_UNSUPPORTED_BACKREFERENCE_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE,
@@ -70,9 +78,7 @@ import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-
 import { GATEWAY_USER_SCOPE } from "@/src/features/ai-gateway/server/team/gatewayTeamService";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import {
-  compileGuardrailConfigPatterns,
-  deduplicateContainsWords,
-  foldContainsWord,
+  GATEWAY_GUARDRAIL_PRESETS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
@@ -80,6 +86,7 @@ import {
   isExternalGuardrailType,
   isKnownGuardrailPreset,
   measureDecisionModelQuestionsBytes,
+  PRINTABLE_ASCII_NO_WHITESPACE_REGEX,
   resolveSupportedGuardrailAction,
   resolveSupportedGuardrailScope,
   type DecisionModelGuardrailTestQuestionResult,
@@ -497,6 +504,35 @@ export class GatewayGuardrailService {
     return {
       valid: true,
       errorCode: undefined,
+      matches: result.matches,
+      truncated: result.truncated,
+    };
+  }
+
+  previewContainsWords(params: { words: string[]; text: string }) {
+    const result = previewContainsWordsRule(
+      params.words,
+      params.text.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
+      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
+      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+      GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
+    );
+    if (!result.valid) {
+      return {
+        valid: false,
+        error: result.error
+          ? formatRegexValidationError(result.error)
+          : "Enter valid words or phrases.",
+        errorCode: result.error?.code,
+        wordCount: result.word_count,
+        matches: [],
+        truncated: false,
+      };
+    }
+    return {
+      valid: true,
+      errorCode: undefined,
+      wordCount: result.word_count,
       matches: result.matches,
       truncated: result.truncated,
     };
@@ -1154,6 +1190,45 @@ function assignmentKey(assignment: GatewayGuardrailAssignmentInput): string {
   }
 }
 
+const REGEX_META_CHARS = /[.*+?^${}()|[\]\\]/g;
+
+/** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
+export function compileGuardrailConfigPatterns(config: {
+  presets?: readonly string[];
+  secretPrefixes?: readonly string[];
+  containsWords?: readonly string[];
+  customRegex?: string | null;
+}): string[] {
+  const patterns: string[] = [];
+  for (const preset of config.presets ?? []) {
+    if (isKnownGuardrailPreset(preset)) {
+      patterns.push(...GATEWAY_GUARDRAIL_PRESETS[preset].patterns);
+    }
+  }
+  for (const prefix of config.secretPrefixes ?? []) {
+    if (
+      prefix.length >= GATEWAY_GUARDRAIL_SECRET_PREFIX_MIN_LENGTH &&
+      prefix.length <= GATEWAY_GUARDRAIL_SECRET_PREFIX_MAX_LENGTH &&
+      PRINTABLE_ASCII_NO_WHITESPACE_REGEX.test(prefix)
+    ) {
+      const escaped = prefix.replace(REGEX_META_CHARS, "\\$&");
+      patterns.push(
+        `(?:^|[^A-Za-z0-9_-])(?<__lf_match>${escaped}[A-Za-z0-9_-]{${GATEWAY_GUARDRAIL_SECRET_BODY_MIN_LENGTH},})(?:$|[^A-Za-z0-9_-])`,
+      );
+    }
+  }
+  if (config.containsWords && config.containsWords.length > 0) {
+    const compiled = compileContainsWordsRule([...config.containsWords]);
+    if (compiled.ok && compiled.pattern) {
+      patterns.push(compiled.pattern);
+    }
+  }
+  if (config.customRegex && config.customRegex.length > 0) {
+    patterns.push(config.customRegex);
+  }
+  return patterns;
+}
+
 function normalizeGuardrailConfig(input: {
   presets: string[];
   secretPrefixes: string[];
@@ -1162,7 +1237,22 @@ function normalizeGuardrailConfig(input: {
 }) {
   const presets = [...new Set(input.presets)];
   const secretPrefixes = [...new Set(input.secretPrefixes)];
-  const containsWords = deduplicateContainsWords(input.containsWords);
+  let containsWords: string[] = [];
+  if (input.containsWords.length > 0) {
+    const compiled = compileContainsWordsRule(
+      input.containsWords,
+      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
+      GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+    );
+    if (!compiled.ok) {
+      throw new InvalidRequestError(
+        compiled.error
+          ? formatRegexValidationError(compiled.error)
+          : GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+      );
+    }
+    containsWords = compiled.words;
+  }
   let customRegex: string | undefined;
   if (input.customRegex !== undefined && input.customRegex.length > 0) {
     const parsed = GatewayGuardrailCustomRegexSchema.safeParse(
@@ -1220,13 +1310,9 @@ function isSameRegexRuleConfig(
   return (
     isSameStringSet(existing.presets, next.presets) &&
     isSameStringSet(existing.secretPrefixes, next.secretPrefixes ?? []) &&
-    isSameStringSet(
-      existing.containsWords.map((word) =>
-        foldContainsWord(word.trim().normalize("NFC")),
-      ),
-      (next.containsWords ?? []).map((word) =>
-        foldContainsWord(word.trim().normalize("NFC")),
-      ),
+    containsWordsEqual(
+      [...existing.containsWords],
+      [...(next.containsWords ?? [])],
     ) &&
     (existing.customRegex ?? undefined) === (next.customRegex ?? undefined)
   );
@@ -1248,6 +1334,10 @@ function formatRegexValidationError(error: ValidationError): string {
       return GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE;
     case "syntax_error":
       return `Invalid regular expression: ${error.message}`;
+    case "invalid_character":
+    case "word_too_long":
+    case "too_many_words":
+      return error.message;
     default:
       return assertUnreachable(error.code);
   }

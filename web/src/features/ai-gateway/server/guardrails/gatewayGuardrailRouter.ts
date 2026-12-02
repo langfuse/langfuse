@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 
 import {
   GATEWAY_GUARDRAIL_MAX_BULK_DELETE,
+  GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_NAME_LENGTH,
   GATEWAY_GUARDRAIL_MAX_TARGETS,
@@ -340,6 +341,26 @@ export const gatewayGuardrailRouter = createTRPCRouter({
       });
       return new GatewayGuardrailService(ctx.prisma).previewRegex({
         pattern: input.pattern,
+        text: input.text,
+      });
+    }),
+
+  previewContainsWords: protectedOrganizationProcedureWithoutTracing
+    .input(
+      organizationInput.extend({
+        words: z
+          .array(z.string())
+          .max(GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS * 2),
+        text: z.string().max(GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
+      }),
+    )
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({
+        session: ctx.session,
+        orgId: input.orgId,
+      });
+      return new GatewayGuardrailService(ctx.prisma).previewContainsWords({
+        words: input.words,
         text: input.text,
       });
     }),

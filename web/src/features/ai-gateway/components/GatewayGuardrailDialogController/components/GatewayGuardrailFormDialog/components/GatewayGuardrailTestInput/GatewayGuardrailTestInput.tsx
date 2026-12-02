@@ -12,8 +12,7 @@ export type GatewayGuardrailTestInputProps = {
   onChange: (value: string) => void;
   presets: readonly GatewayGuardrailPreset[];
   secretPrefixes?: readonly string[];
-  containsWords?: readonly string[];
-  /** Server-computed match spans from the Rust WASM engine (used by Custom regex). */
+  /** Server-computed match spans from the Rust WASM engine (used by Keyword list and Custom regex). */
   customMatches?: readonly { start: number; end: number }[];
   /** True when the server preview stopped early to stay within the scan budget. */
   customMatchesTruncated?: boolean;
@@ -25,14 +24,13 @@ const TEXT_LAYER_CLASS =
 
 /**
  * Scratchpad that highlights spans matched by the selected built-in presets,
- * custom secret prefixes, contains words, or server-evaluated custom regex.
+ * custom secret prefixes, or server-evaluated gateway rules.
  */
 export function GatewayGuardrailTestInput({
   value,
   onChange,
   presets,
   secretPrefixes,
-  containsWords,
   customMatches,
   customMatchesTruncated = false,
   usesGatewayPreview = false,
@@ -47,16 +45,8 @@ export function GatewayGuardrailTestInput({
         : findGuardrailMatches(value, {
             presets,
             secretPrefixes,
-            containsWords,
           }),
-    [
-      value,
-      presets,
-      secretPrefixes,
-      containsWords,
-      customMatches,
-      usesGatewayPreview,
-    ],
+    [value, presets, secretPrefixes, customMatches, usesGatewayPreview],
   );
 
   const matchCount = useMemo(
@@ -98,7 +88,7 @@ export function GatewayGuardrailTestInput({
       </div>
       <p className="text-muted-foreground text-xs leading-relaxed">
         {usesGatewayPreview
-          ? "Paste sample text to test your regex with the gateway engine. Sample text is not saved."
+          ? "Paste sample text to test with the gateway engine. Sample text is not saved."
           : "Paste sample text to see what this guardrail catches. Matches highlight as you type. Nothing is sent or saved."}
       </p>
       <div className="bg-background border-input focus-within:ring-ring relative flex min-h-36 flex-1 overflow-hidden rounded-md border focus-within:ring-2 focus-within:ring-offset-2 md:min-h-60">

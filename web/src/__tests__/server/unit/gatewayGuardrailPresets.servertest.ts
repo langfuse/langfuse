@@ -5,8 +5,8 @@ import {
   GATEWAY_GUARDRAIL_MAX_ORG_BYTES,
   GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import { compileGuardrailConfigPatterns } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
 import {
-  compileGuardrailConfigPatterns,
   GATEWAY_GUARDRAIL_PRESETS,
   GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_PRESETS_BY_GROUP,

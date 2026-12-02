@@ -8,12 +8,14 @@ function InteractiveTestInput({
   initialValue,
   presets,
   secretPrefixes,
-  containsWords,
+  customMatches,
+  usesGatewayPreview,
 }: {
   initialValue: string;
   presets: readonly GatewayGuardrailPreset[];
   secretPrefixes?: readonly string[];
-  containsWords?: readonly string[];
+  customMatches?: readonly { start: number; end: number }[];
+  usesGatewayPreview?: boolean;
 }) {
   const [value, setValue] = useState(initialValue);
   return (
@@ -23,7 +25,8 @@ function InteractiveTestInput({
         onChange={setValue}
         presets={presets}
         secretPrefixes={secretPrefixes}
-        containsWords={containsWords}
+        customMatches={customMatches}
+        usesGatewayPreview={usesGatewayPreview}
       />
     </div>
   );
@@ -54,6 +57,10 @@ export const KeywordBlocklistMatch = meta.story({
   args: {
     initialValue: "This report is CONFIDENTIAL and Internal Only.",
     presets: [],
-    containsWords: ["confidential", "internal only"],
+    usesGatewayPreview: true,
+    customMatches: [
+      { start: 15, end: 27 },
+      { start: 32, end: 45 },
+    ],
   },
 });
