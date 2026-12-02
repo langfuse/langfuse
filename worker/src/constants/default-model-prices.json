@@ -3880,9 +3880,9 @@
   {
     "id": "7930eed0-9472-4869-bec9-f98817cca249",
     "modelName": "gpt-5-search-api",
-    "matchPattern": "(?i)^(openai/)?(gpt-5-search-api)$",
+    "matchPattern": "(?i)^(openai/)?(gpt-5-search-api(-2025-10-14)?)$",
     "createdAt": "2026-11-10T00:00:00.000Z",
-    "updatedAt": "2026-11-10T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
     "tokenizerConfig": {
       "tokensPerName": 1,
       "tokenizerModel": "gpt-4",
@@ -4308,9 +4308,9 @@
   {
     "id": "cmgt5gnkv000104jx171tbq4e",
     "modelName": "claude-haiku-4-5-20251001",
-    "matchPattern": "(?i)^(anthropic\/)?(claude-haiku-4-5(-20251001)?|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-haiku-4-5-20251001-v1:0|claude-4-5-haiku@20251001)$",
+    "matchPattern": "(?i)^(anthropic\/)?(claude-haiku-4-5(-20251001)?|(eu\\.|us\\.|apac\\.|au\\.|jp\\.|global\\.)?anthropic\\.claude-haiku-4-5((-20251001)?-v1(:0)?)?|claude-haiku-4-5@20251001|claude-4-5-haiku@20251001)$",
     "createdAt": "2025-10-16T08:20:44.558Z",
-    "updatedAt": "2026-11-20T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
     "tokenizerId": "claude",
     "pricingTiers": [
       {
@@ -7012,7 +7012,7 @@
     "modelName": "gpt-5.6-sol",
     "matchPattern": "(?i)^(openai/)?(gpt-5.6-sol)$",
     "createdAt": "2026-07-09T00:00:00.000Z",
-    "updatedAt": "2026-09-25T00:00:00.000Z",
+    "updatedAt": "2026-12-02T00:00:00.000Z",
     "tokenizerConfig": {
       "tokensPerName": 1,
       "tokenizerModel": "gpt-4",
@@ -7027,17 +7027,17 @@
         "priority": 0,
         "conditions": [],
         "prices": {
-          "input": 4e-6,
-          "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6,
-          "cache_read_input_tokens": 0.4e-6,
-          "input_cache_creation": 5e-6,
-          "cache_write_tokens": 5e-6,
-          "input_cache_write_tokens": 5e-6,
-          "output": 20e-6,
-          "output_reasoning_tokens": 20e-6,
-          "output_reasoning": 20e-6,
-          "reasoning_tokens": 20e-6
+          "input": 5e-6,
+          "input_cached_tokens": 0.5e-6,
+          "input_cache_read": 0.5e-6,
+          "cache_read_input_tokens": 0.5e-6,
+          "input_cache_creation": 6.25e-6,
+          "cache_write_tokens": 6.25e-6,
+          "input_cache_write_tokens": 6.25e-6,
+          "output": 30e-6,
+          "output_reasoning_tokens": 30e-6,
+          "output_reasoning": 30e-6,
+          "reasoning_tokens": 30e-6
         }
       },
       {
@@ -7060,17 +7060,17 @@
           }
         ],
         "prices": {
-          "input": 16e-6,
-          "input_cached_tokens": 1.6e-6,
-          "input_cache_read": 1.6e-6,
-          "cache_read_input_tokens": 1.6e-6,
-          "input_cache_creation": 20e-6,
-          "cache_write_tokens": 20e-6,
-          "input_cache_write_tokens": 20e-6,
-          "output": 60e-6,
-          "output_reasoning_tokens": 60e-6,
-          "output_reasoning": 60e-6,
-          "reasoning_tokens": 60e-6
+          "input": 20e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "input_cache_creation": 25e-6,
+          "cache_write_tokens": 25e-6,
+          "input_cache_write_tokens": 25e-6,
+          "output": 90e-6,
+          "output_reasoning_tokens": 90e-6,
+          "output_reasoning": 90e-6,
+          "reasoning_tokens": 90e-6
         }
       },
       {
@@ -7093,17 +7093,17 @@
           }
         ],
         "prices": {
-          "input": 4e-6,
-          "input_cached_tokens": 0.4e-6,
-          "input_cache_read": 0.4e-6,
-          "cache_read_input_tokens": 0.4e-6,
-          "input_cache_creation": 5e-6,
-          "cache_write_tokens": 5e-6,
-          "input_cache_write_tokens": 5e-6,
-          "output": 15e-6,
-          "output_reasoning_tokens": 15e-6,
-          "output_reasoning": 15e-6,
-          "reasoning_tokens": 15e-6
+          "input": 5e-6,
+          "input_cached_tokens": 0.5e-6,
+          "input_cache_read": 0.5e-6,
+          "cache_read_input_tokens": 0.5e-6,
+          "input_cache_creation": 6.25e-6,
+          "cache_write_tokens": 6.25e-6,
+          "input_cache_write_tokens": 6.25e-6,
+          "output": 22.5e-6,
+          "output_reasoning_tokens": 22.5e-6,
+          "output_reasoning": 22.5e-6,
+          "reasoning_tokens": 22.5e-6
         }
       },
       {
@@ -7120,17 +7120,17 @@
           }
         ],
         "prices": {
-          "input": 8e-6,
-          "input_cached_tokens": 0.8e-6,
-          "input_cache_read": 0.8e-6,
-          "cache_read_input_tokens": 0.8e-6,
-          "input_cache_creation": 10e-6,
-          "cache_write_tokens": 10e-6,
-          "input_cache_write_tokens": 10e-6,
-          "output": 40e-6,
-          "output_reasoning_tokens": 40e-6,
-          "output_reasoning": 40e-6,
-          "reasoning_tokens": 40e-6
+          "input": 10e-6,
+          "input_cached_tokens": 1e-6,
+          "input_cache_read": 1e-6,
+          "cache_read_input_tokens": 1e-6,
+          "input_cache_creation": 12.5e-6,
+          "cache_write_tokens": 12.5e-6,
+          "input_cache_write_tokens": 12.5e-6,
+          "output": 60e-6,
+          "output_reasoning_tokens": 60e-6,
+          "output_reasoning": 60e-6,
+          "reasoning_tokens": 60e-6
         }
       },
       {
@@ -7147,17 +7147,17 @@
           }
         ],
         "prices": {
-          "input": 2e-6,
-          "input_cached_tokens": 0.2e-6,
-          "input_cache_read": 0.2e-6,
-          "cache_read_input_tokens": 0.2e-6,
-          "input_cache_creation": 2.5e-6,
-          "cache_write_tokens": 2.5e-6,
-          "input_cache_write_tokens": 2.5e-6,
-          "output": 10e-6,
-          "output_reasoning_tokens": 10e-6,
-          "output_reasoning": 10e-6,
-          "reasoning_tokens": 10e-6
+          "input": 2.5e-6,
+          "input_cached_tokens": 0.25e-6,
+          "input_cache_read": 0.25e-6,
+          "cache_read_input_tokens": 0.25e-6,
+          "input_cache_creation": 3.125e-6,
+          "cache_write_tokens": 3.125e-6,
+          "input_cache_write_tokens": 3.125e-6,
+          "output": 15e-6,
+          "output_reasoning_tokens": 15e-6,
+          "output_reasoning": 15e-6,
+          "reasoning_tokens": 15e-6
         }
       },
       {
@@ -7174,17 +7174,17 @@
           }
         ],
         "prices": {
-          "input": 8e-6,
-          "input_cached_tokens": 0.8e-6,
-          "input_cache_read": 0.8e-6,
-          "cache_read_input_tokens": 0.8e-6,
-          "input_cache_creation": 10e-6,
-          "cache_write_tokens": 10e-6,
-          "input_cache_write_tokens": 10e-6,
-          "output": 30e-6,
-          "output_reasoning_tokens": 30e-6,
-          "output_reasoning": 30e-6,
-          "reasoning_tokens": 30e-6
+          "input": 10e-6,
+          "input_cached_tokens": 1e-6,
+          "input_cache_read": 1e-6,
+          "cache_read_input_tokens": 1e-6,
+          "input_cache_creation": 12.5e-6,
+          "cache_write_tokens": 12.5e-6,
+          "input_cache_write_tokens": 12.5e-6,
+          "output": 45e-6,
+          "output_reasoning_tokens": 45e-6,
+          "output_reasoning": 45e-6,
+          "reasoning_tokens": 45e-6
         }
       }
     ]
@@ -9846,7 +9846,7 @@
     "modelName": "gemini-4-argon",
     "matchPattern": "(?i)^(google(ai)?\/)?(gemini-4-argon)$",
     "createdAt": "2026-10-14T00:00:00.000Z",
-    "updatedAt": "2026-11-11T00:00:00.000Z",
+    "updatedAt": "2026-11-30T00:00:00.000Z",
     "pricingTiers": [
       {
         "id": "f076cdab-4e50-4edb-9135-b5065c3cd0d6_tier_default",
@@ -9855,23 +9855,23 @@
         "priority": 0,
         "conditions": [],
         "prices": {
-          "input": 2e-6,
-          "input_text": 2e-6,
-          "input_modality_1": 2e-6,
-          "prompt_token_count": 2e-6,
-          "promptTokenCount": 2e-6,
-          "input_cached_tokens": 0.1e-6,
-          "input_cache_read": 0.1e-6,
-          "cached_content_token_count": 0.1e-6,
-          "output": 10e-6,
-          "output_text": 10e-6,
-          "output_modality_1": 10e-6,
-          "candidates_token_count": 10e-6,
-          "candidatesTokenCount": 10e-6,
-          "thoughtsTokenCount": 10e-6,
-          "thoughts_token_count": 10e-6,
-          "output_reasoning_tokens": 10e-6,
-          "output_reasoning": 10e-6,
+          "input": 4e-6,
+          "input_text": 4e-6,
+          "input_modality_1": 4e-6,
+          "prompt_token_count": 4e-6,
+          "promptTokenCount": 4e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cached_content_token_count": 0.2e-6,
+          "output": 20e-6,
+          "output_text": 20e-6,
+          "output_modality_1": 20e-6,
+          "candidates_token_count": 20e-6,
+          "candidatesTokenCount": 20e-6,
+          "thoughtsTokenCount": 20e-6,
+          "thoughts_token_count": 20e-6,
+          "output_reasoning_tokens": 20e-6,
+          "output_reasoning": 20e-6,
           "grounding_queries": 14e-3,
           "groundingQueries": 14e-3,
           "web_search_queries": 14e-3,
@@ -9892,23 +9892,23 @@
           }
         ],
         "prices": {
-          "input": 3.6e-6,
-          "input_text": 3.6e-6,
-          "input_modality_1": 3.6e-6,
-          "prompt_token_count": 3.6e-6,
-          "promptTokenCount": 3.6e-6,
-          "input_cached_tokens": 0.18e-6,
-          "input_cache_read": 0.18e-6,
-          "cached_content_token_count": 0.18e-6,
-          "output": 18e-6,
-          "output_text": 18e-6,
-          "output_modality_1": 18e-6,
-          "candidates_token_count": 18e-6,
-          "candidatesTokenCount": 18e-6,
-          "thoughtsTokenCount": 18e-6,
-          "thoughts_token_count": 18e-6,
-          "output_reasoning_tokens": 18e-6,
-          "output_reasoning": 18e-6,
+          "input": 7.2e-6,
+          "input_text": 7.2e-6,
+          "input_modality_1": 7.2e-6,
+          "prompt_token_count": 7.2e-6,
+          "promptTokenCount": 7.2e-6,
+          "input_cached_tokens": 0.36e-6,
+          "input_cache_read": 0.36e-6,
+          "cached_content_token_count": 0.36e-6,
+          "output": 36e-6,
+          "output_text": 36e-6,
+          "output_modality_1": 36e-6,
+          "candidates_token_count": 36e-6,
+          "candidatesTokenCount": 36e-6,
+          "thoughtsTokenCount": 36e-6,
+          "thoughts_token_count": 36e-6,
+          "output_reasoning_tokens": 36e-6,
+          "output_reasoning": 36e-6,
           "grounding_queries": 14e-3,
           "groundingQueries": 14e-3,
           "web_search_queries": 14e-3,
@@ -9922,7 +9922,7 @@
     "modelName": "gemini-4-carbon",
     "matchPattern": "(?i)^(google(ai)?\/)?(gemini-4-carbon)$",
     "createdAt": "2026-11-19T00:00:00.000Z",
-    "updatedAt": "2026-11-19T00:00:00.000Z",
+    "updatedAt": "2026-11-30T00:00:00.000Z",
     "pricingTiers": [
       {
         "id": "cb62cbde-6c31-4897-bf93-d51b4fcbe214_tier_default",
@@ -9931,23 +9931,23 @@
         "priority": 0,
         "conditions": [],
         "prices": {
-          "input": 2e-6,
-          "input_text": 2e-6,
-          "input_modality_1": 2e-6,
-          "prompt_token_count": 2e-6,
-          "promptTokenCount": 2e-6,
-          "input_cached_tokens": 0.1e-6,
-          "input_cache_read": 0.1e-6,
-          "cached_content_token_count": 0.1e-6,
-          "output": 10e-6,
-          "output_text": 10e-6,
-          "output_modality_1": 10e-6,
-          "candidates_token_count": 10e-6,
-          "candidatesTokenCount": 10e-6,
-          "thoughtsTokenCount": 10e-6,
-          "thoughts_token_count": 10e-6,
-          "output_reasoning_tokens": 10e-6,
-          "output_reasoning": 10e-6,
+          "input": 4e-6,
+          "input_text": 4e-6,
+          "input_modality_1": 4e-6,
+          "prompt_token_count": 4e-6,
+          "promptTokenCount": 4e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cached_content_token_count": 0.2e-6,
+          "output": 20e-6,
+          "output_text": 20e-6,
+          "output_modality_1": 20e-6,
+          "candidates_token_count": 20e-6,
+          "candidatesTokenCount": 20e-6,
+          "thoughtsTokenCount": 20e-6,
+          "thoughts_token_count": 20e-6,
+          "output_reasoning_tokens": 20e-6,
+          "output_reasoning": 20e-6,
           "grounding_queries": 14e-3,
           "groundingQueries": 14e-3,
           "web_search_queries": 14e-3,
@@ -9968,23 +9968,23 @@
           }
         ],
         "prices": {
-          "input": 3.6e-6,
-          "input_text": 3.6e-6,
-          "input_modality_1": 3.6e-6,
-          "prompt_token_count": 3.6e-6,
-          "promptTokenCount": 3.6e-6,
-          "input_cached_tokens": 0.18e-6,
-          "input_cache_read": 0.18e-6,
-          "cached_content_token_count": 0.18e-6,
-          "output": 18e-6,
-          "output_text": 18e-6,
-          "output_modality_1": 18e-6,
-          "candidates_token_count": 18e-6,
-          "candidatesTokenCount": 18e-6,
-          "thoughtsTokenCount": 18e-6,
-          "thoughts_token_count": 18e-6,
-          "output_reasoning_tokens": 18e-6,
-          "output_reasoning": 18e-6,
+          "input": 7.2e-6,
+          "input_text": 7.2e-6,
+          "input_modality_1": 7.2e-6,
+          "prompt_token_count": 7.2e-6,
+          "promptTokenCount": 7.2e-6,
+          "input_cached_tokens": 0.36e-6,
+          "input_cache_read": 0.36e-6,
+          "cached_content_token_count": 0.36e-6,
+          "output": 36e-6,
+          "output_text": 36e-6,
+          "output_modality_1": 36e-6,
+          "candidates_token_count": 36e-6,
+          "candidatesTokenCount": 36e-6,
+          "thoughtsTokenCount": 36e-6,
+          "thoughts_token_count": 36e-6,
+          "output_reasoning_tokens": 36e-6,
+          "output_reasoning": 36e-6,
           "grounding_queries": 14e-3,
           "groundingQueries": 14e-3,
           "web_search_queries": 14e-3,
@@ -10602,6 +10602,2470 @@
         "prices": {
           "input": 0.1e-6,
           "output": 0e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "c782c8d6-6b48-4c5e-b3cb-615f8b2d2f1e",
+    "modelName": "gpt-4o-mini-transcribe",
+    "matchPattern": "(?i)^(openai/)?(gpt-4o-mini-transcribe(-2025-03-20|-2025-12-15)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "c782c8d6-6b48-4c5e-b3cb-615f8b2d2f1e_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 1.25e-6,
+          "input_text_tokens": 1.25e-6,
+          "input_audio_tokens": 1.25e-6,
+          "input_audio": 1.25e-6,
+          "output": 5e-6,
+          "output_text_tokens": 5e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "cbf72b4d-f61d-450e-b190-a9cdefda3f1f",
+    "modelName": "gpt-4o-transcribe",
+    "matchPattern": "(?i)^(openai/)?(gpt-4o-transcribe)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "cbf72b4d-f61d-450e-b190-a9cdefda3f1f_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2.5e-6,
+          "input_text_tokens": 2.5e-6,
+          "input_audio_tokens": 2.5e-6,
+          "input_audio": 2.5e-6,
+          "output": 10e-6,
+          "output_text_tokens": 10e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "1bdfb326-ed47-4aef-a33d-445028fc8a5d",
+    "modelName": "gpt-4o-transcribe-diarize",
+    "matchPattern": "(?i)^(openai/)?(gpt-4o-transcribe-diarize)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "1bdfb326-ed47-4aef-a33d-445028fc8a5d_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2.5e-6,
+          "input_text_tokens": 2.5e-6,
+          "input_audio_tokens": 2.5e-6,
+          "input_audio": 2.5e-6,
+          "output": 10e-6,
+          "output_text_tokens": 10e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "72a46d96-b2a1-480d-a9f5-d1315bb5ec9a",
+    "modelName": "gpt-4o-mini-tts",
+    "matchPattern": "(?i)^(openai/)?(gpt-4o-mini-tts(-2025-03-20|-2025-12-15)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "72a46d96-b2a1-480d-a9f5-d1315bb5ec9a_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.6e-6,
+          "input_text_tokens": 0.6e-6,
+          "output": 12e-6,
+          "output_audio_tokens": 12e-6,
+          "output_audio": 12e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "71c5692b-f6ad-4b28-89f7-a672d8562ea4",
+    "modelName": "gpt-realtime-2.1",
+    "matchPattern": "(?i)^(openai/)?(gpt-realtime-2\\.1)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "71c5692b-f6ad-4b28-89f7-a672d8562ea4_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 4e-6,
+          "input_text_tokens": 4e-6,
+          "input_cached_text_tokens": 0.4e-6,
+          "input_audio_tokens": 32e-6,
+          "input_audio": 32e-6,
+          "input_cached_audio_tokens": 0.4e-6,
+          "input_image_tokens": 5e-6,
+          "input_image": 5e-6,
+          "input_cached_image_tokens": 0.5e-6,
+          "output": 24e-6,
+          "output_text_tokens": 24e-6,
+          "output_audio_tokens": 64e-6,
+          "output_audio": 64e-6,
+          "output_reasoning_tokens": 24e-6,
+          "output_reasoning": 24e-6,
+          "reasoning_tokens": 24e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "4639a598-26cb-47bc-939c-9dfe60ebf4dc",
+    "modelName": "gpt-realtime-2.1-mini",
+    "matchPattern": "(?i)^(openai/)?(gpt-realtime-2\\.1-mini)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "4639a598-26cb-47bc-939c-9dfe60ebf4dc_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.6e-6,
+          "input_text_tokens": 0.6e-6,
+          "input_cached_text_tokens": 0.06e-6,
+          "input_audio_tokens": 10e-6,
+          "input_audio": 10e-6,
+          "input_cached_audio_tokens": 0.3e-6,
+          "input_image_tokens": 0.8e-6,
+          "input_image": 0.8e-6,
+          "input_cached_image_tokens": 0.08e-6,
+          "output": 2.4e-6,
+          "output_text_tokens": 2.4e-6,
+          "output_audio_tokens": 20e-6,
+          "output_audio": 20e-6,
+          "output_reasoning_tokens": 2.4e-6,
+          "output_reasoning": 2.4e-6,
+          "reasoning_tokens": 2.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "0a427960-26c0-47e1-bcef-12bd1ce7db05",
+    "modelName": "gpt-realtime-2",
+    "matchPattern": "(?i)^(openai/)?(gpt-realtime-2)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "0a427960-26c0-47e1-bcef-12bd1ce7db05_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 4e-6,
+          "input_text_tokens": 4e-6,
+          "input_cached_text_tokens": 0.4e-6,
+          "input_audio_tokens": 32e-6,
+          "input_audio": 32e-6,
+          "input_cached_audio_tokens": 0.4e-6,
+          "input_image_tokens": 5e-6,
+          "input_image": 5e-6,
+          "input_cached_image_tokens": 0.5e-6,
+          "output": 24e-6,
+          "output_text_tokens": 24e-6,
+          "output_audio_tokens": 64e-6,
+          "output_audio": 64e-6,
+          "output_reasoning_tokens": 24e-6,
+          "output_reasoning": 24e-6,
+          "reasoning_tokens": 24e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "72480f5a-ae44-460f-a02e-d3c4eadec00f",
+    "modelName": "gpt-realtime-1.5",
+    "matchPattern": "(?i)^(openai/)?(gpt-realtime-1\\.5)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "72480f5a-ae44-460f-a02e-d3c4eadec00f_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 4e-6,
+          "input_text_tokens": 4e-6,
+          "input_cached_text_tokens": 0.4e-6,
+          "input_audio_tokens": 32e-6,
+          "input_audio": 32e-6,
+          "input_cached_audio_tokens": 0.4e-6,
+          "input_image_tokens": 5e-6,
+          "input_image": 5e-6,
+          "input_cached_image_tokens": 0.5e-6,
+          "output": 16e-6,
+          "output_text_tokens": 16e-6,
+          "output_audio_tokens": 64e-6,
+          "output_audio": 64e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "0dbf949e-06fd-49eb-99af-5e4be4e8c447",
+    "modelName": "gpt-realtime",
+    "matchPattern": "(?i)^(openai/)?(gpt-realtime(-2025-08-28)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "0dbf949e-06fd-49eb-99af-5e4be4e8c447_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 4e-6,
+          "input_text_tokens": 4e-6,
+          "input_cached_text_tokens": 0.4e-6,
+          "input_audio_tokens": 32e-6,
+          "input_audio": 32e-6,
+          "input_cached_audio_tokens": 0.4e-6,
+          "input_image_tokens": 5e-6,
+          "input_image": 5e-6,
+          "input_cached_image_tokens": 0.5e-6,
+          "output": 16e-6,
+          "output_text_tokens": 16e-6,
+          "output_audio_tokens": 64e-6,
+          "output_audio": 64e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "2a12e3cd-e428-4325-b912-2f9510161d25",
+    "modelName": "gpt-realtime-mini",
+    "matchPattern": "(?i)^(openai/)?(gpt-realtime-mini(-2025-10-06|-2025-12-15)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "2a12e3cd-e428-4325-b912-2f9510161d25_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.6e-6,
+          "input_text_tokens": 0.6e-6,
+          "input_cached_text_tokens": 0.06e-6,
+          "input_audio_tokens": 10e-6,
+          "input_audio": 10e-6,
+          "input_cached_audio_tokens": 0.3e-6,
+          "input_image_tokens": 0.8e-6,
+          "input_image": 0.8e-6,
+          "input_cached_image_tokens": 0.08e-6,
+          "output": 2.4e-6,
+          "output_text_tokens": 2.4e-6,
+          "output_audio_tokens": 20e-6,
+          "output_audio": 20e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "0b1366f8-b055-4264-ae7c-a9df216ccf31",
+    "modelName": "gpt-image-2.6-sunburst",
+    "matchPattern": "(?i)^(openai/)?(gpt-image-2\\.6-sunburst)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "0b1366f8-b055-4264-ae7c-a9df216ccf31_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 5e-6,
+          "input_text_tokens": 5e-6,
+          "input_image_tokens": 8e-6,
+          "input_image": 8e-6,
+          "input_cached_text_tokens": 1.25e-6,
+          "input_cached_image_tokens": 2e-6,
+          "output": 30e-6,
+          "output_image_tokens": 30e-6,
+          "output_image": 30e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "12afe6a9-f387-4e90-ba68-42e2bd2f1626",
+    "modelName": "gpt-image-2.6-flare",
+    "matchPattern": "(?i)^(openai/)?(gpt-image-2\\.6-flare)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "12afe6a9-f387-4e90-ba68-42e2bd2f1626_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 5e-6,
+          "input_text_tokens": 5e-6,
+          "input_image_tokens": 8e-6,
+          "input_image": 8e-6,
+          "input_cached_text_tokens": 1.25e-6,
+          "input_cached_image_tokens": 2e-6,
+          "output": 30e-6,
+          "output_image_tokens": 30e-6,
+          "output_image": 30e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "211782c2-c8cb-4176-904f-563804ee6639",
+    "modelName": "gpt-image-2.5-sunburst",
+    "matchPattern": "(?i)^(openai/)?(gpt-image-2\\.5-sunburst(-2026-09-08)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "211782c2-c8cb-4176-904f-563804ee6639_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 5e-6,
+          "input_text_tokens": 5e-6,
+          "input_image_tokens": 8e-6,
+          "input_image": 8e-6,
+          "input_cached_text_tokens": 1.25e-6,
+          "input_cached_image_tokens": 2e-6,
+          "output": 30e-6,
+          "output_image_tokens": 30e-6,
+          "output_image": 30e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "60659a03-defe-45cf-bd45-5b89257f4d51",
+    "modelName": "gpt-image-2.5-flare",
+    "matchPattern": "(?i)^(openai/)?(gpt-image-2\\.5-flare(-2026-09-08)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "60659a03-defe-45cf-bd45-5b89257f4d51_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 5e-6,
+          "input_text_tokens": 5e-6,
+          "input_image_tokens": 8e-6,
+          "input_image": 8e-6,
+          "input_cached_text_tokens": 1.25e-6,
+          "input_cached_image_tokens": 2e-6,
+          "output": 30e-6,
+          "output_image_tokens": 30e-6,
+          "output_image": 30e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "b84f9cb2-660a-4aba-8f80-2ff289e773c4",
+    "modelName": "gpt-image-2",
+    "matchPattern": "(?i)^(openai/)?(gpt-image-2(-2026-04-21)?)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "b84f9cb2-660a-4aba-8f80-2ff289e773c4_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 5e-6,
+          "input_text_tokens": 5e-6,
+          "input_image_tokens": 8e-6,
+          "input_image": 8e-6,
+          "input_cached_text_tokens": 1.25e-6,
+          "input_cached_image_tokens": 2e-6,
+          "output": 30e-6,
+          "output_image_tokens": 30e-6,
+          "output_image": 30e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "4a97f8dd-aa6b-4c4f-94cc-e5987da9ae23",
+    "modelName": "omni-moderation-latest",
+    "matchPattern": "(?i)^(openai/)?(omni-moderation-latest|omni-moderation-2024-09-26)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "4a97f8dd-aa6b-4c4f-94cc-e5987da9ae23_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0,
+          "output": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "fdc49a42-afd5-4ec3-bef2-4d750f892e21",
+    "modelName": "chat-latest",
+    "matchPattern": "(?i)^(openai/)?(chat-latest)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "fdc49a42-afd5-4ec3-bef2-4d750f892e21_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 5e-6,
+          "input_cached_tokens": 0.5e-6,
+          "input_cache_read": 0.5e-6,
+          "cache_read_input_tokens": 0.5e-6,
+          "input_cache_creation": 5e-6,
+          "cache_write_tokens": 5e-6,
+          "input_cache_write_tokens": 5e-6,
+          "output": 30e-6,
+          "output_reasoning_tokens": 30e-6,
+          "output_reasoning": 30e-6,
+          "reasoning_tokens": 30e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "5641ec90-1363-4fba-a519-64243bc60f62",
+    "modelName": "gpt-6.2-astra-law",
+    "matchPattern": "(?i)^(openai/)?(gpt-6\\.2-astra-law)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "5641ec90-1363-4fba-a519-64243bc60f62_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 8e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "input_cache_creation": 10e-6,
+          "cache_write_tokens": 10e-6,
+          "input_cache_write_tokens": 10e-6,
+          "output": 40e-6,
+          "output_reasoning_tokens": 40e-6,
+          "output_reasoning": 40e-6,
+          "reasoning_tokens": 40e-6
+        }
+      },
+      {
+        "id": "6acdf35f-cb9a-45ad-8627-ea8774290349",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 16e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "output": 60e-6,
+          "output_reasoning_tokens": 60e-6,
+          "output_reasoning": 60e-6,
+          "reasoning_tokens": 60e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "e235ccda-8eb8-4f6c-8b04-bfdf7c2c400a",
+    "modelName": "gpt-6-astra-law",
+    "matchPattern": "(?i)^(openai/)?(gpt-6-astra-law)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "e235ccda-8eb8-4f6c-8b04-bfdf7c2c400a_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 10e-6,
+          "input_cached_tokens": 1e-6,
+          "input_cache_read": 1e-6,
+          "cache_read_input_tokens": 1e-6,
+          "input_cache_creation": 10e-6,
+          "cache_write_tokens": 10e-6,
+          "input_cache_write_tokens": 10e-6,
+          "output": 50e-6,
+          "output_reasoning_tokens": 50e-6,
+          "output_reasoning": 50e-6,
+          "reasoning_tokens": 50e-6
+        }
+      },
+      {
+        "id": "3e7d5964-e7d9-49c0-a3d4-b551a8600592",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 20e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "output": 75e-6,
+          "output_reasoning_tokens": 75e-6,
+          "output_reasoning": 75e-6,
+          "reasoning_tokens": 75e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "0f1fdeed-7d32-43e8-b969-a7a262619c7f",
+    "modelName": "gpt-6.2-astra-healthcare",
+    "matchPattern": "(?i)^(openai/)?(gpt-6\\.2-astra-healthcare)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "0f1fdeed-7d32-43e8-b969-a7a262619c7f_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 8e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "input_cache_creation": 10e-6,
+          "cache_write_tokens": 10e-6,
+          "input_cache_write_tokens": 10e-6,
+          "output": 40e-6,
+          "output_reasoning_tokens": 40e-6,
+          "output_reasoning": 40e-6,
+          "reasoning_tokens": 40e-6
+        }
+      },
+      {
+        "id": "c3c89299-82a1-4b74-bbfa-819b1cdbfb1f",
+        "name": "Fast mode · Large context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          },
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 32e-6,
+          "input_cached_tokens": 1.6e-6,
+          "input_cache_read": 1.6e-6,
+          "cache_read_input_tokens": 1.6e-6,
+          "input_cache_creation": 40e-6,
+          "cache_write_tokens": 40e-6,
+          "input_cache_write_tokens": 40e-6,
+          "output": 120e-6,
+          "output_reasoning_tokens": 120e-6,
+          "output_reasoning": 120e-6,
+          "reasoning_tokens": 120e-6
+        }
+      },
+      {
+        "id": "44a7699b-eac9-4498-8b2d-0095eb5e514d",
+        "name": "Fast mode",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          }
+        ],
+        "prices": {
+          "input": 16e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "output": 80e-6,
+          "output_reasoning_tokens": 80e-6,
+          "output_reasoning": 80e-6,
+          "reasoning_tokens": 80e-6
+        }
+      },
+      {
+        "id": "e3811cdd-088e-4f5c-8841-404b40684935",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 3,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 16e-6,
+          "input_cached_tokens": 0.8e-6,
+          "input_cache_read": 0.8e-6,
+          "cache_read_input_tokens": 0.8e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "output": 60e-6,
+          "output_reasoning_tokens": 60e-6,
+          "output_reasoning": 60e-6,
+          "reasoning_tokens": 60e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "4fc48a4c-5f6c-47d5-a950-3a97170b01b8",
+    "modelName": "gpt-6.2-sol-healthcare",
+    "matchPattern": "(?i)^(openai/)?(gpt-6\\.2-sol-healthcare)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "4fc48a4c-5f6c-47d5-a950-3a97170b01b8_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2e-6,
+          "input_cached_tokens": 0.1e-6,
+          "input_cache_read": 0.1e-6,
+          "cache_read_input_tokens": 0.1e-6,
+          "input_cache_creation": 2.5e-6,
+          "cache_write_tokens": 2.5e-6,
+          "input_cache_write_tokens": 2.5e-6,
+          "output": 10e-6,
+          "output_reasoning_tokens": 10e-6,
+          "output_reasoning": 10e-6,
+          "reasoning_tokens": 10e-6
+        }
+      },
+      {
+        "id": "9d26333f-7d01-4e1f-b400-4ed8af771b50",
+        "name": "Fast mode · Large context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          },
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 8e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "input_cache_creation": 10e-6,
+          "cache_write_tokens": 10e-6,
+          "input_cache_write_tokens": 10e-6,
+          "output": 30e-6,
+          "output_reasoning_tokens": 30e-6,
+          "output_reasoning": 30e-6,
+          "reasoning_tokens": 30e-6
+        }
+      },
+      {
+        "id": "847eacda-9e89-4723-a2da-6f7501a68433",
+        "name": "Fast mode",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cache_creation": 5e-6,
+          "cache_write_tokens": 5e-6,
+          "input_cache_write_tokens": 5e-6,
+          "output": 20e-6,
+          "output_reasoning_tokens": 20e-6,
+          "output_reasoning": 20e-6,
+          "reasoning_tokens": 20e-6
+        }
+      },
+      {
+        "id": "c077d711-5d50-4f0d-b716-1715e5085f01",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 3,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cache_creation": 5e-6,
+          "cache_write_tokens": 5e-6,
+          "input_cache_write_tokens": 5e-6,
+          "output": 15e-6,
+          "output_reasoning_tokens": 15e-6,
+          "output_reasoning": 15e-6,
+          "reasoning_tokens": 15e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "2289c566-40c8-4521-9f4b-3a509636ab10",
+    "modelName": "gpt-6-astra-healthcare",
+    "matchPattern": "(?i)^(openai/)?(gpt-6-astra-healthcare)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "2289c566-40c8-4521-9f4b-3a509636ab10_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 10e-6,
+          "input_cached_tokens": 1e-6,
+          "input_cache_read": 1e-6,
+          "cache_read_input_tokens": 1e-6,
+          "input_cache_creation": 10e-6,
+          "cache_write_tokens": 10e-6,
+          "input_cache_write_tokens": 10e-6,
+          "output": 50e-6,
+          "output_reasoning_tokens": 50e-6,
+          "output_reasoning": 50e-6,
+          "reasoning_tokens": 50e-6
+        }
+      },
+      {
+        "id": "1c8afb22-a7d3-46d0-818c-1cbfa700da1d",
+        "name": "Fast mode · Large context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          },
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 40e-6,
+          "input_cached_tokens": 4e-6,
+          "input_cache_read": 4e-6,
+          "cache_read_input_tokens": 4e-6,
+          "input_cache_creation": 40e-6,
+          "cache_write_tokens": 40e-6,
+          "input_cache_write_tokens": 40e-6,
+          "output": 150e-6,
+          "output_reasoning_tokens": 150e-6,
+          "output_reasoning": 150e-6,
+          "reasoning_tokens": 150e-6
+        }
+      },
+      {
+        "id": "6a9705a0-a764-4855-ab6f-de4c5f000cf8",
+        "name": "Fast mode",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          }
+        ],
+        "prices": {
+          "input": 20e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "output": 100e-6,
+          "output_reasoning_tokens": 100e-6,
+          "output_reasoning": 100e-6,
+          "reasoning_tokens": 100e-6
+        }
+      },
+      {
+        "id": "f1958d37-0283-4569-90b3-47dfefa05061",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 3,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 20e-6,
+          "input_cached_tokens": 2e-6,
+          "input_cache_read": 2e-6,
+          "cache_read_input_tokens": 2e-6,
+          "input_cache_creation": 20e-6,
+          "cache_write_tokens": 20e-6,
+          "input_cache_write_tokens": 20e-6,
+          "output": 75e-6,
+          "output_reasoning_tokens": 75e-6,
+          "output_reasoning": 75e-6,
+          "reasoning_tokens": 75e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "598a53f1-9f71-4815-9c27-e54c0a65faa6",
+    "modelName": "gpt-6.1-sol-healthcare",
+    "matchPattern": "(?i)^(openai/)?(gpt-6\\.1-sol-healthcare)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": {
+      "tokensPerName": 1,
+      "tokenizerModel": "gpt-4",
+      "tokensPerMessage": 3
+    },
+    "tokenizerId": "openai",
+    "pricingTiers": [
+      {
+        "id": "598a53f1-9f71-4815-9c27-e54c0a65faa6_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2e-6,
+          "input_cached_tokens": 0.1e-6,
+          "input_cache_read": 0.1e-6,
+          "cache_read_input_tokens": 0.1e-6,
+          "input_cache_creation": 2e-6,
+          "cache_write_tokens": 2e-6,
+          "input_cache_write_tokens": 2e-6,
+          "output": 10e-6,
+          "output_reasoning_tokens": 10e-6,
+          "output_reasoning": 10e-6,
+          "reasoning_tokens": 10e-6
+        }
+      },
+      {
+        "id": "3c9f38ff-337f-42a8-83d9-d46e2441a272",
+        "name": "Fast mode · Large context (>272K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          },
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 8e-6,
+          "input_cached_tokens": 0.4e-6,
+          "input_cache_read": 0.4e-6,
+          "cache_read_input_tokens": 0.4e-6,
+          "input_cache_creation": 8e-6,
+          "cache_write_tokens": 8e-6,
+          "input_cache_write_tokens": 8e-6,
+          "output": 30e-6,
+          "output_reasoning_tokens": 30e-6,
+          "output_reasoning": 30e-6,
+          "reasoning_tokens": 30e-6
+        }
+      },
+      {
+        "id": "f493eaff-2300-40da-9355-ffaec46b10ce",
+        "name": "Fast mode",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "source": "model_parameters",
+            "key": "service_tier",
+            "operator": "in",
+            "values": [
+              "fast",
+              "priority"
+            ]
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cache_creation": 4e-6,
+          "cache_write_tokens": 4e-6,
+          "input_cache_write_tokens": 4e-6,
+          "output": 20e-6,
+          "output_reasoning_tokens": 20e-6,
+          "output_reasoning": 20e-6,
+          "reasoning_tokens": 20e-6
+        }
+      },
+      {
+        "id": "fd9a1052-ff06-43bb-bc71-2a6dce34c4ba",
+        "name": "Large Context (>272K)",
+        "isDefault": false,
+        "priority": 3,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 272000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 4e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cache_creation": 4e-6,
+          "cache_write_tokens": 4e-6,
+          "input_cache_write_tokens": 4e-6,
+          "output": 15e-6,
+          "output_reasoning_tokens": 15e-6,
+          "output_reasoning": 15e-6,
+          "reasoning_tokens": 15e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "953f3cc2-6e8a-4a88-84b2-d10cea79f388",
+    "modelName": "qwen4-max",
+    "matchPattern": "(?i)^qwen4-max$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "953f3cc2-6e8a-4a88-84b2-d10cea79f388_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 1.5e-6,
+          "input_tokens": 1.5e-6,
+          "input_cached_tokens": 0.075e-6,
+          "input_cache_read": 0.075e-6,
+          "cache_read_input_tokens": 0.075e-6,
+          "input_cache_creation": 1.875e-6,
+          "cache_creation_input_tokens": 1.875e-6,
+          "cache_write_tokens": 1.875e-6,
+          "input_cache_write_tokens": 1.875e-6,
+          "input_cache_creation_5m": 1.875e-6,
+          "input_cache_creation_1h": 3e-6,
+          "output": 4.5e-6,
+          "output_tokens": 4.5e-6,
+          "output_reasoning_tokens": 4.5e-6,
+          "output_reasoning": 4.5e-6,
+          "reasoning_tokens": 4.5e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "e16494d0-0a63-4b75-a316-b0fc897a1c4e",
+    "modelName": "qwen3.8-max",
+    "matchPattern": "(?i)^qwen3\\.8-max(-0902)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "e16494d0-0a63-4b75-a316-b0fc897a1c4e_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2e-6,
+          "input_tokens": 2e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cache_creation": 2.5e-6,
+          "cache_creation_input_tokens": 2.5e-6,
+          "cache_write_tokens": 2.5e-6,
+          "input_cache_write_tokens": 2.5e-6,
+          "output": 6e-6,
+          "output_tokens": 6e-6,
+          "output_reasoning_tokens": 6e-6,
+          "output_reasoning": 6e-6,
+          "reasoning_tokens": 6e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "5a688c67-cc06-4181-afa5-365285a56c8a",
+    "modelName": "qwen3.7-max",
+    "matchPattern": "(?i)^qwen3\\.7-max(-(2026-05-20|2026-06-08|preview|2026-05-17))?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "5a688c67-cc06-4181-afa5-365285a56c8a_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2.5e-6,
+          "input_tokens": 2.5e-6,
+          "input_cached_tokens": 0.25e-6,
+          "input_cache_read": 0.25e-6,
+          "cache_read_input_tokens": 0.25e-6,
+          "input_cache_creation": 3.125e-6,
+          "cache_creation_input_tokens": 3.125e-6,
+          "cache_write_tokens": 3.125e-6,
+          "input_cache_write_tokens": 3.125e-6,
+          "output": 7.5e-6,
+          "output_tokens": 7.5e-6,
+          "output_reasoning_tokens": 7.5e-6,
+          "output_reasoning": 7.5e-6,
+          "reasoning_tokens": 7.5e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "401c8691-12f3-4726-9bfd-92bbe797b3b6",
+    "modelName": "qwen-max",
+    "matchPattern": "(?i)^qwen-max$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "401c8691-12f3-4726-9bfd-92bbe797b3b6_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 1.6e-6,
+          "input_tokens": 1.6e-6,
+          "output": 6.4e-6,
+          "output_tokens": 6.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "bcff1963-eef7-4137-ad3c-cc240dcd7008",
+    "modelName": "qwen3.7-plus",
+    "matchPattern": "(?i)^qwen3\\.7-plus(-2026-05-26)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "bcff1963-eef7-4137-ad3c-cc240dcd7008_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.4e-6,
+          "input_tokens": 0.4e-6,
+          "input_cached_tokens": 0.04e-6,
+          "input_cache_read": 0.04e-6,
+          "cache_read_input_tokens": 0.04e-6,
+          "input_cache_creation": 0.5e-6,
+          "cache_creation_input_tokens": 0.5e-6,
+          "cache_write_tokens": 0.5e-6,
+          "input_cache_write_tokens": 0.5e-6,
+          "output": 1.6e-6,
+          "output_tokens": 1.6e-6,
+          "output_reasoning_tokens": 1.6e-6,
+          "output_reasoning": 1.6e-6,
+          "reasoning_tokens": 1.6e-6
+        }
+      },
+      {
+        "id": "f7746d8e-61cd-416b-b56d-f4b36c0b32d5",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 1.2e-6,
+          "input_tokens": 1.2e-6,
+          "input_cached_tokens": 0.12e-6,
+          "input_cache_read": 0.12e-6,
+          "cache_read_input_tokens": 0.12e-6,
+          "input_cache_creation": 1.5e-6,
+          "cache_creation_input_tokens": 1.5e-6,
+          "cache_write_tokens": 1.5e-6,
+          "input_cache_write_tokens": 1.5e-6,
+          "output": 4.8e-6,
+          "output_tokens": 4.8e-6,
+          "output_reasoning_tokens": 4.8e-6,
+          "output_reasoning": 4.8e-6,
+          "reasoning_tokens": 4.8e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "97089418-12ad-4c73-8548-0bfeb1d9c641",
+    "modelName": "qwen3.6-plus",
+    "matchPattern": "(?i)^qwen3\\.6-plus(-2026-04-02)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "97089418-12ad-4c73-8548-0bfeb1d9c641_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.5e-6,
+          "input_tokens": 0.5e-6,
+          "output": 3e-6,
+          "output_tokens": 3e-6,
+          "output_reasoning_tokens": 3e-6,
+          "output_reasoning": 3e-6,
+          "reasoning_tokens": 3e-6
+        }
+      },
+      {
+        "id": "8387dfc5-197e-4a37-85ef-9bce0ee49321",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 2e-6,
+          "input_tokens": 2e-6,
+          "output": 6e-6,
+          "output_tokens": 6e-6,
+          "output_reasoning_tokens": 6e-6,
+          "output_reasoning": 6e-6,
+          "reasoning_tokens": 6e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "ff14b3d3-6189-4762-aa1a-3f6a8c8f2b1a",
+    "modelName": "qwen3.5-plus",
+    "matchPattern": "(?i)^qwen3\\.5-plus(-(2026-04-20|2026-02-15))?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "ff14b3d3-6189-4762-aa1a-3f6a8c8f2b1a_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.4e-6,
+          "input_tokens": 0.4e-6,
+          "output": 2.4e-6,
+          "output_tokens": 2.4e-6,
+          "output_reasoning_tokens": 2.4e-6,
+          "output_reasoning": 2.4e-6,
+          "reasoning_tokens": 2.4e-6
+        }
+      },
+      {
+        "id": "6d747446-f639-4f6d-8628-1899c4fb2a6c",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.5e-6,
+          "input_tokens": 0.5e-6,
+          "output": 3e-6,
+          "output_tokens": 3e-6,
+          "output_reasoning_tokens": 3e-6,
+          "output_reasoning": 3e-6,
+          "reasoning_tokens": 3e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "02831adc-0d02-4d63-bce0-10a3f288bcc5",
+    "modelName": "qwen-plus",
+    "matchPattern": "(?i)^qwen-plus(-(latest|2025-12-01))?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "02831adc-0d02-4d63-bce0-10a3f288bcc5_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.4e-6,
+          "input_tokens": 0.4e-6,
+          "output": 1.2e-6,
+          "output_tokens": 1.2e-6,
+          "output_reasoning_tokens": 4e-6,
+          "output_reasoning": 4e-6,
+          "reasoning_tokens": 4e-6
+        }
+      },
+      {
+        "id": "9e5f157f-ff46-45d6-b470-1503b8ba5414",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 1.2e-6,
+          "input_tokens": 1.2e-6,
+          "output": 3.6e-6,
+          "output_tokens": 3.6e-6,
+          "output_reasoning_tokens": 12e-6,
+          "output_reasoning": 12e-6,
+          "reasoning_tokens": 12e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "dce84d36-a78f-49f5-9e03-7239cf30d0e1",
+    "modelName": "qwen-plus-2025-07-14",
+    "matchPattern": "(?i)^qwen-plus-(2025-07-14|2025-04-28|2025-01-25)$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "dce84d36-a78f-49f5-9e03-7239cf30d0e1_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.4e-6,
+          "input_tokens": 0.4e-6,
+          "output": 1.2e-6,
+          "output_tokens": 1.2e-6,
+          "output_reasoning_tokens": 4e-6,
+          "output_reasoning": 4e-6,
+          "reasoning_tokens": 4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "63d0d599-203b-43db-9152-7d20759b2851",
+    "modelName": "qwen3.8-flash",
+    "matchPattern": "(?i)^qwen3\\.8-flash$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "63d0d599-203b-43db-9152-7d20759b2851_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.15e-6,
+          "input_tokens": 0.15e-6,
+          "input_cached_tokens": 0.015e-6,
+          "input_cache_read": 0.015e-6,
+          "cache_read_input_tokens": 0.015e-6,
+          "input_cache_creation": 0.1875e-6,
+          "cache_creation_input_tokens": 0.1875e-6,
+          "cache_write_tokens": 0.1875e-6,
+          "input_cache_write_tokens": 0.1875e-6,
+          "output": 0.47e-6,
+          "output_tokens": 0.47e-6,
+          "output_reasoning_tokens": 0.47e-6,
+          "output_reasoning": 0.47e-6,
+          "reasoning_tokens": 0.47e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "7d1e2df3-9c54-4311-869a-fc14db2a5546",
+    "modelName": "qwen3.7-flash",
+    "matchPattern": "(?i)^qwen3\\.7-flash(-2026-07-15)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "7d1e2df3-9c54-4311-869a-fc14db2a5546_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.03e-6,
+          "input_tokens": 0.03e-6,
+          "input_cached_tokens": 0.003e-6,
+          "input_cache_read": 0.003e-6,
+          "cache_read_input_tokens": 0.003e-6,
+          "input_cache_creation": 0.0375e-6,
+          "cache_creation_input_tokens": 0.0375e-6,
+          "cache_write_tokens": 0.0375e-6,
+          "input_cache_write_tokens": 0.0375e-6,
+          "output": 0.13e-6,
+          "output_tokens": 0.13e-6,
+          "output_reasoning_tokens": 0.13e-6,
+          "output_reasoning": 0.13e-6,
+          "reasoning_tokens": 0.13e-6
+        }
+      },
+      {
+        "id": "81e995ca-5a50-4a49-95af-e9c37e50145e",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.2e-6,
+          "input_tokens": 0.2e-6,
+          "input_cached_tokens": 0.02e-6,
+          "input_cache_read": 0.02e-6,
+          "cache_read_input_tokens": 0.02e-6,
+          "input_cache_creation": 0.25e-6,
+          "cache_creation_input_tokens": 0.25e-6,
+          "cache_write_tokens": 0.25e-6,
+          "input_cache_write_tokens": 0.25e-6,
+          "output": 0.8e-6,
+          "output_tokens": 0.8e-6,
+          "output_reasoning_tokens": 0.8e-6,
+          "output_reasoning": 0.8e-6,
+          "reasoning_tokens": 0.8e-6
+        }
+      },
+      {
+        "id": "8ad0ba36-a66e-4888-b35b-993b5e086b79",
+        "name": "Medium Context (>32K)",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 32000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.1e-6,
+          "input_tokens": 0.1e-6,
+          "input_cached_tokens": 0.01e-6,
+          "input_cache_read": 0.01e-6,
+          "cache_read_input_tokens": 0.01e-6,
+          "input_cache_creation": 0.125e-6,
+          "cache_creation_input_tokens": 0.125e-6,
+          "cache_write_tokens": 0.125e-6,
+          "input_cache_write_tokens": 0.125e-6,
+          "output": 0.4e-6,
+          "output_tokens": 0.4e-6,
+          "output_reasoning_tokens": 0.4e-6,
+          "output_reasoning": 0.4e-6,
+          "reasoning_tokens": 0.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "bf545fc2-fc67-4dae-ab32-38ed87275112",
+    "modelName": "qwen3.6-flash",
+    "matchPattern": "(?i)^qwen3\\.6-flash(-2026-04-16)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "bf545fc2-fc67-4dae-ab32-38ed87275112_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.25e-6,
+          "input_tokens": 0.25e-6,
+          "input_cached_tokens": 0.025e-6,
+          "input_cache_read": 0.025e-6,
+          "cache_read_input_tokens": 0.025e-6,
+          "input_cache_creation": 0.3125e-6,
+          "cache_creation_input_tokens": 0.3125e-6,
+          "cache_write_tokens": 0.3125e-6,
+          "input_cache_write_tokens": 0.3125e-6,
+          "output": 1.5e-6,
+          "output_tokens": 1.5e-6,
+          "output_reasoning_tokens": 1.5e-6,
+          "output_reasoning": 1.5e-6,
+          "reasoning_tokens": 1.5e-6
+        }
+      },
+      {
+        "id": "a331dd3b-e429-4c3e-9a2c-3ccd78b22d31",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 1e-6,
+          "input_tokens": 1e-6,
+          "input_cached_tokens": 0.1e-6,
+          "input_cache_read": 0.1e-6,
+          "cache_read_input_tokens": 0.1e-6,
+          "input_cache_creation": 1.25e-6,
+          "cache_creation_input_tokens": 1.25e-6,
+          "cache_write_tokens": 1.25e-6,
+          "input_cache_write_tokens": 1.25e-6,
+          "output": 4e-6,
+          "output_tokens": 4e-6,
+          "output_reasoning_tokens": 4e-6,
+          "output_reasoning": 4e-6,
+          "reasoning_tokens": 4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "9a939173-6345-4c4a-940d-8c7c78aa284d",
+    "modelName": "qwen3.5-flash",
+    "matchPattern": "(?i)^qwen3\\.5-flash(-2026-02-23)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "9a939173-6345-4c4a-940d-8c7c78aa284d_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.1e-6,
+          "input_tokens": 0.1e-6,
+          "input_cached_tokens": 0.01e-6,
+          "input_cache_read": 0.01e-6,
+          "cache_read_input_tokens": 0.01e-6,
+          "input_cache_creation": 0.125e-6,
+          "cache_creation_input_tokens": 0.125e-6,
+          "cache_write_tokens": 0.125e-6,
+          "input_cache_write_tokens": 0.125e-6,
+          "output": 0.4e-6,
+          "output_tokens": 0.4e-6,
+          "output_reasoning_tokens": 0.4e-6,
+          "output_reasoning": 0.4e-6,
+          "reasoning_tokens": 0.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "3b938180-a98b-4a8e-afcb-130eb2475ad7",
+    "modelName": "qwen-flash",
+    "matchPattern": "(?i)^qwen-flash(-2025-07-28)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "3b938180-a98b-4a8e-afcb-130eb2475ad7_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.05e-6,
+          "input_tokens": 0.05e-6,
+          "input_cached_tokens": 0.005e-6,
+          "input_cache_read": 0.005e-6,
+          "cache_read_input_tokens": 0.005e-6,
+          "input_cache_creation": 0.0625e-6,
+          "cache_creation_input_tokens": 0.0625e-6,
+          "cache_write_tokens": 0.0625e-6,
+          "input_cache_write_tokens": 0.0625e-6,
+          "output": 0.4e-6,
+          "output_tokens": 0.4e-6,
+          "output_reasoning_tokens": 0.4e-6,
+          "output_reasoning": 0.4e-6,
+          "reasoning_tokens": 0.4e-6
+        }
+      },
+      {
+        "id": "7ffe5a84-4e71-41ad-903f-563fc12824ad",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.25e-6,
+          "input_tokens": 0.25e-6,
+          "input_cached_tokens": 0.025e-6,
+          "input_cache_read": 0.025e-6,
+          "cache_read_input_tokens": 0.025e-6,
+          "input_cache_creation": 0.3125e-6,
+          "cache_creation_input_tokens": 0.3125e-6,
+          "cache_write_tokens": 0.3125e-6,
+          "input_cache_write_tokens": 0.3125e-6,
+          "output": 2e-6,
+          "output_tokens": 2e-6,
+          "output_reasoning_tokens": 2e-6,
+          "output_reasoning": 2e-6,
+          "reasoning_tokens": 2e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "54274afd-605f-4f17-b18e-aed8b16d1249",
+    "modelName": "qwen3-vl-plus",
+    "matchPattern": "(?i)^qwen3-vl-plus$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "54274afd-605f-4f17-b18e-aed8b16d1249_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.2e-6,
+          "input_tokens": 0.2e-6,
+          "input_cached_tokens": 0.02e-6,
+          "input_cache_read": 0.02e-6,
+          "cache_read_input_tokens": 0.02e-6,
+          "input_cache_creation": 0.25e-6,
+          "cache_creation_input_tokens": 0.25e-6,
+          "cache_write_tokens": 0.25e-6,
+          "input_cache_write_tokens": 0.25e-6,
+          "output": 1.6e-6,
+          "output_tokens": 1.6e-6,
+          "output_reasoning_tokens": 1.6e-6,
+          "output_reasoning": 1.6e-6,
+          "reasoning_tokens": 1.6e-6
+        }
+      },
+      {
+        "id": "a314ffcc-69b7-475a-8481-6348b615b73f",
+        "name": "Large Context (>128K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 128000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.6e-6,
+          "input_tokens": 0.6e-6,
+          "input_cached_tokens": 0.06e-6,
+          "input_cache_read": 0.06e-6,
+          "cache_read_input_tokens": 0.06e-6,
+          "input_cache_creation": 0.75e-6,
+          "cache_creation_input_tokens": 0.75e-6,
+          "cache_write_tokens": 0.75e-6,
+          "input_cache_write_tokens": 0.75e-6,
+          "output": 4.8e-6,
+          "output_tokens": 4.8e-6,
+          "output_reasoning_tokens": 4.8e-6,
+          "output_reasoning": 4.8e-6,
+          "reasoning_tokens": 4.8e-6
+        }
+      },
+      {
+        "id": "a3b8be8a-eff5-471a-9e37-5e4ca7b3ee34",
+        "name": "Medium Context (>32K)",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 32000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.3e-6,
+          "input_tokens": 0.3e-6,
+          "input_cached_tokens": 0.03e-6,
+          "input_cache_read": 0.03e-6,
+          "cache_read_input_tokens": 0.03e-6,
+          "input_cache_creation": 0.375e-6,
+          "cache_creation_input_tokens": 0.375e-6,
+          "cache_write_tokens": 0.375e-6,
+          "input_cache_write_tokens": 0.375e-6,
+          "output": 2.4e-6,
+          "output_tokens": 2.4e-6,
+          "output_reasoning_tokens": 2.4e-6,
+          "output_reasoning": 2.4e-6,
+          "reasoning_tokens": 2.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "77a7bd7b-8f64-4133-aa1e-ff9950d8b9a1",
+    "modelName": "qwen-vl-ocr",
+    "matchPattern": "(?i)^qwen-vl-ocr(-2025-11-20)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "77a7bd7b-8f64-4133-aa1e-ff9950d8b9a1_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.07e-6,
+          "input_tokens": 0.07e-6,
+          "output": 0.16e-6,
+          "output_tokens": 0.16e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "d09196a5-c314-4080-a071-f5d9989f5ea2",
+    "modelName": "qwen3-coder-flash",
+    "matchPattern": "(?i)^qwen3-coder-flash(-2025-07-28)?$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "d09196a5-c314-4080-a071-f5d9989f5ea2_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.3e-6,
+          "input_tokens": 0.3e-6,
+          "output": 1.5e-6,
+          "output_tokens": 1.5e-6
+        }
+      },
+      {
+        "id": "165a5cc5-0dbc-49d7-9c47-aa369046fa1a",
+        "name": "Large Context (>256K)",
+        "isDefault": false,
+        "priority": 1,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 256000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 1.6e-6,
+          "input_tokens": 1.6e-6,
+          "output": 9.6e-6,
+          "output_tokens": 9.6e-6
+        }
+      },
+      {
+        "id": "bd64ef0b-66d9-4d8f-8b95-10fda738f58c",
+        "name": "Extended Context (>128K)",
+        "isDefault": false,
+        "priority": 2,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 128000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.8e-6,
+          "input_tokens": 0.8e-6,
+          "output": 4e-6,
+          "output_tokens": 4e-6
+        }
+      },
+      {
+        "id": "5d93f03c-120b-46dd-a049-7c586563692f",
+        "name": "Medium Context (>32K)",
+        "isDefault": false,
+        "priority": 3,
+        "conditions": [
+          {
+            "usageDetailPattern": "(input|cache_write)",
+            "operator": "gt",
+            "value": 32000,
+            "caseSensitive": false
+          }
+        ],
+        "prices": {
+          "input": 0.5e-6,
+          "input_tokens": 0.5e-6,
+          "output": 2.5e-6,
+          "output_tokens": 2.5e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "10cdcc6e-bc18-4676-b18b-6d0d3cb38acb",
+    "modelName": "qwen-mt-plus",
+    "matchPattern": "(?i)^qwen-mt-plus$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "10cdcc6e-bc18-4676-b18b-6d0d3cb38acb_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2.46e-6,
+          "input_tokens": 2.46e-6,
+          "output": 7.37e-6,
+          "output_tokens": 7.37e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "f403430f-186b-4d5e-b271-4b9d9aab4749",
+    "modelName": "qwen-mt-flash",
+    "matchPattern": "(?i)^qwen-mt-flash$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "f403430f-186b-4d5e-b271-4b9d9aab4749_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.16e-6,
+          "input_tokens": 0.16e-6,
+          "output": 0.49e-6,
+          "output_tokens": 0.49e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "09a5b1cf-977c-4b83-abdd-c2208c8e6e17",
+    "modelName": "qwen-mt-lite",
+    "matchPattern": "(?i)^qwen-mt-lite$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "09a5b1cf-977c-4b83-abdd-c2208c8e6e17_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.12e-6,
+          "input_tokens": 0.12e-6,
+          "output": 0.36e-6,
+          "output_tokens": 0.36e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "ee1df89e-49b4-4f26-8175-3f68a6354974",
+    "modelName": "qwen3.8-omni-flash",
+    "matchPattern": "(?i)^qwen3\\.8-omni-flash$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "ee1df89e-49b4-4f26-8175-3f68a6354974_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.15e-6,
+          "input_tokens": 0.15e-6,
+          "input_cached_tokens": 0.016e-6,
+          "input_cache_read": 0.016e-6,
+          "cache_read_input_tokens": 0.016e-6,
+          "output": 0.47e-6,
+          "output_tokens": 0.47e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "9da8c6be-c249-4909-b2d4-f60cc9baecb9",
+    "modelName": "qwen3.8-2.4t-a95b",
+    "matchPattern": "(?i)^qwen3\\.8-2\\.4t-a95b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "9da8c6be-c249-4909-b2d4-f60cc9baecb9_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 2e-6,
+          "input_tokens": 2e-6,
+          "input_cached_tokens": 0.2e-6,
+          "input_cache_read": 0.2e-6,
+          "cache_read_input_tokens": 0.2e-6,
+          "input_cache_creation": 2.5e-6,
+          "cache_creation_input_tokens": 2.5e-6,
+          "cache_write_tokens": 2.5e-6,
+          "input_cache_write_tokens": 2.5e-6,
+          "output": 6e-6,
+          "output_tokens": 6e-6,
+          "output_reasoning_tokens": 6e-6,
+          "output_reasoning": 6e-6,
+          "reasoning_tokens": 6e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "139dcab1-c67c-4147-a9b9-209e725bee75",
+    "modelName": "qwen3.8-27b",
+    "matchPattern": "(?i)^qwen3\\.8-27b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "139dcab1-c67c-4147-a9b9-209e725bee75_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.5e-6,
+          "input_tokens": 0.5e-6,
+          "input_cached_tokens": 0.05e-6,
+          "input_cache_read": 0.05e-6,
+          "cache_read_input_tokens": 0.05e-6,
+          "input_cache_creation": 0.625e-6,
+          "cache_creation_input_tokens": 0.625e-6,
+          "cache_write_tokens": 0.625e-6,
+          "input_cache_write_tokens": 0.625e-6,
+          "output": 3e-6,
+          "output_tokens": 3e-6,
+          "output_reasoning_tokens": 3e-6,
+          "output_reasoning": 3e-6,
+          "reasoning_tokens": 3e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "57564091-d332-46bd-866b-78e1cf00fe7f",
+    "modelName": "qwen3.6-35b-a3b",
+    "matchPattern": "(?i)^qwen3\\.6-35b-a3b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "57564091-d332-46bd-866b-78e1cf00fe7f_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.375e-6,
+          "input_tokens": 0.375e-6,
+          "output": 2.25e-6,
+          "output_tokens": 2.25e-6,
+          "output_reasoning_tokens": 2.25e-6,
+          "output_reasoning": 2.25e-6,
+          "reasoning_tokens": 2.25e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "7feeaed5-5e5d-411b-8dda-7955e0877c85",
+    "modelName": "qwen3.6-27b",
+    "matchPattern": "(?i)^qwen3\\.6-27b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "7feeaed5-5e5d-411b-8dda-7955e0877c85_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.6e-6,
+          "input_tokens": 0.6e-6,
+          "output": 3.6e-6,
+          "output_tokens": 3.6e-6,
+          "output_reasoning_tokens": 3.6e-6,
+          "output_reasoning": 3.6e-6,
+          "reasoning_tokens": 3.6e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "b7effbf2-d541-4f0c-b315-236f36455a26",
+    "modelName": "qwen3.5-397b-a17b",
+    "matchPattern": "(?i)^qwen3\\.5-397b-a17b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "b7effbf2-d541-4f0c-b315-236f36455a26_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.6e-6,
+          "input_tokens": 0.6e-6,
+          "output": 3.6e-6,
+          "output_tokens": 3.6e-6,
+          "output_reasoning_tokens": 3.6e-6,
+          "output_reasoning": 3.6e-6,
+          "reasoning_tokens": 3.6e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "821ee37c-c1e2-4f51-9b65-e81424b7b879",
+    "modelName": "qwen3.5-122b-a10b",
+    "matchPattern": "(?i)^qwen3\\.5-122b-a10b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "821ee37c-c1e2-4f51-9b65-e81424b7b879_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.4e-6,
+          "input_tokens": 0.4e-6,
+          "output": 3.2e-6,
+          "output_tokens": 3.2e-6,
+          "output_reasoning_tokens": 3.2e-6,
+          "output_reasoning": 3.2e-6,
+          "reasoning_tokens": 3.2e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "9c95abb9-ac60-4c6c-82d9-76b500ebbb48",
+    "modelName": "qwen3.5-27b",
+    "matchPattern": "(?i)^qwen3\\.5-27b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "9c95abb9-ac60-4c6c-82d9-76b500ebbb48_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.3e-6,
+          "input_tokens": 0.3e-6,
+          "output": 2.4e-6,
+          "output_tokens": 2.4e-6,
+          "output_reasoning_tokens": 2.4e-6,
+          "output_reasoning": 2.4e-6,
+          "reasoning_tokens": 2.4e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "6d19b989-b621-4760-8a6b-6512478b404e",
+    "modelName": "qwen3.5-35b-a3b",
+    "matchPattern": "(?i)^qwen3\\.5-35b-a3b$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "6d19b989-b621-4760-8a6b-6512478b404e_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.25e-6,
+          "input_tokens": 0.25e-6,
+          "output": 2e-6,
+          "output_tokens": 2e-6,
+          "output_reasoning_tokens": 2e-6,
+          "output_reasoning": 2e-6,
+          "reasoning_tokens": 2e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "eae6d95a-789a-430c-b9eb-0cedf75466f9",
+    "modelName": "qwen3.7-text-embedding",
+    "matchPattern": "(?i)^qwen3\\.7-text-embedding$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "eae6d95a-789a-430c-b9eb-0cedf75466f9_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.07e-6,
+          "input_tokens": 0.07e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "0a9646f1-b1ee-4ea1-abae-2eb5363f88b0",
+    "modelName": "text-embedding-v4",
+    "matchPattern": "(?i)^text-embedding-v4$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "0a9646f1-b1ee-4ea1-abae-2eb5363f88b0_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.07e-6,
+          "input_tokens": 0.07e-6
+        }
+      }
+    ]
+  },
+  {
+    "id": "0b773922-9b9c-4ece-9d1b-a24412294d7d",
+    "modelName": "text-embedding-v3",
+    "matchPattern": "(?i)^text-embedding-v3$",
+    "createdAt": "2026-12-01T00:00:00.000Z",
+    "updatedAt": "2026-12-01T00:00:00.000Z",
+    "tokenizerConfig": null,
+    "tokenizerId": null,
+    "pricingTiers": [
+      {
+        "id": "0b773922-9b9c-4ece-9d1b-a24412294d7d_tier_default",
+        "name": "Standard",
+        "isDefault": true,
+        "priority": 0,
+        "conditions": [],
+        "prices": {
+          "input": 0.07e-6,
+          "input_tokens": 0.07e-6
         }
       }
     ]

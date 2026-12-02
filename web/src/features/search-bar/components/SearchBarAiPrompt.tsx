@@ -16,7 +16,7 @@
 
 import * as React from "react";
 import { ArrowLeft, ArrowRight, Loader2 } from "@langfuse/icons";
-import { type QueryInput } from "@/src/components/design-system/QueryInput/QueryInput";
+import { type QueryInput } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { useStore } from "zustand";
 
 import { type FilterState } from "@langfuse/shared";

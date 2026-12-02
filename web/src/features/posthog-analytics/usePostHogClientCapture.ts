@@ -237,6 +237,8 @@ const events = {
     "empty_state_template_select",
     "empty_state_browse_library",
     "alert_create_clicked",
+    "setup_feedback_click",
+    "setup_feedback_dismiss",
   ],
   evaluation_rules: [
     "create",

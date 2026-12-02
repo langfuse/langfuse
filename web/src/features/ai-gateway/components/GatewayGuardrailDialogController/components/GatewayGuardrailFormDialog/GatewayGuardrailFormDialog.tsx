@@ -15,9 +15,9 @@ import {
 import { z } from "zod";
 
 import {
-  AsyncMultiSelectTagInput,
+  ControlledMultiSelectTagInput,
   type MultiSelectTagOption,
-} from "@/src/components/design-system/AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
+} from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import {
   Banner,
   type BannerAction,
@@ -27,9 +27,9 @@ import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/Cust
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import type { RevealableExternalId } from "@/src/ee/features/storage-role-auth/components/types";
@@ -1524,6 +1524,7 @@ function PresetMultiSelectField({
   const inputId = useId();
   const errorId = useId();
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
   const trimmed = query.trim();
 
   const selectedItems = useMemo<MultiSelectTagOption<string>[]>(
@@ -1670,7 +1671,8 @@ function PresetMultiSelectField({
         ) : null}
       </div>
       <div className="flex flex-col gap-1">
-        <AsyncMultiSelectTagInput
+        <ControlledMultiSelectTagInput
+          openState={{ open, onOpenChange: setOpen }}
           id={inputId}
           aria-label="Detect"
           aria-describedby={errorMessage ? errorId : undefined}

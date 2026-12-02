@@ -13,6 +13,8 @@ import {
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewayDefaultBudget } from "@/src/features/ai-gateway/hooks/useGatewayDefaultBudget";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import type { GatewaySpendLimit } from "@/src/features/ai-gateway/types/gatewaySpendLimit";
 
 export type GatewayEditedBudgets = {
@@ -43,8 +45,11 @@ export function GatewayEditBudgetDialogController({
   subject,
   children,
 }: GatewayEditBudgetDialogControllerProps) {
-  const { spendBudgetUnavailableReason } =
+  const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
+  const modelsHref = canManageGateway
+    ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
+    : undefined;
   const { setBudgets, mutation } = useSetGatewayBudgets(organizationId);
   const defaultBudget = useGatewayDefaultBudget(organizationId, subject);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
@@ -85,6 +90,7 @@ export function GatewayEditBudgetDialogController({
           saveLabel="Save changes"
           removeLabel={getRemoveLabel(state, Boolean(defaultBudget))}
           unavailableReason={spendBudgetUnavailableReason}
+          modelsHref={modelsHref}
           errorMessage={
             mutation.isError ? (mutation.error?.message ?? "Try again.") : null
           }

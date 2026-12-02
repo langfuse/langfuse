@@ -81,15 +81,29 @@ fetch_production_branch() {
   fi
 }
 
-collect_prisma_migrations_not_in_production() {
-  git diff --name-only origin/production..HEAD -- packages/shared/prisma/migrations \
+collect_prisma_migrations_between_refs() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+  git diff --name-only "${base_ref}..${target_ref}" -- packages/shared/prisma/migrations \
     | awk -F/ 'NF >= 5 {print $5}' \
     | sort -u
+}
+
+collect_prisma_migrations_not_in_production() {
+  collect_prisma_migrations_between_refs "origin/production" "HEAD"
 }
 
 collect_clickhouse_migration_names_at_ref() {
   local ref="$1"
   git ls-tree -r --name-only "$ref" -- packages/shared/clickhouse/migrations \
+    | sed -nE 's#.*/([0-9]+_[^.]+)\.(up|down)\.sql$#\1#p' \
+    | sort -u
+}
+
+collect_clickhouse_migrations_changed_between_refs() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+  git diff --name-only "${base_ref}..${target_ref}" -- packages/shared/clickhouse/migrations \
     | sed -nE 's#.*/([0-9]+_[^.]+)\.(up|down)\.sql$#\1#p' \
     | sort -u
 }
@@ -101,8 +115,11 @@ collect_clickhouse_migrations_not_in_production() {
 }
 
 migration_authors() {
+  local base_ref="$1"
+  local target_ref="$2"
+  shift 2
   local authors
-  authors="$(git log --format='%aN' origin/production..HEAD -- "$@" \
+  authors="$(git log --format='%aN' "${base_ref}..${target_ref}" -- "$@" \
     | sort -u \
     | awk 'NR > 1 {printf ", "} {printf "%s", $0} END {print ""}')"
   printf '%s\n' "${authors:-unknown (check Git history)}"
@@ -111,6 +128,8 @@ migration_authors() {
 print_unpromoted_migrations() {
   local prisma_migrations="$1"
   local clickhouse_migrations="$2"
+  local base_ref="${3:-origin/production}"
+  local target_ref="${4:-HEAD}"
   local migration authors
 
   echo
@@ -121,7 +140,7 @@ print_unpromoted_migrations() {
     log "Postgres (Prisma) migrations not yet promoted:"
     while IFS= read -r migration; do
       [[ -n "$migration" ]] || continue
-      authors="$(migration_authors "packages/shared/prisma/migrations/$migration")"
+      authors="$(migration_authors "$base_ref" "$target_ref" "packages/shared/prisma/migrations/$migration")"
       echo "  - $migration (authors: $authors)"
     done <<< "$prisma_migrations"
   fi
@@ -130,10 +149,92 @@ print_unpromoted_migrations() {
     log "ClickHouse migrations not yet promoted:"
     while IFS= read -r migration; do
       [[ -n "$migration" ]] || continue
-      authors="$(migration_authors ":(glob)packages/shared/clickhouse/migrations/**/${migration}.*.sql")"
+      authors="$(migration_authors "$base_ref" "$target_ref" ":(glob)packages/shared/clickhouse/migrations/**/${migration}.*.sql")"
       echo "  - $migration (AUTHORS: $authors)"
     done <<< "$clickhouse_migrations"
   fi
+}
+
+verify_no_release_since_ref() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+
+  if ! git merge-base --is-ancestor "$base_ref" "$target_ref" 2>/dev/null; then
+    fail "Base ref '${base_ref}' is not an ancestor of '${target_ref}'. Pull the latest branch and re-run 'pnpm run release'."
+  fi
+
+  local base_version target_version new_tags
+  base_version="$(git show "${base_ref}:package.json" | sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  target_version="$(git show "${target_ref}:package.json" | sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+  if [[ -z "$base_version" || -z "$target_version" ]]; then
+    fail "Could not read package.json version at '${base_ref}' or '${target_ref}'."
+  fi
+  if [[ "$base_version" != "$target_version" ]]; then
+    fail "A release already bumped package.json (${base_version} -> ${target_version}) since ${base_ref:0:10}. Do not re-run an already-released workflow; pull the latest branch and run 'pnpm run release' if you intend to cut another release."
+  fi
+
+  new_tags="$(git tag --merged "$target_ref" --no-merged "$base_ref" 'v*')"
+  if [[ -n "$new_tags" ]]; then
+    fail "A release tag already landed since ${base_ref:0:10}: ${new_tags}. Do not re-run an already-released workflow; pull the latest branch and run 'pnpm run release' if you intend to cut another release."
+  fi
+}
+
+verify_no_new_migrations_since_ref() {
+  local base_ref="$1"
+  local target_ref="${2:-HEAD}"
+
+  if ! git merge-base --is-ancestor "$base_ref" "$target_ref" 2>/dev/null; then
+    fail "Base ref '${base_ref}' is not an ancestor of '${target_ref}'. Pull the latest branch and re-run 'pnpm run release'."
+  fi
+
+  local prisma_migrations clickhouse_migrations
+  prisma_migrations="$(collect_prisma_migrations_between_refs "$base_ref" "$target_ref")"
+  clickhouse_migrations="$(collect_clickhouse_migrations_changed_between_refs "$base_ref" "$target_ref")"
+
+  if [[ -n "$prisma_migrations" || -n "$clickhouse_migrations" ]]; then
+    print_unpromoted_migrations "$prisma_migrations" "$clickhouse_migrations" "$base_ref" "$target_ref"
+    fail "New Postgres/ClickHouse migrations landed after preflight (${base_ref:0:10}..${target_ref}). Pull the branch, confirm they are applied in production, and re-run 'pnpm run release'."
+  fi
+}
+
+push_release_with_rebase_retry() {
+  local target_branch="$1"
+  local tag_name="$2"
+  local next_version="$3"
+  local base_sha="$4"
+  local max_attempts="${5:-3}"
+
+  local attempt remote_sha
+  for ((attempt = 1; attempt <= max_attempts; attempt += 1)); do
+    if git push --atomic origin "HEAD:refs/heads/${target_branch}" "refs/tags/${tag_name}"; then
+      return 0
+    fi
+
+    if (( attempt == max_attempts )); then
+      fail "Failed to push '${target_branch}' and '${tag_name}' after ${max_attempts} attempts."
+    fi
+
+    git fetch --no-tags origin "+refs/heads/${target_branch}:refs/remotes/origin/${target_branch}"
+    remote_sha="$(git rev-parse "origin/${target_branch}")"
+    if [[ "${remote_sha}" == "${base_sha}" ]]; then
+      fail "Push failed even though 'origin/${target_branch}' did not advance (${remote_sha})."
+    fi
+
+    log "'origin/${target_branch}' advanced (${base_sha:0:10} -> ${remote_sha:0:10}) during release; checking migrations and rebasing release commit (attempt ${attempt}/${max_attempts})."
+
+    verify_no_release_since_ref "${base_sha}" "origin/${target_branch}"
+    if [[ "${target_branch}" == "main" ]]; then
+      verify_no_new_migrations_since_ref "${base_sha}" "origin/${target_branch}"
+    fi
+
+    if ! git -c core.hooksPath=/dev/null rebase --onto "origin/${target_branch}" "${base_sha}"; then
+      git rebase --abort || true
+      fail "Could not cleanly rebase release commit onto 'origin/${target_branch}' (${remote_sha}). Re-run 'pnpm run release'."
+    fi
+
+    git tag -f -a "${tag_name}" -m "Release ${next_version}" HEAD
+    base_sha="${remote_sha}"
+  done
 }
 
 confirm_migrations_are_applied() {

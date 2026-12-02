@@ -120,6 +120,7 @@ const projectRoutes: Route[] = [
   { route: "otel/v1/metrics/index", methods: ["POST"] },
   { route: "prompts", methods: ["GET", "POST"] },
   { route: "v2/prompts/index", methods: ["GET", "POST"] },
+  { route: "v3/prompts/index", methods: ["GET"] },
   { route: "v2/prompts/[promptName]/index", methods: ["GET", "DELETE"] },
   {
     route: "v2/prompts/[promptName]/versions/[promptVersion]",
@@ -180,6 +181,8 @@ const orgRoutes: Route[] = [
   { route: "scim/ServiceProviderConfig", methods: ["GET"] },
   { route: "scim/Users/index", methods: ["GET", "POST"] },
   { route: "scim/Users/[id]", methods: ["GET", "PUT", "PATCH", "DELETE"] },
+  { route: "scim/Groups/index", methods: ["GET", "POST"] },
+  { route: "scim/Groups/[id]", methods: ["GET", "PUT", "PATCH", "DELETE"] },
   { route: "integrations/blob-storage/index", methods: ["GET", "PUT"] },
   { route: "integrations/blob-storage/[id]", methods: ["GET", "DELETE"] },
   { route: "unstable/organizations/billable-units", methods: ["GET"] },

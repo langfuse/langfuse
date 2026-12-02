@@ -248,6 +248,9 @@ steps:
         "$ALERTS_PATH" >> "$GITHUB_STEP_SUMMARY"
 
 safe-outputs:
+  github-app:
+    client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+    private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
   # Keep inline: GitHub forbids env here after compilation.
   staged: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode != 'live' }}
   report-failure-as-issue: false
@@ -336,8 +339,6 @@ safe-outputs:
         - "/packages/native/Cargo.lock"
     max-patch-files: 30
     if-no-changes: ignore
-    # Trigger CI with a maintainer token after the bot creates the PR.
-    github-token-for-extra-empty-commit: ${{ secrets.GH_ACCESS_TOKEN }}
   noop:
     report-as-issue: false
 ---

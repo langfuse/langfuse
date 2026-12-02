@@ -16,8 +16,8 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Slider } from "@/src/components/ui/Slider";
 import { Button } from "@/src/components/ui/button";
 import { Label } from "@/src/components/ui/label";
@@ -324,7 +324,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                   }
                   value={selectedPickerValue}
                   options={discoveredModelGroups}
-                  customOption={
+                  getAdditionalOption={() =>
                     connections && connections.length > 0
                       ? CUSTOM_MODEL_OPTION
                       : undefined
@@ -337,6 +337,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                       : "Select a decision model"
                   }
                   emptyMessage="No discovered decision models."
+                  noCapture
                 />
               )}
             </FormField>
@@ -379,6 +380,7 @@ export function DecisionModelGuardrailFields<TFieldValues extends FieldValues>({
                       onBlur={onBlur}
                       options={connectionOptions}
                       emptyMessage="No decision-capable connections available."
+                      noCapture
                     />
                   )}
                 </FormField>

@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Slider } from "@/src/components/ui/Slider";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { SectionHeader } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SectionHeader/SectionHeader";
@@ -160,17 +160,32 @@ function TopicSamplingField({
   );
 }
 
+function liveUpdatesDescription(on: boolean, topicsOff: boolean) {
+  if (topicsOff)
+    return on
+      ? "Topics is off for this project. This map resumes when you turn Topics back on in Settings."
+      : "Topics is off for this project. Turn Topics on in Settings to change live updates.";
+  return on
+    ? "Analyzes new matching traces as they arrive and refits nightly."
+    : "Paused. The map keeps its current topics; new traces aren’t analyzed.";
+}
+
 /** Whether a map takes new traces: on is LIVE, off pauses it; `children` (the sample rate) show while on. */
 function TopicLiveUpdatesField({
   on,
   onChange,
+  topicsOff = false,
   children,
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
+  /** Project-wide Topics processing is off: every map shows paused and locked. */
+  topicsOff?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
+  const live = on && !topicsOff;
+  const description = liveUpdatesDescription(on, topicsOff);
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-3">
@@ -179,20 +194,22 @@ function TopicLiveUpdatesField({
             <label htmlFor={id} className="text-sm leading-none font-bold">
               Live updates
             </label>
-            {on ? (
+            {live ? (
               <Badge text="LIVE" size="sm" color="success" />
             ) : (
               <Badge text="PAUSED" size="sm" color="filled" />
             )}
           </span>
-          <p className="text-muted-foreground text-sm">
-            {on
-              ? "Analyzes new matching traces as they arrive and refits nightly."
-              : "Paused. The map keeps its current topics; new traces aren’t analyzed."}
-          </p>
+          <p className="text-muted-foreground text-sm">{description}</p>
         </div>
-        <Switch id={id} checked={on} onCheckedChange={onChange} />
+        <Switch
+          id={id}
+          checked={live}
+          disabled={topicsOff}
+          onCheckedChange={onChange}
+        />
       </div>
+      {/* The sample rate stays editable while Topics is off, so a map can resume at a new rate. */}
       {on ? children : null}
     </section>
   );

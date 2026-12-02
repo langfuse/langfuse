@@ -99,6 +99,8 @@ type GatewayApiKeyDialogProps = {
   enabledModels: GatewayEnabledModels | undefined;
   /** Why a spend budget cannot be set or changed; undefined when it can. */
   spendBudgetUnavailableReason?: string;
+  /** Links the "model has no price" callout to the Connections & Models overview. */
+  modelsHref?: string;
   errorMessage: string | null;
   isSubmitting: boolean;
   onSubmit: (submission: GatewayApiKeySubmission) => void;
@@ -113,6 +115,7 @@ export function GatewayApiKeyDialog({
   canIssueServiceAccountKeys,
   enabledModels,
   spendBudgetUnavailableReason,
+  modelsHref,
   errorMessage,
   isSubmitting,
   onSubmit,
@@ -214,6 +217,7 @@ export function GatewayApiKeyDialog({
             isSpendBudgetDisabled={disabledFields.includes("spendBudget")}
             spendBudgetLockedReason={spendBudgetLockedReason}
             spendBudgetUnavailableReason={spendBudgetUnavailableReason}
+            modelsHref={modelsHref}
           />
           {errorMessage !== null ? (
             <Banner variant="error" title="Gateway key could not be saved">
@@ -281,6 +285,7 @@ function OptionalSections({
   isSpendBudgetDisabled,
   spendBudgetLockedReason,
   spendBudgetUnavailableReason,
+  modelsHref,
 }: {
   form: UseFormReturn<GatewayApiKeyFormValues>;
   enabledModels: GatewayEnabledModels | undefined;
@@ -288,6 +293,7 @@ function OptionalSections({
   isSpendBudgetDisabled: boolean;
   spendBudgetLockedReason: string;
   spendBudgetUnavailableReason: string | undefined;
+  modelsHref?: string;
 }) {
   const isLocked = (section: GatewayApiKeySection) =>
     (section === "expiration" && isExpirationDisabled) ||
@@ -353,6 +359,7 @@ function OptionalSections({
             subject="key"
             control={form.control}
             disabledReason={spendBudgetDisabledReason}
+            modelsHref={modelsHref}
           />
         );
       case "models":

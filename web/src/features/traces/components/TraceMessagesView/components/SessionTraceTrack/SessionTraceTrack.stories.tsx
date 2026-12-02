@@ -1,8 +1,8 @@
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import preview from "@/.storybook/preview";
 import { SessionTraceTrack } from "./SessionTraceTrack";
 
-const start = Date.parse("2026-03-14T14:00:00.000Z");
+const start = new Date(2026, 2, 14, 14).getTime();
 const minute = 60_000;
 
 function trace(id: string, startMinute: number, durationMinute: number) {
@@ -78,10 +78,11 @@ export const WideActive = meta.story({
       throw new Error("Missing active segment");
     track.style.flex = "0 0 280px";
     track.style.width = "280px";
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const segment = active.getBoundingClientRect();
-    const text = label.getBoundingClientRect();
-    expect(Math.abs(text.left - segment.left - 6)).toBeLessThan(2);
+    await waitFor(() => {
+      const segment = active.getBoundingClientRect();
+      const text = label.getBoundingClientRect();
+      expect(Math.abs(text.left - segment.left - 6)).toBeLessThan(2);
+    });
   },
 });
 

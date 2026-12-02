@@ -13,27 +13,10 @@ This is the canonical shared review checklist for Langfuse.
 - Use `{CLICKHOUSE_REPLICATION_PREFIX}` only for a table engine that should be
   replicated in clustered mode and plain in unclustered mode. Do not apply it
   globally: some tables intentionally use a plain engine in both modes.
-- Every metadata `ALTER` (`ADD`/`DROP`/`MODIFY COLUMN`, `ADD`/`DROP INDEX`) in a
-  new migration must add
-  `{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS alter_sync = 2}`, including files that
-  contain only one `ALTER` — the race is across migration files, not within
-  one. Mutation-generating statements use
-  `{CLICKHOUSE_CLUSTERED_ONLY: SETTINGS mutations_sync = 2}`. `alter_sync`
-  defaults to `1`, so without it the statement returns once the initiating
-  replica has bumped the table's metadata version, and the next migration
-  file's first `ALTER` on that table can hit a replica still on the old
-  version, aborting the run with `code 517` because the replica metadata
-  version is behind the common metadata version. `mutations_sync` does not
-  substitute for `alter_sync`: it governs mutation completion, not metadata
-  propagation. The renderer omits these fragments in unclustered mode. Do not
-  retrofit these settings into already-shipped migrations solely for
-  consistency; preserve historical output unless a forward fix deliberately
-  changes it.
-- Run `prepareMigrations.test.ts` when migrations or their renderer change. It
-  must render both modes with no unresolved tokens and keep both historical
-  outputs byte-for-byte unchanged.
+- Check both rendered modes for literal `alter_sync = 2` on new column and index metadata ALTERs for tables that can be replicated. Check ordering across files in both upgrade and rollback. Use `mutations_sync` when the following step depends on a mutation finishing.
+- Run `prepareMigrations.test.ts` after a migration or renderer change. If a bug fix requires changing frozen SQL (0001–0047), verify the exact rendered differences in both modes before accepting new checksums.
 - Migrations must not use `CREATE OR REPLACE VIEW` (nor `CREATE OR REPLACE TABLE` / `EXCHANGE TABLES`): the atomic replace requires `renameat2`, which fails on NFS-backed self-hosted deployments such as ClickHouse-on-EFS (GitHub issue #14906). Plain views are redefined with `DROP VIEW IF EXISTS <name>;` followed by `CREATE VIEW <name> AS ...` in the same migration file — the migration runner enables `x-multi-statement=true`, and every statement should stay idempotent (`IF EXISTS` / `IF NOT EXISTS`) so a dirty migration can be re-run.
-- Materialized views must never be dropped and recreated while their source table receives inserts — rows written between `DROP` and `CREATE` are silently and permanently missing from the target table. Redefine the SELECT with `ALTER TABLE <mv> MODIFY QUERY ...` instead, altering the target table(s) first when columns change.
+- Materialized views must never be dropped and recreated while their source table receives inserts — rows written between `DROP` and `CREATE` are silently and permanently missing from the target table. Redefine the SELECT with `ALTER TABLE <mv> MODIFY QUERY ...` instead, waiting for the required source and destination column changes on all replicas before switching the query.
 - For rationale and full patterns, see "Langfuse-Specific Rules" in the [`clickhouse-best-practices`](../../clickhouse-best-practices/SKILL.md) skill.
 - When adding new indexes on ClickHouse, ensure that there is a corresponding `MATERIALIZE INDEX` statement in the same migration. The materialization can use `SETTINGS mutations_sync = 2` if they operate on smaller tables, but may timeout otherwise.
 - All ClickHouse queries on project-scoped tables (traces, observations, scores, events, sessions, etc.) must include `WHERE project_id = {projectId: String}` filter to ensure proper tenant isolation and that queries only access data from the intended project.
