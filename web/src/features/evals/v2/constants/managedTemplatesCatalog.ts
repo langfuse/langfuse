@@ -1643,7 +1643,7 @@ Task text: {{task_text}}`,
     },
     {
       key: "agent-execution-quality",
-      name: "Agent execution quality",
+      name: "Assess agent execution quality",
       categories: ["quality", "recommended"],
       icon: "gauge",
       description:
