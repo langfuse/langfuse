@@ -48,7 +48,7 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
        node /opt/nodejs-rpm/test-node-security-fixes.js
    ```
 
-   In the `rpm-installer` stage, replace the `RUN` containing both `dnf --installroot /mnt/rootfs` calls with the command below. Pass all packages in one call so `install-nodejs.sh` can select their patched RPMs. The final RPM check requires the runtime to contain the same Node and full ICU versions tested in the build stage.
+   In the `rpm-installer` stage, replace the `RUN` that installs Node into `/mnt/rootfs` with the command below. The final RPM check requires the runtime to contain the same Node and full ICU versions tested in the build stage.
 
    ```dockerfile
    RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \

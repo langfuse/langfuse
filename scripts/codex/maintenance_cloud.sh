@@ -2,8 +2,7 @@
 
 set -euo pipefail
 
-# shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/../agents/enable-pnpm.sh"
+source scripts/agents/enable-pnpm.sh
 
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/cloud_services.sh"
