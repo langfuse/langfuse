@@ -741,6 +741,9 @@ export const TestCollectionPreviewHover = TestPreviewEscapeInDialog.extend({
       );
       await expect(dialog).toBeVisible();
       const preview = await body.findByTestId("search-bar-token-tooltip");
+      await expect(
+        body.getByRole("checkbox", { name: /^open$/ }),
+      ).toBeChecked();
       const expectInsideViewport = () => {
         const bounds = preview.getBoundingClientRect();
         expect(bounds.top).toBeGreaterThanOrEqual(0);

@@ -30,6 +30,7 @@ export type TokenFacetState = {
 
 export type TokenFacetAction =
   | { kind: "selection"; values: string[] }
+  | { kind: "toggle"; value: string }
   | { kind: "only"; value: string }
   | { kind: "operator"; operator: CheckboxOperator }
   | { kind: "clear" };
@@ -236,17 +237,22 @@ export function applyTokenFacetAction(
   };
   let next: FilterState;
   if (action.kind === "clear") next = [];
-  else if (action.kind === "selection") {
+  else if (action.kind === "selection" || action.kind === "toggle") {
+    const values = new Set(
+      action.kind === "selection" ? action.values : model.value,
+    );
+    if (action.kind === "toggle" && !values.delete(action.value))
+      values.add(action.value);
     // The option list is partial. Checking every known value must preserve
     // the explicit membership predicate instead of broadening it to all rows.
     const preservePositive =
-      action.values.length > 0 &&
+      values.size > 0 &&
       (model.operator === "any of" || model.operator === "all of");
     next = applyCheckboxSelection(
       context,
       model.filters,
       column,
-      action.values,
+      [...values],
       preservePositive ? model.operator : undefined,
     );
   } else if (action.kind === "only") {

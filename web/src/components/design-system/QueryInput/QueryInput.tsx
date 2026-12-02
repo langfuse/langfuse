@@ -35,6 +35,7 @@ import {
 } from "@langfuse/icons";
 
 import { Layer } from "@/src/components/design-system/Layer/Layer";
+import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { InputControl } from "../internal/InputControl/InputControl";
@@ -156,25 +157,6 @@ function moreValuesLabel(hidden: number): string | null {
   return `${hidden} more ${noun}`;
 }
 
-function CollectionValueMark({ included }: { included: boolean }) {
-  if (!included) {
-    return (
-      <span
-        aria-hidden
-        className="border-input inline-flex h-3.5 w-3.5 shrink-0 rounded-sm border"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden
-      className="bg-control-fill text-primary-foreground inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm"
-    >
-      <Check size="sm" />
-    </span>
-  );
-}
-
 function CollectionValuePreview({
   title,
   detail,
@@ -188,7 +170,7 @@ function CollectionValuePreview({
   values: readonly string[];
   included: boolean;
   editable: boolean;
-  onEdit: () => void;
+  onEdit: (valueToToggle?: string) => void;
 }) {
   const shown = values.slice(0, 6);
   const overflow = moreValuesLabel(values.length - shown.length);
@@ -200,20 +182,33 @@ function CollectionValuePreview({
       </span>
       <ul className="mt-1 flex flex-col border-t pt-1">
         {shown.map((value, index) => (
-          <li
-            key={`${index}:${value}`}
-            className="flex h-6 min-w-0 items-center gap-2"
-          >
-            <CollectionValueMark included={included} />
-            <span
-              title=""
+          <li key={`${index}:${value}`}>
+            <label
               className={cn(
-                "min-w-0 flex-1 truncate font-mono",
-                value === "" && "text-muted-foreground italic",
+                "flex h-7 min-w-0 items-center gap-2 rounded-sm",
+                editable && "hover:bg-accent cursor-pointer",
               )}
+              onMouseDown={(event) => {
+                // Keep the preview mounted until the checkbox click opens its picker.
+                event.preventDefault();
+              }}
             >
-              {value || "(empty)"}
-            </span>
+              <Checkbox
+                size="sm"
+                checked={included}
+                disabled={!editable}
+                onCheckedChange={() => onEdit(value)}
+              />
+              <span
+                title=""
+                className={cn(
+                  "min-w-0 flex-1 truncate font-mono",
+                  value === "" && "text-muted-foreground italic",
+                )}
+              >
+                {value || "(empty)"}
+              </span>
+            </label>
           </li>
         ))}
       </ul>
@@ -230,7 +225,7 @@ function CollectionValuePreview({
             // Blurring the editor unmounts this preview before click. Keep focus.
             event.preventDefault();
           }}
-          onClick={onEdit}
+          onClick={() => onEdit()}
         >
           Edit values
         </button>
@@ -261,7 +256,7 @@ function TokenTooltipBody({
   editable: boolean;
   explanation: { subject: string; predicate: string } | null;
   deactivatedNote: string | null;
-  onEdit: () => void;
+  onEdit: (valueToToggle?: string) => void;
 }) {
   const note =
     deactivatedNote === null ? null : (
@@ -583,7 +578,11 @@ function QueryInputEditor({
   areEquivalent: (left: string, right: string) => boolean;
   controller: ReturnType<typeof useQueryInputController>;
   completions: QueryCompletionPlan | null;
-  onEditToken?: (token: QueryToken, anchor: HTMLButtonElement) => void;
+  onEditToken?: (
+    token: QueryToken,
+    anchor: HTMLButtonElement,
+    valueToToggle?: string,
+  ) => void;
   tokenEditor?: { from: number; popupId: string };
 }) {
   const id = React.useId();
@@ -1735,7 +1734,7 @@ function QueryInputEditor({
     };
   }, [measurePositions, removeTargetIdActual, tooltipTargetId]);
 
-  const editCollection = (token: QueryToken) => {
+  const editCollection = (token: QueryToken, valueToToggle?: string) => {
     if (onEditToken === undefined) return;
     const anchor = containerRef.current?.querySelector(
       `[data-segment-id="${CSS.escape(token.id)}"] [data-query-collection]`,
@@ -1744,7 +1743,8 @@ function QueryInputEditor({
     hasInteractedRef.current = true;
     setAutocompleteOpen(false);
     setHoveredTokenId(null);
-    onEditToken(token, anchor);
+    if (valueToToggle === undefined) onEditToken(token, anchor);
+    else onEditToken(token, anchor, valueToToggle);
   };
 
   // Include the visual gap in the collection preview's hover area so the
@@ -1798,8 +1798,9 @@ function QueryInputEditor({
             editable={explainTarget?.error === null}
             explanation={explanation}
             deactivatedNote={tooltipDeactivatedNote}
-            onEdit={() => {
-              if (explainTarget !== null) editCollection(explainTarget);
+            onEdit={(valueToToggle) => {
+              if (explainTarget !== null)
+                editCollection(explainTarget, valueToToggle);
             }}
           />
         </div>
@@ -2032,7 +2033,7 @@ function QueryInputEditor({
 
       {(errorTarget !== null || explanation !== null) &&
         tokenTooltip !== null && (
-          <Layer name="tooltip">
+          <Layer name={collectionPreview ? "popover" : "tooltip"}>
             {collectionPreview ? (
               <DismissableLayer
                 asChild
