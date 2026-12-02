@@ -1,0 +1,17 @@
+name: Docker cache pilot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ai-gateway:
+    uses: ./.github/workflows/_docker-cache-pilot.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      directory: ai-gateway
+      workspace: ${{ vars.LANGFUSE_DOCKER_CACHE_WORKSPACE }}

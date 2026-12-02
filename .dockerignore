@@ -16,3 +16,4 @@ README.md
 ai-gateway/target
 packages/native/target
 packages/native/*.node
+**/.boringcache.toml

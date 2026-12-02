@@ -1,0 +1,43 @@
+name: Build an image with BoringCache
+
+on:
+  workflow_call:
+    inputs:
+      directory:
+        type: string
+        required: true
+      workspace:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-cache-pilot-${{ inputs.directory }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.workspace != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and load the image
+        uses: boringcache/one@6b680206950cc926444c045302370653fae538f1 # v1.50.0
+        env:
+          BORINGCACHE_DEFAULT_WORKSPACE: ${{ inputs.workspace }}
+          BUILD_ID: ${{ github.sha }}
+          NEXT_PUBLIC_BUILD_ID: ${{ github.sha }}
+        with:
+          mode: docker
+          working-directory: ${{ inputs.directory }}
+          trust-policy: publish
+          fail-on-cache-error: true
