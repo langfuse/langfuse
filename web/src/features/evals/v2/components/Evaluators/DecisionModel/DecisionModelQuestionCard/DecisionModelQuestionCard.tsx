@@ -4,7 +4,7 @@ import { Trash2 } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Input } from "@/src/components/ui/input";
 import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
@@ -150,11 +150,10 @@ export function DecisionModelQuestionCard({
           size="wide"
           align="baseline"
           info={
-            <InfoTooltip label="About question types">
-              Choice picks one of a fixed set of labels. Score rates along
-              ordered levels you describe. Yes/no returns the probability that a
-              statement is true. Pick the one your code can act on directly.
-            </InfoTooltip>
+            <InfoHint
+              label="About question types"
+              content="Choice picks one of a fixed set of labels. Score rates along ordered levels you describe. Yes/no returns the probability that a statement is true. Pick the one your code can act on directly."
+            />
           }
         >
           <QuestionTypeSelector
@@ -187,7 +186,17 @@ export function DecisionModelQuestionCard({
           onChange={onChange}
         />
 
-        <FieldRow label="Score name" size="wide" align="baseline">
+        <FieldRow
+          label="Score name"
+          size="wide"
+          align="baseline"
+          info={
+            <InfoHint
+              label="About score names"
+              content="Each question writes its own score under this name. Keep it stable: renaming starts a new score series."
+            />
+          }
+        >
           <div className="flex flex-wrap items-center gap-3">
             <Input
               id={`${id}-score-name`}

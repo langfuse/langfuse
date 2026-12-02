@@ -17,9 +17,9 @@ const organizationQueryResult = vi.hoisted(() => ({
 vi.mock("@/src/components/layouts/header", () => ({
   default: () => null,
 }));
-vi.mock("@/src/components/ui/InfoTooltip/InfoTooltip", () => ({
-  InfoTooltip: ({ children, label }: PropsWithChildren<{ label: string }>) => (
-    <span aria-label={label}>{children}</span>
+vi.mock("@/src/components/design-system/InfoHint/InfoHint", () => ({
+  InfoHint: ({ content, label }: { content: string; label: string }) => (
+    <span aria-label={label}>{content}</span>
   ),
 }));
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
