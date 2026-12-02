@@ -41,6 +41,8 @@ export type ManagedTemplate = {
         variables: Array<{
           name: string;
           defaultMapping: { field: ObservationColumnId };
+          /** Overrides the default `$[0].messages` selector when opened on a trace target (`null` selects all threads). */
+          traceDefaultMapping?: { jsonSelector: string | null };
         }>;
         outputDefinition: PersistedEvalOutputDefinition;
       }
@@ -55,6 +57,8 @@ export type ManagedTemplate = {
         state: Array<{
           key: string;
           defaultMapping: { field: ObservationColumnId };
+          /** Overrides the default `$[0].messages` selector when opened on a trace target (`null` selects all threads). */
+          traceDefaultMapping?: { jsonSelector: string | null };
         }>;
       };
 };

@@ -1,3 +1,5 @@
+import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
+
 import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 
@@ -34,6 +36,47 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
       definition: {
         type: "CODE",
         sourceCodeLanguage: "TYPESCRIPT",
+      },
+    });
+  });
+
+  it("maps agent-execution-quality to the entire threads column when trace evals are available", () => {
+    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
+      ({ key }) => key === "agent-execution-quality",
+    );
+    expect(template).toBeDefined();
+
+    expect(
+      managedTemplateToEvaluatorSetupDraft(template!, {
+        traceEvalsAvailable: true,
+      }),
+    ).toMatchObject({
+      definition: {
+        type: "DECISION_MODEL",
+        variableMapping: [
+          {
+            templateVariable: "input",
+            selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+            jsonSelector: null,
+          },
+        ],
+      },
+    });
+
+    expect(
+      managedTemplateToEvaluatorSetupDraft(template!, {
+        traceEvalsAvailable: false,
+      }),
+    ).toMatchObject({
+      definition: {
+        type: "DECISION_MODEL",
+        variableMapping: [
+          {
+            templateVariable: "input",
+            selectedColumnId: "input",
+            jsonSelector: null,
+          },
+        ],
       },
     });
   });

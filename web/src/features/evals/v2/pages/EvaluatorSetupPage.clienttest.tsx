@@ -1,7 +1,15 @@
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
+} from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
+import {
+  TRACE_TRANSCRIPT_DEFAULT_FIELD,
+  variableFieldsForTarget,
+} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { getEvaluatorNameStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/evaluatorSetupSteps";
@@ -131,12 +139,14 @@ describe("applyEvaluatorSuggestion", () => {
 });
 
 describe("getInitialEvaluatorTargetObject", () => {
-  const managedDraft = (key: string) => {
+  const managedDraft = (key: string, traceEvalsAvailable = false) => {
     const template = MANAGED_TEMPLATES_CATALOG.templates.find(
       (candidate) => candidate.key === key,
     );
     expect(template).toBeDefined();
-    return managedTemplateToEvaluatorSetupDraft(template!);
+    return managedTemplateToEvaluatorSetupDraft(template!, {
+      traceEvalsAvailable,
+    });
   };
 
   it("defaults only explicit trace-target managed templates to traces when trace evals are available", () => {
@@ -148,21 +158,44 @@ describe("getInitialEvaluatorTargetObject", () => {
       "required-tools",
       "tool-call-order",
     ]) {
+      const draft = managedDraft(key, true);
       const target = getInitialEvaluatorTargetObject({
         mode: "create",
         creationSource: { type: "managed", templateKey: key },
-        initialDraft: managedDraft(key),
+        initialDraft: draft,
         traceEvalsAvailable: true,
       });
 
       expect(target).toBe(TopicsTargetObject);
-      expect(
-        createEvaluatorSetupStore({
-          initialEvaluator: managedDraft(key),
-          initialTargetObject: target,
-          mode: "create",
-        }).getState().targetObject,
-      ).toBe(TopicsTargetObject);
+      const store = createEvaluatorSetupStore({
+        initialEvaluator: draft,
+        initialTargetObject: target,
+        mode: "create",
+      });
+      expect(store.getState().targetObject).toBe(TopicsTargetObject);
+
+      if (key === "agent-execution-quality") {
+        expect(
+          variableFieldsForTarget(
+            TopicsTargetObject,
+            store.getState().variableFields,
+          ),
+        ).toEqual({
+          input: {
+            selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+            jsonSelector: null,
+          },
+        });
+      } else if (key === "out-of-scope-decision-model") {
+        expect(
+          variableFieldsForTarget(
+            TopicsTargetObject,
+            store.getState().variableFields,
+          ),
+        ).toEqual({
+          input: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+        });
+      }
     }
   });
 

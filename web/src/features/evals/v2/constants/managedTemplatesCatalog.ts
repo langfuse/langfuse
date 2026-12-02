@@ -1749,7 +1749,13 @@ Task text: {{task_text}}`,
               "Did the agent stop without resolving the request and without handing off to a human, offering a next step, or telling the user they couldn't help?",
           },
         ],
-        state: [{ key: "input", defaultMapping: { field: "input" } }],
+        state: [
+          {
+            key: "input",
+            defaultMapping: { field: "input" },
+            traceDefaultMapping: { jsonSelector: null },
+          },
+        ],
       },
     },
     {

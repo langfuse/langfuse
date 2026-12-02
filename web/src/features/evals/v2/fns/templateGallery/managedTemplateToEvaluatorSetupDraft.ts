@@ -1,10 +1,33 @@
+import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
+
 import type {
   EvaluatorSetupDraft,
   ManagedTemplate,
 } from "@/src/features/evals/v2/types/templateGallery";
 
+function resolveTemplateVariableMapping(
+  templateVariable: string,
+  defaultMapping: { field: string },
+  traceDefaultMapping: { jsonSelector: string | null } | undefined,
+  useTraceDefaultMapping: boolean,
+) {
+  if (useTraceDefaultMapping && traceDefaultMapping) {
+    return {
+      templateVariable,
+      selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+      jsonSelector: traceDefaultMapping.jsonSelector,
+    };
+  }
+  return {
+    templateVariable,
+    selectedColumnId: defaultMapping.field,
+    jsonSelector: null,
+  };
+}
+
 function managedTemplateDefinition(
   evaluator: ManagedTemplate["evaluator"],
+  useTraceDefaultMapping: boolean,
 ): EvaluatorSetupDraft["definition"] {
   switch (evaluator.type) {
     case "LLM_AS_JUDGE":
@@ -16,11 +39,13 @@ function managedTemplateDefinition(
         modelParams: null,
         vars: evaluator.variables.map(({ name }) => name),
         variableMapping: evaluator.variables.map(
-          ({ name, defaultMapping }) => ({
-            templateVariable: name,
-            selectedColumnId: defaultMapping.field,
-            jsonSelector: null,
-          }),
+          ({ name, defaultMapping, traceDefaultMapping }) =>
+            resolveTemplateVariableMapping(
+              name,
+              defaultMapping,
+              traceDefaultMapping,
+              useTraceDefaultMapping,
+            ),
         ),
         outputDefinition: evaluator.outputDefinition,
       };
@@ -37,21 +62,31 @@ function managedTemplateDefinition(
         provider: "",
         model: "",
         vars: evaluator.state.map(({ key }) => key),
-        variableMapping: evaluator.state.map(({ key, defaultMapping }) => ({
-          templateVariable: key,
-          selectedColumnId: defaultMapping.field,
-          jsonSelector: null,
-        })),
+        variableMapping: evaluator.state.map(
+          ({ key, defaultMapping, traceDefaultMapping }) =>
+            resolveTemplateVariableMapping(
+              key,
+              defaultMapping,
+              traceDefaultMapping,
+              useTraceDefaultMapping,
+            ),
+        ),
       };
   }
 }
 
 export function managedTemplateToEvaluatorSetupDraft(
   template: ManagedTemplate,
+  options?: { traceEvalsAvailable?: boolean },
 ): EvaluatorSetupDraft {
+  const useTraceDefaultMapping =
+    Boolean(options?.traceEvalsAvailable) && template.target === "trace";
   return {
     name: template.name,
     description: template.description,
-    definition: managedTemplateDefinition(template.evaluator),
+    definition: managedTemplateDefinition(
+      template.evaluator,
+      useTraceDefaultMapping,
+    ),
   };
 }
