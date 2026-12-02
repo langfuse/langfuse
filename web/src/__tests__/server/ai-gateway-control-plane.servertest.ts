@@ -1396,6 +1396,35 @@ describe("AI gateway control plane", () => {
     });
   });
 
+  describe("Azure managed identity availability reads", () => {
+    it("rejects another organization's admin", async () => {
+      const tenantA = await prepare();
+      const tenantB = await prepare();
+
+      await expect(
+        tenantB.caller.aiGateway.getAzureManagedIdentityAvailability({
+          orgId: tenantA.org.id,
+        }),
+      ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      await expect(
+        tenantB.caller.aiGateway.getAzureManagedIdentityAvailability({
+          orgId: tenantB.org.id,
+        }),
+      ).resolves.toEqual({ enabled: expect.any(Boolean) });
+    });
+
+    it("requires gateway:manage within the organization", async () => {
+      const setup = await prepare();
+      const member = await createCallerForOrganizationRole(setup, Role.MEMBER);
+
+      await expect(
+        member.aiGateway.getAzureManagedIdentityAvailability({
+          orgId: setup.org.id,
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+  });
+
   it("keeps official origins inside a configured host allowlist", async () => {
     const original = {
       NEXT_PUBLIC_LANGFUSE_CLOUD_REGION:
