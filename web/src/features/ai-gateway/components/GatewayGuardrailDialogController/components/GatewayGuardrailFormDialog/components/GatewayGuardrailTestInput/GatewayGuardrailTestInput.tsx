@@ -71,7 +71,7 @@ export function GatewayGuardrailTestInput({
         <div
           ref={backdropRef}
           aria-hidden
-          className={`pointer-events-none absolute inset-0 overflow-hidden text-transparent select-none ${TEXT_LAYER_CLASS}`}
+          className={`ph-no-capture pointer-events-none absolute inset-0 overflow-hidden text-transparent select-none ${TEXT_LAYER_CLASS}`}
         >
           {segments.map((segment, index) =>
             segment.matched ? (

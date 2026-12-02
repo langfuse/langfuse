@@ -1206,7 +1206,9 @@ function TemplateRuleFields({
       allowCustomPrefixes={templateKind === "secrets"}
       onPresetsChange={onPresetsChange}
       onSecretPrefixesChange={onSecretPrefixesChange}
-      errorMessage={presetErrorMessage}
+      errorMessage={presetErrorMessage ?? regexServerErrorMessage}
+      errorCode={presetErrorMessage ? undefined : regexServerErrorCode}
+      onContactSupport={onContactSupport}
     />
   );
 }
@@ -1553,6 +1555,13 @@ function ExternalApiKeyField({
   );
 }
 
+const REGEX_DOCS_LINK_ERROR_CODES = new Set([
+  "unsupported_lookaround",
+  "unsupported_backreference",
+  "unicode_not_allowed",
+  "size_limit_exceeded",
+]);
+
 type PresetMultiSelectFieldProps = {
   availablePresets: readonly GatewayGuardrailPreset[];
   selectedPresets: readonly GatewayGuardrailPreset[];
@@ -1561,6 +1570,8 @@ type PresetMultiSelectFieldProps = {
   onPresetsChange: (presets: GatewayGuardrailPreset[]) => void;
   onSecretPrefixesChange: (prefixes: string[]) => void;
   errorMessage?: string;
+  errorCode?: string;
+  onContactSupport?: () => void;
 };
 
 function PresetMultiSelectField({
@@ -1571,12 +1582,21 @@ function PresetMultiSelectField({
   onPresetsChange,
   onSecretPrefixesChange,
   errorMessage,
+  errorCode,
+  onContactSupport,
 }: PresetMultiSelectFieldProps) {
   const inputId = useId();
   const errorId = useId();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const trimmed = query.trim();
+  const showSupportLink =
+    Boolean(onContactSupport) &&
+    (errorCode === "size_limit_exceeded" ||
+      errorMessage === GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE);
+  const showDocsLink =
+    (errorCode !== undefined && REGEX_DOCS_LINK_ERROR_CODES.has(errorCode)) ||
+    isExternalGuardrailAlternativeError(errorMessage ?? null);
 
   const selectedItems = useMemo<MultiSelectTagOption<string>[]>(
     () => [
@@ -1752,21 +1772,19 @@ function PresetMultiSelectField({
           error={Boolean(errorMessage)}
         />
         {errorMessage ? (
-          <p id={errorId} className="text-destructive text-sm">
-            {errorMessage}
-          </p>
+          <div id={errorId}>
+            <CustomRegexFieldError
+              errorMessage={errorMessage}
+              showDocsLink={showDocsLink}
+              showSupportLink={showSupportLink}
+              onContactSupport={onContactSupport}
+            />
+          </div>
         ) : null}
       </div>
     </div>
   );
 }
-
-const REGEX_DOCS_LINK_ERROR_CODES = new Set([
-  "unsupported_lookaround",
-  "unsupported_backreference",
-  "unicode_not_allowed",
-  "size_limit_exceeded",
-]);
 
 type ContainsWordListFieldProps = {
   value: string;

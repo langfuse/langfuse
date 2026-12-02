@@ -36,11 +36,17 @@ function escapeRegexLiteral(literal: string) {
   return literal.replace(REGEX_META_CHARS, "\\$&");
 }
 
-function getSimpleCasePair(char: string): [string, string] | null {
+function getSimpleCaseClass(
+  char: string,
+): { chars: string; folded: string } | null {
+  // Greek sigma has two lowercase forms (σ medial, ς final); fold all three together.
+  if (char === "Σ" || char === "σ" || char === "ς") {
+    return { chars: "Σσς", folded: "σ" };
+  }
   const lower = char.toLowerCase();
   const upper = char.toUpperCase();
   // Require a round-tripping 1-to-1 pair containing `char` so compiled classes
-  // and dedup agree (excludes ß/SS, İ/i\u0307, ı, ς, ẞ, and titlecase ǅ/ǈ/ǋ/ǲ).
+  // and dedup agree (excludes ß/SS, İ/i\u0307, ı, ẞ, and titlecase ǅ/ǈ/ǋ/ǲ).
   if (
     lower !== upper &&
     (char === lower || char === upper) &&
@@ -49,7 +55,7 @@ function getSimpleCasePair(char: string): [string, string] | null {
     lower.toUpperCase() === upper &&
     upper.toLowerCase() === lower
   ) {
-    return [upper, lower];
+    return { chars: `${upper}${lower}`, folded: lower };
   }
   return null;
 }
@@ -57,8 +63,8 @@ function getSimpleCasePair(char: string): [string, string] | null {
 function escapeContainsWordCaseInsensitive(literal: string) {
   let out = "";
   for (const char of literal) {
-    const pair = getSimpleCasePair(char);
-    out += pair ? `[${pair[0]}${pair[1]}]` : escapeRegexLiteral(char);
+    const group = getSimpleCaseClass(char);
+    out += group ? `[${group.chars}]` : escapeRegexLiteral(char);
   }
   return out;
 }
@@ -66,8 +72,8 @@ function escapeContainsWordCaseInsensitive(literal: string) {
 export function foldContainsWord(value: string) {
   let out = "";
   for (const char of value) {
-    const pair = getSimpleCasePair(char);
-    out += pair ? pair[1] : char;
+    const group = getSimpleCaseClass(char);
+    out += group ? group.folded : char;
   }
   return out;
 }

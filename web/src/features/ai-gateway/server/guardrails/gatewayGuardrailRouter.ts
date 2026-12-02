@@ -19,6 +19,7 @@ import {
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GATEWAY_EXTERNAL_GUARDRAIL_TYPES,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
+  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GatewayExternalGuardrailApiKeySchema,
   GatewayGuardrailAssignmentsInputSchema,
@@ -330,7 +331,10 @@ export const gatewayGuardrailRouter = createTRPCRouter({
   previewRegex: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
-        presets: z.array(GatewayGuardrailPresetSchema).optional(),
+        presets: z
+          .array(GatewayGuardrailPresetSchema)
+          .max(GATEWAY_GUARDRAIL_PRESET_KEYS.length)
+          .optional(),
         secretPrefixes: GatewayGuardrailSecretPrefixesSchema.optional(),
         containsWords: z
           .array(z.string())

@@ -508,8 +508,10 @@ export class GatewayGuardrailService {
       containsWords = parsed.data;
     }
     const patterns = compileGuardrailConfigPatterns({
-      presets: params.presets,
-      secretPrefixes: params.secretPrefixes,
+      presets: params.presets ? [...new Set(params.presets)] : undefined,
+      secretPrefixes: params.secretPrefixes
+        ? [...new Set(params.secretPrefixes)]
+        : undefined,
       containsWords,
       customRegex: params.customRegex,
     });

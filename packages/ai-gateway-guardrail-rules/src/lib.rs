@@ -646,6 +646,7 @@ fn collect_bounded_matches(
     let mut scanned_bytes = 0usize;
     let mut pikevm_steps = 0usize;
     let mut use_hybrid = hybrid.is_some();
+    let mut truncated = false;
 
     while cursor < bytes.len() {
         let remaining = bytes.len() - cursor;
@@ -677,28 +678,32 @@ fn collect_bounded_matches(
                         let next_steps =
                             pikevm_steps.saturating_add(nfa_states.saturating_mul(win_len));
                         if next_steps > MAX_PREVIEW_PIKEVM_STEPS {
-                            return (spans, true);
-                        }
-                        pikevm_steps = next_steps;
-                        let (vm, vm_cache, caps) = match pikevm.as_mut() {
-                            Some(t) => t,
-                            None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
-                                Ok(vm) => {
-                                    let c = vm.create_cache();
-                                    let caps = vm.create_captures();
-                                    pikevm.insert((vm, c, caps))
-                                }
-                                Err(_) => return (spans, true),
-                            },
-                        };
-                        vm.captures(
-                            vm_cache,
-                            Input::new(bytes).range(win_start..matched.end()),
-                            caps,
-                        );
-                        match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
-                            Some(g) => Some((g.start, g.end)),
-                            None => Some((matched.start(), matched.end())),
+                            // Fall back to the outer hybrid span so large keyword lists keep
+                            // reporting hits instead of aborting with zero highlights.
+                            truncated = true;
+                            Some((matched.start(), matched.end()))
+                        } else {
+                            pikevm_steps = next_steps;
+                            let (vm, vm_cache, caps) = match pikevm.as_mut() {
+                                Some(t) => t,
+                                None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
+                                    Ok(vm) => {
+                                        let c = vm.create_cache();
+                                        let caps = vm.create_captures();
+                                        pikevm.insert((vm, c, caps))
+                                    }
+                                    Err(_) => return (spans, true),
+                                },
+                            };
+                            vm.captures(
+                                vm_cache,
+                                Input::new(bytes).range(win_start..matched.end()),
+                                caps,
+                            );
+                            match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
+                                Some(g) => Some((g.start, g.end)),
+                                None => Some((matched.start(), matched.end())),
+                            }
                         }
                     } else {
                         Some((matched.start(), matched.end()))
@@ -758,7 +763,7 @@ fn collect_bounded_matches(
         }
     }
 
-    (spans, false)
+    (spans, truncated)
 }
 
 fn byte_spans_to_utf16(text: &str, byte_spans: &[(usize, usize)]) -> Vec<MatchSpan> {
