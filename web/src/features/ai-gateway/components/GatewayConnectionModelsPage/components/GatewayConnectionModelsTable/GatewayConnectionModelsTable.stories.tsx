@@ -82,6 +82,91 @@ export const WithSeveralApiFormats = meta.story({
   args: vercelModels,
 });
 
+const pricedModelsSample = {
+  ...actions,
+  ...createModelAccess(null),
+  models: [
+    "chat-latest",
+    "codex-auto-review",
+    "gpt-4.1",
+    "gpt-4.1-mini",
+    "gpt-4o",
+    "gpt-5",
+  ],
+  modelPrices: {
+    "gpt-4.1": {
+      modelId: "m1",
+      prices: {
+        input: 0.000002,
+        output: 0.000008,
+        input_cache_read: 0.0000005,
+        input_cache_creation: 0.000002,
+      },
+    },
+    "gpt-4.1-mini": {
+      modelId: "m2",
+      prices: {
+        input: 0.0000004,
+        output: 0.0000016,
+        input_cache_read: 0.0000001,
+      },
+    },
+    "gpt-4o": {
+      modelId: "m3",
+      prices: {
+        input: 0.0000025,
+        output: 0.00001,
+        input_cache_read: 0.00000125,
+      },
+    },
+    "gpt-5": {
+      modelId: "m4",
+      prices: {
+        input: 0.00000125,
+        output: 0.00001,
+        input_cache_read: 0.000000125,
+        output_reasoning: 0.00001,
+      },
+    },
+  },
+  onPriceFilterChange: fn(),
+  onSetModelPrice: fn(),
+};
+
+export const WithMissingPrices = meta.story({
+  args: {
+    ...pricedModelsSample,
+    priceFilter: "all" as const,
+  },
+});
+
+export const FilteredToMissingPrices = meta.story({
+  args: {
+    ...pricedModelsSample,
+    priceFilter: "unpriced" as const,
+  },
+});
+
+export const LoadingPrices = meta.story({
+  args: {
+    ...actions,
+    ...createModelAccess(null),
+    models: ["gpt-4.1", "gpt-4o"],
+    modelPrices: "loading" as const,
+  },
+});
+
+export const ProviderReportedPrices = meta.story({
+  args: {
+    ...actions,
+    connectionName: "openrouter",
+    provider: "OPENROUTER" as const,
+    ...createModelAccess(null),
+    models: ["anthropic/claude-sonnet-4-5", "openai/gpt-5", "x-ai/grok-4"],
+    modelPrices: "provider-reported" as const,
+  },
+});
+
 export const TogglesWhileSaving = meta.story({
   name: "(Test) Toggles while saving",
   args: {
@@ -112,7 +197,7 @@ export const FiltersByApiFormats = meta.story({
     const body = within(canvasElement.ownerDocument.body);
 
     await userEvent.click(
-      canvas.getByRole("combobox", { name: "API formats" }),
+      canvas.getByRole("combobox", { name: "Filter by api formats" }),
     );
     await userEvent.click(
       body.getByRole("option", { name: "OpenAI Decisions" }),
@@ -128,8 +213,8 @@ export const FiltersByApiFormats = meta.story({
     );
 
     await expect(
-      canvas.getByRole("combobox", { name: "API formats" }),
-    ).toHaveTextContent("2 formats");
+      canvas.getByRole("combobox", { name: "Filter by api formats" }),
+    ).toHaveTextContent("OpenAI Decisions, Anthropic Messages");
     await expect(canvas.getByText("anthropic/claude-sonnet-5")).toBeVisible();
     await expect(canvas.getByText("openai/gpt-6-luna-decisions")).toBeVisible();
   },

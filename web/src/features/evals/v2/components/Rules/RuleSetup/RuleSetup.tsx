@@ -1,8 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import type {
-  RuleEvaluatorOption,
-  RuleSetupStore,
-} from "@/src/features/evals/v2/types/rules";
+import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 
 import type { AIAssistedInput } from "@/src/components/ui/AIAssistedInput";
 import { RuleEvaluatorsStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleEvaluatorsStep";
@@ -15,7 +12,6 @@ export function RuleSetup({
   evaluatorOptions,
   evaluatorSearch,
   onEvaluatorSearchChange,
-  store,
   nameAIAssistance,
   onNameStepOpenChange,
 }: {
@@ -24,7 +20,6 @@ export function RuleSetup({
   evaluatorOptions: RuleEvaluatorOption[];
   evaluatorSearch: string;
   onEvaluatorSearchChange: (search: string) => void;
-  store: RuleSetupStore;
   nameAIAssistance: ComponentProps<typeof AIAssistedInput>["aiAssistance"];
   onNameStepOpenChange: (open: boolean) => void;
 }) {
@@ -36,10 +31,8 @@ export function RuleSetup({
         evaluatorOptions={evaluatorOptions}
         search={evaluatorSearch}
         onSearchChange={onEvaluatorSearchChange}
-        store={store}
       />
       <RuleNameStep
-        store={store}
         nameAIAssistance={nameAIAssistance}
         onOpenChange={onNameStepOpenChange}
       />

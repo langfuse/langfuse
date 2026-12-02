@@ -1,4 +1,5 @@
 import type { GatewayProviderName } from "@/src/features/ai-gateway/server/provider/registry";
+import { alibabaCloudModelDiscoveryAdapter } from "./adapters/alibabaCloud";
 import { anthropicModelDiscoveryAdapter } from "./adapters/anthropic";
 import { azureModelDiscoveryAdapter } from "./adapters/azure";
 import { bedrockModelDiscoveryAdapter } from "./adapters/bedrock";
@@ -25,6 +26,7 @@ const MODEL_DISCOVERY_ADAPTERS: Record<
   AZURE: azureModelDiscoveryAdapter,
   GOOGLE_AI_STUDIO: googleAiStudioModelDiscoveryAdapter,
   VERTEX: vertexModelDiscoveryAdapter,
+  ALIBABA_CLOUD: alibabaCloudModelDiscoveryAdapter,
 };
 
 export function getModelDiscoveryAdapter(provider: GatewayProviderName) {

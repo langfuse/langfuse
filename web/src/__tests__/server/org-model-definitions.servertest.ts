@@ -1,4 +1,6 @@
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
+import { env } from "@/src/env.mjs";
+import { env as sharedEnv } from "@langfuse/shared/src/env";
 import {
   makeAPICall,
   makeZodVerifiedAPICall,
@@ -29,7 +31,7 @@ import {
   getObservationsTableWithModelData,
 } from "@langfuse/shared/src/server";
 import { v4 } from "uuid";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 type ModelOwner =
   | { scope: "LANGFUSE" }
@@ -716,6 +718,158 @@ describe("organization model definitions", () => {
 
       const cacheB = createModelCache(orgB.projectId);
       expect(await cacheB.getModel(ids.orgAOnly)).toBeNull();
+    });
+  });
+
+  describe("AI Gateway model price lookup", () => {
+    const originalAllowlist = [
+      ...env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST,
+    ];
+
+    beforeAll(() => {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(
+        orgA.orgId,
+        orgB.orgId,
+      );
+    });
+
+    afterAll(() => {
+      env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.splice(
+        0,
+        env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.length,
+        ...originalAllowlist,
+      );
+    });
+
+    it("matches organization and Langfuse prices in one batch while ignoring project and other-org models", async () => {
+      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const callerB = createCaller(orgB.orgId, orgB.projectId, "OWNER");
+      const unknownModel = `unpriced-${suffix}`;
+
+      const pricesA = await callerA.aiGateway.getModelPrices({
+        orgId: orgA.orgId,
+        models: [sharedName, orgOnlyName, orgBName, unknownModel],
+      });
+      // Org A's organization definition beats Langfuse and ignores project A1's override.
+      expect(pricesA[sharedName]).toEqual({
+        modelId: ids.orgAShared,
+        prices: { input: 0.002 },
+      });
+      expect(pricesA[orgOnlyName]).toEqual({
+        modelId: ids.orgAOnly,
+        prices: { input: 0.004 },
+      });
+      expect(pricesA[orgBName]).toBeUndefined();
+      expect(pricesA[unknownModel]).toBeUndefined();
+
+      const pricesB = await callerB.aiGateway.getModelPrices({
+        orgId: orgB.orgId,
+        models: [sharedName, orgOnlyName, orgBName],
+      });
+      // Org B falls back to Langfuse for the shared name and cannot see Org A's model.
+      expect(pricesB[sharedName]).toEqual({
+        modelId: ids.langfuseShared,
+        prices: { input: 0.003 },
+      });
+      expect(pricesB[orgOnlyName]).toBeUndefined();
+      expect(pricesB[orgBName]).toEqual({
+        modelId: ids.orgBOnly,
+        prices: { input: 0.005 },
+      });
+    });
+
+    it("denies members and viewers from reading gateway model prices", async () => {
+      const member = createCaller(orgA.orgId, orgA.projectId, "MEMBER");
+      const viewer = createCaller(orgA.orgId, orgA.projectId, "VIEWER");
+
+      await expect(
+        member.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        viewer.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("caches org price lookups in Redis and invalidates on org model writes", async () => {
+      const previousCacheFlag = sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED;
+      sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = "true";
+      const callerA = createCaller(orgA.orgId, orgA.projectId, "ADMIN");
+      const cachedModel = `cached-org-model-${suffix}`;
+      let createdId: string | undefined;
+
+      try {
+        // First lookup caches `sharedName` (hit) and `cachedModel` (NOT_FOUND).
+        const before = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName, cachedModel],
+        });
+        expect(before[sharedName]?.modelId).toBe(ids.orgAShared);
+        expect(before[cachedModel]).toBeUndefined();
+
+        // Warm repeat hit returns the same values from Redis without hitting Postgres.
+        const queryRawSpy = vi.spyOn(prisma, "$queryRaw");
+        try {
+          const warm = await callerA.aiGateway.getModelPrices({
+            orgId: orgA.orgId,
+            models: [sharedName, cachedModel],
+          });
+          expect(warm).toEqual(before);
+          expect(queryRawSpy).not.toHaveBeenCalled();
+        } finally {
+          queryRawSpy.mockRestore();
+        }
+
+        // Creating an org definition rotates the org epoch so the new price appears immediately.
+        const created = await callerA.organizationModels.upsert({
+          orgId: orgA.orgId,
+          modelId: null,
+          modelName: cachedModel,
+          matchPattern: exact(cachedModel),
+          pricingTiers: [
+            {
+              name: "Standard",
+              isDefault: true,
+              priority: 0,
+              conditions: [],
+              prices: { input: 0.000001, output: 0.000002 },
+            },
+          ],
+        });
+        createdId = created.id;
+
+        const afterCreate = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [sharedName, cachedModel],
+        });
+        expect(afterCreate[cachedModel]).toEqual({
+          modelId: created.id,
+          prices: { input: 0.000001, output: 0.000002 },
+        });
+
+        // Deleting rotates the org epoch again so the model returns to unpriced immediately.
+        await callerA.organizationModels.delete({
+          orgId: orgA.orgId,
+          modelId: created.id,
+        });
+        createdId = undefined;
+
+        const afterDelete = await callerA.aiGateway.getModelPrices({
+          orgId: orgA.orgId,
+          models: [cachedModel],
+        });
+        expect(afterDelete[cachedModel]).toBeUndefined();
+      } finally {
+        if (createdId) {
+          await prisma.model.deleteMany({ where: { id: createdId } });
+        }
+        sharedEnv.LANGFUSE_CACHE_MODEL_MATCH_ENABLED = previousCacheFlag;
+      }
     });
   });
 });

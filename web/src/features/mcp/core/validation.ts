@@ -25,14 +25,3 @@ export const ParamLimit = z.coerce
   .max(100)
   .default(50)
   .describe("Number of items to return (1-100, default: 50)");
-
-/**
- * Pagination page parameter
- * Defaults to 1
- */
-export const ParamPage = z.coerce
-  .number()
-  .int()
-  .min(1)
-  .default(1)
-  .describe("Page number for pagination (default: 1)");

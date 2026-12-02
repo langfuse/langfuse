@@ -4,6 +4,7 @@ import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
@@ -64,6 +65,7 @@ import {
   GatewayProviderConfigSchema,
 } from "@/src/features/ai-gateway/server/provider/registry";
 import type { GatewayApiFamily } from "@/src/features/ai-gateway/types/gatewayProvider";
+import { isGatewayAzureManagedIdentityEnabled } from "@/src/features/ai-gateway/server/provider/azure";
 import {
   getGatewayBedrockCrossAccountRole,
   getGatewayBedrockExternalId,
@@ -235,7 +237,8 @@ export const aiGatewayRouter = createTRPCRouter({
           connection.provider === "BEDROCK" ||
           connection.provider === "OPENROUTER" ||
           connection.provider === "VERCEL" ||
-          connection.provider === "AZURE"
+          connection.provider === "AZURE" ||
+          connection.provider === "ALIBABA_CLOUD"
         ) {
           return ["OPENAI", "ANTHROPIC"] satisfies GatewayApiFamily[];
         }
@@ -374,6 +377,14 @@ export const aiGatewayRouter = createTRPCRouter({
     .query(({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
       return getGatewayBedrockCrossAccountRole();
+    }),
+
+  /** Whether self-hosted Azure managed identity auth is enabled on this deployment. */
+  getAzureManagedIdentityAvailability: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return { enabled: isGatewayAzureManagedIdentityEnabled() };
     }),
 
   /** Returns the Bedrock IAM external ID for a new or edited connection or guardrail. */
@@ -621,6 +632,27 @@ export const aiGatewayRouter = createTRPCRouter({
       return new GatewayModelCatalogService(ctx.prisma).refreshModels({
         organizationId: input.orgId,
         connectionId: input.id,
+      });
+    }),
+
+  getModelPrices: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        models: z
+          .array(z.string().min(1).max(500))
+          .max(GATEWAY_MODEL_PRICES_BATCH_LIMIT),
+      }),
+    )
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      throwIfNoOrganizationAccess({
+        session: ctx.session,
+        organizationId: input.orgId,
+        scope: "organizationModels:read",
+      });
+      return new GatewayModelCatalogService(ctx.prisma).getModelPrices({
+        organizationId: input.orgId,
+        models: input.models,
       });
     }),
 

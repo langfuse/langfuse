@@ -183,6 +183,14 @@ fn ai_sdk_usage(attributes: &JsonObject, parse_cache: &mut JsonParseCache) -> Us
         let count = usage.get(key).copied().unwrap_or(0.0);
         usage.shift_insert(index, key.to_owned(), count);
     }
+    // A total that is present but null counts as zero, as it does on the TypeScript path; an
+    // absent total stays absent.
+    if attributes
+        .get("ai.usage.tokens")
+        .is_some_and(Value::is_null)
+    {
+        usage.insert("total".to_owned(), 0.0);
+    }
     for (destination, source) in [
         ("input_cached_tokens", "ai.usage.cachedInputTokens"),
         ("output_reasoning_tokens", "ai.usage.reasoningTokens"),
@@ -994,6 +1002,14 @@ mod tests {
                 expected
             );
         }
+        // A null total is a reported zero, unlike the absent total above.
+        let attributes = json!({"gen_ai.usage.input_tokens": 5, "ai.usage.tokens": null});
+        let usage = extract_usage_details(
+            attributes.as_object().unwrap(),
+            "ai",
+            &mut JsonParseCache::default(),
+        );
+        assert_eq!(usage.get("total"), Some(&json!(0)));
         for (aggregate, expected_input, expected_creation) in [(Some(30), 60, 5), (None, 65, 0)] {
             let mut anthropic_usage = json!({
                 "cache_read_input_tokens": 10,

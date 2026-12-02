@@ -25,7 +25,8 @@ import {
   useRowHeightLocalStorage,
 } from "@/src/components/table/data-table-row-height-switch";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
+import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import useLocalStorage from "@/src/components/useLocalStorage";
 import { buildAiContext } from "@/src/features/search-bar/lib/ai-context";
 import {
@@ -61,6 +62,9 @@ export type SampleObservation =
   RouterOutputs["events"]["all"]["observations"][number];
 
 const PAGE_SIZE = 25;
+// Trace samples are the distinct traces in one page of matches, which the
+// detail view never extends; 100 is listCursor's maximum.
+const TRACE_DETAIL_PAGE_SIZE = 100;
 
 const EXAMPLES = [
   {
@@ -181,19 +185,21 @@ export type SampleObservationSelectorBaseProps = {
   targetObject: RuleTargetObject;
 };
 
-/** First matching observation per trace, in match order. */
-function matchingTraces(observations: SampleObservation[]) {
-  const seen = new Set<string>();
-  return observations.filter((observation) => {
-    if (!observation.traceId || seen.has(observation.traceId)) return false;
-    seen.add(observation.traceId);
-    return true;
-  });
+/** Matches grouped by trace, in the order each trace first matches. */
+function groupByTrace(observations: SampleObservation[]) {
+  const groups = new Map<string, SampleObservation[]>();
+  for (const observation of observations) {
+    if (!observation.traceId) continue;
+    const group = groups.get(observation.traceId);
+    if (group) group.push(observation);
+    else groups.set(observation.traceId, [observation]);
+  }
+  return [...groups.values()];
 }
 
 function selectorLayoutClassName(showTraceDetail: boolean) {
   if (showTraceDetail) {
-    return "flex min-h-0 flex-1 flex-col overflow-hidden";
+    return "flex min-h-0 flex-1 flex-col gap-4 overflow-hidden";
   }
   return "flex shrink-0 flex-col gap-6";
 }
@@ -351,7 +357,8 @@ export function SampleObservationSelectorBase(
       filter: effectiveFilters,
       searchQuery,
       searchType,
-      limit: PAGE_SIZE,
+      limit:
+        showTraceDetail && isTraceTarget ? TRACE_DETAIL_PAGE_SIZE : PAGE_SIZE,
     },
     {
       enabled: listMatches,
@@ -455,9 +462,10 @@ export function SampleObservationSelectorBase(
       : undefined;
   const querySettled =
     observationQuery.isSuccess && !observationQuery.isFetching;
+  const traceGroups = groupByTrace(matchingObservations);
   const detailObservations = isTraceTarget
-    ? matchingTraces(matchingObservations)
-    : matchingObservations;
+    ? traceGroups.map(([first]) => first)
+    : traceGroups.flat();
   const detailSelectionToReconcile = querySettled
     ? resolveSelection(detailObservations, selectedObservationId)
     : undefined;
@@ -567,6 +575,7 @@ export function SampleObservationSelectorBase(
   const filterModeControl = (
     <EvaluatorFilterModeDropdown
       mode={filterMode}
+      size={showTraceDetail ? "sm" : "default"}
       onChange={(mode) => {
         if (mode === "builder" && searchQuery !== null) {
           search.applyFilters(filterState);
@@ -576,27 +585,55 @@ export function SampleObservationSelectorBase(
     />
   );
 
+  // The approximate observation count does not see a text search.
+  const observationCount = searchQuery ? null : options.approxTotalCount;
+  // Traces show no count.
+  const sampleCount = isTraceTarget ? null : observationCount;
+  const sampleCountLabel =
+    sampleCount !== null ? formatCount(sampleCount) : null;
+  const sampleTitle = isTraceTarget
+    ? "Matching traces"
+    : "Matching observations";
+  const presetButtons =
+    filterMode === "query"
+      ? examples.map((example) => {
+          const toggle = () => {
+            setFilters((current) =>
+              toggleExampleFilters(current, [...example.filters]),
+            );
+          };
+          return showTraceDetail ? (
+            <TextActionButton
+              key={example.label}
+              text={example.label}
+              icon={example.icon}
+              tone="muted"
+              onClick={toggle}
+            />
+          ) : (
+            <Button
+              key={example.label}
+              type="button"
+              variant="ghost"
+              icon={example.icon}
+              text={example.label}
+              onClick={toggle}
+            />
+          );
+        })
+      : null;
+
   return (
     <div className={selectorLayoutClassName(showTraceDetail)}>
       <section
+        aria-label={showTraceDetail ? filterTitle : undefined}
         className={
           showTraceDetail
-            ? "bg-secondary flex flex-col gap-1 px-4 py-2"
+            ? "bg-card flex shrink-0 flex-col gap-2 rounded-lg border px-2.5 py-2"
             : "flex flex-col gap-2"
         }
       >
-        {showTraceDetail ? (
-          <div className="flex items-center gap-2">
-            <SectionHeader
-              title="Filter"
-              meta={null}
-              description={null}
-              tooltip={filterTooltip}
-              trailing={null}
-            />
-            <div className="ml-auto shrink-0">{filterModeControl}</div>
-          </div>
-        ) : (
+        {showTraceDetail ? null : (
           <SectionHeader
             title={filterTitle}
             meta={null}
@@ -632,39 +669,24 @@ export function SampleObservationSelectorBase(
             queryOnlyColumnIds={queryOnlyColumnIds}
           />
         )}
-        {filterMode === "query" ? (
-          <div
-            className={
-              showTraceDetail ? "flex flex-wrap gap-1" : "flex flex-wrap gap-2"
-            }
-          >
-            {examples.map((example) => (
-              <Button
-                key={example.label}
-                type="button"
-                variant="outline"
-                size="sm"
-                className={
-                  showTraceDetail
-                    ? "gap-1"
-                    : "flex h-8 items-center gap-2 text-sm"
-                }
-                onClick={() => {
-                  setFilters((current) =>
-                    toggleExampleFilters(current, [...example.filters]),
-                  );
-                }}
-              >
-                <example.icon size="base" />
-                <span>{example.label}</span>
-              </Button>
-            ))}
+        {showTraceDetail && (
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+              {presetButtons}
+            </div>
+            <div className="ml-auto shrink-0">{filterModeControl}</div>
           </div>
-        ) : null}
+        )}
+        {!showTraceDetail && presetButtons && (
+          <div className="-ml-3 flex flex-wrap">{presetButtons}</div>
+        )}
       </section>
 
       {showTraceDetail && (
-        <div className="flex min-h-0 flex-1 flex-col border-t">
+        <section
+          aria-label={sampleTitle}
+          className="flex min-h-0 flex-1 flex-col"
+        >
           <div
             ref={
               detailSelectionToReconcile !== undefined
@@ -679,12 +701,17 @@ export function SampleObservationSelectorBase(
           <EvaluatorSampleDetail
             projectId={projectId}
             targetObject={targetObject}
+            title={sampleTitle}
+            count={sampleCountLabel}
             observations={detailObservations}
             selectedObservationId={selectedObservationId}
             pending={observationsPending}
             onSelect={onSelect}
+            filter={effectiveFilters}
+            searchQuery={searchQuery}
+            searchType={searchType}
           />
-        </div>
+        </section>
       )}
       {!showTraceDetail && !isTraceTarget && (
         <section className="flex min-h-0 flex-col gap-2">

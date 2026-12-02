@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   EventsDispatchQueue,
@@ -75,6 +76,7 @@ export async function tickTopicSnapshotSetup(
     if (!state?.traceIds) state = await seed(execution, now);
     return await settle(execution, state, now);
   } catch (error) {
+    if (error instanceof LangfuseNotFoundError) return false;
     const failedTicks = (state?.failedTicks ?? 0) + 1;
     const message = error instanceof Error ? error.message : String(error);
     logger.warn("Topics snapshot summarizing tick failed", {

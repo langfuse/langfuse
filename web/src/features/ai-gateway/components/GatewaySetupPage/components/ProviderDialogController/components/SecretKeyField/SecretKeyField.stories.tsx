@@ -68,6 +68,15 @@ export const Vertex = meta.story({
   },
 });
 
+export const AlibabaCloud = meta.story({
+  args: {
+    provider: "ALIBABA_CLOUD",
+    credential: "",
+    hasSavedKey: false,
+    onCredentialChange: fn(),
+  },
+});
+
 export const KeepSavedKey = meta.story({
   args: {
     provider: "ANTHROPIC",

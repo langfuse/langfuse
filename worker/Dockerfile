@@ -21,10 +21,17 @@ FROM --platform=${TARGETPLATFORM:-linux/amd64} ${BASE_IMAGE} AS base
 # nodejs-full-i18n is required: the RPM Node is a small-ICU build and V8
 # segfaults in Intl.Segmenter (used e.g. by the prisma CLI's output
 # formatting) without the full ICU data.
-RUN dnf -y upgrade && \
-    dnf -y module enable nodejs:24 && \
-    dnf -y install --setopt=install_weak_deps=0 nodejs npm nodejs-full-i18n && \
-    dnf clean all
+# TODO(#21205): remove this pin once nodejs:24 installs from the UBI repo again.
+RUN arch=$(uname -m) && rel=24.22.1-5.module+el9.8.0+25292+33251f3b && \
+    b=https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/$arch/appstream/os/Packages/n && \
+    mkdir -p /opt/nodejs-pin && cd /opt/nodejs-pin && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-libs-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/nodejs-full-i18n-$rel.$arch.rpm && \
+    curl -fsSLO --retry 5 --retry-all-errors $b/npm-11.19.1-1.24.22.1.5.module+el9.8.0+25292+33251f3b.noarch.rpm && \
+    dnf -y upgrade && \
+    dnf -y install --setopt=install_weak_deps=0 --setopt=localpkg_gpgcheck=1 ./*.rpm && \
+    dnf clean all && rm -f npm-*.rpm
 
 FROM --platform=${TARGETPLATFORM:-linux/amd64} base AS build-base
 # Pin turbo to avoid nondeterministic prune output from future patch releases.
@@ -49,13 +56,12 @@ ARG GID=1001
 # wget keeps exec-style container health checks working (e.g. `wget --spider
 # http://127.0.0.1:<port>/...` in ECS task definitions); it links GnuTLS,
 # which follows the host's FIPS mode like OpenSSL does.
-RUN dnf -y --installroot /mnt/rootfs --releasever 9 --setopt=install_weak_deps=0 \
-    --disableexcludes=all \
-    module enable nodejs:24 && \
-    dnf -y --installroot /mnt/rootfs --releasever 9 \
+# TODO(#21205): same pin as the base stage.
+RUN dnf -y --installroot /mnt/rootfs --releasever 9 \
     --setopt=install_weak_deps=0 --setopt=tsflags=nodocs \
+    --setopt=localpkg_gpgcheck=1 \
     --disableexcludes=all \
-    install nodejs nodejs-full-i18n bash coreutils-single sed \
+    install /opt/nodejs-pin/nodejs-*.rpm bash coreutils-single sed \
     tzdata ca-certificates crypto-policies wget && \
     dnf --installroot /mnt/rootfs clean all && \
     rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
@@ -78,17 +84,12 @@ RUN sed 's#/etc/crypto-policies/back-ends/opensslcnf.config#/usr/share/crypto-po
     /mnt/rootfs/etc/pki/tls/openssl.cnf > /mnt/rootfs/etc/pki/tls/openssl-fips.cnf && \
     grep -q '/usr/share/crypto-policies/FIPS/opensslcnf.txt' /mnt/rootfs/etc/pki/tls/openssl-fips.cnf
 
-# dumb-init is not packaged in UBI; install the pinned, checksum-verified
-# static release binary (preserves the semver-covered ENTRYPOINT contract).
-RUN set -eux; \
-    case "${TARGETARCH:-amd64}" in \
-    amd64) di_arch=x86_64; di_sha256=e874b55f3279ca41415d290c512a7ba9d08f98041b28ae7c2acb19a545f1c4df ;; \
-    arm64) di_arch=aarch64; di_sha256=b7d648f97154a99c539b63c55979cd29f005f88430fb383007fe3458340b795e ;; \
-    *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /mnt/rootfs/usr/bin/dumb-init "https://github.com/Yelp/dumb-init/releases/download/v1.2.5/dumb-init_1.2.5_${di_arch}"; \
-    echo "${di_sha256}  /mnt/rootfs/usr/bin/dumb-init" | sha256sum -c -; \
-    chmod 0755 /mnt/rootfs/usr/bin/dumb-init
+# Both images ship the same pinned upstream dumb-init binaries as PID 1.
+RUN --mount=type=bind,source=scripts/docker/dumb-init,target=/tmp/dumb-init \
+    cd /tmp/dumb-init && sha256sum --check SHA256SUMS && \
+    install -m 0755 "dumb-init-${TARGETARCH:-amd64}" /mnt/rootfs/usr/bin/dumb-init && \
+    install -d /mnt/rootfs/usr/share/licenses/dumb-init && \
+    install -m 0644 LICENSE-* /mnt/rootfs/usr/share/licenses/dumb-init/
 
 # The UBI EULA requires every image derived from UBI to include it unmodified.
 # The magic-byte check rejects an HTML error page served in its place.
