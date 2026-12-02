@@ -26,6 +26,12 @@ export type ManagedTemplate = {
   icon: string;
   description: string;
   maintainer: string;
+  /**
+   * Default evaluation scope for the template. Set `"trace"` only when the
+   * evaluator needs the full trace execution context to assess; otherwise
+   * defaults to `"observation"`.
+   */
+  target?: "observation" | "trace";
   /** Sample scores shown on the gallery card, as `name: value` chips. */
   previewScores: Array<{ name: string; value: string }>;
   evaluator:
@@ -42,8 +48,6 @@ export type ManagedTemplate = {
         type: Extract<EvalTemplateType, "CODE">;
         language: EvalTemplateSourceCodeLanguage;
         source: string;
-        /** Trace-scoped code evaluators read `ctx.trace.threads` and require trace evals. */
-        target?: "observation" | "trace";
       }
     | {
         type: Extract<EvalTemplateType, "DECISION_MODEL">;

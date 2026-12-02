@@ -513,7 +513,7 @@ describe("managed evaluator templates catalog", () => {
       const result = await validateCodeEvalSourceWithLanguage({
         source: template.evaluator.source,
         sourceCodeLanguage: template.evaluator.language,
-        traceEvalsAvailable: template.evaluator.target === "trace",
+        traceEvalsAvailable: template.target === "trace",
       });
 
       expect(

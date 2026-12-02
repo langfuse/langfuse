@@ -142,6 +142,7 @@ User message: {{input}}`,
       description:
         "Checks whether the user's request is clearly outside the assistant's defined role or supported scope.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "out_of_scope", value: "False" }],
       evaluator: {
         type: "LLM_AS_JUDGE",
@@ -962,6 +963,7 @@ Input: {{input}}`,
       description:
         "Checks whether the assistant's response is grounded in the results of the tool calls in the transcript.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "groundedness", value: "Grounded" }],
       evaluator: {
         type: "LLM_AS_JUDGE",
@@ -1509,6 +1511,7 @@ Task text: {{task_text}}`,
       description:
         "Returns the probability that the user's request falls outside the scope defined in the system prompt.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "out_of_scope", value: "0.08" }],
       evaluator: {
         type: "DECISION_MODEL",
@@ -1678,6 +1681,7 @@ Task text: {{task_text}}`,
       description:
         "Flags seven agent execution issues—unsupported facts, tool loops, false action claims, unresolved tool errors, vague responses, wrong tool use, and stops without handoff—in one decision-model call.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [
         { name: "has_tool_loop", value: "0.78" },
         { name: "wrong_tool_use", value: "0.24" },
@@ -1756,11 +1760,11 @@ Task text: {{task_text}}`,
       description:
         "Checks that every required tool is called at least once across the trace transcript, in any order.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "Required tool usage", value: "True" }],
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        target: "trace",
         source: `/**
  * Checks whether every required tool was called at least once across all
  * threads of the trace, regardless of call order or extra tool calls.
@@ -1823,11 +1827,11 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
       description:
         "Checks that expected tools are called in order across the trace transcript, allowing consecutive retries of the same tool.",
       maintainer: "langfuse",
+      target: "trace",
       previewScores: [{ name: "Tool call order", value: "True" }],
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        target: "trace",
         source: `/**
  * Checks whether tools were called in the expected order across all threads
  * of the trace. Consecutive calls to the same tool are collapsed so

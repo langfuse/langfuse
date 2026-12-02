@@ -139,13 +139,12 @@ describe("getInitialEvaluatorTargetObject", () => {
     return managedTemplateToEvaluatorSetupDraft(template!);
   };
 
-  it("defaults single-variable and trace-code managed templates to traces when trace evals are available", () => {
+  it("defaults only explicit trace-target managed templates to traces when trace evals are available", () => {
     for (const key of [
       "agent-execution-quality",
       "groundedness",
       "out-of-scope-request",
       "out-of-scope-decision-model",
-      "chat-intent",
       "required-tools",
       "tool-call-order",
     ]) {
@@ -167,7 +166,7 @@ describe("getInitialEvaluatorTargetObject", () => {
     }
   });
 
-  it("keeps observations for multi-variable, experiment, code, scratch, and trace-disabled templates", () => {
+  it("keeps observations for observation-scoped, scratch, and trace-disabled templates", () => {
     expect(
       getInitialEvaluatorTargetObject({
         mode: "create",
@@ -181,6 +180,11 @@ describe("getInitialEvaluatorTargetObject", () => {
     ).toBeUndefined();
 
     for (const key of [
+      "chat-intent",
+      "conversation-signals",
+      "quality-criterion",
+      "topic-decision-model",
+      "pii-leakage",
       "correctness",
       "answer-relevance",
       "context-recall",

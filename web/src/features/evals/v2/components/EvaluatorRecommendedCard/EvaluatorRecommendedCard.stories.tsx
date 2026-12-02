@@ -38,7 +38,7 @@ export const Default = meta.story({
 
 export const SelectsTemplate = meta.story({
   name: "(Test) Selects a recommended template",
-  args: { template, onSelect: fn() },
+  args: { template, onSelect: fn(), traceEvalsAvailable: true },
   play: async ({ canvas, args }) => {
     await userEvent.click(
       canvas.getByRole("button", { name: /Classify chat intent/ }),
@@ -50,7 +50,11 @@ export const SelectsTemplate = meta.story({
 
 export const TraceScope = meta.story({
   name: "(Test) Shows trace scope when trace evals are enabled",
-  args: { template, onSelect: fn(), traceEvalsAvailable: true },
+  args: {
+    template: { ...template, target: "trace" as const },
+    onSelect: fn(),
+    traceEvalsAvailable: true,
+  },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("Trace")).toBeInTheDocument();
   },

@@ -141,7 +141,7 @@ function isLegacyManagedTemplate(
     template.evaluator.type !== EvalTemplateType.DECISION_MODEL &&
     !(
       template.evaluator.type === EvalTemplateType.CODE &&
-      template.evaluator.target === "trace"
+      template.target === "trace"
     )
   );
 }

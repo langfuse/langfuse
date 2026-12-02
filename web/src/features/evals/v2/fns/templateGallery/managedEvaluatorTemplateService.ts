@@ -24,8 +24,7 @@ export const managedEvaluatorTemplateService = {
         (template) =>
           (includeTraceOnly ||
             !(
-              template.evaluator.type === "CODE" &&
-              template.evaluator.target === "trace"
+              template.evaluator.type === "CODE" && template.target === "trace"
             )) &&
           (!query ||
             template.name.toLowerCase().includes(query) ||
