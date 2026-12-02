@@ -1,6 +1,6 @@
 Placeholder for the upstream Node fixes that build.sh backports. Replace it
 with one file per fix, each a nodejs/node commit from the release line's
-branch (for example v24.x), vendored verbatim:
+branch (for example v26.x), vendored verbatim:
 
   git -C <node checkout> format-patch -1 --start-number 2 <commit>
 

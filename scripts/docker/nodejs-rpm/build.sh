@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Disabled; see README.md.
 #
-# Rebuilds Red Hat's nodejs:24 module RPMs from their source RPM with these
+# Rebuilds Red Hat's nodejs:26 module RPMs from their source RPM with these
 # fixes from a newer Node release, vendored verbatim from its release branch:
 #   0002  placeholder: replace with one row per patch, e.g.
 #         nodejs/node@<commit>  CVE-<id>  <what it fixes>
@@ -22,12 +22,12 @@
 #   NODEJS_RPM_CHECK  1 runs the spec's %check test suite (default), 0 skips it
 set -euo pipefail
 
-readonly SRPM_NAME=nodejs-24.21.0-1.module+el9.8.0+24924+cd677006.src.rpm
-readonly SRPM_SHA256=3f5b2604c4b8391235ab4bc3de0e1e2e847fe9cca2167f7b8612fda7874f121e
+readonly SRPM_NAME=nodejs-26.13.1-1.module+el9.9.0+25382+81d1d60a.src.rpm
+readonly SRPM_SHA256=abbb673129e4ecee0d7f0387ac54b151d3e2939d2d4e33d62a4e97343b298f8a
 # UBI's public source repo: no Red Hat subscription needed. Source RPMs are
 # architecture-independent, so the x86_64 path serves every build arch.
 readonly SRPM_URL="https://cdn-ubi.redhat.com/content/public/ubi/dist/ubi9/9/x86_64/appstream/source/SRPMS/Packages/n/${SRPM_NAME}"
-readonly DIST=.module+el9.8.0+24924+cd677006.lf1
+readonly DIST=.module+el9.9.0+25382+81d1d60a.lf1
 readonly -a PATCHES=(
   0002-placeholder.patch
 )
@@ -43,7 +43,7 @@ fi
 
 dnf -y install --setopt=install_weak_deps=0 rpm-build dnf-plugins-core
 # nodejs-packaging, a build dependency, only exists inside the module.
-dnf -y module enable nodejs:24
+dnf -y module enable nodejs:26
 
 mkdir -p "$TOPDIR"
 curl --fail --show-error --silent --location --retry 5 --retry-all-errors \
@@ -59,8 +59,8 @@ for patch in "${PATCHES[@]}"; do
 done
 # Apply after Red Hat's FIPS patch; %autosetup -S git_am applies %patchlist in
 # order with git am, which fails on any patch that does not apply exactly.
-sed -i "s|^0001-fips-disable-options.patch\$|&$(printf '\\n%s' "${PATCHES[@]}")|" "$SPEC"
-sed -i "s|^%changelog\$|&\n* $(LC_ALL=C date -u '+%a %b %d %Y') gage-clickhouse <gage.hainer@clickhouse.com> - 1:24.21.0-1${DIST}\n- Backport upstream Node security fixes: ${PATCHES[*]}\n|" "$SPEC"
+sed -i "s|^0002-Disable-FIPS-options.patch\$|&$(printf '\\n%s' "${PATCHES[@]}")|" "$SPEC"
+sed -i "s|^%changelog\$|&\n* $(LC_ALL=C date -u '+%a %b %d %Y') gage-clickhouse <gage.hainer@clickhouse.com> - 1:26.13.1-1${DIST}\n- Backport upstream Node security fixes: ${PATCHES[*]}\n|" "$SPEC"
 for patch in "${PATCHES[@]}"; do
   grep -qx "$patch" "$SPEC" || { echo "Failed to add ${patch} to ${SPEC}" >&2; exit 1; }
 done

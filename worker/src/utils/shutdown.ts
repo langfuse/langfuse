@@ -41,7 +41,7 @@ import {
 // the worker would otherwise loop across the fleet without ever failing.
 let drainStartedBySignal = false;
 
-export const onShutdown: NodeJS.SignalsListener = async (signal) => {
+export const onShutdown = async (signal: NodeJS.Signals) => {
   logger.info(`Received ${signal}, closing server...`);
   if (!drainPromise) drainStartedBySignal = true;
   await drainAndClose();

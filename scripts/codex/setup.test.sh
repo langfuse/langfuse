@@ -16,9 +16,11 @@ pnpm_log="$tmpdir/pnpm.log"
 
 mkdir -p "$tmpdir/bin" "$repo_copy/scripts/agents" "$repo_copy/scripts/codex"
 
+cp "$repo_root/scripts/agents/enable-pnpm.sh" "$repo_copy/scripts/agents/enable-pnpm.sh"
 cp "$repo_root/scripts/agents/setup.sh" "$repo_copy/scripts/agents/setup.sh"
 cp "$repo_root/scripts/agents/setup-cursor-cloud.sh" "$repo_copy/scripts/agents/setup-cursor-cloud.sh"
 cp "$repo_root/scripts/codex/setup.sh" "$repo_copy/scripts/codex/setup.sh"
+cp "$repo_root/package.json" "$repo_copy/package.json"
 cp "$repo_root/.env.dev.example" "$repo_copy/.env.dev.example"
 cp "$repo_root/.env.test.example" "$repo_copy/.env.test.example"
 
@@ -34,6 +36,10 @@ EOF
 
 cat <<EOF > "$tmpdir/bin/pnpm"
 #!/usr/bin/env bash
+if [[ "\${1:-}" == "--version" ]]; then
+  node -p "require('./package.json').devEngines.packageManager.version"
+  exit 0
+fi
 printf '%s\n' "\$*" >> "$pnpm_log"
 exit 0
 EOF

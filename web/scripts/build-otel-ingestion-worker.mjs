@@ -20,7 +20,7 @@ await build({
   bundle: true,
   format: "cjs",
   platform: "node",
-  target: "node24",
+  target: "node26",
   tsconfig: "tsconfig.json",
   footer: { js: "module.exports = module.exports.default;" },
   sourcemap: false,

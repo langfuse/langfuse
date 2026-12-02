@@ -28,7 +28,7 @@ env:
   # Keep the test job node-version matrices in sync. GitHub does not allow the
   # env context in jobs.<job_id>.name, so matrix jobs use matrix.node-version
   # for their display names.
-  NODE_VERSION: 24
+  NODE_VERSION: 26
   # golang-migrate release installed for ClickHouse migrations. The cache key
   # and scripts/ci/install-golang-migrate.sh both read this value.
   GOLANG_MIGRATE_VERSION: v4.19.1
@@ -917,7 +917,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24]
+        node-version: [26]
         postgres-version: [15]
         deploy-mode: ["", "-azure", "-redis-cluster"]
     steps:
@@ -1146,7 +1146,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [24]
+        node-version: [26]
         postgres-version: [15]
         deploy-mode: ["", "-azure", "-redis-cluster"]
     steps:
@@ -1300,17 +1300,17 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME_READ }}
           password: ${{ secrets.DOCKERHUB_TOKEN_READ }}
-      - name: Use Node.js 24 without cache
+      - name: Use Node.js ${{ env.NODE_VERSION }} without cache
         if: env.CI_CACHE_ALLOWED != 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           package-manager-cache: false
-      - name: Use Node.js 24 with pnpm cache
+      - name: Use Node.js ${{ env.NODE_VERSION }} with pnpm cache
         if: env.CI_CACHE_ALLOWED == 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # zizmor: ignore[cache-poisoning] test job dependency cache only; no released artifacts are built or published from this cached state
         with:
-          node-version: 24
+          node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
           cache-dependency-path: "pnpm-lock.yaml"
       - name: install dependencies
@@ -1396,7 +1396,7 @@ jobs:
       - llm-connections-filter
     # Fork pull requests get no provider secrets, so the live suites cannot run there.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (startsWith(github.ref, 'refs/tags/') || ((github.event_name != 'push' || needs.pre-job.outputs.should_skip != 'true') && (needs.llm-connections-filter.outputs.llm_connections == 'true' || needs.llm-connections-filter.outputs.topics_llm == 'true' || github.event_name == 'workflow_dispatch'))) }}
-    name: test-worker-llm-connections (node24, pg15)
+    name: test-worker-llm-connections (node26, pg15)
     env:
       NODE_ENV: test
     steps:
@@ -1933,6 +1933,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          package-manager-cache: false
+
       - name: Require every planned CI job to pass
         id: set-success-output
         env:

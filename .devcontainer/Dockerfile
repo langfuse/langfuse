@@ -15,12 +15,19 @@ FROM mcr.microsoft.com/devcontainers/universal:6-noble
 # Install golang-migrate for database migrations
 COPY --from=migrate-builder /out/migrate /usr/local/bin/migrate
 
+# Select Node 26 in the universal image's existing nvm installation.
+USER codespace
+ENV PATH="${NVM_DIR}/current/bin:${PATH}"
+RUN bash -c '. "$NVM_DIR/nvm.sh" && nvm install 26 && nvm alias default 26'
+
 # Activate the repo's pinned pnpm through a Corepack release compatible with pnpm 12.
 # Pass --build-arg NODE_USE_ENV_PROXY=1 when building behind a proxy.
 ARG NODE_USE_ENV_PROXY
 RUN npm install --global corepack@0.36.0 \
     && corepack enable \
     && corepack prepare pnpm@12.23.0 --activate
+
+USER root
 
 # Install Clickhouse
 RUN curl https://clickhouse.com/ | sh && \

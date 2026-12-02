@@ -1,14 +1,14 @@
 # Patched nodejs RPMs (disabled)
 
-The web and worker images install Node from Red Hat's `nodejs:24` module RPMs,
-because only that build links the system OpenSSL and its FIPS provider. When
-Red Hat lags behind a Node security release, this directory rebuilds Red Hat's
-signed source RPM with the upstream fixes, and the images install the result
-until Red Hat ships its own errata.
+The web and worker images use Red Hat's `nodejs:26` module RPMs to keep Node
+linked to system OpenSSL and its FIPS provider. This directory is a dormant
+fallback for rebuilding Red Hat's signed source RPM with upstream security
+fixes until Red Hat ships its own errata.
 
-It is currently disabled: Red Hat's `nodejs:24` passes every check in
-`test-node-security-fixes.js`, and the images install it straight from the UBI
-repos.
+Automatic builds and product integration are disabled. Red Hat's `nodejs:26`
+passes every check in `test-node-security-fixes.js`, and the images install it
+straight from the UBI repos. The manual workflow remains available, but its
+placeholder patch must be replaced before a build can succeed.
 
 | File                          | Role                                                                                                              |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -26,10 +26,11 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
 ## Reviving it
 
 1. **Rebase the build.** In `build.sh`, point `SRPM_NAME`, `SRPM_SHA256` and
-   `DIST` at Red Hat's current `nodejs:24` source RPM (keep the `.lf1` suffix
+   `DIST` at Red Hat's current `nodejs:26` source RPM (keep the `.lf1` suffix
    on `DIST`), replace `0002-placeholder.patch` with the new upstream fixes,
    and list them in `PATCHES` and the header. Update the version in the
-   `%changelog` line and the `TAG` in the workflow.
+   `%changelog` line and the `TAG` in the workflow. Check the patch-list
+   insertion point against the new source RPM's spec.
 2. **Extend the test.** Add a check to `test-node-security-fixes.js` per fix
    that fails on Red Hat's build and passes on the patched one.
 3. **Publish.** Uncomment the `pull_request` and `push` triggers in
@@ -62,7 +63,7 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
    `dnf --installroot /mnt/rootfs` calls with this one. `install-nodejs.sh`
    only swaps in patched RPMs for packages named on its command line, and
    needs them all in one call; the `rpm --root` check fails the build if the
-   runtime image got a different `nodejs` than the tested one:
+   runtime image got different Node or full ICU RPMs than the tested ones:
 
    ```dockerfile
    RUN --mount=type=bind,from=nodejs-rpm,source=/rpms,target=/tmp/nodejs-rpms \
@@ -70,14 +71,14 @@ four Node 24.22.1 fixes on Red Hat's `nodejs-24.21.0-1`.
        nodejs nodejs-libs npm nodejs-full-i18n openssl-fips-provider openssl-fips-provider-so \
        bash coreutils-single sed \
        tzdata ca-certificates crypto-policies wget && \
-       test "$(rpm --root /mnt/rootfs -q nodejs)" = "$(rpm -q nodejs)" && \
+       test "$(rpm --root /mnt/rootfs -q nodejs nodejs-full-i18n)" = "$(rpm -q nodejs nodejs-full-i18n)" && \
        dnf --installroot /mnt/rootfs clean all && \
        rm -rf /mnt/rootfs/var/cache /mnt/rootfs/var/log/dnf*
    ```
 
 ## Disabling it again
 
-Once Red Hat ships a newer `nodejs:24`, `install-nodejs.sh` installs it and
+Once Red Hat ships a newer `nodejs:26`, `install-nodejs.sh` installs it and
 logs `Red Hat's nodejs ... is newer than the patched ...`. If the image build
 still passes `test-node-security-fixes.js`, undo steps 3 and 4 and keep the
 new checks in the test.

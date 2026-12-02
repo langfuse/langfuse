@@ -35,7 +35,7 @@ def main() -> None:
         )
 
     upsert_lambda(
-        NODE_FUNCTION, "nodejs24.x", "code-based-eval-handler.handler", node_zip
+        NODE_FUNCTION, "nodejs26.x", "code-based-eval-handler.handler", node_zip
     )
     upsert_lambda(
         PYTHON_FUNCTION,
@@ -66,7 +66,14 @@ def upsert_lambda(
 ) -> None:
     encoded_zip = base64.b64encode(zip_path.read_bytes()).decode("ascii")
 
-    if function_exists(function_name):
+    current_runtime = get_function_runtime(function_name)
+    if current_runtime is not None:
+        if current_runtime != runtime:
+            request(
+                "PUT",
+                f"/2015-03-31/functions/{function_name}/configuration",
+                {"Runtime": runtime},
+            )
         request(
             "PUT",
             f"/2015-03-31/functions/{function_name}/code",
@@ -89,13 +96,13 @@ def upsert_lambda(
     )
 
 
-def function_exists(function_name: str) -> bool:
+def get_function_runtime(function_name: str) -> str | None:
     try:
-        request("GET", f"/2015-03-31/functions/{function_name}")
-        return True
+        response = request("GET", f"/2015-03-31/functions/{function_name}")
+        return json.loads(response)["Configuration"]["Runtime"]
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            return False
+            return None
         raise
 
 
