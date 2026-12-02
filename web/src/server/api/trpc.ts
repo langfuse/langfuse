@@ -417,7 +417,11 @@ const enforceUserIsAuthedAndProjectMember = t.middleware(async (opts) => {
     projectId,
   });
   addUserToSpan(
-    { projectId, orgId: sessionProject.organization.id },
+    {
+      projectId,
+      orgId: sessionProject.organization.id,
+      plan: sessionProject.organization.plan,
+    },
     ctx.requestSpan,
   );
 

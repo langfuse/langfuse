@@ -14,7 +14,7 @@ import {
 } from "@/src/components/ui/form";
 import { api, reportNonTrpcError } from "@/src/utils/api";
 import { useMemo, useState, useRef } from "react";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { CodeMirrorEditor } from "@/src/components/editor/CodeMirrorEditor";
 import {
   DatasetNameSchema,

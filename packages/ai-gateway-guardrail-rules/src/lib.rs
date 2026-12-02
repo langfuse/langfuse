@@ -10,7 +10,7 @@
 //! (control plane); no limits are hardcoded in the WebAssembly module or
 //! enforced in [`compile_set`] / [`compile_captures`] (gateway).
 use regex_automata::{
-    Input, MatchKind,
+    Input, MatchKind, PatternID,
     hybrid::{dfa as hybrid_dfa, regex as hybrid_regex},
     nfa::thompson::{self, pikevm::PikeVM},
 };
@@ -538,6 +538,10 @@ const MAX_PREVIEW_MATCHES: usize = 200;
 const MAX_PREVIEW_SCAN_BYTES: usize = 512 * 1024;
 const PREVIEW_DFA_CACHE_CAPACITY: usize = 1024 * 1024;
 const MAX_PREVIEW_PIKEVM_STEPS: usize = 1_000_000;
+const MAX_PREVIEW_CAPTURE_STEPS: usize = 4_000_000;
+/// Named capture group used by boundary-wrapped generated patterns so preview
+/// highlights only the matched token, matching the gateway's `for_each_match`.
+const MATCH_CAPTURE_GROUP_NAME: &str = "__lf_match";
 
 /// Validates `pattern` against `max_bytes` and returns non-empty matches in
 /// `text` as UTF-16 code-unit offsets.
@@ -626,14 +630,23 @@ fn collect_bounded_matches(
 ) -> (Vec<(usize, usize)>, bool) {
     let bytes = text.as_bytes();
     let nfa_states = fwd_nfa.states().len().max(1);
+    let has_match_group = fwd_nfa
+        .group_info()
+        .to_index(PatternID::ZERO, MATCH_CAPTURE_GROUP_NAME)
+        .is_some();
     let hybrid = build_preview_hybrid(hir, max_bytes);
     let mut hybrid_cache = hybrid.as_ref().map(hybrid_regex::Regex::create_cache);
-    let mut pikevm: Option<(PikeVM, regex_automata::nfa::thompson::pikevm::Cache)> = None;
+    let mut pikevm: Option<(
+        PikeVM,
+        regex_automata::nfa::thompson::pikevm::Cache,
+        regex_automata::util::captures::Captures,
+    )> = None;
 
     let mut spans = Vec::new();
     let mut cursor = 0usize;
     let mut scanned_bytes = 0usize;
     let mut pikevm_steps = 0usize;
+    let mut capture_steps = 0usize;
     let mut use_hybrid = hybrid.is_some();
 
     while cursor < bytes.len() {
@@ -646,15 +659,56 @@ fn collect_bounded_matches(
         }
 
         let input = Input::new(bytes).range(cursor..);
-        let found = if use_hybrid {
+        let found: Option<(usize, usize)> = if use_hybrid {
             let re = hybrid.as_ref().expect("hybrid present when use_hybrid");
             let cache = hybrid_cache
                 .as_mut()
                 .expect("cache present when use_hybrid");
             match re.try_search(cache, &input) {
-                Ok(found) => {
+                Ok(Some(matched)) => {
                     scanned_bytes = scanned_bytes.saturating_add(remaining);
-                    found
+                    if has_match_group {
+                        // Step back one char when matched after `cursor` so `^` cannot
+                        // spuriously match at `matched.start()` and drop a leading boundary char.
+                        let win_start = if matched.start() == cursor {
+                            cursor
+                        } else {
+                            text.floor_char_boundary(matched.start().saturating_sub(1))
+                        };
+                        let win_len = matched.end().saturating_sub(win_start);
+                        let next_steps =
+                            capture_steps.saturating_add(nfa_states.saturating_mul(win_len));
+                        if next_steps > MAX_PREVIEW_CAPTURE_STEPS {
+                            return (spans, true);
+                        }
+                        capture_steps = next_steps;
+                        let (vm, vm_cache, caps) = match pikevm.as_mut() {
+                            Some(t) => t,
+                            None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
+                                Ok(vm) => {
+                                    let c = vm.create_cache();
+                                    let caps = vm.create_captures();
+                                    pikevm.insert((vm, c, caps))
+                                }
+                                Err(_) => return (spans, true),
+                            },
+                        };
+                        vm.captures(
+                            vm_cache,
+                            Input::new(bytes).range(win_start..matched.end()),
+                            caps,
+                        );
+                        match caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME) {
+                            Some(g) => Some((g.start, g.end)),
+                            None => Some((matched.start(), matched.end())),
+                        }
+                    } else {
+                        Some((matched.start(), matched.end()))
+                    }
+                }
+                Ok(None) => {
+                    scanned_bytes = scanned_bytes.saturating_add(remaining);
+                    None
                 }
                 Err(_) => {
                     use_hybrid = false;
@@ -667,30 +721,42 @@ fn collect_bounded_matches(
                 return (spans, true);
             }
             pikevm_steps = next_steps;
-            let (vm, cache) = match pikevm.as_mut() {
-                Some(pair) => pair,
+            let (vm, vm_cache, caps) = match pikevm.as_mut() {
+                Some(t) => t,
                 None => match PikeVM::new_from_nfa(fwd_nfa.clone()) {
                     Ok(vm) => {
-                        let cache = vm.create_cache();
-                        pikevm.insert((vm, cache))
+                        let c = vm.create_cache();
+                        let caps = vm.create_captures();
+                        pikevm.insert((vm, c, caps))
                     }
                     Err(_) => return (spans, true),
                 },
             };
-            vm.find(cache, input)
+            if has_match_group {
+                vm.captures(vm_cache, input, caps);
+                caps.get_match().map(|full| {
+                    caps.get_group_by_name(MATCH_CAPTURE_GROUP_NAME)
+                        .map_or((full.start(), full.end()), |g| (g.start, g.end))
+                })
+            } else {
+                vm.find(vm_cache, input).map(|m| (m.start(), m.end()))
+            }
         };
 
-        let Some(matched) = found else {
+        let Some((start, end)) = found else {
             break;
         };
-        if matched.start() < matched.end() {
-            spans.push((matched.start(), matched.end()));
-            cursor = matched.end();
+        if start < end {
+            spans.push((start, end));
+            cursor = if end > cursor {
+                end
+            } else {
+                cursor.saturating_add(text[cursor..].chars().next().map_or(1, char::len_utf8))
+            };
         } else {
             // Defense-in-depth: empty matches are rejected at validation time,
             // but advance by one UTF-8 character so the loop always makes progress.
-            let next_char = text[cursor..].chars().next().map_or(1, char::len_utf8);
-            cursor = cursor.saturating_add(next_char);
+            cursor = cursor.saturating_add(text[cursor..].chars().next().map_or(1, char::len_utf8));
         }
     }
 
@@ -1006,6 +1072,32 @@ mod tests {
         let lazy = preview(r"x+?y", "xxxy", RULE_LIMIT_BYTES);
         assert!(lazy.valid && !lazy.truncated);
         assert_eq!(lazy.matches, vec![MatchSpan { start: 0, end: 4 }]);
+
+        // Boundary-wrapped `__lf_match` patterns report only the inner group and resume after it.
+        let boundary = preview(
+            r"(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:[Zz][Üü]rich|기밀문서|foo|bar))(?:$|[^A-Za-z0-9_])",
+            "😀 zürich, Zürichsee, 기밀문서를, foo,bar",
+            RULE_LIMIT_BYTES,
+        );
+        assert!(boundary.valid && !boundary.truncated);
+        let utf16: Vec<u16> = "😀 zürich, Zürichsee, 기밀문서를, foo,bar"
+            .encode_utf16()
+            .collect();
+        let hits: Vec<String> = boundary
+            .matches
+            .iter()
+            .map(|m| String::from_utf16(&utf16[m.start..m.end]).unwrap())
+            .collect();
+        assert_eq!(hits, vec!["zürich", "기밀문서", "foo", "bar"]);
+
+        // Capture extraction also respects MAX_PREVIEW_PIKEVM_STEPS on large matches.
+        let heavy_capture = preview(
+            r"(?<__lf_match>a{2000}a*)",
+            &"a".repeat(4_000),
+            RULE_LIMIT_BYTES,
+        );
+        assert!(heavy_capture.valid);
+        assert!(heavy_capture.truncated);
 
         // Pathological leftmost-first alternation stops once the scan budget is exhausted.
         let mut alts = Vec::new();

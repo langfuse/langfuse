@@ -5,7 +5,7 @@ import Image from "next/image";
 import { type IconComponent } from "@langfuse/icons";
 import { ActionButton } from "@/src/components/ActionButton";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 
 export interface ValueProposition {
@@ -203,9 +203,10 @@ export function SplashScreen({
                       <>
                         {" "}
                         <span className="inline-flex align-middle">
-                          <InfoTooltip label={step.descriptionInfo.label}>
-                            {step.descriptionInfo.text}
-                          </InfoTooltip>
+                          <InfoHint
+                            label={step.descriptionInfo.label}
+                            content={step.descriptionInfo.text}
+                          />
                         </span>
                       </>
                     )}

@@ -218,13 +218,13 @@ pub fn hello(source: String) {
     metrics::counter!("langfuse.native.hello_calls", "source" => source).increment(1);
 }
 
-/// Identify the rule that explains the entire stored input difference.
+/// Identify the rule that explains the entire difference between two stored inputs or outputs.
 #[napi(ts_return_type = "Promise<string | null>")]
-pub fn shadow_input_mismatch_rule(
+pub fn shadow_mismatch_rule(
     ts: String,
     rust: String,
 ) -> AsyncTask<native_task::OwnedTask<Option<String>>> {
     AsyncTask::new(native_task::OwnedTask::new(move || {
-        Ok(otel_media::input_mismatch_rule(&ts, &rust).map(str::to_owned))
+        Ok(otel_media::mismatch_rule(&ts, &rust).map(str::to_owned))
     }))
 }

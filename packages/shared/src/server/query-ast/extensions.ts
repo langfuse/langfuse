@@ -50,6 +50,7 @@ import {
   ArrayIndexNode,
   ArrayJoinNode,
   FinalTableNode,
+  GroupingSetsNode,
   LimitByNode,
   MetadataPrefilterNode,
   ParametricAggregateNode,
@@ -204,22 +205,62 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
   return aggregate("uniqCombined", [value]);
 }
 
+/**
+ * ClickHouse `GROUPING SETS ((a, b), (a))`, the one item of a GROUP BY:
+ * `.groupBy((eb) => [groupingSets([[eb.ref("t.a"), eb.ref("t.b")], [eb.ref("t.a")]])])`.
+ * Each set groups the rows on its own; the result holds the rows of every
+ * set; an empty set `[]` is the grand total. Anywhere else, or beside another
+ * GROUP BY key, the compile throws.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function groupingSets(
+  sets: ReadonlyArray<ReadonlyArray<Expression<unknown>>>,
+): ChExpression<unknown> {
+  if (sets.length === 0) {
+    throw new QueryCompileError(
+      "groupingSets needs at least one set; write [[]] for the grand total only.",
+    );
+  }
+  return new ExpressionWrapper(
+    asOperationNode(
+      GroupingSetsNode.create(
+        sets.map((set) => set.map((key) => key.toOperationNode())),
+      ),
+    ),
+  );
+}
+
+/**
+ * ClickHouse `grouping(a, b)` under {@link groupingSets}: a bit per argument,
+ * the first argument the highest, set when the row's set does not group by
+ * that key (`grouping(b)` is 1 on the rows of set `(a)`). A rolled-up key
+ * reads its type's default there, `''` for a String, so `grouping` tells
+ * those rows apart from a real `''`. ClickHouse rejects an argument that is
+ * not a GROUP BY key.
+ *
+ * @example
+ * // groupingSets([[a, b], [a], []]) → grouping(a, b)
+ * // (a, b) rows: 0 · (a) rows: 1 · () grand total: 3
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
+ */
+export function grouping(
+  ...columns: Expression<unknown>[]
+): ChExpression<number> {
+  return functionCall("grouping", columns);
+}
+
 /** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
-export function count(): ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  number
-> {
-  return new ExpressionWrapper(AggregateFunctionNode.create("count", []));
+export function count(): ChExpression<number> {
+  return aggregate("count", []);
 }
 
 /** ClickHouse `medianExact(expression)`. */
 export function medianExact(
   expression: Expression<unknown>,
-): ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, number> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("medianExact", [expression.toOperationNode()]),
-  );
+): ChExpression<number> {
+  return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
@@ -230,19 +271,9 @@ export function dateDiff(
   start: Expression<unknown>,
   end: Expression<unknown>,
 ): ChExpression<number> {
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    // ClickHouse requires the unit to be a constant, so it is inlined rather
-    // than bound. `DateDiffUnit` keeps it to known keywords.
-    FunctionNode.create("dateDiff", [
-      ValueNode.createImmediate(unit),
-      start.toOperationNode(),
-      end.toOperationNode(),
-    ]),
-  );
+  // ClickHouse requires the unit to be a constant, so it is inlined rather
+  // than bound. `DateDiffUnit` keeps it to known keywords.
+  return functionCall("dateDiff", [literal(unit), start, end]);
 }
 
 /**
@@ -264,7 +295,7 @@ function subscript<V>(
   key: string | Expression<string>,
   metadataLookup: boolean,
 ): ChExpression<V> {
-  return new ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, V>(
+  return new ExpressionWrapper(
     asOperationNode(
       ArrayIndexNode.create(
         container.toOperationNode(),
@@ -277,39 +308,25 @@ function subscript<V>(
 
 /**
  * Sum of the map values whose key contains `needle`, case-insensitively:
- * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`.
- * The lambda is built as a `->` binary operation; Kysely has no lambda node.
- * Pass a code constant as `literal(...)` so it is inlined.
+ * `arraySum(mapValues(mapFilter(x -> positionCaseInsensitive(x.1, needle) > 0, map)))`,
+ * the lambda parameter named as {@link mapFilter} names it. Pass a code
+ * constant as `literal(...)` so it is inlined.
  */
 export function sumMapValuesWhereKeyContains(
-  map: Expression<Record<string, unknown>>,
+  map: Expression<Record<string, number>>,
   needle: Expression<string>,
 ): ChExpression<number> {
-  // `positionCaseInsensitive(x.1, needle) > 0`
-  const keyMatches = BinaryOperationNode.create(
-    FunctionNode.create("positionCaseInsensitive", [
-      qualifiedColumn("x", "1"),
-      needle.toOperationNode(),
-    ]),
-    OperatorNode.create(">"),
-    ValueNode.createImmediate(0),
-  );
-  // `x -> <keyMatches>`
-  const lambda = BinaryOperationNode.create(
-    ColumnNode.create("x"),
-    OperatorNode.create("->"),
-    keyMatches,
-  );
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
-    FunctionNode.create("arraySum", [
-      FunctionNode.create("mapValues", [
-        FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
-      ]),
-    ]),
+  return arraySum(
+    mapValues(
+      mapFilter(
+        (entry) =>
+          greaterThan(
+            positionCaseInsensitive(tupleElement(entry, "1"), needle),
+            literal(0),
+          ),
+        map,
+      ),
+    ),
   );
 }
 
@@ -997,6 +1014,13 @@ export function byteLength(
   return functionCall("length", [expression]);
 }
 
+/** ClickHouse `lengthUTF8(expression)`: length of a String in code points. */
+export function lengthUTF8(
+  expression: Expression<string>,
+): ChExpression<number> {
+  return functionCall("lengthUTF8", [expression]);
+}
+
 /** ClickHouse `xxHash32(expression)`. */
 export function xxHash32(expression: Expression<string>): ChExpression<number> {
   return functionCall("xxHash32", [expression]);
@@ -1312,6 +1336,20 @@ export function tupleIn(
   );
 }
 
+/** `left > right`. */
+function greaterThan(
+  left: Expression<unknown>,
+  right: Expression<unknown>,
+): ChExpression<SqlBool> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      left.toOperationNode(),
+      OperatorNode.create(">"),
+      right.toOperationNode(),
+    ),
+  );
+}
+
 /** `expression != ''`, with the empty string inlined rather than bound. */
 function nonEmpty(expression: Expression<string>): ChExpression<SqlBool> {
   return new ExpressionWrapper(
@@ -1329,13 +1367,7 @@ export function argMaxIf<T>(
   by: Expression<unknown>,
   condition: Expression<SqlBool>,
 ): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("argMaxIf", [
-      value.toOperationNode(),
-      by.toOperationNode(),
-      condition.toOperationNode(),
-    ]),
-  );
+  return aggregate("argMaxIf", [value, by, condition]);
 }
 
 /**
