@@ -9,7 +9,6 @@ import { cn } from "@/src/utils/tailwind";
 const disabledActionTooltipVariants = cva("relative inline-flex", {
   variants: {
     width: {
-      /** Match a dialog footer action that stretches on narrow screens. */
       fill: "w-full sm:w-auto",
       full: "w-full",
     },
