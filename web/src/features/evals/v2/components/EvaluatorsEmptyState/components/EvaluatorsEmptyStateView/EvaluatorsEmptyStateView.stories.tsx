@@ -28,7 +28,7 @@ export const SelectsAStartingPoint = meta.story({
   },
   play: async ({ canvas, args }) => {
     await userEvent.click(
-      canvas.getByRole("button", { name: /Rate Customer Frustration/ }),
+      canvas.getByRole("button", { name: /Judge on One Quality Criterion/ }),
     );
     await expect(args.onSelectTemplate).toHaveBeenCalledWith(startingPoints[2]);
   },
