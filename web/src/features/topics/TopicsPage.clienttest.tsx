@@ -68,6 +68,9 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => state.capture,
 }));
 
+vi.mock("./useTopicFacetUpdates", () => ({
+  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+}));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
 }));

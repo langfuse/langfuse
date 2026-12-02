@@ -20,6 +20,7 @@ jobs:
   sync:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15
+    environment: pr-automation
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -86,13 +87,37 @@ jobs:
           git diff --check -- "$GENERATED_FILE"
           echo "has_changes=true" >> "$GITHUB_OUTPUT"
 
-      - name: Create or update pull request
+      - name: Create PR automation GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.PR_AUTOMATION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PR_AUTOMATION_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Close stale skill refresh pull request
+        if: steps.changes.outputs.has_changes == 'false'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          set -euo pipefail
+          pr_numbers="$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f base=main -f head="$GITHUB_REPOSITORY_OWNER:$BOT_BRANCH" \
+            --jq '.[].number')"
+          while IFS= read -r pr_number; do
+            if [ -n "$pr_number" ]; then
+              gh pr close "$pr_number" --repo "$GITHUB_REPOSITORY"
+            fi
+          done <<< "$pr_numbers"
+
+      - name: Create or update skill refresh pull request
         if: steps.changes.outputs.has_changes == 'true'
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
         env:
           HUSKY: "0"
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           branch: ${{ env.BOT_BRANCH }}
           base: main
           add-paths: |

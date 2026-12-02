@@ -8,7 +8,7 @@ import ContainerPage from "@/src/components/layouts/ContainerPage";
 import { ActionButton } from "@/src/components/ActionButton";
 import { SubHeader } from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import {
   onboardingApiKeyCreateInput,
   onboardingApiKeyHint,
@@ -79,9 +79,10 @@ export const TracingSetup = ({
                   {" "}
                   {keyHint.sentence}{" "}
                   <span className="inline-flex align-middle">
-                    <InfoTooltip label={keyHint.tooltip.label}>
-                      {keyHint.tooltip.text}
-                    </InfoTooltip>
+                    <InfoHint
+                      label={keyHint.tooltip.label}
+                      content={keyHint.tooltip.text}
+                    />
                   </span>
                 </>
               )}

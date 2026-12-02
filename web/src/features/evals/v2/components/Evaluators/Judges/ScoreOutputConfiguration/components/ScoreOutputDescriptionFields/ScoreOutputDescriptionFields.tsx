@@ -3,7 +3,7 @@ import { ChevronDown } from "@langfuse/icons";
 
 import { Label } from "@/src/components/ui/label";
 import { Textarea } from "@/src/components/ui/textarea";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { cn } from "@/src/utils/tailwind";
 import {
   DEFAULT_REASONING_DESCRIPTION,
@@ -20,15 +20,15 @@ function DescriptionLabel({
   disabled: boolean;
 }) {
   return (
-    <Label className="flex items-center gap-1.5">
-      {children}
-      <span className="text-muted-foreground font-normal">(optional)</span>
+    <div className="flex items-center gap-1.5">
+      <Label>
+        {children}
+        <span className="text-muted-foreground font-normal"> (optional)</span>
+      </Label>
       {!disabled ? (
-        <InfoTooltip label={`About ${children.toLowerCase()}`}>
-          {tooltip}
-        </InfoTooltip>
+        <InfoHint label={`About ${children.toLowerCase()}`} content={tooltip} />
       ) : null}
-    </Label>
+    </div>
   );
 }
 

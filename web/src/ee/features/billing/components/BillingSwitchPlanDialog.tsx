@@ -24,7 +24,10 @@ import {
 } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import { ActionButton } from "@/src/components/ActionButton";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
-import { useBillingInformation } from "@/src/ee/features/billing/components/useBillingInformation";
+import {
+  useBillingInformation,
+  useRefreshChbBillingState,
+} from "@/src/ee/features/billing/components/useBillingInformation";
 import { api } from "@/src/utils/api";
 import { StripeCancellationButton } from "./StripeCancellationButton";
 import { StripeSwitchPlanButton } from "./StripeSwitchPlanButton";
@@ -48,6 +51,7 @@ export const BillingSwitchPlanDialog = ({
     currentProductId,
   } = useBillingInformation();
   const capture = usePostHogClientCapture();
+  const refreshChbBillingState = useRefreshChbBillingState(organization?.id);
 
   const mutCreateCheckoutSession =
     api.cloudBilling.createStripeCheckoutSession.useMutation({
@@ -59,6 +63,18 @@ export const BillingSwitchPlanDialog = ({
       onError: (error) => {
         setProcessingPlanId(null);
         setOpId(null);
+        if (error.data?.code === "CONFLICT") {
+          // Checkout was offered from a stale session: the plan is already
+          // attached, or a concurrent checkout claimed the org. Re-read the
+          // billing state so the dialog shows what the org can do now.
+          refreshChbBillingState();
+          showToast({
+            type: "INFO",
+            title: error.message,
+            analytics: { operation: "billing_checkout.start" },
+          });
+          return;
+        }
         showToast({
           type: "ERROR",
           title: "Failed to start checkout session",

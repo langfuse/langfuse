@@ -69,7 +69,11 @@ export const ROUTE_GROUP_BADGES: Partial<Record<RouteGroup, ReactNode>> = {
 };
 
 export type Route = {
-  id?: "v4-migration" | "ai-gateway" | "gateway-ingestion-project";
+  id?:
+    | "v4-migration"
+    | "ai-gateway"
+    | "gateway-ingestion-project"
+    | "book-a-call";
   title: string;
   menuNode?: (props: { isCollapsed: boolean }) => ReactNode;
   featureFlag?: Flag;
@@ -396,6 +400,7 @@ export const ROUTES: Route[] = [
   },
   {
     title: "Book a call",
+    id: "book-a-call",
     section: RouteSection.Secondary,
     href: "",
     menuNode: ({ isCollapsed }) => (

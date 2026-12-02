@@ -38,7 +38,10 @@ async function embedWithSizeFallback(
     return await embed(embeddingDimensions);
   } catch (error) {
     const info = getLLMErrorInfo(error);
-    if (info?.kind === "provider" && info.statusCode === 400)
+    if (
+      info?.kind === "provider" &&
+      (info.statusCode === 400 || info.statusCode === 422)
+    )
       return embed(undefined);
     throw error;
   }

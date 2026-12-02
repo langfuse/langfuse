@@ -1,5 +1,5 @@
 import { Slider } from "@/src/components/ui/Slider";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import {
   SAMPLING_SLIDER_MIN,
   SAMPLING_SLIDER_STEP,
@@ -21,7 +21,7 @@ export function RuleSamplingSection({
       <div>
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-bold">Sampling rate</h3>
-          <InfoTooltip label="About sampling rate">{tooltip}</InfoTooltip>
+          <InfoHint label="About sampling rate" content={tooltip} />
         </div>
         <p className="text-muted-foreground text-sm">{description}</p>
       </div>

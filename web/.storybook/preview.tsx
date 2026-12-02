@@ -205,8 +205,34 @@ export default definePreview({
           return aDesignDocIndex - bDesignDocIndex;
         }
 
-        // Returning 0 preserves Storybook's existing stable order. Only
-        // partition test stories when both entries belong to the same component.
+        const componentPrefix = "Design/Components/";
+        const aIsComponent = a.title.startsWith(componentPrefix);
+        const bIsComponent = b.title.startsWith(componentPrefix);
+        if (aIsComponent !== bIsComponent) return aIsComponent ? 1 : -1;
+
+        if (aIsComponent && a.title !== b.title) {
+          const aPath = a.title.slice(componentPrefix.length).split("/");
+          const bPath = b.title.slice(componentPrefix.length).split("/");
+          const siblingIndex = aPath.findIndex(
+            (segment, index) => segment !== bPath[index],
+          );
+          if (siblingIndex === -1) return 1;
+          if (siblingIndex === bPath.length) return -1;
+
+          const aIsFolder = siblingIndex < aPath.length - 1;
+          const bIsFolder = siblingIndex < bPath.length - 1;
+          const fieldsDoc = "Design/Components/Fields/Field Overview";
+          if (siblingIndex === 1 && aPath[0] === "Fields") {
+            if (a.title === fieldsDoc) return -1;
+            if (b.title === fieldsDoc) return 1;
+          }
+          if (aIsFolder !== bIsFolder) return aIsFolder ? -1 : 1;
+          return (aPath[siblingIndex] ?? "").localeCompare(
+            bPath[siblingIndex] ?? "",
+          );
+        }
+
+        // Outside the component tree, retain Storybook's existing order.
         if (a.title !== b.title) return 0;
 
         const aIsTest = a.name.startsWith("(Test)");

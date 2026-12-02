@@ -42,6 +42,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled?: boolean;
   error?: string;
   loading?: boolean;
+  /** Blocks the dialog from session replay, for titles or text with customer data. */
   noCapture?: boolean;
   onAfterDismiss?: () => void;
   onConfirm: ConfirmationDialogValueCallback<TValue, void | Promise<void>>;
@@ -83,8 +84,8 @@ function ConfirmationDialogController<TValue = undefined>({
       }}
       renderDialog={({ closeDialog }) => (
         <Dialog
-          title={resolvedTitle}
           noCapture={noCapture}
+          title={resolvedTitle}
           actions={[
             {
               disabled:

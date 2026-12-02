@@ -160,18 +160,21 @@ describe("buildEventsStreamQuery", () => {
 
     expect(Object.values(params)).toContain("quality");
   });
-});
-
-describe("buildEventsBlobExportStreamQuery", () => {
-  const build = (filter: FilterCondition[]) =>
-    buildEventsBlobExportStreamQuery({
-      projectId,
-      cutoffCreatedAt,
-      filter,
-      rowLimit: 7,
-    });
 
   it("ignores a positionInTrace filter, which only the observations list applies", () => {
+    // Each build draws a random parameter prefix; mask it to compare shapes.
+    const build = (filter: FilterCondition[]) =>
+      JSON.stringify(
+        buildEventsStreamQuery({
+          projectId,
+          cutoffCreatedAt,
+          filter,
+          rowLimit: 7,
+        })
+          .queryBuilder.selectFieldSet("eval")
+          .buildWithParams(),
+      ).replace(/pred[A-Za-z0-9]+_/g, "pred_");
+
     expect(
       build([
         nativeFilter,
@@ -183,6 +186,34 @@ describe("buildEventsBlobExportStreamQuery", () => {
         },
       ]),
     ).toEqual(build([nativeFilter]));
+  });
+});
+
+describe("buildEventsBlobExportStreamQuery", () => {
+  const build = (filter: FilterCondition[]) =>
+    buildEventsBlobExportStreamQuery({
+      projectId,
+      cutoffCreatedAt,
+      filter,
+      rowLimit: 7,
+    });
+
+  it("rejects a positionInTrace filter, which the export cannot apply", () => {
+    expect(() =>
+      build([
+        nativeFilter,
+        {
+          column: "positionInTrace",
+          type: "positionInTrace",
+          operator: "=",
+          key: "first",
+        },
+      ]),
+    ).toThrow(
+      new InvalidRequestError(
+        "The 'Position in trace' filter is not supported for exports. Remove it and export again.",
+      ),
+    );
   });
 
   it("reads a filter on the legacy scores column as one on scores_avg", () => {
