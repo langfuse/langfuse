@@ -400,12 +400,14 @@ export class GatewayGuardrailService {
   searchTargets(params: {
     organizationId: string;
     searchQuery?: string;
+    includeGroups?: boolean;
     limit: number;
   }) {
     return this.repository.searchTargets({
       organizationId: params.organizationId,
       memberRoles: GATEWAY_MEMBER_ROLES,
       searchQuery: params.searchQuery,
+      includeGroups: params.includeGroups ?? true,
       limit: params.limit,
     });
   }

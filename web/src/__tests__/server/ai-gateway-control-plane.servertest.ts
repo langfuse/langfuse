@@ -201,6 +201,7 @@ function gatewaySession(params: {
   project: { id: string; name: string; createdAt: Date };
   role: Role;
   projectRole?: Role;
+  plan?: "oss" | "cloud:pro" | "cloud:team" | "cloud:enterprise";
 }) {
   return createSession({
     user: {
@@ -213,7 +214,7 @@ function gatewaySession(params: {
         id: params.org.id,
         role: params.role,
         name: params.org.name,
-        plan: "oss",
+        plan: params.plan ?? "oss",
         aiTelemetryEnabled: true,
         projects: [
           {
@@ -229,7 +230,10 @@ function gatewaySession(params: {
   });
 }
 
-async function prepare(role: Role = Role.OWNER) {
+async function prepare(
+  role: Role = Role.OWNER,
+  plan: "oss" | "cloud:pro" | "cloud:team" | "cloud:enterprise" = "oss",
+) {
   const suffix = randomUUID();
   const user = await prisma.user.create({
     data: { email: `gateway-${suffix}@example.test`, name: "Gateway tester" },
@@ -245,7 +249,7 @@ async function prepare(role: Role = Role.OWNER) {
   cleanupUsers.push(user.id);
   env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(org.id);
 
-  const session = gatewaySession({ user, org, project, role });
+  const session = gatewaySession({ user, org, project, role, plan });
   const ctx = createInnerTRPCContext({ session, headers: {} });
   const orgSession = {
     ...session,
@@ -6482,8 +6486,9 @@ describe("AI gateway control plane", () => {
       SMTP_CONNECTION_URL: "smtp://localhost:1025",
       EMAIL_FROM_ADDRESS: "gateway@example.test",
     });
-    const owner = await prepare();
-    const otherOrg = await prepare();
+    const owner = await prepare(Role.OWNER, "cloud:enterprise");
+    const unentitledOwner = await prepare(Role.OWNER, "cloud:pro");
+    const otherOrg = await prepare(Role.OWNER, "cloud:enterprise");
     await owner.caller.aiGateway.updateConfig({
       orgId: owner.org.id,
       defaultIngestionProjectId: owner.project.id,
@@ -6570,7 +6575,19 @@ describe("AI gateway control plane", () => {
         limit_usd,
       }));
 
-    // Non-managers and cross-org callers cannot read or write group budgets.
+    // Non-managers, unentitled plans, and cross-org callers cannot read or write group budgets.
+    await expect(
+      unentitledOwner.caller.aiGateway.listBudgets({
+        orgId: unentitledOwner.org.id,
+        scope: "GROUP",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      unentitledOwner.caller.aiGateway.searchFilterOptions({
+        orgId: unentitledOwner.org.id,
+        kind: "groups",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       memberCaller.aiGateway.listBudgets({
         orgId: owner.org.id,

@@ -4,12 +4,15 @@ import { z as zodV3 } from "zod";
 import type { Session } from "next-auth";
 
 import { GATEWAY_BUDGET_STATUSES } from "@/src/features/ai-gateway/constants/gatewayBudgetStatuses";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
+import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import {
   hasOrganizationAccess,
   throwIfNoOrganizationAccess,
 } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
+  type AuthedSession,
   createTRPCRouter,
   protectedOrganizationProcedure,
   protectedOrganizationProcedureWithoutTracing,
@@ -183,6 +186,8 @@ function requireBudgetScopeAccess(
 
 /** Filtering by other users or groups is only allowed for gateway managers. */
 function assertCanUseEntityFilters(
+  session: AuthedSession,
+  orgId: string,
   usageScope: { scope: "organization" } | { scope: "ownUsage"; userId: string },
   filters: { userIds?: string[]; groupIds?: string[] },
 ) {
@@ -192,6 +197,27 @@ function assertCanUseEntityFilters(
     throw new ForbiddenError(
       "Only gateway admins can filter by users or groups.",
     );
+  }
+  if ((filters.groupIds?.length ?? 0) > 0) {
+    requireGroupsEntitlement(session, orgId);
+  }
+}
+
+function requireGroupsEntitlement(session: AuthedSession, orgId: string) {
+  throwIfNoEntitlement({
+    entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+    sessionUser: session.user,
+    orgId,
+  });
+}
+
+function requireGroupScopeEntitlement(
+  session: AuthedSession,
+  orgId: string,
+  scope: "API_KEY" | "USER" | "GROUP" | "GROUP_MEMBER_DEFAULT",
+) {
+  if (scope === "GROUP" || scope === "GROUP_MEMBER_DEFAULT") {
+    requireGroupsEntitlement(session, orgId);
   }
 }
 
@@ -725,7 +751,7 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
-      assertCanUseEntityFilters(usageScope, input);
+      assertCanUseEntityFilters(ctx.session, input.orgId, usageScope, input);
       return new GatewayApiKeyService(ctx.prisma, redis).list({
         organizationId: input.orgId,
         ownerUserId: getKeyOwnerFilter(usageScope),
@@ -786,11 +812,12 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      requireGroupScopeEntitlement(ctx.session, input.orgId, input.scope);
       const usageScope = getGatewayUsageScope({
         session: ctx.session,
         orgId: input.orgId,
       });
-      assertCanUseEntityFilters(usageScope, input);
+      assertCanUseEntityFilters(ctx.session, input.orgId, usageScope, input);
       return new GatewaySpendLimitService(ctx.prisma).listBudgets({
         organizationId: input.orgId,
         usageScope,
@@ -813,6 +840,9 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      if (input.kind === "groups") {
+        requireGroupsEntitlement(ctx.session, input.orgId);
+      }
       return new GatewaySpendLimitService(ctx.prisma).searchFilterOptions({
         organizationId: input.orgId,
         kind: input.kind,
@@ -832,6 +862,7 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      requireGroupScopeEntitlement(ctx.session, input.orgId, input.scope);
       await new GatewaySpendLimitService(ctx.prisma).createForSubjects({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
@@ -860,13 +891,19 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      requireGroupScopeEntitlement(ctx.session, input.orgId, input.scope);
       const service = new GatewaySpendLimitService(ctx.prisma);
       const usageScope = getGatewayUsageScope({
         session: ctx.session,
         orgId: input.orgId,
       });
       if (input.subjects.type === "matching") {
-        assertCanUseEntityFilters(usageScope, input.subjects);
+        assertCanUseEntityFilters(
+          ctx.session,
+          input.orgId,
+          usageScope,
+          input.subjects,
+        );
       }
       const subjectIds =
         input.subjects.type === "ids"
@@ -910,6 +947,7 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .mutation(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      requireGroupScopeEntitlement(ctx.session, input.orgId, input.scope);
       await new GatewaySpendLimitService(ctx.prisma).resetForSubject({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({
@@ -932,11 +970,12 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireBudgetScopeAccess(ctx.session, input.orgId, input.scope);
+      requireGroupScopeEntitlement(ctx.session, input.orgId, input.scope);
       const usageScope = getGatewayUsageScope({
         session: ctx.session,
         orgId: input.orgId,
       });
-      assertCanUseEntityFilters(usageScope, input);
+      assertCanUseEntityFilters(ctx.session, input.orgId, usageScope, input);
       const subjects = await new GatewaySpendLimitService(
         ctx.prisma,
       ).listMatchingSubjects({
@@ -966,6 +1005,7 @@ export const aiGatewayRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      requireGroupsEntitlement(ctx.session, input.orgId);
       return new GatewaySpendLimitService(ctx.prisma).listGroupMemberUserIds({
         organizationId: input.orgId,
         usageScope: getGatewayUsageScope({

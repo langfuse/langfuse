@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import {
   GATEWAY_GUARDRAIL_MAX_BULK_DELETE,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
@@ -30,6 +31,10 @@ import {
   type GatewayExternalGuardrailType,
   type GatewayGuardrailActionForType,
 } from "@/src/features/ai-gateway/types/gatewayGuardrail";
+import {
+  hasEntitlement,
+  throwIfNoEntitlement,
+} from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
@@ -319,9 +324,17 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      const includeGroups = Boolean(
+        hasEntitlement({
+          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+          sessionUser: ctx.session.user,
+          orgId: input.orgId,
+        }),
+      );
       return new GatewayGuardrailService(ctx.prisma).searchTargets({
         organizationId: input.orgId,
         searchQuery: input.searchQuery || undefined,
+        includeGroups,
         limit: GATEWAY_GUARDRAIL_TARGET_SEARCH_LIMIT,
       });
     }),
@@ -375,6 +388,15 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (
+        input.assignments.some((assignment) => assignment.scope === "GROUP")
+      ) {
+        throwIfNoEntitlement({
+          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+          sessionUser: ctx.session.user,
+          orgId: input.orgId,
+        });
+      }
       const service = new GatewayGuardrailService(ctx.prisma);
       if (input.type !== "REGEX") {
         return service.create({
@@ -417,6 +439,15 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (
+        input.assignments.some((assignment) => assignment.scope === "GROUP")
+      ) {
+        throwIfNoEntitlement({
+          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+          sessionUser: ctx.session.user,
+          orgId: input.orgId,
+        });
+      }
       const service = new GatewayGuardrailService(ctx.prisma);
       if (input.type !== "REGEX") {
         return service.update({
@@ -466,6 +497,15 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         session: ctx.session,
         orgId: input.orgId,
       });
+      if (
+        input.assignments.some((assignment) => assignment.scope === "GROUP")
+      ) {
+        throwIfNoEntitlement({
+          entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+          sessionUser: ctx.session.user,
+          orgId: input.orgId,
+        });
+      }
       return new GatewayGuardrailService(ctx.prisma).setAssignmentsForMany({
         organizationId: input.orgId,
         target: input.target,

@@ -33,12 +33,14 @@ export function useGatewayEntityFilter({
   organizationId,
   kind,
   enabled,
+  disabledReason,
   value,
   onChange,
 }: {
   organizationId: string;
   kind: "groups" | "users";
   enabled: boolean;
+  disabledReason?: string;
   value: string[];
   onChange: (next: string[]) => void;
 }): GatewaySubjectFilterDropdownProps {
@@ -53,7 +55,8 @@ export function useGatewayEntityFilter({
       searchQuery: search || undefined,
     },
     {
-      enabled: enabled && (open || value.length > 0),
+      enabled:
+        enabled && disabledReason === undefined && (open || value.length > 0),
       placeholderData: keepPreviousData,
     },
   );
@@ -100,6 +103,7 @@ export function useGatewayEntityFilter({
     search,
     onSearchChange: setSearch,
     onChange: handleChange,
+    disabledReason,
   };
 }
 

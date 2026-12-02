@@ -6,6 +6,11 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { usePaginationState } from "@/src/hooks/usePaginationState";
 import { useOrderByState } from "@/src/features/orderBy/hooks/useOrderByState";
+import {
+  GATEWAY_GROUPS_ENTITLEMENT,
+  GATEWAY_GROUPS_ENTITLEMENT_REASON,
+} from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { useGatewayApiKeysTableData } from "@/src/features/ai-gateway/hooks/useGatewayApiKeysTableData";
 import { useGatewayEntityFilter } from "@/src/features/ai-gateway/hooks/useGatewayEntityFilter";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
@@ -39,6 +44,7 @@ export function ConnectedGatewayApiKeysTable({
   const [groupIds, setGroupIds] = useState<string[]>([]);
   const [orderBy, setOrderBy] = useOrderByState();
   const { canManageGateway } = useGatewaySettingsAccess(organizationId);
+  const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
   const { apiKeysQuery, rows, lastUsed, spend } = useGatewayApiKeysTableData({
     organizationId,
     searchQuery,
@@ -84,6 +90,9 @@ export function ConnectedGatewayApiKeysTable({
     organizationId,
     kind: "groups",
     enabled: canManageGateway && !hasNoKeys,
+    disabledReason: hasGroupsEntitlement
+      ? undefined
+      : GATEWAY_GROUPS_ENTITLEMENT_REASON,
     value: groupIds,
     onChange: handleGroupIdsChange,
   });

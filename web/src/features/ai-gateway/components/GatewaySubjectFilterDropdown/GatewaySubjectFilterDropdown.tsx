@@ -1,3 +1,4 @@
+import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
 import { ControlledMultiSelectInput } from "@/src/components/design-system/fields/ControlledMultiSelectInput/ControlledMultiSelectInput";
 
 export type GatewaySubjectFilterOption = {
@@ -19,6 +20,8 @@ export type GatewaySubjectFilterDropdownProps = {
   search: string;
   onSearchChange: (search: string) => void;
   onChange: (value: string[]) => void;
+  /** Disables the dropdown and explains why on hover (e.g. Enterprise-only groups). */
+  disabledReason?: string;
 };
 
 /** Searchable multi-select dropdown filter for users or groups inside AI Gateway table toolbars. */
@@ -35,21 +38,33 @@ export function GatewaySubjectFilterDropdown({
   search,
   onSearchChange,
   onChange,
+  disabledReason,
 }: GatewaySubjectFilterDropdownProps) {
+  const input = (
+    <ControlledMultiSelectInput
+      aria-label={ariaLabel}
+      value={value}
+      options={options}
+      onValueChange={onChange}
+      placeholder={placeholder}
+      selectedLabel={selectedLabel}
+      searchPlaceholder={searchPlaceholder}
+      emptyMessage={emptyMessage}
+      disabled={disabledReason !== undefined}
+      openState={{ open, onOpenChange }}
+      searchState={{ value: search, onValueChange: onSearchChange }}
+    />
+  );
+
   return (
     <div className="w-44 shrink-0">
-      <ControlledMultiSelectInput
-        aria-label={ariaLabel}
-        value={value}
-        options={options}
-        onValueChange={onChange}
-        placeholder={placeholder}
-        selectedLabel={selectedLabel}
-        searchPlaceholder={searchPlaceholder}
-        emptyMessage={emptyMessage}
-        openState={{ open, onOpenChange }}
-        searchState={{ value: search, onValueChange: onSearchChange }}
-      />
+      {disabledReason !== undefined ? (
+        <DisabledActionTooltip label={disabledReason} isFullWidth>
+          {input}
+        </DisabledActionTooltip>
+      ) : (
+        input
+      )}
     </div>
   );
 }

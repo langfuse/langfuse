@@ -75,6 +75,7 @@ const createCaller = (params: {
   orgId: string;
   userId: string;
   role: Role;
+  plan?: "oss" | "cloud:pro" | "cloud:team" | "cloud:enterprise";
 }) => {
   const session = createSession({
     user: { id: params.userId },
@@ -83,6 +84,7 @@ const createCaller = (params: {
         id: params.orgId,
         name: "Guardrails test",
         role: params.role,
+        ...(params.plan ? { plan: params.plan } : {}),
       },
     ],
   });
@@ -2486,11 +2488,19 @@ describe("aiGateway guardrails tRPC", () => {
       orgId,
       userId: owner.id,
       role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+    const unentitledOwnerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+      plan: "cloud:pro",
     });
     const memberCaller = createCaller({
       orgId,
       userId: memberInGroup.id,
       role: Role.MEMBER,
+      plan: "cloud:enterprise",
     });
 
     const [inGroupMembership] = await Promise.all([
@@ -2529,6 +2539,24 @@ describe("aiGateway guardrails tRPC", () => {
     expect(search.groups).toEqual([
       { id: group.id, name: "Engineering", memberCount: 1 },
     ]);
+
+    // Non-entitled plans cannot search or assign groups.
+    const unentitledSearch =
+      await unentitledOwnerCaller.aiGateway.guardrails.searchTargets({
+        orgId,
+        searchQuery: "Eng",
+      });
+    expect(unentitledSearch.groups).toEqual([]);
+    await expect(
+      unentitledOwnerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "REGEX",
+        name: "Unentitled group rule",
+        action: "BLOCK",
+        presets: ["email"],
+        assignments: [{ scope: "GROUP", groupId: group.id }],
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     await expect(
       ownerCaller.aiGateway.guardrails.create({

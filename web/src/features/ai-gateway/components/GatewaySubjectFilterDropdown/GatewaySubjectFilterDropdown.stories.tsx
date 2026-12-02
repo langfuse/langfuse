@@ -41,6 +41,14 @@ export const GroupsSelected = meta.story({
   },
 });
 
+export const GroupsEnterpriseLocked = meta.story({
+  args: {
+    ...GroupsEmpty.input.args,
+    disabledReason:
+      "Groups are available on the Enterprise plan. Upgrade to use them.",
+  },
+});
+
 export const UsersSelected = meta.story({
   args: {
     ariaLabel: "Filter by users",

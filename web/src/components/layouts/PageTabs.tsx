@@ -12,7 +12,7 @@ type TabDefinition = {
   querySelector?: (
     query: ParsedUrlQuery,
   ) => Record<string, string | string[] | undefined>;
-  disabled?: boolean;
+  disabled?: boolean | { disabledReason: string };
 };
 
 export type PageTabsProps = {

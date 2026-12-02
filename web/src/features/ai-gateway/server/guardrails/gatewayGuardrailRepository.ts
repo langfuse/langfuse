@@ -391,6 +391,7 @@ export class GatewayGuardrailRepository {
     organizationId: string;
     memberRoles: Role[];
     searchQuery?: string;
+    includeGroups?: boolean;
     limit: number;
   }) {
     const search = params.searchQuery
@@ -401,19 +402,21 @@ export class GatewayGuardrailRepository {
       : undefined;
 
     const [groups, memberships, apiKeys] = await Promise.all([
-      this.prisma.group.findMany({
-        where: {
-          orgId: params.organizationId,
-          ...(search && { displayName: search }),
-        },
-        select: {
-          id: true,
-          displayName: true,
-          _count: { select: { members: true } },
-        },
-        orderBy: [{ displayName: "asc" }, { id: "asc" }],
-        take: params.limit,
-      }),
+      params.includeGroups === false
+        ? Promise.resolve([])
+        : this.prisma.group.findMany({
+            where: {
+              orgId: params.organizationId,
+              ...(search && { displayName: search }),
+            },
+            select: {
+              id: true,
+              displayName: true,
+              _count: { select: { members: true } },
+            },
+            orderBy: [{ displayName: "asc" }, { id: "asc" }],
+            take: params.limit,
+          }),
       this.prisma.organizationMembership.findMany({
         where: {
           orgId: params.organizationId,
