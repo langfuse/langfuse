@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 
 import {
   GATEWAY_GUARDRAIL_MAX_BULK_DELETE,
+  GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS,
   GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH,
   GATEWAY_GUARDRAIL_MAX_NAME_LENGTH,
   GATEWAY_GUARDRAIL_MAX_TARGETS,
@@ -18,6 +19,7 @@ import {
   GATEWAY_EXTERNAL_GUARDRAIL_CONFIG_SCHEMAS,
   GATEWAY_EXTERNAL_GUARDRAIL_TYPES,
   GATEWAY_GUARDRAIL_ACTION_SCOPES,
+  GATEWAY_GUARDRAIL_PRESET_KEYS,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
   GatewayExternalGuardrailApiKeySchema,
   GatewayGuardrailAssignmentsInputSchema,
@@ -329,7 +331,19 @@ export const gatewayGuardrailRouter = createTRPCRouter({
   previewRegex: protectedOrganizationProcedureWithoutTracing
     .input(
       organizationInput.extend({
-        pattern: z.string().max(GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH),
+        presets: z
+          .array(GatewayGuardrailPresetSchema)
+          .max(GATEWAY_GUARDRAIL_PRESET_KEYS.length)
+          .optional(),
+        secretPrefixes: GatewayGuardrailSecretPrefixesSchema.optional(),
+        containsWords: z
+          .array(z.string())
+          .max(GATEWAY_GUARDRAIL_MAX_CONTAINS_WORDS)
+          .optional(),
+        customRegex: z
+          .string()
+          .max(GATEWAY_GUARDRAIL_MAX_CUSTOM_REGEX_LENGTH)
+          .optional(),
         text: z.string().max(GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
       }),
     )
@@ -339,7 +353,10 @@ export const gatewayGuardrailRouter = createTRPCRouter({
         orgId: input.orgId,
       });
       return new GatewayGuardrailService(ctx.prisma).previewRegex({
-        pattern: input.pattern,
+        presets: input.presets,
+        secretPrefixes: input.secretPrefixes,
+        containsWords: input.containsWords,
+        customRegex: input.customRegex,
         text: input.text,
       });
     }),

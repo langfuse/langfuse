@@ -53,7 +53,7 @@ export default function NewEvaluatorPage() {
   return (
     <EvaluatorSetupPage
       mode="create"
-      key={templateKey ?? evaluatorId ?? initialType}
+      key={`${projectId}:${templateKey ?? evaluatorId ?? initialType}`}
       projectId={projectId}
       initialDraft={template.draft}
       initialType={initialType}

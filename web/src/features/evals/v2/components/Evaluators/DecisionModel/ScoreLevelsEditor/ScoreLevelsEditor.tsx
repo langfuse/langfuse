@@ -3,7 +3,7 @@ import { Trash2 } from "@langfuse/icons";
 
 import { TextActionButton } from "@/src/components/TextActionButton/TextActionButton";
 import { Button } from "@/src/components/ui/button";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Input } from "@/src/components/ui/input";
 import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
@@ -46,12 +46,10 @@ export function ScoreLevelsEditor({
       size="wide"
       align="baseline"
       info={
-        <InfoTooltip label="About levels">
-          Each level is one point on the scale. The model judges every level on
-          its own against the state and returns a position between them, so
-          describe situations (“broken, but a workaround exists”), not degrees
-          (“moderately severe”). Two to ten levels; drag to reorder.
-        </InfoTooltip>
+        <InfoHint
+          label="About levels"
+          content="Each level is one point on the scale. The model judges every level on its own against the state and returns a position between them, so describe situations (“broken, but a workaround exists”), not degrees (“moderately severe”). Two to ten levels; drag to reorder."
+        />
       }
     >
       <div className="flex flex-col gap-2">
@@ -110,10 +108,10 @@ export function ScoreLevelsEditor({
               {levels.length} of {DECISION_MODEL_LIMITS.maxScoreLevels}
             </span>
           ) : null}
-          <InfoTooltip label="About the score">
-            The score is the probability-weighted average of the level numbers,
-            so it can be a decimal from 0 to {Math.max(levels.length - 1, 0)}.
-          </InfoTooltip>
+          <InfoHint
+            label="About the score"
+            content={`The score is the probability-weighted average of the level numbers, so it can be a decimal from 0 to ${Math.max(levels.length - 1, 0)}.`}
+          />
         </div>
       </div>
     </FieldRow>
