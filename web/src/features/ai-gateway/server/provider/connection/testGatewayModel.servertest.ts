@@ -352,4 +352,42 @@ describe("testGatewayModel", () => {
     expect(apiKeyHeaders.get("x-api-key")).toBe("azure-api-key");
     expect(apiKeyHeaders.get("authorization")).toBeNull();
   });
+
+  it("tests Alibaba Cloud chat and embedding models on their respective routes", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => new Response("{}"));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+
+    const chatResult = await testGatewayModel({
+      provider: "ALIBABA_CLOUD",
+      config: { region: "ap-southeast-1" },
+      baseURL: null,
+      extraHeaders: {},
+      credential: "sk-alibaba-key",
+      model: "qwen4-max",
+    });
+    expect(chatResult).toEqual({
+      success: true,
+      durationMs: expect.any(Number),
+    });
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+    );
+
+    const embeddingResult = await testGatewayModel({
+      provider: "ALIBABA_CLOUD",
+      config: { region: "eu-central-1", workspaceId: "llm-abc123" },
+      baseURL: null,
+      extraHeaders: {},
+      credential: "sk-alibaba-key",
+      model: "text-embedding-v4",
+      reportedFormats: ["openai.embeddings"],
+    });
+    expect(embeddingResult).toEqual({
+      success: true,
+      durationMs: expect.any(Number),
+    });
+    expect(fetcher.mock.calls[1]?.[0]).toBe(
+      "https://llm-abc123.eu-central-1.maas.aliyuncs.com/compatible-mode/v1/embeddings",
+    );
+  });
 });

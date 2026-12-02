@@ -37,17 +37,17 @@ import {
   type Resolver,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 
 import { type z } from "zod";
 
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
 import startCase from "lodash/startCase";
-import { DateRangeInput } from "@/src/components/design-system/DateRangeInput/DateRangeInput";
+import { DateRangeInput } from "@/src/components/design-system/fields/DateRangeInput/DateRangeInput";
 import { useEntitlementLimit } from "@/src/features/entitlements/hooks";
 import { addMinutes } from "date-fns";
 import { MetricsFilterBuilder } from "@/src/features/metrics/components/MetricsFilterBuilder";
@@ -1132,6 +1132,7 @@ function FiltersField({
       <Label>Filters</Label>
       <MetricsFilterBuilder
         {...filterData}
+        layout="indented"
         view={selectedView}
         filters={field.value}
         onChange={(next: FilterState) => field.onChange(next)}

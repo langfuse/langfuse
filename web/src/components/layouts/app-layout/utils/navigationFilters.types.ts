@@ -21,7 +21,7 @@ export type NavigationFilterContext = {
   /** Plan-based entitlements available to current user/org */
   entitlements: Entitlement[];
   /** UI customization settings (enterprise feature) */
-  uiCustomization: { visibleModules: string[] } | null;
+  uiCustomization: { visibleModules: string[]; bookACallHref?: string } | null;
   /** Whether the deployment is a Langfuse Cloud environment */
   isLangfuseCloud: boolean;
   /** Whether Langfuse Cloud currently has a degraded or downtime incident */

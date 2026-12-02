@@ -31,6 +31,7 @@ const MORE_PROVIDERS: GatewayProvider[] = [
   "XAI",
   "VERCEL",
   "VERTEX",
+  "ALIBABA_CLOUD",
 ];
 const COMPACT_PILL_PROVIDERS: GatewayProvider[] = PILL_PROVIDERS.slice(0, 2);
 const COMPACT_MORE_PROVIDERS: GatewayProvider[] = [
@@ -55,7 +56,7 @@ const DEFAULT_GEOMETRY = {
   },
   more: {
     avatar: 32,
-    step: 24,
+    step: 19,
     iconSize: "base" as const,
     iconPx: 14,
     labelGap: 12,
@@ -86,7 +87,7 @@ const COMPACT_GEOMETRY = {
   },
   more: {
     avatar: 22,
-    step: 18,
+    step: 15,
     iconSize: "sm" as const,
     iconPx: 12,
     labelGap: 8,

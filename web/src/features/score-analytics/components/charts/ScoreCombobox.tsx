@@ -1,6 +1,6 @@
 /* eslint-disable @repo/no-style-props */
 import { useMemo } from "react";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Button } from "@/src/components/ui/button";
 import { X } from "@langfuse/icons";
 

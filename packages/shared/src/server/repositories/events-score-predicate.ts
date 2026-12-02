@@ -13,12 +13,7 @@
  * which only lands in `ts`, still matches a filter on the unified Scores
  * column. The `trace_` fields read `ts` only.
  */
-import {
-  expressionBuilder,
-  type Expression,
-  type ExpressionBuilder,
-  type SqlBool,
-} from "kysely";
+import { expressionBuilder, type ExpressionBuilder } from "kysely";
 
 import { InvalidRequestError } from "../../errors/InvalidRequestError";
 import type { PredicateCondition } from "../../query-ast/predicate";
@@ -37,9 +32,7 @@ import {
   tupleElement,
   typedValue,
 } from "../query-ast/extensions";
-
-/** A boolean expression for a WHERE clause. */
-type Condition = Expression<SqlBool>;
+import type { Condition } from "./events-predicate";
 
 /**
  * The columns a score aggregate CTE exposes to the WHERE: `scores_avg`, one

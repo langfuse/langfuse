@@ -4,7 +4,7 @@ import { ConfirmationDialogController } from "@/src/components/design-system/Con
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Button } from "@/src/components/ui/button";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   DialogBody,
   DialogContent,

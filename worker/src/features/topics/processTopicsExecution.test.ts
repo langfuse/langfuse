@@ -381,7 +381,11 @@ vi.mock("./llm/models", () => ({
 }));
 vi.mock("./numeric", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./numeric")>()),
-  runTopicClustering: (...args: unknown[]) => state.numeric(...args),
+  // Stubs return only the fit; the profile is the runner's concern.
+  runTopicClustering: async (...args: unknown[]) => ({
+    profile: { steps: {}, wallMs: 0, cpuMs: null, cpuModel: null, cores: 1 },
+    ...(await state.numeric(...args)),
+  }),
 }));
 
 import {

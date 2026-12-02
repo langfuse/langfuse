@@ -13,7 +13,7 @@ import { usePreparedWidgetChart } from "./usePreparedWidgetChart";
 import {
   VisualizationFrame,
   type Visualization,
-} from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+} from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
