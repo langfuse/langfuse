@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { DecisionModelQuestionType } from "@langfuse/shared";
+import { DecisionModelQuestionType, EvalTargetObject } from "@langfuse/shared";
 import { fn } from "storybook/test";
 
 import preview from "../../../../../../../../.storybook/preview";
@@ -14,11 +14,12 @@ import {
 const meta = preview.meta({ component: DecisionModelQuestionList });
 
 const STATE_KEYS = ["input", "output"];
+const EXAMPLES = QUESTION_EXAMPLES[EvalTargetObject.EVENT];
 
 const THREE_QUESTIONS: DecisionModelQuestionDraft[] = [
-  { id: "q1", ...QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE] },
-  { id: "q2", ...QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE] },
-  { id: "q3", ...QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL] },
+  { id: "q1", ...EXAMPLES[DecisionModelQuestionType.CHOICE] },
+  { id: "q2", ...EXAMPLES[DecisionModelQuestionType.SCORE] },
+  { id: "q3", ...EXAMPLES[DecisionModelQuestionType.NOUL] },
 ];
 
 const callbacks = {
@@ -63,7 +64,7 @@ function InteractiveQuestionList(args: StoryArgs) {
       onAddExample={(type) => {
         const question = {
           id: nextId(),
-          ...(args.examples ?? QUESTION_EXAMPLES)[type],
+          ...(args.examples ?? EXAMPLES)[type],
         };
         setQuestions((current) => [...current, question]);
         setExpandedId(question.id);
@@ -100,7 +101,7 @@ export const Empty = meta.story({
     questions: [],
     expandedId: null,
     stateKeys: STATE_KEYS,
-    examples: QUESTION_EXAMPLES,
+    examples: EXAMPLES,
   },
   render: (args) => <InteractiveQuestionList {...args} />,
 });

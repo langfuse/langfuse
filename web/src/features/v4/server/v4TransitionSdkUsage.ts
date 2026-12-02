@@ -1,3 +1,4 @@
+/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 /**
  * SDK / events_core usage checks for the v4 transition.
  *

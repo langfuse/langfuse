@@ -56,16 +56,27 @@ type TestLLMConnection = Parameters<
   typeof mapLegacyLLMCompletionParams
 >[0]["connection"];
 
+const DEFAULT_TEST_TIMEOUT_MS = 30_000;
+const PROVIDER_CALL_TIMEOUT_MARGIN_MS = 10_000;
+
+// Abort a stalled provider call before the test's Vitest timeout so it fails
+// with the SDK's timeout error; the 2-minute production default never fires first.
+const providerCallTimeoutMs = (testTimeoutMs = DEFAULT_TEST_TIMEOUT_MS) =>
+  testTimeoutMs - PROVIDER_CALL_TIMEOUT_MARGIN_MS;
+
 type TestCompletionParams = {
   messages: Parameters<typeof mapLegacyLLMCompletionParams>[0]["messages"];
   modelParams: ModelParams;
   llmConnection: TestLLMConnection;
   structuredOutputSchema?: z.ZodType;
   tools?: Parameters<typeof createLLMToolSet>[0];
+  /** The calling test's Vitest timeout; defaults to `DEFAULT_TEST_TIMEOUT_MS`. */
+  testTimeoutMs?: number;
 };
 
 function generateWithStoredConnection(params: TestCompletionParams) {
-  const { structuredOutputSchema, tools, ...legacyParams } = params;
+  const { structuredOutputSchema, tools, testTimeoutMs, ...legacyParams } =
+    params;
 
   return generateLLMText({
     ...mapLegacyLLMCompletionParams({
@@ -78,6 +89,7 @@ function generateWithStoredConnection(params: TestCompletionParams) {
       : {}),
     ...(tools?.length ? { tools: createLLMToolSet(tools) } : {}),
     maxRetries: 0,
+    timeout: providerCallTimeoutMs(testTimeoutMs),
   });
 }
 
@@ -91,13 +103,34 @@ function streamWithStoredConnection(
       connection: params.llmConnection,
     }),
     maxRetries: 0,
+    timeout: providerCallTimeoutMs(params.testTimeoutMs),
   });
+}
+
+/** Unlike `textStream`, rethrows the provider error or abort reason instead of ending with no text. */
+async function readStreamedText(
+  stream: Awaited<ReturnType<typeof streamWithStoredConnection>>,
+) {
+  let text = "";
+  let chunkCount = 0;
+  for await (const part of stream.fullStream) {
+    if (part.type === "error") throw part.error;
+    if (part.type === "abort") {
+      throw new Error(`Stream aborted: ${part.reason ?? "no reason given"}`);
+    }
+    if (part.type === "text-delta") {
+      text += part.text;
+      chunkCount++;
+    }
+  }
+  return { text, chunkCount };
 }
 
 function generateWithModelMessages(params: {
   messages: LLMModelMessage[];
   modelParams: ModelParams;
   llmConnection: TestLLMConnection;
+  testTimeoutMs?: number;
 }) {
   const mappedParams = mapLegacyLLMCompletionParams({
     messages: [],
@@ -109,6 +142,7 @@ function generateWithModelMessages(params: {
     ...mappedParams,
     messages: params.messages,
     maxRetries: 0,
+    timeout: providerCallTimeoutMs(params.testTimeoutMs),
   });
 }
 
@@ -319,6 +353,7 @@ function registerMessageFormatTests(params: {
           ],
           modelParams: params.getModelParams(model),
           llmConnection: params.getLLMConnection(),
+          testTimeoutMs: params.timeoutMs,
         }),
       );
 
@@ -352,6 +387,7 @@ function registerMessageFormatTests(params: {
           ],
           modelParams: params.getModelParams(model),
           llmConnection: params.getLLMConnection(),
+          testTimeoutMs: params.timeoutMs,
         }),
       );
 
@@ -390,6 +426,7 @@ function registerEvalStructuredOutputTests(params: {
               testCase.outputDefinition,
             ),
             llmConnection: params.getLLMConnection(),
+            testTimeoutMs: params.timeoutMs,
           }),
         );
 
@@ -484,16 +521,10 @@ describe("LLM Connection Tests", () => {
         },
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 30_000);
 
     registerMessageFormatTests({
@@ -622,16 +653,10 @@ describe("LLM Connection Tests", () => {
         },
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 30_000);
 
     registerMessageFormatTests({
@@ -771,18 +796,13 @@ describe("LLM Connection Tests", () => {
           secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
           baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
         },
+        testTimeoutMs: 60_000,
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 60_000);
 
     registerMessageFormatTests({
@@ -840,6 +860,7 @@ describe("LLM Connection Tests", () => {
           secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_AZURE_KEY!),
           baseURL: process.env.LANGFUSE_LLM_CONNECTION_AZURE_BASE_URL!,
         },
+        testTimeoutMs: 60_000,
       });
 
       expect(completion.toolCalls.length).toBeGreaterThan(0);
@@ -941,16 +962,10 @@ describe("LLM Connection Tests", () => {
         },
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 30_000);
 
     registerMessageFormatTests({
@@ -1099,16 +1114,10 @@ describe("LLM Connection Tests", () => {
         },
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 30_000);
   });
 
@@ -1229,16 +1238,10 @@ describe("LLM Connection Tests", () => {
         },
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 30_000);
 
     registerMessageFormatTests({
@@ -1327,6 +1330,7 @@ describe("LLM Connection Tests", () => {
           secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_VERTEXAI_KEY!),
           config: null,
         },
+        testTimeoutMs: 60_000,
       });
 
       // Tool-call parsing must work whether the provider returns thoughts or not.
@@ -1360,6 +1364,7 @@ describe("LLM Connection Tests", () => {
           secretKey: encrypt(process.env.LANGFUSE_LLM_CONNECTION_VERTEXAI_KEY!),
           config: null,
         },
+        testTimeoutMs: 60_000,
       });
 
       expect(completion.text).toContain("4");
@@ -1433,16 +1438,10 @@ describe("LLM Connection Tests", () => {
         },
       });
 
-      let fullResponse = "";
-      let chunkCount = 0;
-
-      for await (const chunk of stream.textStream) {
-        fullResponse += chunk;
-        chunkCount++;
-      }
+      const { text, chunkCount } = await readStreamedText(stream);
 
       expect(chunkCount).toBeGreaterThan(0);
-      expect(fullResponse).toContain("4");
+      expect(text).toContain("4");
     }, 30_000);
 
     registerMessageFormatTests({

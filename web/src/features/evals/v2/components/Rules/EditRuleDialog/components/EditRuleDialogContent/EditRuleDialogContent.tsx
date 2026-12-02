@@ -12,6 +12,7 @@ import { RuleDialogFooter } from "@/src/features/evals/v2/components/Rules/RuleD
 import { RuleSetup } from "@/src/features/evals/v2/components/Rules/RuleSetup/RuleSetup";
 import { RuleFilterStep } from "@/src/features/evals/v2/components/Rules/RuleSetup/components/RuleFilterStep";
 import { createRuleSetupStore } from "@/src/features/evals/v2/stores/createRuleSetupStore";
+import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import type { RuleEvaluatorOption } from "@/src/features/evals/v2/types/rules";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -135,29 +136,21 @@ export function EditRuleDialogContent({
   };
 
   return (
-    <>
+    <RuleSetupStoreProvider store={ruleSetupStore}>
       <DialogBody>
         <fieldset disabled={!hasWriteAccess} className="contents">
           <RuleSetup
-            filterStep={
-              <RuleFilterStep
-                projectId={projectId}
-                store={ruleSetupStore}
-                mode="edit"
-              />
-            }
+            filterStep={<RuleFilterStep projectId={projectId} mode="edit" />}
             projectId={projectId}
             evaluatorOptions={evaluatorOptions}
             evaluatorSearch={evaluatorSearch}
             onEvaluatorSearchChange={onEvaluatorSearchChange}
-            store={ruleSetupStore}
             nameAIAssistance={{ state: "unavailable" }}
             onNameStepOpenChange={() => undefined}
           />
         </fieldset>
       </DialogBody>
       <RuleDialogFooter
-        ruleSetupStore={ruleSetupStore}
         mutationPending={update.isPending}
         nameGenerationPending={false}
         isEditing
@@ -166,6 +159,6 @@ export function EditRuleDialogContent({
         onCancel={onClose}
         onSave={() => save().catch(() => undefined)}
       />
-    </>
+    </RuleSetupStoreProvider>
   );
 }

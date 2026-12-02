@@ -237,34 +237,37 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
             </GroupRoleDialog>
           );
         }}
-      />
-      <TableCard
-        tableName="project groups"
-        columns={projectGroupColumns((group) => setOpenGroupId(group.id))}
-        data={data}
-        onRowClick={(row) => setOpenGroupId(row.group.id)}
-        getRowLabel={(row) => row.displayName}
-        columnVisibilityKey="groupsColumnVisibilityProject"
-        columnOrderKey="groupsColumnOrderProject"
-        noResultsMessage="This organization has no groups yet."
-        search={{
-          value: search,
-          placeholder: "Search name",
-          onChange: setSearch,
-        }}
-        toolbarActions={
-          canManageOrgGroups && organization
-            ? [
-                {
-                  id: "org-groups",
-                  label: "Organization groups",
-                  variant: "outline" as const,
-                  href: `/organization/${organization.id}/settings/groups`,
-                },
-              ]
-            : undefined
-        }
-      />
+      >
+        {() => (
+          <TableCard
+            tableName="project groups"
+            columns={projectGroupColumns((group) => setOpenGroupId(group.id))}
+            data={data}
+            onRowClick={(row) => setOpenGroupId(row.group.id)}
+            getRowLabel={(row) => row.displayName}
+            columnVisibilityKey="groupsColumnVisibilityProject"
+            columnOrderKey="groupsColumnOrderProject"
+            noResultsMessage="This organization has no groups yet."
+            search={{
+              value: search,
+              placeholder: "Search name",
+              onChange: setSearch,
+            }}
+            toolbarActions={
+              canManageOrgGroups && organization
+                ? [
+                    {
+                      id: "org-groups",
+                      label: "Organization groups",
+                      variant: "outline" as const,
+                      href: `/organization/${organization.id}/settings/groups`,
+                    },
+                  ]
+                : undefined
+            }
+          />
+        )}
+      </DialogController>
     </div>
   );
 }

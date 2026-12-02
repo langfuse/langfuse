@@ -9,7 +9,7 @@ import { flushSync } from "react-dom";
 
 import { DropdownMenu } from "@/src/components/design-system/DropdownMenu/DropdownMenu";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { getVisibleRowItemIndices } from "@/src/utils/getVisibleRowItemIndices";
 import { cn } from "@/src/utils/tailwind";
@@ -303,6 +303,8 @@ function TabsList({
 }
 
 type TabsTriggerProps = {
+  /** Id of an element that describes the tab to assistive technology. */
+  "aria-describedby"?: string;
   /** With a reason, hovering the disabled tab explains why it can't be selected. */
   disabled?: boolean | { disabledReason: string };
   icon?: IconComponent;
@@ -375,6 +377,7 @@ function TabsTrigger(props: TabsTriggerProps) {
         aria-disabled={Boolean(disabled) || undefined}
         tabIndex={disabled ? -1 : undefined}
         data-state={props.active ? "active" : "inactive"}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >
@@ -384,6 +387,7 @@ function TabsTrigger(props: TabsTriggerProps) {
       <TabsPrimitive.Trigger
         value={props.value}
         disabled={Boolean(disabled)}
+        aria-describedby={props["aria-describedby"]}
         title={nativeTitle}
         className={className}
       >

@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -350,7 +350,9 @@ impl EarlyOtelBatch {
         let stage = shadow_timings.then_some("process");
         Ok(pipeline_task(stage, move || {
             let (build_config, storage_context) = context.into_configs();
-            let mut events = parse_events(&source, &build_config)?;
+            let shadow_file =
+                shadow_timings.then_some(storage_context.blob_storage_file_path.as_str());
+            let mut events = parse_events(&source, &build_config, shadow_file)?;
             media::restore_lookup_fields(&mut events, &source.media)?;
             let trace_ids = unique_trace_ids(&events);
             let mut pipeline = Pipeline::new(source, events, storage_context, pipeline_memory);
@@ -537,10 +539,64 @@ impl RustOtelBatch {
 fn parse_events(
     source: &ExtractedBatch,
     config: &EventBuildConfig,
+    shadow_file: Option<&str>,
 ) -> NativeResult<Vec<OwnedEvent>> {
     // Decode and normalize one resource at a time so temporary objects do not grow
     // with the full batch. The compact JSON can be released once its events are owned.
-    source.consume_json(|json| process_to_events(json.as_bytes(), config).map_err(failure))
+    source.consume_json(|json| {
+        let decode = || process_to_events(json.as_bytes(), config).map_err(failure);
+        match shadow_file {
+            Some(file_key) => measure_shadow_decode(file_key, json.len(), decode),
+            None => decode(),
+        }
+    })
+}
+
+fn measure_shadow_decode<T>(
+    file_key: &str,
+    input_bytes: usize,
+    decode: impl FnOnce() -> NativeResult<T>,
+) -> NativeResult<T> {
+    let start = Instant::now();
+    let cpu_start = thread_cpu_time();
+    let result = decode();
+    let cpu_end = thread_cpu_time();
+    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let cpu_ms = cpu_end
+        .zip(cpu_start)
+        .and_then(|(end, start)| end.checked_sub(start))
+        .map(|d| d.as_secs_f64() * 1000.0);
+    if result.is_ok() {
+        metrics::histogram!("langfuse.shadow.ingestion.otel.stage_duration_ms", "stage" => "decode_assemble", "scope" => "native")
+            .record(elapsed_ms);
+        if let Some(ms) = cpu_ms {
+            metrics::histogram!("langfuse.shadow.ingestion.otel.decode_thread_cpu_ms").record(ms);
+        }
+    }
+    tracing::info!(
+        fileKey = file_key,
+        decode_input_bytes = input_bytes,
+        elapsed_ms,
+        thread_cpu_ms = cpu_ms,
+        outcome = if result.is_ok() { "success" } else { "error" },
+        "OTEL shadow decode and event assembly"
+    );
+    result
+}
+
+fn thread_cpu_time() -> Option<Duration> {
+    #[cfg(unix)]
+    {
+        let mut time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: clock_gettime writes one timespec to the provided mutable reference.
+        if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) } == 0 {
+            return Some(Duration::new(time.tv_sec as u64, time.tv_nsec as u32));
+        }
+    }
+    None
 }
 
 fn unique_trace_ids(events: &[OwnedEvent]) -> Vec<String> {

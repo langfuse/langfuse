@@ -1,6 +1,9 @@
+import { cn } from "@/src/utils/tailwind";
 import {
   DECISION_MODEL_LIMITS,
   DecisionModelQuestionType,
+  EvalTargetObject,
+  TopicsTargetObject,
 } from "@langfuse/shared";
 import { Sparkles } from "@langfuse/icons";
 
@@ -11,15 +14,18 @@ import { Label } from "@/src/components/ui/label";
 import { SortableList } from "@/src/components/design-system/SortableList/SortableList";
 import { DecisionModelQuestionCard } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/DecisionModelQuestionCard/DecisionModelQuestionCard";
 import { QUESTION_TYPE_COPY } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/QuestionTypeSelector/QuestionTypeSelector";
+import type { EvaluatorTargetObject } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import type {
   DecisionModelQuestionDraft,
   DecisionModelQuestionDraftErrors,
 } from "@/src/features/evals/v2/types/decisionModel";
 
-export const QUESTION_EXAMPLES: Record<
+type QuestionExamples = Record<
   DecisionModelQuestionType,
   Omit<DecisionModelQuestionDraft, "id">
-> = {
+>;
+
+const OBSERVATION_QUESTION_EXAMPLES: QuestionExamples = {
   [DecisionModelQuestionType.CHOICE]: {
     type: DecisionModelQuestionType.CHOICE,
     scoreName: "send_readiness",
@@ -65,6 +71,28 @@ export const QUESTION_EXAMPLES: Record<
   },
 };
 
+/** Examples only reference the starter state keys of their test target. */
+export const QUESTION_EXAMPLES: Record<
+  EvaluatorTargetObject,
+  QuestionExamples
+> = {
+  [EvalTargetObject.EVENT]: OBSERVATION_QUESTION_EXAMPLES,
+  [TopicsTargetObject]: {
+    [DecisionModelQuestionType.CHOICE]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.CHOICE],
+      instructions: "Is the last reply in `messages` ready to send?",
+    },
+    [DecisionModelQuestionType.SCORE]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.SCORE],
+      instructions: "How frustrated is the customer in `messages`?",
+    },
+    [DecisionModelQuestionType.NOUL]: {
+      ...OBSERVATION_QUESTION_EXAMPLES[DecisionModelQuestionType.NOUL],
+      instructions: "Does the customer request a refund in `messages`?",
+    },
+  },
+};
+
 /**
  * The ordered questions of a decision-model evaluator. Every question is
  * answered in the same call, so adding one costs only its own tokens; the
@@ -81,7 +109,7 @@ export function DecisionModelQuestionList({
   onAddExample,
   onRemove,
   onReorder,
-  examples = QUESTION_EXAMPLES,
+  examples = QUESTION_EXAMPLES[EvalTargetObject.EVENT],
 }: {
   questions: DecisionModelQuestionDraft[];
   expandedId: string | null;
@@ -93,10 +121,7 @@ export function DecisionModelQuestionList({
   onAddExample: (type: DecisionModelQuestionType) => void;
   onRemove: (id: string) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
-  examples?: Record<
-    DecisionModelQuestionType,
-    Omit<DecisionModelQuestionDraft, "id">
-  >;
+  examples?: QuestionExamples;
 }) {
   return (
     <div className="flex flex-col gap-3">
@@ -167,11 +192,14 @@ export function DecisionModelQuestionList({
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-1.5",
+          // Flush with the question cards, which sit after the drag handle.
+          questions.length > 0 && "pl-6",
+        )}
+      >
         <TextActionButton text="Add question" onClick={onAdd} />
-        <span className="text-muted-foreground inline-flex h-6 items-center text-xs leading-none">
-          One call; extra questions add only their own tokens.
-        </span>
       </div>
     </div>
   );

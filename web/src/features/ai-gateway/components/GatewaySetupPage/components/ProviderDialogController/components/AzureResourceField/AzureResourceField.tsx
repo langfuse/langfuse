@@ -1,4 +1,4 @@
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import {
   isAzureProjectName,
@@ -33,7 +33,9 @@ export function AzureResourceField({
             <>
               The name of your Microsoft Foundry resource, as in{" "}
               <code>my-resource.services.ai.azure.com</code>.{" "}
-              {isEditing ? "Changing it requires a new API key." : null}
+              {isEditing
+                ? "Changing it requires re-entering credentials."
+                : null}
             </>
           }
         />

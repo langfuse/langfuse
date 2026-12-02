@@ -6,8 +6,8 @@ import * as z from "zod";
 
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { Input } from "@/src/components/design-system/Input/Input";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 import {
   memberCountLabel,
   type MemberOption,

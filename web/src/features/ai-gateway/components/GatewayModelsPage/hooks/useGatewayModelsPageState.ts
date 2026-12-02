@@ -4,14 +4,16 @@ import {
   GATEWAY_MODELS_TABS,
   type GatewayModelsTab,
 } from "@/src/features/ai-gateway/constants/gatewayModelsTabs";
+import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 
-/** The Models page tab and provider filter, read from the URL. */
+/** The Models page tab, connection filter, and price filter, read from the URL. */
 export function useGatewayModelsPageState(): {
   activeTab: GatewayModelsTab;
   connectionId: string | undefined;
+  priceFilter: GatewayModelPriceFilter;
 } {
   const router = useRouter();
-  const { tab, connectionId } = router.query;
+  const { tab, connectionId, price } = router.query;
 
   return {
     activeTab:
@@ -19,5 +21,6 @@ export function useGatewayModelsPageState(): {
         ? GATEWAY_MODELS_TABS.models
         : GATEWAY_MODELS_TABS.providers,
     connectionId: typeof connectionId === "string" ? connectionId : undefined,
+    priceFilter: price === "unpriced" ? "unpriced" : "all",
   };
 }

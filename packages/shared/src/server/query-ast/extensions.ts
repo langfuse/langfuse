@@ -205,21 +205,15 @@ export function uniqCombined(value: Expression<unknown>): ChExpression<number> {
 }
 
 /** ClickHouse `count()`. Kysely's `eb.fn.countAll()` renders `count(*)`. */
-export function count(): ExpressionWrapper<
-  ClickHouseDatabase,
-  keyof ClickHouseDatabase,
-  number
-> {
-  return new ExpressionWrapper(AggregateFunctionNode.create("count", []));
+export function count(): ChExpression<number> {
+  return aggregate("count", []);
 }
 
 /** ClickHouse `medianExact(expression)`. */
 export function medianExact(
   expression: Expression<unknown>,
-): ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, number> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("medianExact", [expression.toOperationNode()]),
-  );
+): ChExpression<number> {
+  return aggregate("medianExact", [expression]);
 }
 
 type DateDiffUnit = "millisecond" | "second" | "minute" | "hour" | "day";
@@ -230,11 +224,7 @@ export function dateDiff(
   start: Expression<unknown>,
   end: Expression<unknown>,
 ): ChExpression<number> {
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
+  return new ExpressionWrapper(
     // ClickHouse requires the unit to be a constant, so it is inlined rather
     // than bound. `DateDiffUnit` keeps it to known keywords.
     FunctionNode.create("dateDiff", [
@@ -264,7 +254,7 @@ function subscript<V>(
   key: string | Expression<string>,
   metadataLookup: boolean,
 ): ChExpression<V> {
-  return new ExpressionWrapper<ClickHouseDatabase, keyof ClickHouseDatabase, V>(
+  return new ExpressionWrapper(
     asOperationNode(
       ArrayIndexNode.create(
         container.toOperationNode(),
@@ -300,11 +290,7 @@ export function sumMapValuesWhereKeyContains(
     OperatorNode.create("->"),
     keyMatches,
   );
-  return new ExpressionWrapper<
-    ClickHouseDatabase,
-    keyof ClickHouseDatabase,
-    number
-  >(
+  return new ExpressionWrapper(
     FunctionNode.create("arraySum", [
       FunctionNode.create("mapValues", [
         FunctionNode.create("mapFilter", [lambda, map.toOperationNode()]),
@@ -466,7 +452,14 @@ export function greatest<T>(...values: Expression<T>[]): ChExpression<T> {
 }
 
 /** ClickHouse `concat(a, b, …)`. */
-export function concat(...values: Expression<string>[]): ChExpression<string> {
+export function concat(...values: Expression<string>[]): ChExpression<string>;
+/** ClickHouse `concat(a, b, …)` over a nullable string: NULL if one is NULL. */
+export function concat(
+  ...values: Expression<string | null>[]
+): ChExpression<string | null>;
+export function concat(
+  ...values: Expression<string | null>[]
+): ChExpression<string | null> {
   return functionCall("concat", values);
 }
 
@@ -504,9 +497,11 @@ export function arraySort<T>(array: Expression<T[]>): ChExpression<T[]> {
   return functionCall("arraySort", [array]);
 }
 
-/** ClickHouse `notEmpty(array)`. */
-export function notEmpty(array: Expression<unknown[]>): ChExpression<SqlBool> {
-  return functionCall("notEmpty", [array]);
+/** ClickHouse `notEmpty(value)`: a non-empty array or string. */
+export function notEmpty(
+  value: Expression<unknown[] | string | null>,
+): ChExpression<SqlBool> {
+  return functionCall("notEmpty", [value]);
 }
 
 /** ClickHouse `empty(array)`. */
@@ -576,6 +571,13 @@ export function endsWith(
 /** ClickHouse `lower(value)`: lowercases ASCII letters only. */
 export function lower(value: Expression<string>): ChExpression<string> {
   return functionCall("lower", [value]);
+}
+
+/** ClickHouse `lowerUTF8(value)`: lowercases every UTF-8 letter. */
+export function lowerUTF8<T extends string | null>(
+  value: Expression<T>,
+): ChExpression<T> {
+  return functionCall("lowerUTF8", [value]);
 }
 
 /** ClickHouse `toString(value)`. */
@@ -695,6 +697,18 @@ export function arrayExists<T>(
   return functionCall("arrayExists", [lambda(["x"], predicate), array]);
 }
 
+/**
+ * ClickHouse `arrayFilter(x -> predicate, array)`: the elements `predicate`
+ * keeps. `predicate` receives the lambda parameter named like
+ * {@link arrayExists} names its own.
+ */
+export function arrayFilter<T>(
+  predicate: (element: Expression<T>) => Expression<SqlBool>,
+  array: Expression<T[]>,
+): ChExpression<T[]> {
+  return functionCall("arrayFilter", [lambda(["x"], predicate), array]);
+}
+
 /** ClickHouse `any(value)`: some value of the group. */
 export function anyValue<T>(value: Expression<T>): ChExpression<T> {
   return aggregate("any", [value]);
@@ -792,6 +806,14 @@ export function groupArray<T>(value: Expression<T>): ChExpression<T[]> {
 /** ClickHouse `flatten(arrays)`: the elements of every inner array, in order. */
 export function flatten<T>(arrays: Expression<T[][]>): ChExpression<T[]> {
   return functionCall("flatten", [arrays]);
+}
+
+/** ClickHouse `groupArrayIf(value, condition)`. */
+export function groupArrayIf<T>(
+  value: Expression<T>,
+  condition: Expression<SqlBool>,
+): ChExpression<T[]> {
+  return aggregate("groupArrayIf", [value, condition]);
 }
 
 /** ClickHouse `groupUniqArray(value)`. */
@@ -1058,6 +1080,24 @@ export function interval(
 }
 
 /**
+ * `value - step`: the time `step` earlier, as ClickHouse computes it
+ * (`{p:DateTime64(3)} - toIntervalHour(1)`); a JS `Date` is bound. Chain
+ * calls for several steps.
+ */
+export function minusInterval(
+  value: Expression<Date> | Date,
+  step: Expression<IntervalValue>,
+): ChExpression<Date> {
+  return new ExpressionWrapper(
+    BinaryOperationNode.create(
+      toNode(dateArg(value)),
+      OperatorNode.create("-"),
+      toNode(step),
+    ),
+  );
+}
+
+/**
  * ClickHouse `toStartOfInterval(value, step)`, the start of the `step`-long
  * bucket `value` falls in. A JS `Date` binds as `DateTime64(3)`, not as the
  * type of the column it is bucketed beside; to bind another type, pass
@@ -1275,13 +1315,7 @@ export function argMaxIf<T>(
   by: Expression<unknown>,
   condition: Expression<SqlBool>,
 ): ChExpression<T> {
-  return new ExpressionWrapper(
-    AggregateFunctionNode.create("argMaxIf", [
-      value.toOperationNode(),
-      by.toOperationNode(),
-      condition.toOperationNode(),
-    ]),
-  );
+  return aggregate("argMaxIf", [value, by, condition]);
 }
 
 /**

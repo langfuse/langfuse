@@ -20,6 +20,7 @@
 - Native code reports through the `metrics` and `tracing` facades set up in
   `src/telemetry.rs`; never return values for Node to record. Configuration
   mirrors dd-trace and the winston logger (`DD_*`, `LANGFUSE_LOG_*`).
+  Exception: the Topics fit runs in a killable child without telemetry, so it prints `topics-step` progress lines on stderr for the worker to record; they survive a kill at the fit deadline.
 - The worker calls `initTelemetry()` once in `worker/src/initialize.ts` and
   imports functions from `@langfuse/native` directly; keep call sites few.
 - Keep finite Rust commands behind the package's `rust:*` scripts so pnpm's

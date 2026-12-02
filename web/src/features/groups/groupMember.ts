@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 
-import { type MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
+import { type MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 
 export type MemberOption = ComponentProps<
   typeof MultiSelectInput

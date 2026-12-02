@@ -1,15 +1,17 @@
 "use client";
 
 import { scaleLinear } from "d3-scale";
+import { truncateWithSuffix } from "@langfuse/shared";
 
-import { ChartContainer } from "@/src/components/design-system/internal/charts/ChartContainer";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
-import type { BarChartDatum } from "@/src/components/design-system/internal/charts/BarChartCore";
-import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/internal/charts/CartesianLayout";
-import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
+import type { BarChartDatum } from "@/src/components/design-system/charts/internal/BarChartCore";
+import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/internal/CartesianLayout";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
+import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { cn } from "@/src/utils/tailwind";
 
@@ -17,6 +19,37 @@ const MIN_ROW_PX = 14;
 const CHARACTER_WIDTH = 7;
 const MAX_GRIDLINE_TO_VALUE_GAP = 24;
 const SCROLL_FADE_SIZE = "calc(var(--spacing) * 8)";
+
+function layoutHorizontalBarLabel({
+  label,
+  barWidth,
+  plotWidth,
+  characterWidth,
+}: {
+  label: string;
+  barWidth: number;
+  plotWidth: number;
+  characterWidth: number;
+}): { placement: "inside" | "outside"; text: string } {
+  const insideLabelRoom = Math.max(0, barWidth - 16);
+  const outsideLabelRoom = Math.max(0, plotWidth - barWidth - 24);
+  const placement =
+    insideLabelRoom < estimateChartLabelWidth(label, characterWidth) &&
+    outsideLabelRoom > insideLabelRoom
+      ? "outside"
+      : "inside";
+  const labelRoom =
+    placement === "outside" ? outsideLabelRoom : insideLabelRoom;
+  const text = truncateWithSuffix(
+    label,
+    Math.floor(labelRoom / characterWidth),
+    {
+      suffix: "…",
+      limitIncludesSuffix: true,
+    },
+  );
+  return { placement, text };
+}
 
 export function HorizontalBarChart({
   data,
@@ -57,7 +90,9 @@ export function HorizontalBarChart({
         const bottom = CARTESIAN_CHART_INSETS.bottomWithoutLabels;
         const valueChars = Math.max(
           2,
-          ...data.map((datum) => valueFormatter(datum.value ?? 0).length),
+          ...data.map(
+            (datum) => Array.from(valueFormatter(datum.value ?? 0)).length,
+          ),
         );
         const plotWidth = Math.max(
           0,
@@ -156,25 +191,13 @@ export function HorizontalBarChart({
                     const barWidth =
                       maxMagnitude > 0 ? scale(Math.abs(value)) * plotWidth : 0;
                     const y = top + gap + index * (rowHeight + gap);
-                    const insideLabelRoom = Math.max(0, barWidth - 16);
-                    const outsideLabelRoom = Math.max(
-                      0,
-                      plotWidth - barWidth - 24,
-                    );
-                    const labelOutside =
-                      insideLabelRoom < datum.label.length * CHARACTER_WIDTH &&
-                      outsideLabelRoom > insideLabelRoom;
-                    const labelRoom = labelOutside
-                      ? outsideLabelRoom
-                      : insideLabelRoom;
-                    const maxCharacters = Math.floor(
-                      labelRoom / CHARACTER_WIDTH,
-                    );
-                    let visibleLabel = datum.label;
-                    if (maxCharacters < 1) visibleLabel = "";
-                    else if (datum.label.length > maxCharacters) {
-                      visibleLabel = `${datum.label.slice(0, Math.max(0, maxCharacters - 1))}…`;
-                    }
+                    const labelLayout = layoutHorizontalBarLabel({
+                      label: datum.label,
+                      barWidth,
+                      plotWidth,
+                      characterWidth: CHARACTER_WIDTH,
+                    });
+                    const labelOutside = labelLayout.placement === "outside";
                     const labelX = left + barWidth + 8;
                     const inactive =
                       activeIndex !== undefined && activeIndex !== index;
@@ -295,7 +318,7 @@ export function HorizontalBarChart({
                               : "pointer-events-none fill-white dark:fill-black"
                           }
                         >
-                          {visibleLabel}
+                          {labelLayout.text}
                         </text>
                         <line
                           data-leader-line=""

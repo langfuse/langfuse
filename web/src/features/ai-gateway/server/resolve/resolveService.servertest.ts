@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import type * as Encryption from "@langfuse/shared/encryption";
+import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as BedrockRoleCredentials from "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +23,9 @@ const mockEnv = vi.hoisted(() => ({
   LANGFUSE_AI_GATEWAY_JWT_KEY_ID: "key-id" as string | undefined,
   LANGFUSE_AI_GATEWAY_JWT_ISSUER: "test-issuer",
   LANGFUSE_AI_GATEWAY_JWT_AUDIENCE: "test-audience",
+  LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED: "false" as
+    | "true"
+    | "false",
   NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: undefined as string | undefined,
 }));
 
@@ -41,6 +45,18 @@ const assumeGatewayBedrockRole = vi.hoisted(() =>
     sessionToken: "bedrock-role-session",
   })),
 );
+
+const getAzureEntraAccessToken = vi.hoisted(() =>
+  vi.fn(async () => "entra-access-token"),
+);
+
+vi.mock("@langfuse/shared/src/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof SharedServer>();
+  return {
+    ...actual,
+    getAzureEntraAccessToken,
+  };
+});
 
 vi.mock(
   "@langfuse/shared/src/server/ee/bedrockRoleAuth/bedrockRoleCredentials",
@@ -68,6 +84,16 @@ vi.mock("@langfuse/shared/encryption", () => ({
       return JSON.stringify({
         roleArn: "arn:aws:iam::123456789012:role/langfuse-bedrock",
       });
+    }
+    if (value === "encrypted-azure-sp") {
+      return JSON.stringify({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        clientId: "11111111-1111-1111-1111-111111111111",
+        clientSecret: "sp-secret",
+      });
+    }
+    if (value === "encrypted-azure-mi") {
+      return "__AZURE_DEFAULT_CREDENTIALS__";
     }
     return "sk-test";
   }),
@@ -897,6 +923,115 @@ describe("GatewayResolveService", () => {
         patterns: [],
       },
     ]);
+  });
+
+  it("resolves Azure Entra ID connections to Bearer auth on OpenAI and Anthropic formats and returns 503 on exchange or gate failures", async () => {
+    getAzureEntraAccessToken.mockResolvedValue("entra-access-token");
+
+    const makeAzureService = (encryptedCredential: string) => {
+      const azureRow = {
+        ...row({}),
+        organization: {
+          ...row({}).organization,
+          gatewayAiConnections: [
+            {
+              id: "conn-azure-entra",
+              name: "Azure Foundry",
+              provider: "AZURE",
+              encryptedCredential,
+              externalId: null,
+              allowedModels: null,
+              config: null,
+              baseURL:
+                "https://contoso.services.ai.azure.com/api/projects/prod",
+              extraHeaders: null,
+            },
+          ],
+        },
+      };
+      const prisma = {
+        apiKey: { findFirst: () => Promise.resolve(azureRow) },
+        gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        roleAssignment: {
+          findMany: () =>
+            Promise.resolve([
+              {
+                systemRole: "AI_GATEWAY_INFERENCE",
+                orgId: "org-1",
+                projectId: null,
+              },
+            ]),
+        },
+      } as unknown as PrismaClient;
+      const authenticator = new GatewayApiKeyAuthenticator(prisma);
+      const service = new GatewayResolveService();
+      return async (apiFormat: GatewayApiFormat) => {
+        const context = await authenticator.authenticateRequest({
+          fastHashedSecretKey: "hashed-secret-key",
+          apiFormat,
+          model: "Azure Foundry:claude-sonnet",
+        });
+        return service.resolve({
+          context,
+          apiFormat,
+          pricing: service.findPricing(context),
+        });
+      };
+    };
+
+    const resolveSp = makeAzureService("encrypted-azure-sp");
+    const anthropicResolved = await resolveSp("anthropic.messages");
+    expect(GatewayResolveResponseSchema.parse(anthropicResolved)).toMatchObject(
+      {
+        connection: {
+          provider: "azure",
+          base_url: "https://contoso.services.ai.azure.com/anthropic/v1",
+          auth: { type: "Bearer", token: "entra-access-token" },
+        },
+      },
+    );
+
+    const openaiResolved = await resolveSp("openai.responses");
+    expect(GatewayResolveResponseSchema.parse(openaiResolved)).toMatchObject({
+      connection: {
+        provider: "azure",
+        base_url: "https://contoso.services.ai.azure.com/openai/v1",
+        auth: { type: "Bearer", token: "entra-access-token" },
+      },
+    });
+
+    // Entra exchange outage fails with 503 rather than blaming the caller's key.
+    getAzureEntraAccessToken.mockRejectedValueOnce(new Error("AADSTS7000215"));
+    await expect(resolveSp("anthropic.messages")).rejects.toMatchObject({
+      status: 503,
+    });
+
+    // Managed identity is blocked at runtime unless explicitly enabled on self-hosted.
+    const resolveMi = makeAzureService("encrypted-azure-mi");
+    await expect(resolveMi("openai.responses")).rejects.toMatchObject({
+      status: 503,
+    });
+
+    mockEnv.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED = "true";
+    try {
+      const miResolved = await resolveMi("anthropic.messages");
+      expect(GatewayResolveResponseSchema.parse(miResolved)).toMatchObject({
+        connection: {
+          provider: "azure",
+          base_url: "https://contoso.services.ai.azure.com/anthropic/v1",
+          auth: { type: "Bearer", token: "entra-access-token" },
+        },
+      });
+
+      // Cloud always blocks managed identity even if the opt-in env var is set.
+      mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = "EU";
+      await expect(resolveMi("openai.responses")).rejects.toMatchObject({
+        status: 503,
+      });
+    } finally {
+      mockEnv.LANGFUSE_AI_GATEWAY_AZURE_MANAGED_IDENTITY_ENABLED = "false";
+      mockEnv.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
+    }
   });
 
   it("resolves decision-model guardrails from gateway connections and fails closed when unavailable", async () => {

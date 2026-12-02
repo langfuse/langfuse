@@ -4,7 +4,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { type TableProps } from "@/src/components/design-system/table/Table";
 import { createDateTableColumn } from "@/src/components/design-system/table/columns/createDateTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
@@ -207,35 +207,38 @@ function GroupsTable({ orgId, canEdit }: { orgId: string; canEdit: boolean }) {
             }}
           />
         )}
-      />
-      <DialogController
-        renderDialog={({ closeDialog }) => (
-          <ConnectedCreateGroupDialog
-            orgId={orgId}
-            onPartlySaved={openGroup}
-            onDone={closeDialog}
-          />
-        )}
       >
-        {({ openDialog: openCreate }) => (
-          <RenameGroupDialogController orgId={orgId}>
-            {(openRename) => (
-              <DeleteGroupDialogController orgId={orgId}>
-                {(openDelete) => (
-                  <GroupsSettingsTable
-                    data={data}
-                    canEdit={canEdit}
-                    search={search}
-                    onSearchChange={setSearch}
-                    onCreate={() => openCreate()}
-                    onOpenGroup={openGroup}
-                    onRename={openRename}
-                    onDelete={openDelete}
-                  />
-                )}
-              </DeleteGroupDialogController>
+        {() => (
+          <DialogController
+            renderDialog={({ closeDialog }) => (
+              <ConnectedCreateGroupDialog
+                orgId={orgId}
+                onPartlySaved={openGroup}
+                onDone={closeDialog}
+              />
             )}
-          </RenameGroupDialogController>
+          >
+            {({ openDialog: openCreate }) => (
+              <RenameGroupDialogController orgId={orgId}>
+                {(openRename) => (
+                  <DeleteGroupDialogController orgId={orgId}>
+                    {(openDelete) => (
+                      <GroupsSettingsTable
+                        data={data}
+                        canEdit={canEdit}
+                        search={search}
+                        onSearchChange={setSearch}
+                        onCreate={() => openCreate()}
+                        onOpenGroup={openGroup}
+                        onRename={openRename}
+                        onDelete={openDelete}
+                      />
+                    )}
+                  </DeleteGroupDialogController>
+                )}
+              </RenameGroupDialogController>
+            )}
+          </DialogController>
         )}
       </DialogController>
     </>

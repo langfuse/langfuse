@@ -5,6 +5,7 @@ import { expect, userEvent, within } from "storybook/test";
 import preview from "../../../../../../../../../../../.storybook/preview";
 import { PromptEditorContent } from "./PromptEditorContent";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
+import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import type { EvaluatorPromptMessage } from "@langfuse/shared";
 
 const meta = preview.meta({ component: PromptEditorContent });
@@ -39,9 +40,11 @@ function PromptEditorStory({
   });
 
   return (
-    <div className={compact ? "w-64 max-w-full" : "w-[42rem] max-w-full"}>
-      <PromptEditorContent store={store} sampleObject={sampleObject} />
-    </div>
+    <EvaluatorSetupStoreProvider store={store}>
+      <div className={compact ? "w-64 max-w-full" : "w-[42rem] max-w-full"}>
+        <PromptEditorContent sampleObject={sampleObject} />
+      </div>
+    </EvaluatorSetupStoreProvider>
   );
 }
 

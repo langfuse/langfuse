@@ -84,6 +84,7 @@ mod payload;
 mod provider_shapes;
 mod rules;
 mod scanner;
+mod shadow;
 mod source_text;
 mod structural_walk;
 
@@ -124,6 +125,7 @@ pub use normalized::{extract_normalized_media, MediaReferenceCollector};
 pub use payload::EarlyMediaError;
 pub use payload::{validate, EarlyMediaResult, ExtractedMedia, ValidatedPayload};
 pub(crate) use rules::{find_media_reference_prefix, may_contain_media_candidate};
+pub(crate) use shadow::mismatch_rule;
 pub use source_text::rewrite_known_references;
 
 use scanner::MAX_EMBEDDED_JSON_DEPTH;

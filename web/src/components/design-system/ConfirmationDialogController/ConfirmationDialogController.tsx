@@ -26,7 +26,7 @@ function ConfirmationDialogController<TValue = undefined>({
   disabled = false,
   error,
   loading: externalLoading = false,
-  noCapture,
+  noCapture = false,
   onAfterDismiss,
   onConfirm,
   text,
