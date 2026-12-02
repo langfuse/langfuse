@@ -197,10 +197,16 @@ function blobExportRowsQuery({
   return (
     getClickhouseKysely()
       .with("scores_agg", (qb) =>
-        observationScoresAggregate(qb, startTimeFrom, skipScoresDedup),
+        observationScoresAggregate(qb, {
+          startTimeFrom,
+          skipDedup: skipScoresDedup,
+        }),
       )
       .with("trace_scores_agg", (qb) =>
-        traceScoresAggregate(qb, startTimeFrom, skipScoresDedup),
+        traceScoresAggregate(qb, {
+          startTimeFrom,
+          skipDedup: skipScoresDedup,
+        }),
       )
       .selectFrom("events as e")
       // On the trace too, unlike the planner's join on `s.observation_id` alone.
@@ -231,7 +237,7 @@ function blobExportRowsQuery({
         qb.where((eb) =>
           eb.and(
             scoreConditions.map((condition) =>
-              lowerEventsScoreCondition(eb, condition),
+              lowerEventsScoreCondition(eb, condition, ["s", "ts"]),
             ),
           ),
         ),

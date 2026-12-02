@@ -1,12 +1,20 @@
 /**
- * The score aggregates an events query joins, as CTE bodies: one row per
- * observation (`observationScoresAggregate`) or per trace
- * (`traceScoresAggregate`) with that level's scores grouped into arrays, and
- * the boolean-score entry encoding those arrays and the score filters share.
- * The v3 and experiment score aggregates have other tuple shapes and stay
- * raw SQL (`query-fragments.ts`).
+ * The score aggregates an events query joins, as CTE bodies, with that
+ * level's scores grouped into arrays:
+ *
+ * - `observationScoresAggregate`: one row per observation;
+ * - `traceScoresAggregate`: one row per trace.
+ *
+ * It owns the row types and the entry encodings, which the score filters
+ * (`events-score-predicate.ts`) bind through. Callers write the `.with(…)`
+ * and the joins, whose keys differ per query. Not for the v3 and experiment
+ * score aggregates: other tuple shapes, raw SQL (`query-fragments.ts`).
  */
-import type { Expression, ExpressionBuilder, QueryCreator } from "kysely";
+import {
+  type Expression,
+  type ExpressionBuilder,
+  type QueryCreator,
+} from "kysely";
 import {
   concat,
   groupArrayIf,
@@ -28,6 +36,84 @@ import {
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS,
 } from "./constants";
 
+declare const scoreEntryEncoding: unique symbol;
+
+/**
+ * A `score_booleans` element, `'<name>:true|false'`. Only
+ * {@link scoreBooleanEntry} (SQL) and {@link scoreBooleanEntryParam} (bind)
+ * produce one, so a plain `concat(…)` in the producer does not type-check,
+ * nor does a plain `typedValue<string>(…)` in a filter's `has`, `hasAny` or
+ * `hasAll` with the branded column as the first argument. With the column
+ * second (`hasAny(list, column)`) a plain list still compiles, and
+ * `typedValue<ScoreBooleanEntry>` outside this module can still forge one.
+ */
+export type ScoreBooleanEntry = string & {
+  readonly [scoreEntryEncoding]: "boolean";
+};
+
+/**
+ * A `score_categories` element, `'<name>:<value>'`, produced by
+ * {@link scoreCategoryEntry} (SQL) and {@link scoreCategoryEntriesParam}
+ * (bind) only; see {@link ScoreBooleanEntry}.
+ */
+export type ScoreCategoryEntry = string & {
+  readonly [scoreEntryEncoding]: "category";
+};
+
+/**
+ * The score arrays both aggregate levels emit ({@link scoreArraySelects}).
+ * `scores_avg` and `score_categories_tuples` are positional: `name`,
+ * `data_type` and `string_value` are all strings, so the types catch a
+ * swapped `avg_value` but not a swap among those three.
+ */
+export type ScoreArrays = {
+  scores_avg: [
+    name: string,
+    avgValue: number,
+    dataType: string,
+    stringValue: string | null,
+  ][];
+  score_categories: ScoreCategoryEntry[];
+  score_booleans: ScoreBooleanEntry[];
+  score_categories_tuples: [
+    name: string,
+    stringValue: string | null,
+    dataType: string,
+  ][];
+};
+
+/**
+ * A `scores_agg` row ({@link observationScoresAggregate}): the arrays of one
+ * observation's scores, keyed by `trace_id` and `observation_id`.
+ */
+type ObservationScoreAggregateRow = ScoreArrays & {
+  trace_id: string | null;
+  observation_id: string | null;
+};
+
+/**
+ * A `trace_scores_agg` row ({@link traceScoresAggregate}): the arrays of one
+ * trace's scores without an observation, keyed by `project_id` and
+ * `trace_id`, with the ids of those scores.
+ */
+type TraceScoreAggregateRow = ScoreArrays & {
+  trace_id: string | null;
+  project_id: string;
+  score_ids: string[];
+};
+
+/**
+ * Where a score aggregate starts reading and whether it deduplicates.
+ * `startTimeFrom` is the events' lower `startTime` bound as ClickHouse
+ * `DateTime64(3)` text, or null to read every score; the aggregate subtracts
+ * its own lookback. `skipDedup` reads `scores` without FINAL
+ * (`shouldSkipScoresDedup`).
+ */
+type ScoreAggregateOptions = {
+  startTimeFrom: string | null;
+  skipDedup: boolean;
+};
+
 /** The per-score rows a score aggregate groups, as its subquery `tmp`. */
 type ScoreRowsBuilder = ExpressionBuilder<
   {
@@ -40,6 +126,26 @@ type ScoreRowsBuilder = ExpressionBuilder<
   },
   "tmp"
 >;
+
+/**
+ * `concat(name, ':', value)` as a {@link ScoreCategoryEntry}. NULL for a
+ * NULL `value`; the aggregate only reads it where `notEmpty(string_value)`,
+ * so its entries are never NULL.
+ */
+const scoreCategoryEntry = (
+  name: Expression<string>,
+  value: Expression<string | null>,
+) => concat(name, literal(":"), value).$castTo<ScoreCategoryEntry>();
+
+/**
+ * `concat(name, ':', lowerUTF8(value))` as a {@link ScoreBooleanEntry}, the
+ * SQL side of {@link encodeBooleanScoreEntry}; NULL handling as
+ * {@link scoreCategoryEntry}.
+ */
+const scoreBooleanEntry = (
+  name: Expression<string>,
+  value: Expression<string | null>,
+) => concat(name, literal(":"), lowerUTF8(value)).$castTo<ScoreBooleanEntry>();
 
 /**
  * The score arrays of one score aggregate, as `buildScoresAggregationCTE`
@@ -81,15 +187,14 @@ const scoreArraySelects = (eb: ScoreRowsBuilder) => {
       eb("data_type", "in", [literal("NUMERIC"), literal("BOOLEAN")]),
     ).as("scores_avg"),
     groupArrayIf(
-      concat(eb.ref("name"), literal(":"), eb.ref("string_value")),
+      scoreCategoryEntry(eb.ref("name"), eb.ref("string_value")),
       categorical,
     ).as("score_categories"),
-    // Encoded like `encodeBooleanScoreEntry`, which the score filters match
-    // with `has`; `scoreBooleansAggregation` (query-fragments.ts) is the
-    // raw-SQL copy. BOOLEAN scores also stay in `scores_avg`, for numeric
-    // filters.
+    // Raw-SQL reads build the same array with `scoreBooleansAggregation`
+    // (query-fragments.ts). BOOLEAN scores also stay in `scores_avg`, for
+    // numeric filters.
     groupUniqArrayIf(
-      concat(eb.ref("name"), literal(":"), lowerUTF8(eb.ref("string_value"))),
+      scoreBooleanEntry(eb.ref("name"), eb.ref("string_value")),
       eb.and([
         eb("data_type", "=", literal("BOOLEAN")),
         notEmpty(eb.ref("string_value")),
@@ -127,13 +232,13 @@ const scoreTimestampLowerBoundCondition = (
 /**
  * The observation score aggregate `scores_agg`: one row per
  * (`observation_id`, `trace_id`) with {@link scoreArraySelects}, over scores
- * from an hour before `startTimeFrom` on, FINAL unless `skipDedup`.
+ * from an hour before `startTimeFrom` on, FINAL unless `skipDedup`. The
+ * return type checks the selects against {@link ObservationScoreAggregateRow}.
  */
 export function observationScoresAggregate(
   qb: QueryCreator<ClickHouseDatabase>,
-  startTimeFrom: string | null,
-  skipDedup: boolean,
-) {
+  { startTimeFrom, skipDedup }: ScoreAggregateOptions,
+): Expression<ObservationScoreAggregateRow> {
   return qb
     .selectFrom((eb) =>
       eb
@@ -176,13 +281,13 @@ export function observationScoresAggregate(
  * `trace_id`) of the scores without an observation, with their ids and
  * {@link scoreArraySelects}, over scores from two days and an hour before
  * `startTimeFrom` on (trace-to-observation skew, then the score lookback),
- * FINAL unless `skipDedup`.
+ * FINAL unless `skipDedup`. The return type checks the selects against
+ * {@link TraceScoreAggregateRow}.
  */
 export function traceScoresAggregate(
   qb: QueryCreator<ClickHouseDatabase>,
-  startTimeFrom: string | null,
-  skipDedup: boolean,
-) {
+  { startTimeFrom, skipDedup }: ScoreAggregateOptions,
+): Expression<TraceScoreAggregateRow> {
   return qb
     .selectFrom((eb) =>
       eb
@@ -233,3 +338,27 @@ export function traceScoresAggregate(
  */
 export const encodeBooleanScoreEntry = (key: string, value: boolean): string =>
   `${key}:${value ? "true" : "false"}`;
+
+/**
+ * The `score_booleans` entry of score `key` with `value`, bound as a
+ * `String`: what a filter passes to `has(score_booleans, …)`.
+ */
+export const scoreBooleanEntryParam = (
+  key: string,
+  value: boolean,
+): Expression<ScoreBooleanEntry> =>
+  typedValue<ScoreBooleanEntry>(encodeBooleanScoreEntry(key, value), "String");
+
+/**
+ * The `score_categories` entries of score `key` with each of `values`, bound
+ * as one `Array(String)`: what a filter passes to
+ * `hasAny(score_categories, …)`.
+ */
+export const scoreCategoryEntriesParam = (
+  key: string,
+  values: ReadonlyArray<string>,
+): Expression<ScoreCategoryEntry[]> =>
+  typedValue<ScoreCategoryEntry[]>(
+    values.map((value) => `${key}:${value}`),
+    "Array(String)",
+  );
