@@ -39,10 +39,11 @@ function escapeRegexLiteral(literal: string) {
 function getSimpleCasePair(char: string): [string, string] | null {
   const lower = char.toLowerCase();
   const upper = char.toUpperCase();
-  // Require a round-tripping 1-to-1 pair so compiled classes and dedup agree
-  // (excludes ß/SS, İ/i\u0307, ı, ς, ẞ).
+  // Require a round-tripping 1-to-1 pair containing `char` so compiled classes
+  // and dedup agree (excludes ß/SS, İ/i\u0307, ı, ς, ẞ, and titlecase ǅ/ǈ/ǋ/ǲ).
   if (
     lower !== upper &&
+    (char === lower || char === upper) &&
     [...lower].length === 1 &&
     [...upper].length === 1 &&
     lower.toUpperCase() === upper &&

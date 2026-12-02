@@ -49,6 +49,7 @@ import {
   GatewayGuardrailTargetsInput,
   type GatewayGuardrailTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
+import { toRegexPreviewConfig } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/toRegexPreviewConfig";
 import type { GatewayDecisionModelConnectionsState } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import {
   GATEWAY_GUARDRAIL_PRESET_LABELS,
@@ -543,7 +544,7 @@ export function GatewayGuardrailFormDialog({
       ? externalTest.outcome
       : null;
 
-  const currentPreviewConfig = toPreviewConfig(templateKind, {
+  const currentPreviewConfig = toRegexPreviewConfig(templateKind, {
     presets: selectedPresets,
     secretPrefixes,
     containsWords: parsedContains,
@@ -664,13 +665,22 @@ export function GatewayGuardrailFormDialog({
 
   const handleContainsTextChange = (nextText: string) => {
     regexPreview?.onChange(
-      { containsWords: parseContainsWordsText(nextText) },
+      toRegexPreviewConfig(templateKind, {
+        ...form.getValues(),
+        containsWords: parseContainsWordsText(nextText),
+      }),
       testText,
     );
   };
 
   const handleCustomRegexChange = (nextPattern: string) => {
-    regexPreview?.onChange({ customRegex: nextPattern }, testText);
+    regexPreview?.onChange(
+      toRegexPreviewConfig(templateKind, {
+        ...form.getValues(),
+        customRegex: nextPattern,
+      }),
+      testText,
+    );
   };
 
   const handleTestTextChange = (nextText: string) => {
@@ -707,10 +717,10 @@ export function GatewayGuardrailFormDialog({
       shouldDirty: true,
     });
     regexPreview?.onChange(
-      {
+      toRegexPreviewConfig(templateKind, {
+        ...form.getValues(),
         presets: nextPresets,
-        secretPrefixes: templateKind === "secrets" ? secretPrefixes : [],
-      },
+      }),
       testText,
     );
   };
@@ -736,7 +746,10 @@ export function GatewayGuardrailFormDialog({
     });
     form.trigger("presets").catch(() => undefined);
     regexPreview?.onChange(
-      { presets: selectedPresets, secretPrefixes: nextPrefixes },
+      toRegexPreviewConfig(templateKind, {
+        ...form.getValues(),
+        secretPrefixes: nextPrefixes,
+      }),
       testText,
     );
   };
@@ -1844,25 +1857,6 @@ function ContainsWordListField({
       ) : null}
     </div>
   );
-}
-
-function toPreviewConfig(
-  templateKind: GatewayGuardrailTemplateKind,
-  values: {
-    presets: GatewayGuardrailPreset[];
-    secretPrefixes: string[];
-    containsWords: string[];
-    customRegex: string;
-  },
-): RegexPreviewConfig {
-  if (templateKind === "custom_regex")
-    return { customRegex: values.customRegex };
-  if (templateKind === "contains")
-    return { containsWords: values.containsWords };
-  return {
-    presets: values.presets,
-    secretPrefixes: templateKind === "secrets" ? values.secretPrefixes : [],
-  };
 }
 
 function getLimitFeedbackReason(

@@ -101,7 +101,7 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
     ).toEqual(["sk-lf-1234567890abcdef", "acme_sk_1234567890abcdef"]);
 
     const keywordSample =
-      "😀 zürich, Zürichsee, Zu\u0308rich, ПРИВЕТ, Владимир, 기밀문서를 보내 주세요, これは社外秘です, foo,bar";
+      "😀 zürich, Zürichsee, Zu\u0308rich, ПРИВЕТ, Владимир, ǅep, 기밀문서를 보내 주세요, これは社外秘です, foo,bar";
     expect(
       matchedConfigTexts(keywordSample, {
         containsWords: [
@@ -109,13 +109,23 @@ describe("GATEWAY_GUARDRAIL_PRESETS Rust WASM validation", () => {
           "zürich",
           "Привет",
           "мир",
+          "ǅep",
           "기밀문서",
           "社外秘",
           "foo",
           "bar",
         ],
       }),
-    ).toEqual(["zürich", "ПРИВЕТ", "мир", "기밀문서", "社外秘", "foo", "bar"]);
+    ).toEqual([
+      "zürich",
+      "ПРИВЕТ",
+      "мир",
+      "ǅep",
+      "기밀문서",
+      "社外秘",
+      "foo",
+      "bar",
+    ]);
   });
 
   it("matches new and aligned vendor secret presets and rejects false positives", () => {

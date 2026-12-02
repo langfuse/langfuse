@@ -12,6 +12,7 @@ import {
   type GatewayGuardrailFormDialogProps,
   type GatewayGuardrailFormValues,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/GatewayGuardrailFormDialog";
+import { toRegexPreviewConfig } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/toRegexPreviewConfig";
 import {
   GatewayGuardrailTemplateGallery,
   type GatewayGuardrailTemplateGalleryTab,
@@ -547,7 +548,7 @@ function ConnectedGuardrailFormContent({
   const isExternal = Boolean(props.externalTest);
   const isBedrock = props.templateKind === "bedrock";
   const isDecisionModel = props.templateKind === "decision_model";
-  const initialPreviewConfig = buildInitialPreviewConfig(
+  const initialPreviewConfig = toRegexPreviewConfig(
     props.templateKind,
     props.initialValues,
   );
@@ -617,23 +618,6 @@ function getTestOutcome({
       data && "decisionModelResults" in data
         ? data.decisionModelResults
         : undefined,
-  };
-}
-
-function buildInitialPreviewConfig(
-  templateKind: GatewayGuardrailTemplateKind,
-  initialValues: GatewayGuardrailFormValues,
-) {
-  if (templateKind === "custom_regex") {
-    return { customRegex: initialValues.customRegex ?? "" };
-  }
-  if (templateKind === "contains") {
-    return { containsWords: initialValues.containsWords };
-  }
-  return {
-    presets: initialValues.presets,
-    secretPrefixes:
-      templateKind === "secrets" ? initialValues.secretPrefixes : [],
   };
 }
 

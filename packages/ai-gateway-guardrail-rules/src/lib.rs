@@ -539,7 +539,7 @@ const MAX_PREVIEW_SCAN_BYTES: usize = 512 * 1024;
 const PREVIEW_DFA_CACHE_CAPACITY: usize = 1024 * 1024;
 const MAX_PREVIEW_PIKEVM_STEPS: usize = 1_000_000;
 /// Named capture group used by boundary-wrapped generated patterns so preview
-/// highlights only the matched token, matching `ai-gateway/src/guardrails/regex.rs`.
+/// highlights only the matched token, matching the gateway's `for_each_match`.
 const MATCH_CAPTURE_GROUP_NAME: &str = "__lf_match";
 
 /// Validates `pattern` against `max_bytes` and returns non-empty matches in
