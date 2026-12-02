@@ -145,6 +145,10 @@ function canonicalParamValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
   }
+  // A Map(...) bind, e.g. `metadata = { k: "a" }`.
+  if (value !== null && typeof value === "object") {
+    return `o:${JSON.stringify(value)}`;
+  }
   return `${typeof value}:${String(value)}`;
 }
 
