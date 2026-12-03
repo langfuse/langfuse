@@ -1603,6 +1603,69 @@ describe("RuleService", () => {
         }),
       ).rejects.toThrow("Evaluation rule not found");
     });
+
+    it.each([
+      [
+        "setEnabled",
+        (service: RuleService, ruleId: string) =>
+          service.setEnabled({ projectId, ruleId, enabled: true }),
+      ],
+      [
+        "setManyEnabled",
+        (service: RuleService, ruleId: string) =>
+          service.setManyEnabled({
+            projectId,
+            ruleIds: [ruleId],
+            enabled: true,
+          }),
+      ],
+      [
+        "update",
+        (service: RuleService, ruleId: string) =>
+          service.update({ projectId, ruleId, enabled: true }),
+      ],
+      [
+        "attach",
+        async (service: RuleService, ruleId: string) =>
+          service.attach({
+            projectId,
+            ruleId,
+            assignment: {
+              evaluatorId: (await createEvaluator()).id,
+              variableMapping: null,
+            },
+            enableRule: true,
+          }),
+      ],
+    ])(
+      "rejects %s re-enabling a rule whose inherited mapping drifted to threads",
+      async (_, enable) => {
+        const evaluator = await createEvaluator();
+        const service = createService();
+        const rule = await service.create(
+          { ...createInput(evaluator.id), enabled: false },
+          null,
+        );
+        await prisma.evaluatorVersion.create({
+          data: {
+            evaluatorId: evaluator.id,
+            version: 2,
+            prompt: "Judge {{output}}",
+            vars: ["output"],
+            variableMapping: [
+              { templateVariable: "output", selectedColumnId: "threads" },
+            ],
+          },
+        });
+
+        await expect(enable(service, rule.id)).rejects.toThrow(
+          `Evaluator "${evaluator.name}" can't run on observation rules: map "output" to observation columns`,
+        );
+        await expect(
+          prisma.evaluationRule.findUniqueOrThrow({ where: { id: rule.id } }),
+        ).resolves.toMatchObject({ status: "INACTIVE" });
+      },
+    );
   });
 
   describe("active rule limit", () => {
