@@ -19,12 +19,14 @@ import { logger } from "@langfuse/shared/src/server";
 import { instrumentAsync } from "@langfuse/shared/src/server";
 import { backOff } from "exponential-backoff";
 import {
+  insertJsonRowsStreamed,
   jsonWriteStrategyFactory,
   nativeTestWriteStrategyFactory,
   nativeWriteStrategyFactory,
   type ClickhouseWriteStrategy,
   type ClickhouseWriteStrategyFactory,
 } from "./writeStrategies";
+import { clampDecimal64Fields, truncateOversizedRecord } from "./jsonRecords";
 import { TableName, type RecordInsertType } from "./types";
 import { classifyJobFailure } from "../../queues/jobFailureReason";
 export { TableName } from "./types";
@@ -605,6 +607,69 @@ export class ClickhouseWriter<
         );
       });
     }
+  }
+
+  /**
+   * Insert rows right away and resolve once ClickHouse has acknowledged them.
+   * Unlike `addToQueue`, rows are never buffered, requeued, or dropped: after
+   * the same transient retries and oversize truncation as a flush, a failure
+   * rejects, so the caller can hold its progress until the rows are durable.
+   */
+  public async insertNow<T extends TableName>(
+    this: ClickhouseWriter<JsonWriterPayloadMap>,
+    tableName: T,
+    records: RecordInsertType<T>[],
+  ): Promise<void> {
+    if (records.length === 0) return;
+
+    let recordsToWrite = records.map((record) =>
+      clampDecimal64Fields(tableName, record),
+    );
+    let hasBeenTruncated = false;
+
+    await backOff(
+      () =>
+        insertJsonRowsStreamed(this.client ?? clickhouseClient(), {
+          table: tableName,
+          records: recordsToWrite,
+          clickhouse_settings: {
+            log_comment: buildClickHouseLogComment({
+              surface: "worker",
+              route: "clickhouse-writer",
+              projectId: MULTI_PROJECT_LOG_COMMENT_PROJECT_ID,
+            }),
+          },
+        }),
+      {
+        numOfAttempts: this.maxAttempts,
+        retry: (error: Error, attemptNumber: number) => {
+          if (isRetryableClickhouseInsertError(error)) {
+            this.logger.warn(
+              `ClickhouseWriter.insertNow retrying ${tableName} after transient error (attempt ${attemptNumber}/${this.maxAttempts}): ${error.message}`,
+            );
+            return true;
+          }
+          if (this.isSizeError(error) && !hasBeenTruncated) {
+            this.logger.warn(
+              `ClickhouseWriter.insertNow truncating oversized ${tableName} records and retrying: ${error.message}`,
+            );
+            recordsToWrite = recordsToWrite.map((record) =>
+              truncateOversizedRecord(tableName, record),
+            );
+            hasBeenTruncated = true;
+            return true;
+          }
+          return false;
+        },
+        startingDelay: 100,
+        timeMultiple: 1,
+        maxDelay: 100,
+      },
+    );
+
+    recordGauge("ingestion_clickhouse_insert", recordsToWrite.length, {
+      format: this.strategyFactory.format,
+    });
   }
 
   private async writeToClickhouse<T extends TableName>(params: {
