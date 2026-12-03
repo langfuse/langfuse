@@ -111,13 +111,10 @@ function MediaFilePreview({
 }: MediaFilePreviewProps) {
   if (fileType === "image") {
     return (
-      <ResizableImage
+      <ImagePreview
         src={src}
-        alt={fileName}
-        isDefaultVisible={true}
-        shouldValidateImageSource={false}
-        fitContent
-        compactWidth={compactImageWidth}
+        fileName={fileName}
+        compactImageWidth={compactImageWidth}
       />
     );
   }
@@ -131,6 +128,30 @@ function MediaFilePreview({
   }
 
   return <VideoPlayer src={src} />;
+}
+
+/**
+ * Keeps the image on the URL it loaded from while only its signature changes.
+ * A renewed signed URL would download the whole image again, although a loaded
+ * `<img>` makes no further requests. It starts loading on mount.
+ */
+function ImagePreview({
+  src,
+  fileName,
+  compactImageWidth,
+}: Omit<MediaFilePreviewProps, "fileType">) {
+  const [loadedSrc, setLoadedSrc] = useState(src);
+  if (withoutQuery(src) !== withoutQuery(loadedSrc)) setLoadedSrc(src);
+  return (
+    <ResizableImage
+      src={loadedSrc}
+      alt={fileName}
+      isDefaultVisible={true}
+      shouldValidateImageSource={false}
+      fitContent
+      compactWidth={compactImageWidth}
+    />
+  );
 }
 
 function AudioPlayer({ src }: { src: string }) {
@@ -165,14 +186,21 @@ function VideoPlayer({ src }: { src: string }) {
 }
 
 /**
- * Keeps the position and play state when `src` changes, e.g. when a signed
- * URL is renewed. The URL must sit on the media element: a changed `<source>`
- * child is ignored until `load()`. Changing it resets the element, and the
- * reset reports position 0 with no media loaded, so those updates are skipped.
+ * Keeps the position, play state and speed when `src` changes, e.g. when a
+ * signed URL is renewed. The URL must sit on the media element: a changed
+ * `<source>` child is ignored until `load()`. Changing it resets the element,
+ * and the reset reports position 0 with no media loaded, so those updates are
+ * skipped. The reset restores `defaultPlaybackRate`, so the speed is kept there.
  */
 function usePlaybackAcrossSrcChanges() {
   const playback = useRef({ time: 0, playing: false });
   return {
+    onRateChange: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      if (element.defaultPlaybackRate !== element.playbackRate) {
+        element.defaultPlaybackRate = element.playbackRate;
+      }
+    },
     onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
       const element = event.currentTarget;
       if (element.readyState === HTMLMediaElement.HAVE_NOTHING) return;
@@ -191,6 +219,10 @@ function usePlaybackAcrossSrcChanges() {
       if (playing) element.play().catch(() => undefined);
     },
   };
+}
+
+function withoutQuery(url: string) {
+  return url.split("?")[0];
 }
 
 type MediaFilePreviewProps = {
