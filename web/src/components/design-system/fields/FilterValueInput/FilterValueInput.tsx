@@ -19,7 +19,7 @@ export function FilterValueInput({
 }: FilterValueInputProps) {
   return (
     <InputControl contentLayout="none" focusTarget="within">
-      <div>
+      <div className="flex min-w-0 items-center overflow-hidden">
         <input
           data-1p-ignore
           value={value}
@@ -32,7 +32,7 @@ export function FilterValueInput({
               onSubmit(value);
             }
           }}
-          className="placeholder:text-muted-foreground h-full w-full min-w-0 border-0 bg-transparent px-3 py-0 font-mono text-xs shadow-none outline-hidden focus:ring-0"
+          className="placeholder:text-muted-foreground h-full min-w-0 flex-1 border-0 bg-transparent px-3 py-0 font-mono text-xs shadow-none outline-hidden focus:ring-0"
         />
       </div>
     </InputControl>
