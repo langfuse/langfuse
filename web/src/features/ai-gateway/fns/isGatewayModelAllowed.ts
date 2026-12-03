@@ -1,4 +1,5 @@
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import type { GatewayModelAccessPolicyMatcherInput } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { matchesGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/matchesGatewayModelAccessPolicies";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 
@@ -13,7 +14,11 @@ export function isGatewayModelAllowed(
   key?: {
     connectionName: string;
     allowedModels: readonly string[] | null;
-    policyPatterns?: readonly (readonly string[])[] | null;
+    policyPatterns?:
+      | readonly GatewayModelAccessPolicyMatcherInput[]
+      | null
+      | undefined;
+    isPriced?: boolean;
   },
 ) {
   const isEnabled =
@@ -25,7 +30,8 @@ export function isGatewayModelAllowed(
   if (key === undefined) return true;
   const slug = formatGatewayModelSlug(key.connectionName, model);
   return (
-    matchesGatewayModelAccessPolicies(key.policyPatterns ?? null, slug) &&
-    matchesGatewayModelPatterns(key.allowedModels, slug)
+    matchesGatewayModelAccessPolicies(key.policyPatterns ?? null, slug, {
+      isPriced: key.isPriced,
+    }) && matchesGatewayModelPatterns(key.allowedModels, slug)
   );
 }

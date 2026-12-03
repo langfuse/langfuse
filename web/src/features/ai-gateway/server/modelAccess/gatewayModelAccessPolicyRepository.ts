@@ -9,6 +9,7 @@ const POLICY_SELECT = {
   organizationId: true,
   name: true,
   allowedModels: true,
+  onlyPricedModels: true,
   createdBy: true,
   createdAt: true,
   updatedAt: true,
@@ -102,6 +103,7 @@ export class GatewayModelAccessPolicyRepository {
       select: {
         id: true,
         allowedModels: true,
+        onlyPricedModels: true,
         assignments: {
           select: { scope: true },
         },
@@ -116,6 +118,7 @@ export class GatewayModelAccessPolicyRepository {
         id: true,
         name: true,
         allowedModels: true,
+        onlyPricedModels: true,
         assignments: { select: { scope: true } },
         _count: { select: { assignments: true } },
       },
@@ -198,6 +201,7 @@ export class GatewayModelAccessPolicyRepository {
     organizationId: string;
     name: string;
     allowedModels: string[];
+    onlyPricedModels: boolean;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     createdBy: string | null;
   }) {
@@ -206,6 +210,7 @@ export class GatewayModelAccessPolicyRepository {
         organizationId: params.organizationId,
         name: params.name,
         allowedModels: params.allowedModels,
+        onlyPricedModels: params.onlyPricedModels,
         createdBy: params.createdBy,
         assignments: {
           create: params.assignments.map((assignment) =>
@@ -222,6 +227,7 @@ export class GatewayModelAccessPolicyRepository {
     id: string;
     name: string;
     allowedModels: string[];
+    onlyPricedModels: boolean;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
   }) {
     await this.prisma.gatewayModelAccessPolicyAssignment.deleteMany({
@@ -232,6 +238,7 @@ export class GatewayModelAccessPolicyRepository {
       data: {
         name: params.name,
         allowedModels: params.allowedModels,
+        onlyPricedModels: params.onlyPricedModels,
         assignments: {
           create: params.assignments.map((assignment) =>
             toAssignmentCreateData(params.organizationId, assignment),

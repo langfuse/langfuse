@@ -95,6 +95,7 @@ export const CreatePolicy = meta.story({
     initialValues: {
       name: "Frontier models",
       allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
+      onlyPricedModels: true,
       targets: [TARGET_OPTIONS[0]!],
     },
     isSubmitting: false,
@@ -108,6 +109,7 @@ export const CreateWithoutGroupsEntitlement = meta.story({
     initialValues: {
       name: "",
       allowedModels: [],
+      onlyPricedModels: false,
       targets: [],
     },
     supportsGroups: false,
@@ -122,6 +124,7 @@ export const EditPolicy = meta.story({
     initialValues: {
       name: "Frontier models",
       allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
+      onlyPricedModels: false,
       targets: [TARGET_OPTIONS[0]!, TARGET_OPTIONS[1]!],
     },
     isSubmitting: false,

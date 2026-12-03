@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS "gateway_model_access_policies" (
     "organization_id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "allowed_models" JSONB NOT NULL DEFAULT '[]',
+    "only_priced_models" BOOLEAN NOT NULL DEFAULT false,
     "created_by" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,

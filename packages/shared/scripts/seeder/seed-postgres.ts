@@ -572,6 +572,7 @@ async function seedAiGateway(params: {
         organizationId: params.organizationId,
         name: "Default",
         allowedModels: ["*"],
+        onlyPricedModels: true,
         createdBy: params.userId,
         assignments: {
           create: {

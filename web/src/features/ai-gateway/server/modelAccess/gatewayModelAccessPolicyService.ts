@@ -17,6 +17,7 @@ import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGate
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
+  GatewayEffectiveModelAccessPolicy,
   GatewayModelAccessPolicyAssignment,
   GatewayModelAccessPolicyAssignmentInput,
   GatewayModelAccessPolicyRow,
@@ -54,43 +55,46 @@ export class GatewayModelAccessPolicyService {
     organizationId: string;
     apiKeyId?: string | null;
     userId: string | null;
-  }): Promise<string[][]> {
+  }): Promise<GatewayEffectiveModelAccessPolicy[]> {
     const policies = await this.repository.findAssigned(params);
     const specificPolicies = policies.filter(
       (policy) => !isOrgWidePolicy(policy),
     );
-    if (specificPolicies.length > 0) {
-      return specificPolicies.map((policy) =>
-        toStoredPatterns(policy.allowedModels),
-      );
-    }
-    const orgWidePolicies = policies.filter((policy) =>
-      isOrgWidePolicy(policy),
-    );
-    return orgWidePolicies.map((policy) =>
-      toStoredPatterns(policy.allowedModels),
-    );
+    const active =
+      specificPolicies.length > 0
+        ? specificPolicies
+        : policies.filter((policy) => isOrgWidePolicy(policy));
+    return active.map((policy) => ({
+      allowedModels: toStoredPatterns(policy.allowedModels),
+      onlyPricedModels: policy.onlyPricedModels,
+    }));
   }
 
   /**
-   * Pattern lists reachable by at least one caller in the organization (every
+   * Policies reachable by at least one caller in the organization (every
    * policy with at least one assignment). Used for org-wide connection counts
    * and unpriced model banners.
    */
-  async resolveOrgEffective(organizationId: string): Promise<string[][]> {
+  async resolveOrgEffective(
+    organizationId: string,
+  ): Promise<GatewayEffectiveModelAccessPolicy[]> {
     const policies =
       await this.repository.findAllWithAssignmentsCount(organizationId);
     return policies
       .filter((policy) => policy._count.assignments > 0)
-      .map((policy) => toStoredPatterns(policy.allowedModels));
+      .map((policy) => ({
+        allowedModels: toStoredPatterns(policy.allowedModels),
+        onlyPricedModels: policy.onlyPricedModels,
+      }));
   }
 
   /**
    * On an organization's very first connection (when no policies exist yet),
-   * creates a normal "Default" (`*` -> Everyone) policy so new gateways work
-   * out of the box. For subsequent connections, extends any existing Everyone
-   * policy whose non-empty patterns do not yet cover `<connectionName>:*`,
-   * while leaving organizations that deleted their Everyone policy untouched.
+   * creates a normal "Default" (`*`, priced models only -> Everyone) policy so
+   * new gateways work out of the box without exposing unpriced models. For
+   * subsequent connections, extends any existing Everyone policy whose
+   * non-empty patterns do not yet cover `<connectionName>:*`, while leaving
+   * organizations that deleted their Everyone policy untouched.
    */
   async ensureDefaultPolicyForNewConnection(
     tx: Prisma.TransactionClient,
@@ -111,6 +115,7 @@ export class GatewayModelAccessPolicyService {
         organizationId: params.organizationId,
         name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
         allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+        onlyPricedModels: true,
         assignments: [{ scope: "ORGANIZATION" }],
         createdBy: params.userId,
       });
@@ -161,94 +166,6 @@ export class GatewayModelAccessPolicyService {
     }
   }
 
-  /**
-   * Disables or re-enables unpriced models for a connection across every policy
-   * whose patterns match those models, so callers on custom policies cannot
-   * bypass the toggle.
-   */
-  async setConnectionUnpricedModelsDisabled(params: {
-    organizationId: string;
-    connectionId: string;
-    unpricedModels: string[];
-    disable: boolean;
-    session: OrgAuthedContext["session"];
-  }) {
-    const connection = await this.prisma.gatewayAiConnection.findFirst({
-      where: {
-        id: params.connectionId,
-        organizationId: params.organizationId,
-      },
-      select: { id: true, name: true },
-    });
-    if (!connection) {
-      throw new LangfuseNotFoundError("Provider connection");
-    }
-
-    const exclusions = params.unpricedModels.map(
-      (model) => `-${formatGatewayModelSlug(connection.name, model)}`,
-    );
-    const exclusionLowerSet = new Set(
-      exclusions.map((pattern) => pattern.toLowerCase()),
-    );
-    const unpricedSlugs = params.unpricedModels.map((model) =>
-      formatGatewayModelSlug(connection.name, model),
-    );
-
-    await this.prisma.$transaction(async (tx) => {
-      const repo = new GatewayModelAccessPolicyRepository(tx);
-      const policies = await repo.findAllWithAssignmentsCount(
-        params.organizationId,
-      );
-
-      if (params.disable) {
-        for (const policy of policies) {
-          const current = toStoredPatterns(policy.allowedModels);
-          if (current.length === 0) continue;
-          const matcher = compileGatewayModelAccessPolicies([current]);
-          const matchedExclusions = unpricedSlugs
-            .filter((slug) => matcher(slug))
-            .map((slug) => `-${slug}`);
-          if (matchedExclusions.length === 0) continue;
-          const next = appendUniquePatterns(current, matchedExclusions);
-          if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) {
-            throw new InvalidRequestError(
-              `Policy "${policy.name}" cannot exceed ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} patterns`,
-            );
-          }
-          await repo.updatePatternsById({ id: policy.id, allowedModels: next });
-        }
-        return;
-      }
-
-      for (const policy of policies) {
-        const current = toStoredPatterns(policy.allowedModels);
-        const next = current.filter(
-          (pattern) => !exclusionLowerSet.has(pattern.toLowerCase()),
-        );
-        if (next.length === current.length) continue;
-        await repo.updatePatternsById({ id: policy.id, allowedModels: next });
-      }
-    });
-
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "gatewayModelAccessPolicy",
-        resourceId: connection.id,
-        action: "update",
-        after: {
-          connectionId: connection.id,
-          connectionName: connection.name,
-          disableUnpriced: params.disable,
-          unpricedCount: params.unpricedModels.length,
-        },
-      },
-      this.prisma,
-    );
-    return { disableUnpriced: params.disable };
-  }
-
   async list(params: {
     organizationId: string;
     searchQuery?: string;
@@ -272,6 +189,7 @@ export class GatewayModelAccessPolicyService {
     organizationId: string;
     name: string;
     allowedModels: string[];
+    onlyPricedModels: boolean;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
@@ -295,6 +213,7 @@ export class GatewayModelAccessPolicyService {
         organizationId: params.organizationId,
         name: params.name,
         allowedModels: params.allowedModels,
+        onlyPricedModels: params.onlyPricedModels,
         assignments,
         createdBy: params.session.user.id,
       });
@@ -323,6 +242,7 @@ export class GatewayModelAccessPolicyService {
     id: string;
     name: string;
     allowedModels: string[];
+    onlyPricedModels: boolean;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
@@ -356,6 +276,7 @@ export class GatewayModelAccessPolicyService {
         id: params.id,
         name: params.name,
         allowedModels: params.allowedModels,
+        onlyPricedModels: params.onlyPricedModels,
         assignments,
       }),
     );
@@ -656,6 +577,7 @@ function toPolicyDto(
     id: row.id,
     name: row.name,
     allowedModels: toStoredPatterns(row.allowedModels),
+    onlyPricedModels: row.onlyPricedModels,
     assignments: row.assignments.map(
       (assignment): GatewayModelAccessPolicyAssignment => {
         switch (assignment.scope) {
@@ -717,6 +639,7 @@ function toAuditSnapshot(row: GatewayModelAccessPolicyRecord) {
     id: row.id,
     name: row.name,
     allowedModels: toStoredPatterns(row.allowedModels),
+    onlyPricedModels: row.onlyPricedModels,
     assignments: row.assignments.map((a) => ({
       scope: a.scope,
       apiKeyId: a.apiKeyId,

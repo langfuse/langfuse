@@ -1,3 +1,4 @@
+import { findOrganizationModelPrices } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
@@ -5,6 +6,7 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { GATEWAY_MODEL_PRICES_BATCH_LIMIT } from "@/src/features/ai-gateway/constants/gatewayModelPrices";
 import {
   requireGatewayAdmin,
   requireGatewayRead,
@@ -104,25 +106,22 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
       ).resolveOrgEffective(input.orgId);
     }),
 
-  setConnectionUnpricedModelsDisabled: protectedOrganizationProcedure
+  getPricedModels: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        connectionId: z.string().min(1),
-        unpricedModels: z.array(z.string().trim().min(1).max(500)).max(10_000),
-        disable: z.boolean(),
+        models: z
+          .array(z.string().min(1).max(500))
+          .max(GATEWAY_MODEL_PRICES_BATCH_LIMIT),
       }),
     )
-    .mutation(async ({ input, ctx }) => {
-      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayModelAccessPolicyService(
-        ctx.prisma,
-      ).setConnectionUnpricedModelsDisabled({
+    .query(async ({ input, ctx }) => {
+      requireGatewayRead({ session: ctx.session, orgId: input.orgId });
+      const prices = await findOrganizationModelPrices({
+        prismaClient: ctx.prisma,
         organizationId: input.orgId,
-        connectionId: input.connectionId,
-        unpricedModels: input.unpricedModels,
-        disable: input.disable,
-        session: ctx.session,
+        models: input.models,
       });
+      return Object.keys(prices);
     }),
 
   create: protectedOrganizationProcedure
@@ -130,6 +129,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
       organizationInput.extend({
         name: policyNameSchema,
         allowedModels: GatewayModelAccessPolicyPatternsSchema,
+        onlyPricedModels: z.boolean().default(false),
         assignments: GatewayModelAccessPolicyAssignmentsInputSchema,
       }),
     )
@@ -144,6 +144,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         organizationId: input.orgId,
         name: input.name,
         allowedModels: input.allowedModels,
+        onlyPricedModels: input.onlyPricedModels,
         assignments: input.assignments,
         session: ctx.session,
       });
@@ -154,6 +155,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
       policyIdInput.extend({
         name: policyNameSchema,
         allowedModels: GatewayModelAccessPolicyPatternsSchema,
+        onlyPricedModels: z.boolean().default(false),
         assignments: GatewayModelAccessPolicyAssignmentsInputSchema,
       }),
     )
@@ -169,6 +171,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         id: input.id,
         name: input.name,
         allowedModels: input.allowedModels,
+        onlyPricedModels: input.onlyPricedModels,
         assignments: input.assignments,
         session: ctx.session,
       });

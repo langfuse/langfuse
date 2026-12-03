@@ -114,6 +114,7 @@ const serviceWith = (
           {
             id: "default",
             allowedModels: ["*"],
+            onlyPricedModels: false,
             assignments: [{ scope: "ORGANIZATION" }],
           },
         ]),
@@ -853,6 +854,7 @@ describe("GatewayResolveService", () => {
             {
               id: "default",
               allowedModels: ["*"],
+              onlyPricedModels: false,
               assignments: [{ scope: "ORGANIZATION" }],
             },
           ]),
@@ -980,6 +982,7 @@ describe("GatewayResolveService", () => {
               {
                 id: "default",
                 allowedModels: ["*"],
+                onlyPricedModels: false,
                 assignments: [{ scope: "ORGANIZATION" }],
               },
             ]),

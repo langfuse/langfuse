@@ -1,4 +1,7 @@
-import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import {
+  compileGatewayModelAccessPolicies,
+  type GatewayModelAccessPolicyMatcherInput,
+} from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
@@ -17,7 +20,7 @@ export function getGatewayUnpricedModelCounts(
     provider: GatewayProvider;
   }>,
   modelPrices: GatewayModelPrices,
-  policyPatterns: readonly (readonly string[])[] | null = null,
+  policyPatterns: readonly GatewayModelAccessPolicyMatcherInput[] | null = null,
 ): Record<string, number> {
   const connectionsById = new Map(
     connections.map((connection) => [connection.id, connection]),
@@ -29,11 +32,15 @@ export function getGatewayUnpricedModelCounts(
       if (!result.success || !connection) return [];
       if (providerReportsBilledCost(connection.provider)) return [];
       if (result.catalogUnavailable) return [];
-      const unpricedCount = result.models.filter(
-        (model) =>
-          matchesPolicies(formatGatewayModelSlug(connection.name, model)) &&
-          getGatewayModelPrice(modelPrices, model) === undefined,
-      ).length;
+      const unpricedCount = result.models.filter((model) => {
+        const isPriced = getGatewayModelPrice(modelPrices, model) !== undefined;
+        return (
+          !isPriced &&
+          matchesPolicies(formatGatewayModelSlug(connection.name, model), {
+            isPriced: false,
+          })
+        );
+      }).length;
       return [[result.connectionId, unpricedCount]];
     }),
   );

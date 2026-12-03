@@ -623,13 +623,16 @@ enum GatewayModelAccessAssignmentScope {
 // callers access to models. Policies assigned to a group, user, or API key
 // replace any ORGANIZATION ("Everyone") policy for that caller.
 model GatewayModelAccessPolicy {
-  id             String                               @id @default(cuid())
-  organizationId String                               @map("organization_id")
-  organization   Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  name           String
+  id               String                               @id @default(cuid())
+  organizationId   String                               @map("organization_id")
+  organization     Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name             String
   // Model patterns granted by this policy; `[]` grants no models.
-  allowedModels  Json                                 @default("[]") @map("allowed_models") @db.JsonB
-  createdBy      String?                              @map("created_by")
+  allowedModels    Json                                 @default("[]") @map("allowed_models") @db.JsonB
+  // When true, models without an organization or Langfuse price are denied
+  // (unless the connection's provider reports billed cost directly).
+  onlyPricedModels Boolean                              @default(false) @map("only_priced_models")
+  createdBy        String?                              @map("created_by")
   createdByUser  User?                                @relation("GatewayModelAccessPolicyCreatedBy", fields: [createdBy], references: [id], onDelete: SetNull)
   createdAt      DateTime                             @default(now()) @map("created_at")
   updatedAt      DateTime                             @default(now()) @updatedAt @map("updated_at")

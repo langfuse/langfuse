@@ -49,12 +49,17 @@ const modelsColumn = createTableColumn<GatewayModelAccessPolicyRow, string[]>({
   accessorFn: (row) => row.allowedModels,
   id: "models",
   header: "Models",
-  size: 320,
+  size: 340,
   minSize: 200,
   sensitive: true,
   enableResizing: false,
   loadingCell: <SkeletonText length={20} />,
-  renderCell: (patterns) => <PolicyModelsCell patterns={patterns ?? []} />,
+  renderCell: (patterns, { row }) => (
+    <PolicyModelsCell
+      patterns={patterns ?? []}
+      onlyPricedModels={row.original.onlyPricedModels}
+    />
+  ),
 });
 
 type PolicyTargetDisplay =
@@ -180,12 +185,22 @@ export function GatewayModelAccessPoliciesTable({
   );
 }
 
-function PolicyModelsCell({ patterns }: { patterns: readonly string[] }) {
+function PolicyModelsCell({
+  patterns,
+  onlyPricedModels,
+}: {
+  patterns: readonly string[];
+  onlyPricedModels: boolean;
+}) {
   if (patterns.length === 0) {
     return <span className="text-muted-foreground">No models</span>;
   }
   if (patterns.length === 1 && patterns[0] === "*") {
-    return <span className="text-muted-foreground">All models</span>;
+    return (
+      <span className="text-muted-foreground">
+        {onlyPricedModels ? "All priced models" : "All models"}
+      </span>
+    );
   }
   const [first, second, ...rest] = patterns;
   return (
@@ -203,6 +218,9 @@ function PolicyModelsCell({ patterns }: { patterns: readonly string[] }) {
           text={`+${rest.length}`}
           title={rest.join(", ")}
         />
+      ) : null}
+      {onlyPricedModels ? (
+        <Badge color="outline" size="md" text="Priced only" />
       ) : null}
     </span>
   );

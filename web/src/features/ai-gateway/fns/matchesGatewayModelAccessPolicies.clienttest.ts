@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { evaluateGatewayModelAccessPolicies } from "./evaluateGatewayModelAccessPolicies";
 import { matchesGatewayModelAccessPolicies } from "./matchesGatewayModelAccessPolicies";
 
 describe("matchesGatewayModelAccessPolicies", () => {
@@ -37,6 +38,40 @@ describe("matchesGatewayModelAccessPolicies", () => {
         [defaultPolicy, frontierPolicy],
         "anthropic:claude-opus-4-6",
       ),
+    ).toBe(true);
+  });
+
+  it("distinguishes allowed, denied, and needs_price for onlyPricedModels policies", () => {
+    const pricedDefault = { allowedModels: ["*"], onlyPricedModels: true };
+    const unpricedException = {
+      allowedModels: ["openai:o3-preview"],
+      onlyPricedModels: false,
+    };
+
+    expect(
+      evaluateGatewayModelAccessPolicies([pricedDefault], "openai:gpt-4o-mini"),
+    ).toBe("needs_price");
+    expect(
+      evaluateGatewayModelAccessPolicies(
+        [pricedDefault, unpricedException],
+        "openai:o3-preview",
+      ),
+    ).toBe("allowed");
+    expect(
+      evaluateGatewayModelAccessPolicies(
+        [{ allowedModels: ["openai:gpt-4o"], onlyPricedModels: true }],
+        "anthropic:claude-opus-4-6",
+      ),
+    ).toBe("denied");
+    expect(
+      matchesGatewayModelAccessPolicies([pricedDefault], "openai:unpriced", {
+        isPriced: false,
+      }),
+    ).toBe(false);
+    expect(
+      matchesGatewayModelAccessPolicies([pricedDefault], "openai:gpt-4o-mini", {
+        isPriced: true,
+      }),
     ).toBe(true);
   });
 });

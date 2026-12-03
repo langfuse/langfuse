@@ -5,8 +5,10 @@ import { GatewayConnectionModelsReadOnlyTable } from "@/src/features/ai-gateway/
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { GatewayNoProvidersReadOnlyEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersReadOnlyEmptyState";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
 import { type RouterOutputs } from "@/src/utils/api";
 import { ConnectionFilter } from "./components/ConnectionFilter/ConnectionFilter";
@@ -46,9 +48,15 @@ export function ReadOnlyModelsTab({
     viewerAccess.refetch();
   };
 
+  const needsPricing = Boolean(
+    !providerReportsBilledCost(connection.provider) &&
+    viewerAccess.patterns?.some((policy) => policy.onlyPricedModels),
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       <ReadOnlyConnectionModels
+        organizationId={organizationId}
         filters={
           <ConnectionFilter
             connections={connections}
@@ -59,6 +67,7 @@ export function ReadOnlyModelsTab({
         connection={connection}
         results={catalog.results}
         matchesModel={viewerAccess.matchesModel}
+        needsPricing={needsPricing}
         isAccessError={viewerAccess.isError}
         isPending={catalog.isPending || viewerAccess.isPending}
         onRetry={handleRetry}
@@ -71,41 +80,66 @@ type ModelConnection =
   RouterOutputs["aiGateway"]["listModelConnections"][number];
 
 function ReadOnlyConnectionModels({
+  organizationId,
   filters,
   connection,
   results,
   matchesModel,
+  needsPricing,
   isAccessError,
   isPending,
   onRetry,
 }: {
+  organizationId: string;
   /** Shown above the content until the table, which renders them in its toolbar, is ready. */
   filters: ReactNode;
   connection: ModelConnection;
   results: RouterOutputs["aiGateway"]["refreshModels"] | undefined;
-  matchesModel: ((slug: string) => boolean) | undefined;
+  matchesModel:
+    | ((slug: string, options?: { isPriced?: boolean }) => boolean)
+    | undefined;
+  needsPricing: boolean;
   isAccessError: boolean;
   isPending: boolean;
   onRetry: () => void;
 }) {
-  if (isPending) return <ConnectionModelsSkeleton filters={filters} />;
-
   const result = results?.find(
     ({ connectionId }) => connectionId === connection.id,
   );
+  const models = result?.success ? result.models : [];
+  const pricedModels = useGatewayPricedModels({
+    organizationId,
+    models,
+    enabled: needsPricing && !isPending && models.length > 0,
+    silentErrorToast: true,
+  });
+
+  if (isPending || (needsPricing && pricedModels.isPending)) {
+    return <ConnectionModelsSkeleton filters={filters} />;
+  }
+
   if (
     isAccessError ||
     !matchesModel ||
     !result?.success ||
-    result.catalogUnavailable
+    result.catalogUnavailable ||
+    (needsPricing && pricedModels.isError)
   ) {
     return (
       <>
         {filters}
-        <GatewayLoadError kind="models" onRetry={onRetry} />
+        <GatewayLoadError
+          kind="models"
+          onRetry={() => {
+            onRetry();
+            if (needsPricing) pricedModels.refetch();
+          }}
+        />
       </>
     );
   }
+
+  const reportsBilledCost = providerReportsBilledCost(connection.provider);
 
   return (
     <GatewayConnectionModelsReadOnlyTable
@@ -116,9 +150,15 @@ function ReadOnlyConnectionModels({
       modelApiFormats={result.modelApiFormats}
       enabledModels={
         new Set(
-          result.models.filter((model) =>
-            matchesModel(formatGatewayModelSlug(connection.name, model)),
-          ),
+          result.models.filter((model) => {
+            const isPriced =
+              reportsBilledCost ||
+              (pricedModels.pricedModels?.has(model) ?? false);
+            return matchesModel(
+              formatGatewayModelSlug(connection.name, model),
+              needsPricing ? { isPriced } : undefined,
+            );
+          }),
         )
       }
     />

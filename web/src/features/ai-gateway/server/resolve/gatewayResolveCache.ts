@@ -44,11 +44,17 @@ export const CachedResolveContext = z.object({
    */
   keyAllowedModels: z.array(z.string()).nullable(),
   /**
-   * Pattern lists of model access policies matching this key; null when the
-   * organization has not customized its Default policy. Required so pre-deploy
-   * cache entries reload instead of bypassing model access policies.
+   * Model access policies matching this key; null allows every model.
+   * Required so pre-deploy cache entries reload instead of bypassing policies.
    */
-  modelAccessPolicies: z.array(z.array(z.string())).nullable(),
+  modelAccessPolicies: z
+    .array(
+      z.object({
+        allowedModels: z.array(z.string()),
+        onlyPricedModels: z.boolean(),
+      }),
+    )
+    .nullable(),
   /**
    * Required, so entries cached before spend limits existed are refetched
    * instead of letting the key spend without its limits.

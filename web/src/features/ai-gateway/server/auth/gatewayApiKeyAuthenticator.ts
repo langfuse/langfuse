@@ -11,8 +11,15 @@ import { OrganizationId } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
 import { getPoliciesForApiKey } from "@/src/features/auth/policy/contextResolver";
-import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
+import {
+  findOrganizationModelPrices,
+  getOrganizationPlanServerSide,
+} from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
+import { evaluateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/evaluateGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -23,7 +30,6 @@ import {
   gatewayProviders,
   providerSupportsApiFormat,
 } from "@/src/features/ai-gateway/server/provider/registry";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
@@ -91,19 +97,46 @@ export class GatewayApiKeyAuthenticator {
     }
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
-    if (
-      route.connection &&
-      !isGatewayModelAllowed(null, route.providerModel, {
-        connectionName: route.connection.name,
-        allowedModels: context.keyAllowedModels,
-        policyPatterns: context.modelAccessPolicies,
-      })
-    ) {
-      throw new GatewayControlPlaneError(
-        "Model is not allowed for this provider connection",
-        403,
-        "model_not_allowed",
+    if (route.connection) {
+      const slug = formatGatewayModelSlug(
+        route.connection.name,
+        route.providerModel,
       );
+      if (!matchesGatewayModelPatterns(context.keyAllowedModels, slug)) {
+        throw new GatewayControlPlaneError(
+          "Model is not allowed for this provider connection",
+          403,
+          "model_not_allowed",
+        );
+      }
+      const policyVerdict = evaluateGatewayModelAccessPolicies(
+        context.modelAccessPolicies,
+        slug,
+      );
+      if (policyVerdict === "denied") {
+        throw new GatewayControlPlaneError(
+          "Model is not allowed for this provider connection",
+          403,
+          "model_not_allowed",
+        );
+      }
+      if (
+        policyVerdict === "needs_price" &&
+        !providerReportsBilledCost(route.connection.provider)
+      ) {
+        const prices = await findOrganizationModelPrices({
+          organizationId: context.organizationId,
+          models: [route.providerModel],
+          prismaClient: this.prisma,
+        });
+        if (!Object.hasOwn(prices, route.providerModel)) {
+          throw new GatewayControlPlaneError(
+            "Model is not allowed for this provider connection",
+            403,
+            "model_not_allowed",
+          );
+        }
+      }
     }
 
     return {

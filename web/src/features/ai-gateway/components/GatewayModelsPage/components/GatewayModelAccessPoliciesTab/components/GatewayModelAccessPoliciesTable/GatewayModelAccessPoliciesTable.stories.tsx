@@ -16,6 +16,7 @@ const defaultUnrestrictedRow: GatewayModelAccessPolicyRow = {
   id: "pol-default",
   name: "Default",
   allowedModels: ["*"],
+  onlyPricedModels: true,
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
   ],
@@ -25,6 +26,7 @@ const defaultRestrictedRow: GatewayModelAccessPolicyRow = {
   id: "pol-default",
   name: "Default",
   allowedModels: ["*", "-openai-prod:o3*", "-anthropic-prod:claude-opus-*"],
+  onlyPricedModels: true,
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
   ],
@@ -34,6 +36,7 @@ const frontierRow: GatewayModelAccessPolicyRow = {
   id: "pol-frontier",
   name: "Frontier models",
   allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
+  onlyPricedModels: false,
   assignments: [
     { id: "a-1", scope: "GROUP", groupId: "grp-1", label: "Engineering" },
     {
@@ -56,6 +59,7 @@ const unassignedRow: GatewayModelAccessPolicyRow = {
   id: "pol-unassigned",
   name: "Legacy team models",
   allowedModels: ["openai-prod:gpt-4o-mini"],
+  onlyPricedModels: false,
   assignments: [],
 };
 

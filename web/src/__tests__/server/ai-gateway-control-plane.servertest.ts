@@ -251,6 +251,17 @@ async function prepare(
     data: { name: "Gateway ingestion", orgId: org.id },
   });
   await createOrgMembership(prisma, { orgId: org.id, userId: user.id, role });
+  await prisma.gatewayModelAccessPolicy.create({
+    data: {
+      organizationId: org.id,
+      name: "Default",
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      assignments: {
+        create: [{ organizationId: org.id, scope: "ORGANIZATION" }],
+      },
+    },
+  });
   cleanupOrganizations.push(org.id);
   cleanupUsers.push(user.id);
   env.LANGFUSE_AI_GATEWAY_ORGANIZATION_ID_ALLOWLIST.push(org.id);

@@ -1,6 +1,8 @@
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { listGatewayEnabledModels } from "@/src/features/ai-gateway/fns/listGatewayEnabledModels";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { api } from "@/src/utils/api";
 
 /** The organization's admin-enabled models (optionally narrowed by the viewer's policies); undefined while loading, after an error, or when disabled. */
@@ -24,16 +26,36 @@ export function useGatewayEnabledModels(
       { enabled: enabled && filterByViewerPolicies },
     );
 
-  if (!connections.data || !catalog.results) return undefined;
+  const enabledModels =
+    connections.data && catalog.results
+      ? listGatewayEnabledModels(connections.data, catalog.results)
+      : undefined;
+
+  const needsPricing = Boolean(
+    filterByViewerPolicies &&
+    viewerPolicies.data?.some((policy) => policy.onlyPricedModels),
+  );
+  const nonBilledModels =
+    needsPricing && enabledModels
+      ? enabledModels.models
+          .filter((model) => !providerReportsBilledCost(model.provider))
+          .map((model) => model.model)
+      : [];
+  const pricedModels = useGatewayPricedModels({
+    organizationId,
+    models: nonBilledModels,
+    enabled: needsPricing && nonBilledModels.length > 0,
+    silentErrorToast: true,
+  });
+
+  if (!enabledModels) return undefined;
   if (filterByViewerPolicies && viewerPolicies.data === undefined) {
     return undefined;
   }
-
-  const enabledModels = listGatewayEnabledModels(
-    connections.data,
-    catalog.results,
-  );
-  if (!filterByViewerPolicies || viewerPolicies.data === null) {
+  if (needsPricing && nonBilledModels.length > 0 && pricedModels.isPending) {
+    return undefined;
+  }
+  if (!filterByViewerPolicies) {
     return enabledModels;
   }
   const matchesPolicies = compileGatewayModelAccessPolicies(
@@ -41,6 +63,14 @@ export function useGatewayEnabledModels(
   );
   return {
     ...enabledModels,
-    models: enabledModels.models.filter((model) => matchesPolicies(model.slug)),
+    models: enabledModels.models.filter((model) => {
+      const isPriced =
+        providerReportsBilledCost(model.provider) ||
+        (pricedModels.pricedModels?.has(model.model) ?? false);
+      return matchesPolicies(
+        model.slug,
+        needsPricing ? { isPriced } : undefined,
+      );
+    }),
   };
 }

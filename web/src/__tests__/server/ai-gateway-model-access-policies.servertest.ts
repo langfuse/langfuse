@@ -223,7 +223,17 @@ describe("AI Gateway model access policies", () => {
     expect(defaultPolicy).toMatchObject({
       name: "Default",
       allowedModels: ["*"],
+      onlyPricedModels: true,
       assignments: [expect.objectContaining({ scope: "ORGANIZATION" })],
+    });
+    // Allow unpriced synthetic test model names (`o3-pro`) on Default for this access test.
+    await adminCaller.aiGateway.modelAccessPolicies.update({
+      orgId,
+      id: defaultPolicy.id,
+      name: defaultPolicy.name,
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      assignments: [{ scope: "ORGANIZATION" }],
     });
 
     // 1. Default = `*`: narrowing `Interns` overrides Default in one step.
@@ -433,7 +443,7 @@ describe("AI Gateway model access policies", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("excludes unpriced models across Everyone and custom policies, and extends Everyone policies for new connections and custom models", async () => {
+  it("enforces onlyPricedModels on Default while allowing unpriced models on custom policies with onlyPricedModels=false, and extends Everyone policies for new connections and custom models", async () => {
     Object.assign(env, {
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
@@ -468,6 +478,32 @@ describe("AI Gateway model access policies", () => {
     });
 
     const connA = await createOpenAiConnection(orgId, admin.id, "openai-a");
+    const pricedModelId = randomUUID();
+    await prisma.model.create({
+      data: {
+        id: pricedModelId,
+        scope: "ORGANIZATION",
+        organizationId: orgId,
+        modelName: "gpt-4o-mini",
+        matchPattern: "^gpt-4o-mini$",
+        unit: "TOKENS",
+        pricingTiers: {
+          create: {
+            name: "Standard",
+            isDefault: true,
+            priority: 0,
+            conditions: [],
+            prices: {
+              create: {
+                modelId: pricedModelId,
+                usageType: "input",
+                price: "0.00000015",
+              },
+            },
+          },
+        },
+      },
+    });
     const engKey = await createGatewayKey(orgId, engUser.id);
     const defaultKey = await createGatewayKey(orgId, defaultUser.id);
     const adminCaller = createCaller({
@@ -478,33 +514,42 @@ describe("AI Gateway model access policies", () => {
     });
     const adminSession = createAdminSession(orgId, admin.id);
 
+    // Seeded Default has `onlyPricedModels: true`: priced `gpt-4o-mini` passes, unpriced model fails.
+    const authenticator = new GatewayApiKeyAuthenticator(prisma, {
+      resolveCache: new GatewayResolveCache(null),
+    });
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: "openai-a:gpt-4o-mini",
+      }),
+    ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: "openai-a:definitely-unpriced-model-xyz",
+      }),
+    ).rejects.toThrow("Model is not allowed for this provider connection");
+
+    // Engineering gets `*` with `onlyPricedModels: false` -> can call unpriced models.
     await adminCaller.aiGateway.modelAccessPolicies.create({
       orgId,
       name: "Engineering all",
       allowedModels: ["*"],
+      onlyPricedModels: false,
       assignments: [{ scope: "GROUP", groupId: engGroup.id }],
     });
-    await adminCaller.aiGateway.modelAccessPolicies.setConnectionUnpricedModelsDisabled(
-      {
-        orgId,
-        connectionId: connA.id,
-        unpricedModels: ["unpriced-model"],
-        disable: true,
-      },
-    );
-
-    const authenticator = new GatewayApiKeyAuthenticator(prisma, {
-      resolveCache: new GatewayResolveCache(null),
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: engKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: "openai-a:definitely-unpriced-model-xyz",
+      }),
+    ).resolves.toMatchObject({
+      providerModel: "definitely-unpriced-model-xyz",
     });
-    for (const key of [defaultKey, engKey]) {
-      await expect(
-        authenticator.authenticateRequest({
-          fastHashedSecretKey: key.fastHashedSecretKey,
-          apiFormat: "openai.responses",
-          model: "openai-a:unpriced-model",
-        }),
-      ).rejects.toThrow("Model is not allowed for this provider connection");
-    }
 
     const policies = await adminCaller.aiGateway.modelAccessPolicies.list({
       orgId,
@@ -515,6 +560,7 @@ describe("AI Gateway model access policies", () => {
       id: defaultPolicy.id,
       name: defaultPolicy.name,
       allowedModels: ["openai-a:gpt-4o"],
+      onlyPricedModels: false,
       assignments: [{ scope: "ORGANIZATION" }],
     });
 

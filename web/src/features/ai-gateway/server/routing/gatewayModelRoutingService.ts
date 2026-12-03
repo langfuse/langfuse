@@ -1,3 +1,4 @@
+import type { GatewayModelAccessPolicyMatcherInput } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
@@ -10,7 +11,9 @@ export class GatewayModelRoutingService {
     /** The calling key's model patterns; implicit routing skips connections they deny. */
     keyAllowedModels: readonly string[] | null = null,
     /** Matched model access policies for the caller; implicit routing skips connections they deny. */
-    policyPatterns: readonly (readonly string[])[] | null = null,
+    policyPatterns:
+      | readonly GatewayModelAccessPolicyMatcherInput[]
+      | null = null,
   ): { connection: Connection | null; providerModel: string } | null {
     const modelSlug = parseGatewayModelSlug(model);
     const explicitConnection = modelSlug
@@ -76,7 +79,7 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
   connections: readonly Connection[],
   provider: "OPENAI" | "ANTHROPIC",
   keyAllowedModels: readonly string[] | null,
-  policyPatterns: readonly (readonly string[])[] | null,
+  policyPatterns: readonly GatewayModelAccessPolicyMatcherInput[] | null,
 ) {
   let firstProviderConnection: Connection | null = null;
   for (const connection of connections) {

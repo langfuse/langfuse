@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
@@ -8,6 +8,7 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import {
@@ -62,6 +63,7 @@ const formSchema = z.object({
         patterns.some((pattern) => !isGatewayModelExcludePattern(pattern)),
       GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
     ),
+  onlyPricedModels: z.boolean(),
   targets: z
     .array(z.custom<AsyncAutocompleteOption>())
     .min(1, "Select who this policy applies to")
@@ -93,6 +95,8 @@ export function GatewayModelAccessPolicyFormDialog({
   onSubmit,
 }: GatewayModelAccessPolicyFormDialogProps) {
   const formId = useId();
+  const pricedSwitchId = useId();
+  const pricedDescriptionId = useId();
   const form = useForm<GatewayModelAccessPolicyFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: initialValues,
@@ -186,6 +190,37 @@ export function GatewayModelAccessPolicyFormDialog({
               />
             ) : null}
           </div>
+
+          <Controller
+            control={form.control}
+            name="onlyPricedModels"
+            render={({ field }) => (
+              <div className="flex items-start gap-3 pt-1">
+                <Switch
+                  id={pricedSwitchId}
+                  checked={field.value}
+                  onCheckedChange={field.onChange}
+                  aria-describedby={pricedDescriptionId}
+                />
+                <div className="flex flex-col gap-0.5">
+                  <label
+                    htmlFor={pricedSwitchId}
+                    className="cursor-pointer text-sm leading-5"
+                  >
+                    Only allow models with a price
+                  </label>
+                  <p
+                    id={pricedDescriptionId}
+                    className="text-muted-foreground text-xs"
+                  >
+                    Blocks models without an organization or Langfuse price.
+                    Providers that report billed cost directly (OpenRouter,
+                    Vercel, xAI) are always allowed.
+                  </p>
+                </div>
+              </div>
+            )}
+          />
 
           <FormField control={form.control} name="targets" label="Applies to">
             {({ id, inputDescribedById, error, value, onChange }) => (

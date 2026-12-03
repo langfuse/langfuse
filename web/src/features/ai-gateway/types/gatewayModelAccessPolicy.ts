@@ -95,5 +95,11 @@ export type GatewayModelAccessPolicyRow = {
   id: string;
   name: string;
   allowedModels: string[];
+  onlyPricedModels: boolean;
   assignments: GatewayModelAccessPolicyAssignment[];
+};
+
+export type GatewayEffectiveModelAccessPolicy = {
+  allowedModels: string[];
+  onlyPricedModels: boolean;
 };

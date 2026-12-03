@@ -1,25 +1,50 @@
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 
+export type GatewayModelAccessPolicyMatcherInput =
+  | readonly string[]
+  | {
+      allowedModels: readonly string[];
+      onlyPricedModels: boolean;
+    };
+
 type CompiledPolicy = {
   includes: string[];
   excludes: string[];
+  onlyPricedModels: boolean;
 };
 
 /**
  * Compiles an organization caller's matched model access policies into a fast
- * slug predicate. Null means the organization has not customized Default
- * (implicit `*`, allowing every connection-enabled model).
- *
- * Unlike per-key narrowing patterns, an empty policy (`[]`) or an exclude-only
- * policy grants no models — every policy must explicitly include what it grants.
+ * slug predicate. Null allows every model; empty (`[]`) or exclude-only
+ * policies grant nothing. When `options.isPriced` is provided, policies with
+ * `onlyPricedModels: true` only match priced models.
  */
 export function compileGatewayModelAccessPolicies(
-  policies: readonly (readonly string[])[] | null | undefined,
-): (modelSlug: string) => boolean {
+  policies: readonly GatewayModelAccessPolicyMatcherInput[] | null | undefined,
+): (modelSlug: string, options?: { isPriced?: boolean }) => boolean {
   if (policies == null) return () => true;
 
+  const compiled = compilePolicies(policies);
+  if (compiled.length === 0) return () => false;
+
+  return (modelSlug: string, options?: { isPriced?: boolean }) => {
+    const slug = modelSlug.toLowerCase();
+    return compiled.some(
+      (policy) =>
+        (!policy.onlyPricedModels || options?.isPriced !== false) &&
+        policyMatchesSlug(policy, slug),
+    );
+  };
+}
+
+function compilePolicies(
+  policies: readonly GatewayModelAccessPolicyMatcherInput[],
+): CompiledPolicy[] {
   const compiled: CompiledPolicy[] = [];
-  for (const patterns of policies) {
+  for (const entry of policies) {
+    const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
+    const onlyPricedModels =
+      "allowedModels" in entry ? entry.onlyPricedModels : false;
     const includes: string[] = [];
     const excludes: string[] = [];
     for (const pattern of patterns) {
@@ -32,20 +57,17 @@ export function compileGatewayModelAccessPolicies(
       }
     }
     if (includes.length > 0) {
-      compiled.push({ includes, excludes });
+      compiled.push({ includes, excludes, onlyPricedModels });
     }
   }
+  return compiled;
+}
 
-  if (compiled.length === 0) return () => false;
-
-  return (modelSlug: string) => {
-    const slug = modelSlug.toLowerCase();
-    return compiled.some(
-      (policy) =>
-        policy.includes.some((pattern) => matchesGlob(pattern, slug)) &&
-        !policy.excludes.some((pattern) => matchesGlob(pattern, slug)),
-    );
-  };
+function policyMatchesSlug(policy: CompiledPolicy, lowerSlug: string) {
+  return (
+    policy.includes.some((pattern) => matchesGlob(pattern, lowerSlug)) &&
+    !policy.excludes.some((pattern) => matchesGlob(pattern, lowerSlug))
+  );
 }
 
 function matchesGlob(pattern: string, value: string) {

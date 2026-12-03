@@ -171,6 +171,7 @@ function PolicyDialogContent({
           orgId: organizationId,
           name: values.name,
           allowedModels: values.allowedModels,
+          onlyPricedModels: values.onlyPricedModels,
           assignments,
         });
       } else {
@@ -179,6 +180,7 @@ function PolicyDialogContent({
           id: state.policy.id,
           name: values.name,
           allowedModels: values.allowedModels,
+          onlyPricedModels: values.onlyPricedModels,
           assignments,
         });
       }
@@ -194,11 +196,13 @@ function PolicyDialogContent({
       ? {
           name: "",
           allowedModels: [],
+          onlyPricedModels: false,
           targets: [],
         }
       : {
           name: state.policy.name,
           allowedModels: state.policy.allowedModels,
+          onlyPricedModels: state.policy.onlyPricedModels,
           targets: assignmentsToTargetOptions(state.policy.assignments),
         };
 

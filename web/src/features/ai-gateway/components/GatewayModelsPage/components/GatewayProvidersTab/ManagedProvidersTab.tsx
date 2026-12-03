@@ -13,6 +13,7 @@ import { useGatewayConnections } from "@/src/features/ai-gateway/hooks/useGatewa
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
@@ -63,6 +64,19 @@ export function ManagedProvidersTab({
     models: discoveredModels,
     enabled: connections !== undefined && !catalog.isPending,
   });
+  const needsPricesForCount =
+    (orgAccess.patterns ?? []).some((policy) => policy.onlyPricedModels) &&
+    discoveredModels.length > 0;
+  const fallbackPricedModels = useGatewayPricedModels({
+    organizationId,
+    models: discoveredModels,
+    enabled:
+      connections !== undefined &&
+      !catalog.isPending &&
+      !modelPrices.canReadOrganizationModels &&
+      needsPricesForCount,
+    silentErrorToast: true,
+  });
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const retry = api.aiGateway.retryConnection.useMutation();
@@ -100,11 +114,15 @@ export function ManagedProvidersTab({
   if (isError) return <GatewayLoadError kind="providers" onRetry={refetch} />;
   if (!connections) return <ProvidersTabSkeleton />;
 
+  const countPricing = modelPrices.canReadOrganizationModels
+    ? modelPrices.prices
+    : fallbackPricedModels.pricedModels;
   const modelCounts = orgAccess.isSuccess
     ? getGatewayModelCounts(
         catalog.results ?? [],
         connections,
         orgAccess.patterns ?? null,
+        countPricing,
       )
     : {};
   const unpricedCounts =
@@ -117,7 +135,12 @@ export function ManagedProvidersTab({
         )
       : undefined;
   const getModelCount = (connectionId: string) =>
-    catalog.isPending || orgAccess.isPending
+    catalog.isPending ||
+    orgAccess.isPending ||
+    (needsPricesForCount &&
+      (modelPrices.canReadOrganizationModels
+        ? modelPrices.isPending
+        : fallbackPricedModels.isPending))
       ? "loading"
       : modelCounts[connectionId];
 

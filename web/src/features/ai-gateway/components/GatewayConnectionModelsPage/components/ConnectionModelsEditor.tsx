@@ -6,9 +6,11 @@ import { AddCustomModelDialogController } from "@/src/features/ai-gateway/compon
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
@@ -47,24 +49,6 @@ export function ConnectionModelsEditor({
   } = connectionModels;
   const viewerAccess = useGatewayViewerModelAccess(organizationId);
   const orgAccess = useGatewayOrgModelAccess(organizationId);
-  const availableModels = useMemo(() => {
-    const matchesModel = viewerAccess.matchesModel;
-    if (!matchesModel) return undefined;
-    return new Set(
-      models.filter((model) =>
-        matchesModel(formatGatewayModelSlug(connection.name, model)),
-      ),
-    );
-  }, [connection.name, models, viewerAccess.matchesModel]);
-  const orgReachableModels = useMemo(() => {
-    const matchesModel = orgAccess.matchesModel;
-    if (!matchesModel) return undefined;
-    return new Set(
-      models.filter((model) =>
-        matchesModel(formatGatewayModelSlug(connection.name, model)),
-      ),
-    );
-  }, [connection.name, models, orgAccess.matchesModel]);
   const isProviderReportedPricing = providerReportsBilledCost(
     connection.provider,
   );
@@ -77,6 +61,94 @@ export function ConnectionModelsEditor({
   const tableModelPrices = isProviderReportedPricing
     ? ("provider-reported" as const)
     : getTableModelPrices(modelPrices);
+
+  const viewerNeedsPrice = Boolean(
+    !isProviderReportedPricing &&
+    viewerAccess.patterns?.some((policy) => policy.onlyPricedModels),
+  );
+  const orgNeedsPrice = Boolean(
+    !isProviderReportedPricing &&
+    orgAccess.patterns?.some((policy) => policy.onlyPricedModels),
+  );
+  const fallbackPricedModels = useGatewayPricedModels({
+    organizationId,
+    models,
+    enabled:
+      !isProviderReportedPricing &&
+      !modelPrices.canReadOrganizationModels &&
+      (viewerNeedsPrice || orgNeedsPrice) &&
+      models.length > 0,
+    silentErrorToast: true,
+  });
+
+  const pricingReady = modelPrices.canReadOrganizationModels
+    ? modelPrices.prices !== undefined
+    : fallbackPricedModels.pricedModels !== undefined;
+
+  const availableModels = useMemo(() => {
+    const matchesModel = viewerAccess.matchesModel;
+    if (!matchesModel) return undefined;
+    if (viewerNeedsPrice && !pricingReady) return undefined;
+    return new Set(
+      models.filter((model) => {
+        const isPriced =
+          isProviderReportedPricing ||
+          (modelPrices.canReadOrganizationModels
+            ? modelPrices.prices !== undefined &&
+              getGatewayModelPrice(modelPrices.prices, model) !== undefined
+            : (fallbackPricedModels.pricedModels?.has(model) ?? false));
+        return matchesModel(formatGatewayModelSlug(connection.name, model), {
+          isPriced,
+        });
+      }),
+    );
+  }, [
+    connection.name,
+    fallbackPricedModels.pricedModels,
+    isProviderReportedPricing,
+    modelPrices.canReadOrganizationModels,
+    modelPrices.prices,
+    models,
+    pricingReady,
+    viewerAccess.matchesModel,
+    viewerNeedsPrice,
+  ]);
+
+  const orgReachableModels = useMemo(() => {
+    const matchesModel = orgAccess.matchesModel;
+    if (!matchesModel) return undefined;
+    if (orgNeedsPrice && !pricingReady) return undefined;
+    return new Set(
+      models.filter((model) => {
+        const isPriced =
+          isProviderReportedPricing ||
+          (modelPrices.canReadOrganizationModels
+            ? modelPrices.prices !== undefined &&
+              getGatewayModelPrice(modelPrices.prices, model) !== undefined
+            : (fallbackPricedModels.pricedModels?.has(model) ?? false));
+        return matchesModel(formatGatewayModelSlug(connection.name, model), {
+          isPriced,
+        });
+      }),
+    );
+  }, [
+    connection.name,
+    fallbackPricedModels.pricedModels,
+    isProviderReportedPricing,
+    modelPrices.canReadOrganizationModels,
+    modelPrices.prices,
+    models,
+    orgAccess.matchesModel,
+    orgNeedsPrice,
+    pricingReady,
+  ]);
+
+  const isAvailabilityLoading =
+    viewerAccess.isPending ||
+    (viewerNeedsPrice &&
+      (modelPrices.canReadOrganizationModels
+        ? modelPrices.isPending
+        : fallbackPricedModels.isPending));
 
   function handleRetryModelPrices() {
     modelPrices.refetch();
@@ -126,7 +198,7 @@ export function ConnectionModelsEditor({
             onSetModelPrice={onSetModelPrice}
             customModels={connection.customModels}
             availableModels={
-              viewerAccess.isPending
+              isAvailabilityLoading
                 ? "loading"
                 : (availableModels ?? "unavailable")
             }
