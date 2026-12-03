@@ -8,6 +8,7 @@ import {
   isInternalFlag,
   isFeaturePreviewFlag,
   isFeaturePreviewAvailable,
+  isInternalFeaturePreviewFlag,
   INTERNAL_FEATURE_FLAG,
   type FeaturePreviewAvailabilityContext,
   type UserFeatureFlag,
@@ -74,7 +75,7 @@ export const parseFlags = (
     }
 
     if (
-      isFeaturePreviewFlag(flag) &&
+      (isFeaturePreviewFlag(flag) || isInternalFeaturePreviewFlag(flag)) &&
       dbFlags.includes(getFeaturePreviewOptOutFlag(flag))
     ) {
       parsedFlags[flag] = false;
