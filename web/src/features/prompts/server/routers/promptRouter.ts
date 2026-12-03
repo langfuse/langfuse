@@ -939,6 +939,7 @@ export const promptRouter = createTRPCRouter({
             resourceType: "prompt",
             resourceId: toBeLabeledPrompt.id,
             action: "setLabel",
+            before: toBeLabeledPrompt,
             after: {
               ...toBeLabeledPrompt,
               labels: newLabels,
