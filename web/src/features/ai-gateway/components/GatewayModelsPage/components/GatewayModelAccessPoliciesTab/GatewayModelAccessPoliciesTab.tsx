@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useStore } from "zustand";
 
+import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import {
@@ -58,6 +59,11 @@ export function GatewayModelAccessPoliciesTab({
 
   const rows = policies.data?.policies;
   const totalCount = policies.data?.totalCount ?? null;
+  const defaultPolicyId = policies.data?.defaultPolicyId ?? null;
+  const showNoDefaultBanner =
+    !policies.isPending &&
+    policies.data !== undefined &&
+    defaultPolicyId === null;
 
   const canShowSelectAllBanner =
     table.pagination.state.pageIndex === 0 &&
@@ -80,7 +86,10 @@ export function GatewayModelAccessPoliciesTab({
     table.toggleRow(row.id);
 
   return (
-    <GatewayModelAccessPolicyDialogController organizationId={organizationId}>
+    <GatewayModelAccessPolicyDialogController
+      organizationId={organizationId}
+      defaultPolicyId={defaultPolicyId}
+    >
       {({ openDialog }) => (
         <ConfirmationDialogController<DeleteConfirmationState>
           title={(state) => state.title}
@@ -123,31 +132,39 @@ export function GatewayModelAccessPoliciesTab({
             };
 
             return (
-              <>
-                <GatewayModelAccessPoliciesTable
-                  data={toTableData(policies, rows)}
-                  selectColumn={selectActionColumn}
-                  multiSelect={{
-                    selectAll,
-                    setSelectAll:
-                      selectionStore.getState().actions.setSelectAll,
-                    selectedRowIds: bannerRowIds,
-                    setRowSelection:
-                      selectionStore.getState().actions.setRowSelection,
-                    pageSize: table.pagination.state.pageSize,
-                    pageIndex: table.pagination.state.pageIndex,
-                    totalCount,
-                  }}
-                  search={table.search}
-                  pagination={{
-                    mode: "offset",
-                    totalCount,
-                    ...table.pagination,
-                  }}
-                  onRowClick={handleRowClick}
-                  onEditPolicy={handleEditPolicy}
-                  onDeletePolicy={handleDeletePolicy}
-                />
+              <div className="flex h-full min-h-0 flex-col gap-3">
+                {showNoDefaultBanner ? (
+                  <Banner variant="info" title="No default policy">
+                    Callers without a matching policy have no model access.
+                    Assign a policy to Everyone (default) to set a fallback.
+                  </Banner>
+                ) : null}
+                <div className="min-h-0 flex-1">
+                  <GatewayModelAccessPoliciesTable
+                    data={toTableData(policies, rows)}
+                    selectColumn={selectActionColumn}
+                    multiSelect={{
+                      selectAll,
+                      setSelectAll:
+                        selectionStore.getState().actions.setSelectAll,
+                      selectedRowIds: bannerRowIds,
+                      setRowSelection:
+                        selectionStore.getState().actions.setRowSelection,
+                      pageSize: table.pagination.state.pageSize,
+                      pageIndex: table.pagination.state.pageIndex,
+                      totalCount,
+                    }}
+                    search={table.search}
+                    pagination={{
+                      mode: "offset",
+                      totalCount,
+                      ...table.pagination,
+                    }}
+                    onRowClick={handleRowClick}
+                    onEditPolicy={handleEditPolicy}
+                    onDeletePolicy={handleDeletePolicy}
+                  />
+                </div>
                 <ConnectedPoliciesSelectionBar
                   rows={rows ?? []}
                   totalCount={totalCount}
@@ -158,7 +175,7 @@ export function GatewayModelAccessPoliciesTab({
                   onOpenDialog={openDialog}
                   onOpenDeleteDialog={openDeleteDialog}
                 />
-              </>
+              </div>
             );
           }}
         </ConfirmationDialogController>
@@ -205,6 +222,10 @@ function ConnectedPoliciesSelectionBar({
       mode: "bulkTargets",
       target,
       selectedCount,
+      singleSelectedPolicyId:
+        !selectAll && selectedRows.length === 1
+          ? selectedRows[0]!.id
+          : undefined,
       initialAssignments:
         !selectAll && selectedRows.length === 1
           ? selectedRows[0]!.assignments

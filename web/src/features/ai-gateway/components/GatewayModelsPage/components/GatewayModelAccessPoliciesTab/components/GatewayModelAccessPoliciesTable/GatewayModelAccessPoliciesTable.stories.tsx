@@ -18,7 +18,7 @@ const defaultUnrestrictedRow: GatewayModelAccessPolicyRow = {
   allowedModels: ["*"],
   onlyPricedModels: true,
   assignments: [
-    { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
+    { id: "default-org", scope: "ORGANIZATION", label: "Everyone (default)" },
   ],
 };
 
@@ -28,7 +28,7 @@ const defaultRestrictedRow: GatewayModelAccessPolicyRow = {
   allowedModels: ["*", "-openai-prod:o3*", "-anthropic-prod:claude-opus-*"],
   onlyPricedModels: true,
   assignments: [
-    { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
+    { id: "default-org", scope: "ORGANIZATION", label: "Everyone (default)" },
   ],
 };
 

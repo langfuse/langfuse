@@ -142,24 +142,36 @@ export class GatewayModelAccessPolicyRepository {
   }) {
     const where = toPolicyWhere(params);
     const hasSearch = Boolean(params.searchQuery);
-    const [rows, totalCount, organizationCount] = await Promise.all([
-      this.prisma.gatewayModelAccessPolicy.findMany({
-        where,
-        select: POLICY_SELECT,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        skip: params.page * params.limit,
-        take: params.limit,
-      }),
-      this.prisma.gatewayModelAccessPolicy.count({ where }),
-      hasSearch
-        ? this.countByOrganization(params.organizationId)
-        : Promise.resolve(null),
-    ]);
+    const [rows, totalCount, organizationCount, defaultPolicyId] =
+      await Promise.all([
+        this.prisma.gatewayModelAccessPolicy.findMany({
+          where,
+          select: POLICY_SELECT,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          skip: params.page * params.limit,
+          take: params.limit,
+        }),
+        this.prisma.gatewayModelAccessPolicy.count({ where }),
+        hasSearch
+          ? this.countByOrganization(params.organizationId)
+          : Promise.resolve(null),
+        this.findDefaultPolicyId(params.organizationId),
+      ]);
     return {
       rows,
       totalCount,
       organizationCount: organizationCount ?? totalCount,
+      defaultPolicyId,
     };
+  }
+
+  async findDefaultPolicyId(organizationId: string): Promise<string | null> {
+    const assignment =
+      await this.prisma.gatewayModelAccessPolicyAssignment.findFirst({
+        where: { organizationId, scope: "ORGANIZATION" },
+        select: { policyId: true },
+      });
+    return assignment?.policyId ?? null;
   }
 
   countByOrganization(organizationId: string) {

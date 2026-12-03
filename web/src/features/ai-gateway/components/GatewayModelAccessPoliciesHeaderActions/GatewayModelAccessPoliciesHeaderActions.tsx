@@ -16,6 +16,7 @@ export function GatewayModelAccessPoliciesHeaderActions({
 }: GatewayModelAccessPoliciesHeaderActionsProps) {
   const { policies } = useGatewayModelAccessPoliciesTableState(organizationId);
   const organizationCount = policies.data?.organizationCount ?? 0;
+  const defaultPolicyId = policies.data?.defaultPolicyId ?? null;
   const isAtLimit =
     organizationCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION;
 
@@ -30,7 +31,10 @@ export function GatewayModelAccessPoliciesHeaderActions({
   }
 
   return (
-    <GatewayModelAccessPolicyDialogController organizationId={organizationId}>
+    <GatewayModelAccessPolicyDialogController
+      organizationId={organizationId}
+      defaultPolicyId={defaultPolicyId}
+    >
       {({ openDialog }) => {
         const handleAddClick = () => openDialog({ mode: "create" });
         return (

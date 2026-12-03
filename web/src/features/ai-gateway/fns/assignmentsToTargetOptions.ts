@@ -23,11 +23,16 @@ type GatewayTargetAssignment =
 
 export function assignmentsToTargetOptions(
   assignments: readonly GatewayTargetAssignment[],
+  options?: { everyoneLabel?: string },
 ): AsyncAutocompleteOption[] {
   return assignments.flatMap((assignment) => {
     switch (assignment.scope) {
       case "ORGANIZATION":
-        return [EVERYONE_TARGET_OPTION];
+        return [
+          options?.everyoneLabel
+            ? { ...EVERYONE_TARGET_OPTION, label: options.everyoneLabel }
+            : EVERYONE_TARGET_OPTION,
+        ];
       case "GROUP":
         if (assignment.groupId === null) return [];
         return [

@@ -76,7 +76,7 @@ CREATE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_group_id_org
     ON "gateway_model_access_policy_assignments"("group_id", "organization_id");
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_organization_key"
-    ON "gateway_model_access_policy_assignments"("policy_id")
+    ON "gateway_model_access_policy_assignments"("organization_id")
     WHERE "scope" = 'ORGANIZATION';
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_api_key_key"
@@ -151,6 +151,6 @@ WHERE p."id" = 'pol_default_' || p."organization_id"
   AND NOT EXISTS (
       SELECT 1
       FROM "gateway_model_access_policy_assignments" a
-      WHERE a."policy_id" = p."id"
+      WHERE a."organization_id" = p."organization_id"
         AND a."scope" = 'ORGANIZATION'
   );

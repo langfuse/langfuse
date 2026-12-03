@@ -361,10 +361,21 @@ describe("AI Gateway model access policies", () => {
       plan: "cloud:enterprise",
     });
 
-    // Delete the seeded Default policy -> strict allow-list mode (nobody has access).
+    // Seeded Default is the sole Everyone (default) policy; a second one is rejected.
     const seeded = await adminCaller.aiGateway.modelAccessPolicies.list({
       orgId,
     });
+    expect(seeded.defaultPolicyId).toBe(seeded.policies[0]!.id);
+    await expect(
+      adminCaller.aiGateway.modelAccessPolicies.create({
+        orgId,
+        name: "Second default",
+        allowedModels: ["*"],
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).rejects.toThrow("Another policy already applies to Everyone (default)");
+
+    // Delete the seeded Default policy -> strict allow-list mode (nobody has access).
     await adminCaller.aiGateway.modelAccessPolicies.delete({
       orgId,
       target: { type: "ids", ids: [seeded.policies[0]!.id] },
@@ -375,6 +386,7 @@ describe("AI Gateway model access policies", () => {
     const afterSecondConn =
       await adminCaller.aiGateway.modelAccessPolicies.list({ orgId });
     expect(afterSecondConn.policies).toHaveLength(0);
+    expect(afterSecondConn.defaultPolicyId).toBeNull();
 
     const authenticator = new GatewayApiKeyAuthenticator(prisma, {
       resolveCache: new GatewayResolveCache(null),
@@ -411,6 +423,25 @@ describe("AI Gateway model access policies", () => {
         model: "openai-new:gpt-4o-mini",
       }),
     ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
+
+    // A new default policy can be created once none exists.
+    const restoredDefault =
+      await adminCaller.aiGateway.modelAccessPolicies.create({
+        orgId,
+        name: "Baseline",
+        allowedModels: ["openai-new:gpt-4o-mini"],
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+    const afterRestore = await adminCaller.aiGateway.modelAccessPolicies.list({
+      orgId,
+    });
+    expect(afterRestore.defaultPolicyId).toBe(restoredDefault.id);
+    expect(restoredDefault.assignments).toEqual([
+      expect.objectContaining({
+        scope: "ORGANIZATION",
+        label: "Everyone (default)",
+      }),
+    ]);
   });
 
   it("blocks GROUP policy assignments without the groups entitlement", async () => {

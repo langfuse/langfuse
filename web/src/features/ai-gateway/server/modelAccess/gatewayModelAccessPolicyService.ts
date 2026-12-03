@@ -32,6 +32,10 @@ import {
 
 const DUPLICATE_NAME_MESSAGE =
   "A model access policy with this name already exists";
+const DUPLICATE_DEFAULT_POLICY_MESSAGE =
+  "Another policy already applies to Everyone (default). Edit or delete it first.";
+const BULK_DEFAULT_POLICY_MESSAGE =
+  "Only one policy can apply to Everyone (default)";
 
 export type GatewayModelAccessPolicyBulkTarget =
   | { type: "ids"; ids: string[] }
@@ -178,6 +182,7 @@ export class GatewayModelAccessPolicyService {
       policies: page.rows.map((row) => toPolicyDto(row, params.viewer)),
       totalCount: page.totalCount,
       organizationCount: page.organizationCount,
+      defaultPolicyId: page.defaultPolicyId,
     };
   }
 
@@ -208,6 +213,11 @@ export class GatewayModelAccessPolicyService {
           `Organizations can have at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION} model access policies`,
         );
       }
+      await this.assertSingleDefaultPolicy(
+        repo,
+        params.organizationId,
+        assignments,
+      );
 
       return repo.create({
         organizationId: params.organizationId,
@@ -270,16 +280,23 @@ export class GatewayModelAccessPolicyService {
       { existingApiKeyIds, existingUserIds, existingGroupIds },
     );
 
-    const updated = await this.writePolicy((tx) =>
-      new GatewayModelAccessPolicyRepository(tx).update({
+    const updated = await this.writePolicy(async (tx) => {
+      const repo = new GatewayModelAccessPolicyRepository(tx);
+      await this.assertSingleDefaultPolicy(
+        repo,
+        params.organizationId,
+        assignments,
+        params.id,
+      );
+      return repo.update({
         organizationId: params.organizationId,
         id: params.id,
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
         assignments,
-      }),
-    );
+      });
+    });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
     await auditLog(
@@ -310,7 +327,7 @@ export class GatewayModelAccessPolicyService {
       params.organizationId,
       params.assignments,
     );
-    const { before, after } = await this.prisma.$transaction(async (tx) => {
+    const { before, after } = await this.writePolicy(async (tx) => {
       const repo = new GatewayModelAccessPolicyRepository(tx);
       const ids = await this.resolveBulkTargetIds(
         repo,
@@ -327,6 +344,17 @@ export class GatewayModelAccessPolicyService {
           before: existing,
           after: [] as GatewayModelAccessPolicyRecord[],
         };
+      }
+      if (assignments.some((a) => a.scope === "ORGANIZATION")) {
+        if (existing.length > 1) {
+          throw new InvalidRequestError(BULK_DEFAULT_POLICY_MESSAGE);
+        }
+        await this.assertSingleDefaultPolicy(
+          repo,
+          params.organizationId,
+          assignments,
+          existing[0]!.id,
+        );
       }
       const updated = await repo.replaceAssignmentsForIds({
         organizationId: params.organizationId,
@@ -492,6 +520,23 @@ export class GatewayModelAccessPolicyService {
     return deduped;
   }
 
+  private async assertSingleDefaultPolicy(
+    repo: GatewayModelAccessPolicyRepository,
+    organizationId: string,
+    assignments: readonly GatewayModelAccessPolicyAssignmentInput[],
+    excludePolicyId?: string,
+  ) {
+    if (
+      !assignments.some((assignment) => assignment.scope === "ORGANIZATION")
+    ) {
+      return;
+    }
+    const existingDefaultId = await repo.findDefaultPolicyId(organizationId);
+    if (existingDefaultId !== null && existingDefaultId !== excludePolicyId) {
+      throw new LangfuseConflictError(DUPLICATE_DEFAULT_POLICY_MESSAGE);
+    }
+  }
+
   private async writePolicy<T>(
     run: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
@@ -502,6 +547,10 @@ export class GatewayModelAccessPolicyService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
+        const target = String(error.meta?.target ?? "");
+        if (target.includes("organization_key")) {
+          throw new LangfuseConflictError(DUPLICATE_DEFAULT_POLICY_MESSAGE);
+        }
         throw new LangfuseConflictError(DUPLICATE_NAME_MESSAGE);
       }
       throw error;
@@ -585,7 +634,7 @@ function toPolicyDto(
             return {
               id: assignment.id,
               scope: "ORGANIZATION",
-              label: "Everyone",
+              label: "Everyone (default)",
             };
           case "GROUP":
             return {

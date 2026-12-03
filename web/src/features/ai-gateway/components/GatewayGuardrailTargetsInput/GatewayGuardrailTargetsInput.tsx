@@ -15,12 +15,19 @@ export type GatewayGuardrailTargetPicker = {
   supportsGroups?: boolean;
 };
 
+export type GatewayEveryoneOptionOverride = {
+  label?: string;
+  disabled?: boolean;
+  secondaryLabel?: string;
+};
+
 export type GatewayGuardrailTargetsInputProps = {
   id?: string;
   describedById?: string;
   value: AsyncAutocompleteOption[];
   onChange: (value: AsyncAutocompleteOption[]) => void;
   picker: GatewayGuardrailTargetPicker;
+  everyoneOption?: GatewayEveryoneOptionOverride;
   error?: boolean;
   disabled?: boolean;
 };
@@ -36,17 +43,36 @@ export function GatewayGuardrailTargetsInput({
   value,
   onChange,
   picker,
+  everyoneOption,
   error,
   disabled,
 }: GatewayGuardrailTargetsInputProps) {
+  const resolvedEveryoneOption = useMemo<AsyncAutocompleteOption>(
+    () => ({
+      ...EVERYONE_TARGET_OPTION,
+      ...(everyoneOption?.label ? { label: everyoneOption.label } : {}),
+      ...(everyoneOption?.disabled ? { disabled: true } : {}),
+      ...(everyoneOption?.secondaryLabel
+        ? { secondaryLabel: everyoneOption.secondaryLabel }
+        : {}),
+    }),
+    [
+      everyoneOption?.disabled,
+      everyoneOption?.label,
+      everyoneOption?.secondaryLabel,
+    ],
+  );
+
   const options = useMemo(() => {
     const trimmed = picker.search.trim().toLowerCase();
     const includeEveryone =
-      trimmed.length === 0 || "everyone".includes(trimmed);
+      trimmed.length === 0 ||
+      "everyone".includes(trimmed) ||
+      resolvedEveryoneOption.label.toLowerCase().includes(trimmed);
     return includeEveryone
-      ? [EVERYONE_TARGET_OPTION, ...picker.options]
+      ? [resolvedEveryoneOption, ...picker.options]
       : picker.options;
-  }, [picker.options, picker.search]);
+  }, [picker.options, picker.search, resolvedEveryoneOption]);
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
     picker.onSearchChange("");
@@ -54,9 +80,10 @@ export function GatewayGuardrailTargetsInput({
   };
 
   const supportsGroups = picker.supportsGroups ?? true;
+  const everyoneLabel = resolvedEveryoneOption.label;
   const emptyPlaceholder = supportsGroups
-    ? "Select Everyone, groups, users, or API keys"
-    : "Select Everyone, users, or API keys";
+    ? `Select ${everyoneLabel}, groups, users, or API keys`
+    : `Select ${everyoneLabel}, users, or API keys`;
   const addPlaceholder = supportsGroups
     ? "Add groups, users, or API keys"
     : "Add users or API keys";

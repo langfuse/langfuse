@@ -10,6 +10,7 @@ import { FormField } from "@/src/components/design-system/FormField/FormField";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import {
   GatewayGuardrailTargetsInput,
+  type GatewayEveryoneOptionOverride,
   type GatewayGuardrailTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
 import { GATEWAY_GUARDRAIL_MAX_TARGETS } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
@@ -30,6 +31,7 @@ export type GatewayBulkGuardrailTargetsDialogProps = {
   selectedCount: number;
   initialTargets: AsyncAutocompleteOption[];
   targetPicker: GatewayGuardrailTargetPicker;
+  everyoneOption?: GatewayEveryoneOptionOverride;
   subjectSingular?: string;
   subjectPlural?: string;
   isSubmitting: boolean;
@@ -41,6 +43,7 @@ export function GatewayBulkGuardrailTargetsDialog({
   selectedCount,
   initialTargets,
   targetPicker,
+  everyoneOption,
   subjectSingular = "guardrail",
   subjectPlural = "guardrails",
   isSubmitting,
@@ -96,6 +99,7 @@ export function GatewayBulkGuardrailTargetsDialog({
                 value={value}
                 onChange={onChange}
                 picker={targetPicker}
+                everyoneOption={everyoneOption}
                 error={Boolean(error)}
               />
             )}

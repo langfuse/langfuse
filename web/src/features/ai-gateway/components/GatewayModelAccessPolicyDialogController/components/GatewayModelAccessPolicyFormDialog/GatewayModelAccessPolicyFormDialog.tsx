@@ -13,10 +13,12 @@ import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import {
   GatewayGuardrailTargetsInput,
+  type GatewayEveryoneOptionOverride,
   type GatewayGuardrailTargetPicker,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
+  GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
@@ -80,6 +82,7 @@ export type GatewayModelAccessPolicyFormDialogProps = {
   initialValues: GatewayModelAccessPolicyFormValues;
   enabledModels: GatewayEnabledModels | undefined;
   targetPicker: GatewayGuardrailTargetPicker;
+  everyoneOption?: GatewayEveryoneOptionOverride;
   isSubmitting: boolean;
   errorMessage: string | null;
   onSubmit: (values: GatewayModelAccessPolicyFormValues) => void;
@@ -90,6 +93,7 @@ export function GatewayModelAccessPolicyFormDialog({
   initialValues,
   enabledModels,
   targetPicker,
+  everyoneOption = { label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL },
   isSubmitting,
   errorMessage,
   onSubmit,
@@ -142,9 +146,9 @@ export function GatewayModelAccessPolicyFormDialog({
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
           <p className="text-muted-foreground text-sm">
-            Policies targeting a group, user, or API key replace any Everyone
-            policy. If a caller matches multiple policies, their allowed models
-            are combined.
+            Policies targeting a group, user, or API key replace the{" "}
+            {GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL} policy. If a caller
+            matches multiple policies, their allowed models are combined.
           </p>
 
           <FormField control={form.control} name="name" label="Name">
@@ -230,6 +234,7 @@ export function GatewayModelAccessPolicyFormDialog({
                 value={value}
                 onChange={onChange}
                 picker={targetPicker}
+                everyoneOption={everyoneOption}
                 error={Boolean(error)}
               />
             )}

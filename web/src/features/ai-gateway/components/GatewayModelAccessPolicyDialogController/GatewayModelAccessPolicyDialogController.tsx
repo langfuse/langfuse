@@ -3,10 +3,12 @@ import { type ReactNode } from "react";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { GatewayBulkGuardrailTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkGuardrailTargetsDialog/GatewayBulkGuardrailTargetsDialog";
+import type { GatewayEveryoneOptionOverride } from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
 import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/GatewayModelAccessPolicyFormDialog";
+import { GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
@@ -30,12 +32,15 @@ export type ModelAccessPolicyDialogState =
       mode: "bulkTargets";
       target: BulkTargetsInput;
       selectedCount: number;
+      singleSelectedPolicyId?: string;
       initialAssignments?: GatewayModelAccessPolicyRow["assignments"];
       onAfterSave: () => void;
     };
 
 export type GatewayModelAccessPolicyDialogControllerProps = {
   organizationId: string;
+  /** ID of the organization's current Everyone (default) policy, if any. */
+  defaultPolicyId?: string | null;
   children: (control: {
     openDialog: (state: ModelAccessPolicyDialogState) => void;
   }) => ReactNode;
@@ -44,6 +49,7 @@ export type GatewayModelAccessPolicyDialogControllerProps = {
 /** Manages create, edit, and bulk "Set applies to" model access policy dialogs. */
 export function GatewayModelAccessPolicyDialogController({
   organizationId,
+  defaultPolicyId = null,
   children,
 }: GatewayModelAccessPolicyDialogControllerProps) {
   const invalidatePolicies =
@@ -80,6 +86,7 @@ export function GatewayModelAccessPolicyDialogController({
       renderDialog={({ state, isOpen, closeDialog }) => (
         <PolicyDialogContent
           organizationId={organizationId}
+          defaultPolicyId={defaultPolicyId}
           state={state}
           isOpen={isOpen}
           closeDialog={closeDialog}
@@ -95,8 +102,47 @@ export function GatewayModelAccessPolicyDialogController({
   );
 }
 
+function buildEveryoneOption(
+  state: ModelAccessPolicyDialogState,
+  defaultPolicyId: string | null,
+): GatewayEveryoneOptionOverride {
+  const base: GatewayEveryoneOptionOverride = {
+    label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+  };
+  if (state.mode === "bulkTargets") {
+    if (state.selectedCount > 1) {
+      return {
+        ...base,
+        disabled: true,
+        secondaryLabel: "Only one policy can be default",
+      };
+    }
+    if (
+      defaultPolicyId !== null &&
+      defaultPolicyId !== state.singleSelectedPolicyId
+    ) {
+      return {
+        ...base,
+        disabled: true,
+        secondaryLabel: "Already set on another policy",
+      };
+    }
+    return base;
+  }
+  const editingId = state.mode === "edit" ? state.policy.id : null;
+  if (defaultPolicyId !== null && defaultPolicyId !== editingId) {
+    return {
+      ...base,
+      disabled: true,
+      secondaryLabel: "Already set on another policy",
+    };
+  }
+  return base;
+}
+
 function PolicyDialogContent({
   organizationId,
+  defaultPolicyId,
   state,
   isOpen,
   closeDialog,
@@ -106,6 +152,7 @@ function PolicyDialogContent({
   invalidatePolicies,
 }: {
   organizationId: string;
+  defaultPolicyId: string | null;
   state: ModelAccessPolicyDialogState;
   isOpen: boolean;
   closeDialog: () => void;
@@ -125,6 +172,7 @@ function PolicyDialogContent({
     enabled: isOpen && needsModels,
   });
   const targetPicker = useGatewayGuardrailTargetPicker(organizationId, isOpen);
+  const everyoneOption = buildEveryoneOption(state, defaultPolicyId);
 
   if (state.mode === "bulkTargets") {
     const handleBulkSubmit = async (targets: AsyncAutocompleteOption[]) => {
@@ -148,10 +196,13 @@ function PolicyDialogContent({
         selectedCount={state.selectedCount}
         initialTargets={
           state.initialAssignments
-            ? assignmentsToTargetOptions(state.initialAssignments)
+            ? assignmentsToTargetOptions(state.initialAssignments, {
+                everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+              })
             : []
         }
         targetPicker={targetPicker}
+        everyoneOption={everyoneOption}
         subjectSingular="policy"
         subjectPlural="policies"
         isSubmitting={bulkTargetsMutation.isPending}
@@ -203,7 +254,9 @@ function PolicyDialogContent({
           name: state.policy.name,
           allowedModels: state.policy.allowedModels,
           onlyPricedModels: state.policy.onlyPricedModels,
-          targets: assignmentsToTargetOptions(state.policy.assignments),
+          targets: assignmentsToTargetOptions(state.policy.assignments, {
+            everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
+          }),
         };
 
   return (
@@ -212,6 +265,7 @@ function PolicyDialogContent({
       initialValues={initialValues}
       enabledModels={enabledModels}
       targetPicker={targetPicker}
+      everyoneOption={everyoneOption}
       isSubmitting={
         state.mode === "create"
           ? createMutation.isPending

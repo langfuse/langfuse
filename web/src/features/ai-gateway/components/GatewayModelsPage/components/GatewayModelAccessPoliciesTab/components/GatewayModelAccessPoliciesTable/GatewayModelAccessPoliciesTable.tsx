@@ -37,11 +37,23 @@ const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
     minSize: 160,
     enableResizing: false,
     loadingCell: <SkeletonText length={16} />,
-    renderCell: (_name, { row }) => (
-      <span className="ph-no-capture block truncate" title={row.original.name}>
-        {row.original.name}
-      </span>
-    ),
+    renderCell: (_name, { row }) => {
+      const isDefaultPolicy = row.original.assignments.some(
+        (assignment) => assignment.scope === "ORGANIZATION",
+      );
+      const showDefaultBadge =
+        isDefaultPolicy && row.original.name.trim().toLowerCase() !== "default";
+      return (
+        <span className="ph-no-capture flex min-w-0 items-center gap-2">
+          <span className="block truncate" title={row.original.name}>
+            {row.original.name}
+          </span>
+          {showDefaultBadge ? (
+            <Badge color="outline" size="sm" text="Default" />
+          ) : null}
+        </span>
+      );
+    },
   },
 );
 
