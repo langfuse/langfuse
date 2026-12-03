@@ -8,7 +8,7 @@ export const managedEvaluatorTemplateService = {
     search,
     category,
     type,
-    includeTraceOnly = true,
+    includeTraceOnly = false,
   }: {
     search?: string;
     category?: string;
