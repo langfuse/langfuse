@@ -2606,3 +2606,25 @@ model TopicClusteringRun {
   @@index([projectId, batchActionId])
   @@map("topic_clustering_runs")
 }
+
+enum EncryptionKeyStatus {
+  ACTIVE
+  DECRYPT_ONLY
+}
+
+// Instance data keys for application-level encryption (EE), one row per
+// version. Keys are stored only wrapped by a key-encryption key; `provider`
+// and `kekRef` name the provider and KEK that unwrap them. Unwrapped keys live
+// only in process memory.
+model EncryptionKey {
+  id         String              @id @default(cuid())
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @default(now()) @updatedAt @map("updated_at")
+  version    Int                 @unique
+  wrappedKey Bytes               @map("wrapped_key")
+  provider   String
+  kekRef     String              @map("kek_ref")
+  status     EncryptionKeyStatus @default(ACTIVE)
+
+  @@map("encryption_keys")
+}

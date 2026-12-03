@@ -13,6 +13,7 @@ type SelectOption<V> = {
   value: V;
   label: string;
   secondaryLabel?: string;
+  count?: number;
   icon?: IconComponent;
   explanation?: {
     title: string;
@@ -158,6 +159,7 @@ export function SelectDropdown<V extends string>({
             }
             title={node.disabled ? node.disabledReason : node.label}
             badges={node.badges}
+            count={node.count}
           />
         </SelectPrimitive.Item>
       </InputDropdown.Option>

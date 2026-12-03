@@ -159,6 +159,7 @@ export function ControlledSelectInput<V extends string>({
             checked={value?.value === option.value}
             label={option.label}
             secondaryLabel={option.secondaryLabel}
+            count={option.count}
             title={option.disabled ? option.disabledReason : option.label}
             badges={option.badges}
           />
@@ -314,7 +315,7 @@ export function ControlledSelectInput<V extends string>({
                               return (
                                 <div
                                   className={cn(
-                                    "text-muted-foreground px-1.5 pt-2 pb-1 text-[11px] font-medium",
+                                    "text-muted-foreground px-1.5 pt-2 pb-1 text-[11px] font-bold",
                                     item.index > 0 &&
                                       "border-border/60 mt-1 border-t",
                                   )}
@@ -364,7 +365,7 @@ export function ControlledSelectInput<V extends string>({
                               >
                                 <Command.Group
                                   heading={group.label}
-                                  className="[&_[cmdk-group-heading]]:text-muted-foreground [[cmdk-group]:not([hidden])~&]:border-border/60 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [[cmdk-group]:not([hidden])~&]:mt-1 [[cmdk-group]:not([hidden])~&]:border-t"
+                                  className="[&_[cmdk-group-heading]]:text-muted-foreground [[cmdk-group]:not([hidden])~&]:border-border/60 [&_[cmdk-group-heading]]:px-1.5 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [[cmdk-group]:not([hidden])~&]:mt-1 [[cmdk-group]:not([hidden])~&]:border-t"
                                 >
                                   {content}
                                 </Command.Group>

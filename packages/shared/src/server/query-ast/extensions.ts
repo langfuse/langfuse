@@ -407,8 +407,9 @@ export function typedValue<T>(value: unknown, type: string): ChExpression<T> {
 /**
  * A `Date` bound as `{p:DateTime64(3, 'UTC')}` with its UTC wall-clock
  * string, as the string builder binds time bounds; ClickHouse compares it
- * exactly against the `DateTime64(6)` / `DateTime64(3)` columns, and against
- * the ledger's `DateTime('UTC')` `ingested_at` with its milliseconds kept.
+ * exactly against the `DateTime64(6)` / `DateTime64(3)` columns. A
+ * `DateTime('UTC')` column takes a plain whole-second `Date`, which the
+ * compiler binds as the column's type.
  */
 export const utcDateTime = (date: Date): ChExpression<Date> =>
   typedValue<Date>(
