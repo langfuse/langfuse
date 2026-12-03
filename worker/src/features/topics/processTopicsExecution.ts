@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import type { Span } from "@opentelemetry/api";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import { ZodError } from "zod";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
   getCurrentSpan,
@@ -510,6 +511,15 @@ async function clusterFacet(
           summaries: group.members.slice(0, 3).map((member) => member.summary),
         });
     }
+    const groupsToName = evidence.reduce(
+      (count, group) => count + (reused.has(group.id) ? 0 : 1),
+      0,
+    );
+    const maxInvalidOutputFallbacks = maxNamingInvalidOutputFallbacks(
+      evidence.length,
+      groupsToName,
+    );
+    let invalidOutputFallbacks = 0;
     for (const group of evidence) {
       const retained = reused.get(group.id);
       if (retained) {
@@ -517,6 +527,7 @@ async function clusterFacet(
         continue;
       }
       const costDetails: Record<string, number> = {};
+      let namingFailure: NamingFallbackReason | undefined;
       const label = await instrumentAsync(
         { name: "topics.naming", traceScope: "topics" },
         (span) => {
@@ -584,8 +595,31 @@ async function clusterFacet(
         if (
           error instanceof TopicsProviderUnavailable &&
           error.reason === "content_filter"
-        )
+        ) {
+          namingFailure = "content_filter";
           return null;
+        }
+        const isInvalidOutput =
+          (error instanceof TopicsProviderUnavailable &&
+            error.reason === "invalid_output") ||
+          error instanceof ZodError;
+        if (
+          isInvalidOutput &&
+          invalidOutputFallbacks < maxInvalidOutputFallbacks
+        ) {
+          invalidOutputFallbacks += 1;
+          namingFailure = "invalid_output";
+          logger.warn("Topics cluster naming fell back to placeholder", {
+            projectId: scope.projectId,
+            runId: run.id,
+            facetId: facet.facetId,
+            groupId: group.id,
+            reason: "invalid_output",
+            fallbackCount: invalidOutputFallbacks,
+            maxFallbacks: maxInvalidOutputFallbacks,
+          });
+          return null;
+        }
         throw error;
       });
       const candidate = candidates.find(
@@ -601,7 +635,9 @@ async function clusterFacet(
         name: label?.name ?? `Unnamed topic ${topics.length + 1}`,
         description:
           label?.description ??
-          "The model's content filter prevented naming this topic. Its traces and assignments were preserved.",
+          (namingFailure === "invalid_output"
+            ? "The model returned unusable output while naming this topic. Its traces and assignments were preserved."
+            : "The model's content filter prevented naming this topic. Its traces and assignments were preserved."),
         representativeSummaries: label?.representativeSummaries ?? [],
         metadata: {
           ...candidate.metadata,
@@ -611,7 +647,7 @@ async function clusterFacet(
             namingSampled: label.namingSampled,
           }),
           namingModel: models.clustering.model,
-          ...(!label && { namingFailure: "content_filter" }),
+          ...(namingFailure && { namingFailure }),
         },
       });
       if (label) metrics.result("naming", "generated");
@@ -629,15 +665,27 @@ async function clusterFacet(
       run,
       coordinates,
     );
-    const unnamed = run.topics.filter(
+    const contentFiltered = run.topics.filter(
       (topic) => topic.metadata.namingFailure === "content_filter",
     ).length;
+    const invalidOutput = run.topics.filter(
+      (topic) => topic.metadata.namingFailure === "invalid_output",
+    ).length;
+    const namingWarnings: string[] = [];
+    if (contentFiltered > 0) {
+      namingWarnings.push(
+        `The model's content filter prevented naming ${contentFiltered} topic${contentFiltered === 1 ? "" : "s"}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`,
+      );
+    }
+    if (invalidOutput > 0) {
+      namingWarnings.push(
+        `The model returned unusable output while naming ${invalidOutput} topic${invalidOutput === 1 ? "" : "s"}. Traces and assignments were preserved. Naming will be retried on the next update.`,
+      );
+    }
     run = await saveTopicRun({
       ...run,
       status: "completed",
-      error: unnamed
-        ? `The model's content filter prevented naming ${unnamed} topic${unnamed === 1 ? "" : "s"}. Traces and assignments were preserved. Choose another clustering model, then run Update topics to retry naming.`
-        : null,
+      error: namingWarnings.length > 0 ? namingWarnings.join(" ") : null,
       finishedAt: new Date().toISOString(),
     });
     progress.outcome = "published";
@@ -660,6 +708,21 @@ async function clusterFacet(
 }
 
 type NamedTopics = Map<string, NamingConflict>;
+type NamingFallbackReason = "content_filter" | "invalid_output";
+
+/**
+ * Maximum clusters allowed to fall back to unnamed placeholders on
+ * `invalid_output` in one facet refit. Keeps an isolated malformed cluster
+ * from aborting a multi-cluster map while still failing small or broadly
+ * broken runs.
+ */
+function maxNamingInvalidOutputFallbacks(
+  totalTopics: number,
+  groupsToName: number,
+) {
+  if (totalTopics < 3 || groupsToName < 2) return 0;
+  return Math.min(Math.max(1, Math.floor(totalTopics * 0.2)), groupsToName - 1);
+}
 
 /** Groups are named independently, so a name taken in the run gets one conflict-aware retry. */
 async function nameGroupAvoidingConflicts(

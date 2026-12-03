@@ -17,6 +17,7 @@ import {
   generateTopicText,
   getTopicTextResponseMetadata,
   topicMessages,
+  TOPICS_REASONING_OUTPUT_TOKENS,
   type TopicPromptPart,
   type TopicTextUsageDetails,
   type TopicsModel,
@@ -127,6 +128,16 @@ export function charsPerToken(model: string) {
   return 3.5;
 }
 
+type TopicNamingRetry = {
+  finishReason?: string;
+};
+
+const NAMING_TRUNCATION_REPAIR_PROMPT =
+  "Your previous response was cut off before completing the JSON object. Return only a concise, complete JSON object matching the schema: a short topic name (2-5 words), one short sentence description, and 1-3 member IDs from members.";
+
+const NAMING_INVALID_OUTPUT_REPAIR_PROMPT =
+  "Your previous response did not match the required JSON schema. Return only a valid JSON object with a non-empty name (1-100 characters), a one-sentence description (1-600 characters), and 1-3 evidenceSummaryIds copied verbatim from members (never contrasts).";
+
 /** One span, call counter and failure log per provider request. */
 async function topicModelCall<T>(
   stage: "summary" | "embedding" | "naming",
@@ -134,7 +145,7 @@ async function topicModelCall<T>(
   projectId: string,
   requestBytes: number,
   metadata: TopicCallMetadata | undefined,
-  call: (maxRetries: number) => Promise<T>,
+  call: (maxRetries: number, retry?: TopicNamingRetry) => Promise<T>,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
@@ -158,9 +169,10 @@ async function topicModelCall<T>(
         if (value != null) fields[`langfuse.topics.${key}`] = value;
       span.setAttributes(fields);
       recordTopicRequestBytes(stage, model.adapter, requestBytes);
+      let retry: TopicNamingRetry | undefined;
       for (let attempt = 0; ; attempt++) {
         try {
-          const result = await call(ownRetries ? 0 : 2);
+          const result = await call(ownRetries ? 0 : 2, retry);
           recordTopicModelCall(stage, model.adapter, {});
           // Shared egress metric; like llmaj, counted after a successful send.
           recordExportVolume({
@@ -199,16 +211,25 @@ async function topicModelCall<T>(
             );
             continue;
           }
-          // Length constraints can be dropped, so a stopped naming response may
-          // be an empty object. Ask once more. Truncation and refusals are not.
+          const finishReason =
+            responseMetadata?.["langfuse.topics.response.finish_reason"];
+          const rawFinishReason =
+            responseMetadata?.["langfuse.topics.response.raw_finish_reason"];
+          // Retry naming once on malformed or truncated output, with repair
+          // guidance and a larger token budget after truncation. Explicit
+          // provider refusals are not retried.
           if (
             stage === "naming" &&
             failure.reason === "invalid_output" &&
-            responseMetadata?.["langfuse.topics.response.finish_reason"] ===
-              "stop" &&
+            rawFinishReason !== "refusal" &&
             attempt < 1
-          )
+          ) {
+            retry = {
+              finishReason:
+                typeof finishReason === "string" ? finishReason : undefined,
+            };
             continue;
+          }
           throw failure;
         }
       }
@@ -253,21 +274,38 @@ async function structuredCall<T>(
     projectId,
     llmRequestEgressBytes(topicMessages({ system, input }), schema),
     metadata,
-    (maxRetries) =>
-      generateTopicText({
+    (maxRetries, retry) => {
+      const retrySystem =
+        stage === "naming" && retry
+          ? [
+              ...system,
+              {
+                text:
+                  retry.finishReason === "length"
+                    ? NAMING_TRUNCATION_REPAIR_PROMPT
+                    : NAMING_INVALID_OUTPUT_REPAIR_PROMPT,
+              },
+            ]
+          : system;
+      const retryOutputLimit =
+        stage === "naming" && retry?.finishReason === "length"
+          ? Math.max(outputLimit, TOPICS_REASONING_OUTPUT_TOKENS)
+          : outputLimit;
+      return generateTopicText({
         model,
         maxRetries,
-        system,
+        system: retrySystem,
         input,
         schema,
-        maxOutputTokens: outputLimit,
+        maxOutputTokens: retryOutputLimit,
         trace,
         onFailedResponseUsage: onCost
           ? async (usage) => {
               await priceResponse(usage);
             }
           : undefined,
-      }),
+      });
+    },
   );
   recordTopicTokenUsage(stage, {
     input: result.usage.inputTokens,

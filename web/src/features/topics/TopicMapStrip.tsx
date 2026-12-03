@@ -2,19 +2,24 @@ import { type ReactNode } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { cn } from "@/src/utils/tailwind";
 import {
+  topicRuleFacetFailure,
+  topicRuleFacetRefit,
   topicRuleFreshness,
   topicWindowLabel,
   type TopicAnalysisMap,
   type TopicRuleMap,
 } from "./topic-maps";
+import { TopicRefitFailureBadge } from "./TopicRefitFailureBadge";
 
 function Strip({
   status,
+  warning,
   onViewRun,
   controls,
   options,
 }: {
   status?: string;
+  warning?: ReactNode;
   onViewRun?: () => void;
   controls?: ReactNode;
   options?: ReactNode;
@@ -35,9 +40,10 @@ function Strip({
           onViewRun ? "gap-x-3" : "gap-x-6",
         )}
       >
-        {status && (
-          <span className="text-muted-foreground whitespace-nowrap">
-            {status}
+        {(status || warning) && (
+          <span className="flex items-center gap-2 whitespace-nowrap">
+            {status && <span className="text-muted-foreground">{status}</span>}
+            {warning}
           </span>
         )}
         {onViewRun && (
@@ -57,21 +63,35 @@ function Strip({
 /** The selected live map's controls and when its map was last fitted or refreshed. */
 function TopicRuleStrip({
   rule,
+  facetId,
   now,
   mapShown = false,
   controls,
   options,
 }: {
   rule: TopicRuleMap;
+  facetId?: string;
   now: number;
   /** A topic map is on screen (e.g. setup's), so "pending" would contradict it. */
   mapShown?: boolean;
   controls?: ReactNode;
   options?: ReactNode;
 }) {
+  const failure = topicRuleFacetFailure(rule, facetId);
+  const facetRefit = topicRuleFacetRefit(rule, facetId);
+  const lastRefitAt = facetRefit ? facetRefit.lastRefitAt : rule.lastRefitAt;
   return (
     <Strip
-      status={topicRuleStatus(rule, now, mapShown)}
+      status={topicRuleStatus(rule, now, mapShown, facetId)}
+      warning={
+        failure ? (
+          <TopicRefitFailureBadge
+            failure={failure}
+            lastRefitAt={lastRefitAt}
+            now={now}
+          />
+        ) : undefined
+      }
       controls={controls}
       options={options}
     />
@@ -83,10 +103,13 @@ export function topicRuleStatus(
   rule: TopicRuleMap,
   now: number,
   mapShown: boolean,
+  facetId?: string,
 ) {
   if (rule.refresh.running) return "Refreshing map…";
-  if (rule.enabled === false || rule.lastRefitAt || !mapShown)
-    return topicRuleFreshness(rule, now);
+  const facetRefit = topicRuleFacetRefit(rule, facetId);
+  const lastRefitAt = facetRefit ? facetRefit.lastRefitAt : rule.lastRefitAt;
+  if (rule.enabled === false || lastRefitAt || !mapShown)
+    return topicRuleFreshness(rule, now, facetId);
   return "";
 }
 

@@ -264,25 +264,105 @@ export async function deleteTopicRule(
   return deleted;
 }
 
-/** Latest finished refit per rule, for "Updated … · next refit in …". */
+export type TopicFacetRefitStatus = {
+  /** Latest completed refit for this facet on this rule; null if never completed. */
+  lastRefitAt: Date | null;
+  /** Present when the facet's latest finished refit failed. */
+  lastFailure: {
+    failedAt: Date;
+    error: string | null;
+  } | null;
+};
+
+export type TopicRuleRefitStatus = {
+  /** Latest completed refit across the rule's facets. */
+  lastRefitAt: Date | null;
+  /** Per-facet freshness and latest-failure state, keyed by facetId. */
+  facets: Record<string, TopicFacetRefitStatus>;
+};
+
+/** Latest completed refit and latest failure per rule and facet. */
 export async function getTopicRuleRefits(
   projectId: string,
-): Promise<Map<string, Date>> {
+): Promise<Map<string, TopicRuleRefitStatus>> {
   const rules = await listTopicRules(projectId);
-  const refits = new Map<string, Date>();
-  for (const rule of rules) {
-    const run = await prisma.topicClusteringRun.findFirst({
-      where: {
-        projectId,
-        status: "completed",
-        ...(await topicRuleRunWhere(projectId, rule.id)),
-      },
-      orderBy: { finishedAt: "desc" },
-      select: { finishedAt: true },
-    });
-    if (run?.finishedAt) refits.set(rule.id, run.finishedAt);
-  }
-  return refits;
+  const oldestRuleId = rules[0]?.id;
+  const entries = await Promise.all(
+    rules.map(async (rule): Promise<[string, TopicRuleRefitStatus]> => {
+      if (rule.facetIds.length === 0)
+        return [rule.id, { lastRefitAt: null, facets: {} }];
+      const runWhere: Prisma.TopicClusteringRunWhereInput =
+        rule.id === oldestRuleId
+          ? { OR: [{ ruleId: rule.id }, { ruleId: null, batchActionId: null }] }
+          : { ruleId: rule.id };
+      const [completedRuns, latestTerminalRuns] = await Promise.all([
+        prisma.topicClusteringRun.findMany({
+          where: {
+            projectId,
+            facetId: { in: rule.facetIds },
+            status: "completed",
+            finishedAt: { not: null },
+            ...runWhere,
+          },
+          distinct: ["facetId"],
+          orderBy: [
+            { facetId: "asc" },
+            { facetVersion: "desc" },
+            { finishedAt: "desc" },
+            { createdAt: "desc" },
+            { id: "desc" },
+          ],
+          select: { facetId: true, finishedAt: true },
+        }),
+        prisma.topicClusteringRun.findMany({
+          where: {
+            projectId,
+            facetId: { in: rule.facetIds },
+            status: { in: ["completed", "failed", "skipped"] },
+            finishedAt: { not: null },
+            ...runWhere,
+          },
+          distinct: ["facetId"],
+          orderBy: [
+            { facetId: "asc" },
+            { finishedAt: "desc" },
+            { createdAt: "desc" },
+            { id: "desc" },
+          ],
+          select: {
+            facetId: true,
+            status: true,
+            finishedAt: true,
+            error: true,
+          },
+        }),
+      ]);
+      const completedByFacet = new Map<string, Date>();
+      let lastRefitAt: Date | null = null;
+      for (const row of completedRuns) {
+        if (!row.finishedAt) continue;
+        completedByFacet.set(row.facetId, row.finishedAt);
+        if (!lastRefitAt || row.finishedAt > lastRefitAt)
+          lastRefitAt = row.finishedAt;
+      }
+      const terminalByFacet = new Map(
+        latestTerminalRuns.map((row) => [row.facetId, row]),
+      );
+      const facets: Record<string, TopicFacetRefitStatus> = {};
+      for (const facetId of rule.facetIds) {
+        const latest = terminalByFacet.get(facetId);
+        facets[facetId] = {
+          lastRefitAt: completedByFacet.get(facetId) ?? null,
+          lastFailure:
+            latest?.status === "failed" && latest.finishedAt
+              ? { failedAt: latest.finishedAt, error: latest.error }
+              : null,
+        };
+      }
+      return [rule.id, { lastRefitAt, facets }];
+    }),
+  );
+  return new Map(entries);
 }
 
 export async function getTopicRule(

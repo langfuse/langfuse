@@ -5,6 +5,10 @@ import { formatCompactRelativeTime } from "@/src/utils/dates";
 
 export type TopicMapsOverview = RouterOutputs["topics"]["maps"];
 export type TopicRuleMap = TopicMapsOverview["rules"][number];
+export type TopicFacetRefit = TopicRuleMap["facetRefits"][string];
+export type TopicFacetRefitFailure = NonNullable<
+  TopicFacetRefit["lastFailure"]
+>;
 export type TopicAnalysisMap = TopicMapsOverview["analyses"][number];
 
 /** A rule's live map, or one analysis's snapshot. */
@@ -132,14 +136,64 @@ export function filterCountLabel(filter: FilterState) {
   return `${filter.length} ${filter.length === 1 ? "filter" : "filters"}`;
 }
 
-/** "Updated 2h ago" or "Updated 27d ago" for a rule map. */
+/** Per-facet refit state when available, otherwise null. */
+export function topicRuleFacetRefit(
+  rule: Partial<Pick<TopicRuleMap, "facetRefits">>,
+  facetId?: string,
+): TopicFacetRefit | null {
+  if (!facetId || !rule.facetRefits) return null;
+  return rule.facetRefits[facetId] ?? null;
+}
+
+/**
+ * Latest failed refit for the selected facet on an active, idle rule;
+ * null when healthy, paused, or currently refreshing.
+ */
+export function topicRuleFacetFailure(
+  rule: Pick<TopicRuleMap, "enabled" | "refresh"> &
+    Partial<Pick<TopicRuleMap, "facetRefits">>,
+  facetId?: string,
+): TopicFacetRefitFailure | null {
+  if (rule.enabled === false || rule.refresh.running) return null;
+  return topicRuleFacetRefit(rule, facetId)?.lastFailure ?? null;
+}
+
+/** Facet IDs on an active, idle rule whose latest refit failed. */
+export function failedTopicFacetIds(
+  rule:
+    | (Pick<TopicRuleMap, "enabled" | "refresh"> &
+        Partial<Pick<TopicRuleMap, "facetRefits">>)
+    | undefined,
+): Set<string> {
+  if (
+    !rule ||
+    rule.enabled === false ||
+    rule.refresh.running ||
+    !rule.facetRefits
+  )
+    return new Set();
+  const failed = new Set<string>();
+  for (const [facetId, status] of Object.entries(rule.facetRefits)) {
+    if (status.lastFailure) failed.add(facetId);
+  }
+  return failed;
+}
+
+/** "Updated 2h ago" or "Updated 27d ago" for a rule map (or one of its facets). */
 export function topicRuleFreshness(
-  rule: Pick<TopicRuleMap, "enabled" | "lastRefitAt">,
+  rule: Pick<TopicRuleMap, "enabled" | "lastRefitAt"> &
+    Partial<Pick<TopicRuleMap, "facetRefits">>,
   now: number,
+  facetId?: string,
 ) {
   if (rule.enabled === false) return "Paused · map frozen";
-  if (!rule.lastRefitAt) return "First clustering pending";
-  return `Updated ${formatCompactRelativeTime(new Date(rule.lastRefitAt), now)}`;
+  const facetRefit = topicRuleFacetRefit(rule, facetId);
+  const lastRefitAt = facetRefit ? facetRefit.lastRefitAt : rule.lastRefitAt;
+  if (!lastRefitAt) {
+    if (facetRefit?.lastFailure) return "";
+    return "First clustering pending";
+  }
+  return `Updated ${formatCompactRelativeTime(new Date(lastRefitAt), now)}`;
 }
 
 /**
