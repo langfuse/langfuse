@@ -113,7 +113,9 @@ function filterLayoutOf(segment: FilterPresentation): FilterLayout {
   const body = segment.negated ? raw.slice(1) : raw;
   // A quoted metadata key may contain a colon that is not the separator.
   const colon = indexOfOutsideQuotes(body, ":");
+  // A quoted value is a text match, even when it spells a number.
   const numeric =
+    segment.quoted !== true &&
     segment.values.length > 0 &&
     segment.values.every((value) => /^-?\d+(\.\d+)?$/.test(value.trim()));
   return {
