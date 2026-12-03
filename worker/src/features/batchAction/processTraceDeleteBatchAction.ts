@@ -35,6 +35,7 @@ type TraceDeleteBatchActionState = {
 const TRACE_DELETE_BATCH_ACTION_MAX_BATCHES_PER_RUN = 5;
 // With the backoff below, consecutive failures keep an action retrying for
 // about a day before it is marked failed.
+/** @internal */
 export const TRACE_DELETE_BATCH_ACTION_MAX_FAILURES = 30;
 const TRACE_DELETE_BATCH_ACTION_RETRY_BASE_DELAY_MS = 60_000;
 const TRACE_DELETE_BATCH_ACTION_RETRY_MAX_DELAY_MS = 60 * 60_000;
