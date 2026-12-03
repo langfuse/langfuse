@@ -24,7 +24,10 @@ import {
   UpdateEvaluatorSchema,
 } from "./evaluatorTypes";
 import { EvaluatorService } from "./evaluatorService";
-import { throwIfTraceTranscriptEvalsUnavailable } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import {
+  canUseTraceTranscriptEvals,
+  throwIfTraceTranscriptEvalsUnavailable,
+} from "@/src/features/evals/server/traceTranscriptEvalsAccess";
 import { ruleRouter } from "../rules/ruleRouter";
 import { getActivationCostEstimates } from "./activationCostService";
 
@@ -234,6 +237,14 @@ export const evaluatorRouter = createTRPCRouter({
       return service.update(
         { ...input, projectId: ctx.session.projectId },
         ctx.session.user.id,
+        {
+          ruleVisibility: {
+            includeTraceTranscriptRules: canUseTraceTranscriptEvals(
+              ctx.session,
+              ctx.session.projectId,
+            ),
+          },
+        },
       );
     }),
 

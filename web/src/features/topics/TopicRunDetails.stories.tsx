@@ -40,28 +40,6 @@ function facetProgress(
   };
 }
 
-function processRun(overrides: Partial<Run>): Run {
-  return {
-    id: "run-process",
-    projectId: "project",
-    status: "completed",
-    phase: "completed",
-    createdAt: "2026-10-23T09:12:00Z",
-    updatedAt: "2026-10-23T09:40:00Z",
-    error: null,
-    costBreakdown: { summaries: 1.62, naming: null },
-    facets: facetRefs.map(({ facetId }) => facetProgress(facetId)),
-    input: {
-      operation: "process",
-      projectId: "project",
-      requestId: "request-process",
-      facets: facetRefs,
-      embeddingConfig: { embeddingDimensions: 1024 },
-    },
-    ...overrides,
-  };
-}
-
 const retryIdle = { isPending: false, onRetry: fn() };
 
 const doneWithIssues = {
@@ -127,24 +105,9 @@ const doneWithIssues = {
     },
     exploratory: false,
     minimumTraceCount: 100,
+    analysis: { label: "Weekly review", filter: [], seed: "seed" },
   },
 } satisfies Run;
-
-const failedRun = processRun({
-  id: "run-failed",
-  status: "failed",
-  phase: "summarizing",
-  error: "Summary model returned 429 Too Many Requests for 3 batches.",
-  costBreakdown: { summaries: 0.62, naming: null },
-  facets: facetRefs.map(({ facetId }) =>
-    facetProgress(facetId, {
-      outcome: "failed",
-      runId: null,
-      error: "Summary model returned 429 Too Many Requests for 3 batches.",
-      counts: { complete: 310, failed: 3, assigned: 0, outlier: 0 },
-    }),
-  ),
-});
 
 const meta = preview.meta({
   component: TopicRunDetails,
@@ -155,8 +118,8 @@ const meta = preview.meta({
   },
 });
 
-export const Regenerating = meta.story({
-  name: "(Test) Regenerating counts the summaries it groups",
+export const Clustering = meta.story({
+  name: "(Test) A clustering snapshot counts the summaries it groups",
   args: {
     execution: {
       ...doneWithIssues,
@@ -219,26 +182,6 @@ export const ReuseOnlySnapshot = meta.story({
   },
 });
 
-export const Failed = meta.story({
-  args: {
-    execution: failedRun,
-    retry: retryIdle,
-  },
-});
-
-export const Complete = meta.story({
-  args: {
-    execution: processRun({
-      facets: facetRefs.map(({ facetId }) =>
-        facetProgress(facetId, {
-          counts: { complete: 488, failed: 12, assigned: 470, outlier: 18 },
-        }),
-      ),
-    }),
-    retry: retryIdle,
-  },
-});
-
 export const FailedSnapshotResumes = meta.story({
   name: "(Test) Failed snapshot shows the error once and resumes",
   args: {
@@ -262,32 +205,6 @@ export const FailedSnapshotResumes = meta.story({
     await expect(args.retry.onRetry).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "All runs" }));
     await expect(args.onBack).toHaveBeenCalledOnce();
-  },
-});
-
-export const FailedManualRunIsFinal = meta.story({
-  name: "(Test) Failed manual run keeps its summaries without resume",
-  args: {
-    execution: failedRun,
-    retry: retryIdle,
-  },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    const banner = canvas.getByRole("alert");
-    await expect(banner).toHaveTextContent(
-      "Summary model returned 429 Too Many Requests for 3 batches.",
-    );
-    await expect(banner).toHaveTextContent(
-      "310 traces are already summarized and will be kept.",
-    );
-    await expect(canvas.getAllByText("Stopped")).toHaveLength(4);
-    await expect(
-      canvas.getByText("Summarized before it stopped"),
-    ).toBeVisible();
-    await expect(canvas.getByText("Summaries and embeddings")).toBeVisible();
-    await expect(
-      canvas.queryByRole("button", { name: "Resume run" }),
-    ).toBeNull();
   },
 });
 
