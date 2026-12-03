@@ -104,7 +104,10 @@ function isWritableVariableMapping(
   variableMapping: unknown,
 ) {
   try {
-    assertCompleteEvaluatorVariableMapping({ promptVariables, variableMapping });
+    assertCompleteEvaluatorVariableMapping({
+      promptVariables,
+      variableMapping,
+    });
     return true;
   } catch (error) {
     if (error instanceof InvalidRequestError) return false;
