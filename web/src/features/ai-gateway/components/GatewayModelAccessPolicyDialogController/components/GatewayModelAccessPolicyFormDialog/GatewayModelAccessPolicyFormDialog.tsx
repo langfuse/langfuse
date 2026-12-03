@@ -129,7 +129,7 @@ export function GatewayModelAccessPolicyFormDialog({
           const isPriced =
             providerReportsBilledCost(model.provider) ||
             (pricedModels?.has(model.model) ?? false);
-          return matcher(
+          return matcher.matches(
             model.slug,
             onlyPricedModels ? { isPriced } : undefined,
           );

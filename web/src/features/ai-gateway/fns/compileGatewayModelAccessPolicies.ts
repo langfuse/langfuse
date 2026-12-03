@@ -7,6 +7,15 @@ export type GatewayModelAccessPolicyMatcherInput =
       onlyPricedModels: boolean;
     };
 
+type GatewayModelAccessPolicyVerdict = "allowed" | "denied" | "needs_price";
+
+type GatewayModelAccessPolicyMatcher = {
+  /** Whether `modelSlug` is allowed; `onlyPricedModels` policies require `options.isPriced !== false`. */
+  matches: (modelSlug: string, options?: { isPriced?: boolean }) => boolean;
+  /** Classifies `modelSlug` as allowed, denied, or needing a price lookup (`needs_price`). */
+  evaluate: (modelSlug: string) => GatewayModelAccessPolicyVerdict;
+};
+
 type CompiledPolicy = {
   exactIncludes: Set<string>;
   globIncludes: string[];
@@ -15,22 +24,31 @@ type CompiledPolicy = {
   onlyPricedModels: boolean;
 };
 
+const ALLOW_ALL_MATCHER: GatewayModelAccessPolicyMatcher = {
+  matches: () => true,
+  evaluate: () => "allowed",
+};
+
+const DENY_ALL_MATCHER: GatewayModelAccessPolicyMatcher = {
+  matches: () => false,
+  evaluate: () => "denied",
+};
+
 /**
- * Compiles an organization caller's matched model access policies into a fast
- * slug predicate. Null allows every model; empty (`[]`) or exclude-only
- * policies grant nothing. Exact patterns (without `*`) resolve in O(1) via Set.
- * When `options.isPriced` is provided, policies with `onlyPricedModels: true`
- * only match priced models.
+ * Compiles an organization caller's matched model access policies into a
+ * reusable matcher/evaluator. Null allows every model; empty (`[]`) or
+ * exclude-only policies grant nothing. Exact patterns (without `*`) resolve in
+ * O(1) via Set.
  */
 export function compileGatewayModelAccessPolicies(
   policies: readonly GatewayModelAccessPolicyMatcherInput[] | null | undefined,
-): (modelSlug: string, options?: { isPriced?: boolean }) => boolean {
-  if (policies == null) return () => true;
+): GatewayModelAccessPolicyMatcher {
+  if (policies == null) return ALLOW_ALL_MATCHER;
 
   const compiled = compilePolicies(policies);
-  if (compiled.length === 0) return () => false;
+  if (compiled.length === 0) return DENY_ALL_MATCHER;
 
-  return (modelSlug: string, options?: { isPriced?: boolean }) => {
+  const matches = (modelSlug: string, options?: { isPriced?: boolean }) => {
     const slug = modelSlug.toLowerCase();
     return compiled.some(
       (policy) =>
@@ -38,6 +56,19 @@ export function compileGatewayModelAccessPolicies(
         policyMatchesSlug(policy, slug),
     );
   };
+
+  const evaluate = (modelSlug: string): GatewayModelAccessPolicyVerdict => {
+    const slug = modelSlug.toLowerCase();
+    let needsPrice = false;
+    for (const policy of compiled) {
+      if (!policyMatchesSlug(policy, slug)) continue;
+      if (!policy.onlyPricedModels) return "allowed";
+      needsPrice = true;
+    }
+    return needsPrice ? "needs_price" : "denied";
+  };
+
+  return { matches, evaluate };
 }
 
 function compilePolicies(

@@ -58,7 +58,7 @@ export function useGatewayEnabledModels(
   if (!filterByViewerPolicies) {
     return enabledModels;
   }
-  const matchesPolicies = compileGatewayModelAccessPolicies(
+  const policyMatcher = compileGatewayModelAccessPolicies(
     viewerPolicies.data ?? null,
   );
   return {
@@ -67,7 +67,7 @@ export function useGatewayEnabledModels(
       const isPriced =
         providerReportsBilledCost(model.provider) ||
         (pricedModels.pricedModels?.has(model.model) ?? false);
-      return matchesPolicies(
+      return policyMatcher.matches(
         model.slug,
         needsPricing ? { isPriced } : undefined,
       );

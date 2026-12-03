@@ -20,7 +20,7 @@ export function useGatewayViewerModelAccess(
   const matchesModel = useMemo(
     () =>
       query.isSuccess
-        ? compileGatewayModelAccessPolicies(query.data)
+        ? compileGatewayModelAccessPolicies(query.data).matches
         : undefined,
     [query.data, query.isSuccess],
   );

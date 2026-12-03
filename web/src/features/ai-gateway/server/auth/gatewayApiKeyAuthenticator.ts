@@ -16,7 +16,7 @@ import {
   getOrganizationPlanServerSide,
 } from "@langfuse/shared/src/server";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
-import { evaluateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/evaluateGatewayModelAccessPolicies";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
@@ -114,10 +114,9 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
-      const policyVerdict = evaluateGatewayModelAccessPolicies(
+      const policyVerdict = compileGatewayModelAccessPolicies(
         context.modelAccessPolicies,
-        slug,
-      );
+      ).evaluate(slug);
       if (policyVerdict === "denied") {
         throw new GatewayControlPlaneError(
           "Model is not allowed for this provider connection",

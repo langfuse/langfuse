@@ -135,7 +135,8 @@ export class GatewayModelAccessPolicyService {
       if (!isOrgWidePolicy(policy)) continue;
       const patterns = toStoredPatterns(policy.allowedModels);
       if (patterns.length === 0) continue;
-      if (compileGatewayModelAccessPolicies([patterns])(probeSlug)) continue;
+      if (compileGatewayModelAccessPolicies([patterns]).matches(probeSlug))
+        continue;
       const next = appendUniquePatterns(patterns, [wildcard]);
       if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) continue;
       await repo.updatePatternsById({ id: policy.id, allowedModels: next });
@@ -163,7 +164,7 @@ export class GatewayModelAccessPolicyService {
       if (!isOrgWidePolicy(policy)) continue;
       const patterns = toStoredPatterns(policy.allowedModels);
       if (patterns.length === 0) continue;
-      if (compileGatewayModelAccessPolicies([patterns])(slug)) continue;
+      if (compileGatewayModelAccessPolicies([patterns]).matches(slug)) continue;
       const next = appendUniquePatterns(patterns, [slug]);
       if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) continue;
       await repo.updatePatternsById({ id: policy.id, allowedModels: next });

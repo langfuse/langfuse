@@ -43,7 +43,7 @@ export function getGatewayModelCounts(
   const connectionsById = new Map(
     connections.map((connection) => [connection.id, connection]),
   );
-  const matchesPolicies = compileGatewayModelAccessPolicies(policyPatterns);
+  const policyMatcher = compileGatewayModelAccessPolicies(policyPatterns);
   return Object.fromEntries(
     results.flatMap<[string, GatewayModelCount]>((result) => {
       const connection = connectionsById.get(result.connectionId);
@@ -63,7 +63,7 @@ export function getGatewayModelCounts(
           reportsBilledCost,
           modelPricing,
         );
-        return matchesPolicies(
+        return policyMatcher.matches(
           formatGatewayModelSlug(connection.name, model),
           isPriced !== undefined ? { isPriced } : undefined,
         );

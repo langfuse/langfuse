@@ -25,7 +25,7 @@ export function getGatewayUnpricedModelCounts(
   const connectionsById = new Map(
     connections.map((connection) => [connection.id, connection]),
   );
-  const matchesPolicies = compileGatewayModelAccessPolicies(policyPatterns);
+  const policyMatcher = compileGatewayModelAccessPolicies(policyPatterns);
   return Object.fromEntries(
     results.flatMap((result) => {
       const connection = connectionsById.get(result.connectionId);
@@ -36,9 +36,12 @@ export function getGatewayUnpricedModelCounts(
         const isPriced = getGatewayModelPrice(modelPrices, model) !== undefined;
         return (
           !isPriced &&
-          matchesPolicies(formatGatewayModelSlug(connection.name, model), {
-            isPriced: false,
-          })
+          policyMatcher.matches(
+            formatGatewayModelSlug(connection.name, model),
+            {
+              isPriced: false,
+            },
+          )
         );
       }).length;
       return [[result.connectionId, unpricedCount]];
