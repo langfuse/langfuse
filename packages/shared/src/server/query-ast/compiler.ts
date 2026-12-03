@@ -154,7 +154,22 @@ function canonicalParamValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
   }
+  if (value instanceof Map) return `m:${canonicalEntries([...value])}`;
+  if (typeof value === "object" && value !== null) {
+    return `o:${canonicalEntries(Object.entries(value))}`;
+  }
   return `${typeof value}:${String(value)}`;
+}
+
+// The client sends an object or `Map` bind as its entries in insertion order
+// (`{'k':'a','j':'b'}`), so the key keeps that order.
+function canonicalEntries(entries: [unknown, unknown][]): string {
+  return JSON.stringify(
+    entries.map(([key, entry]) => [
+      canonicalParamValue(key),
+      canonicalParamValue(entry),
+    ]),
+  );
 }
 
 // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
