@@ -139,8 +139,12 @@ function renderInviteDialog(defaultOrgRole?: Role) {
           surface="members_settings"
           defaultOrgRole={defaultOrgRole}
         >
-          {({ getTriggerProps }) => (
-            <button type="button" {...getTriggerProps<HTMLButtonElement>()}>
+          {({ openInviteDialog }) => (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={(event) => openInviteDialog(event.currentTarget)}
+            >
               Add members
             </button>
           )}

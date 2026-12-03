@@ -1,7 +1,6 @@
 import { entitlementAccess, planLabels } from "@langfuse/shared";
 import type { ComponentProps } from "react";
 
-import type { TriggerAwareDialogController } from "@/src/components/design-system/TriggerAwareDialogController/TriggerAwareDialogController";
 import { stripeProducts } from "@/src/ee/features/billing/utils/stripeCatalogue";
 import {
   useEntitlementLimit,
@@ -33,9 +32,7 @@ type ConnectedCreateProjectMemberDialogProps = Pick<
   ComponentProps<typeof CreateProjectMemberDialog>,
   "project" | "defaultOrgRole"
 > & {
-  binding: Parameters<
-    ComponentProps<typeof TriggerAwareDialogController<void>>["renderDialog"]
-  >[0]["binding"];
+  closeDialog: () => void;
   orgId: string;
   surface: MemberInviteSurface;
   createProjectMemberMutation: Pick<
@@ -47,7 +44,7 @@ type ConnectedCreateProjectMemberDialogProps = Pick<
 export function ConnectedCreateProjectMemberDialog({
   orgId,
   surface,
-  binding,
+  closeDialog,
   project,
   defaultOrgRole,
   createProjectMemberMutation,
@@ -106,7 +103,6 @@ export function ConnectedCreateProjectMemberDialog({
   return (
     <CreateProjectMemberDialog
       organizationName={organizationName}
-      onCloseAutoFocus={binding.onCloseAutoFocus}
       project={project}
       defaultOrgRole={defaultOrgRole}
       isPending={createProjectMemberMutation.isPending}
@@ -115,7 +111,7 @@ export function ConnectedCreateProjectMemberDialog({
       canManageOrgOwnership={canManageOrgOwnership}
       canManageProjectOwnership={canManageProjectOwnership}
       isAiGatewayEnabled={isAiGatewayEnabled}
-      onDone={binding.close}
+      onDone={closeDialog}
       seatLimit={seatLimit}
       // Failed counts don't block sending; the server still enforces the limit.
       isCountingSeats={members.isLoading || invites.isLoading}
@@ -146,7 +142,7 @@ export function ConnectedCreateProjectMemberDialog({
           operation: "members.create",
           ...describeInvitesSent(result),
         });
-        binding.close();
+        closeDialog();
       }}
       onBeforeOpenBilling={(chipCount) =>
         capture("members:invite_upgrade_click", {

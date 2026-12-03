@@ -228,7 +228,7 @@ export function ConnectedMembersSettingsTable({
       target={{ orgId, project }}
       surface="members_settings"
     >
-      {({ hasAccess, hasOnlySingleProjectAccess, getTriggerProps }) => (
+      {({ hasAccess, hasOnlySingleProjectAccess, openInviteDialog }) => (
         <MembersSettingsTable
           orgId={orgId}
           project={project}
@@ -339,7 +339,8 @@ export function ConnectedMembersSettingsTable({
               variant: "secondary",
               hasAccess,
               icon: <PlusIcon size="base" aria-hidden="true" />,
-              ...getTriggerProps<HTMLButtonElement>(),
+              "aria-haspopup": "dialog",
+              onClick: (event) => openInviteDialog(event.currentTarget),
             },
             ...(isGroupsEnabled && project && hasOrgCudAccess
               ? [

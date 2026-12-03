@@ -51,6 +51,8 @@ type DialogAction = {
 };
 
 type DialogProps = {
+  /** Focus this element on open when it is available. */
+  initialFocusRef?: React.RefObject<HTMLElement | null>;
   /** Blocks the portaled dialog's text and attributes from session replay. */
   noCapture?: boolean;
   /** Defaults to "Cancel". Without `actions`, the close button is the only, primary button. */
@@ -76,7 +78,6 @@ type DialogProps = {
   description?: string;
   /** A muted note at the start of the footer, beside the buttons. */
   footerHint?: string;
-  onCloseAutoFocus?: (event: Event) => void;
 } & (
   | { children?: React.ReactNode; text?: never }
   | { children?: never; text: string }
@@ -87,6 +88,7 @@ type DialogProps = {
 
 function DialogRoot({
   actions,
+  initialFocusRef,
   noCapture,
   children,
   closeLabel,
@@ -101,7 +103,6 @@ function DialogRoot({
   icon: Icon,
   description,
   footerHint,
-  onCloseAutoFocus,
 }: DialogProps) {
   const container = useLayerContainer("modal");
   const [popoverContainer, setPopoverContainer] =
@@ -123,7 +124,7 @@ function DialogRoot({
   const actionButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   // Radix runs close autofocus after the content unmounts, so this also signals that exit is complete.
-  const handleCloseAutoFocus = useDialogCloseAutoFocus(onCloseAutoFocus);
+  const handleCloseAutoFocus = useDialogCloseAutoFocus();
 
   return (
     <DialogPrimitive.Portal container={container}>
@@ -144,6 +145,19 @@ function DialogRoot({
           noCapture && "ph-no-capture",
         )}
         onOpenAutoFocus={(event) => {
+          const initialFocus = initialFocusRef?.current;
+          if (
+            initialFocus &&
+            event.target instanceof HTMLElement &&
+            event.target.contains(initialFocus)
+          ) {
+            initialFocus.focus();
+            if (initialFocus.ownerDocument.activeElement === initialFocus) {
+              event.preventDefault();
+              return;
+            }
+          }
+
           // Radix otherwise focuses Cancel because it is the first tabbable.
           // Prefer the rightmost safe action, falling back to Cancel rather
           // than immediately triggering a destructive action.

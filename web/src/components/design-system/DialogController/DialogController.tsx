@@ -11,6 +11,11 @@ type DialogControllerProps<State = void> = {
   children: (control: {
     isOpen: boolean;
     openDialog: (...args: [State] extends [void] ? [] : [state: State]) => void;
+    /** Opens the dialog and uses the supplied element as the focus return target. */
+    openDialogFrom: (
+      opener: HTMLElement,
+      ...args: [State] extends [void] ? [] : [state: State]
+    ) => void;
   }) => React.ReactNode;
   onBeforeClose?: () => boolean;
   onDismiss?: () => void;
@@ -35,13 +40,20 @@ function DialogController<State = void>({
         status: "initialized";
         isOpen: boolean;
         state: State;
+        opener: HTMLElement | null;
         openDialogInstanceId: number;
       }
   >(() => {
     const state = initialState?.();
     return state === undefined
       ? { status: "uninitialized", openDialogInstanceId: -1 }
-      : { status: "initialized", isOpen: true, state, openDialogInstanceId: 0 };
+      : {
+          status: "initialized",
+          isOpen: true,
+          state,
+          opener: null,
+          openDialogInstanceId: 0,
+        };
   });
 
   const instanceId = controllerState.openDialogInstanceId;
@@ -90,6 +102,16 @@ function DialogController<State = void>({
     return () => clearTimeout(timeout);
   }, [finishExit, isClosing]);
 
+  const openDialogFrom = (opener: Element | null, state: State) => {
+    setControllerState((currentState) => ({
+      status: "initialized",
+      isOpen: true,
+      state,
+      opener: opener instanceof HTMLElement ? opener : null,
+      openDialogInstanceId: currentState.openDialogInstanceId + 1,
+    }));
+  };
+
   return (
     <DialogPrimitive.Root
       open={controllerState.status === "initialized" && controllerState.isOpen}
@@ -102,12 +124,9 @@ function DialogController<State = void>({
         isOpen:
           controllerState.status === "initialized" && controllerState.isOpen,
         openDialog: (...args) =>
-          setControllerState((currentState) => ({
-            status: "initialized",
-            isOpen: true,
-            state: args[0] as State,
-            openDialogInstanceId: currentState.openDialogInstanceId + 1,
-          })),
+          openDialogFrom(document.activeElement, args[0] as State),
+        openDialogFrom: (opener, ...args) =>
+          openDialogFrom(opener, args[0] as State),
       })}
       {controllerState.status === "initialized" ? (
         // Keep the closed content mounted for Radix's exit animation, but
@@ -116,6 +135,7 @@ function DialogController<State = void>({
           key={controllerState.openDialogInstanceId}
           value={{
             isClosing: () => closingInstanceId.current === instanceId,
+            opener: controllerState.opener,
             finishExit,
           }}
         >

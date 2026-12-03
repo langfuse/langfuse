@@ -1,7 +1,7 @@
 import { type Role } from "@langfuse/shared";
-import { type ComponentProps, type MouseEvent, type ReactNode } from "react";
+import { type ReactNode } from "react";
 
-import { TriggerAwareDialogController } from "@/src/components/design-system/TriggerAwareDialogController/TriggerAwareDialogController";
+import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { ConnectedCreateProjectMemberDialog } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialog";
 import {
   useEntitlementLimit,
@@ -24,22 +24,16 @@ type ConnectedCreateProjectMemberDialogControllerProps = {
   surface: MemberInviteSurface;
   /** The organization role the dialog opens with; Member unless named. */
   defaultOrgRole?: Role;
-  children: (
-    control: {
-      hasAccess: boolean;
-      hasOnlySingleProjectAccess: boolean;
-    } & Pick<
-      Parameters<
-        ComponentProps<typeof TriggerAwareDialogController<void>>["children"]
-      >[0],
-      "getTriggerProps"
-    >,
-  ) => ReactNode;
+  children: (control: {
+    hasAccess: boolean;
+    hasOnlySingleProjectAccess: boolean;
+    openInviteDialog: (opener: HTMLElement) => void;
+  }) => ReactNode;
 };
 
 /**
  * The whole invite flow behind any trigger: access, seats, the request and
- * its events. The caller binds its trigger with `getTriggerProps`.
+ * its events. The caller supplies the trigger when opening the dialog.
  */
 export function ConnectedCreateProjectMemberDialogController({
   target,
@@ -97,35 +91,29 @@ export function ConnectedCreateProjectMemberDialogController({
   }
 
   return (
-    <TriggerAwareDialogController
-      renderDialog={({ binding }) => (
+    <DialogController
+      renderDialog={({ closeDialog }) => (
         <ConnectedCreateProjectMemberDialog
           orgId={orgId}
           surface={surface}
-          binding={binding}
+          closeDialog={closeDialog}
           project={project}
           defaultOrgRole={defaultOrgRole}
           createProjectMemberMutation={createProjectMemberMutation}
         />
       )}
     >
-      {({ getTriggerProps }) =>
+      {({ openDialogFrom }) =>
         children({
           hasAccess,
           hasOnlySingleProjectAccess,
-          getTriggerProps: <Element extends HTMLElement>() => {
-            const triggerProps = getTriggerProps<Element>();
-            return {
-              ...triggerProps,
-              onClick: (event: MouseEvent<Element>) => {
-                triggerProps.onClick(event);
-                // A failed count is already reported by the query cache.
-                void captureDialogOpen().catch(() => undefined);
-              },
-            };
+          openInviteDialog: (opener) => {
+            openDialogFrom(opener);
+            // A failed count is already reported by the query cache.
+            captureDialogOpen().catch(() => undefined);
           },
         })
       }
-    </TriggerAwareDialogController>
+    </DialogController>
   );
 }

@@ -292,10 +292,12 @@ export const InvitesPastedEmails = meta.story({
   play: async ({ args, canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
 
-    // The input has focus on open, so the list is pasted without a click.
-    await expect(
-      body.getByRole("textbox", { name: "Email addresses" }),
-    ).toHaveFocus();
+    // Opening the dialog should focus the email field even with a role picker.
+    await waitFor(() =>
+      expect(
+        body.getByRole("textbox", { name: "Email addresses" }),
+      ).toHaveFocus(),
+    );
     // An email client's To: line, a repeat in another case included.
     await userEvent.paste(
       "Ada Lovelace <ada@example.com>; grace@example.com, alan@example.com\nADA@example.com, edsger@example.com",
@@ -385,7 +387,9 @@ export const KeepsOnlyFailedEmails = meta.story({
     await expect(
       body.getByTitle("alan@example.com (already a member)"),
     ).toBeInTheDocument();
-    await expect(body.queryByRole("alert")).not.toBeInTheDocument();
+    await expect(body.getByRole("alert")).toHaveTextContent(
+      "Your 5 Hobby seats are taken.",
+    );
     await expect(
       body.getByTitle("edsger@example.com (no seat left on your plan)"),
     ).toBeInTheDocument();
