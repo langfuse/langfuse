@@ -923,16 +923,11 @@ export class RuleService {
     projectId: string,
     ruleIds: string[],
   ) {
-    const rules = await prisma.evaluationRule.findMany({
-      where: {
-        projectId,
-        id: { in: ruleIds },
-        status: { not: JobConfigState.ACTIVE },
-      },
-      select: {
-        targetObject: true,
-        assignments: { select: { evaluatorId: true, variableMapping: true } },
-      },
+    const rules = await repository.listInactiveRuleAssignments({
+      prisma,
+      projectId,
+      ruleIds,
+      visibility: this.visibility,
     });
     const evaluatorById = await findEvaluatorsById(
       prisma,
@@ -943,13 +938,18 @@ export class RuleService {
     );
     for (const { targetObject, assignments } of rules) {
       for (const { evaluatorId, variableMapping } of assignments) {
+        const evaluator = evaluatorById.get(evaluatorId)!;
         prepareAssignment(
-          evaluatorById.get(evaluatorId)!,
+          evaluator,
           {
             evaluatorId,
-            variableMapping: observationVariableMappingList
-              .nullable()
-              .parse(variableMapping),
+            // Legacy writers store the managed code mapping; it is not caller input.
+            variableMapping:
+              evaluator.type === EvalTemplateType.CODE
+                ? null
+                : observationVariableMappingList
+                    .nullable()
+                    .parse(variableMapping),
           },
           targetObject,
         );
@@ -1019,13 +1019,13 @@ function prepareAssignment(
       ({ selectedColumnId }) =>
         (selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN) !== isTraceRule,
     )
-    .map(({ templateVariable }) => `"${templateVariable}"`)
-    .join(", ");
-  if (unreadableVariables) {
+    .map(({ templateVariable }) => `"${templateVariable}"`);
+  if (unreadableVariables.length > 0) {
+    const variables = unreadableVariables.join(", ");
     throw new InvalidRequestError(
       isTraceRule
-        ? `Evaluator "${evaluator.name}" can't run on trace rules: map ${unreadableVariables} to threads in this rule's variable mapping.`
-        : `Evaluator "${evaluator.name}" can't run on observation rules: map ${unreadableVariables} to observation columns instead of threads in this rule's variable mapping.`,
+        ? `Evaluator "${evaluator.name}" can't run on trace rules: map ${variables} to threads in this rule's variable mapping.`
+        : `Evaluator "${evaluator.name}" can't run on observation rules: map ${variables} to observation columns instead of threads in this rule's variable mapping.`,
     );
   }
   if (isTraceRule && variableMapping.length === 0) {

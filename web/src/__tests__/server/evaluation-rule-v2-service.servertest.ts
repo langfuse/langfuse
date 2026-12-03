@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { EvalTargetObject, TopicsTargetObject } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  getCodeEvalVariableMapping,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
@@ -1666,6 +1670,38 @@ describe("RuleService", () => {
         ).resolves.toMatchObject({ status: "INACTIVE" });
       },
     );
+
+    it("enables a code evaluator rule whose stored mapping a legacy writer filled in", async () => {
+      const codeEvaluator = await prisma.evaluator.create({
+        data: {
+          projectId,
+          name: `code-evaluator-${randomUUID()}`,
+          type: "CODE",
+          versions: {
+            create: {
+              version: 1,
+              sourceCode: "function evaluate() { return { scores: [] }; }",
+              sourceCodeLanguage: "TYPESCRIPT",
+            },
+          },
+        },
+      });
+      const service = createService();
+      const rule = await service.create(
+        { ...createInput(codeEvaluator.id), enabled: false },
+        null,
+      );
+      await prisma.evaluationRuleEvaluatorAssignment.updateMany({
+        where: { evaluationRuleId: rule.id },
+        data: { variableMapping: getCodeEvalVariableMapping() },
+      });
+
+      await service.setEnabled({ projectId, ruleId: rule.id, enabled: true });
+
+      await expect(
+        prisma.evaluationRule.findUniqueOrThrow({ where: { id: rule.id } }),
+      ).resolves.toMatchObject({ status: "ACTIVE" });
+    });
   });
 
   describe("active rule limit", () => {

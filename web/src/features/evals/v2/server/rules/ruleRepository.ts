@@ -595,6 +595,26 @@ export async function listSelectedRuleIds(params: {
   return rules.map(({ id }) => id);
 }
 
+export function listInactiveRuleAssignments(params: {
+  prisma: RulePrisma;
+  projectId: string;
+  ruleIds: string[];
+  visibility?: RuleVisibility;
+}) {
+  return params.prisma.evaluationRule.findMany({
+    where: {
+      projectId: params.projectId,
+      id: { in: params.ruleIds },
+      status: { not: JobConfigState.ACTIVE },
+      ...visibleRuleWhere(params.visibility),
+    },
+    select: {
+      targetObject: true,
+      assignments: { select: { evaluatorId: true, variableMapping: true } },
+    },
+  });
+}
+
 export async function replaceAssignments(params: {
   prisma: RulePrisma;
   projectId: string;
