@@ -30,6 +30,7 @@ describe("token count filters", () => {
       expect(tokenColumns.length).toBeGreaterThan(0);
 
       for (const column of tokenColumns) {
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         const [filter] = createFilterFromFilterState(
           [
             {

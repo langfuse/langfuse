@@ -126,7 +126,9 @@ export const getObservationStream = async (
     preferredClickhouseService: props.preferredClickhouseService,
   });
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",
@@ -137,7 +139,9 @@ export const getObservationStream = async (
 
   const appliedScoresFilter = scoresFilter.apply();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -148,6 +152,7 @@ export const getObservationStream = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       [
         ...observationOnlyFilters,
@@ -509,7 +514,9 @@ const getObservationStreamFromEvents = async (
     {} as Record<string, null>,
   );
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       [
         ...exportableFilters,
@@ -532,6 +539,7 @@ const getObservationStreamFromEvents = async (
     searchType,
   });
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsQuery = new EventsQueryBuilder({ projectId })
     .selectFieldSet("base")
     .selectIO(false) // Full I/O, no truncation

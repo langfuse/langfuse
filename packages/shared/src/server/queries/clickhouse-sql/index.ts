@@ -3,20 +3,32 @@
  * SQL fragments. New reads compile through the query AST instead.
  */
 export { type Filter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { FilterList } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { StringFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { DateTimeFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { StringOptionsFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { CategoryOptionsFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { NumberFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { ArrayOptionsFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { BooleanFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { NumberObjectFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { StringObjectFilter } from "./clickhouse-filter";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { NullFilter } from "./clickhouse-filter";
 export { filtersRequireEventsFull } from "./clickhouse-filter";
 export { orderByToClickhouseSql } from "./orderby-factory";
 export { orderByToEntries } from "./orderby-factory";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { createFilterFromFilterState } from "./factory";
 export { clickhouseSearchCondition } from "./search";
 export { type ClickhouseSearchConditionOptions } from "./search";
@@ -38,12 +50,19 @@ export { createPublicApiTracesColumnMapping } from "./public-api-filter-builder"
 export { deriveFilters } from "./public-api-filter-builder";
 export { type ApiColumnMapping } from "./public-api-filter-builder";
 export { ALL_SESSION_EVENTS_FIELDS } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { CTEQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsAggQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsSessionAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { ExperimentsAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { buildEventsFullTableSplitQuery } from "./event-query-builder";
 export { type CTESchema } from "./event-query-builder";
 export { type CTEWithSchema } from "./event-query-builder";

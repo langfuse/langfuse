@@ -458,7 +458,9 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
   const column = normalizeEventFilterOptionColumn(params.column);
   const definition = EVENTS_FILTER_OPTION_DEFINITIONS[column];
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       params.filter,
       eventsTableUiColumnDefinitions,
@@ -476,6 +478,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
     return `arrayJoin(${optionValuesArrayExpression(definition)})`;
   })();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",
@@ -768,7 +771,9 @@ export const buildEventsMetadataValuesQuery = (params: {
   }
 
   const sampleRows = params.sampleRows ?? 0;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       params.filter,
       eventsTableUiColumnDefinitions,
@@ -778,6 +783,7 @@ export const buildEventsMetadataValuesQuery = (params: {
 
   const valueAccessor =
     "e.metadata_values[indexOf(e.metadata_names, {metadataKey: String})]";
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: params.projectId,
     groupByColumn: "value",

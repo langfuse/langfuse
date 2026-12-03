@@ -30,7 +30,9 @@ import {
 } from "../queries/clickhouse-sql/clickhouse-filter";
 
 const makeScoreFilter = () =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new NumberObjectFilter({
       clickhouseTable: "scores",
       field: "s.scores_avg",
@@ -49,7 +51,9 @@ describe("public trace query construction", () => {
   });
 
   it("uses FINAL for a non-skip-index trace filter", async () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const filter = new FilterList([
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "traces",
         field: "name",
@@ -66,7 +70,9 @@ describe("public trace query construction", () => {
   });
 
   it("does not use FINAL for skip-index trace filters (user_id / session_id / metadata)", async () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const filter = new FilterList([
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "traces",
         field: "user_id",
@@ -83,7 +89,9 @@ describe("public trace query construction", () => {
   });
 
   it("uses FINAL when an observations-table filter is present", async () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const filter = new FilterList([
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "observations",
         field: "name",

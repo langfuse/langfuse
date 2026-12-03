@@ -162,6 +162,7 @@ const experimentScoreCTE = (params: {
   startTimeFrom?: string | null;
   level: "observation" | "trace" | "any";
   eventKeysCTE: CTEWithSchema;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filters: FilterList;
 }) => {
   // The agnostic arrays carry the canonical column names the level-agnostic
@@ -177,6 +178,7 @@ const experimentScoreCTE = (params: {
     return "trace_";
   })();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const joinedEventScores = new CTEQueryBuilder()
     .withCTE("event_keys", {
       ...params.eventKeysCTE,
@@ -214,6 +216,7 @@ const experimentScoreCTE = (params: {
     )
     .buildWithParams();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new CTEQueryBuilder()
     .withCTE("exp_scores", {
       ...joinedEventScores,
@@ -256,6 +259,7 @@ const experimentItemScoreCTE = (params: {
   startTimeLookbackIntervals?: readonly string[];
   itemRootsCTE: CTEWithSchema;
 }) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const joinedItemScores = new CTEQueryBuilder()
     .withCTE("item_roots", {
       ...params.itemRootsCTE,
@@ -296,6 +300,7 @@ const experimentItemScoreCTE = (params: {
     )
     .buildWithParams();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new CTEQueryBuilder()
     .withCTE("item_scores", {
       ...joinedItemScores,
@@ -474,16 +479,22 @@ const getExperimentsFromEventsGeneric = async <T>(
     experimentScoreAggCols.some((col) => matchesUiColumnMapping(col, f.column)),
   );
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const preAggFilters = new FilterList(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(preAggFilterState, experimentPreAggCols),
   );
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoreAggFilters = new FilterList(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(scoreAggFilterState, experimentScoreAggCols),
   );
 
   // Extract experiment IDs for optimization
   const experimentIdFilter = preAggFilters.find(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     (f) => f instanceof StringOptionsFilter && f.field === "e.experiment_id",
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as StringOptionsFilter | undefined;
 
   // Extract time filter for score CTEs
@@ -706,6 +717,7 @@ export const getExperimentItemsCountFromEvents = async (
     select: "count",
   });
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new CTEQueryBuilder()
     .withCTE("qualified_items", {
       ...qualifiedItems,
@@ -814,6 +826,7 @@ const buildScoreFilterOptionsQuery = (params: {
 
   // Compose the full query using CTEQueryBuilder
   // Excludes CORRECTION scores by whitelisting allowed data types
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new CTEQueryBuilder()
     .withCTE("experiment_events", {
       ...experimentEventsCTE,
@@ -1116,6 +1129,7 @@ function compileExperimentFilter(params: {
   filterState: FilterState;
 }): { query: string; params: Record<string, any> } {
   // 1) force experiment constraint
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const experimentFilter = new StringFilter({
     clickhouseTable: "events_proto",
     field: "e.experiment_id",
@@ -1124,12 +1138,14 @@ function compileExperimentFilter(params: {
   });
 
   // 2) translate UI filters to CH filters with existing mapping
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const translated = createFilterFromFilterState(
     params.filterState,
     experimentItemsTableNativeUiColumnDefinitions,
   );
 
   // 3) compile as AND
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const compiled = new FilterList([experimentFilter, ...translated]).apply();
 
   return {
@@ -1281,6 +1297,7 @@ const getExperimentItemsFromEventsGeneric = (params: {
     .limitBy("e.project_id", "e.span_id")
     .buildWithParams();
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId,
     groupByColumn: "e.experiment_item_id",
@@ -1691,6 +1708,7 @@ export const getExperimentItemsBatchIO = async (props: {
 export const getExperimentNamesFromEvents = async (props: {
   projectId: string;
 }) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const queryBuilder = new EventsAggQueryBuilder({
     projectId: props.projectId,
     // Grouped by experiment id: two runs sharing a name are two runs, not one

@@ -142,7 +142,9 @@ const errorOf = (error: unknown): Raw => ({
 
 const legacyFilter = (filter: FilterStateCondition[]): Raw => {
   try {
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const list = new FilterList(
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       createFilterFromFilterState(
         coerceLegacyEmptyMetadataFilters(filter) as FilterStateCondition[],
         eventsTableUiColumnDefinitions,

@@ -190,10 +190,12 @@ function mapFilters(
     });
   }
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return createFilterFromFilterState(normalFilters, normalMappings);
 }
 
 function addStandardFilters(
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filterList: FilterList,
   view: ViewDeclarationType,
   projectId: string,
@@ -222,6 +224,7 @@ function addStandardFilters(
   };
 
   // Add project_id filter
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const projectIdFilter = createFilterFromFilterState(
     [
       {
@@ -235,6 +238,7 @@ function addStandardFilters(
   );
 
   // Add fromTimestamp filter
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const fromFilter = createFilterFromFilterState(
     [
       {
@@ -248,6 +252,7 @@ function addStandardFilters(
   );
 
   // Add toTimestamp filter
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const toFilter = createFilterFromFilterState(
     [
       {
@@ -275,6 +280,7 @@ function addStandardFilters(
       type: segment.type,
     }));
 
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const segmentFilters = createFilterFromFilterState(
       view.segments,
       segmentsMappings,
@@ -301,6 +307,7 @@ function substituteAggTemplates(
 function buildJoins(
   relationTables: Set<string>,
   view: ViewDeclarationType,
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filterList: FilterList,
   query: QueryType,
   skipObservationsFinal: boolean,
@@ -336,6 +343,7 @@ function buildJoins(
     };
 
     // Add relation-specific timestamp filters
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const fromFilter = createFilterFromFilterState(
       [
         {
@@ -348,6 +356,7 @@ function buildJoins(
       [relationTimeDimensionMapping],
     );
 
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const toFilter = createFilterFromFilterState(
       [
         {
@@ -386,6 +395,7 @@ function pairExpandKeyColumn(dimension: AppliedDimensionType): string {
 }
 
 function buildWhereClause(
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filterList: FilterList,
   parameters: Record<string, unknown>,
 ) {
@@ -878,6 +888,8 @@ function buildOrderByClause(
  * the query AST (`AST_VIEWS`): the `sql` strings of the v2 declarations are
  * not a query of their own, since v2 trace attributes need the per-trace
  * aggregation only the AST views build.
+ *
+ * @deprecated Add an `AstView` (`defineAstView`) instead.
  */
 export async function buildSqlText(
   query: QueryType,
@@ -928,6 +940,7 @@ export async function buildSqlText(
     view,
   );
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   let filterList = new FilterList(mapFilters(query.filters, view));
 
   // Add standard filters (project_id, timestamps)

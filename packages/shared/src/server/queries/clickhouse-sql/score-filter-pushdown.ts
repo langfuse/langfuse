@@ -46,6 +46,7 @@ export const planScoreFilterPushdown = ({
   filters,
   scoreDataRequirement,
 }: {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filters: FilterList;
   scoreDataRequirement: ScoreDataRequirement;
 }): ClickhouseFilter | undefined => {
@@ -74,6 +75,7 @@ export const planScoreFilterPushdown = ({
     return undefined;
   }
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new StringOptionsFilter({
     clickhouseTable: "scores",
     field: "name",

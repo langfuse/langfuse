@@ -1245,7 +1245,9 @@ describe("logical events routing agrees with filtersRequireEventsFull", () => {
 
   it.each(cases)("metadata $operator, $label", ({ operator, value }) => {
     const legacyNeedsFull = filtersRequireEventsFull(
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new FilterList([
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringObjectFilter({
           clickhouseTable: "events_core",
           field: "metadata",
@@ -1276,7 +1278,9 @@ describe("logical events routing agrees with filtersRequireEventsFull", () => {
     ),
   )("metadata $operator, $label, typed bind", ({ operator, value }) => {
     const legacyNeedsFull = filtersRequireEventsFull(
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new FilterList([
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringObjectFilter({
           clickhouseTable: "events_core",
           field: "metadata",
@@ -1306,7 +1310,9 @@ describe("logical events routing agrees with filtersRequireEventsFull", () => {
 
   it.each(["input", "output"] as const)("%s filter", (field) => {
     const legacyNeedsFull = filtersRequireEventsFull(
+      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new FilterList([
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringFilter({
           clickhouseTable: "events_core",
           field,

@@ -119,14 +119,17 @@ export const checkTraceExistsAndGetTimestamp = async ({
   const timeStampFilter = tracesFilter.find(
     (f) =>
       f.field === "timestamp" && (f.operator === ">=" || f.operator === ">"),
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   tracesFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       tracesTableUiColumnDefinitions,
       tracesTableCols,
     ),
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "t",
       field: "id",
@@ -612,11 +615,13 @@ export const getTracesGroupedByName = async (
   timestampFilter?: FilterState,
 ) => {
   const chFilter = timestampFilter
-    ? createFilterFromFilterState(timestampFilter, tableDefinitions)
+    ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+      createFilterFromFilterState(timestampFilter, tableDefinitions)
     : undefined;
 
   const timestampFilterRes = chFilter
-    ? new FilterList(chFilter).apply()
+    ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+      new FilterList(chFilter).apply()
     : undefined;
 
   const input = {
@@ -667,6 +672,7 @@ export const getTracesGroupedBySessionId = async (
   });
 
   tracesFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       columns ?? tracesTableUiColumnDefinitions,
@@ -733,6 +739,7 @@ export const getTracesGroupedByUsers = async (
   });
 
   tracesFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       columns ?? tracesTableUiColumnDefinitions,
@@ -795,12 +802,14 @@ export type GroupedTracesQueryProp = {
 export const getTracesGroupedByTags = async (props: GroupedTracesQueryProp) => {
   const { projectId, filter, columns, columnDefinitions } = props;
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = createFilterFromFilterState(
     filter,
     columns ?? tracesTableUiColumnDefinitions,
     columnDefinitions ?? tracesTableCols,
   );
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterRes = new FilterList(chFilter).apply();
 
   const input = {
@@ -1050,6 +1059,7 @@ export const getTotalUserCount = async (
   });
 
   tracesFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       tracesTableUiColumnDefinitions,
@@ -1097,7 +1107,9 @@ export const getUserMetrics = async (
   }
 
   // filter state contains date range filter for traces so far.
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       filter,
       tracesTableUiColumnDefinitions,
@@ -1189,6 +1201,7 @@ export const getUserMetrics = async (
       ...(timestampFilter
         ? {
             traceTimestamp: convertDateToClickhouseDateTime(
+              // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
               (timestampFilter as DateTimeFilter).value,
             ),
           }
@@ -1525,6 +1538,7 @@ async function buildTracesBaseQuery(
     pagination,
   }: {
     projectId: string;
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filter: FilterList;
     pagination?: { limit: number; page: number };
   },
@@ -1547,6 +1561,7 @@ async function buildTracesBaseQuery(
 ): Promise<{
   query: string;
   params: Record<string, any>;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   fromTimeFilter?: DateTimeFilter | undefined;
 }> {
   const disableObservationsFinal = await shouldSkipObservationsFinal(projectId);
@@ -1560,12 +1575,14 @@ async function buildTracesBaseQuery(
       f.clickhouseTable === "traces" &&
       f.field.includes("timestamp") &&
       (f.operator === ">=" || f.operator === ">"),
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
   const toTimeFilter = filter.find(
     (f) =>
       f.clickhouseTable === "traces" &&
       f.field.includes("timestamp") &&
       (f.operator === "<=" || f.operator === "<"),
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   const environmentFilter = filter
@@ -1870,6 +1887,7 @@ export const generateTracesForPublicApi = async ({
   fields,
 }: {
   projectId: string;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList;
   orderBy: OrderByState;
   pagination?: { limit: number; page: number };
@@ -1920,6 +1938,7 @@ export const getTracesCountForPublicApi = async ({
   pagination,
 }: {
   projectId: string;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList;
   pagination?: { limit: number; page: number };
 }) => {

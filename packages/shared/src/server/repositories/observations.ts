@@ -736,7 +736,9 @@ const getObservationsTableInternal = async <T>(
       f.column === "Start Time" && (f.operator === ">=" || f.operator === ">"),
   );
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",
@@ -764,6 +766,7 @@ const getObservationsTableInternal = async <T>(
 
   timeFilter
     ? scoresFilter.push(
+        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new DateTimeFilter({
           clickhouseTable: "scores",
           field: "timestamp",
@@ -773,7 +776,9 @@ const getObservationsTableInternal = async <T>(
       )
     : undefined;
 
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -784,6 +789,7 @@ const getObservationsTableInternal = async <T>(
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -905,7 +911,9 @@ export const getObservationsGroupedByModel = async (
   projectId: string,
   filter: FilterState,
 ) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -916,6 +924,7 @@ export const getObservationsGroupedByModel = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -952,7 +961,9 @@ export const getObservationsGroupedByModelId = async (
   projectId: string,
   filter: FilterState,
 ) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -963,6 +974,7 @@ export const getObservationsGroupedByModelId = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -1000,7 +1012,9 @@ export const getObservationsGroupedByName = async (
   filter: FilterState,
   type: ObservationType | null = "GENERATION",
 ) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -1011,6 +1025,7 @@ export const getObservationsGroupedByName = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -1048,7 +1063,9 @@ export const getObservationsGroupedByToolName = async (
   projectId: string,
   filter: FilterState,
 ) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -1059,6 +1076,7 @@ export const getObservationsGroupedByToolName = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -1093,7 +1111,9 @@ export const getObservationsGroupedByCalledToolName = async (
   projectId: string,
   filter: FilterState,
 ) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -1104,6 +1124,7 @@ export const getObservationsGroupedByCalledToolName = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -1138,7 +1159,9 @@ export const getObservationsGroupedByPromptName = async (
   projectId: string,
   filter: FilterState,
 ) => {
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const observationsFilter = new FilterList([
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",
@@ -1149,6 +1172,7 @@ export const getObservationsGroupedByPromptName = async (
   ]);
 
   observationsFilter.push(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       observationsTableUiColumnDefinitions,
@@ -2067,6 +2091,7 @@ export const generateObservationsForPublicApi = async ({
   pagination,
 }: {
   projectId: string;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList;
   pagination: { limit: number; page: number };
 }) => {
@@ -2152,6 +2177,7 @@ export const getObservationsCountForPublicApi = async ({
   filter,
 }: {
   projectId: string;
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList;
 }) => {
   const appliedFilter = filter.apply();

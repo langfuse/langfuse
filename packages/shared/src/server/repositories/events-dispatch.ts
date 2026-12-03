@@ -188,6 +188,7 @@ const buildEventsDispatchEventQuery = (
       0,
     ),
   );
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const builder = new EventsQueryBuilder({ projectId: NoProjectId })
     .selectRaw(
       "e.project_id",
@@ -314,6 +315,7 @@ export async function* getTopicCostEstimateEventStream(props: {
     windowParams[`w${index}u`] = trace.maxStart + TRACE_QUERY_BUFFER_MS;
     return `(e.trace_id = {w${index}t: String} AND e.start_time BETWEEN fromUnixTimestamp64Milli({w${index}l: Int64}) AND fromUnixTimestamp64Milli({w${index}u: Int64}))`;
   });
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const { query, params } = new EventsQueryBuilder({
     projectId: props.projectId,
   })

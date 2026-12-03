@@ -126,9 +126,11 @@ const EXPERIMENT_SCORE_TIMESTAMP_WINDOW_MS = 24 * 60 * 60 * 1000; // 1 day
  * Exact event-level start_time bounds for the requested time window.
  */
 const eventTimeBoundFilters = (fromTime?: Date, toTime?: Date) =>
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new FilterList([
     ...(fromTime
       ? [
+          // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
           new DateTimeFilter({
             clickhouseTable: "events_proto",
             field: "start_time",
@@ -140,6 +142,7 @@ const eventTimeBoundFilters = (fromTime?: Date, toTime?: Date) =>
       : []),
     ...(toTime
       ? [
+          // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
           new DateTimeFilter({
             clickhouseTable: "events_proto",
             field: "start_time",
@@ -159,6 +162,7 @@ const eventTimeBoundFilters = (fromTime?: Date, toTime?: Date) =>
  * ORDER BY clause.
  */
 const applyExperimentItemCursor = (
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   builder: EventsQueryBuilder,
   cursor?: ExperimentCursor,
 ) =>
@@ -183,6 +187,7 @@ const applyExperimentItemCursor = (
  * start_time, experiment_id, span_id.
  */
 const applyExperimentSummaryCursor = (
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   builder: EventsQueryBuilder,
   cursor?: ExperimentCursor,
 ) =>
@@ -274,6 +279,7 @@ async function queryExperimentSummaryRowsForPublicApi(
   // Reading follows the table sort key and can stop once the page is full, and
   // the id-set keeps the phase-2 GROUP BY bounded to at most `limit` groups.
   const pageQueryBuilder = applyExperimentSummaryCursor(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({
       projectId: params.projectId,
     })
@@ -295,6 +301,7 @@ async function queryExperimentSummaryRowsForPublicApi(
   // on the phase-1 latest-event key (the row LIMIT 1 BY selected); start_time
   // surfaces the experiment start (earliest in-window event) independently of
   // the sort key.
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const aggregationBuilder = new ExperimentsAggregationQueryBuilder({
     projectId: params.projectId,
   })
@@ -408,6 +415,7 @@ async function queryExperimentItemRowsForPublicApi(
   );
 
   const queryBuilder = applyExperimentItemCursor(
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new EventsQueryBuilder({ projectId: params.projectId })
       .selectFieldSet("publicApiExperimentItemCore")
       .when(params.includeDataset, (b) =>
@@ -435,7 +443,8 @@ async function queryExperimentItemRowsForPublicApi(
 
   const builder =
     params.includeIo || params.includeMetadata
-      ? buildEventsFullTableSplitQuery({
+      ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
+        buildEventsFullTableSplitQuery({
           projectId: params.projectId,
           baseBuilder: queryBuilder,
           includeIO: params.includeIo,
