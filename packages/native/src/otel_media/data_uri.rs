@@ -133,9 +133,13 @@ fn is_placeholder_image(content_type: &str, encoded: &str) -> bool {
 /// payload and the text `after` it: the URI's line ends there, and the next line
 /// starts with a long base64 run or a shorter one that padding completes. Such a URI
 /// is one line of a larger attachment. A line break counts whether it is a character
-/// or still written as a JSON escape.
+/// or still written as a JSON escape. Padding ends base64, so a padded payload never
+/// wraps.
 fn wraps_onto_next_line(encoded: &[u8], after: &[u8]) -> bool {
     const LONG_RUN: usize = 20;
+    if encoded.ends_with(b"=") {
+        return false;
+    }
     let line_end = after
         .iter()
         .position(|byte| !matches!(byte, b' ' | b'\t'))
@@ -170,7 +174,6 @@ fn wraps_onto_next_line(encoded: &[u8], after: &[u8]) -> bool {
         .count();
     run > 0
         && matches!(padding, 1 | 2)
-        && !encoded.ends_with(b"=")
         && (encoded.len() + run + padding).is_multiple_of(4)
         && !next_line
             .get(run + padding)

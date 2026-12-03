@@ -373,7 +373,7 @@ function findDataUris(value: string): DataUriOccurrence[] {
         status: "invalid",
         reason: "invalid_base64_length",
       });
-    } else if (isPlaceholderImage(contentType, base64Data)) {
+    } else if (isPlaceholderImage(contentType, base64Data.length - padding)) {
       occurrences.push({
         start,
         end,
@@ -401,15 +401,18 @@ function findDataUris(value: string): DataUriOccurrence[] {
 }
 
 /**
- * Whether `base64Data` is too short to be an image: a few bytes labelled as one
- * are a placeholder or an example, not an attachment. Other types can be that short.
+ * Whether a payload of `unpaddedLength` base64 characters is too short to be an
+ * image: a few bytes labelled as one are a placeholder or an example, not an
+ * attachment. Other types can be that short.
  */
-function isPlaceholderImage(contentType: string, base64Data: string): boolean {
+function isPlaceholderImage(
+  contentType: string,
+  unpaddedLength: number,
+): boolean {
   const smallestImageBytes = 16;
   return (
     contentType.startsWith("image/") &&
-    Math.floor((base64Data.replace(/=+$/, "").length * 3) / 4) <
-      smallestImageBytes
+    Math.floor((unpaddedLength * 3) / 4) < smallestImageBytes
   );
 }
 
@@ -417,7 +420,7 @@ function isPlaceholderImage(contentType: string, base64Data: string): boolean {
  * Whether the base64 that ends at `end` wraps onto the next line: its line ends
  * there, and the next line starts with a long base64 run or a shorter one that
  * padding completes. A line break counts whether it is a character or still
- * written as a JSON escape.
+ * written as a JSON escape. Padding ends base64, so a padded payload never wraps.
  */
 function wrapsOntoNextLine(
   value: string,
@@ -425,6 +428,7 @@ function wrapsOntoNextLine(
   end: number,
 ): boolean {
   const longRun = 20;
+  if (base64Data.endsWith("=")) return false;
   let cursor = end;
   while (value.charCodeAt(cursor) === 32 || value.charCodeAt(cursor) === 9) {
     cursor += 1;
@@ -461,7 +465,6 @@ function wrapsOntoNextLine(
   return (
     run > 0 &&
     (padding === 1 || padding === 2) &&
-    !base64Data.endsWith("=") &&
     (base64Data.length + run + padding) % 4 === 0 &&
     !isBase64Character(value.charCodeAt(cursor + run + padding))
   );

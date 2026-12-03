@@ -718,15 +718,16 @@ mod tests {
             }
         }
 
-        let (text, media) =
-            extract_from_stringified_message(&format!("see data:image/png;base64,{PNG}\nthe end"));
-        assert_eq!(media.len(), 1);
-        assert_eq!(media[0].decode().unwrap(), BASE64.decode(PNG).unwrap());
-        assert_eq!(
-            text,
-            serde_json::json!({ "content": format!("see {}\nthe end", media[0].reference()) })
-                .to_string()
-        );
+        // Padding ends the base64, so whatever the next line holds is not more of it.
+        for caption in ["the end", "/home/user/projects/app/out.png"] {
+            let (text, media) = extract_from_stringified_message(&format!(
+                "see data:image/png;base64,{PNG}\n{caption}"
+            ));
+            assert_eq!(media.len(), 1, "{caption}");
+            assert_eq!(media[0].decode().unwrap(), BASE64.decode(PNG).unwrap());
+            let expected = format!("see {}\n{caption}", media[0].reference());
+            assert_eq!(text, serde_json::json!({ "content": expected }).to_string());
+        }
     }
 
     #[test]

@@ -134,8 +134,13 @@ describe("transformMediaPayload", () => {
       }
       expect(processCandidate).not.toHaveBeenCalled();
 
-      // A caption on the next line does not continue the media.
-      for (const caption of ["the end", "width=100"]) {
+      // A caption on the next line does not continue the media, and neither
+      // does anything after base64 that ended in padding.
+      for (const caption of [
+        "the end",
+        "width=100",
+        "/home/user/projects/app/out.png",
+      ]) {
         const captioned = `see data:image/png;base64,${firstLine}${rest}${lineBreak}${caption}`;
         expect((await transformMediaPayload(captioned, params)).value).toBe(
           `see ${MEDIA_REFERENCE}${lineBreak}${caption}`,
