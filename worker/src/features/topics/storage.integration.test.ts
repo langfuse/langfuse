@@ -115,11 +115,20 @@ describe("Topics eval-backed configuration", () => {
   });
 
   it("initializes built-in FACET evaluators once under concurrent requests", async () => {
-    await createTopicFacet({
-      projectId,
-      name: "Intent",
-      description: "Custom facet",
-      prompt: "Summarize a custom aspect of the request.",
+    // A custom facet named like a built-in, from before built-in names were reserved.
+    await prisma.evaluator.create({
+      data: {
+        projectId,
+        type: "FACET",
+        name: "Intent",
+        description: "Custom facet",
+        versions: {
+          create: {
+            version: 1,
+            prompt: "Summarize a custom aspect of the request.",
+          },
+        },
+      },
     });
     const results = await Promise.all(
       Array.from({ length: 3 }, () => ensureDefaultTopicFacets(projectId)),
@@ -145,6 +154,25 @@ describe("Topics eval-backed configuration", () => {
         prompt: "Replace the built-in instructions.",
       }),
     ).rejects.toThrow(/built-in/i);
+  });
+
+  it("creates one facet per name, case-insensitively, when creates race", async () => {
+    const create = (name: string) =>
+      createTopicFacet({
+        projectId: otherProjectId,
+        name,
+        description: "Custom facet",
+        prompt: "Summarize the churn reason.",
+      });
+    const results = await Promise.allSettled([
+      create("Churn reason"),
+      create("churn REASON"),
+      create(" Churn reason "),
+    ]);
+    expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(
+      1,
+    );
+    await expect(create("intent")).rejects.toThrow(/already exists/);
   });
 
   it("keeps at most five Topics rules per project when creates race", async () => {

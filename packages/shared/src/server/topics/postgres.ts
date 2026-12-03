@@ -28,6 +28,7 @@ import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { escapeSqlLikePattern } from "../utils/sqlLike";
 import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
@@ -97,15 +98,36 @@ interface FacetVersionInput {
 export async function createTopicFacet(
   input: FacetVersionInput & { name: string; description: string },
 ): Promise<TopicFacet> {
-  const row = await prisma.evaluator.create({
-    data: {
-      projectId: input.projectId,
-      type: "FACET",
-      name: input.name.trim(),
-      description: input.description.trim(),
-      versions: { create: { version: 1, prompt: input.prompt.trim() } },
-    },
-    include: { versions: true },
+  const name = input.name.trim();
+  const row = await prisma.$transaction(async (tx) => {
+    // The project row lock built-in creation takes, so concurrent creates see each other.
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${input.projectId} FOR UPDATE`;
+    // Built-in names stay reserved even before the built-ins exist.
+    const taken =
+      BUILT_IN_TOPIC_FACETS.some(
+        (preset) => preset.name.toLowerCase() === name.toLowerCase(),
+      ) ||
+      (await tx.evaluator.count({
+        where: {
+          projectId: input.projectId,
+          type: "FACET",
+          name: { equals: escapeSqlLikePattern(name), mode: "insensitive" },
+        },
+      })) > 0;
+    if (taken)
+      throw new InvalidRequestError(
+        `A facet named "${name}" already exists in this project.`,
+      );
+    return tx.evaluator.create({
+      data: {
+        projectId: input.projectId,
+        type: "FACET",
+        name,
+        description: input.description.trim(),
+        versions: { create: { version: 1, prompt: input.prompt.trim() } },
+      },
+      include: { versions: true },
+    });
   });
   return topicFacet(row);
 }
