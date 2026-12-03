@@ -162,7 +162,8 @@ describe("widget filter search registry", () => {
       expect(result.status).toBe("committed");
       if (result.status === "committed")
         expect(
-          partitionWidgetUiTableFiltersToView(view, result.filters).mappedFilters,
+          partitionWidgetUiTableFiltersToView(view, result.filters)
+            .mappedFilters,
         ).toEqual([
           {
             column: "metadata",
