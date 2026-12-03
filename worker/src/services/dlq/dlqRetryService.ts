@@ -1,9 +1,45 @@
+import { Queue } from "bullmq";
 import {
   logger,
   QueueName,
   recordHistogram,
 } from "@langfuse/shared/src/server";
 import { getQueue } from "@langfuse/shared/src/server";
+import { env } from "../../env";
+
+// Stored on the BullMQ job hash; BullMQ leaves unknown fields untouched on
+// retry and deletes them together with the job.
+const DLQ_RETRY_COUNT_FIELD = "langfuseDlqRetryCount";
+
+const FAILED_JOBS_PAGE_SIZE = 1000;
+
+// Guarded so that a job removed right after its retry (e.g. removeOnComplete)
+// does not leave behind a hash holding only the counter.
+const INCREMENT_DLQ_RETRY_COUNT_SCRIPT = `
+if redis.call("EXISTS", KEYS[1]) == 1 then
+  return redis.call("HINCRBY", KEYS[1], ARGV[1], 1)
+end
+return nil
+`;
+
+/**
+ * Job payload timestamps are typed as `Date`, but BullMQ stores job data as
+ * JSON, so they arrive as ISO strings (or numbers from older producers).
+ */
+export const getDlqRetryDelayMs = (
+  timestamp: unknown,
+  nowMs: number,
+): number | undefined => {
+  if (
+    typeof timestamp !== "number" &&
+    typeof timestamp !== "string" &&
+    !(timestamp instanceof Date)
+  ) {
+    return undefined;
+  }
+  const timestampMs = new Date(timestamp).getTime();
+  return Number.isFinite(timestampMs) ? nowMs - timestampMs : undefined;
+};
 
 export class DlqRetryService {
   private static retryQueues = [
@@ -21,8 +57,7 @@ export class DlqRetryService {
         ", ",
       )}`,
     );
-    const retryQueues = DlqRetryService.retryQueues;
-    for (const queueName of retryQueues) {
+    for (const queueName of DlqRetryService.retryQueues) {
       const queue = getQueue(queueName);
 
       if (!queue) {
@@ -30,35 +65,139 @@ export class DlqRetryService {
         continue;
       }
 
-      // Find failed jobs
-      const failedJobs = await queue.getFailed();
-      logger.info(
-        `Found ${failedJobs.length} failed jobs in queue ${queueName}`,
+      await DlqRetryService.retryFailedJobs(
+        queue,
+        queueName,
+        env.LANGFUSE_DEAD_LETTER_RETRY_MAX_RETRIES,
       );
-      for (const job of failedJobs) {
-        try {
-          const projectId = job.data.payload.projectId;
-          const ts = job.data.timestamp;
+    }
+  }
 
-          const dlxDelay = Date.now() - ts;
+  /**
+   * Moves each failed job back to waiting unless it has already been retried
+   * `maxRetries` times by this sweep. Exhausted jobs stay in the failed set.
+   */
+  public static async retryFailedJobs(
+    queue: Queue,
+    queueName: string,
+    maxRetries: number,
+  ) {
+    const client = await queue.client;
+    const seenJobIds = new Set<string>();
+    let retried = 0;
+    let exhausted = 0;
+    let errored = 0;
+    // Retried jobs leave the failed set, so only jobs that stay in it advance
+    // the offset.
+    let offset = 0;
 
-          recordHistogram("langfuse.dlq_retry_delay", dlxDelay, {
-            unit: "milliseconds",
-            projectId,
-            queueName,
-          });
+    while (true) {
+      const jobIds = await queue.getRanges(
+        ["failed"],
+        offset,
+        offset + FAILED_JOBS_PAGE_SIZE - 1,
+      );
+      if (jobIds.length === 0) break;
 
-          await job.retry();
-          logger.info(
-            `Retried job ${JSON.stringify(job)} in queue ${queueName}`,
-          );
-        } catch (error) {
+      const pipeline = client.pipeline();
+      for (const jobId of jobIds) {
+        pipeline.hget(queue.toKey(jobId), DLQ_RETRY_COUNT_FIELD);
+      }
+      const retryCounts = (await pipeline.exec()) ?? [];
+
+      let remainingInFailedSet = 0;
+      for (const [index, jobId] of jobIds.entries()) {
+        if (seenJobIds.has(jobId)) {
+          remainingInFailedSet++;
+          continue;
+        }
+        seenJobIds.add(jobId);
+
+        const [countError, rawCount] = retryCounts[index] ?? [];
+        if (countError) {
           logger.error(
-            `Failed to retry job ${JSON.stringify(job)} in queue ${queueName}:`,
-            error,
+            `Failed to read DLQ retry count of job ${jobId} in queue ${queueName}`,
+            countError,
           );
+          errored++;
+          remainingInFailedSet++;
+          continue;
+        }
+        if (Number(rawCount ?? 0) >= maxRetries) {
+          exhausted++;
+          remainingInFailedSet++;
+          continue;
+        }
+
+        const isRetried = await DlqRetryService.retryJob(
+          queue,
+          queueName,
+          jobId,
+        );
+        if (isRetried) {
+          retried++;
+        } else {
+          errored++;
+          remainingInFailedSet++;
         }
       }
+
+      if (jobIds.length < FAILED_JOBS_PAGE_SIZE) break;
+      offset += remainingInFailedSet;
     }
+
+    logger.info(
+      `Dead letter retry for queue ${queueName}: retried ${retried}, skipped ${exhausted} after ${maxRetries} retries, errored ${errored}`,
+    );
+  }
+
+  private static async retryJob(
+    queue: Queue,
+    queueName: string,
+    jobId: string,
+  ): Promise<boolean> {
+    try {
+      const job = await queue.getJob(jobId);
+      if (!job) {
+        logger.warn(`Failed job ${jobId} in queue ${queueName} not found`);
+        return false;
+      }
+
+      const delayMs = getDlqRetryDelayMs(job.data?.timestamp, Date.now());
+      if (delayMs !== undefined) {
+        recordHistogram("langfuse.dlq_retry_delay", delayMs, {
+          unit: "milliseconds",
+          projectId: job.data?.payload?.projectId,
+          queueName,
+        });
+      }
+
+      await job.retry();
+    } catch (error) {
+      logger.error(
+        `Failed to retry job ${jobId} in queue ${queueName}:`,
+        error,
+      );
+      return false;
+    }
+
+    // Counted only after the job left the failed set, so a rejected retry
+    // does not use up its budget.
+    try {
+      const client = await queue.client;
+      await client.eval(
+        INCREMENT_DLQ_RETRY_COUNT_SCRIPT,
+        1,
+        queue.toKey(jobId),
+        DLQ_RETRY_COUNT_FIELD,
+      );
+    } catch (error) {
+      logger.error(
+        `Failed to record DLQ retry of job ${jobId} in queue ${queueName}:`,
+        error,
+      );
+    }
+    logger.info(`Retried job ${jobId} in queue ${queueName}`);
+    return true;
   }
 }
