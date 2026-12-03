@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -62,12 +63,61 @@ it("lists embedding models first in the embedding picker only", () => {
   );
 });
 
+it("offers each connection only the embedding models it can serve", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    baseURL: string | null,
+    customModels: string[] = [],
+  ) => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  });
+  const openAIDefaults = [
+    "text-embedding-3-small",
+    "text-embedding-3-large",
+    "text-embedding-ada-002",
+  ];
+  expect(
+    topicProviderGroups(
+      [
+        connection("OpenAI", "openai", null),
+        connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+        connection("DeepSeek", "openai", "https://api.deepseek.com"),
+        connection(
+          "Gateway",
+          "openai",
+          "https://api.openai.com.gateway.example/v1",
+          ["bge-m3"],
+        ),
+        connection("Azure", "azure", "https://acme.openai.azure.com", [
+          "prod-vectors",
+        ]),
+        connection("Anthropic", "anthropic", null, ["claude-embed"]),
+        connection("TypeSafe", "typesafe", null),
+      ],
+      "embedding",
+      { provider: "Azure", model: "text-embedding-3-small" },
+    ),
+  ).toEqual([
+    ["OpenAI", openAIDefaults],
+    ["OpenAI EU", openAIDefaults],
+    ["Gateway", ["bge-m3"]],
+    ["Azure", ["text-embedding-3-small", "prod-vectors"]],
+  ]);
+});
+
 it("offers no retired gecko models for Google connections", () => {
   const groups = topicProviderGroups(
     ["google-ai-studio", "google-vertex-ai"].map((adapter) => ({
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
