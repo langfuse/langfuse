@@ -32,6 +32,10 @@ import { ModelPriceTooltip } from "@/src/features/ai-gateway/components/GatewayC
 import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/PriceFilter/PriceFilter";
 import { ProviderReportedPriceTag } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ProviderReportedPriceTag/ProviderReportedPriceTag";
 import { UnpricedModelsBanner } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/UnpricedModelsBanner/UnpricedModelsBanner";
+import {
+  GatewayModelAccessFilter,
+  type GatewayModelAccessFilterValue,
+} from "@/src/features/ai-gateway/components/GatewayModelAccessFilter/GatewayModelAccessFilter";
 import { ModelAccessIndicator } from "@/src/features/ai-gateway/components/ModelAccessIndicator/ModelAccessIndicator";
 import type { GatewayConnectionModelRow } from "./types/gatewayConnectionModelRow";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
@@ -287,6 +291,8 @@ export const GatewayConnectionModelsTable = memo(
     const [selectedApiFormats, setSelectedApiFormats] = useState<ApiFormat[]>(
       [],
     );
+    const [accessFilter, setAccessFilter] =
+      useState<GatewayModelAccessFilterValue>("all");
     const [pagination, setPagination] = useState<PaginationBarState>({
       pageIndex: 0,
       pageSize: DEFAULT_PAGE_SIZE,
@@ -361,11 +367,19 @@ export const GatewayConnectionModelsTable = memo(
               getGatewayModelPrice(resolvedPrices, model.id) === undefined,
           )
         : apiFormatFilter.models;
-    const filteredModels = priceFilteredModels.filter((model) =>
-      model.id.toLowerCase().includes(normalizedSearch),
-    );
     const availableSet =
       availableModels instanceof Set ? availableModels : null;
+    const availableCount = availableSet
+      ? apiFormatFilter.models.filter((model) => availableSet.has(model.id))
+          .length
+      : 0;
+    const accessFilteredModels =
+      accessFilter === "available" && availableSet
+        ? priceFilteredModels.filter((model) => availableSet.has(model.id))
+        : priceFilteredModels;
+    const filteredModels = accessFilteredModels.filter((model) =>
+      model.id.toLowerCase().includes(normalizedSearch),
+    );
     const sortedModels = filteredModels.toSorted((left, right) => {
       const comparison =
         orderBy?.column === "status" && availableSet
@@ -399,6 +413,10 @@ export const GatewayConnectionModelsTable = memo(
       onPriceFilterChange?.(value);
       setPagination((current) => ({ ...current, pageIndex: 0 }));
     };
+    const handleAccessFilterChange = (value: GatewayModelAccessFilterValue) => {
+      setAccessFilter(value);
+      setPagination((current) => ({ ...current, pageIndex: 0 }));
+    };
     const showUnpricedBanner =
       resolvedPrices !== undefined && availableUnpricedCount > 0;
     const handlePaginationChange = (nextState: PaginationBarState) => {
@@ -428,6 +446,21 @@ export const GatewayConnectionModelsTable = memo(
               })),
               value: apiFormatFilter.active,
               onChange: handleApiFormatsChange,
+            },
+          ]
+        : []),
+      ...(availableSet !== null
+        ? [
+            {
+              id: "access",
+              type: "custom" as const,
+              content: (
+                <GatewayModelAccessFilter
+                  value={accessFilter}
+                  availableCount={availableCount}
+                  onChange={handleAccessFilterChange}
+                />
+              ),
             },
           ]
         : []),
