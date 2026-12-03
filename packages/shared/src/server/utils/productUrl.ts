@@ -225,13 +225,13 @@ export const buildEvaluatorUrl = (params: {
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
   );
 
+/** The Topics page takes the public API's map id (`live_<id>` or `snapshot_<id>`). */
 export const buildTopicMapUrl = (params: {
   projectId: string;
-  mapKind: "live" | "snapshot";
-  rawId: string;
+  mapId: string;
   facetId?: string;
 }) =>
   buildProductUrl(`/project/${encodeURIComponent(params.projectId)}/topics`, {
-    map: `${params.mapKind === "live" ? "rule" : "analysis"}:${params.rawId}`,
+    map: params.mapId,
     ...(params.facetId ? { topicFacet: params.facetId } : {}),
   });

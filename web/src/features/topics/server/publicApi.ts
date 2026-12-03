@@ -48,7 +48,7 @@ const DEFAULT_WINDOW_MS = 7 * 86_400_000;
 // Counts and result lists scan every summary in the window; keep it at 30 days.
 const MAX_WINDOW_MS = 30 * 86_400_000;
 const LIVE_MAP_PREFIX = "live_";
-const SNAPSHOT_MAP_PREFIX = "snap_";
+const SNAPSHOT_MAP_PREFIX = "snapshot_";
 // Cap distinct per-map time windows on duplicate-named result queries so ClickHouse
 // candidate selection stays bounded; callers with more can pass `mapId` or timestamps.
 const MAX_DISTINCT_MAP_WINDOWS = 5;

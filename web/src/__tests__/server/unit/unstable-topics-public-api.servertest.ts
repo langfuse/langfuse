@@ -262,7 +262,7 @@ describe("unstable Topics public API", () => {
         ],
       },
       {
-        id: "snap_exec-1",
+        id: "snapshot_exec-1",
         kind: "snapshot",
         name: "Gold tier customers",
         enabled: null,
@@ -301,7 +301,7 @@ describe("unstable Topics public API", () => {
       page: 1,
       limit: 50,
     });
-    expect(onlySnapshots.data.map(({ id }) => id)).toEqual(["snap_exec-1"]);
+    expect(onlySnapshots.data.map(({ id }) => id)).toEqual(["snapshot_exec-1"]);
 
     const enabledLive = await listPublicTopicMaps({
       projectId,
@@ -315,8 +315,8 @@ describe("unstable Topics public API", () => {
       getPublicTopicMap({ projectId, mapId: "live_rule-1" }),
     ).resolves.toMatchObject({ id: "live_rule-1", kind: "live" });
     await expect(
-      getPublicTopicMap({ projectId, mapId: "snap_exec-1" }),
-    ).resolves.toMatchObject({ id: "snap_exec-1", kind: "snapshot" });
+      getPublicTopicMap({ projectId, mapId: "snapshot_exec-1" }),
+    ).resolves.toMatchObject({ id: "snapshot_exec-1", kind: "snapshot" });
     await expect(
       getPublicTopicMap({ projectId, mapId: "rule-1" }),
     ).rejects.toThrow(LangfuseNotFoundError);
@@ -743,7 +743,7 @@ describe("unstable Topics public API", () => {
     // Single snapshot by mapId: auto-defaults to its fixed window and skips summary counts.
     const singleSnap = await listPublicTopics({
       projectId,
-      mapId: "snap_exec-1",
+      mapId: "snapshot_exec-1",
       orderBy: "traceCount.desc",
       page: 1,
       limit: 50,
@@ -762,7 +762,7 @@ describe("unstable Topics public API", () => {
       ],
     });
     expect(singleSnap.facets[0]).toMatchObject({
-      mapId: "snap_exec-1",
+      mapId: "snapshot_exec-1",
       mapKind: "snapshot",
       mapName: "Weekly review",
       clusteringRunId: "snap-run-1",
@@ -794,12 +794,12 @@ describe("unstable Topics public API", () => {
         traceCount,
       ]),
     ).toEqual([
-      ["snap-t1", "snap_exec-1", 9],
-      ["snap-t2", "snap_exec-2", 4],
+      ["snap-t1", "snapshot_exec-1", 9],
+      ["snap-t2", "snapshot_exec-2", 4],
     ]);
     expect(duplicateName.facets.map((f) => [f.mapId, f.window])).toEqual([
-      ["snap_exec-1", snap1Window],
-      ["snap_exec-2", snap2Window],
+      ["snapshot_exec-1", snap1Window],
+      ["snapshot_exec-2", snap2Window],
     ]);
 
     // getPublicTopic falls back to snapshots when not found in live maps.
@@ -809,7 +809,7 @@ describe("unstable Topics public API", () => {
     });
     expect(resolvedSnapTopic).toMatchObject({
       stableId: "snap-t1",
-      mapId: "snap_exec-1",
+      mapId: "snapshot_exec-1",
       mapKind: "snapshot",
       inCurrentMap: true,
       window: snap1Window,
@@ -825,7 +825,7 @@ describe("unstable Topics public API", () => {
     const read = (bounds: { fromTimestamp?: Date; toTimestamp?: Date }) =>
       listPublicTopics({
         projectId,
-        mapId: "snap_exec-old",
+        mapId: "snapshot_exec-old",
         ...bounds,
         orderBy: "traceCount.desc",
         page: 1,
@@ -1073,12 +1073,12 @@ describe("unstable Topics public API", () => {
         details: {
           column: "mapName",
           allowedValues: [
-            "snap_exec-1",
-            "snap_exec-2",
-            "snap_exec-3",
-            "snap_exec-4",
-            "snap_exec-5",
-            "snap_exec-6",
+            "snapshot_exec-1",
+            "snapshot_exec-2",
+            "snapshot_exec-3",
+            "snapshot_exec-4",
+            "snapshot_exec-5",
+            "snapshot_exec-6",
           ],
         },
       });

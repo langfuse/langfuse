@@ -228,5 +228,5 @@ export async function topicsSnapshot(
       createdAt,
     },
   ]);
-  return { mapId: `snap_${execution.id}`, topicId, traceId };
+  return { mapId: `snapshot_${execution.id}`, topicId, traceId };
 }

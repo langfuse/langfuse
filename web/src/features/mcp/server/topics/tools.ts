@@ -45,7 +45,7 @@ const mapScopeBaseFields = {
     .string()
     .optional()
     .describe(
-      "Scope to a specific topic map by ID (`live_<id>` for a live map or `snap_<id>` for a snapshot).",
+      "Scope to a specific topic map by ID (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).",
     ),
   mapName: z
     .string()
@@ -73,15 +73,8 @@ function topicMapUrl(
   mapId: string | null,
   facetId?: string,
 ): string | undefined {
-  if (!mapId) return undefined;
-  const parsed = parseTopicMapId(mapId);
-  if (!parsed) return undefined;
-  return buildTopicMapUrl({
-    projectId,
-    mapKind: parsed.kind,
-    rawId: parsed.rawId,
-    facetId,
-  });
+  if (!mapId || !parseTopicMapId(mapId)) return undefined;
+  return buildTopicMapUrl({ projectId, mapId, facetId });
 }
 
 /** Agents recover from bad filters faster when the allowed values are in the message. */
@@ -104,7 +97,7 @@ async function withAllowedValues<T>(fn: () => Promise<T>): Promise<T> {
 export const [listTopicMapsTool, handleListTopicMaps] = defineTool({
   name: "listTopicMaps",
   description:
-    "List the project's topic maps: both continuous live maps (`live_<id>`) and one-off snapshot analyses (`snap_<id>`). Each map selects traces with a filter and clusters them across its configured facets.",
+    "List the project's topic maps: both continuous live maps (`live_<id>`) and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces with a filter and clusters them across its configured facets.",
   action: "topics:read",
   baseSchema: z.object({
     kind: z

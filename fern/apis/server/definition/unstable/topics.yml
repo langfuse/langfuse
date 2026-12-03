@@ -13,7 +13,7 @@ service:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the project's topic maps: both continuous live maps (`live_<id>`)
-        and one-off snapshot analyses (`snap_<id>`). Each map selects traces
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
         with a filter and clusters them across its configured facets.
 
         Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
@@ -60,7 +60,7 @@ service:
       docs: |
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one topic map by id (`live_<id>` for a live map or `snap_<id>` for a snapshot).
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
       method: GET
       path: /topic-maps/{mapId}
       path-parameters:
@@ -173,7 +173,7 @@ service:
             docs: End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
           mapId:
             type: optional<string>
-            docs: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           mapName:
             type: optional<string>
             docs: Scope by map name (case-insensitive). Searches both live maps and snapshots.
@@ -229,7 +229,7 @@ service:
             docs: End of the window used for `traceCount`. Defaults to now for live maps, or the snapshot's fixed window.
           mapId:
             type: optional<string>
-            docs: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           mapName:
             type: optional<string>
             docs: Scope by map name (case-insensitive).
@@ -288,7 +288,7 @@ service:
             docs: End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
           mapId:
             type: optional<string>
-            docs: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           mapName:
             type: optional<string>
             docs: Scope by map name (case-insensitive). Searches both live maps and snapshots.
@@ -384,7 +384,7 @@ service:
             docs: End of the window (trace start time, exclusive). Defaults to now for live maps, or the snapshot's fixed window.
           mapId:
             type: optional<string>
-            docs: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+            docs: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           mapName:
             type: optional<string>
             docs: Scope by map name (case-insensitive). Searches both live maps and snapshots.
@@ -457,7 +457,7 @@ types:
     properties:
       id:
         type: string
-        docs: Prefixed map identifier (`live_<id>` for a live map or `snap_<id>` for a snapshot).
+        docs: Prefixed map identifier (`live_<id>` for a live map or `snapshot_<id>` for a snapshot).
       kind: TopicMapKind
       name: string
       enabled:
@@ -566,7 +566,7 @@ types:
       facetVersion: integer
       mapId:
         type: optional<string>
-        docs: Prefixed id of the map (`live_<id>` or `snap_<id>`) that produced this assignment. Null for legacy projects with no live maps.
+        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that produced this assignment. Null for legacy projects with no live maps.
       mapKind:
         type: optional<TopicMapKind>
         docs: Kind of the map (`live` or `snapshot`). Null for legacy projects with no live maps.
@@ -642,7 +642,7 @@ types:
       facet: TopicFacetRef
       mapId:
         type: optional<string>
-        docs: Prefixed id of the map (`live_<id>` or `snap_<id>`). Null for legacy projects with no live maps.
+        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`). Null for legacy projects with no live maps.
       mapKind:
         type: optional<TopicMapKind>
         docs: Kind of the map (`live` or `snapshot`). Null for legacy projects with no live maps.

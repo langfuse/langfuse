@@ -8620,7 +8620,7 @@ paths:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the project's topic maps: both continuous live maps (`live_<id>`)
-        and one-off snapshot analyses (`snap_<id>`). Each map selects traces
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
         with a filter and clusters them across its configured facets.
 
         Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
@@ -8736,8 +8736,8 @@ paths:
         Unstable: Topics is in public beta. The shape may change without notice.
 
 
-        Get one topic map by id (`live_<id>` for a live map or `snap_<id>` for a
-        snapshot).
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>`
+        for a snapshot).
       operationId: unstable_topics_getMap
       tags:
         - UnstableTopics
@@ -9006,7 +9006,7 @@ paths:
             nullable: true
         - name: mapId
           in: query
-          description: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           required: false
           schema:
             type: string
@@ -9156,7 +9156,7 @@ paths:
             nullable: true
         - name: mapId
           in: query
-          description: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           required: false
           schema:
             type: string
@@ -9278,7 +9278,7 @@ paths:
             nullable: true
         - name: mapId
           in: query
-          description: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           required: false
           schema:
             type: string
@@ -9493,7 +9493,7 @@ paths:
             nullable: true
         - name: mapId
           in: query
-          description: Scope to a specific topic map (`live_<id>` or `snap_<id>`).
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
           required: false
           schema:
             type: string
@@ -17869,8 +17869,8 @@ components:
         id:
           type: string
           description: >-
-            Prefixed map identifier (`live_<id>` for a live map or `snap_<id>`
-            for a snapshot).
+            Prefixed map identifier (`live_<id>` for a live map or
+            `snapshot_<id>` for a snapshot).
         kind:
           $ref: '#/components/schemas/unstableTopicMapKind'
         name:
@@ -18080,8 +18080,9 @@ components:
           type: string
           nullable: true
           description: >-
-            Prefixed id of the map (`live_<id>` or `snap_<id>`) that produced
-            this assignment. Null for legacy projects with no live maps.
+            Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that
+            produced this assignment. Null for legacy projects with no live
+            maps.
         mapKind:
           $ref: '#/components/schemas/unstableTopicMapKind'
           nullable: true
@@ -18237,8 +18238,8 @@ components:
           type: string
           nullable: true
           description: >-
-            Prefixed id of the map (`live_<id>` or `snap_<id>`). Null for legacy
-            projects with no live maps.
+            Prefixed id of the map (`live_<id>` or `snapshot_<id>`). Null for
+            legacy projects with no live maps.
         mapKind:
           $ref: '#/components/schemas/unstableTopicMapKind'
           nullable: true
