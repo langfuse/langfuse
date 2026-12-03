@@ -1,58 +1,78 @@
 ---
 name: react-component-guidelines
-description: Guidelines for writing React components. Use this when creating a new react component.
+description: Use when creating or changing a React component in web; covers props interfaces, composition, variants, overlays, icons, and styling ownership.
 ---
 
-Components are useful because they act as an encapsulated unit and therefore promote composition. For this to work, a component needs to be isolatable and neither leak implementation details nor depend on its placement or usage context. The interface of a component is defined by its props, and therefore the props should be designed to be as explicit and unambiguous as possible.
+A component is only reusable if it is isolatable: it must not leak
+implementation details or depend on where it is placed. Its props are its
+interface, so make them explicit and unambiguous. Unused props, `className`/
+`style` props, `null` renders, overlay triggers abstracted with their content,
+and multiple component exports per file already fail lint; the rules below are
+the ones lint cannot judge.
 
-## Minimal Interface
+## Props
 
-- No unused props
-- No default values unless they bring a MAJOR benefit for ergonomics, use your best judgement here.
-- Avoid optional props
-- No conflicting props (e.g. having both `onClick` & `onSelect`)
+- No default values unless they bring a major ergonomic benefit.
+- Avoid optional props.
+- No conflicting props (for example both `onClick` and `onSelect`).
+- Prefer `Pick<>` over `Omit<>` for prop types. When spreading props, `Pick<>`
+  out the props the component applies manually.
+- Use discriminated unions to express intent and make impossible states
+  unrepresentable (no `loading: true` with non-null `data`), instead of
+  nullability or runtime checks.
+- Do not export internals such as `cva` classes or helpers.
 
 ## Composition
 
-- Shared components should own meaningful presentation or complex logic. There must be a reason for code to be a component over a pure function or hook. When most logic is JSX-independent, use a pure function and keep trivial JSX at each call site. Use a hook over a pure function only when React lifecycle or state is required.
-- Avoid polymorphic components:
-  - **Presentation:** A component should own one concrete presentation. When an action needs different presentations across contexts (e.g. sometimes a button, sometimes an icon), keep them separate rather than selecting between them with mode props or flags.
-  - **Behavior:** A component should own one cohesive workflow. When a prop selects fundamentally different workflows, split them into separate behavior-owning components. For example, prefer dedicated create, update, and delete dialog controllers over one action component whose `mode` changes the entire interaction.
-- Extract only what is shared across call sites. Reuse a presentational component when the presentation is shared; when only state or behavior is shared, encapsulate it in a wrapper/render-prop component and let each call site provide its own presentation.
-- Keep variants of one component close. A variant that changes the layout, the actions, or the interaction is a different component. Duplicate that small piece of markup, or share the chrome through a slot that styles the caller's element (`InputControl` with Radix `Slot`).
-
-## Explicit States
-
-- Always prefer `Pick<>` over `Omit<>` for prop types as this is more explicit.
-- When spreading props, you must exclude the props that are manually applied on an element in the type definition of the component via `Pick<>`
-- Use discriminated unions to communicate intent instead of relying on nullability / optionality
-- Use discriminated unions to make impossible states impossible to represent in the type system instead of relying on runtime checks (e.g. if there is a `loading` and `data` type in the prop, then it should not be possible to have a state where `loading` is true and `data` is not null)
-
-## Encapsulation
-
-- No className / style props unless the component itself is a headless component that does not contain any styling or layout logic itself.
-- Internals such as cva classes or helper functions should not be exported
-
-## Ownership
-
-- Margin should be applied by the parent component, not contained in a component. The child component should only define the inner spacing of itself and its contents.
-- It's bad practice to have a component that returns `null` or `undefined`. Most of the time this suggests that the condition that leads to this state should be handled by the parent component instead, often this can be done in a way close to the current component by using a hook or a HOC.
-
-## Icons
-
-- Icon sizes come only from the scale: `icon-sm` (12px), `icon-base` (14px), `icon-lg` (20px), `icon-xl` (28px). `icon-lg` is for headers, toasts and illustrations; icons inside buttons and menu rows are `icon-base`. No raw `h-*`/`w-*`/`size-*` classes or `size` props on icons, and no `strokeWidth`; every icon uses the lucide default stroke.
-- Size and colour go on the icon element itself, never on a container through `[&_svg]:` selectors. Every icon carries an `icon-*` class; the lint rule reports icons without one. Components that take an `icon` prop (design-system Button, IconButton, DropdownMenu items) render it with the size and `text-icon-foreground` for their variant; icons written as children of legacy primitives set both at the call site.
-- An icon paired with a short single-line label is centre-aligned with that label, not baseline-aligned. Geometric centring is the start, not the end: some glyphs need a nudge of a pixel or two so the pair reads balanced. Icons beside multi-line text, such as a title with a subtitle, follow the layout of that block.
-- An icon paired with text is the same colour as the text or one step lighter, never darker; `text-icon-foreground` is the default, status colours are the only exception.
+- A component must own meaningful presentation or complex logic. When most
+  logic is JSX-independent, use a pure function and keep trivial JSX at each
+  call site; use a hook only when lifecycle or state is required.
+- No polymorphic components. One component owns one presentation (do not switch
+  between a button and an icon via mode props) and one workflow (separate
+  create, update, and delete dialog controllers rather than one `mode` prop).
+- Extract only what is shared. Share presentation through a presentational
+  component; share only state or behavior through a wrapper or render-prop
+  component and let each call site render its own presentation.
+- A variant that changes layout, actions, or interaction is a different
+  component. Duplicate that small markup, or share chrome through a slot that
+  styles the caller's element (`InputControl` with Radix `Slot`).
+- Margin belongs to the parent; a component defines only its own inner spacing
+  (linted only in `src/components/**`).
+- Variants own the complete class set for every CSS property they change, with
+  exactly one branch supplying each property (`cva`, conditions, or lookup
+  tables). Never rely on `cn`/tailwind-merge, CSS order, or specificity to
+  resolve conflicting classes.
 
 ## Overlays
 
-- Compose reusable overlays with `DropdownMenuController`, `PopoverController`, or `DialogController`, and leave their trigger presentation in the caller. If a prop can be connected to behavior the component does not own, do not expose it. Own that behavior so the type cannot be wired to something else: a tab owns its menu, rather than taking an open flag a caller could attach to an external menu. If additional behavior is needed on a reusable overlay, add a feature-specific wrapper that handles things such as permissions, analytics, mutations, or other workflow behavior that should be shared.
-- When overlay content depends on the action that opened it, let the controller own that transient state. Pass the complete payload to `openDialog(payload)` or `openDrawer(payload)` and render content from the controller state instead of hoisting selection and open state into the parent.
-- Keep the controller components outside transient overlays that can trigger it. A popover or dialog opened from a dropdown item must not be owned by `DropdownMenuContent`, which unmounts when the dropdown closes.
-- Consume the controller's render-prop controls instead of duplicating their shape. Do not move the passed `Trigger` into components. Abstract trigger presentation through a ref-forwarding component with explicit variants, while keeping `<Trigger asChild>` at each call site.
-- Compose `<Trigger asChild>` in the caller around a semantic child that forwards its ref and injected props. For example, use `DropdownMenuItem` directly rather than nesting a `Button` inside it.
+- Build reusable overlays on `DropdownMenuController`, `PopoverController`, or
+  `DialogController` and leave trigger presentation in the caller.
+- Do not expose a prop that could be wired to behavior the component does not
+  own; own that behavior instead (a tab owns its menu rather than taking an open
+  flag). Put shared permissions, analytics, or mutations in a feature-specific
+  wrapper around the reusable overlay.
+- When content depends on the action that opened it, pass the full payload to
+  `openDialog(payload)`/`openDrawer(payload)` and render from controller state
+  instead of hoisting selection and open state into the parent.
+- Keep a controller outside transient overlays that open it: a dialog opened
+  from a dropdown item must not live inside `DropdownMenuContent`, which
+  unmounts on close.
+- Consume the controller's render-prop controls rather than duplicating their
+  shape. Abstract trigger presentation as a ref-forwarding component with
+  explicit variants, keep `<Trigger asChild>` at each call site, and give it a
+  semantic child that forwards ref and props (use `DropdownMenuItem` directly,
+  not a `Button` inside it).
 
-## Deterministic Styling
+## Icons
 
-- Avoid conflicting style names in CSS definitions, even though they might be removed by tailwind-merge or the likes. Make the variants explicit instead by using cva, conditions or lookup tables.
+- Import icons from `@langfuse/icons`; its README owns the typed `size` and
+  `color` API. Use `size="lg"` for headers, toasts, and illustrations and
+  `base` inside buttons and menu rows.
+- Size and colour go on the icon itself, never on a container via `[&_svg]:`
+  selectors. Components with an `icon` prop (design-system `Button`,
+  `IconButton`, dropdown items) apply size and colour for their variant.
+- Centre an icon on a short single-line label, nudging a pixel or two when the
+  glyph reads unbalanced; beside multi-line text, follow that block's layout.
+- An icon is the same colour as its text or one step lighter, never darker;
+  `color="default"` is the usual choice and status colours are the only
+  exception.

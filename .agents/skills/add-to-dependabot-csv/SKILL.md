@@ -1,6 +1,6 @@
 ---
 name: add-to-dependabot-csv
-description: Append GitHub Dependabot or Snyk/code-scanning alerts to an existing vulnerability CSV after verifying their API metadata. Use for "add to Dependabot CSV" or "dismissed it, add it to the list".
+description: Use when appending GitHub Dependabot or Snyk/code-scanning alerts to an existing vulnerability CSV after verifying API metadata, e.g. "add to Dependabot CSV" or "dismissed it, add it".
 ---
 
 # Add to Dependabot CSV

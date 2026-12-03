@@ -1,74 +1,47 @@
 ---
 name: datadog-query-recipes
 description: |
-  Research Langfuse production telemetry with reusable Datadog queries. Use for
-  tenant or project activity, API usage, queue behavior, spans, logs, metrics,
-  or ad hoc measurements across production regions; pair with
-  debug-issue-with-datadog for root-cause analysis.
+  Use when measuring Langfuse production telemetry in Datadog: tenant or API
+  usage, queues, spans, logs, or metrics across prod regions. Pair with
+  debug-issue-with-datadog for root cause.
 ---
 
-# Datadog Query Recipes
+# Datadog query recipes
 
-Use this skill for Langfuse production telemetry research where the main work is
-finding the right Datadog data path. Keep findings evidence-based and include
-the exact Datadog links or query shapes that support the answer.
+Use when the main work is finding the right Datadog data path. Before querying, load the Datadog MCP guidance for the domain (traces, logs, metrics, visualizations).
 
-## Required Scope
+## Scope and sites
 
-Unless the user explicitly narrows the scope, cover every production
-environment:
+Unless the user narrows it, cover all four production environments:
 
-- `prod-us`
-- `prod-eu`
-- `prod-hipaa`
-- `prod-jp`
+| `env` | Primary Datadog site |
+| --- | --- |
+| `prod-eu` | EU, `datadoghq.eu` |
+| `prod-jp` | EU, `datadoghq.eu` |
+| `prod-us` | US, `datadoghq.com` |
+| `prod-hipaa` | US, `datadoghq.com` |
 
-Query both Datadog sites when needed. Default to the EU site for `prod-eu` and
-the US site for the other prod environments, but verify with a small count or
-facet query before concluding an environment has no data.
+The site mapping is a starting point, not proof. Before reporting "No measurements found": check the window and the spelling of `env`, `service`, and route; facet `env` and `service` on the same site; then run a small count on the other site.
 
-Before querying live Datadog, load the relevant Datadog MCP guidance for the
-data domain you need: traces, logs, metrics, and visualizations.
+Services: `web` (UI and API), `web-ingestion` (ingestion routes), `web-iso`, `worker`, `worker-cpu`, `ai-gateway`. Start HTTP routes on `service:web` or `service:web-ingestion`, queue consumers on `(service:worker OR service:worker-cpu)`.
 
 ## Workflow
 
-1. Identify the entity and signal: tenant ID, org ID, project ID, route, queue,
-   service, error class, or metric.
+1. Identify the entity and signal: tenant, org, or project ID, route, queue, service, error class, or metric.
 2. Read only the relevant reference:
-   - Prod environment/site routing:
-     [`references/environments.md`](references/environments.md)
-   - Public API tenant or legacy endpoint usage:
-     [`references/public-api-tenant-usage.md`](references/public-api-tenant-usage.md)
-   - Queue inventory, queue consumers, and queue metrics:
-     [`references/queue-consumers.md`](references/queue-consumers.md)
-   - Scheduled-export staleness (blob / PostHog / Mixpanel):
-     [`references/export-staleness.md`](references/export-staleness.md)
-3. Start with aggregate queries, grouped by environment, service, route,
-   queue, project, org, status, or error facets as appropriate.
-4. Fetch raw spans, logs, or traces only after aggregation identifies the
-   cluster or sample you need.
-5. For tenant-specific HTTP usage, prefer trace correlation over single-span
-   queries when tenant tags and route tags live on different spans.
-6. Report the windows, environments, sites, query links, and any sampling or
-   missing-data caveats.
+   - Public API tenant or legacy endpoint usage: [`references/public-api-tenant-usage.md`](references/public-api-tenant-usage.md)
+   - Queues, consumers, and queue metrics: [`references/queue-consumers.md`](references/queue-consumers.md)
+   - Scheduled-export staleness (blob, PostHog, Mixpanel): [`references/export-staleness.md`](references/export-staleness.md)
+3. Aggregate first (by env, service, route, queue, project, org, status, or error); fetch raw spans, logs, or traces only after aggregation finds the cluster.
+4. For tenant-specific HTTP usage, correlate by trace: tenant tags and route tags live on different spans.
+5. For research anchored to a named alert or monitor, read its runbook in the infrastructure repo (`runbooks/<slug>.md`) first.
 
-## When To Use Other Skills
+## Other skills
 
-- Use [`debug-issue-with-datadog`](../debug-issue-with-datadog/SKILL.md) when a
-  Linear issue, GitHub issue, incident report, or monitor needs root-cause
-  analysis and patch recommendations.
-- Use [`weekly-production-review`](../weekly-production-review/SKILL.md) when
-  the user asks for a weekly engineering overview of production bugs, pages,
-  and incidents.
-- When the research is anchored to a named production alert or monitor, read the monitor's runbook in the infrastructure repo (`runbooks/<slug>.md`) before measuring.
-- Use [`linear-agent-writes`](../linear-agent-writes/SKILL.md) only when the user requests a tracker action; otherwise return the measured findings in chat.
+- Root cause and patch recommendations for an issue, incident, or monitor: `debug-issue-with-datadog`.
+- Weekly overview of production bugs, pages, and incidents: `weekly-production-review`.
+- Tracker writes only when the user asks: `linear-agent-writes`.
 
-## Output Expectations
+## Output
 
-Summarize what was checked, including:
-
-- Datadog site and `env` values covered.
-- Time windows.
-- Core filters or metrics used.
-- Count, rate, latency, queue depth, trace sample, or "No measurements found".
-- Datadog links or trace IDs that let the human rerun the query.
+Report the sites and `env` values covered, time windows, core filters or metrics, the result (count, rate, latency, queue depth, trace sample, or "No measurements found"), sampling or missing-data caveats, and Datadog links or trace IDs that let a human rerun the query.

@@ -1,67 +1,58 @@
-# Client Telemetry and Session Replay Privacy
+# Client telemetry and session replay privacy
+
+This file owns the session replay privacy rules for both implementation and
+review. The `posthog-instrumentation` skill owns analytics events.
 
 ## Threat
 
-Browser analytics and session replay can export customer-controlled data to a
-third party even when the application never sends that value in an explicit
-analytics event. Replay recorders observe the rendered DOM, attributes,
-portals, network metadata, and optional console/custom events. Input masking
-alone does not protect values later rendered as text, and a compliance-sensitive
-deployment must not start recording merely because telemetry credentials exist.
+Analytics and session replay can export customer-controlled data to a third
+party even when no explicit event sends it. Replay recorders observe rendered
+DOM, attributes, portals, network metadata, and optional console or custom
+events. Input masking does not protect a value later rendered as text, and a
+compliance-sensitive deployment must not start recording just because
+telemetry credentials exist.
 
-## Canonical Langfuse controls
+## Langfuse controls
 
-- `web/src/pages/_app.tsx` owns PostHog initialization, deployment gating,
-  native/custom input masking, the `ph-no-capture` block class, and network
-  body redaction.
-- Shared renderers should own `ph-no-capture` whenever they display a value
-  whose provenance is customer-controlled. This protects all call sites and
-  the subtree's text, attributes, and nested media.
-- Portaled hover cards and dialogs need a blocking boundary on the portaled
-  content itself; a blocked trigger or logical React parent is insufficient.
-- The `posthog-instrumentation` skill owns the implementation and browser-probe
-  workflow. Use it together with this review.
+- `web/src/pages/_app.tsx` owns PostHog init: replay is off unless a Cloud
+  region is set and product analytics is available (the HIPAA region
+  initializes no client at all), `maskAllInputs` plus a `contenteditable` mask
+  selector as backstops, the `ph-no-capture` block class, and network body
+  redaction. `web/src/__tests__/posthog-session-replay-mask.clienttest.tsx`
+  covers the gating and masking contract.
+- Shared renderers own `ph-no-capture` for any value whose provenance is
+  customer-controlled, protecting every caller and the subtree's text,
+  attributes, and nested media.
 
-## Required review
+## Required
 
-1. **State the data policy.** Identify what ordinary UI may remain visible,
-   what customer-controlled values must never leave the browser, which third
-   party receives data, and which deployments/regions are eligible. Escalate
-   an ambiguous boundary for product/legal approval.
-2. **Trace provenance through every renderer.** Include inputs and outputs,
-   dataset records, prompts, generated content, code, identifiers, names,
-   tags, comments, metadata, schemas, options, media/URLs, and values copied
-   into attributes. Check read-only, edit, history, diff, loading, empty,
-   virtualized, hover, and dialog paths.
-3. **Enforce at shared boundaries.** Block the smallest shared renderer that
-   owns sensitive content. Do not build a fragile page-by-page selector list
-   when one editor/viewer component can enforce the rule for every caller.
-4. **Follow DOM boundaries.** Treat custom editors, syntax highlighters,
-   contenteditable elements, and portaled content independently from native
-   inputs. Protect the complete subtree when attributes or nested media can
-   carry the same value.
-5. **Gate by explicit eligibility.** Default replay to disabled. Use an
-   allowlist of approved hosted deployment classes and exclude compliance
-   regions and self-hosted/unknown environments. Telemetry keys, hostnames, or
-   remote feature flags do not replace the local gate.
-6. **Cover non-DOM exports.** Redact request/response bodies and reject raw
-   customer values in analytics properties, console capture, custom replay
-   events, error breadcrumbs, and URLs.
-7. **Test the negative contract.** Add configuration tests for eligible,
+1. **State the data boundary before implementing.** What ordinary UI stays
+   visible, what customer values must never leave the browser, which third
+   party receives data, and which deployments are eligible. If the boundary
+   includes customer-controlled content, get an explicit product/legal
+   decision rather than inferring consent from existing analytics.
+2. **Classify by provenance, not element.** Customer-controlled data includes
+   trace/observation payloads, dataset items, prompts, generated output,
+   evaluator/code input, identifiers, names, tags, comments, metadata, schemas,
+   provider options, media/URLs, and values copied into `title`, `aria-*`, or
+   other attributes. Ordinary text can be as sensitive as an `<input>` value.
+3. **Block the smallest shared renderer** that owns the value, covering the
+   whole subtree, rather than a page-by-page selector list.
+4. **Follow DOM topology.** Check read-only, edit, history, diff, loading,
+   empty, virtualized, hover, and dialog variants. Portaled content sits
+   outside a blocked trigger and needs its own boundary. Custom editors,
+   syntax highlighters, and `contenteditable` elements are not covered by
+   input masking.
+5. **Gate by explicit eligibility.** Replay defaults to off; enable it only for
+   approved hosted deployment classes. Keys, hostnames, or remote flags never
+   replace the local gate.
+6. **Cover non-DOM exports.** Keep request/response body redaction even when
+   the DOM is blocked, and keep raw customer values out of analytics
+   properties, console capture, custom replay events, error breadcrumbs, and
+   URLs.
+7. **Prove the emitted replay, not the JSX.** Config tests for eligible,
    compliance-restricted, and unknown/self-hosted deployments; component tests
-   for shared block boundaries; and a real-browser recorder probe with unique
-   sentinels. Inspect emitted events and prove forbidden text and attributes
-   are absent.
-
-## Findings to raise
-
-- Replay becomes active by default or wherever a telemetry key is configured.
-- A customer value is protected while editable but exposed in read-only,
-  preview, history, diff, hover, or generated-output form.
-- A blocked trigger opens unblocked portaled content.
-- A protection covers text but leaves the same value in `title`, `aria-*`, a
-  URL, network body, console entry, or custom event.
-- A new sensitive renderer relies only on `maskAllInputs`, CSS appearance, or
-  a page-specific selector.
-- Tests assert configuration or JSX classes without inspecting a representative
-  emitted replay after a meaningful recorder-policy change.
+   for shared block boundaries; and, for meaningful masking changes, a
+   real-browser recorder probe with unique sentinels in ordinary text, native
+   inputs, custom editors, blocked subtrees, attributes, and portals that shows
+   sensitive sentinels absent and intended UI text present.

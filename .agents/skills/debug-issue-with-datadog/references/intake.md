@@ -1,72 +1,21 @@
-# Intake — What Are We Actually Investigating?
+# Intake
 
-Goal: extract every signal from the input *before* you touch Datadog. Cheap
-to do, expensive to skip — the wrong time window or wrong service tag can
-hide the real cause.
+Extract every signal before touching Datadog: the wrong window or service tag can hide the real cause.
 
-## Source-by-Source Recipes
+## Sources
 
-### Linear issue (URL or `LFE-XXXX` ID)
+- **Linear issue:** fetch the issue (with relations) and its comments separately via the Linear MCP (`get_issue`, `list_comments`). Langfuse triages inside the issue description, which grows reaction blocks (`projectId: <one-line note>`) as on-call investigates; treat description and comments as authoritative. Read linked PRs and commits (what was tried; a half-merged fix often reveals the original theory) and labels (`integration-posthog`, `feat-exports`), which map to subsystems in `repo-debug-map.md`.
+- **GitHub issue:** `gh issue view <url-or-number> --json title,body,labels,comments,assignees`; copy the top stack frames, which usually map to a handler file.
+- **Pasted error or incident:** treat it as the description. Note the throwing module (handler, SDK, infra), whether it is a user-input failure (4xx, validation, auth) or infra failure (5xx, timeout, OOM, DNS, pool exhaustion), and the error class. A `projectId` anchors every query; a Datadog `traceId` goes straight to `get_datadog_trace`.
 
-1. Fetch the issue via the Linear MCP:
-   `mcp__d39d26f2-…__get_issue` with `id: "LFE-XXXX"` and
-   `includeRelations: true`.
-2. Fetch comments separately:
-   `mcp__d39d26f2-…__list_comments` with the same `issueId`.
-3. Note: Langfuse triages **inside the issue description**. The description
-   often grows reaction sections (`projectId: <one-line note>`) as oncall
-   investigates. Treat both description and comments as authoritative state.
-4. Pull `attachments` for linked PRs/commits — these show what's already been
-   tried. Reading the diff of a half-merged fix often reveals the original
-   theory of the bug.
-5. Pull labels (`integration-posthog`, `feat-exports`, etc.) — they map
-   directly to the subsystem clusters in `repo-debug-map.md`.
+## Notes block (mark unknowns `?`, never guess)
 
-### GitHub issue
+- **Subsystem**, mapped via `repo-debug-map.md`.
+- **Region(s):** `prod-eu`, `prod-us`, `prod-hipaa`, `prod-jp`; if unknown, query both sites.
+- **Service:** usually `service:worker`; UI or API timeouts are `service:web`. Check both when unsure.
+- **Window:** 7 days back from the issue's `createdAt`, or the referenced incident or alert window ±1 day.
+- **`projectId`(s):** cuid-shaped (`cl…` / `cm…`, 25 chars); Linear reaction blocks are often lists of them.
+- **Error substrings** to search logs for (`Header overflow`, `Timeout error.`, `HTTP 403`, `DNS lookup failed`, `Cannot write to canceled buffer`, `connection pool`).
+- **Already-attempted fixes:** read their diffs; the analysis must not re-recommend something shipped.
 
-1. `gh issue view <url-or-number> --json title,body,labels,comments,assignees`.
-2. If there's a stack trace in the issue body, copy the top frames into your
-   notes — those frames usually map straight to a handler file.
-
-### Pasted error / incident text
-
-1. Treat as the issue description. If it's a stack trace, identify:
-   - the throwing module (handler vs. SDK vs. infra),
-   - whether it looks like a *user-input* failure (HTTP 4xx, validation, auth)
-     or an *infra* failure (5xx, timeout, OOM, DNS, pool exhaustion),
-   - the error class (`Error`, `TypeError`, `PrismaClientKnownRequestError`,
-     etc.).
-2. If a `projectId` appears, that's gold — anchor every Datadog query on it.
-3. If a `traceId` (Datadog's, not Langfuse's) appears, jump straight to
-   `get_datadog_trace`.
-
-## Extract The Following Before Querying
-
-Build a small notes block. If a value is missing, mark it `?` rather than
-guessing — Datadog will tell you what's missing.
-
-- **Subsystem.** PostHog integration, blob-storage export, evaluation
-  execution, OTel ingestion, batch action, webhook delivery, etc. Map to
-  `repo-debug-map.md`.
-- **Region(s).** `prod-eu` / `prod-us` / `prod-hipaa` / `prod-jp`. If unknown,
-  query both EU and US.
-- **Service.** Most issues are `service:worker`; UI/API timeouts are
-  `service:web`. Check for both when unsure.
-- **Time window.** Default to 7 days back from the issue's `createdAt`. If
-  the issue references a specific incident or alert, use that window ±1 day.
-- **`projectId`(s).** Project IDs in Langfuse are `cuid`-shaped
-  (`cl…` / `cm…`, 25 chars). The reaction blocks in Linear descriptions
-  often *are* lists of affected project IDs.
-- **Error message fragments.** Exact substrings to grep for in DD logs:
-  `Header overflow`, `Timeout error.`, `HTTP 403`, `DNS lookup failed`,
-  `Cannot write to canceled buffer`, `connection pool`, etc.
-- **Already-attempted fixes.** Linked PRs/commits on the issue. Read their
-  diffs — your analysis must not re-recommend something that's already
-  shipped.
-
-## Output Of The Intake Step
-
-A short bullet list (not yet formatted as the final analysis) with each of
-the above filled in. The remaining steps key off this — `datadog-playbook.md`
-expects subsystem + region + window, `repo-debug-map.md` expects subsystem,
-and the output template wants the affected projects.
+The playbook needs subsystem, region, and window; the repo map needs the subsystem; the output template needs the affected projects.

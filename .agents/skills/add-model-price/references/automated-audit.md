@@ -144,51 +144,13 @@ The output guardrails enforce this: removals need a `removed` row with an
 official source, the array cannot become empty, and pricing entries cannot be
 removed.
 
-## Evidence Required In The Agent Summary
+## Evidence required in the agent summary
 
-Always include a valid Markdown table with one row per checked model price
-entry and these columns:
-
-| Column                | Required content                                                                                                                                     |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Provider              | Provider whose official source was checked                                                                                                           |
-| Model / pricing entry | Exact model or pricing-entry name reviewed                                                                                                           |
-| Pricing checked       | Every relevant input, output, cache-read, and cache-write price with the provider unit and converted per-token value                                 |
-| Usage keys checked    | Every applicable semantic bucket and exact raw/normalized alias expected from provider usage plus Langfuse ingestion                                 |
-| Usage-key coverage    | `Yes` only when every supported bucket is represented by all applicable aliases; otherwise `No` with the gap in comments                             |
-| Price confirmed       | `Yes` only when official evidence fetched in the current run confirms every current price; otherwise `No`                                            |
-| Tiering checked       | Every applicable tier name, threshold, and condition, or a statement that no provider tiering applies                                                |
-| Tiering correct       | `Yes` when every applicable threshold and tier price is confirmed, `No` when it is not, or `N/A` only when no provider tiering dimension applies     |
-| Change                | `None`, `Updated`, `Added`, `Removed`, or `Unresolved`                                                                                               |
-| Official source(s)    | Every official URL used for the row                                                                                                                  |
-| Comments              | Units, conversions, tier thresholds, corrections, uncertainty, or why no change was made; use an em dash only when there is genuinely nothing to add |
-
-The table is required even when every checked price is confirmed and unchanged.
-Do not mark prices or tiering confirmed based only on the optional audit memory.
-The final report must use valid Markdown syntax and be checked for malformed
-tables, links, lists, backticks, or code fences.
-
-For every changed model, include:
-
-- model name;
-- whether the change updates an existing entry or adds a newly discovered model;
-- changed JSON keys or `matchPattern` behavior;
-- supported usage buckets and exact aliases checked;
-- official source URL;
-- provider price unit and converted per-token value;
-- validation commands run.
-
-For every model removed from a selectable model array, include one `Removed`
-row with:
-
-- the arrays it was removed from;
-- its retirement status or date, and its successor if one exists;
-- the official model, deprecation, or lifecycle URL that confirms the status.
-
-Price, usage-key, and tiering confirmations may be `No` on a removed row. The
-pricing entry stays unchanged.
-
-For every unresolved finding, include why no code change was made.
-
-For every skill reference update, include the changed reference file and the
-durable fact that was added, changed, or removed.
+The final response is the structured JSON defined by the workflow prompt;
+`scripts/model-price-audit/audit-output-contract.mjs` validates it and renders
+the pull request's "Models checked" table from `modelsChecked`. Return one row
+per checked model price entry even when every price is confirmed and
+unchanged, and never mark prices or tiering confirmed based only on the audit
+memory. Give every unresolved finding the reason no code change was made, and
+every skill reference update the file and the durable fact added, changed, or
+removed.

@@ -261,8 +261,10 @@ Model Availability" in `automated-audit.md` for the removal criteria.
 
 - `jev` is TypeSafe's decision model. Its official price is on
   `https://docs.typesafe.ai/models`: $42 per billion input tokens, output free.
-  That is `4.2e-8` for `input` and `0` for `output`, in a single Standard tier.
-  Jev's usage object has only `input_tokens` and `output_tokens`.
+  That is `0.042e-6` for `input` and `0` for `output`, in a single Standard
+  tier; the current entry still uses the legacy `4.2e-8` literal, which the
+  validator's notation check rejects once the entry changes. Usage keys: see
+  the usage-key matrix.
 - Verify against TypeSafe's own docs only; gateway resale prices (Vercel AI
   Gateway, OpenRouter) are not official evidence.
 - The `matchPattern` already covers versioned IDs (`jev-1.13.0`, `jev-1.14.0`)
@@ -299,12 +301,12 @@ need action.
 | Date       | Change                                                                                                                                                                                                                                                                           |
 | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-12-01 | `gemini-2.5-pro` and `gemini-2.5-flash` are confirmed deprecated and no longer selectable in Google AI Studio (auto-routing to `gemini-3.8-flash` and `gemini-3.5-flash-lite` respectively, per `aistudio.google.com/docs/models`). `gemini-2.5-flash` is the current first (default) entry of `googleAIStudioModels` and `gemini-2.5-pro` (next in the array) shares the same status, so removing both at once needs a human to pick the new default; report it as unresolved instead of silently promoting another entry. Check the Vertex AI lifecycle page separately before touching `vertexAIModels` (AI Studio and Vertex retire on different schedules; Vertex's lifecycle page remains unreachable, see "Official Model Lifecycle Sources"). |
-| 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2026-12-11 | OpenAI "GPT-5 and o3" batch shuts down. Remove `gpt-5`, `gpt-5-2025-08-07`, `gpt-5-mini`, `gpt-5-mini-2025-08-07`, `gpt-5-nano`, `gpt-5-nano-2025-08-07`, `o3`, and `o3-2025-04-16` from `openAIModels`.                                                                         |
 | 2027-01-01 | `gemini-3.6-flash`, `gemini-3.7-flash`, and `gemini-3.8-flash` introductory pricing ($0.75/$3.75/$0.075) steps up to $1.50/$7.50/$0.15. Re-check their Priority and Flex rates too.                                                                                              |
 | 2027-01-14 | OpenAI "GPT-4 series" batch shuts down (`gpt-4o-2024-08-06`, `gpt-4o-2024-11-20`, `gpt-4o-mini-2024-07-18`, `gpt-4.1-2025-04-14`, `gpt-4.1-mini-2025-04-14`). Remove those snapshots and their aliases (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`) from `openAIModels`. |
-| 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |
+| 2027-01-22 | `claude-opus-4-5-20251101` retires (announced 2026-11-23, replacement `claude-opus-5-5`). Remove it from `anthropicModels`.                                                                                                                                                      |
 | 2027-03-01 | `gpt-6.2-astra` and `gpt-6.2-sol` Ultrafast promotional pricing (3x Standard) steps up to 6x Standard. Re-check and update their Ultrafast and Ultrafast · Large context tier prices.                                                                                            |
+| 2027-04-01 | OpenAI batch shuts down `gpt-5.3-codex`, `gpt-5.4-nano`, `gpt-5.4-nano-2026-03-17`, `gpt-5.1`, and `gpt-5.1-2025-11-13`. Remove them from `openAIModels`.                                                                                                                        |
 | 2027-05-07 | `gemini-3.1-flash-lite` shuts down on the Gemini API (replacement `gemini-3.5-flash-lite`). Remove it from `googleAIStudioModels`; check Vertex AI separately.                                                                                                                   |
 
 `claude-haiku-4-5-20251001` lists only a "not sooner than October 15, 2026"
@@ -312,15 +314,6 @@ retirement floor and is still Active. A floor is not a retirement date. The bare
 `gpt-3.5-turbo-16k` entry in `openAIModels` is absent from the OpenAI
 deprecations page and model catalog, which is ambiguous, not a confirmed
 shutdown.
-
-## Capture
-
-1. Base input token price per million tokens
-2. Output token price per million tokens
-3. Cache write price when supported
-4. Cache read price when supported
-5. Any long-context or conditional pricing
-6. All model ID variants that Langfuse should match
 
 ## Price Conversion
 
@@ -335,21 +328,8 @@ per-query prices, written as `14e-3` for $14 per 1K queries). The validator
 enforces this on changed and selected entries; older entries may still use other
 notation and are rewritten only when that entry changes for another reason.
 
-| Provider Price | JSON Value | Not          |
-| -------------- | ---------- | ------------ |
-| `$5 / MTok`    | `5e-6`     |              |
-| `$25 / MTok`   | `25e-6`    | `2.5e-5`     |
-| `$0.50 / MTok` | `0.5e-6`   | `5e-7`       |
-| `$0.10 / MTok` | `0.1e-6`   | `1e-7`       |
-| `$0.05 / MTok` | `0.05e-6`  | `5e-8`       |
-| `$6.25 / MTok` | `6.25e-6`  | `0.00000625` |
-
-Formula:
-
-```text
-price_per_token = price_per_mtok / 1_000_000
-json_literal    = "<price_per_mtok>e-6"
-```
+For example `$25 / MTok` is `25e-6` (not `2.5e-5`), and `$0.10 / MTok` is
+`0.1e-6` (not `1e-7`).
 
 ## Provider Usage Keys
 

@@ -1,97 +1,65 @@
-# Langfuse Review Checklist
+# Langfuse review checklist
 
-This is the canonical shared review checklist for Langfuse.
+Repo-specific checks that `REVIEW.md`, lint, and tests do not cover.
 
-## Database Migrations
+## ClickHouse migrations
 
-### ClickHouse
+`packages/shared/src/server/clickhouse/prepareMigrations.test.ts` already
+rejects literal `ON CLUSTER`, `CREATE OR REPLACE VIEW/TABLE`, `EXCHANGE TABLES`,
+and missing `alter_sync = 2` on metadata ALTERs from migration 0062. Ask for it
+to be run after a migration or renderer change, then check:
 
-- `packages/shared/clickhouse/migrations/canonical` is the single canonical
-  migration-template tree for both deployment modes. Every cluster-aware DDL
-  position must use `{CLICKHOUSE_CLUSTER_CLAUSE}` instead of a literal
-  `ON CLUSTER` clause.
-- Use `{CLICKHOUSE_REPLICATION_PREFIX}` only for a table engine that should be
-  replicated in clustered mode and plain in unclustered mode. Do not apply it
-  globally: some tables intentionally use a plain engine in both modes.
-- Check both rendered modes for literal `alter_sync = 2` on new column and index metadata ALTERs for tables that can be replicated. Check ordering across files in both upgrade and rollback. Use `mutations_sync` when the following step depends on a mutation finishing.
-- Run `prepareMigrations.test.ts` after a migration or renderer change. If a bug fix requires changing frozen SQL (0001–0047), verify the exact rendered differences in both modes before accepting new checksums.
-- Migrations must not use `CREATE OR REPLACE VIEW` (nor `CREATE OR REPLACE TABLE` / `EXCHANGE TABLES`): the atomic replace requires `renameat2`, which fails on NFS-backed self-hosted deployments such as ClickHouse-on-EFS (GitHub issue #14906). Plain views are redefined with `DROP VIEW IF EXISTS <name>;` followed by `CREATE VIEW <name> AS ...` in the same migration file — the migration runner enables `x-multi-statement=true`, and every statement should stay idempotent (`IF EXISTS` / `IF NOT EXISTS`) so a dirty migration can be re-run.
-- Materialized views must never be dropped and recreated while their source table receives inserts — rows written between `DROP` and `CREATE` are silently and permanently missing from the target table. Redefine the SELECT with `ALTER TABLE <mv> MODIFY QUERY ...` instead, waiting for the required source and destination column changes on all replicas before switching the query.
-- For rationale and full patterns, see "Langfuse-Specific Rules" in the [`clickhouse-best-practices`](../../clickhouse-best-practices/SKILL.md) skill.
-- When adding new indexes on ClickHouse, ensure that there is a corresponding `MATERIALIZE INDEX` statement in the same migration. The materialization can use `SETTINGS mutations_sync = 2` if they operate on smaller tables, but may timeout otherwise.
-- All ClickHouse queries on project-scoped tables (traces, observations, scores, events, sessions, etc.) must include `WHERE project_id = {projectId: String}` filter to ensure proper tenant isolation and that queries only access data from the intended project.
-- For operations on the `events` table, you must never use the `FINAL` keyword as it kills performance. `events` is built so that `FINAL` is never required.
+- `{CLICKHOUSE_REPLICATION_PREFIX}` only on engines that should be replicated
+  in clustered mode and plain in unclustered mode; some tables are plain in
+  both on purpose.
+- ALTER ordering across files in both upgrade and rollback; `mutations_sync`
+  when a later step depends on a mutation finishing.
+- Rendered SQL for 0001–0047 is pinned. A fix that must change it needs the
+  exact rendered differences verified in both modes before new checksums are
+  accepted.
+- Plain views are redefined with `DROP VIEW IF EXISTS` then `CREATE VIEW` in the
+  same file, every statement idempotent so a dirty migration can rerun.
+- Materialized views are never dropped and recreated while the source receives
+  inserts (rows in between are lost); use `ALTER TABLE <mv> MODIFY QUERY` once
+  column changes have reached all replicas.
+- A new index has a `MATERIALIZE INDEX` in the same migration
+  (`SETTINGS mutations_sync = 2` only on small tables, or it may time out).
+- Full patterns: "Langfuse-Specific Rules" in
+  [`clickhouse-best-practices`](../../clickhouse-best-practices/SKILL.md).
 
-### Postgres
+## Queries and data access
 
-- Most `schema.prisma` changes should produce a change in `packages/shared/prisma/migrations`.
-- All Prisma queries on project-scoped tables must include `projectId` in the WHERE clause (e.g., `where: { id: traceId, projectId }`) to ensure proper tenant isolation and that queries only access data from the intended project.
-- Raw SQL that references the `datasets` table, including joins and CTEs, must not use `SELECT *` or `table.*`; use an explicit safe column projection. Aggregate expressions such as `COUNT(*)` are fine. Access secret-bearing dataset fields only through the centralized remote experiment delivery helper.
+- Tenant isolation (`projectId` / `project_id` filters, procedure and route
+  auth) is in the
+  [security-review checklist](../../security-review/references/checklist.md).
+- Never `FINAL` on `events`; the query AST rejects it, raw SQL builders do not.
+- Raw SQL that references the Postgres `datasets` table, including joins and
+  CTEs, uses an explicit column list, never `SELECT *` or `datasets.*`
+  (`COUNT(*)` is fine). Secret-bearing dataset fields are read only through
+  `web/src/features/datasets/server/remoteExperimentHelpers.ts`.
+- Do not inline `code === "P2025"`; use `isPrismaRecordNotFoundError`
+  (`packages/shared/src/server/prismaErrors.ts`) or, in worker,
+  `isRecordNotFoundError` (`worker/src/features/integrations/prismaErrors.ts`),
+  and map a hit to `LangfuseNotFoundError` (or a domain subclass) so it is a
+  404, not a 500.
+- Native Redis commands, not `redis.call` from Node (bad cluster routing):
+  `redis.set(key, "1", "EX", ttl, "NX")`. `redis.call` inside Lua scripts is
+  fine.
+- `concat` instead of `push(...arr)` for potentially large arrays (stack
+  overflow).
 
-### Environment Variables
+## Schema, contracts, and config
 
-- Environment variables should be imported from the `env.mjs/ts` file of the respective package and not from `process.env.*` to ensure validation and typing.
-
-## Redis Invocations
-
-- Highlight usage of `redis.call` invocations. Those may have suboptimal redis cluster routing and will raise errors. Instead, use the native call patterns.
-  Example: `await redis?.call("SET", key, "1", "NX", "EX", TTLSeconds);` should use `await redis?.set(key, "1", "EX", TTLSeconds, "NX");` instead.
-
-## New Concepts in Shared Code
-
-- When a change adds vocabulary to shared backend code — a field on a shared schema or payload, an option on a shared signature, an enum member, an env toggle, a branch for one caller — or concludes that no change is needed, review it against [`new-concepts.md`](../../backend-dev-guidelines/references/new-concepts.md) in the [`backend-dev-guidelines`](../../backend-dev-guidelines/SKILL.md) skill.
-
-## Langfuse Cloud
-
-- When attempting to confirm if the current environment is Langfuse Cloud in the frontend, use the `useLangfuseCloudRegion` hook and never environment variables directly.
-
-## Banner Height System
-
-- Use `top-banner-offset` instead of `top-0` for any elements that are positioned `sticky`, `fixed`, or `absolute` with a global reference point (e.g., `top-0`). This ensures proper spacing when system banners (payment, maintenance, etc.) are displayed.
-- The banner height is managed through CSS variables (`--banner-height` and `--banner-offset`) defined in `web/src/styles/globals.css`.
-- Banner components (like PaymentBanner) dynamically update `--banner-height` using ResizeObserver to track their actual height, ensuring accurate positioning even when banners resize (e.g., on mobile wrapping).
-- Available Tailwind utilities:
-  - `top-banner-offset` / `pt-banner-offset` - For sticky/fixed/absolute positioning and padding
-  - `h-screen-with-banner` / `min-h-screen-with-banner` - For full-height containers accounting for banners
-
-## Security
-
-- For changes that accept a user-supplied URL, host, `endpoint`, `baseURL`,
-  or webhook target, or that issue a new outbound HTTP request, run the
-  shared [`security-review`](../../security-review/SKILL.md) skill and treat
-  its [`outbound-url-validation.md`](../../security-review/references/outbound-url-validation.md)
-  defenses (save-time validation + use-time / connection-time validation +
-  redirect-time validation) as required. Plain `fetch(<userUrl>)` or SDK
-  init with `endpoint: <userUrl>` without one of the canonical validators
-  (`validateLlmConnectionBaseURL`, `validateWebhookURL`,
-  `validateBlobStorageEndpoint`, or a new wrapper around
-  `validateOutboundUrlHost`) is a finding.
-- For changes that add a new integration, secret-bearing field, redirect
-  follower, RBAC scope, product analytics, browser monitoring, or session
-  replay, run the rest of the
-  [`security-review/references/checklist.md`](../../security-review/references/checklist.md).
-- For changes that shape what a read route returns — a repository or domain
-  converter, a `Safe*` type, a response projection — a catch-all branch that
-  returns the stored value for unhandled types, or an `as Safe*` assertion
-  standing in place of a sanitizer, is a finding: feature read scopes are held
-  by VIEWER. See
-  [`security-review/references/secret-read-paths.md`](../../security-review/references/secret-read-paths.md).
-
-## Prisma errors
-
-- Do not inline `instanceof Prisma.PrismaClientKnownRequestError && code === "P2025"`. Reuse `isPrismaRecordNotFoundError` (`packages/shared/src/server/prismaErrors.ts`, re-exported from `@langfuse/shared/src/server`) and `isRecordNotFoundError` in `worker` (`worker/src/features/integrations/prismaErrors.ts`). A true result maps to `LangfuseNotFoundError` (or the domain not-found subclass) so a missing row is a 404, not a 500.
-
-## JavaScript / TypeScript Style
-
-- use concat instead of spread to avoid stack overflow with large arrays
-
-## Seeder
-
-- make sure that for new features with data model changes, the database seeder is adjusted.
-
-## API Documentation
-
-- Whenever a file in `web/src/features/public-api/types` changes, the `fern/apis` definition probably needs to be adjusted, too.
-- `nullish` types should map to `optional<nullable<T>>` in fern.
-- `nullable` types should map to `nullable<T>` in fern.
-- `optional` types should map to `optional<T>` in fern.
+- A `schema.prisma` change usually comes with a migration in
+  `packages/shared/prisma/migrations`.
+- Data model changes for a new feature update the seeder.
+- Fern mapping for `web/src/features/public-api/types`: zod `nullish` is
+  `optional<nullable<T>>`, `nullable` is `nullable<T>`, `optional` is
+  `optional<T>`.
+- New vocabulary in shared backend code (schema field, signature option, enum
+  member, env toggle, one-caller branch), or a conclusion that none is needed:
+  review against
+  [`new-concepts.md`](../../backend-dev-guidelines/references/new-concepts.md).
+- Environment variables come from the package `env.mjs/ts`, not
+  `process.env`.
+- Frontend Langfuse Cloud checks use `useLangfuseCloudRegion`, never env vars.

@@ -1,109 +1,57 @@
 ---
 name: frontend-large-feature-architecture
 description: |
-  Architect large or state-heavy Langfuse frontend features. Use for virtualized
-  lists, large tables, controllers, Zustand stores, row selection, high-frequency
-  state, rendering performance, or before adding useEffect, useMemo, useCallback,
-  or form defaults derived from loaded data.
+  Use when building or refactoring large, state-heavy Langfuse frontend features:
+  virtualized lists, big tables, controllers, Zustand stores, row selection,
+  re-render performance, or memoization.
 ---
 
-# Frontend Large Feature Architecture
+# Frontend large feature architecture
 
-Use this skill when building, changing, or refactoring a large frontend
-surface.
+A "controller" is a component or hook that owns feature logic: data fetching,
+view state, effects, actions, and expensive rendering. The failure mode is one
+controller owning too many changing responsibilities and waking too much UI.
 
-In this skill, "controller" means a component or hook that owns feature logic:
-data fetching, view state, table/list state, effects, actions, and expensive
-rendering. The problem is not the name; it is one place owning too many
-changing responsibilities.
-
-## Big Feature Rules
-
-When a feature grows, split rendering from logic. Most components should be
-view-only. Data preparation should be pure. Complex user actions should live in
-external async functions or local-store actions. Effects are integration
-boundaries, not the normal way to derive state.
-
-For the full rules, read
-[`references/big-feature-rules.md`](references/big-feature-rules.md).
-
-## React Without useEffect
-
-UI is a pure function of state. Do not use `useEffect` to derive, prepare, or
-sync data:
-
-- Derived values are computed in render (`const title = data?.name ?? ""`),
-  never mirrored into state by an effect. Client state that refers to server
-  data stores only the user's intent (an id) and derives the effective value
-  by merging with query data in render.
-- When loaded data seeds editable state, split the component: an outer
-  data-preparer/controller fetches and renders a loading state (prefer a
-  skeleton; `<Spinner />` as minimal fallback); the inner component receives
-  the loaded value as an `initialValue` prop and seeds `useState(initialValue)`.
-  Do not render UI before its data is ready.
-- Define a form only where all initial values are already prepared; if data is
-  still loading, the form lives deeper in the tree.
-- Complex actions live outside React as plain functions using the store or
-  query client — not inside components, not behind effects.
-- `useCallback`/`useMemo` are premature optimization; fix re-render problems by
-  splitting components, not memoizing.
-- `useEffect` is legitimate only for DOM/browser API integration: no (or
-  minimal) dependencies, one concern, and a cleanup function.
-
-For the golden example and full reasoning, read
-[`references/react-without-useeffect.md`](references/react-without-useeffect.md).
-
-## Required Model
+## Ownership model
 
 - The page/view owns lifecycle and creates feature-scoped dependencies.
-- Server/query state stays in tRPC/React Query; route state stays in the
-  router/filter hooks.
-- High-frequency feature UI state belongs in a per-mount local vanilla Zustand
-  store. Create it with lazy `useState`, not `useMemo`.
-- Global stores are only for truly cross-feature, cross-route product state.
-- React context may provide a stable store or action owner. Do not put
-  frequently changing state directly in provider values.
-- Rendered rows/cells/items should be view-only or narrow containers. Put
-  effects, subscriptions, data loading, and workflows outside expensive views.
-- Shared `src/components/*` exports should stay context-free or receive
-  explicit props. Put view-scoped Zustand consumers in `src/features/*`.
-- Large feature folders should have a concise `README.md` owner map.
-- Migrate real features toward this model whenever you touch them: improve
-  state boundaries, action workflows, data-preparation seams, and render
-  boundaries. Hundreds of legacy cases remain — do not preserve a legacy shape
-  just to keep a change small.
-
-## Local Store Default
-
-Prefer a local vanilla Zustand store for large or high-frequency feature state.
-The store is created by the page/view and destroyed on unmount.
-
-Use selectors that return primitives or stable references. If a component needs
-multiple values, use shallow selector helpers or split subscriptions so one
-changing field does not rerender unrelated UI.
-
-Complex user workflows should live in `actions/*.ts` files or store actions.
-The component wires hooks and passes dependencies; the action owns the workflow.
-
-For a complete effect audit or component-splitting recipes, use
-[`../refactor-react-effects/SKILL.md`](../refactor-react-effects/SKILL.md).
-
-## When To Read References
-
-- For the core big-feature rules and migration reality, read
-  [`references/big-feature-rules.md`](references/big-feature-rules.md).
-- For the React-without-useEffect model — derived values, gating render on
-  loaded data, `initialValue` props, forms, actions outside React, and why not
-  to memoize — read
-  [`references/react-without-useeffect.md`](references/react-without-useeffect.md).
-- For virtualized lists, translated DOM, row measurement, and scroll rerenders,
-  read [`references/virtualized-lists.md`](references/virtualized-lists.md).
-- For local feature stores and splitting large components, read
+- Server state stays in tRPC/React Query; route state stays in router/filter
+  hooks.
+- Page-instance and high-frequency UI state (filters, selection, expanded rows,
+  drawers, peek, lazy-row state) lives in a per-mount vanilla Zustand store; see
   [`references/local-feature-state.md`](references/local-feature-state.md).
-- For feature `README.md` owner maps, read
+  Global stores are only for state shared across routes or features.
+- Context provides a stable store instance or action owner, never a value that
+  changes on selection, hover, or scroll.
+- A feature with both store state and React Query data needs an explicit bridge
+  in a named hook or action.
+- Data preparation is pure: fetched data -> compiled UI data -> render.
+- Complex workflows are plain functions in `actions/*.ts` or store actions,
+  callable without rendering. The component wires hooks and passes the store,
+  `queryClient`, or mutation callbacks in. Do not drill props so a button can
+  run feature logic, and do not leave a workflow inline in the page because the
+  page has every hook in scope.
+- Rows, cells, and items are view-only behind narrow containers.
+- Shared `src/components/*` exports stay context-free (explicit props); a
+  feature-store hook there breaks callers that do not mount the provider.
+- Effects are external-system integrations only; an effect that writes store
+  state calls an idempotent store action. For effect removal and seeding state
+  from loaded data, follow
+  [`../refactor-react-effects/SKILL.md`](../refactor-react-effects/SKILL.md).
+- Do not fix re-renders with `useMemo`/`useCallback`/`memo`; split components
+  and fix the state boundary. Memoize only for a measured cost, or when
+  referential stability is a correctness requirement (a dependency of a real
+  integration effect or a data-fetching hook).
+- Large feature folders keep a short `README.md` owner map; see
   [`references/feature-readmes.md`](references/feature-readmes.md).
-- For a step-by-step migration from a controller component to a managed feature
-  pattern, read
-  [`references/controller-migration.md`](references/controller-migration.md).
-  This is the default reference for traces/observations tables, sessions,
-  experiments, prompts, evals, datasets, and other controller-heavy surfaces.
+
+## Migration
+
+Traces, observations, sessions, experiments, prompts, evals, and datasets are
+mostly controller-heavy legacy. Do not copy them as examples. Move the slice
+you touch toward this model; do not keep a legacy shape just to keep a change
+small. For the step-by-step path and per-feature first slices, read
+[`references/controller-migration.md`](references/controller-migration.md).
+
+For virtualized lists, row measurement, and browser translation, read
+[`references/virtualized-lists.md`](references/virtualized-lists.md).

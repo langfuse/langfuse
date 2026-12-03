@@ -1,62 +1,25 @@
 ---
 name: analyze-cloud-costs
 description: |
-  Analyze Langfuse Cloud infrastructure cost structure using Metabase cost
-  marts. Use when asked about cloud spend, AWS versus ClickHouse cost splits,
-  cost drivers by provider/service/usage type/account, daily cost per tracing
-  event, infra cost dashboards, or cost regressions visible in Metabase.
+  Use when asked about Langfuse Cloud spend in Metabase cost marts: AWS versus
+  ClickHouse splits, drivers by provider, service, usage type, or account, cost
+  per tracing event, or cost regressions.
 ---
 
-# Analyze Cloud Costs
+# Analyze cloud costs
 
-## Overview
-
-Use this skill for evidence-backed Langfuse Cloud cost analysis. The primary
-source is the Metabase infra cost dashboard and its production cost marts; the
-deliverable should name the time window, query grain, top drivers, and caveats.
+Evidence-backed Langfuse Cloud cost analysis from the Metabase infra cost dashboard and its production marts, queried through the Metabase MCP (discover its tools with tool search if they are not visible). Table IDs, field IDs, a query example, the drill-down order, and caveats are in [`references/cost-marts.md`](references/cost-marts.md).
 
 ## Workflow
 
-1. Clarify the question and choose the grain:
-   - Headline daily totals: total, AWS, ClickHouse, tracing events, and cost per
-     100k events.
-   - Cost structure: provider, service, usage type, operation, account, and day.
-   - Driver or regression analysis: compare a recent complete-day window against
-     a prior baseline.
-2. Load [`references/cost-marts.md`](references/cost-marts.md) for table IDs,
-   field IDs, query examples, and caveats.
-3. Use the Metabase MCP. If the Metabase tools are not visible, discover them
-   with tool search before falling back to manual interpretation.
-4. Prefer complete UTC days. Avoid treating current-day AWS cost as final
-   because AWS CUR rows can arrive late.
-5. Start broad, then drill down:
-   - Provider split.
-   - Service split within the dominant provider.
-   - Usage type, operation, and account split for the top services.
-   - Daily trend when explaining change over time.
-6. Report only what the queried data supports. If a requested slice is absent,
-   say that no rows were found for that slice instead of inventing a driver.
+1. Choose the grain:
+   - Headline daily totals (total, AWS, ClickHouse, tracing events, cost per 100k events): table `784`.
+   - Cost structure (provider, service, usage type, operation, account, day): table `739`.
+   - Driver or regression analysis: a recent complete-day window against a prior baseline.
+2. Use complete UTC days; current-day AWS cost is not final.
+3. Start broad, then drill down using the reference's sequence. Use `query` for quick reads, and `construct_query` plus `execute_query` to inspect or reuse a query. Keep limits explicit.
+4. If a requested slice has no rows, say so rather than inferring a driver.
 
-## Query Rules
+## Output
 
-- Use `mcp__metabase__.query` for quick reads. Use
-  `construct_query` plus `execute_query` when you need to inspect or reuse the
-  opaque query.
-- Pass `filters`, `aggregations`, `group_by`, and `fields` as JSON arrays. Some
-  tool schemas may display these as strings; if that happens, serialize the same
-  arrays without changing their shape.
-- Keep limits explicit and small enough for analysis. Use pagination only when
-  the continuation token is needed.
-- Include the Metabase dashboard link or query result context in the final
-  answer when useful.
-
-## Output Expectations
-
-Summarize:
-
-- Time window and whether it uses complete UTC days.
-- Total cost and provider split when relevant.
-- Top cost drivers by service, usage type, operation, or account.
-- Trend or baseline comparison when the user asks "why did this change?"
-- Caveats, especially incomplete current-day AWS data and ClickHouse credit
-  labeling in the unified mart.
+The time window and whether it uses complete UTC days; total cost and provider split when relevant; top drivers by service, usage type, operation, or account; a baseline comparison for "why did this change?"; the caveats; and the dashboard link or query context.

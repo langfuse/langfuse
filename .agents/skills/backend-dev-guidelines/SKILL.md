@@ -1,142 +1,86 @@
 ---
 name: backend-dev-guidelines
-description: Build or review Langfuse backend code. Use for tRPC routers, public REST APIs, BullMQ processors, services, middleware, Prisma or ClickHouse access, OpenTelemetry, Zod, environment configuration, or backend tests.
+description: Use when building or reviewing Langfuse backend code (tRPC, public REST API, worker queues, Prisma or ClickHouse access, shared schemas). Holds the judgment calls code cannot show.
 ---
 
-# Backend Development Guidelines
+# Backend development guidelines
 
-Use this skill for backend and API work across `web/`, `worker/`, and
-`packages/shared/`.
+Where routers, public routes, processors, and contracts live is in
+`web/AGENTS.md`, `worker/AGENTS.md`, and `packages/shared/AGENTS.md`. This skill
+holds the decisions those files do not.
 
-## When to Apply
+## Before designing
 
-- Creating or modifying tRPC routers and procedures
-- Creating or modifying public API endpoints
-- Creating or modifying queue processors, producers, or queue-backed workflows
-- Building or refactoring backend services and repositories
-- Working on backend auth, middleware, validation, or observability
-- Updating Prisma or ClickHouse access patterns
-- Adding a field, option, flag, or enum member to shared backend code
-- Adding or fixing backend tests
+- Adding a field, option, flag, enum member, env toggle, or one-caller branch to
+  shared code, or concluding no change is needed: read
+  [references/new-concepts.md](references/new-concepts.md) first.
+- User-supplied URLs, outbound HTTP, new integrations, secrets, RBAC, or
+  redirects: load the [security-review](../security-review/SKILL.md) skill first.
 
-## How to Read This Skill
+## Tenant isolation
 
-- Use this `SKILL.md` when the task spans multiple backend areas or you need the
-  end-to-end reference map.
-- Read only the specific reference file that matches the work when the scope is
-  narrower.
-- If the task introduces a user-supplied URL, an outbound HTTP request, a new
-  integration, or touches secrets, RBAC, or redirect handling, also load the
-  shared [`security-review`](../security-review/SKILL.md) skill before
-  designing or implementing the change.
+- Filter every project-scoped query by `projectId`, including lookups by entity
+  id. `protectedProjectProcedure` in `web/src/server/api/trpc.ts` only checks
+  that the user belongs to the input `projectId`; it does not scope your queries.
+  Public API handlers take the project from the API key (`auth.scope.projectId`),
+  never from the request.
+- Prisma tenancy is not lint-checked; ClickHouse reads are (see below).
 
-## Before Adding a New Concept
+## Auth, rate limits, validation
 
-Before adding a field to a shared schema or payload, an option or flag on a
-shared signature, an enum member, an env toggle, or a branch that exists for one
-caller — or before concluding that no change is needed — read
-[`references/new-concepts.md`](references/new-concepts.md).
+- tRPC: pick the procedure from `web/src/server/api/trpc.ts` by scope
+  (`protectedProjectProcedure`, `protectedOrganizationProcedure`,
+  `authenticatedProcedure`, `adminProcedure`); add role and entitlement checks
+  with `throwIfNoProjectAccess` / `throwIfNoEntitlement`.
+- Public API: `createAuthedProjectAPIRoute`
+  (`web/src/features/public-api/server/`) does API-key auth, rate limiting
+  (`rateLimitResource`, default `public-api`), and Zod parsing of query, body,
+  and response. Wrap handlers with `withMiddlewares`, or the
+  `withStablePublicApiMiddlewares` / `withUnstablePublicApiMiddlewares` variants
+  that set the error contract.
 
-## Quick Start Checklists
+## Data access
 
-Whether to add a test follows root [`AGENTS.md`](../../../AGENTS.md). Place a warranted test as described in [references/testing-guide.md](references/testing-guide.md).
+- Postgres (Prisma) holds transactional and config data; ClickHouse holds
+  traces, observations, scores, and events.
+- Prisma directly is fine for simple CRUD. Writes to some models are restricted
+  to their repository files (`packages/config-oxlint/prismaWriters.js`).
+- ClickHouse: new code reads through repository functions in
+  `packages/shared/src/server/repositories/` or the query AST, which injects
+  single-project tenancy (raw SQL is lint-banned). Migration, dedup, `is_deleted`,
+  and mutation rules: the
+  [`clickhouse-best-practices`](../clickhouse-best-practices/SKILL.md) skill.
 
-### UI: New tRPC Feature
+## Public API contracts
 
-- Define the router in `features/[feature]/server/*Router.ts`.
-- Use the appropriate protected or public procedure.
-- Authenticate with JWT-aware middleware.
-- Check project/resource access and entitlements.
-- Validate input with Zod v4.
-- Put business logic in a service file.
-- Use `traceException` for error handling where relevant.
-- Access config via `env.mjs`.
+- Additive field or filter: first classify the change as a new endpoint, an
+  additive change, or a breaking replacement. Reuse the canonical predicate. On
+  endpoints with field-group selection, reuse the field-group/projection path and
+  the optional partial-row schema; elsewhere keep the strict response schema. No
+  API-version-specific field sets, casts, or "must be selected" assertions unless
+  compatibility requires them. Extend examples; do not replace them.
+- Zod to Fern: `.nullish()` is `optional<nullable<T>>`, `.nullable()` is
+  `nullable<T>`, `.optional()` is `optional<T>`, always present is `T`.
 
-### Existing Endpoint: Additive Field or Filter
+## Worker jobs
 
-Before coding, classify the change as a new endpoint, an additive field/filter
-on an existing endpoint, or a semantic replacement/breaking change.
+- Queue names and payload schemas live in `packages/shared/src/server/queues.ts`;
+  keep payloads backward compatible across rolling deploys. Decide explicitly
+  whether a failure should fail the job (and retry) or succeed with a recorded
+  error.
 
-For an additive field/filter:
+## Configuration and observability
 
-- Reuse the canonical predicate. For endpoints that already support field-group
-  selection, reuse their existing field-group/projection path.
-- Preserve the endpoint's existing response contract: use the normal optional
-  partial-row schema and converter path for field-group endpoints; retain the
-  strict response schema and converter path for ordinary endpoints.
-- Do not create API-version-specific field sets, casts, or "must be selected"
-  runtime assertions unless compatibility requires them.
-- Extend examples and contracts; do not replace an existing filter example.
+- Read config through the package env module (`web/src/env.mjs`,
+  `worker/src/env.ts`, `packages/shared/src/env.ts`), not `process.env`.
+- `NEXT_PUBLIC_LANGFUSE_CLOUD_REGION` set means Langfuse Cloud (`DEV` locally
+  via `.env.dev.example`); unset means self-hosted, where paid features depend on
+  `LANGFUSE_EE_LICENSE_KEY`. Gate cloud-only behavior on the region, not on
+  `NODE_ENV`.
+- Backend errors and traces go through `logger` / `traceException` to
+  OpenTelemetry and Datadog, not `console.*`; Sentry is browser-only.
 
-### SDKs: New Public API Endpoint
+## Tests
 
-- Create the route in `pages/api/public/`.
-- Wrap it with `withMiddlewares` and `createAuthedProjectAPIRoute`.
-- Define types in `features/public-api/types/`.
-- Authenticate with basic auth.
-- Validate query, body, and response with Zod schemas.
-- Include API versioning in paths and schemas.
-- Update Fern API definitions to match TypeScript types.
-
-### Worker: New Queue Processor
-
-- Create the processor in `worker/src/queues/`.
-- Define queue types in `packages/shared/src/server/queues`.
-- Place business logic in `features/` or `worker/src/features/`.
-- Distinguish failed jobs from jobs that should succeed with a recorded error.
-- Register the queue in `WorkerManager` in `app.ts`.
-
-## Core Principles
-
-- tRPC procedures, public API routes, and queue processors delegate business
-  logic to services.
-- Access configuration through `env.mjs`; do not read `process.env` directly
-  outside env setup.
-- Validate all external input with Zod v4.
-- Use Prisma directly for simple CRUD and repositories for complex query access.
-- Express new requirements in the vocabulary shared code already has; adding a
-  concept to a shared abstraction is the last resort, not the first.
-- Use OpenTelemetry and DataDog for backend observability.
-- Always filter project-scoped database queries by `projectId`.
-- Keep Fern API definitions in sync with public TypeScript API contracts.
-- Keep backend tests independent and parallel-safe.
-
-## Live Examples
-
-- tRPC router with project auth and Zod input:
-  `web/src/features/events/server/eventsRouter.ts`.
-- Public API route with middleware and typed request/response schemas:
-  `web/src/pages/api/public/datasets/index.ts`.
-- Worker queue processor with typed jobs, logging, and retry behavior:
-  `worker/src/queues/evalQueue.ts`.
-- Tenant filters for Prisma and ClickHouse:
-  `references/database-patterns.md`.
-
-## Naming Conventions
-
-- tRPC routers: `camelCaseRouter.ts`, for example `datasetRouter.ts`.
-- Services: `service.ts` in the feature server directory.
-- Queue processors: `camelCaseQueue.ts`, for example `evalQueue.ts`.
-- Public API routes: kebab-case filenames, for example `dataset-items.ts`.
-
-## Anti-Patterns to Avoid
-
-- Business logic in routes or procedures.
-- Direct `process.env` usage instead of `env.mjs` / `env.ts`.
-- Missing error handling.
-- Missing input validation.
-- Missing `projectId` filters on tenant-scoped queries.
-- `console.log` instead of `logger` / `traceException`.
-
-## Reference Map
-
-| Topic                               | Read this when                                                           | File                                                                               |
-| ----------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Architecture and package boundaries | You need the web/worker/shared split, request flow, or queue lifecycle   | [references/architecture-overview.md](references/architecture-overview.md)         |
-| Routing and controllers             | You are writing tRPC procedures, public API routes, or queue entrypoints | [references/routing-and-controllers.md](references/routing-and-controllers.md)     |
-| Middleware and auth                 | You are changing request auth, permissions, or middleware composition    | [references/middleware-guide.md](references/middleware-guide.md)                   |
-| Services and repositories           | You are placing business logic, repository code, or DI patterns          | [references/services-and-repositories.md](references/services-and-repositories.md) |
-| Database access                     | You are touching Prisma, ClickHouse, tenant filters, or query patterns   | [references/database-patterns.md](references/database-patterns.md)                 |
-| New concepts in shared code         | You are adding a field, option, flag, or enum member to a shared abstraction | [references/new-concepts.md](references/new-concepts.md)                            |
-| Configuration                       | You are adding env vars, startup config, or runtime toggles              | [references/configuration.md](references/configuration.md)                         |
-| Testing                             | You are adding or updating backend tests                                 | [references/testing-guide.md](references/testing-guide.md)                         |
+- When code branches on env flags, feature flags, or fallback data paths, test
+  both branches and write fixtures to the store each branch actually reads.

@@ -1,81 +1,38 @@
-# Virtualized Lists
+# Virtualized lists
 
-Virtualized lists are render-boundary infrastructure. They should calculate
-which item shells are visible and position those shells. They should not make
-each row own feature state, effects, subscriptions, data loading, and workflows.
+The virtualizer (`@tanstack/react-virtual`) owns visibility and positioning
+only. Rows must not own feature state, effects, subscriptions, data loading, or
+workflows.
 
-Langfuse uses `@tanstack/react-virtual` for virtualization. Find current
-callsites before changing a virtualized surface, then apply the same
-state-boundary rules as any large feature.
+## Failure mode
 
-## Smartness Trap
+Scroll rerenders the virtualizer; the parent recreates callbacks, config, or row
+wrappers; unchanged rows get new props; row effects and load state refire; live
+`measureElement` re-measures DOM that Google Translate has mutated; the
+measurement updates virtualizer state and rerenders the same rows again. This is
+leaked state ownership, not a memoization bug: scroll and measurement must
+update only the smallest integration boundary.
 
-The broken shape is:
+## Browser translation
 
-- virtualizer rerenders on scroll
-- parent recreates callbacks, config, row wrappers, or data objects
-- row components receive changed props even though the semantic row did not
-  change
-- row-local effects/load state reset or refire
-- dynamic measurement observes DOM changed by an external mutator such as Google
-  Translate
-- measurement updates virtualizer state, which rerenders the same rows again
+Google Translate wraps and replaces text nodes after React commits, changing row
+heights outside React's data flow. Langfuse must work under translation: do not
+add `translate="no"` to product UI unless product explicitly chooses that.
 
-That is not a small memoization bug. It is leaked state ownership.
+## Rules
 
-The fix is to make scroll and measurement state update the smallest possible
-integration boundary. If scrolling changes a virtual item offset, unchanged row
-content should not receive new semantic props, refire effects, or recreate
-expensive derived data.
+- Do not combine live `measureElement` with translated, text-heavy rows. Use
+  fixed estimates plus overscan for simple rows, or controlled measurement for
+  dynamic rows: `web/src/features/sessions/useStableVirtualRowMeasurement.ts`
+  observes the row shell, defers commits while scrolling, and clamps height
+  oscillation before `resizeItem`.
+- Row state that must survive virtualization lives in the list's view-scoped
+  store, never a global store.
+- Scrolling may rerender the virtualizer, not unchanged expensive row content.
+- Feature-scoped row containers belong under `src/features/*`.
 
-## Google Translate DOM Behavior
+## Verify
 
-Google Translate mutates rendered DOM after React has committed it. It can wrap
-text nodes, replace text, and change element dimensions outside React's data
-flow. React and TanStack Virtual do not know whether the changed DOM represents
-stable translated content or a transient mutation.
-
-Do not opt product UI out of translation with `translate="no"` unless product
-explicitly chooses that. Langfuse must work under browser translation.
-
-## Measurement Rules
-
-- Always put the correct `data-index` on the row element TanStack treats as the
-  item.
-- Do not combine live `measureElement` with externally mutated translated DOM
-  in text-heavy rows.
-- Prefer fixed estimates plus overscan for simple rows.
-- For dynamic text-heavy rows, use controlled measurement:
-  - `ResizeObserver` reads the row shell.
-  - Debounce commits.
-  - Do not commit while actively scrolling.
-  - Round heights to avoid sub-pixel churn.
-  - Call `virtualizer.resizeItem(index, height)`.
-  - If a row alternates between two heights repeatedly, clamp to a minimum
-    height that still allows later legitimate growth.
-
-## Row Rules
-
-- The virtualizer owns positioning only.
-- State that must survive remounts lives outside the row instance.
-- Expensive row content should be a memoized view component.
-- Narrow row containers may subscribe to local store slices and queries.
-- View components should receive stable props and perform no effects.
-- Feature-scoped row containers belong under `src/features/*`; shared
-  `src/components/*` row exports should be context-free.
-- Scrolling may rerender the virtualizer. It should not rerender unchanged
-  expensive row content.
-- Do not use a global store to preserve row state across virtualization. Use a
-  view-scoped store owned by the mounted list/page instance.
-
-## Migration Steps
-
-1. Add temporary logs to identify whether scroll causes remounts, prop changes,
-   measurement loops, or query refetches.
-2. Remove logs before shipping.
-3. Move row-local state that must survive virtualization into a local store.
-4. Stabilize callbacks and config objects passed to rows.
-5. Replace live `measureElement` with fixed estimates or controlled measurement.
-6. Move row logic into pure helpers or feature-local containers.
-7. Verify with browser translation enabled, horizontal resize, and small
-   vertical scroll deltas.
+Use temporary logs to see whether scroll causes remounts, prop changes,
+measurement loops, or refetches; remove them before shipping. Check with
+browser translation on, horizontal resize, and small vertical scroll deltas.

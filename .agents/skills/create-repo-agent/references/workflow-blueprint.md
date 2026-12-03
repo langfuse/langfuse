@@ -1,46 +1,27 @@
-# GitHub Actions Repo Agent Blueprint
+# GitHub Actions repo agent blueprint
 
-Use this blueprint when implementing or changing a scheduled/manual repo agent in `.github/workflows/**`.
+Copy `.github/workflows/model-price-audit.yml` as the template for a claude-code-action agent and read it rather than paraphrasing it. This file lists the invariants it shows and why. zizmor (`.github/workflows/zizmor.yml`) already checks action pins, `persist-credentials`, permissions, and template injection on every PR.
 
-## Top-Level Shape
+## Top-level shape
 
-- `name`: explicit maintenance task name.
-- `on.schedule`: use a predictable low-noise cadence.
-- `on.workflow_dispatch.inputs`: keep inputs small and validate every input before interpolation into agent args.
-- Include a manual dry-run input for new agents. It should skip the model step, emit synthetic structured output, and optionally create a safe allowlisted mock diff so validation, patch artifact, and no-publish paths can be debugged without model spend.
-- `permissions`: default to `contents: read`.
-- `concurrency`: one stable group per agent, usually `cancel-in-progress: true`.
-- `env`: branch names and PR titles only; do not put secrets in top-level env.
+- `permissions: contents: read` by default; `concurrency` with one stable group per agent.
+- Top-level `env` holds branch names and PR titles only, never secrets.
 
-## Audit Job
+## Audit job (the only job that runs the LLM)
 
-The audit job is the only job that invokes the LLM agent.
+- Guard with `if: github.repository == 'langfuse/langfuse'`, a bounded `timeout-minutes`, and only the runtimes the validators need.
+- Run cheap deterministic pre-checks before the model.
+- Generate any ignored local agent shims the validators need before running `--check` commands in a clean checkout.
+- Pass only the model API key and read-only `${{ github.token }}` to the LLM action. Set max turns, budget, and API/shell timeouts; use `--no-session-persistence` and a strict `--allowedTools` list.
+- Use structured JSON output (`--json-schema`) and render it into the job summary.
 
-- Guard the job with `if: github.repository == 'langfuse/langfuse'` for repo-owned automations.
-- Use a bounded `timeout-minutes`.
-- Use `actions/checkout` with `persist-credentials: false` and the minimum required `fetch-depth`.
-- Set up only the runtimes needed by deterministic validators.
-- Validate `workflow_dispatch` inputs before they are used in prompts or CLI args.
-- Run cheap deterministic pre-checks before invoking the model.
-- Generate any ignored local agent shims required by validators before running `--check` commands in a clean Actions checkout.
-- Pass only the model API key and read-only `${{ github.token }}` to the LLM action.
-- Set agent timeout and budget controls where supported, such as max turns, max budget, API timeout, and shell timeout.
-- Use `--no-session-persistence` unless session reuse is required and reviewed.
-- Use a strict `--allowedTools` list.
-- Use structured JSON output and render it into the job summary.
+## Workflow dispatch inputs
 
-## Workflow Dispatch Input Validation
+- Prefer `type: choice` for models, modes, and environments. Validate freeform numbers with a regex and range, and CLI-bound strings against an allowlist.
+- Optional one-off instruction inputs: validate length and control characters, and render them in a labeled lower-priority prompt section that cannot override constraints, tools, credentials, validation, or publishing.
+- Choice values must be YAML-safe (`disabled`, `no_changes`); never `off`, `on`, `yes`, `no`, `true`, `false`, which GitHub may parse as booleans.
 
-- Prefer `type: choice` for model names, modes, environments, or other enumerations.
-- For freeform numeric inputs, validate with a regex and numeric range before using the value.
-- For string inputs that become CLI args, validate against an allowlist regex or choice set.
-- Optional one-off instruction inputs may be allowed for manual debugging or targeted audits, but validate length and control characters before appending them to prompts. Render them under a clearly labeled lower-priority prompt section that cannot override hard constraints, tool limits, credential boundaries, validation gates, or publish boundaries.
-- Do not interpolate unchecked manual inputs into shell commands, JSON, branch names, file paths, or LLM CLI arguments.
-- Dry-run inputs should use YAML-safe choice values such as `disabled`, `no_changes`, and `mock_allowlisted_diff`. Avoid boolean-like YAML tokens such as `off`, `on`, `yes`, `no`, `true`, and `false`; GitHub may parse or render them as booleans. Dry runs must skip the LLM action and must not publish a PR.
-
-## Agent Prompt Template
-
-Include these sections in the prompt:
+## Prompt template
 
 ```text
 You are running Langfuse's scheduled <task> audit.
@@ -58,131 +39,38 @@ Task:
 2. Make only surgical edits with official evidence.
 3. Report uncertainty without changing code.
 4. Update approved skill references when durable learnings are discovered.
-5. Optionally update this workflow only for future prompt/tool/domain/validation improvements.
+5. Propose workflow improvements in `workflowUpdates`; do not edit the workflow.
 6. Run deterministic validation before finishing.
 
 Hard constraints:
-- Do not change generated files.
-- Do not change package manager files.
+- Do not change generated files or package manager files.
 - Do not run git push or create a PR.
 - Do not add broad wildcard behavior.
-- Preserve security invariants for workflow self-improvement.
 
 Final response:
 - No diff: report no changes and unresolved findings.
-- Diff: list changed business objects, source URLs, calculations, self-improvements, and validation commands.
+- Diff: list changed business objects, source URLs, calculations, and validation commands.
 ```
 
-Tailor the business rules to the domain skill. Do not leave vague permissions such as "update relevant files".
+Tailor the rules to the domain; never leave vague permissions such as "update relevant files".
 
-## Allowed Tools
+## Diff validation and patch
 
-Start with no shell or network tools, then add only what the task requires:
+After the LLM step, build `changed_files` from `git diff --name-only` plus `git ls-files --others --exclude-standard`, then:
 
-- Exact `Read` paths for source files, skill docs, and the workflow if self-improvement is enabled.
-- Exact `Edit` paths for mutable files.
-- `Write` only for approved new files under a narrow path, such as skill reference markdown files.
-- Domain-scoped `WebFetch` for official provider documentation and pricing pages.
-- Exact deterministic validator commands.
+- Exit cleanly when nothing changed.
+- Check every path against an anchored allowlist; intent-to-add untracked files; run domain validators and `git diff --check`; reject oversized diffs by changed-line count.
+- Before the patch: recheck the allowlist, stage only `changed_files`, verify `git diff --cached --name-only`, compare staged blobs to the worktree, validate staged machine-readable files from `git show ":path"`, and run `git diff --cached --check`.
+- Commit with hooks disabled (`git -c core.hooksPath=/dev/null commit --no-verify`), re-run validators, and emit `git format-patch -1 --stdout HEAD` (`--binary` only if the allowlist permits binaries) plus a PR body artifact. Verify the patch is non-empty.
 
-Do not add broad shell, package-manager, GitHub CLI, git write, curl/wget, or interpreter access to the LLM step.
+## Publish job
 
-## Diff Validation Job Steps
+- Runs only when the audit reports changes and never runs the LLM or reads new untrusted web content.
+- Applies the patch with `git am --3way` to the exact triggering SHA in a clean temporary repo, rechecks the allowlist and `git diff --check HEAD^ HEAD`, then pushes only the named task branch with a reviewed scoped credential (preferably a short-lived App token). An existing `GH_ACCESS_TOKEN` is not a protected-branch exception.
+- Creates or updates the PR (no duplicates), requests reviewers non-fatally (`|| true`), and prints the PR URL. Merging stays under the [approval policy](../../git-workflow/references/protected-branches.md).
 
-After the LLM step:
+## Dry-run mode
 
-```bash
-mapfile -t changed_files < <(
-  {
-    git diff --name-only
-    git ls-files --others --exclude-standard
-  } | sort -u
-)
-```
-
-Then:
-
-- Exit cleanly if there are no changes.
-- Check every path against an anchored allowlist regex.
-- Intent-to-add untracked files before diff checks.
-- Run domain validators.
-- Run `git diff --check -- "${changed_files[@]}"`.
-- Compute a changed-line count and reject oversized diffs.
-- Write a diff stat to the job summary.
-
-## Commit And Patch Preparation
-
-Prepare the PR artifact inside the audit job only after diff validation:
-
-- Recompute `changed_files`.
-- Re-run the same allowlist.
-- Intent-to-add untracked files.
-- Re-run domain validators and `git diff --check`.
-- Configure bot author.
-- Create the bot branch with hooks disabled.
-- Stage only `changed_files`.
-- Verify `git diff --cached --name-only` against the allowlist.
-- Compare each staged blob to the worktree file.
-- Validate staged machine-readable files from `git show ":path"`.
-- Run `git diff --cached --check`.
-- Commit with `git -c core.hooksPath=/dev/null commit --no-verify`.
-- Re-run validators.
-- Create a patch with `git format-patch -1 --stdout HEAD`; use `--binary` only when the allowlist intentionally permits binary files.
-- Verify the patch file exists and is not empty.
-- Create a PR body artifact with scope, validation, diff stat, and agent summary.
-
-## Publish Job
-
-The publish job owns GitHub writes:
-
-- It runs only when the audit job reports changes.
-- It downloads the patch and PR body artifact.
-- It fetches sufficient source-ref history into a clean temporary repository and checks out the triggering commit SHA exactly.
-- It applies the patch with `git am --3way`.
-- It re-checks the applied commit's changed files against the same path allowlist and runs `git diff --check HEAD^ HEAD`.
-- It pushes only the named task branch with a reviewed scoped credential, preferably a short-lived GitHub App installation token. An existing `GH_ACCESS_TOKEN` is not evidence of a protected-branch exception; keep all write credentials outside the LLM step.
-- It creates or updates a PR against the default branch and leaves merging subject to the [approval policy](../../git-workflow/references/protected-branches.md). Workflows and other sensitive paths require a person; no publisher may self-approve or bypass those gates.
-- It requests reviewers non-fatally with `|| true`.
-- It prints the PR URL to the job summary.
-
-The publish job must not run the LLM or process new untrusted web content.
-
-## Self-Improvement Pattern
-
-If self-improvement is enabled:
-
-- Add the workflow file to the prompt's allowed edit surface.
-- Add exact `Read` and `Edit` tools for that workflow file.
-- Add the workflow file to all diff and staging allowlists.
-- Add a structured output field such as `workflowUpdates`.
-- Add prompt constraints listing invariants that must be preserved.
-- Keep self-improvement changes in the same PR as the business changes, or in a no-business-change PR if the only useful outcome is agent improvement.
-
-Reasonable self-improvements:
-
-- Adding a newly discovered official provider documentation domain.
-- Tightening prompt wording after an ambiguous run.
-- Adding an exact validator command already present in the repo.
-- Adjusting max-turn defaults or timeouts based on observed legitimate needs.
-- Adding a structured output field that improves reviewability.
-
-Do not use self-improvement for:
-
-- Broadening shell access.
-- Granting write permissions to the audit job.
-- Adding OIDC or package-manager access.
-- Removing validators or allowlists.
-- Editing unrelated workflows or generated files.
-
-## Dry-Run Pattern
-
-Use dry-run mode to debug the workflow machinery around an agent without invoking the model:
-
-- Add a `workflow_dispatch` choice input with a YAML-safe disabled value as the default.
-- Validate the input before using it.
-- Guard the LLM action with an explicit disabled-mode check, for example `if: <dry-run-mode> == 'disabled'`.
-- Add a mock step for dry runs that writes the same structured output shape as the LLM action.
-- Provide a no-change mode to test clean exits.
-- Provide an allowlisted mock-diff mode to test diff validation, staging, commit, patch creation, and artifact upload.
-- Skip the publish job for every dry-run mode, even when the mock diff produces a patch artifact.
-- Make dry-run summaries explicit so maintainers never confuse synthetic output with a real provider audit.
+- A `workflow_dispatch` choice input defaulting to a YAML-safe `disabled`; the LLM step runs only when it is `disabled`.
+- A mock step writes the same structured output shape. Provide a no-change mode and an allowlisted mock-diff mode that exercises validation, staging, commit, patch, and upload.
+- Skip the publish job in every dry-run mode, and label dry-run summaries so nobody mistakes them for a real audit.

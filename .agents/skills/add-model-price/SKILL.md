@@ -1,35 +1,15 @@
 ---
 name: add-model-price
-description: Use when editing worker/src/constants/default-model-prices.json, packages/shared/src/server/llm/types.ts, pricing tiers, tokenizer IDs, or matchPattern regexes for OpenAI, Anthropic, Bedrock, Vertex, Azure, or Gemini model pricing.
+description: Use when editing worker/src/constants/default-model-prices.json or packages/shared/src/server/llm/types.ts, including model prices, tiers, tokenizer IDs, matchPattern regexes, price audits, or retiring selectable models.
 ---
 
-# Add Model Price
+# Add model price
 
-Use this skill for model pricing changes in `worker/` and shared LLM type
-updates in `packages/shared/`.
+Covers model pricing in `worker/src/constants/default-model-prices.json` and selectable models in `packages/shared/src/server/llm/types.ts`, for OpenAI, Anthropic, Bedrock, Vertex, Azure, Gemini, and TypeSafe, including scheduled audits. Open only the reference that matches the task.
 
-## When to Apply
+## Quick start checklist
 
-- Editing `worker/src/constants/default-model-prices.json`
-- Editing `packages/shared/src/server/llm/types.ts`
-- Adding a new priced model
-- Updating provider prices, cache pricing, or tier conditions
-- Expanding regex coverage for Bedrock, Vertex, Azure, or provider-prefixed
-  model names
-- Auditing default model prices for stale, missing, or unmatched provider
-  pricing
-- Auditing official provider docs for newly released major models that should
-  receive default pricing and, when appropriate, selectable-model coverage
-- Removing retired or shut-down models from the selectable model lists
-
-## How to Read This Skill
-
-- Use this `SKILL.md` as the high-level workflow and helper index.
-- Open only the specific reference file that matches the task.
-
-## Quick Start Checklist
-
-### Adding a New Model
+### Adding a new model
 
 - Gather official pricing from the provider documentation.
 - Generate a lowercase UUID for the model entry.
@@ -43,7 +23,7 @@ updates in `packages/shared/`.
   selectable in playground or evaluation flows.
 - Validate the JSON after editing.
 
-### Retiring a Selectable Model
+### Retiring a selectable model
 
 - Confirm the shutdown or retirement on the provider's official lifecycle page.
 - Remove the model from the selectable arrays in
@@ -53,25 +33,24 @@ updates in `packages/shared/`.
 - Do not reorder the arrays; if the first (default) entry retires, the next
   entry becomes the default.
 
-### Updating an Existing Model
+### Updating an existing model
 
 - Update the relevant prices, keys, tiers, or regexes.
 - Refresh `updatedAt` to today's ISO-8601 timestamp.
 - Validate the JSON after editing.
 
-## Reference Map
+## Reference map
 
 | Topic                           | Read this when                                                                        | File                                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Schema and tier rules           | You need the entry shape or pricing-tier invariants                                   | [references/schema-and-tiers.md](references/schema-and-tiers.md)                               |
-| Provider sources and price keys | You need official pricing URLs, per-token conversion, or provider-specific usage keys | [references/provider-sources-and-price-keys.md](references/provider-sources-and-price-keys.md) |
+| Schema and tier rules           | You need tier condition shapes or conventions the validator does not check            | [references/schema-and-tiers.md](references/schema-and-tiers.md)                               |
+| Provider sources and price keys | You need official pricing URLs, per-token conversion, or provider-specific rules      | [references/provider-sources-and-price-keys.md](references/provider-sources-and-price-keys.md) |
 | Provider usage-key matrix       | You are adding or changing OpenAI, Gemini, Anthropic, or Bedrock usage keys           | [references/provider-usage-key-matrix.md](references/provider-usage-key-matrix.md)             |
-| Match patterns                  | You are editing `matchPattern` regexes or provider coverage                           | [references/match-patterns.md](references/match-patterns.md)                                   |
-| Workflow and validation         | You are applying the end-to-end edit process or checking common mistakes              | [references/workflow-and-validation.md](references/workflow-and-validation.md)                 |
+| Workflow and validation         | You are applying the end-to-end edit process, editing `matchPattern`, or checking common mistakes | [references/workflow-and-validation.md](references/workflow-and-validation.md)     |
 | Automated audit mode            | You are running a scheduled/default-price audit and need CI-safe edit rules           | [references/automated-audit.md](references/automated-audit.md)                                 |
 | Audit memory                    | You need optional per-model context retained from a useful prior automated audit      | [references/model-audit-memory.md](references/model-audit-memory.md)                           |
 
-## Deterministic Helpers
+## Deterministic helpers
 
 - Pricing file validator:
   `node .agents/skills/add-model-price/scripts/validate-pricing-file.mjs`
