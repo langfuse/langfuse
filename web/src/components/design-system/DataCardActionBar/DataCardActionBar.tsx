@@ -54,7 +54,7 @@ export function DataCardActionBar({
     >
       {actions.draggable && (
         <GripVerticalIcon
-          size="base"
+          size="sm"
           __rawClassName="drag-handle hidden cursor-grab active:cursor-grabbing lg:block"
         />
       )}
