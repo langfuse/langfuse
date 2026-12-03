@@ -25,7 +25,6 @@ import summariesHandler from "@/src/pages/api/public/unstable/topic-summaries/in
 import assignmentsHandler from "@/src/pages/api/public/unstable/topic-assignments/index";
 import mapsHandler from "@/src/pages/api/public/unstable/topic-maps/index";
 import mapHandler from "@/src/pages/api/public/unstable/topic-maps/[mapId]";
-import { toLiveMapId } from "@/src/features/topics/server/publicApi";
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<void>;
 
@@ -50,7 +49,7 @@ async function get(
  */
 function topicsRoutes(project: Awaited<ReturnType<typeof topicsProject>>) {
   const { topicId, facetId, ruleId, traceId } = project;
-  const mapId = toLiveMapId(ruleId);
+  const mapId = `live_${ruleId}`;
   return {
     "topics/index": [topicsHandler, {}, topicId, 200],
     "topics/[topicStableId]": [
@@ -125,7 +124,7 @@ describe("unstable Topics public API access", () => {
       ]),
     });
     // Every filter that can name another project's ids or labels.
-    const ownerMapId = toLiveMapId(owner.ruleId);
+    const ownerMapId = `live_${owner.ruleId}`;
     const ownerFilters = [
       filterOn("traceId", owner.traceId),
       filterOn("topicStableId", owner.topicId),

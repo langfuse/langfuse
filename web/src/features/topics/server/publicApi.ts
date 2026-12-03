@@ -50,7 +50,7 @@ const SNAPSHOT_MAP_PREFIX = "snap_";
 // candidate selection stays bounded; callers with more can pass `mapId` or timestamps.
 const MAX_DISTINCT_MAP_WINDOWS = 5;
 
-export const toLiveMapId = (ruleId: string) => `${LIVE_MAP_PREFIX}${ruleId}`;
+const toLiveMapId = (ruleId: string) => `${LIVE_MAP_PREFIX}${ruleId}`;
 const toSnapshotMapId = (executionId: string) =>
   `${SNAPSHOT_MAP_PREFIX}${executionId}`;
 
