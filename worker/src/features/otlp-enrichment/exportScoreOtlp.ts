@@ -24,6 +24,7 @@ import {
   getLatencyAndTotalCostForObservationsByTraces,
   getObservationById,
   getObservationsForTrace,
+  getObservationsForTraceFromEventsTable,
   logger,
   validateWebhookURL,
   webhookWhitelistFromEnv,
@@ -206,12 +207,14 @@ async function resolveAppResourceContext(
       id: string;
       parentObservationId?: string | null;
       metadata?: Record<string, unknown> | null;
+      /** True when metadata came from a query that selected it. */
+      metadataLoaded?: boolean;
     };
 
     let byId: Map<string, ObsRow> | null = null;
 
     try {
-      const rows = (await getObservationsForTrace({
+      const legacy = (await getObservationsForTrace({
         traceId,
         projectId,
         includeIO: false,
@@ -219,20 +222,53 @@ async function resolveAppResourceContext(
       })) as ObsRow[];
       // includeIO: false does not select metadata. convertObservation still
       // sets metadata to {}, which is truthy and would skip the root read.
-      byId = new Map(
-        rows.filter((r) => r?.id).map((r) => {
-          const row: ObsRow = {
-            id: r.id,
-            parentObservationId: r.parentObservationId,
-          };
-          return [r.id, row] as const;
-        }),
-      );
+      if (legacy.length > 0) {
+        byId = new Map(
+          legacy.filter((r) => r?.id).map((r) => {
+            const row: ObsRow = {
+              id: r.id,
+              parentObservationId: r.parentObservationId,
+            };
+            return [r.id, row] as const;
+          }),
+        );
+      }
     } catch (listErr) {
       logger.debug(
         "otlp-enrichment: getObservationsForTrace failed; walking parents",
         listErr,
       );
+    }
+
+    // Spans that live only in the events table are invisible to the legacy
+    // list. A trace-level score has no observation id, so it cannot fall
+    // through to getObservationById unless this list finds the root.
+    if (!byId || byId.size === 0) {
+      try {
+        const events = await getObservationsForTraceFromEventsTable({
+          projectId,
+          traceId,
+          selectMetadata: true,
+        });
+        if (events.observations.length > 0) {
+          byId = new Map(
+            events.observations.filter((r) => r?.id).map((r) => {
+              const row: ObsRow = {
+                id: r.id,
+                parentObservationId: r.parentObservationId,
+                metadata: (r.metadata ?? {}) as Record<string, unknown>,
+                metadataLoaded: true,
+              };
+              return [r.id, row] as const;
+            }),
+          );
+        }
+      } catch (eventsErr) {
+        logger.debug(
+          "otlp-enrichment: events-table observation list failed",
+          eventsErr,
+        );
+      }
     }
 
     const loadOne = async (id: string): Promise<ObsRow | null> => {
@@ -284,8 +320,8 @@ async function resolveAppResourceContext(
       if (!current) return fallback;
     }
 
-    // List rows never carry metadata. Read it from the root observation only.
-    if (current.metadata == null) {
+    // Legacy list rows never carry metadata. Events-table rows already do.
+    if (!current.metadataLoaded && current.metadata == null) {
       try {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
         const rootObs = await getObservationById({
