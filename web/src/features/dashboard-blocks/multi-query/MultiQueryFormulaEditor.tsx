@@ -6,6 +6,7 @@ import { EyeIcon, EyeOff, TrashIcon } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { EditorFieldRow } from "./EditorFieldRow";
+import { InlineNameField } from "./InlineNameField";
 import { MultiQueryFormulaInput } from "./MultiQueryFormulaInput";
 
 export function MultiQueryFormulaEditor({
@@ -24,7 +25,36 @@ export function MultiQueryFormulaEditor({
   validationMessage?: string;
 }) {
   return (
-    <section className="border-b pb-4">
+    <section className="flex min-w-0 flex-col gap-3 border-b pb-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <div
+          className={`flex min-w-0 flex-1 items-center ${formula.hidden ? "opacity-50" : ""}`}
+        >
+          <InlineNameField
+            label="Formula name"
+            placeholder="Formula name"
+            value={formula.label}
+            onChange={(label) => onChange({ ...formula, label })}
+          />
+        </div>
+        <IconButton
+          label={
+            formula.hidden ? "Show formula on chart" : "Hide formula from chart"
+          }
+          icon={formula.hidden ? EyeOff : EyeIcon}
+          size="sm"
+          onClick={() => {
+            onChange({ ...formula, hidden: !formula.hidden || undefined });
+            track("multi_query_formula_visibility_changed");
+          }}
+        />
+        <IconButton
+          label="Remove formula"
+          icon={TrashIcon}
+          size="sm"
+          onClick={onRemove}
+        />
+      </div>
       <EditorFieldRow label="Formula">
         <MultiQueryFormulaInput
           tab={tab}
@@ -48,23 +78,6 @@ export function MultiQueryFormulaEditor({
             }}
           />
         </div>
-        <IconButton
-          label={
-            formula.hidden ? "Show formula on chart" : "Hide formula from chart"
-          }
-          icon={formula.hidden ? EyeOff : EyeIcon}
-          size="sm"
-          onClick={() => {
-            onChange({ ...formula, hidden: !formula.hidden || undefined });
-            track("multi_query_formula_visibility_changed");
-          }}
-        />
-        <IconButton
-          label="Remove formula"
-          icon={TrashIcon}
-          size="sm"
-          onClick={onRemove}
-        />
       </EditorFieldRow>
     </section>
   );
