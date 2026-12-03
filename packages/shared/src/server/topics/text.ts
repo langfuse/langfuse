@@ -95,6 +95,11 @@ export async function generateTopicText<T>(
     responseMetadata = metadata;
   };
   try {
+    if (params.abortSignal?.aborted) {
+      throw params.abortSignal.reason instanceof Error
+        ? params.abortSignal.reason
+        : new Error("Topics model request aborted");
+    }
     result =
       isBedrockGPT(params.model) && params.system.some((part) => part.cache)
         ? await invokeWithCache(params, recordResponse)
@@ -326,6 +331,7 @@ async function generateWithConnection<T>(
     // The AI SDK retries 429 and 5xx responses with exponential backoff.
     maxRetries: params.maxRetries ?? 2,
     timeout: params.timeoutMs ?? TIMEOUT_MS,
+    abortSignal: params.abortSignal,
     // Retain wire refusal markers in memory; diagnostics only expose their classification.
     include: { responseBody: true },
     // onEnd runs before structured-output parsing and the output getter can throw.
@@ -598,7 +604,12 @@ async function invokeWithCache(
     method: "POST",
     headers: await bedrockRequestHeaders(params.model, url, region, body),
     body,
-    signal: AbortSignal.timeout(params.timeoutMs ?? TIMEOUT_MS),
+    signal: params.abortSignal
+      ? AbortSignal.any([
+          AbortSignal.timeout(params.timeoutMs ?? TIMEOUT_MS),
+          params.abortSignal,
+        ])
+      : AbortSignal.timeout(params.timeoutMs ?? TIMEOUT_MS),
   });
   // The status lets the Topics error classification tell throttling from auth or input errors.
   if (!response.ok)
@@ -693,6 +704,7 @@ type TopicTextParams<T> = {
   schema: z.ZodType<T>;
   maxOutputTokens: number;
   timeoutMs?: number;
+  abortSignal?: AbortSignal;
   /** AI SDK retries of 429 and 5xx responses; callers with their own backoff pass 0. */
   maxRetries?: number;
   trace?: TraceSinkParams;

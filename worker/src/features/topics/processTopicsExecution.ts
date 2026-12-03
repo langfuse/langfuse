@@ -3,6 +3,7 @@ import type { Span } from "@opentelemetry/api";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { LangfuseNotFoundError } from "@langfuse/shared";
 import {
+  ClickHouseResourceError,
   getCurrentSpan,
   instrumentAsync,
   logger,
@@ -48,7 +49,7 @@ import {
   topicTimeRangeSchema,
   TOPICS_SLICE_MAX_TRACES,
 } from "@langfuse/shared/topics";
-import { prisma } from "@langfuse/shared/src/db";
+import { prisma, type Prisma } from "@langfuse/shared/src/db";
 import {
   nameTopicGroup,
   prepareTopicNamingGroup,
@@ -69,6 +70,7 @@ import {
 import { topicAssignmentRows } from "./assignments";
 import {
   runTopicClustering,
+  TopicsFitSignalError,
   TopicsFitTimeout,
   type TopicFitProfile,
   topicClusterSettings,
@@ -77,6 +79,10 @@ import {
 import { matchTopicContinuity } from "./continuity";
 import { createEventLoopYielder } from "./event-loop";
 import { TopicMetrics } from "./metrics";
+import {
+  isTopicsUpdateShutdownError,
+  TopicsUpdateShutdownError,
+} from "./inFlightUpdates";
 
 type UpdateExecution = TopicExecution & {
   input: Extract<TopicExecution["input"], { operation: "update" }>;
@@ -98,6 +104,12 @@ type FitScope = Pick<
   batchActionId: string | null;
   /** A setup fit on few or not yet all summaries; the next nightly refit replaces it. */
   provisional?: boolean;
+  /** Graceful-shutdown abort signal, honored only before ClickHouse persistence starts. */
+  signal?: AbortSignal;
+  /** 1-based refit attempt counter used to salt topicVersionIds across retries. */
+  attemptNumber?: number;
+  /** When true, clusterFacet leaves failing/resetting the run to its caller for retry. */
+  deferFailure?: (error: unknown) => boolean;
   save: (phase: string) => Promise<void>;
 };
 type AssignmentScope = Pick<FitScope, "projectId" | "embeddingConfig">;
@@ -107,6 +119,70 @@ const MAX_CLUSTERING_ROWS = 20_000;
 // Share of a run's sources that must be readable before its map is published.
 const ASSIGNMENT_COVERAGE = 0.99;
 const MAX_CLUSTERING_BYTES = 256 * 1024 * 1024;
+const MAX_REFIT_ATTEMPTS = 2;
+const MAX_SHUTDOWN_REQUEUES = 5;
+
+const TRANSIENT_STORAGE_ERROR_NAMES = new Set([
+  "PrismaClientKnownRequestError",
+  "PrismaClientUnknownRequestError",
+  "PrismaClientInitializationError",
+  "PrismaClientRustPanicError",
+  "ClickHouseError",
+  "TopicDefinitionReadbackError",
+]);
+
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new TopicsUpdateShutdownError();
+  }
+}
+
+function hasTransientNetworkCode(error: unknown): boolean {
+  let current: unknown = error;
+  for (
+    let depth = 0;
+    depth < 4 && current && typeof current === "object";
+    depth++
+  ) {
+    const record = current as { code?: unknown; cause?: unknown };
+    if (
+      typeof record.code === "string" &&
+      TRANSIENT_NETWORK_CODES.has(record.code)
+    )
+      return true;
+    current = record.cause;
+  }
+  return false;
+}
+
+function isRetriableRefitError(error: unknown): boolean {
+  if (error instanceof LangfuseNotFoundError) return false;
+  if (isTopicsUpdateShutdownError(error)) return false;
+  if (error instanceof TopicsFitTimeout) return false;
+  if (error instanceof TopicsFitSignalError) return true;
+  if (error instanceof TopicsProviderUnavailable) {
+    if (error.blockReason !== null) return false;
+    return error.reason === "timeout" || error.reason === "provider_error";
+  }
+  if (ClickHouseResourceError.is(error)) return true;
+  if (error instanceof Error && TRANSIENT_STORAGE_ERROR_NAMES.has(error.name))
+    return true;
+  return hasTransientNetworkCode(error);
+}
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Topics processing failed.";
@@ -288,7 +364,14 @@ async function clusterFacet(
     ...(scope.provisional ? { provisional: true } : {}),
     // Interrupted fits read it back to count the right trigger.
     ...(attempt?.config.refresh === true ? { refresh: true } : {}),
+    ...(scope.attemptNumber !== undefined
+      ? { refitAttempt: scope.attemptNumber }
+      : {}),
+    ...(typeof attempt?.config.shutdownRequeues === "number"
+      ? { shutdownRequeues: attempt.config.shutdownRequeues }
+      : {}),
   };
+  throwIfAborted(scope.signal);
   let run =
     attempt?.status === "pending"
       ? await saveTopicRun({ ...attempt, config })
@@ -314,6 +397,7 @@ async function clusterFacet(
     metrics.result("clustering", progress.outcome);
     return;
   }
+  throwIfAborted(scope.signal);
   run = await saveTopicRun({
     ...run,
     status: "running",
@@ -321,6 +405,7 @@ async function clusterFacet(
     finishedAt: null,
     error: null,
   });
+  let persisting = false;
   try {
     metrics.clusteringWorkload(
       summaries.length,
@@ -341,6 +426,7 @@ async function clusterFacet(
               runTopicClustering(
                 summaries.map((row) => row.embedding),
                 numericConfig,
+                scope.signal,
               ),
             "numerical",
           );
@@ -354,6 +440,7 @@ async function clusterFacet(
         }
       },
     );
+    throwIfAborted(scope.signal);
     const coordinates = new Map(
       summaries
         .map((row, index) => [row.traceId, numeric.coordinates[index]])
@@ -362,6 +449,7 @@ async function clusterFacet(
             typeof entry[0] === "string" && Array.isArray(entry[1]),
         ),
     );
+    const attemptNonce = scope.attemptNumber ?? 1;
     const prototypes =
       numeric.status === "no_topics"
         ? []
@@ -370,12 +458,18 @@ async function clusterFacet(
             (await buildTopicPrototypes(summaries, numeric.labels)).map(
               (prototype) => ({
                 ...prototype,
-                id: topicHash([run.id, prototype.id]).slice(0, 48),
+                id: topicHash(
+                  attemptNonce > 1
+                    ? [run.id, attemptNonce, prototype.id]
+                    : [run.id, prototype.id],
+                ).slice(0, 48),
               }),
             ),
           );
+    throwIfAborted(scope.signal);
     if (prototypes.length === 0) {
       metrics.result("clustering", "no_topics");
+      persisting = true;
       await assignSummaries(
         metrics,
         scope,
@@ -421,6 +515,7 @@ async function clusterFacet(
         topicVersionId: string | null;
       }[] = [];
       for (let start = 0; start < previousTraceIds.length; start += 1000) {
+        throwIfAborted(scope.signal);
         const traceIds = previousTraceIds.slice(start, start + 1000);
         const previousAssignments = await readTopicAssignments(
           scope.projectId,
@@ -511,6 +606,7 @@ async function clusterFacet(
         });
     }
     for (const group of evidence) {
+      throwIfAborted(scope.signal);
       const retained = reused.get(group.id);
       if (retained) {
         topics.push(retained);
@@ -562,6 +658,7 @@ async function clusterFacet(
                     value,
                   ).toNumber();
               },
+              scope.signal,
             );
             return {
               ...label,
@@ -618,6 +715,10 @@ async function clusterFacet(
       if (label && label.name === renamedFrom.get(group.id)?.name)
         metrics.result("naming", "name_kept");
     }
+    throwIfAborted(scope.signal);
+    // Once ClickHouse definitions and assignments start persisting, finish
+    // publication inside the shutdown grace window instead of aborting mid-write.
+    persisting = true;
     run = await saveTopicRun({ ...run, topics });
     // Readback returns the persisted classifier precision before creating any memberships.
     await assignSummaries(
@@ -644,6 +745,11 @@ async function clusterFacet(
     progress.error = run.error;
   } catch (error) {
     if (error instanceof LangfuseNotFoundError) throw error;
+    if (
+      !persisting &&
+      (isTopicsUpdateShutdownError(error) || scope.deferFailure?.(error))
+    )
+      throw error;
     try {
       await saveTopicRun({
         ...run,
@@ -669,9 +775,10 @@ async function nameGroupAvoidingConflicts(
   group: Parameters<typeof nameTopicGroup>[1],
   metadata: Record<string, unknown> & { run_id: string },
   onCost: (costDetails: Record<string, number>) => void,
+  signal?: AbortSignal,
 ) {
   const nameGroup = (conflict?: NamingConflict) =>
-    nameTopicGroup(models, group, metadata, conflict, onCost);
+    nameTopicGroup(models, group, metadata, conflict, onCost, signal);
   let { output: label } = await nameGroup();
   const conflict = named.get(label.name.toLowerCase());
   if (conflict) {
@@ -680,6 +787,7 @@ async function nameGroupAvoidingConflicts(
     label = await nameGroup(conflict).then(
       ({ output }) => output,
       (error: unknown) => {
+        if (signal?.aborted) throw error;
         metrics.error("naming", error);
         return label;
       },
@@ -1089,36 +1197,85 @@ async function continuedMap(
  * stored on it, continuing the rule's published map of the facet. Summaries
  * stored while the fit runs join the map with the next refit.
  */
-export async function processTopicRuleRefit({
-  projectId,
-  runId,
-}: {
-  projectId: string;
-  runId: string;
-}): Promise<void> {
-  const run = await getTopicRun(projectId, runId);
+export async function processTopicRuleRefit(
+  {
+    projectId,
+    runId,
+  }: {
+    projectId: string;
+    runId: string;
+  },
+  options?: {
+    signal?: AbortSignal;
+    attempt?: number;
+    maxAttempts?: number;
+  },
+): Promise<void> {
+  const signal = options?.signal;
+  throwIfAborted(signal);
+  let run = await getTopicRun(projectId, runId);
   // Rule and its runs may have been deleted while this job was queued.
   if (!run?.ruleId) return;
+  const ruleId = run.ruleId;
+  let storedAttempt = 0;
+  if (
+    typeof run.config.refitAttempt === "number" &&
+    Number.isInteger(run.config.refitAttempt) &&
+    run.config.refitAttempt >= 0
+  ) {
+    storedAttempt = run.config.refitAttempt;
+  } else if (run.status === "running") {
+    storedAttempt = 1;
+  }
+  const shutdownRequeues =
+    typeof run.config.shutdownRequeues === "number" &&
+    Number.isInteger(run.config.shutdownRequeues) &&
+    run.config.shutdownRequeues >= 0
+      ? run.config.shutdownRequeues
+      : 0;
   if (run.status === "running") {
-    // A replayed job would rename the saved topics; the next slot refits instead.
-    // Only a run still running is failed and counted, never one that finished meanwhile.
-    const { count } = await prisma.topicClusteringRun.updateMany({
-      where: { projectId, id: runId, status: "running" },
-      data: {
-        status: "failed",
-        error: "Interrupted; the next nightly refit replaces it.",
-        finishedAt: new Date(),
-      },
-    });
-    if (count)
-      new TopicMetrics().ruleFit(
-        "interrupted",
-        run.config.refresh === true ? "manual" : "automatic",
-      );
-    return;
+    // Runs interrupted before ClickHouse persistence have empty topicVersionIds
+    // and can be retried cleanly with a fresh attempt nonce in topicVersionId.
+    if (run.topics.length === 0 && storedAttempt < MAX_REFIT_ATTEMPTS) {
+      const { count } = await prisma.topicClusteringRun.updateMany({
+        where: {
+          projectId,
+          id: runId,
+          status: "running",
+          topicVersionIds: { isEmpty: true },
+        },
+        data: {
+          status: "pending",
+          error: null,
+          finishedAt: null,
+        },
+      });
+      if (!count) return;
+      run = { ...run, status: "pending", error: null, finishedAt: null };
+    } else {
+      // Runs with persisted definitions or exhausted attempts are failed instead
+      // of risking duplicate assignments or unbounded retries; the next slot refits.
+      const { count } = await prisma.topicClusteringRun.updateMany({
+        where: { projectId, id: runId, status: "running" },
+        data: {
+          status: "failed",
+          error: "Interrupted; the next nightly refit replaces it.",
+          finishedAt: new Date(),
+        },
+      });
+      if (count)
+        new TopicMetrics().ruleFit(
+          "interrupted",
+          run.config.refresh === true ? "manual" : "automatic",
+        );
+      return;
+    }
   }
   if (run.status !== "pending") return;
-  const ruleId = run.ruleId;
+  const attemptNumber = storedAttempt + 1;
+  const canRetryJob =
+    (options?.attempt ?? 0) + 1 < (options?.maxAttempts ?? 1) &&
+    attemptNumber < MAX_REFIT_ATTEMPTS;
   const metrics = new TopicMetrics();
   const startedAt = performance.now();
   let failure: unknown;
@@ -1150,6 +1307,7 @@ export async function processTopicRuleRefit({
         "langfuse.topics.facet_version": run.facetVersion,
       });
       try {
+        throwIfAborted(signal);
         const rule = await getTopicRule(projectId, ruleId);
         if (!rule) {
           deleted = true;
@@ -1166,6 +1324,7 @@ export async function processTopicRuleRefit({
           run.facetVersion,
         );
         if (!facet) throw new Error("Facet version not found in this project.");
+        throwIfAborted(signal);
         const { summaries, timeRange } = await refitCohort({
           projectId,
           filter: rule.filter,
@@ -1173,6 +1332,7 @@ export async function processTopicRuleRefit({
           embeddingConfig,
           scheduled: topicTimeRangeSchema.parse(run.config.timeRange),
         });
+        throwIfAborted(signal);
         const previous = await continuedMap(projectId, ruleId, facet);
         countSummaries(progress, summaries);
         progress.counts.requested = summaries.length;
@@ -1192,6 +1352,10 @@ export async function processTopicRuleRefit({
             provisional: run.config.provisional === true,
             ruleId,
             batchActionId: null,
+            signal,
+            attemptNumber,
+            deferFailure: (error) =>
+              canRetryJob && isRetriableRefitError(error),
             save: async () => {
               if (!(await getTopicRule(projectId, ruleId)))
                 throw new LangfuseNotFoundError(
@@ -1212,6 +1376,84 @@ export async function processTopicRuleRefit({
         if (error instanceof LangfuseNotFoundError) {
           deleted = true;
           return;
+        }
+        if (
+          isTopicsUpdateShutdownError(error) &&
+          shutdownRequeues < MAX_SHUTDOWN_REQUEUES
+        ) {
+          const latest = await getTopicRun(projectId, runId);
+          if (latest?.status === "pending") {
+            throw error;
+          }
+          if (latest?.status === "running" && latest.topics.length === 0) {
+            const { count } = await prisma.topicClusteringRun.updateMany({
+              where: {
+                projectId,
+                id: runId,
+                status: "running",
+                topicVersionIds: { isEmpty: true },
+              },
+              data: {
+                status: "pending",
+                config: {
+                  ...latest.config,
+                  refitAttempt: storedAttempt,
+                  shutdownRequeues: shutdownRequeues + 1,
+                } as Prisma.InputJsonValue,
+                error: null,
+                finishedAt: null,
+              },
+            });
+            if (count) throw error;
+            deleted = true;
+            return;
+          }
+          if (
+            !latest ||
+            latest.status === "completed" ||
+            latest.status === "skipped"
+          ) {
+            deleted = true;
+            return;
+          }
+        }
+        if (canRetryJob && isRetriableRefitError(error)) {
+          const latest = await getTopicRun(projectId, runId);
+          if (latest?.status === "pending") {
+            logger.warn("Topics rule refit failed; retrying", {
+              projectId,
+              ruleId,
+              runId,
+              attempt: attemptNumber,
+              error: errorMessage(error),
+            });
+            throw error;
+          }
+          if (latest?.status === "running" && latest.topics.length === 0) {
+            const { count } = await prisma.topicClusteringRun.updateMany({
+              where: {
+                projectId,
+                id: runId,
+                status: "running",
+                topicVersionIds: { isEmpty: true },
+              },
+              data: {
+                status: "pending",
+                error: null,
+                finishedAt: null,
+              },
+            });
+            if (count) {
+              logger.warn("Topics rule refit failed; retrying", {
+                projectId,
+                ruleId,
+                runId,
+                attempt: attemptNumber,
+                error: errorMessage(error),
+              });
+              throw error;
+            }
+          }
         }
         progress.outcome = "failed";
         failure = error;

@@ -28,6 +28,18 @@ export class TopicsFitTimeout extends Error {
   }
 }
 
+export class TopicsFitSignalError extends Error {
+  constructor(
+    readonly signal: NodeJS.Signals,
+    errorOutput: string,
+  ) {
+    super(
+      `Topics numerical fit failed (exit code null, signal ${signal}): ${errorOutput}`,
+    );
+    this.name = "TopicsFitSignalError";
+  }
+}
+
 // Linux only; the clock tick is USER_HZ, 100 on every supported platform.
 function childCpuMs(pid: number | undefined): number | null {
   try {
@@ -77,7 +89,13 @@ process.stdin.on("end", () => {
 export async function runTopicClustering(
   embeddings: number[][],
   settings: TopicClusteringSettings,
+  signal?: AbortSignal,
 ): Promise<NumericResult & { profile: TopicFitProfile }> {
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error
+      ? signal.reason
+      : new Error("Topics numerical fit aborted");
+  }
   const payload = JSON.stringify({ embeddings, ...settings });
   return await new Promise((resolveResult, reject) => {
     const child = spawn(
@@ -86,6 +104,9 @@ export async function runTopicClustering(
       {
         env: { NODE_ENV: "production" },
         stdio: ["pipe", "pipe", "pipe"],
+        // Isolate the fit child in its own process group so dumb-init SIGTERM
+        // does not kill it directly and the parent controls teardown.
+        detached: true,
       },
     );
     let output = "";
@@ -103,18 +124,56 @@ export async function runTopicClustering(
     // per-member space without imposing a second, implicit cohort-size limit.
     const maximumOutputLength = 4096 + embeddings.length * 256;
     let outputExceeded = false;
-    const timeout = setTimeout(() => {
+    let settled = false;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const clearTimer = () => {
+      if (timeout !== undefined) {
+        clearTimeout(timeout);
+        timeout = undefined;
+      }
+    };
+    const killChild = (sig: NodeJS.Signals) => {
+      if (child.pid && process.platform !== "win32") {
+        try {
+          process.kill(-child.pid, sig);
+          return;
+        } catch {
+          // Process group may already have exited; fall back to direct kill.
+        }
+      }
+      child.kill(sig);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimer();
+      killChild("SIGKILL");
+      reject(
+        signal?.reason instanceof Error
+          ? signal.reason
+          : new Error("Topics numerical fit aborted"),
+      );
+    };
+    const cleanup = () => {
+      clearTimer();
+      signal?.removeEventListener("abort", onAbort);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       profile.wallMs = performance.now() - startedAt;
       profile.cpuMs = childCpuMs(child.pid);
       reject(new TopicsFitTimeout(profile));
-      child.kill("SIGKILL");
+      killChild("SIGKILL");
     }, FIT_DEADLINE_MS);
     child.stdout.on("data", (data: Buffer) => {
       if (outputExceeded) return;
       output += data.toString();
       if (output.length > maximumOutputLength) {
         outputExceeded = true;
-        child.kill("SIGKILL");
+        killChild("SIGKILL");
       }
     });
     child.stderr.on("data", (data: Buffer) => {
@@ -128,11 +187,15 @@ export async function runTopicClustering(
       }
     });
     child.on("error", (error) => {
-      clearTimeout(timeout);
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(error);
     });
-    child.on("close", (code, signal) => {
-      clearTimeout(timeout);
+    child.on("close", (code, closeSignal) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       errorOutput = `${errorOutput}${pendingStderr}`.slice(-4000);
       profile.wallMs = performance.now() - startedAt;
       if (outputExceeded) {
@@ -141,9 +204,13 @@ export async function runTopicClustering(
       }
       if (code !== 0) {
         // A kill (e.g. out of memory) leaves no stderr; the signal names it.
+        if (code === null && closeSignal !== null) {
+          reject(new TopicsFitSignalError(closeSignal, errorOutput));
+          return;
+        }
         reject(
           new Error(
-            `Topics numerical fit failed (exit code ${code}, signal ${signal}): ${errorOutput}`,
+            `Topics numerical fit failed (exit code ${code}, signal ${closeSignal}): ${errorOutput}`,
           ),
         );
         return;
