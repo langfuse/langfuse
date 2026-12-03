@@ -400,6 +400,50 @@ describe("SCIM Groups API", () => {
       expect(memberIds(res.body)).toEqual([bob]);
     });
 
+    it.each([
+      ["single quotes", (id: string) => `members[value eq '${id}']`],
+      [
+        "an or filter",
+        (id: string) => `members[value eq "${id}" or value eq "x"]`,
+      ],
+      ["a display filter", () => `members[display eq "Bob"]`],
+      ["a sub-attribute", () => "members.value"],
+    ])(
+      "rejects %s on a members path and keeps the members",
+      async (_name, path) => {
+        const created = await createGroup({
+          displayName: uniqueName("patch"),
+          members: [{ value: alice }, { value: bob }],
+        });
+        for (const op of ["remove", "add", "replace"]) {
+          const res = await patchGroup(created.body.id, [
+            { op, path: path(alice), value: [{ value: alice }] },
+          ]);
+          expect(res.status).toBe(400);
+        }
+        const bare = await patchGroup(created.body.id, [
+          { op: "remove", path: path(alice) },
+        ]);
+        expect(bare.status).toBe(400);
+        const after = await makeAPICall<ScimGroup>(
+          "GET",
+          `/api/public/scim/Groups/${created.body.id}`,
+          undefined,
+          auth(),
+        );
+        expect(memberIds(after.body)).toEqual([alice, bob].sort());
+      },
+    );
+
+    it("treats a null path as a pathless op", async () => {
+      const created = await createGroup({ displayName: uniqueName("patch") });
+      const res = await patchGroup(created.body.id, [
+        { op: "replace", path: null, value: { members: [{ value: alice }] } },
+      ]);
+      expect(res.status).toBe(200);
+      expect(memberIds(res.body)).toEqual([alice]);
+    });
+
     it("removes members listed in value (Entra) and leaves the rest", async () => {
       const created = await createGroup({
         displayName: uniqueName("patch"),
@@ -542,28 +586,6 @@ describe("SCIM Groups API", () => {
       ]);
       expect(flagged.status).toBe(200);
       expect(memberIds(flagged.body)).toEqual([carol]);
-    });
-
-    it("accepts a schema-qualified group attribute path", async () => {
-      const created = await createGroup({
-        displayName: uniqueName("qualified"),
-        members: [{ value: alice }, { value: bob }],
-      });
-      const renamed = uniqueName("qualified-renamed");
-      const updated = await patchGroup(created.body.id, [
-        {
-          op: "replace",
-          path: `${GROUP_SCHEMA}:displayName`,
-          value: renamed,
-        },
-        {
-          op: "remove",
-          path: `${GROUP_SCHEMA}:members[value eq "${bob}"]`,
-        },
-      ]);
-      expect(updated.status).toBe(200);
-      expect(updated.body.displayName).toBe(renamed);
-      expect(memberIds(updated.body)).toEqual([alice]);
     });
   });
 

@@ -180,10 +180,6 @@ langfuse/
   `pnpm run openapi:check`.
 - Cross-package refactors: `pnpm run lint`, `pnpm run typecheck`, and targeted
   tests for impacted packages.
-- `web/**`, `packages/shared/**`, or `worker/**` code changes: `pnpm exec knip --production`
-  and `pnpm exec knip`. Those are the two CI knip steps. There is no `pnpm knip`
-  script, and lint, typecheck, and tests do not see an unused file or export.
-  Quote a clean run; one finding fails the branch.
 - Client-bundle soundness: CI scans every prod web build
   (`pnpm run scan:client-bundle`) for minifier-dropped bindings and Node-only
   globals leaking into browser chunks — the SWC dropped-binding class ships
@@ -211,6 +207,9 @@ A check that passed is not always a check that ran:
   switching a worktree between branches, run
   `pnpm --filter=shared run db:generate && pnpm --filter=shared run build`
   first, or typecheck reports on the previous branch's source.
+- `pnpm exec knip` is a required check in `pipeline.yml` with no `package.json`
+  script, so it is easy to never run locally. Unused files and exports under
+  `web/**`, `packages/shared/**` and `worker/**` fail it.
 - No check loads a page, so a rendering change is only verified once somebody
   looks at it — but that somebody need not be you. Drive a browser when you are
   genuinely uncertain: a layout that may reflow, a flow that carries state, an

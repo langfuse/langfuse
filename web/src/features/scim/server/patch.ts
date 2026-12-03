@@ -11,9 +11,9 @@ export type ScimPatchOperation = {
   value?: unknown;
 };
 
-export type ScimPatchAttribute = {
+export type ScimPatchChange = {
   op: ScimPatchOp;
-  attribute: string;
+  path: string;
   value?: unknown;
 };
 
@@ -22,7 +22,7 @@ const patchRequestSchema = z.object({
   Operations: z.array(
     z.object({
       op: z.string(),
-      path: z.string().optional(),
+      path: z.string().nullish(),
       value: z.unknown().optional(),
     }),
   ),
@@ -43,7 +43,13 @@ function scimOp(op: string): ScimPatchOp {
 
 export function parseScimPatch(body: unknown): ScimPatchOperation[] {
   const parsed = patchRequestSchema.safeParse(body);
-  if (!parsed.success || !parsed.data.schemas.includes(SCIM_PATCH_SCHEMA)) {
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new InvalidRequestError(
+      `Invalid PATCH request: '${issue.path.join(".")}' ${issue.message}`,
+    );
+  }
+  if (!parsed.data.schemas.includes(SCIM_PATCH_SCHEMA)) {
     throw new InvalidRequestError(
       `Request body must include 'schemas' with '${SCIM_PATCH_SCHEMA}'.`,
     );
@@ -55,36 +61,21 @@ export function parseScimPatch(body: unknown): ScimPatchOperation[] {
   }));
 }
 
-function attributeName(path: string) {
-  const segment = path.split(":").at(-1) ?? path;
-  return segment.split(/[.[]/)[0];
-}
-
-export function scimPatchAttributes(
+// `{ value: { active: false } }` becomes one change with path `active`.
+export function scimPatchChanges(
   operation: ScimPatchOperation,
-): ScimPatchAttribute[] {
-  if (operation.path !== undefined) {
-    return [
-      {
-        op: operation.op,
-        attribute: attributeName(operation.path),
-        value: operation.value,
-      },
-    ];
-  }
+): ScimPatchChange[] {
+  const { op, path, value } = operation;
+  if (path !== undefined) return [{ op, path, value }];
   if (
-    operation.op === "remove" ||
-    operation.value === null ||
-    typeof operation.value !== "object" ||
-    Array.isArray(operation.value)
+    op === "remove" ||
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value)
   ) {
     throw new InvalidRequestError(
       "A PATCH op without a path needs an object value",
     );
   }
-  return Object.entries(operation.value).map(([attribute, value]) => ({
-    op: operation.op,
-    attribute,
-    value,
-  }));
+  return Object.entries(value).map(([path, value]) => ({ op, path, value }));
 }

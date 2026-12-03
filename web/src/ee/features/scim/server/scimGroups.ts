@@ -9,8 +9,8 @@ import {
 } from "@/src/features/scim/server/scimGroups";
 import {
   parseScimPatch,
-  scimPatchAttributes,
-  type ScimPatchAttribute,
+  scimPatchChanges,
+  type ScimPatchChange,
   type ScimPatchOperation,
 } from "@/src/features/scim/server/patch";
 import {
@@ -29,7 +29,6 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 // Callers must run authorizeScimGroupsRequest (auth + entitlement) first.
 
 const SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
-const SCIM_GROUP_ATTRIBUTE_PREFIX = `${SCIM_GROUP_SCHEMA}:`.toLowerCase();
 const SCIM_LIST_RESPONSE_SCHEMA =
   "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 
@@ -267,13 +266,6 @@ async function transactOrConflict<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   }
 }
 
-function groupAttributePath(path: string) {
-  if (path.toLowerCase().startsWith(SCIM_GROUP_ATTRIBUTE_PREFIX)) {
-    return path.slice(SCIM_GROUP_ATTRIBUTE_PREFIX.length).trim();
-  }
-  return path;
-}
-
 function readScimGroup(body: Record<string, unknown>) {
   return {
     displayName: requireDisplayName(body.displayName),
@@ -396,10 +388,10 @@ async function applyGroupAttribute(
   tx: Tx,
   orgId: string,
   groupId: string,
-  update: ScimPatchAttribute,
-  path?: string,
+  update: ScimPatchChange,
+  pathless: boolean,
 ) {
-  switch (update.attribute.toLowerCase()) {
+  switch (update.path.toLowerCase()) {
     case "members": {
       const userIds =
         update.value === undefined || update.value === null
@@ -443,10 +435,11 @@ async function applyGroupAttribute(
       });
       return;
     default:
-      if (path) {
+      // Okta's pathless ops also carry `id`.
+      if (!pathless) {
         throw new ScimError(
           400,
-          `Unsupported PATCH path: ${path}`,
+          `Unsupported PATCH path: ${update.path}`,
           "invalidPath",
         );
       }
@@ -459,40 +452,26 @@ async function applyPatchOperation(
   groupId: string,
   operation: ScimPatchOperation,
 ) {
-  const rawPath = operation.path?.trim();
-  const path = rawPath ? groupAttributePath(rawPath) : undefined;
-
-  if (!path) {
-    if (operation.op === "remove") {
-      throw new ScimError(400, "remove requires a path", "noTarget");
-    }
-    const value = operation.value;
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
+  const filteredMember = operation.path?.match(MEMBER_FILTER_PATH);
+  if (filteredMember) {
+    if (operation.op !== "remove") {
       throw new ScimError(
         400,
-        "A PATCH op without path must have an object value",
-        "invalidValue",
+        "Only 'remove' is supported on a filtered members path",
+        "invalidPath",
       );
     }
-  } else {
-    const filteredMember = path.match(MEMBER_FILTER_PATH);
-    if (filteredMember) {
-      if (operation.op !== "remove") {
-        throw new ScimError(
-          400,
-          "Only 'remove' is supported on a filtered members path",
-          "invalidPath",
-        );
-      }
-      await removeGroupMembers(tx, { groupId, userIds: [filteredMember[1]] });
-      return;
-    }
+    await removeGroupMembers(tx, { groupId, userIds: [filteredMember[1]] });
+    return;
   }
-
-  for (const update of scimPatchAttributes(
-    path ? { ...operation, path } : { ...operation, path: undefined },
-  )) {
-    await applyGroupAttribute(tx, orgId, groupId, update, path);
+  for (const update of scimPatchChanges(operation)) {
+    await applyGroupAttribute(
+      tx,
+      orgId,
+      groupId,
+      update,
+      operation.path === undefined,
+    );
   }
 }
 

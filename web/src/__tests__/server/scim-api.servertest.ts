@@ -1516,14 +1516,6 @@ describe("SCIM API", () => {
         ]);
         expect(profile.status).toBe(200);
         expect(await membershipRole(testUserId)).toBe("MEMBER");
-        expect(
-          (
-            await prisma.user.findUnique({
-              where: { id: testUserId },
-              select: { name: true },
-            })
-          )?.name,
-        ).toBe("Pvlo");
 
         const appRole = await patchUser(testUserId, [
           {
@@ -1546,6 +1538,94 @@ describe("SCIM API", () => {
         ]);
         expect(disabled.status).toBe(204);
         expect(await membershipRole(testUserId)).toBeUndefined();
+      });
+
+      const createMember = async (name: string) => {
+        const email = `member.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            userName: email,
+            displayName: name,
+            roles: ["MEMBER"],
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        return created.body.id;
+      };
+
+      it.each([
+        [
+          "a null path",
+          { op: "replace", path: null, value: { active: false } },
+        ],
+        [
+          "an empty path",
+          { op: "replace", path: "", value: { active: false } },
+        ],
+      ])("deprovisions with %s", async (_name, operation) => {
+        const userId = await createMember("Path Shapes");
+        const res = await patchUser(userId, [operation]);
+        expect(res.status).toBe(204);
+        expect(await membershipRole(userId)).toBeUndefined();
+      });
+
+      it("names the invalid field instead of blaming schemas", async () => {
+        const userId = await createMember("Bad Op");
+        const res = await patchUser(userId, [{ op: 5, value: {} }]);
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toContain("Operations.0.op");
+      });
+
+      it.each([
+        "nickName",
+        "urn:ietf:params:scim:schemas:core:2.0:User",
+        'roles[value eq "ADMIN"]',
+      ])("rejects the unsupported PATCH path %s", async (path) => {
+        const userId = await createMember("Unknown Path");
+        const res = await patchUser(userId, [
+          { op: "replace", path, value: { active: false } },
+        ]);
+        expect(res.status).toBe(400);
+        expect(await membershipRole(userId)).toBe("MEMBER");
+      });
+
+      it("returns the same 404 for an unknown id and an out-of-org user", async () => {
+        const outsider = await prisma.user.create({
+          data: { email: `out.${randomUUID().substring(0, 8)}@example.com` },
+        });
+        try {
+          for (const id of [outsider.id, randomUUID()]) {
+            for (const [method, body] of [
+              ["GET", undefined],
+              ["DELETE", undefined],
+              [
+                "PATCH",
+                {
+                  schemas: [patchSchema],
+                  Operations: [
+                    { op: "replace", path: "displayName", value: "Forged" },
+                  ],
+                },
+              ],
+            ] as const) {
+              const res = await makeAPICall(
+                method,
+                `/api/public/scim/Users/${id}`,
+                body,
+                auth(),
+              );
+              expect(res.status).toBe(404);
+              expect(res.body).toMatchObject({ detail: "User not found" });
+            }
+          }
+        } finally {
+          await prisma.user.delete({ where: { id: outsider.id } });
+        }
       });
 
       it("follows Entra PUT: role object and string active", async () => {
@@ -1578,14 +1658,6 @@ describe("SCIM API", () => {
         );
         expect(promoted.status).toBe(200);
         expect(await membershipRole(testUserId)).toBe("ADMIN");
-        expect(
-          (
-            await prisma.user.findUnique({
-              where: { id: testUserId },
-              select: { name: true },
-            })
-          )?.name,
-        ).toBe("Entra Put");
 
         const disabled = await makeAPICall<{ id: string }>(
           "PUT",

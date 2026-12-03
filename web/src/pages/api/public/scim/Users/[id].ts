@@ -14,6 +14,7 @@ import { Prisma, prisma, type User, type Role } from "@langfuse/shared/src/db";
 import { logger, withSerializableRetry } from "@langfuse/shared/src/server";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
+  InvalidRequestError,
   isBaseError,
   LangfuseConflictError,
   hasEntitlementBasedOnPlan,
@@ -34,9 +35,34 @@ import {
   toScimUser,
 } from "@/src/features/scim/server/user";
 
-async function renameUser(user: User, name: string | undefined) {
-  if (!name || name === user.name) return user;
-  return prisma.user.update({ where: { id: user.id }, data: { name } });
+type ScimTarget = {
+  user: User;
+  orgId: string;
+  apiKeyId: string;
+  ctx: AuthorizationContext | undefined;
+};
+
+// Members of the caller's org only, unless re-provisioning (`active: true`).
+async function findTargetUser(
+  userId: string,
+  orgId: string,
+  allowNonMember: boolean,
+) {
+  return prisma.user.findFirst({
+    where: {
+      id: userId,
+      ...(!allowNonMember && { organizationMemberships: { some: { orgId } } }),
+    },
+  });
+}
+
+function parseJsonBody(body: unknown) {
+  if (typeof body !== "string" || !body) return body;
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new InvalidRequestError("Invalid JSON body");
+  }
 }
 
 type ProvisionOutcome =
@@ -369,53 +395,46 @@ export default async function handler(
     `[SCIM] Received request for /api/public/scim/Users/[id] with method ${req.method} for orgId ${authCheck.scope.orgId} and userId ${req.query.id}`,
   );
 
-  // First, check if the user exists in the system at all
-  const user = await prisma.user.findUnique({
-    where: {
-      id: req.query.id as string,
-    },
-  });
-
-  if (!user) {
-    return res.status(404).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "User not found",
-      status: 404,
-    });
-  }
-
-  // Route to the appropriate handler based on HTTP method
   try {
+    const body = parseJsonBody(req.body);
+    const patch = req.method === "PATCH" ? readUserPatch(body) : undefined;
+    const resource = req.method === "PUT" ? readScimUser(body) : undefined;
+    if (resource && !resource.schemas.includes(SCIM_USER_SCHEMA)) {
+      throw new InvalidRequestError(
+        `Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
+      );
+    }
+    const reprovisioning =
+      patch?.active === true ||
+      (resource !== undefined && readActive(resource.active) === true);
+    const user = await findTargetUser(
+      req.query.id as string,
+      authCheck.scope.orgId,
+      reprovisioning,
+    );
+    if (!user) {
+      return res.status(404).json({
+        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+        detail: "User not found",
+        status: 404,
+      });
+    }
+    const target: ScimTarget = {
+      user,
+      orgId: authCheck.scope.orgId,
+      apiKeyId: authCheck.scope.apiKeyId,
+      ctx: authCheck.ctx,
+    };
+
     switch (req.method) {
       case "PATCH":
-        return await handlePatch(
-          req,
-          res,
-          user,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
-          authCheck.ctx,
-        );
+        return await handlePatch(res, patch!, target);
       case "PUT":
-        return await handlePut(
-          req,
-          res,
-          user,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
-          authCheck.ctx,
-        );
+        return await handlePut(res, resource!, target);
       case "GET":
-        return handleGet(req, res, user, authCheck.scope.orgId);
+        return res.status(200).json(toScimUser(user));
       case "DELETE":
-        return await handleDelete(
-          req,
-          res,
-          user,
-          authCheck.scope.orgId,
-          authCheck.scope.apiKeyId,
-          authCheck.ctx,
-        );
+        return await handleDelete(res, target);
       default:
         // This should never happen due to the check at the beginning
         return res.status(405).json({
@@ -443,75 +462,12 @@ export default async function handler(
 // Resolve the caller organization's membership for `userId`. When the user is
 // not a member, write a 404 that never echoes any of the user's attributes and
 // return null.
-async function requireOrgMembership(
-  res: NextApiResponse,
-  orgId: string,
-  userId: string,
-) {
-  const orgMembership = await prisma.organizationMembership.findFirst({
-    where: { orgId, userId },
-  });
-  if (!orgMembership) {
-    res.status(404).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: "User not found in organization",
-      status: 404,
-    });
-    return null;
-  }
-  return orgMembership;
-}
-
 // GET - Retrieve a specific user
-async function handleGet(
-  req: NextApiRequest,
-  res: NextApiResponse,
-  user: User,
-  orgId: string,
-) {
-  // For GET operations, verify the user is a member of the organization.
-  if (!(await requireOrgMembership(res, orgId, user.id))) {
-    return;
-  }
-
-  // Transform to SCIM format
-  // With NextJS 15, we can't return NextApiResponse objects anymore
-  res.status(200).json(toScimUser(user));
-}
-
-// PATCH - Provision, deprovision, or change the organization role
 async function handlePatch(
-  req: NextApiRequest,
   res: NextApiResponse,
-  user: User,
-  orgId: string,
-  apiKeyId: string,
-  ctx: AuthorizationContext | undefined,
+  { active, role }: ReturnType<typeof readUserPatch>,
+  { user, orgId, apiKeyId, ctx }: ScimTarget,
 ) {
-  let body = req.body;
-
-  // Check if body is a string and parse it
-  if (typeof body === "string") {
-    try {
-      body = JSON.parse(body);
-    } catch (error) {
-      logger.warn("[SCIM] Failed to parse JSON body", error);
-      return res.status(400).json({
-        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-        detail: "Invalid JSON body",
-        status: 400,
-      });
-    }
-  }
-
-  const { active, role, name } = readUserPatch(body);
-
-  if (active !== true && !(await requireOrgMembership(res, orgId, user.id))) {
-    return;
-  }
-
-  const current = await renameUser(user, name);
-
   if (active === false) {
     await deprovisionOrReject(user.id, orgId, apiKeyId, user.email, ctx);
     logger.info(
@@ -533,56 +489,16 @@ async function handlePatch(
     logScimProvision(outcome, user.id, orgId, "PATCH");
   }
 
-  await handleGet(req, res, current, orgId);
+  res.status(200).json(toScimUser(user));
 }
 
 // PUT - Update user details
 async function handlePut(
-  req: NextApiRequest,
   res: NextApiResponse,
-  user: User,
-  orgId: string,
-  apiKeyId: string,
-  ctx: AuthorizationContext | undefined,
+  resource: ReturnType<typeof readScimUser>,
+  { user, orgId, apiKeyId, ctx }: ScimTarget,
 ) {
-  let body = req.body;
-
-  // Check if body is a string and parse it
-  if (typeof body === "string") {
-    try {
-      body = JSON.parse(body);
-    } catch (error) {
-      logger.warn("[SCIM] Failed to parse JSON body", error);
-      return res.status(400).json({
-        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-        detail: "Invalid JSON body",
-        status: 400,
-      });
-    }
-  }
-
-  const resource = readScimUser(body);
-  if (!resource.schemas.includes(SCIM_USER_SCHEMA)) {
-    logger.warn(
-      `[SCIM] Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
-      body,
-    );
-    return res.status(400).json({
-      schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-      detail: `Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
-      status: 400,
-    });
-  }
-
-  // A caller may only observe or mutate a user already tied to their
-  // organization. The sole exception is provisioning (active:true), which
-  // legitimately references a global user id in order to add the user.
-  // Roles-only PUTs are not provisioning: a missing membership stays a 404.
   const active = readActive(resource.active);
-  if (active !== true && !(await requireOrgMembership(res, orgId, user.id))) {
-    return;
-  }
-  const current = await renameUser(user, resource.name);
 
   // `active: true` ensures the user is provisioned. An explicit `roles` value is
   // honoured (the membership is created or updated to that role). When `roles`
@@ -590,10 +506,7 @@ async function handlePut(
   // an existing membership untouched — so a periodic IdP full-sync that omits
   // roles cannot reset an existing member's role back to NONE.
   //
-  // Okta profile pushes send `roles` without `active`. The membership check
-  // above guarantees the user is already a member, so a roles-only PUT is
-  // handled like `active: true`. `active` accepts the boolean and the
-  // "True"/"False" string Entra sends on PUT.
+  // Okta profile pushes send `roles` without `active`.
   const rolesOnly = !resource.activeProvided && resource.rolesProvided;
   const effectiveActive = rolesOnly ? true : active;
   if (effectiveActive === true) {
@@ -612,29 +525,16 @@ async function handlePut(
       `[SCIM] Deprovisioned user ${user.id} from org ${orgId} via PUT`,
     );
   }
-
-  // Return SCIM formatted user
   // With NextJS 15, we can't return NextApiResponse objects anymore
-  res.status(200).json(toScimUser(current, effectiveActive !== false));
+  res.status(200).json(toScimUser(user, effectiveActive !== false));
 }
 
 // DELETE - Remove user from organization
 async function handleDelete(
-  req: NextApiRequest,
   res: NextApiResponse,
-  user: User,
-  orgId: string,
-  apiKeyId: string,
-  ctx: AuthorizationContext | undefined,
+  { user, orgId, apiKeyId, ctx }: ScimTarget,
 ) {
-  if (!(await requireOrgMembership(res, orgId, user.id))) {
-    return;
-  }
-  // Deprovision atomically: check + delete in one Serializable txn.
   await deprovisionOrReject(user.id, orgId, apiKeyId, user.email, ctx);
   logger.info(`[SCIM] Removed user ${user.id} from org ${orgId} via DELETE`);
-
-  // Return empty response with 204 No Content.
-  // With NextJS 15, we can't return NextApiResponse objects anymore
   res.status(204).end();
 }

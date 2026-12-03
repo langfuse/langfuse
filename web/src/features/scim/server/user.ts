@@ -2,16 +2,12 @@ import { InvalidRequestError, type Role } from "@langfuse/shared";
 import { z } from "zod";
 import {
   parseScimPatch,
-  scimPatchAttributes,
+  scimPatchChanges,
 } from "@/src/features/scim/server/patch";
 
 export const SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 
-// SCIM User resource returned by every Users endpoint. IdPs (Entra) diff it
-// against their own state: a missing `active` reads as false, so Entra treats
-// the user as already deprovisioned and never sends `active: false`. Only org
-// members are ever returned, so `active` is true unless the request itself
-// just deprovisioned the user.
+// Entra reads a missing `active` as false and then never deprovisions.
 export function toScimUser(
   user: {
     id: string;
@@ -60,7 +56,6 @@ export type ScimUserResource = {
 type UserAttributeUpdate = {
   active?: boolean;
   role?: Role;
-  name?: string;
 };
 
 function stringValue(value: unknown): string | undefined {
@@ -144,33 +139,34 @@ function requireActive(value: unknown): boolean {
   return active;
 }
 
+const ENTRA_ROLE_PATH = 'roles[primary eq "true"].value';
+
+// Synced by IdPs but not stored.
+const IGNORED_PATH =
+  /^(externalid|username|displayname|password|title|preferredlanguage|emails|phonenumbers|addresses|name|urn:ietf:params:scim:schemas:extension:enterprise:2\.0:user)([.[:]|$)/;
+
+function patchTarget(path: string) {
+  const normalized = path.toLowerCase();
+  if (normalized === "active") return "active";
+  if (normalized === "roles" || normalized === ENTRA_ROLE_PATH) return "role";
+  if (IGNORED_PATH.test(normalized)) return "ignored";
+  throw new InvalidRequestError(`Unsupported PATCH path: ${path}`);
+}
+
 export function readUserPatch(body: unknown): UserAttributeUpdate {
   const update: UserAttributeUpdate = {};
   for (const operation of parseScimPatch(body)) {
-    if (operation.op === "remove") continue;
-    for (const change of scimPatchAttributes(operation)) {
-      switch (change.attribute.toLowerCase()) {
+    for (const change of scimPatchChanges(operation)) {
+      const target = patchTarget(change.path);
+      if (change.op === "remove") continue;
+      switch (target) {
         case "active":
           update.active = requireActive(change.value);
           break;
-        case "roles": {
-          const role = readRole(change.value);
-          if (role !== undefined) update.role = role;
+        case "role":
+          update.role = readRole(change.value) ?? update.role;
           break;
-        }
-        case "displayname": {
-          const name = stringValue(change.value);
-          if (name) update.name = name;
-          break;
-        }
-        case "name": {
-          const name =
-            stringValue(nameRecord(change.value)?.formatted) ??
-            givenFamily(change.value);
-          if (name) update.name = name;
-          break;
-        }
-        default:
+        case "ignored":
           break;
       }
     }
