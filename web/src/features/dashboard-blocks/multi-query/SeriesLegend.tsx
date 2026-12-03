@@ -82,18 +82,20 @@ export function SeriesLegend({
       onClick={() => onToggle(item.id)}
       title={item.label}
       className={cn(
-        "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-center gap-1.5 rounded px-1.5 text-left text-xs focus-visible:ring-2",
+        "hover:bg-muted focus-visible:ring-ring flex min-w-0 cursor-pointer items-start gap-1.5 rounded px-1.5 text-left text-xs focus-visible:ring-2",
         expanded ? "w-full py-1" : "max-w-[calc(100cqi_-_3rem)] py-0.5",
         hidden.has(item.id) ? "text-muted-foreground" : "text-foreground",
       )}
     >
-      <span
-        className="size-2.5 shrink-0 rounded-xs border"
-        style={{
-          borderColor: item.color,
-          backgroundColor: hidden.has(item.id) ? "transparent" : item.color,
-        }}
-      />
+      <span className="flex h-4 shrink-0 items-center">
+        <span
+          className="size-2.5 rounded-xs border"
+          style={{
+            borderColor: item.color,
+            backgroundColor: hidden.has(item.id) ? "transparent" : item.color,
+          }}
+        />
+      </span>
       <span
         className={expanded ? "break-words" : "truncate"}
         title={item.label}
