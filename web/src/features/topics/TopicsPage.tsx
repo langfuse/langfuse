@@ -95,7 +95,8 @@ import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
 import { TopicSliceDialogController } from "./TopicSliceDialogController";
 import { type TopicsPageState } from "./topicsAnalytics";
-import { useTopicsCapture, useTopicsViewCapture } from "./useTopicsCapture";
+import { useTopicsCapture } from "./useTopicsCapture";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 
 const COST_POLL_INTERVAL_MS = 30_000;
 const COST_STALE_TIME_MS = 5 * 60_000;
@@ -626,7 +627,7 @@ function TopicsWorkspaceContent({
         building: showBuilding,
       })
     : null;
-  useTopicsViewCapture(pageState === null ? null : "page", () => {
+  useViewCapture(pageState === null ? null : "page", () => {
     if (pageState)
       capture("topics:page_viewed", { pageState, canWrite, mapCount });
   });

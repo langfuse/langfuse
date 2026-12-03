@@ -13,8 +13,11 @@ import {
   type TraceTranscriptUnavailableReason,
 } from "@/src/features/evals/v2/hooks/useEvaluatorTraceSample";
 import { useTraceMatchingObservationIds } from "@/src/features/evals/v2/hooks/useTraceMatchingObservationIds";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
+import { useEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import type { SampleObservation } from "@/src/features/evals/v2/components/Evaluators/Testing/components/SampleObservationSelectorBase/SampleObservationSelectorBase";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
+import { useViewCapture } from "@/src/features/posthog-analytics/useViewCapture";
 import { DetailPageNav } from "@/src/features/navigate-detail-pages/DetailPageNav";
 import { useDetailPageLists } from "@/src/features/navigate-detail-pages/DetailPageListsProvider";
 import { TraceDetailBody } from "@/src/features/traces/components/TraceDetailBody";
@@ -94,6 +97,7 @@ function TraceSampleUnavailableState({
 }: {
   reason: TraceTranscriptUnavailableReason;
 }) {
+  const capture = useEvalCapture();
   const copy = TRACE_UNAVAILABLE_COPY[reason];
   return (
     <div className="flex min-h-0 flex-1 items-center-safe justify-center-safe overflow-y-auto">
@@ -107,7 +111,17 @@ function TraceSampleUnavailableState({
         <EmptyState.Title level="h4">{copy.title}</EmptyState.Title>
         <EmptyState.Description>{copy.description}</EmptyState.Description>
         <EmptyState.Actions>
-          <Button text="Open docs" variant="secondary" href={copy.docsHref} />
+          <Button
+            text="Open docs"
+            variant="secondary"
+            href={copy.docsHref}
+            onClick={() =>
+              capture("evaluators:trace_sample_docs_click", {
+                reason,
+                surface: "evaluator_setup",
+              })
+            }
+          />
         </EmptyState.Actions>
       </EmptyState>
     </div>
@@ -179,6 +193,17 @@ export function EvaluatorSampleDetail({
   });
   const traceName =
     detail.data?.name || selected?.traceName || selected?.name || "Sample";
+  const unavailableReason = isTraceTarget ? transcript.unavailableReason : null;
+  const capture = useEvalCapture();
+  const evaluatorType = useEvaluatorSetupStore((state) => state.type);
+  useViewCapture(unavailableReason ? (selected?.traceId ?? null) : null, () => {
+    if (!unavailableReason) return;
+    capture("evaluators:trace_sample_unavailable", {
+      reason: unavailableReason,
+      surface: "evaluator_setup",
+      evaluatorType,
+    });
+  });
 
   if (!selected) {
     return (
@@ -274,8 +299,8 @@ export function EvaluatorSampleDetail({
     >
       {sampleNavigation}
       <div className={SAMPLE_CARD_CLASS_NAME}>
-        {isTraceTarget && transcript.unavailableReason ? (
-          <TraceSampleUnavailableState reason={transcript.unavailableReason} />
+        {unavailableReason ? (
+          <TraceSampleUnavailableState reason={unavailableReason} />
         ) : (
           <div className="min-h-0 flex-1">
             <TracePresentationProvider

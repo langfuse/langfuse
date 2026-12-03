@@ -76,7 +76,7 @@ type ButtonProps = {
       loading?: never;
       icon?: IconComponent;
       form?: never;
-      onClick?: never;
+      onClick?: MouseEventHandler<HTMLAnchorElement>;
       type?: never;
     }
   | ({
@@ -125,6 +125,7 @@ export function Button(props: ButtonProps) {
           className={`${className} gap-1`}
           href={props.href}
           ref={props.ref}
+          onClick={props.onClick}
           target="_blank"
           rel={isLangfuseDomain ? "noopener" : "noopener noreferrer"}
         >
@@ -136,7 +137,12 @@ export function Button(props: ButtonProps) {
     }
 
     return (
-      <Link className={className} href={props.href} ref={props.ref}>
+      <Link
+        className={className}
+        href={props.href}
+        ref={props.ref}
+        onClick={props.onClick}
+      >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
       </Link>
