@@ -72,6 +72,7 @@ function StoryPolicyFormDialog(
     <GatewayModelAccessPolicyFormDialog
       {...dialogProps}
       enabledModels={ENABLED_MODELS}
+      pricedModels={new Set(["gpt-4o-mini", "claude-opus-4-6"])}
       targetPicker={{
         options: available,
         search,

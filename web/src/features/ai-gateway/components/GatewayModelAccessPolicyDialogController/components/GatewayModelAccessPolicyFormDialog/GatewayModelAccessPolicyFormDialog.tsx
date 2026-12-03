@@ -26,6 +26,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
 
@@ -81,6 +82,8 @@ export type GatewayModelAccessPolicyFormDialogProps = {
   mode: "create" | "edit";
   initialValues: GatewayModelAccessPolicyFormValues;
   enabledModels: GatewayEnabledModels | undefined;
+  /** Priced model IDs for non-billed-cost providers; used when `onlyPricedModels` is enabled. */
+  pricedModels?: ReadonlySet<string>;
   targetPicker: GatewayGuardrailTargetPicker;
   everyoneOption?: GatewayEveryoneOptionOverride;
   isSubmitting: boolean;
@@ -92,6 +95,7 @@ export function GatewayModelAccessPolicyFormDialog({
   mode,
   initialValues,
   enabledModels,
+  pricedModels,
   targetPicker,
   everyoneOption = { label: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL },
   isSubmitting,
@@ -108,12 +112,29 @@ export function GatewayModelAccessPolicyFormDialog({
   });
 
   const patterns = form.watch("allowedModels");
+  const onlyPricedModels = form.watch("onlyPricedModels");
 
-  const matchedModels = enabledModels
-    ? enabledModels.models.filter((model) =>
-        compileGatewayModelAccessPolicies([patterns])(model.slug),
-      )
-    : undefined;
+  const hasNonBilledModels =
+    enabledModels?.models.some(
+      (model) => !providerReportsBilledCost(model.provider),
+    ) ?? false;
+  const pricingPending =
+    onlyPricedModels && hasNonBilledModels && pricedModels === undefined;
+  const matcher = compileGatewayModelAccessPolicies([
+    { allowedModels: patterns, onlyPricedModels },
+  ]);
+  const matchedModels =
+    enabledModels && !pricingPending
+      ? enabledModels.models.filter((model) => {
+          const isPriced =
+            providerReportsBilledCost(model.provider) ||
+            (pricedModels?.has(model.model) ?? false);
+          return matcher(
+            model.slug,
+            onlyPricedModels ? { isPriced } : undefined,
+          );
+        })
+      : undefined;
   const unknownCatalogConnectionNames =
     enabledModels?.connections
       .filter((connection) => connection.isCatalogUnknown)

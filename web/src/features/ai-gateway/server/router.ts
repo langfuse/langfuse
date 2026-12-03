@@ -102,10 +102,6 @@ const offsetPaginatedOrganizationInput = organizationInput.extend({
   limit: pageLimitSchema,
 });
 const connectionInput = organizationInput.extend({ id: z.string() });
-const allowedModelsSchema = z
-  .array(z.string().trim().min(1).max(500))
-  .max(10_000)
-  .nullable();
 const customModelSchema = z.string().trim().min(1).max(500);
 
 const gatewaySpendLimitAlertThresholdInput = z
@@ -622,24 +618,6 @@ export const aiGatewayRouter = createTRPCRouter({
         session: ctx.session,
       });
       return { success: true };
-    }),
-
-  updateConnectionModels: protectedOrganizationProcedure
-    .input(
-      connectionInput.extend({
-        allowedModels: allowedModelsSchema,
-        expectedUpdatedAt: z.date(),
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
-      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayProviderService(ctx.prisma).updateAllowedModels({
-        organizationId: input.orgId,
-        id: input.id,
-        allowedModels: input.allowedModels,
-        expectedUpdatedAt: input.expectedUpdatedAt,
-        session: ctx.session,
-      });
     }),
 
   addConnectionCustomModel: protectedOrganizationProcedure

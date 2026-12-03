@@ -883,12 +883,6 @@ describe("AI gateway control plane", () => {
         provider: "OPENAI",
         credential: "sk-test-openai",
       });
-      await setup.caller.aiGateway.updateConnectionModels({
-        orgId: setup.org.id,
-        id: connection.id,
-        allowedModels: ["enabled-model", "unlisted-model"],
-        expectedUpdatedAt: connection.updatedAt,
-      });
       const readCaller = await createCallerForOrganizationRole(setup, readRole);
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
@@ -932,7 +926,7 @@ describe("AI gateway control plane", () => {
     },
   );
 
-  it("calls a rejecting provider once per window for a MEMBER and shows the allowlist without marking ERROR", async () => {
+  it("calls a rejecting provider once per window for a MEMBER and shows custom models without marking ERROR", async () => {
     const setup = await prepare();
     const connection = await setup.caller.aiGateway.createConnection({
       orgId: setup.org.id,
@@ -940,10 +934,10 @@ describe("AI gateway control plane", () => {
       provider: "OPENAI",
       credential: "sk-test-openai",
     });
-    await setup.caller.aiGateway.updateConnectionModels({
+    await setup.caller.aiGateway.addConnectionCustomModel({
       orgId: setup.org.id,
       id: connection.id,
-      allowedModels: ["gpt-5"],
+      model: "gpt-5",
       expectedUpdatedAt: connection.updatedAt,
     });
     const memberCaller = await createCallerForOrganizationRole(
@@ -1067,12 +1061,6 @@ describe("AI gateway control plane", () => {
       provider: "OPENAI",
       credential: "sk-shared-openai",
     });
-    await setup.caller.aiGateway.updateConnectionModels({
-      orgId: setup.org.id,
-      id: connection.id,
-      allowedModels: ["enabled-model"],
-      expectedUpdatedAt: connection.updatedAt,
-    });
     const viewerCaller = await createCallerForOrganizationRole(
       setup,
       Role.VIEWER,
@@ -1090,7 +1078,7 @@ describe("AI gateway control plane", () => {
           id: connection.id,
           name: "Shared-OpenAI",
           provider: "OPENAI",
-          allowedModels: ["enabled-model"],
+          allowedModels: null,
         },
       ]);
       await expect(
@@ -5453,7 +5441,7 @@ describe("AI gateway control plane", () => {
     ).rejects.toMatchObject({ status: 403, code: "model_not_allowed" });
   });
 
-  it("rejects stale concurrent model allowlist updates", async () => {
+  it("rejects stale concurrent custom model updates", async () => {
     const { caller, org } = await prepare();
     const connection = await caller.aiGateway.createConnection({
       orgId: org.id,
@@ -5462,17 +5450,17 @@ describe("AI gateway control plane", () => {
       credential: "sk-test-openai",
     });
 
-    await caller.aiGateway.updateConnectionModels({
+    await caller.aiGateway.addConnectionCustomModel({
       orgId: org.id,
       id: connection.id,
-      allowedModels: ["gpt-4o"],
+      model: "ft:gpt-4o:acme",
       expectedUpdatedAt: connection.updatedAt,
     });
     await expect(
-      caller.aiGateway.updateConnectionModels({
+      caller.aiGateway.addConnectionCustomModel({
         orgId: org.id,
         id: connection.id,
-        allowedModels: ["gpt-4o-mini"],
+        model: "ft:gpt-4o-mini:acme",
         expectedUpdatedAt: connection.updatedAt,
       }),
     ).rejects.toThrow(
@@ -5484,7 +5472,7 @@ describe("AI gateway control plane", () => {
         orgId: org.id,
         id: connection.id,
       }),
-    ).resolves.toMatchObject({ allowedModels: ["gpt-4o"] });
+    ).resolves.toMatchObject({ customModels: [{ id: "ft:gpt-4o:acme" }] });
   });
 
   it("rejects connection names that are not safe as model slug prefixes", async () => {

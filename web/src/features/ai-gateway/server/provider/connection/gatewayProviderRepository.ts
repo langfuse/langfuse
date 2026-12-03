@@ -234,11 +234,10 @@ export class GatewayProviderRepository {
     return toSafeConnection(connection);
   }
 
-  async updateAllowedModels(params: {
+  async updateCustomModels(params: {
     organizationId: string;
     id: string;
-    allowedModels: string[] | null;
-    customModels?: GatewayCustomModel[];
+    customModels: GatewayCustomModel[];
     expectedUpdatedAt: Date;
   }) {
     const result = await this.prisma.gatewayAiConnection.updateMany({
@@ -248,8 +247,6 @@ export class GatewayProviderRepository {
         updatedAt: params.expectedUpdatedAt,
       },
       data: {
-        allowedModels:
-          params.allowedModels === null ? Prisma.DbNull : params.allowedModels,
         customModels: params.customModels,
       },
     });

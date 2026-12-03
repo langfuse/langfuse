@@ -533,46 +533,6 @@ export class GatewayProviderService {
     }
   }
 
-  async updateAllowedModels(params: {
-    organizationId: string;
-    id: string;
-    allowedModels: string[] | null;
-    expectedUpdatedAt: Date;
-    session: OrgAuthedContext["session"];
-  }) {
-    const existing = await this.get({
-      organizationId: params.organizationId,
-      id: params.id,
-    });
-    const updated = await this.repository.updateAllowedModels({
-      organizationId: params.organizationId,
-      id: params.id,
-      expectedUpdatedAt: params.expectedUpdatedAt,
-      allowedModels:
-        params.allowedModels === null
-          ? null
-          : [...new Set(params.allowedModels)],
-    });
-    if (!updated) {
-      throw new LangfuseConflictError(
-        "Model access changed while this page was open. Reload and try again.",
-      );
-    }
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "gatewayAiConnection",
-        resourceId: params.id,
-        action: "update",
-        before: existing,
-        after: updated,
-      },
-      this.prisma,
-    );
-    return updated;
-  }
-
   async testModel(params: {
     organizationId: string;
     id: string;
@@ -619,15 +579,9 @@ export class GatewayProviderService {
     if (existing.customModels.some(({ id }) => id === params.model)) {
       return existing;
     }
-    // A connection restricted to some models would otherwise list the new model disabled.
-    const allowedModels =
-      existing.allowedModels === null
-        ? null
-        : [...new Set([...existing.allowedModels, params.model])];
     const updated = await this.saveCustomModels({
       ...params,
       existing,
-      allowedModels,
       customModels: [...existing.customModels, { id: params.model }],
     });
     await this.prisma.$transaction((tx) =>
@@ -648,14 +602,9 @@ export class GatewayProviderService {
       organizationId: params.organizationId,
       id: params.id,
     });
-    const allowedModels =
-      existing.allowedModels === null
-        ? null
-        : existing.allowedModels.filter((model) => model !== params.model);
     return this.saveCustomModels({
       ...params,
       existing,
-      allowedModels,
       customModels: existing.customModels.filter(
         ({ id }) => id !== params.model,
       ),
@@ -665,15 +614,13 @@ export class GatewayProviderService {
   private async saveCustomModels(
     params: CustomModelChange & {
       existing: Awaited<ReturnType<GatewayProviderService["get"]>>;
-      allowedModels: string[] | null;
       customModels: GatewayCustomModel[];
     },
   ) {
-    const updated = await this.repository.updateAllowedModels({
+    const updated = await this.repository.updateCustomModels({
       organizationId: params.organizationId,
       id: params.id,
       expectedUpdatedAt: params.expectedUpdatedAt,
-      allowedModels: params.allowedModels,
       customModels: params.customModels,
     });
     if (!updated) {

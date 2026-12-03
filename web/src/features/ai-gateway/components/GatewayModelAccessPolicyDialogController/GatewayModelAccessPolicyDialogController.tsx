@@ -10,9 +10,11 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/components/GatewayModelAccessPolicyFormDialog/GatewayModelAccessPolicyFormDialog";
 import { GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assignmentsToTargetOptions";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
 import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayGuardrailTargetPicker";
+import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
@@ -171,6 +173,17 @@ function PolicyDialogContent({
   const enabledModels = useGatewayEnabledModels(organizationId, {
     enabled: isOpen && needsModels,
   });
+  const nonBilledModels = enabledModels
+    ? enabledModels.models
+        .filter((model) => !providerReportsBilledCost(model.provider))
+        .map((model) => model.model)
+    : [];
+  const pricedModels = useGatewayPricedModels({
+    organizationId,
+    models: nonBilledModels,
+    enabled: isOpen && needsModels && nonBilledModels.length > 0,
+    silentErrorToast: true,
+  });
   const targetPicker = useGatewayGuardrailTargetPicker(organizationId, isOpen);
   const everyoneOption = buildEveryoneOption(state, defaultPolicyId);
 
@@ -264,6 +277,7 @@ function PolicyDialogContent({
       mode={state.mode}
       initialValues={initialValues}
       enabledModels={enabledModels}
+      pricedModels={pricedModels.pricedModels}
       targetPicker={targetPicker}
       everyoneOption={everyoneOption}
       isSubmitting={
