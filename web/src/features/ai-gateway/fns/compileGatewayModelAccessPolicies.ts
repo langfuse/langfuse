@@ -1,4 +1,5 @@
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import { matchesGatewayGlob } from "@/src/features/ai-gateway/fns/matchesGatewayGlob";
 
 export type GatewayModelAccessPolicyMatcherInput =
   | readonly string[]
@@ -117,32 +118,14 @@ function compilePolicies(
 function policyMatchesSlug(policy: CompiledPolicy, lowerSlug: string) {
   const isIncluded =
     policy.exactIncludes.has(lowerSlug) ||
-    policy.globIncludes.some((pattern) => matchesGlob(pattern, lowerSlug));
+    policy.globIncludes.some((pattern) =>
+      matchesGatewayGlob(pattern, lowerSlug),
+    );
   if (!isIncluded) return false;
   return (
     !policy.exactExcludes.has(lowerSlug) &&
-    !policy.globExcludes.some((pattern) => matchesGlob(pattern, lowerSlug))
+    !policy.globExcludes.some((pattern) =>
+      matchesGatewayGlob(pattern, lowerSlug),
+    )
   );
-}
-
-function matchesGlob(pattern: string, value: string) {
-  const parts = pattern.split("*");
-  if (parts.length === 1) return pattern === value;
-  const first = parts[0] ?? "";
-  const last = parts[parts.length - 1] ?? "";
-  if (
-    value.length < first.length + last.length ||
-    !value.startsWith(first) ||
-    !value.endsWith(last)
-  ) {
-    return false;
-  }
-  let position = first.length;
-  const end = value.length - last.length;
-  for (const part of parts.slice(1, -1)) {
-    const index = value.indexOf(part, position);
-    if (index === -1 || index + part.length > end) return false;
-    position = index + part.length;
-  }
-  return true;
 }

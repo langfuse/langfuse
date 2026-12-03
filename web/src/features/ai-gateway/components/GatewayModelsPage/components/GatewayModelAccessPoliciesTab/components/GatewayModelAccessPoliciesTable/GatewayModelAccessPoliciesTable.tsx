@@ -1,21 +1,17 @@
-import { Globe, KeyRound, Pencil, Trash, User, Users } from "@langfuse/icons";
+import { Pencil, Trash } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
-import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import {
   TableCard,
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
-import type {
-  GatewayModelAccessPolicyAssignment,
-  GatewayModelAccessPolicyRow,
-} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { assertUnreachable } from "@/src/utils/types";
+import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
+import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 export type GatewayModelAccessPoliciesTableProps = {
   data: AsyncTableData<GatewayModelAccessPolicyRow[]>;
@@ -74,64 +70,11 @@ const modelsColumn = createTableColumn<GatewayModelAccessPolicyRow, string[]>({
   ),
 });
 
-type PolicyTargetDisplay =
-  | GatewayModelAccessPolicyAssignment
-  | { id: "unassigned"; scope: "UNASSIGNED" };
-
-const appliesToColumn = createBadgeListTableColumn<
-  GatewayModelAccessPolicyRow,
-  PolicyTargetDisplay
->({
-  accessorFn: (row) =>
-    row.assignments.length > 0
-      ? row.assignments
-      : [{ id: "unassigned", scope: "UNASSIGNED" }],
-  id: "appliesTo",
-  header: "Applies to",
-  size: 280,
-  sensitive: true,
-  enableResizing: false,
-  getBadge: (assignment) => {
-    switch (assignment.scope) {
-      case "UNASSIGNED":
-        return {
-          key: assignment.id,
-          value: "Unassigned",
-          variant: "secondary",
-        };
-      case "ORGANIZATION":
-        return {
-          key: assignment.id,
-          value: assignment.label,
-          icon: Globe,
-          variant: "secondary",
-        };
-      case "GROUP":
-        return {
-          key: assignment.id,
-          value: assignment.label ?? "Group",
-          icon: Users,
-          variant: "secondary",
-        };
-      case "USER":
-        return {
-          key: assignment.id,
-          value: assignment.label ?? "User",
-          icon: User,
-          variant: "secondary",
-        };
-      case "API_KEY":
-        return {
-          key: assignment.id,
-          value: assignment.label ?? "API key",
-          icon: KeyRound,
-          variant: "secondary",
-        };
-      default:
-        return assertUnreachable(assignment);
-    }
-  },
-});
+const appliesToColumn =
+  createGatewayAppliesToColumn<GatewayModelAccessPolicyRow>({
+    size: 280,
+    showUnassignedWhenEmpty: true,
+  });
 
 export function GatewayModelAccessPoliciesTable({
   data,

@@ -15,6 +15,7 @@ import {
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
+import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
   GatewayEffectiveModelAccessPolicy,
@@ -466,7 +467,7 @@ export class GatewayModelAccessPolicyService {
     return ids;
   }
 
-  private async normalizeAndValidateAssignments(
+  private normalizeAndValidateAssignments(
     organizationId: string,
     assignments: GatewayModelAccessPolicyAssignmentInput[],
     existing?: {
@@ -475,58 +476,12 @@ export class GatewayModelAccessPolicyService {
       existingGroupIds: ReadonlySet<string>;
     },
   ): Promise<GatewayModelAccessPolicyAssignmentInput[]> {
-    const deduped = deduplicateAssignments(assignments);
-    if (deduped.length === 0) {
-      throw new InvalidRequestError("Select who this policy applies to");
-    }
-    const hasOrgScope = deduped.some((a) => a.scope === "ORGANIZATION");
-    if (hasOrgScope && deduped.length > 1) {
-      throw new InvalidRequestError(
-        "Everyone cannot be combined with specific groups, users, or API keys",
-      );
-    }
-    if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
-
-    const apiKeyIds = deduped.flatMap((a) =>
-      a.scope === "API_KEY" && !existing?.existingApiKeyIds.has(a.apiKeyId)
-        ? [a.apiKeyId]
-        : [],
-    );
-    const userIds = deduped.flatMap((a) =>
-      a.scope === "USER" && !existing?.existingUserIds.has(a.userId)
-        ? [a.userId]
-        : [],
-    );
-    const groupIds = deduped.flatMap((a) =>
-      a.scope === "GROUP" && !existing?.existingGroupIds.has(a.groupId)
-        ? [a.groupId]
-        : [],
-    );
-
-    if (
-      apiKeyIds.length === 0 &&
-      userIds.length === 0 &&
-      groupIds.length === 0
-    ) {
-      return deduped;
-    }
-
-    const valid = await this.repository.findValidTargetIds({
+    return normalizeAndValidateGatewayTargetAssignments(this.prisma, {
       organizationId,
-      apiKeyIds,
-      userIds,
-      groupIds,
+      assignments,
+      emptyMessage: "Select who this policy applies to",
+      existing,
     });
-    if (apiKeyIds.some((id) => !valid.apiKeyIds.has(id))) {
-      throw new LangfuseNotFoundError("Selected gateway key not found");
-    }
-    if (userIds.some((id) => !valid.userIds.has(id))) {
-      throw new LangfuseNotFoundError("Selected organization member not found");
-    }
-    if (groupIds.some((id) => !valid.groupIds.has(id))) {
-      throw new LangfuseNotFoundError("Selected organization group not found");
-    }
-    return deduped;
   }
 
   private async assertSingleDefaultPolicy(
@@ -590,37 +545,6 @@ function appendUniquePatterns(
     next.push(pattern);
   }
   return next;
-}
-
-function deduplicateAssignments(
-  assignments: GatewayModelAccessPolicyAssignmentInput[],
-): GatewayModelAccessPolicyAssignmentInput[] {
-  const seen = new Set<string>();
-  const result: GatewayModelAccessPolicyAssignmentInput[] = [];
-  for (const assignment of assignments) {
-    const key = assignmentDedupeKey(assignment);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    result.push(assignment);
-  }
-  return result;
-}
-
-function assignmentDedupeKey(
-  assignment: GatewayModelAccessPolicyAssignmentInput,
-) {
-  switch (assignment.scope) {
-    case "ORGANIZATION":
-      return "ORGANIZATION";
-    case "API_KEY":
-      return `API_KEY:${assignment.apiKeyId}`;
-    case "USER":
-      return `USER:${assignment.userId}`;
-    case "GROUP":
-      return `GROUP:${assignment.groupId}`;
-    default:
-      return assertUnreachable(assignment);
-  }
 }
 
 function toStoredPatterns(value: unknown): string[] {

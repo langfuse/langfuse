@@ -15,7 +15,7 @@ import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewa
 import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
 import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
-import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
+import { getGatewayNonBilledDiscoveredModels } from "@/src/features/ai-gateway/fns/getGatewayNonBilledDiscoveredModels";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { api, reportNonTrpcError } from "@/src/utils/api";
@@ -47,18 +47,10 @@ export function ManagedProvidersTab({
   const orgAccess = useGatewayOrgModelAccess(organizationId, {
     enabled: connections !== undefined,
   });
-  const discoveredModels = useMemo(() => {
-    const billedCostConnectionIds = new Set(
-      (connections ?? [])
-        .filter((connection) => providerReportsBilledCost(connection.provider))
-        .map((connection) => connection.id),
-    );
-    return (catalog.results ?? []).flatMap((result) =>
-      result.success && !billedCostConnectionIds.has(result.connectionId)
-        ? result.models
-        : [],
-    );
-  }, [catalog.results, connections]);
+  const discoveredModels = useMemo(
+    () => getGatewayNonBilledDiscoveredModels(catalog.results, connections),
+    [catalog.results, connections],
+  );
   const modelPrices = useGatewayModelPrices({
     organizationId,
     models: discoveredModels,

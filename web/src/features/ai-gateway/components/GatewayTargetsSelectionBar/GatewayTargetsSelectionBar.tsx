@@ -3,7 +3,7 @@ import { Trash2, Users } from "@langfuse/icons";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { OverviewSelectionBar } from "@/src/components/table/OverviewSelectionBar/OverviewSelectionBar";
 
-export type GatewayModelAccessPoliciesSelectionBarProps = {
+export type GatewayTargetsSelectionBarProps = {
   selectedCount: number;
   isBusy: boolean;
   onClear: () => void;
@@ -11,13 +11,14 @@ export type GatewayModelAccessPoliciesSelectionBarProps = {
   onDelete: () => void;
 };
 
-export function GatewayModelAccessPoliciesSelectionBar({
+/** Bulk action bar shared by gateway tables that support "Set applies to" and delete. */
+export function GatewayTargetsSelectionBar({
   selectedCount,
   isBusy,
   onClear,
   onSetAppliesTo,
   onDelete,
-}: GatewayModelAccessPoliciesSelectionBarProps) {
+}: GatewayTargetsSelectionBarProps) {
   return (
     <OverviewSelectionBar selectedCount={selectedCount} onClear={onClear}>
       <Button

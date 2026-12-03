@@ -8,7 +8,7 @@ import {
   GatewayGuardrailDialogController,
   type GuardrailDialogState,
 } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/GatewayGuardrailDialogController";
-import { GatewayGuardrailsSelectionBar } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/components/GatewayGuardrailsTable/components/GatewayGuardrailsSelectionBar/GatewayGuardrailsSelectionBar";
+import { GatewayTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayTargetsSelectionBar/GatewayTargetsSelectionBar";
 import { GatewayGuardrailsTable } from "@/src/features/ai-gateway/components/GatewayGuardrailsPage/components/GatewayGuardrailsTable/GatewayGuardrailsTable";
 import {
   useDeleteGatewayGuardrails,
@@ -219,7 +219,7 @@ function ConnectedGuardrailsSelectionBar({
   };
 
   return (
-    <GatewayGuardrailsSelectionBar
+    <GatewayTargetsSelectionBar
       selectedCount={selectedCount}
       isBusy={isBusy}
       onClear={clearSelection}

@@ -5,20 +5,9 @@ import { FormField } from "@/src/components/design-system/FormField/FormField";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import type { EditableGatewayApiKeyFields } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/types/editableGatewayApiKeyFieldsSchema";
+import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
 import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
-
-const PATTERN_HELP = [
-  { type: "text", text: "Use " },
-  { type: "code", text: "*" },
-  { type: "text", text: " as a wildcard, e.g. " },
-  { type: "code", text: "openai:gpt-5*" },
-  { type: "text", text: ". Start with " },
-  { type: "code", text: "-" },
-  { type: "text", text: " to exclude, e.g. " },
-  { type: "code", text: "-*opus*" },
-  { type: "text", text: "." },
-] as const;
 
 type GatewayApiKeyModelsFieldProps<
   TFieldValues extends EditableGatewayApiKeyFields,
@@ -59,7 +48,7 @@ export function GatewayApiKeyModelsField<
         {({ getTriggerProps }) => (
           <FormField
             label="Models"
-            description={PATTERN_HELP}
+            description={GATEWAY_MODEL_PATTERN_HELP}
             registerLabelTooltip={getTriggerProps}
           >
             {(formField) => (

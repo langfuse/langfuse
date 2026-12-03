@@ -1,7 +1,6 @@
 import { findOrganizationModelPrices } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
-import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
@@ -11,12 +10,12 @@ import {
   requireGatewayAdmin,
   requireGatewayRead,
 } from "@/src/features/ai-gateway/server/gatewayAccess";
+import { requireGroupsEntitlementIfAssigned } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import {
   GatewayModelAccessPolicyAssignmentsInputSchema,
   GatewayModelAccessPolicyPatternsSchema,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
@@ -218,17 +217,3 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
       });
     }),
 });
-
-function requireGroupsEntitlementIfAssigned(params: {
-  sessionUser: Parameters<typeof throwIfNoEntitlement>[0]["sessionUser"];
-  orgId: string;
-  assignments: readonly { scope: string }[];
-}) {
-  if (params.assignments.some((assignment) => assignment.scope === "GROUP")) {
-    throwIfNoEntitlement({
-      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
-      sessionUser: params.sessionUser,
-      orgId: params.orgId,
-    });
-  }
-}

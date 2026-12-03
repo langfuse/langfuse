@@ -1,16 +1,7 @@
-import {
-  ArrowUpRight,
-  Globe,
-  KeyRound,
-  Pencil,
-  Trash2,
-  User,
-  Users,
-} from "@langfuse/icons";
+import { ArrowUpRight, Pencil, Trash2 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
-import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createLinkTableColumn } from "@/src/components/design-system/table/columns/createLinkTableColumn";
 import { createTextTableColumn } from "@/src/components/design-system/table/columns/createTextTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
@@ -24,6 +15,7 @@ import {
   GATEWAY_GUARDRAIL_SCOPE_DESCRIPTIONS,
   GATEWAY_GUARDRAIL_SCOPE_LABELS,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
+import { createGatewayAppliesToColumn } from "@/src/features/ai-gateway/fns/createGatewayAppliesToColumn";
 import {
   buildGatewayTracesHref,
   type GatewayTracesTarget,
@@ -34,7 +26,6 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { numberFormatter } from "@/src/utils/numbers";
-import { assertUnreachable } from "@/src/utils/types";
 
 export type GatewayGuardrailsTableProps = Pick<
   TableProps<GatewayGuardrailRow>,
@@ -52,8 +43,6 @@ export type GatewayGuardrailsTableProps = Pick<
   onEditGuardrail: (row: GatewayGuardrailRow) => void;
   onDeleteGuardrail: (row: GatewayGuardrailRow) => void;
 };
-
-type GuardrailAssignment = GatewayGuardrailRow["assignments"][number];
 
 const guardrailCellSkeleton = (
   <div className="flex items-center gap-2.5">
@@ -108,50 +97,8 @@ const onMatchColumn = createTextTableColumn<GatewayGuardrailRow>({
   enableResizing: false,
 });
 
-const appliesToColumn = createBadgeListTableColumn<
-  GatewayGuardrailRow,
-  GuardrailAssignment
->({
-  accessorFn: (row) => row.assignments,
-  id: "appliesTo",
-  header: "Applies to",
+const appliesToColumn = createGatewayAppliesToColumn<GatewayGuardrailRow>({
   size: 260,
-  sensitive: true,
-  enableResizing: false,
-  getBadge: (assignment) => {
-    switch (assignment.scope) {
-      case "ORGANIZATION":
-        return {
-          key: assignment.id,
-          value: assignment.label,
-          icon: Globe,
-          variant: "secondary",
-        };
-      case "GROUP":
-        return {
-          key: assignment.id,
-          value: assignment.label ?? "Group",
-          icon: Users,
-          variant: "secondary",
-        };
-      case "USER":
-        return {
-          key: assignment.id,
-          value: assignment.label ?? "User",
-          icon: User,
-          variant: "secondary",
-        };
-      case "API_KEY":
-        return {
-          key: assignment.id,
-          value: assignment.label ?? "API key",
-          icon: KeyRound,
-          variant: "secondary",
-        };
-      default:
-        return assertUnreachable(assignment);
-    }
-  },
 });
 
 const STATIC_DATA_COLUMNS: LangfuseColumnDef<GatewayGuardrailRow>[] = [

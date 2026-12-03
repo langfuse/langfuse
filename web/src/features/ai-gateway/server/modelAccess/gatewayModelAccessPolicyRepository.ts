@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
-import { gatewayApiKeyWhere } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
+import { toGatewayTargetAssignmentCreateData } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import type { GatewayModelAccessPolicyAssignmentInput } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 
 const POLICY_SELECT = {
@@ -226,7 +226,10 @@ export class GatewayModelAccessPolicyRepository {
         createdBy: params.createdBy,
         assignments: {
           create: params.assignments.map((assignment) =>
-            toAssignmentCreateData(params.organizationId, assignment),
+            toGatewayTargetAssignmentCreateData(
+              params.organizationId,
+              assignment,
+            ),
           ),
         },
       },
@@ -264,7 +267,10 @@ export class GatewayModelAccessPolicyRepository {
       await this.prisma.gatewayModelAccessPolicyAssignment.createMany({
         data: params.assignments.map((assignment) => ({
           policyId: params.id,
-          ...toAssignmentCreateData(params.organizationId, assignment),
+          ...toGatewayTargetAssignmentCreateData(
+            params.organizationId,
+            assignment,
+          ),
         })),
       });
       return this.findById({
@@ -284,7 +290,10 @@ export class GatewayModelAccessPolicyRepository {
         onlyPricedModels: params.onlyPricedModels,
         assignments: {
           create: params.assignments.map((assignment) =>
-            toAssignmentCreateData(params.organizationId, assignment),
+            toGatewayTargetAssignmentCreateData(
+              params.organizationId,
+              assignment,
+            ),
           ),
         },
       },
@@ -308,7 +317,10 @@ export class GatewayModelAccessPolicyRepository {
       data: params.ids.flatMap((policyId) =>
         params.assignments.map((assignment) => ({
           policyId,
-          ...toAssignmentCreateData(params.organizationId, assignment),
+          ...toGatewayTargetAssignmentCreateData(
+            params.organizationId,
+            assignment,
+          ),
         })),
       ),
     });
@@ -333,50 +345,6 @@ export class GatewayModelAccessPolicyRepository {
         id: { in: params.ids },
       },
     });
-  }
-
-  async findValidTargetIds(params: {
-    organizationId: string;
-    apiKeyIds: string[];
-    userIds: string[];
-    groupIds: string[];
-  }) {
-    const [apiKeys, memberships, groups] = await Promise.all([
-      params.apiKeyIds.length > 0
-        ? this.prisma.apiKey.findMany({
-            where: {
-              ...gatewayApiKeyWhere({ organizationId: params.organizationId }),
-              gatewayAssociation: { isNot: null },
-              id: { in: params.apiKeyIds },
-            },
-            select: { id: true },
-          })
-        : Promise.resolve([]),
-      params.userIds.length > 0
-        ? this.prisma.organizationMembership.findMany({
-            where: {
-              orgId: params.organizationId,
-              userId: { in: params.userIds },
-            },
-            select: { userId: true },
-          })
-        : Promise.resolve([]),
-      params.groupIds.length > 0
-        ? this.prisma.group.findMany({
-            where: {
-              orgId: params.organizationId,
-              id: { in: params.groupIds },
-            },
-            select: { id: true },
-          })
-        : Promise.resolve([]),
-    ]);
-
-    return {
-      apiKeyIds: new Set(apiKeys.map(({ id }) => id)),
-      userIds: new Set(memberships.map(({ userId }) => userId)),
-      groupIds: new Set(groups.map(({ id }) => id)),
-    };
   }
 
   /**
@@ -431,32 +399,4 @@ function toPolicyWhere(params: {
         }
       : {}),
   };
-}
-
-function toAssignmentCreateData(
-  organizationId: string,
-  assignment: GatewayModelAccessPolicyAssignmentInput,
-) {
-  switch (assignment.scope) {
-    case "ORGANIZATION":
-      return { organizationId, scope: "ORGANIZATION" as const };
-    case "API_KEY":
-      return {
-        organizationId,
-        scope: "API_KEY" as const,
-        apiKeyId: assignment.apiKeyId,
-      };
-    case "USER":
-      return {
-        organizationId,
-        scope: "USER" as const,
-        userId: assignment.userId,
-      };
-    case "GROUP":
-      return {
-        organizationId,
-        scope: "GROUP" as const,
-        groupId: assignment.groupId,
-      };
-  }
 }

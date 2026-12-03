@@ -8,7 +8,7 @@ import {
   GatewayModelAccessPolicyDialogController,
   type ModelAccessPolicyDialogState,
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/GatewayModelAccessPolicyDialogController";
-import { GatewayModelAccessPoliciesSelectionBar } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesSelectionBar/GatewayModelAccessPoliciesSelectionBar";
+import { GatewayTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayTargetsSelectionBar/GatewayTargetsSelectionBar";
 import { GatewayModelAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesTable/GatewayModelAccessPoliciesTable";
 import { useGatewayModelAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayModelAccessPoliciesTableState";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
@@ -248,7 +248,7 @@ function ConnectedPoliciesSelectionBar({
   };
 
   return (
-    <GatewayModelAccessPoliciesSelectionBar
+    <GatewayTargetsSelectionBar
       selectedCount={selectedCount}
       isBusy={isBusy}
       onClear={onClear}

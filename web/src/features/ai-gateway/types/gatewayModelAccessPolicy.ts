@@ -6,6 +6,10 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
+import {
+  createGatewayTargetAssignmentsInputSchema,
+  type GatewayTargetAssignmentInput,
+} from "@/src/features/ai-gateway/types/gatewayTargetAssignment";
 
 const patternSchema = z
   .string()
@@ -41,33 +45,14 @@ export const GatewayModelAccessPolicyPatternsSchema = normalizedPatternsSchema
   .refine((patterns) => patterns.length > 0, "Add at least one model pattern")
   .refine(hasIncludePattern, GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE);
 
-const GatewayModelAccessPolicyAssignmentInputSchema = z.discriminatedUnion(
-  "scope",
-  [
-    z.object({ scope: z.literal("ORGANIZATION") }),
-    z.object({ scope: z.literal("GROUP"), groupId: z.string().min(1) }),
-    z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
-    z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
-  ],
-);
+export type GatewayModelAccessPolicyAssignmentInput =
+  GatewayTargetAssignmentInput;
 
-export type GatewayModelAccessPolicyAssignmentInput = z.infer<
-  typeof GatewayModelAccessPolicyAssignmentInputSchema
->;
-
-export const GatewayModelAccessPolicyAssignmentsInputSchema = z
-  .array(GatewayModelAccessPolicyAssignmentInputSchema)
-  .min(1, "Select who this policy applies to")
-  .max(
-    GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
-    `Select at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS} targets`,
-  )
-  .refine(
-    (assignments) =>
-      assignments.length === 1 ||
-      assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
-    "Everyone cannot be combined with specific groups, users, or API keys",
-  );
+export const GatewayModelAccessPolicyAssignmentsInputSchema =
+  createGatewayTargetAssignmentsInputSchema({
+    emptyMessage: "Select who this policy applies to",
+    maxTargets: GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
+  });
 
 export type GatewayModelAccessPolicyAssignment =
   | { id: string; scope: "ORGANIZATION"; label: string }
