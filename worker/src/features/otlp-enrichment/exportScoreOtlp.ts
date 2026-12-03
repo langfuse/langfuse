@@ -59,8 +59,9 @@ export type OtlpEnrichmentScorePayload = {
   /** Optional USD cost correlated with the observation (exportCost). */
   costUsd?: number | null;
   /**
-   * Multi-score evals pass the run cost once. Later scores set this false so
-   * the same USD amount is not emitted again and ClickHouse is not re-read.
+   * The caller offers the run cost to one score at a time. A score that is
+   * filtered out leaves this true for the next score. A score that exports
+   * claims it so the same USD amount is not emitted again.
    */
   emitCost?: boolean;
 };
@@ -214,8 +215,16 @@ async function resolveAppResourceContext(
         includeIO: false,
         preferredClickhouseService: "ReadOnly",
       })) as ObsRow[];
+      // includeIO: false does not select metadata. convertObservation still
+      // sets metadata to {}, which is truthy and would skip the root read.
       byId = new Map(
-        rows.filter((r) => r?.id).map((r) => [r.id, r] as const),
+        rows.filter((r) => r?.id).map((r) => {
+          const row: ObsRow = {
+            id: r.id,
+            parentObservationId: r.parentObservationId,
+          };
+          return [r.id, row] as const;
+        }),
       );
     } catch (listErr) {
       logger.debug(
@@ -260,9 +269,8 @@ async function resolveAppResourceContext(
       current = parent;
     }
 
-    // The trace list omits metadata (includeIO: false). Read it from the root
-    // observation only, not from every span's input/output.
-    if (!current.metadata) {
+    // List rows never carry metadata. Read it from the root observation only.
+    if (current.metadata == null) {
       try {
         // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
         const rootObs = await getObservationById({
@@ -522,12 +530,13 @@ async function buildObservationTreeSpans(
   }
 
   // Prefer service.name from observation metadata (same as logs path).
+  // The list query does not select metadata; convertObservation fills {}.
   let serviceName = SERVICE_UNKNOWN;
   let deploymentEnv = payload.environment?.trim() || undefined;
   const metaSource =
     (enrichTargetId && rows.find((r) => r.id === enrichTargetId)) || root;
-  let metaForResource = metaSource?.metadata ?? null;
-  if (!metaForResource && metaSource?.id) {
+  let metaForResource: Record<string, unknown> | null = null;
+  if (metaSource?.id) {
     try {
       // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
       const obs = await getObservationById({
@@ -1054,20 +1063,25 @@ async function exportDirectOtlp(
 
 export async function exportScoreOtlpEnrichment(
   payload: OtlpEnrichmentScorePayload,
-): Promise<void> {
-  if (!isMasterEnabled()) return;
+): Promise<{ costEmitted: boolean }> {
+  const skipped = { costEmitted: false };
+  if (!isMasterEnabled()) return skipped;
   try {
     const cfg = await prisma.otlpEnrichmentIntegration.findUnique({
       where: { projectId: payload.projectId },
     });
-    if (!cfg?.enabled) return;
-    if (!cfg.exportScores && !cfg.exportCost) return;
+    if (!cfg?.enabled) return skipped;
+    if (!cfg.exportScores && !cfg.exportCost) return skipped;
     const signalTraces = Boolean(
       (cfg as { signalTraces?: boolean }).signalTraces,
     );
-    if (!cfg.signalLogs && !cfg.signalMetrics && !signalTraces) return;
-    if (!matchesExportFilter(payload.name, cfg.filterEvalNames)) return;
-    if (!matchesExportFilter(payload.environment, cfg.filterEnvironment)) return;
+    if (!cfg.signalLogs && !cfg.signalMetrics && !signalTraces) return skipped;
+    // A filtered score does not consume the run cost. The caller offers it
+    // to the next score.
+    if (!matchesExportFilter(payload.name, cfg.filterEvalNames)) return skipped;
+    if (!matchesExportFilter(payload.environment, cfg.filterEnvironment)) {
+      return skipped;
+    }
 
     const allowCost = payload.emitCost !== false;
     let costUsd =
@@ -1102,7 +1116,7 @@ export async function exportScoreOtlpEnrichment(
           await markError(payload.projectId, message);
         }
       }
-      return;
+      return skipped;
     }
 
     // Resolve once so logs + metrics share the same app service.name / root span.
@@ -1111,7 +1125,7 @@ export async function exportScoreOtlpEnrichment(
     try {
       await exportDirectOtlp(cfgWithTraces, enriched, appCtx);
       await markOk(payload.projectId);
-      return;
+      return { costEmitted: allowCost };
     } catch (directErr) {
       logger.warn(
         "otlp-enrichment: direct OTLP failed, trying bridge fallback",
@@ -1120,7 +1134,7 @@ export async function exportScoreOtlpEnrichment(
       const bridged = await exportViaBridge(enriched, cfgWithTraces);
       if (bridged) {
         await markOk(payload.projectId);
-        return;
+        return { costEmitted: allowCost };
       }
       throw directErr;
     }
@@ -1130,6 +1144,7 @@ export async function exportScoreOtlpEnrichment(
       payload.projectId,
       e instanceof Error ? e.message : "export failed",
     );
+    return skipped;
   }
 }
 

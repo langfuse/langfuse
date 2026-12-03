@@ -104,7 +104,8 @@ export async function completeEvalExecution({
   // Fire-and-forget so eval latency is not blocked by the collector.
   // Prefer cost from eval metadata; the exporter falls back to ClickHouse
   // when exportCost is on and metadata omits totalCost/costUsd.
-  // The run cost is attached to the first score only.
+  // The run cost goes on the first score that is actually exported.
+  // A name filter can drop an earlier score; that score must not consume it.
   // comment → langfuse_eval_comment (empty string when null).
   const costFromMeta = (() => {
     const raw =
@@ -115,13 +116,13 @@ export async function completeEvalExecution({
     const n = Number(raw);
     return Number.isFinite(n) ? n : null;
   })();
-  void Promise.allSettled(
-    scoreWritePayloads.map(async ({ scoreId, event }, index) => {
-      const { exportScoreOtlpEnrichment } = await import(
-        "../otlp-enrichment/exportScoreOtlp.js"
-      );
-      const includeRunCost = index === 0;
-      await exportScoreOtlpEnrichment({
+  void (async () => {
+    const { exportScoreOtlpEnrichment } = await import(
+      "../otlp-enrichment/exportScoreOtlp.js"
+    );
+    let emitRunCost = true;
+    for (const { scoreId, event } of scoreWritePayloads) {
+      const { costEmitted } = await exportScoreOtlpEnrichment({
         projectId,
         scoreId,
         name: String(event.body.name ?? "score"),
@@ -131,11 +132,12 @@ export async function completeEvalExecution({
         traceId: event.body.traceId ?? traceId,
         observationId: event.body.observationId ?? observationId,
         environment,
-        costUsd: includeRunCost ? costFromMeta : null,
-        emitCost: includeRunCost,
+        costUsd: emitRunCost ? costFromMeta : null,
+        emitCost: emitRunCost,
       });
-    }),
-  ).catch((e) => logger.warn("otlp-exporter hook failed", e));
+      if (costEmitted) emitRunCost = false;
+    }
+  })().catch((e) => logger.warn("otlp-exporter hook failed", e));
 
   await deps.updateJobExecution({
     id: jobExecutionId,
