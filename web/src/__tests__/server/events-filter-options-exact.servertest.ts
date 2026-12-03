@@ -20,8 +20,8 @@ import {
   createEvent,
   createEventsCh,
   getEventsExactFilterOptionsForColumns,
-  type EventFilterOptionRow,
 } from "@langfuse/shared/src/server";
+import { type EventFilterOptionRow } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { randomUUID } from "crypto";
 import waitForExpect from "wait-for-expect";
 

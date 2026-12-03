@@ -2,7 +2,7 @@
  * Reusable ClickHouse query fragments and CTEs
  */
 
-import { shouldSkipScoresDedup } from "./query-options";
+import { shouldSkipScoresDedup } from "../../clickhouse/queryOptions";
 import {
   EventsAggregationQueryBuilder,
   EventsAggQueryBuilder,

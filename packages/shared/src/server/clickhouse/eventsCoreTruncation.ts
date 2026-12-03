@@ -1,4 +1,4 @@
-import type { ClickhouseOperator } from "./clickhouse-filter";
+import type { ClickhouseOperator } from "./clickhouseOperator";
 
 // events_core_mv truncates each metadata_values element (and input/output) to
 // the first 200 UTF-8 code points via leftUTF8(v, 200). A metadata filter is

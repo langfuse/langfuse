@@ -1,3 +1,5 @@
+import { TopicsTargetObject } from "@langfuse/shared";
+
 import { createRuleSetupStore, isRuleDraftDirty } from "./createRuleSetupStore";
 
 describe("rule setup store", () => {
@@ -51,6 +53,30 @@ describe("rule setup store", () => {
     store.getState().actions.setSampling(0.5);
 
     expect(isRuleDraftDirty(store.getState())).toBe(true);
+  });
+
+  it("drops filters the trace scope rejects when switching to it", () => {
+    const store = createRuleSetupStore(initialDraft);
+    const kept = {
+      column: "environment",
+      type: "stringOptions" as const,
+      operator: "any of" as const,
+      value: ["production"],
+    };
+    store.getState().actions.setFilter([
+      {
+        column: "calledToolNames",
+        type: "arrayOptions",
+        operator: "any of",
+        value: ["search"],
+      },
+      { ...kept, operator: "none of" },
+      kept,
+    ]);
+
+    store.getState().actions.setTargetObject(TopicsTargetObject);
+
+    expect(store.getState().filter).toEqual([kept]);
   });
 
   it("does not treat automatic sample selection as a rule change", () => {
