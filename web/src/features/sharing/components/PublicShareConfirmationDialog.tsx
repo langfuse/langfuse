@@ -9,7 +9,7 @@ export function PublicShareConfirmationDialog({
 }: {
   kind: "trace" | "session";
   onConfirm: () => void;
-  onInvite: (() => void) | undefined;
+  onInvite: ((opener: HTMLElement) => void) | undefined;
 }) {
   return (
     <Dialog
@@ -26,7 +26,7 @@ export function PublicShareConfirmationDialog({
                 type="button"
                 variant="text"
                 text="Invite viewers instead"
-                onClick={onInvite}
+                onClick={(event) => onInvite(event.currentTarget)}
               />
             </p>
           )}

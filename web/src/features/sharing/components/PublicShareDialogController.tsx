@@ -3,7 +3,7 @@ import { type ReactNode } from "react";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { PublicShareConfirmationDialog } from "@/src/features/sharing/components/PublicShareConfirmationDialog";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 
 /** Opens the confirmation; `onConfirm` publishes once the user agrees. */
 export type OpenPublicShareDialog = (request: {
@@ -25,12 +25,12 @@ export function PublicShareDialogController({
 }) {
   const capture = usePostHogClientCapture();
   return (
-    <CreateProjectMemberDialogController
+    <ConnectedCreateProjectMemberDialogController
       surface={`${kind}_share`}
       // They are being invited to look at something, so Viewer is the start.
       defaultOrgRole="VIEWER"
     >
-      {({ hasAccess: canInvite, openDialog: openInviteDialog }) => (
+      {({ hasAccess: canInvite, openInviteDialog }) => (
         <DialogController<PublicShareRequest>
           onDismiss={() => capture("public_share:dialog_cancel", { kind })}
           renderDialog={({ state: request, closeDialog }) => (
@@ -43,10 +43,10 @@ export function PublicShareDialogController({
               }}
               onInvite={
                 canInvite
-                  ? () => {
+                  ? (opener: HTMLElement) => {
                       capture("public_share:invite_instead_click", { kind });
                       closeDialog();
-                      openInviteDialog();
+                      openInviteDialog(opener);
                     }
                   : undefined
               }
@@ -56,6 +56,6 @@ export function PublicShareDialogController({
           {({ openDialog }) => children({ openShareDialog: openDialog })}
         </DialogController>
       )}
-    </CreateProjectMemberDialogController>
+    </ConnectedCreateProjectMemberDialogController>
   );
 }
