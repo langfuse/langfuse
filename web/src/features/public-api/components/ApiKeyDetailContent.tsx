@@ -2,6 +2,8 @@
 import { type ReactNode } from "react";
 import { FileCode, Plug, type IconComponent } from "@langfuse/icons";
 
+import { type SystemRole } from "@langfuse/shared/src/db";
+
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { Label } from "@/src/components/ui/label";
@@ -9,7 +11,9 @@ import { MaskedGatewayKey } from "@/src/features/ai-gateway/components/GatewayAp
 import { StepCodeSection } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/components/StepCodeSection";
 import { GatewaySecretKeyContext } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/SetupInstructions/contexts/gatewaySecretKeyContext";
 import { GATEWAY_KEY_PLACEHOLDER } from "@/src/features/ai-gateway/constants/agentSetupInstructions";
+import { apiKeyRoleDisplay } from "@/src/features/apiKey/fns/apiKeyRoleDisplay";
 import { getLangfuseEnvCode } from "@/src/features/public-api/hooks/useLangfuseEnvCode";
+import { RolePermissionsLink } from "@/src/features/rbac/components/RolePermissionsLink";
 import { cn } from "@/src/utils/tailwind";
 
 type ApiKeyScope = "project" | "organization";
@@ -19,6 +23,8 @@ export type ApiKeyDetailContentProps = {
   secretKey: string;
   publicKey: string;
   baseUrl: string;
+  /** role is the role chosen when the key was created; omit it when no role was chosen. */
+  role?: SystemRole;
   className?: string;
   showMcpSection: boolean;
 };
@@ -46,8 +52,15 @@ function encodeMcpCredential(publicKey: string, secretKey: string) {
 }
 
 export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
-  const { scope, secretKey, publicKey, baseUrl, className, showMcpSection } =
-    props;
+  const {
+    scope,
+    secretKey,
+    publicKey,
+    baseUrl,
+    role,
+    className,
+    showMcpSection,
+  } = props;
 
   const tabs: UsageTab[] = [
     {
@@ -104,6 +117,7 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
         <h4 className="text-sm font-bold">Public Key</h4>
         <CodeSection variant="outline" content={publicKey} />
       </div>
+      {role ? <ApiKeyRoleSection role={role} /> : null}
       <hr />
       <div className="flex flex-col gap-2">
         <h3 className="font-bold">Usage instructions</h3>
@@ -139,6 +153,24 @@ export function ApiKeyDetailContent(props: ApiKeyDetailContentProps) {
             </Tabs.Content>
           ))}
         </Tabs>
+      </div>
+    </div>
+  );
+}
+
+function ApiKeyRoleSection({ role }: { role: SystemRole }) {
+  const { name, description, Icon } = apiKeyRoleDisplay(role);
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <h4 className="text-sm font-bold">Permissions</h4>
+      <div className="flex items-center gap-2 rounded-md border px-3 py-2">
+        <Icon size="base" __rawClassName="shrink-0" aria-hidden="true" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm font-bold">{name}</span>
+          <span className="text-muted-foreground text-xs">{description}</span>
+        </div>
+        <RolePermissionsLink role={role} display={apiKeyRoleDisplay} />
       </div>
     </div>
   );
