@@ -968,8 +968,8 @@
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;
-    bottom: 5px !important;
-    right: 5px !important;
+    bottom: 8px !important;
+    right: 8px !important;
     background-image: none !important;
     display: flex;
     align-items: center;
@@ -982,14 +982,14 @@
     content: "";
     right: 0 !important;
     bottom: 0 !important;
-    width: 2px !important;
-    height: 2px !important;
+    width: 3px !important;
+    height: 3px !important;
     border: 0 !important;
     border-radius: 9999px;
     background: currentColor;
     box-shadow:
-      -5px 0 0 currentColor,
-      0 -5px 0 currentColor;
+      -6px 0 0 currentColor,
+      0 -6px 0 currentColor;
   }
 }
 
