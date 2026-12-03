@@ -961,6 +961,44 @@ describe("typed params from the column registry", () => {
     );
   });
 
+  // The client sends a map value as its entries, so two maps share a
+  // placeholder only when their entries are equal.
+  it.each([
+    ["plain objects", (k: string) => ({ k }), (k: string) => ({ k })],
+    [
+      "Maps in typedValue(...)",
+      (k: string) =>
+        typedValue<Record<string, string>>(
+          new Map([["k", k]]),
+          "Map(String, String)",
+        ),
+      (k: string) => new Map([["k", k]]),
+    ],
+  ])(
+    "binds different %s compared to a Map column as separate placeholders",
+    (_, bind, sent) => {
+      const { sql, params } = compile(
+        getClickhouseKysely()
+          .selectFrom("scores")
+          .select("id")
+          .where((eb) =>
+            eb.or([
+              eb("metadata", "=", bind("a")),
+              eb("metadata", "=", bind("b")),
+              eb("metadata", "=", bind("a")),
+            ]),
+          ),
+      );
+      const [a, b, again] = [
+        ...sql.matchAll(/metadata = \{(p\d+):Map\(String, String\)\}/g),
+      ].map(([, name]) => name);
+      expect(a).not.toBe(b);
+      expect(again).toBe(a);
+      expect(params[a]).toEqual(sent("a"));
+      expect(params[b]).toEqual(sent("b"));
+    },
+  );
+
   it("interns the same typed value to one placeholder across UNION branches", () => {
     const { sql, params } = compile(
       getClickhouseKysely()
