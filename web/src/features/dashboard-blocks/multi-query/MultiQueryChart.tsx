@@ -132,7 +132,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
           aria-label={config.title}
         >
           <div className="flex shrink-0 flex-col p-4">
-            <div className="flex h-5 min-w-0 items-center justify-between gap-2">
+            <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
               <h3
                 className="min-w-0 truncate text-base leading-5 font-bold tracking-tight"
                 title={config.title}
