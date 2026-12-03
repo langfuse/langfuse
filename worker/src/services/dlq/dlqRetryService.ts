@@ -13,6 +13,8 @@ const DLQ_RETRY_COUNT_FIELD = "langfuseDlqRetryCount";
 
 const FAILED_JOBS_PAGE_SIZE = 1000;
 
+type FailedJobOutcome = "retried" | "exhausted" | "errored" | "seen";
+
 // Guarded so that a job removed right after its retry (e.g. removeOnComplete)
 // does not leave behind a hash holding only the counter.
 const INCREMENT_DLQ_RETRY_COUNT_SCRIPT = `
@@ -84,11 +86,13 @@ export class DlqRetryService {
     queueName: string,
     maxRetries: number,
   ) {
-    const client = await queue.client;
     const seenJobIds = new Set<string>();
-    let retried = 0;
-    let exhausted = 0;
-    let errored = 0;
+    const outcomes: Record<FailedJobOutcome, number> = {
+      retried: 0,
+      exhausted: 0,
+      errored: 0,
+      seen: 0,
+    };
     // Retried jobs leave the failed set, so only jobs that stay in it advance
     // the offset.
     let offset = 0;
@@ -101,47 +105,23 @@ export class DlqRetryService {
       );
       if (jobIds.length === 0) break;
 
-      const pipeline = client.pipeline();
-      for (const jobId of jobIds) {
-        pipeline.hget(queue.toKey(jobId), DLQ_RETRY_COUNT_FIELD);
-      }
-      const retryCounts = (await pipeline.exec()) ?? [];
+      const retryCounts = await DlqRetryService.readDlqRetryCounts(
+        queue,
+        jobIds,
+      );
 
       let remainingInFailedSet = 0;
       for (const [index, jobId] of jobIds.entries()) {
-        if (seenJobIds.has(jobId)) {
-          remainingInFailedSet++;
-          continue;
-        }
-        seenJobIds.add(jobId);
-
-        const [countError, rawCount] = retryCounts[index] ?? [];
-        if (countError) {
-          logger.error(
-            `Failed to read DLQ retry count of job ${jobId} in queue ${queueName}`,
-            countError,
-          );
-          errored++;
-          remainingInFailedSet++;
-          continue;
-        }
-        if (Number(rawCount ?? 0) >= maxRetries) {
-          exhausted++;
-          remainingInFailedSet++;
-          continue;
-        }
-
-        const isRetried = await DlqRetryService.retryJob(
+        const outcome = await DlqRetryService.processFailedJob({
           queue,
           queueName,
           jobId,
-        );
-        if (isRetried) {
-          retried++;
-        } else {
-          errored++;
-          remainingInFailedSet++;
-        }
+          retryCount: retryCounts[index],
+          maxRetries,
+          seenJobIds,
+        });
+        outcomes[outcome]++;
+        if (outcome !== "retried") remainingInFailedSet++;
       }
 
       if (jobIds.length < FAILED_JOBS_PAGE_SIZE) break;
@@ -149,8 +129,51 @@ export class DlqRetryService {
     }
 
     logger.info(
-      `Dead letter retry for queue ${queueName}: retried ${retried}, skipped ${exhausted} after ${maxRetries} retries, errored ${errored}`,
+      `Dead letter retry for queue ${queueName}: retried ${outcomes.retried}, skipped ${outcomes.exhausted} after ${maxRetries} retries, errored ${outcomes.errored}`,
     );
+  }
+
+  private static async readDlqRetryCounts(
+    queue: Queue,
+    jobIds: string[],
+  ): Promise<Array<number | Error>> {
+    const client = await queue.client;
+    const pipeline = client.pipeline();
+    for (const jobId of jobIds) {
+      pipeline.hget(queue.toKey(jobId), DLQ_RETRY_COUNT_FIELD);
+    }
+    const results = (await pipeline.exec()) ?? [];
+    return jobIds.map((_, index) => {
+      const [error, rawCount] = results[index] ?? [null, null];
+      return error ?? Number(rawCount ?? 0);
+    });
+  }
+
+  private static async processFailedJob(params: {
+    queue: Queue;
+    queueName: string;
+    jobId: string;
+    retryCount: number | Error;
+    maxRetries: number;
+    seenJobIds: Set<string>;
+  }): Promise<FailedJobOutcome> {
+    const { queue, queueName, jobId, retryCount, maxRetries, seenJobIds } =
+      params;
+
+    if (seenJobIds.has(jobId)) return "seen";
+    seenJobIds.add(jobId);
+
+    if (retryCount instanceof Error) {
+      logger.error(
+        `Failed to read DLQ retry count of job ${jobId} in queue ${queueName}`,
+        retryCount,
+      );
+      return "errored";
+    }
+    if (retryCount >= maxRetries) return "exhausted";
+
+    const isRetried = await DlqRetryService.retryJob(queue, queueName, jobId);
+    return isRetried ? "retried" : "errored";
   }
 
   private static async retryJob(
