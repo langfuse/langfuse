@@ -20,6 +20,7 @@ const apiKey = {
     image: "https://i.pravatar.cc/150?u=ada@example.com",
   },
   createdByApiKey: null,
+  role: "APPLICATION" as const,
 };
 
 export const Default = meta.story({
@@ -28,6 +29,7 @@ export const Default = meta.story({
     hasWriteAccess: true,
     onDelete: fn(),
     search: { value: "", onChange: fn() },
+    showPermissions: true,
     data: {
       status: "success",
       data: [
@@ -37,12 +39,20 @@ export const Default = meta.story({
           id: "key-2",
           note: "Expired key",
           expiresAt: new Date("2020-01-01T12:00:00Z"),
+          role: "VIEWER",
         },
         {
           ...apiKey,
           id: "key-3",
           note: "Future expiration",
           expiresAt: new Date("2099-01-01T12:00:00Z"),
+          role: "ADMIN",
+        },
+        {
+          ...apiKey,
+          id: "key-4",
+          note: "Key from before permissions",
+          role: "LEGACY_PROJECT_API_KEY",
         },
       ],
     },
@@ -55,6 +65,7 @@ export const Loading = meta.story({
     hasWriteAccess: true,
     onDelete: fn(),
     search: { value: "", onChange: fn() },
+    showPermissions: true,
     data: { status: "loading" },
     loadingRowCount: 5,
   },
@@ -63,6 +74,7 @@ export const Loading = meta.story({
 export const WithGatewayKeyFilter = meta.story({
   args: {
     ...Default.input.args,
+    showPermissions: false,
     gatewayKeyFilter: {
       includeGatewayKeys: false,
       onIncludeGatewayKeysChange: fn(),
