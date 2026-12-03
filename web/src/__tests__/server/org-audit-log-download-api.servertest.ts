@@ -1,7 +1,8 @@
 /** @vitest-environment node */
 import { randomUUID } from "node:crypto";
+import { createServer, type Server as HttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { NextApiRequest, NextApiResponse } from "next";
-import { createMocks } from "node-mocks-http";
 import { type Role } from "@langfuse/shared";
 import {
   convertDateToClickhouseDateTime,
@@ -31,20 +32,40 @@ const sessionFor = (orgId: string, role: Role) =>
     ],
   });
 
-const download = async (orgId: string, format: string) => {
-  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
-    method: "GET",
-    query: { orgId, format },
+// A real response, because the route pipes the file into it.
+let server: HttpServer;
+let baseUrl: string;
+
+beforeAll(async () => {
+  server = createServer(async (req, res) => {
+    const { searchParams } = new URL(req.url ?? "", "http://localhost");
+    const nextReq = Object.assign(req, {
+      query: Object.fromEntries(searchParams),
+    }) as NextApiRequest;
+    const nextRes = Object.assign(res, {
+      status: (code: number) => {
+        res.statusCode = code;
+        return nextRes;
+      },
+      json: (body: unknown) => {
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify(body));
+        return nextRes;
+      },
+    }) as unknown as NextApiResponse;
+    await handler(nextReq, nextRes);
   });
-  // ServerResponse.write reports backpressure; the mock returns nothing.
-  const write = res.write.bind(res);
-  res.write = ((...args: Parameters<typeof res.write>) => {
-    write(...args);
-    return true;
-  }) as typeof res.write;
-  await handler(req, res);
-  return res;
-};
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const { port } = server.address() as AddressInfo;
+  baseUrl = `http://127.0.0.1:${port}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+const download = (orgId: string, format: string) =>
+  fetch(`${baseUrl}/?${new URLSearchParams({ orgId, format })}`);
 
 const at = (minute: number) =>
   convertDateToClickhouseDateTime(
@@ -77,11 +98,11 @@ describe("GET /api/organization/[orgId]/audit-logs/download", () => {
 
     const res = await download(orgId, "JSON");
 
-    expect(res._getStatusCode()).toBe(200);
-    expect(res.getHeader("Content-Disposition")).toBe(
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Disposition")).toBe(
       'attachment; filename="organization-audit-logs.json"',
     );
-    const rows = JSON.parse(res._getData());
+    const rows = await res.json();
     expect(rows.map((row: { id: string }) => row.id)).toEqual([
       projectCreate.id,
       membershipChange.id,
@@ -97,8 +118,8 @@ describe("GET /api/organization/[orgId]/audit-logs/download", () => {
     });
 
     const csv = await download(orgId, "CSV");
-    expect(csv._getStatusCode()).toBe(200);
-    const [header, ...lines] = csv._getData().trim().split("\n");
+    expect(csv.status).toBe(200);
+    const [header, ...lines] = (await csv.text()).trim().split("\n");
     expect(header).toContain('"resourceType"');
     expect(lines).toHaveLength(2);
   });
@@ -109,7 +130,7 @@ describe("GET /api/organization/[orgId]/audit-logs/download", () => {
 
     const res = await download(orgId, "CSV");
 
-    expect(res._getStatusCode()).toBe(403);
-    expect(res.getHeader("Content-Disposition")).toBeUndefined();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Content-Disposition")).toBeNull();
   });
 });

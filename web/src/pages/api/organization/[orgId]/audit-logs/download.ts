@@ -1,5 +1,5 @@
-import { once } from "node:events";
-import { pipeline, Readable } from "node:stream";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import {
   BatchExportFileFormat,
@@ -31,21 +31,34 @@ const querySchema = z.object({
   format: z.enum(BatchExportFileFormat).default(BatchExportFileFormat.CSV),
 });
 
-async function* orgAuditLogExportRows(orgId: string, timestampBefore: Date) {
-  let after: { timestamp: Date; id: string } | undefined;
+const fetchOrgAuditLogPage = (
+  orgId: string,
+  timestampBefore: Date,
+  after?: { timestamp: Date; id: string },
+) =>
+  getAuditLogsForExport({
+    orgId,
+    projectId: null,
+    limit: PAGE_SIZE,
+    timestampBefore,
+    after,
+  });
+
+async function* orgAuditLogExportRows(
+  orgId: string,
+  timestampBefore: Date,
+  firstPage: Awaited<ReturnType<typeof fetchOrgAuditLogPage>>,
+) {
+  let page = firstPage;
   while (true) {
-    const page = await getAuditLogsForExport({
-      orgId,
-      projectId: null,
-      limit: PAGE_SIZE,
-      timestampBefore,
-      after,
-    });
     yield* page.map(toAuditLogExportRow);
 
     const last = page.at(-1);
     if (!last || page.length < PAGE_SIZE) return;
-    after = { timestamp: last.timestamp, id: last.id };
+    page = await fetchOrgAuditLogPage(orgId, timestampBefore, {
+      timestamp: last.timestamp,
+      id: last.id,
+    });
   }
 }
 
@@ -88,6 +101,10 @@ export default withMiddlewares({
       );
     }
 
+    // Read before any header is set, so a failing query still gets an error
+    // response; once streaming starts, a failure can only abort the response.
+    const firstPage = await fetchOrgAuditLogPage(orgId, timestampBefore);
+
     const { extension, fileType } = exportOptions[format];
     res.setHeader("Content-Type", fileType);
     res.setHeader(
@@ -95,30 +112,17 @@ export default withMiddlewares({
       `attachment; filename="organization-audit-logs.${extension}"`,
     );
 
-    // pipeline, unlike pipe, fails the transform when reading a page fails.
-    const output = pipeline(
-      Readable.from(orgAuditLogExportRows(orgId, timestampBefore)),
-      streamTransformations[format](),
-      () => {},
-    );
-
     try {
-      for await (const chunk of output) {
-        if (!res.write(chunk)) await once(res, "drain");
-      }
+      await pipeline(
+        Readable.from(orgAuditLogExportRows(orgId, timestampBefore, firstPage)),
+        streamTransformations[format](),
+        res,
+      );
     } catch (error) {
-      if (!res.headersSent) {
-        res.removeHeader("Content-Type");
-        res.removeHeader("Content-Disposition");
-        throw error;
-      }
       logger.error("Organization audit log download failed mid-stream", {
         orgId,
         error,
       });
-      res.destroy();
-      return;
     }
-    res.end();
   },
 });
