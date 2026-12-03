@@ -32,6 +32,7 @@ import {
 export function MultiQueryEditor({
   initial,
   isNew = !initial,
+  chartType,
   projectId,
   dateRange,
   filterState,
@@ -44,6 +45,8 @@ export function MultiQueryEditor({
   initial: MultiQueryConfig | undefined;
   /** A prefilled draft, such as a template, still creates a widget. */
   isNew?: boolean;
+  /** The chart type a blank draft opens on. */
+  chartType?: MultiQueryTab["display"]["chartType"];
   onSave: (config: MultiQueryConfig) => void | Promise<void>;
   onCancel: () => void;
   savePending?: boolean;
@@ -55,7 +58,10 @@ export function MultiQueryEditor({
         title: "",
         description: "",
         queries: createMultiQueryTab().queries,
-        display: createMultiQueryTab().display,
+        display: {
+          ...createMultiQueryTab().display,
+          ...(chartType && { chartType }),
+        },
       },
   );
   const { watch, setValue } = useForm<MultiQueryConfig>({

@@ -1,90 +1,88 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { type ComponentProps, type ReactNode, useState } from "react";
-import { BarChart3, type IconComponent } from "@langfuse/icons";
+import { type ReactNode, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
+import { WidgetTypeIllustration } from "./WidgetTypeIllustration";
 
 type AddWidgetOption = {
   id: string;
   name: string;
-  description: string;
-  /** Keys into ChartTypeIllustration. */
+  description?: string;
+  /** Keys into WidgetTypeIllustration. */
   illustration: string;
   disabled?: boolean;
 };
 
 type AddWidgetTab = "home-cards" | "project";
 
-const optionClassName =
-  "hover:bg-accent/50 focus-visible:ring-ring rounded-lg border text-left focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset";
+const tileClassName =
+  "hover:bg-accent/50 focus-visible:ring-ring flex rounded-lg focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 
-function Tile({
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  icon: IconComponent;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`${optionClassName} flex h-13 items-center gap-2.5 px-3 font-medium`}
-    >
-      <span className="bg-muted text-foreground-secondary flex size-7 shrink-0 items-center justify-center rounded-md">
-        <Icon aria-hidden />
-      </span>
-      {label}
-    </button>
-  );
-}
-
-function OptionGrid({
-  options,
-  query,
-  onSelect,
-}: {
-  options: AddWidgetOption[] | undefined;
-  query: string;
-  onSelect: (id: string) => void;
-}) {
+function matching(options: AddWidgetOption[] | undefined, query: string) {
   const needle = query.trim().toLowerCase();
-  const visible = (options ?? []).filter(
+  return (options ?? []).filter(
     (option) =>
       !needle ||
       option.name.toLowerCase().includes(needle) ||
-      option.description.toLowerCase().includes(needle),
+      option.description?.toLowerCase().includes(needle),
   );
+}
+
+/** Every chart type side by side, art above the name. */
+function ChartTypeRow({
+  options,
+  onSelect,
+}: {
+  options: AddWidgetOption[];
+  onSelect: (id: string) => void;
+}) {
   return (
-    <div className="mt-3 grid h-100 grid-cols-2 content-start gap-2 overflow-y-auto md:grid-cols-3">
-      {visible.map((option) => (
+    <div className="grid grid-cols-3 gap-2 md:auto-cols-fr md:grid-flow-col md:grid-cols-none">
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          onClick={() => onSelect(option.id)}
+          className={`${tileClassName} flex-col items-center gap-1.5 p-2 text-center`}
+        >
+          <WidgetTypeIllustration type={option.illustration} />
+          <span className="text-xs font-medium">{option.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function OptionList({
+  options,
+  art = false,
+  onSelect,
+}: {
+  options: AddWidgetOption[];
+  art?: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const spacing = art ? "items-center gap-3 p-2 pr-3" : "px-3 py-2";
+  return (
+    <div className="grid grid-cols-2 content-start gap-2">
+      {options.map((option) => (
         <button
           key={option.id}
           type="button"
           disabled={option.disabled}
           onClick={() => onSelect(option.id)}
-          className={`${optionClassName} flex flex-col gap-1.5 p-2 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent`}
+          className={`${tileClassName} border text-left ${spacing}`}
         >
-          <span className="bg-muted flex h-14 items-center justify-center rounded-md">
-            <ChartTypeIllustration
-              type={
-                option.illustration as ComponentProps<
-                  typeof ChartTypeIllustration
-                >["type"]
-              }
-              className="h-11 w-16"
-            />
-          </span>
-          <span className="flex flex-col">
+          {art && <WidgetTypeIllustration type={option.illustration} />}
+          <span className="flex min-w-0 flex-col">
             <span className="font-medium">{option.name}</span>
-            <span className="text-muted-foreground line-clamp-2 min-h-9 text-xs">
-              {option.description}
-            </span>
+            {option.description && (
+              <span className="text-muted-foreground line-clamp-2 text-xs">
+                {option.description}
+              </span>
+            )}
           </span>
         </button>
       ))}
@@ -95,11 +93,12 @@ function OptionGrid({
 type AddWidgetContentProps = {
   /** The Halo prompt field, when the assistant is available. */
   composer?: ReactNode;
-  onNewChart: () => void;
+  chartTypes: AddWidgetOption[];
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
   widgets: AddWidgetOption[] | undefined;
   error?: string;
+  onSelectChartType: (id: string) => void;
   onSelectTemplate: (id: string) => void;
   onSelectWidget: (id: string) => void;
   onTabChange: (tab: AddWidgetTab) => void;
@@ -132,25 +131,28 @@ export function AddWidgetDialog({
 /** Mounted with the open dialog, so the tab and search start fresh each time. */
 function AddWidgetContent({
   composer,
-  onNewChart,
+  chartTypes,
   templates,
   widgets,
   error,
+  onSelectChartType,
   onSelectTemplate,
   onSelectWidget,
   onTabChange,
 }: AddWidgetContentProps) {
   const [tab, setTab] = useState<AddWidgetTab>("home-cards");
   const [query, setQuery] = useState("");
+  const listClassName = "mt-3 h-72 overflow-y-auto";
   return (
     <Dialog.Body separators="both">
       <div className="flex flex-col gap-3">
         {composer}
-        <Tile
-          icon={BarChart3}
-          label="Start from scratch"
-          onClick={onNewChart}
-        />
+        <section>
+          <h3 className="text-muted-foreground mb-2 text-xs font-medium">
+            Start from scratch
+          </h3>
+          <ChartTypeRow options={chartTypes} onSelect={onSelectChartType} />
+        </section>
         <Tabs
           value={tab}
           onValueChange={(value) => {
@@ -160,7 +162,7 @@ function AddWidgetContent({
           }}
         >
           <div className="flex items-center justify-between gap-3">
-            <Tabs.List variant="inset" size="md" aria-label="Widget lists">
+            <Tabs.List variant="inset" size="sm" aria-label="Widget lists">
               <Tabs.Trigger
                 value="home-cards"
                 label="Templates"
@@ -182,23 +184,26 @@ function AddWidgetContent({
             </div>
           </div>
           <Tabs.Content value="home-cards">
-            <OptionGrid
-              options={templates}
-              query={query}
-              onSelect={onSelectTemplate}
-            />
+            <div className={listClassName}>
+              <OptionList
+                options={matching(templates, query)}
+                onSelect={onSelectTemplate}
+              />
+            </div>
           </Tabs.Content>
           <Tabs.Content value="project">
             {error ? (
-              <p className="text-destructive mt-3 h-100" role="alert">
+              <p className={`text-destructive ${listClassName}`} role="alert">
                 {error}
               </p>
             ) : (
-              <OptionGrid
-                options={widgets}
-                query={query}
-                onSelect={onSelectWidget}
-              />
+              <div className={listClassName}>
+                <OptionList
+                  options={matching(widgets, query)}
+                  art
+                  onSelect={onSelectWidget}
+                />
+              </div>
             )}
           </Tabs.Content>
         </Tabs>

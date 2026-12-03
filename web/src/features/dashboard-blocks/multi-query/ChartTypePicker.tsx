@@ -6,10 +6,10 @@ import { Button } from "@/src/components/ui/button";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { PopoverController } from "@/src/components/ui/popover";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { ChartTypeIllustration } from "@/src/features/widgets/components/ChartTypeIllustration";
+import { WidgetTypeIllustration } from "@/src/features/dashboard-blocks/WidgetTypeIllustration";
 import { dashboardWidgetChartTypeIcons } from "@/src/features/widgets/chart-library/chartTypeIcons";
 import { cn } from "@/src/utils/tailwind";
-const chartOptions = [
+export const chartOptions = [
   { value: "VERTICAL_BAR", label: "Bar chart" },
   { value: "HORIZONTAL_BAR", label: "Top list" },
   { value: "LINE_TIME_SERIES", label: "Line chart" },
@@ -172,10 +172,7 @@ export function ChartTypePicker({
                 value === option.value && "bg-accent",
               )}
             >
-              <ChartTypeIllustration
-                type={option.value}
-                className="h-10 w-16 [--color-primary:hsl(var(--chart-1))] [--primary:var(--chart-1)]"
-              />
+              <WidgetTypeIllustration type={option.value} />
               <span className="flex min-h-8 items-center justify-center text-xs leading-4 font-medium whitespace-normal">
                 {option.label}
               </span>
