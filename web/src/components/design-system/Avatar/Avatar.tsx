@@ -26,10 +26,9 @@ const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
 });
 
 const tintedFallbackClasses = [
-  "bg-light-blue text-dark-blue",
-  "bg-light-green text-dark-green",
-  "bg-light-yellow text-dark-yellow",
-  "bg-light-violet text-dark-violet",
+  "bg-category-violet-highlight/30 text-category-violet-foreground dark:bg-category-violet-highlight/45",
+  "bg-category-blue-highlight/30 text-category-blue-foreground dark:bg-category-blue-highlight/45",
+  "bg-category-amber-highlight/30 text-category-amber-foreground dark:bg-category-amber-highlight/45",
 ];
 
 /** Stable per name, so the same person keeps their color across renders. */
