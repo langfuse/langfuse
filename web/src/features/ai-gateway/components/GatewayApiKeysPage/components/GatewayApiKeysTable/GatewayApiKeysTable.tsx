@@ -23,7 +23,6 @@ import {
 import { GatewayApiKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeysEmptyState/GatewayApiKeysEmptyState";
 import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/GatewayDefaultBudgetTag/GatewayDefaultBudgetTag";
 import { GatewaySpendBudgetBadge } from "@/src/features/ai-gateway/components/GatewaySpendBudgetBadge/GatewaySpendBudgetBadge";
-import { GatewayTableContainer } from "@/src/features/ai-gateway/components/GatewayTableContainer";
 import {
   GatewaySubjectFilterDropdown,
   type GatewaySubjectFilterDropdownProps,
@@ -275,60 +274,57 @@ export function GatewayApiKeysTable({
   ];
 
   return (
-    <GatewayTableContainer>
-      <TableCard
-        tableName="gatewayApiKeys"
-        columns={columns}
-        data={data}
-        orderBy={orderBy}
-        setOrderBy={setOrderBy}
-        actions={getRowActions}
-        pagination={pagination}
-        search={
-          hasNoKeys
-            ? undefined
-            : { ...search, placeholder: "Search by name or user" }
-        }
-        filters={
-          hasNoKeys
-            ? undefined
-            : [
-                ...(userFilter
-                  ? [
-                      {
-                        id: "users",
-                        type: "custom" as const,
-                        content: (
-                          <GatewaySubjectFilterDropdown {...userFilter} />
-                        ),
-                      },
-                    ]
-                  : []),
-                ...(groupFilter
-                  ? [
-                      {
-                        id: "groups",
-                        type: "custom" as const,
-                        content: (
-                          <GatewaySubjectFilterDropdown {...groupFilter} />
-                        ),
-                      },
-                    ]
-                  : []),
-              ]
-        }
-        noResultsMessage={
-          hasFilters
-            ? "No gateway keys match the current filters."
-            : "No gateway keys created."
-        }
-        emptyState={
-          hasNoKeys ? (
-            <GatewayApiKeysEmptyState onCreateKey={onCreateKey} />
-          ) : undefined
-        }
-      />
-    </GatewayTableContainer>
+    <TableCard
+      tableName="gatewayApiKeys"
+      height="fill"
+      columns={columns}
+      data={data}
+      orderBy={orderBy}
+      setOrderBy={setOrderBy}
+      actions={getRowActions}
+      pagination={pagination}
+      search={
+        hasNoKeys
+          ? undefined
+          : { ...search, placeholder: "Search by name or user" }
+      }
+      filters={
+        hasNoKeys
+          ? undefined
+          : [
+              ...(userFilter
+                ? [
+                    {
+                      id: "users",
+                      type: "custom" as const,
+                      content: <GatewaySubjectFilterDropdown {...userFilter} />,
+                    },
+                  ]
+                : []),
+              ...(groupFilter
+                ? [
+                    {
+                      id: "groups",
+                      type: "custom" as const,
+                      content: (
+                        <GatewaySubjectFilterDropdown {...groupFilter} />
+                      ),
+                    },
+                  ]
+                : []),
+            ]
+      }
+      noResultsMessage={
+        hasFilters
+          ? "No gateway keys match the current filters."
+          : "No gateway keys created."
+      }
+      emptyState={
+        hasNoKeys ? (
+          <GatewayApiKeysEmptyState onCreateKey={onCreateKey} />
+        ) : undefined
+      }
+    />
   );
 }
 

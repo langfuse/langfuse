@@ -31,7 +31,6 @@ import type {
 } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
-import { GatewayTableContainer } from "@/src/features/ai-gateway/components/GatewayTableContainer";
 import { ModelPriceTooltip } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ModelPriceTooltip/ModelPriceTooltip";
 import { PriceFilter } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/PriceFilter/PriceFilter";
 import { ProviderReportedPriceTag } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/components/ProviderReportedPriceTag/ProviderReportedPriceTag";
@@ -512,42 +511,41 @@ export const GatewayConnectionModelsTable = memo(
           {showUnpricedBanner ? (
             <UnpricedModelsBanner unpricedCount={enabledUnpricedCount} />
           ) : null}
-          <GatewayTableContainer>
-            <TableCard
-              tableName="gateway-connection-models"
-              columns={columns}
-              data={{ status: "success", data: rows }}
-              orderBy={orderBy}
-              setOrderBy={handleOrderByChange}
-              search={{
-                value: search,
-                placeholder: "Search models",
-                onChange: handleSearchChange,
-              }}
-              filters={tableFilters.length > 0 ? tableFilters : undefined}
-              toolbarActions={toolbarActions}
-              pagination={{
-                mode: "offset",
-                totalCount: sortedModels.length,
-                state: {
-                  pageIndex: visiblePageIndex,
-                  pageSize: pagination.pageSize,
-                },
-                onChange: handlePaginationChange,
-                pageSizeOptions: PAGE_SIZE_OPTIONS,
-              }}
-              multiSelect={{
-                selectAll,
-                setSelectAll: selectionActions.setSelectAll,
-                selectedRowIds: selectedPageRowIds,
-                setRowSelection: selectionActions.setRowSelection,
-                pageSize: pagination.pageSize,
+          <TableCard
+            tableName="gateway-connection-models"
+            height="fill"
+            columns={columns}
+            data={{ status: "success", data: rows }}
+            orderBy={orderBy}
+            setOrderBy={handleOrderByChange}
+            search={{
+              value: search,
+              placeholder: "Search models",
+              onChange: handleSearchChange,
+            }}
+            filters={tableFilters.length > 0 ? tableFilters : undefined}
+            toolbarActions={toolbarActions}
+            pagination={{
+              mode: "offset",
+              totalCount: sortedModels.length,
+              state: {
                 pageIndex: visiblePageIndex,
-                totalCount: filteredModelIds.length,
-              }}
-              noResultsMessage="No models match the current filters."
-            />
-          </GatewayTableContainer>
+                pageSize: pagination.pageSize,
+              },
+              onChange: handlePaginationChange,
+              pageSizeOptions: PAGE_SIZE_OPTIONS,
+            }}
+            multiSelect={{
+              selectAll,
+              setSelectAll: selectionActions.setSelectAll,
+              selectedRowIds: selectedPageRowIds,
+              setRowSelection: selectionActions.setRowSelection,
+              pageSize: pagination.pageSize,
+              pageIndex: visiblePageIndex,
+              totalCount: filteredModelIds.length,
+            }}
+            noResultsMessage="No models match the current filters."
+          />
         </div>
         <GatewayConnectionModelsSelectionBar
           filteredModelIds={filteredModelIds}

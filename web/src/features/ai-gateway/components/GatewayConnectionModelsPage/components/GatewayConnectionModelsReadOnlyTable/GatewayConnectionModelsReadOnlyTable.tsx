@@ -11,7 +11,6 @@ import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
-import { GatewayTableContainer } from "@/src/features/ai-gateway/components/GatewayTableContainer";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import {
@@ -180,31 +179,30 @@ export function GatewayConnectionModelsReadOnlyTable({
   ];
 
   return (
-    <GatewayTableContainer>
-      <TableCard
-        tableName="gateway-connection-models-read-only"
-        columns={columns}
-        data={{ status: "success", data: rows }}
-        orderBy={orderBy}
-        setOrderBy={handleOrderByChange}
-        search={{
-          value: search,
-          placeholder: "Search models",
-          onChange: handleSearchChange,
-        }}
-        filters={tableFilters.length > 0 ? tableFilters : undefined}
-        pagination={{
-          mode: "offset",
-          totalCount: sortedModels.length,
-          state: {
-            pageIndex: visiblePageIndex,
-            pageSize: pagination.pageSize,
-          },
-          onChange: handlePaginationChange,
-          pageSizeOptions: PAGE_SIZE_OPTIONS,
-        }}
-        noResultsMessage="No models match the current filters."
-      />
-    </GatewayTableContainer>
+    <TableCard
+      tableName="gateway-connection-models-read-only"
+      height="fill"
+      columns={columns}
+      data={{ status: "success", data: rows }}
+      orderBy={orderBy}
+      setOrderBy={handleOrderByChange}
+      search={{
+        value: search,
+        placeholder: "Search models",
+        onChange: handleSearchChange,
+      }}
+      filters={tableFilters.length > 0 ? tableFilters : undefined}
+      pagination={{
+        mode: "offset",
+        totalCount: sortedModels.length,
+        state: {
+          pageIndex: visiblePageIndex,
+          pageSize: pagination.pageSize,
+        },
+        onChange: handlePaginationChange,
+        pageSizeOptions: PAGE_SIZE_OPTIONS,
+      }}
+      noResultsMessage="No models match the current filters."
+    />
   );
 }
