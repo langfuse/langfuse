@@ -395,7 +395,7 @@ describe("useEventsSearchBar.commit", () => {
       type: "numberObject",
       key: "attempt",
       operator: "=",
-      value: 3,
+      value: 1e21,
     };
     const { result, setFilterState } = setup({
       registry,
