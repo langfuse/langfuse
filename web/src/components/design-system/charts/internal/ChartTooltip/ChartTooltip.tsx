@@ -484,9 +484,7 @@ export function ChartTooltip({
                     >
                       {item.label}
                     </span>
-                    <span
-                      className={`text-foreground shrink-0 font-mono whitespace-nowrap tabular-nums ${item.kind === "detail" ? "" : "font-bold"}`}
-                    >
+                    <span className="text-foreground shrink-0 font-mono whitespace-nowrap tabular-nums">
                       {item.value}
                     </span>
                   </div>
