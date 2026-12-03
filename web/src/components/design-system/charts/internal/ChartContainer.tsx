@@ -1,17 +1,26 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 
-import { useElementSize } from "@/src/hooks/useElementSize";
+import { useResizeObserver } from "@/src/hooks/useResizeObserver";
 
 export function ChartContainer({
   children,
 }: {
   children: (size: { width: number; height: number }) => ReactNode;
 }) {
-  const [containerRef, containerSize] = useElementSize<HTMLDivElement>();
-  const width = containerSize?.width ?? 0;
-  const height = containerSize?.height ?? 0;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
+  // The layout size, so a scaled ancestor (a dialog while it opens) does not shrink the chart.
+  const measure = useCallback(() => {
+    if (!containerRef.current) return;
+    const style = getComputedStyle(containerRef.current);
+    setSize({
+      width: Number.parseFloat(style.width) || 0,
+      height: Number.parseFloat(style.height) || 0,
+    });
+  }, []);
+  useResizeObserver(containerRef, measure);
 
   return (
     <div
