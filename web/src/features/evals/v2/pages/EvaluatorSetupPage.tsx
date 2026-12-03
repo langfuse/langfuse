@@ -739,6 +739,18 @@ export function EvaluatorSetupPage(
           offerRuleAttachment(evaluator, overrideRules);
           return;
         }
+        if (evaluator.warnings.length > 0) {
+          showErrorToast(
+            "Some rules can't run this evaluator",
+            evaluator.warnings.map(({ message }) => message).join("\n"),
+            {
+              operation: "evaluator.save",
+              errorOrigin: "backend",
+              errorCategory: "product_state",
+            },
+            "WARNING",
+          );
+        }
         await router.push(`/project/${projectId}/evals/${evaluator.id}`);
         return;
       }

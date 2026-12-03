@@ -959,6 +959,61 @@ export class RuleService {
   }
 }
 
+/** Rules that inherit the evaluator's latest mapping but can't read it from their target. */
+export async function listInheritingRuleWarnings(params: {
+  prisma: PrismaClient;
+  projectId: string;
+  evaluator: {
+    id: string;
+    type: EvalTemplateType;
+    versions: { variableMapping: unknown }[];
+  };
+}): Promise<
+  {
+    evaluationRuleId: string;
+    evaluationRuleName: string;
+    enabled: boolean;
+    message: string;
+  }[]
+> {
+  const { evaluator } = params;
+  const latestVersion = evaluator.versions[0];
+  if (evaluator.type === EvalTemplateType.CODE || !latestVersion) return [];
+  const { defaultVariableMapping } = prepareModernRuleVariableMapping(
+    latestVersion.variableMapping,
+    evaluator.type,
+  );
+  const readsThreads = defaultVariableMapping.some(
+    ({ selectedColumnId }) => selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
+  );
+  const readsObservation = defaultVariableMapping.some(
+    ({ selectedColumnId }) => selectedColumnId !== TRACE_TRANSCRIPT_EVAL_COLUMN,
+  );
+  const assignments = await repository.listRulesForEvaluator({
+    prisma: params.prisma,
+    projectId: params.projectId,
+    evaluatorId: evaluator.id,
+    visibility: { includeTraceTranscriptRules: true },
+  });
+  return assignments.flatMap(({ variableMapping, evaluationRule: rule }) => {
+    if (variableMapping !== null || isLegacyEvalTarget(rule.targetObject)) {
+      return [];
+    }
+    const isTraceRule = rule.targetObject === TopicsTargetObject;
+    if (isTraceRule ? !readsObservation : !readsThreads) return [];
+    return [
+      {
+        evaluationRuleId: rule.id,
+        evaluationRuleName: rule.name,
+        enabled: rule.enabled,
+        message: isTraceRule
+          ? `Rule "${rule.name}" targets traces, but this evaluator maps observation variables. Add a variableMapping override on this rule.`
+          : `Rule "${rule.name}" targets observations, but this evaluator maps trace variables. Add a variableMapping override on this rule.`,
+      },
+    ];
+  });
+}
+
 type StoredRule = NonNullable<Awaited<ReturnType<typeof repository.findRule>>>;
 
 type EvaluatorWithVersions = Awaited<

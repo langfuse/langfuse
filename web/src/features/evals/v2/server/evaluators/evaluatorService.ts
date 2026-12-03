@@ -54,6 +54,7 @@ import {
   assertEvaluatorConfigurationValid,
   getDecisionModelConfigurationError,
 } from "./evaluatorValidation";
+import { listInheritingRuleWarnings } from "../rules/ruleService";
 
 type SuggestEvaluatorTextParams = {
   projectId: string;
@@ -437,7 +438,12 @@ export class EvaluatorService {
       projectId: input.projectId,
       evaluatorId: evaluator.id,
     });
-    return normalizeEvaluatorPromptMessages(evaluator);
+    const warnings = await listInheritingRuleWarnings({
+      prisma: this.prisma,
+      projectId: input.projectId,
+      evaluator,
+    });
+    return { ...normalizeEvaluatorPromptMessages(evaluator), warnings };
   }
 
   async patch(input: PatchEvaluatorInput, createdByUserId: string | null) {

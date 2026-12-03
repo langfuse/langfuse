@@ -1,4 +1,8 @@
-import { EvalTargetObject, getCodeEvalVariableMapping } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  getCodeEvalVariableMapping,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   ChatMessageRole,
@@ -939,6 +943,76 @@ describe("EvaluatorService", () => {
         where: { evaluationRuleId: rule.id, evaluatorId: created.id },
       });
     expect(assignment.variableMapping).toEqual(staleMapping);
+  });
+
+  it("warns about inheriting rules whose target can't read the updated mapping", async () => {
+    const service = createService();
+    const input = llmInput("Drifting evaluator");
+    const created = await service.create(input, null);
+    const createRule = (
+      name: string,
+      targetObject: string,
+      variableMapping?: Prisma.InputJsonValue,
+    ) =>
+      prisma.evaluationRule.create({
+        data: {
+          projectId,
+          name,
+          status: targetObject === TopicsTargetObject ? "INACTIVE" : "ACTIVE",
+          targetObject,
+          filter: [],
+          sampling: 1,
+          delay: 0,
+          assignments: {
+            create: { projectId, evaluatorId: created.id, variableMapping },
+          },
+        },
+      });
+    const observationRule = await createRule(
+      "Observation rule",
+      EvalTargetObject.EVENT,
+    );
+    const traceRule = await createRule("Trace rule", TopicsTargetObject);
+    await createRule("Overriding rule", EvalTargetObject.EVENT, [
+      { templateVariable: "output", selectedColumnId: "output" },
+    ]);
+
+    const toThreads = await service.update(
+      {
+        ...input,
+        evaluatorId: created.id,
+        definition: {
+          ...input.definition,
+          variableMapping: [
+            { templateVariable: "output", selectedColumnId: "threads" },
+          ],
+        },
+      },
+      null,
+    );
+    expect(toThreads.warnings).toEqual([
+      {
+        evaluationRuleId: observationRule.id,
+        evaluationRuleName: "Observation rule",
+        enabled: true,
+        message:
+          'Rule "Observation rule" targets observations, but this evaluator maps trace variables. Add a variableMapping override on this rule.',
+      },
+    ]);
+
+    const toObservation = await service.update(
+      { ...input, evaluatorId: created.id },
+      null,
+    );
+    expect(toObservation.warnings).toEqual([
+      {
+        evaluationRuleId: traceRule.id,
+        evaluationRuleName: "Trace rule",
+        enabled: false,
+        message:
+          'Rule "Trace rule" targets traces, but this evaluator maps observation variables. Add a variableMapping override on this rule.',
+      },
+    ]);
   });
 
   it("returns a retryable conflict when an evaluator version advances concurrently", async () => {
