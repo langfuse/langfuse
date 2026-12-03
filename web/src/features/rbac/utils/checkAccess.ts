@@ -16,7 +16,10 @@ import {
   type ErrorResult,
 } from "@/src/features/auth/policy/types";
 
-/** checkAccess decides an action on a project or org for a policy context; a missing context (gateway-token auth) is unauthorized and a project outside every org of the principal is forbidden. */
+/**
+ * checkAccess decides an action on a project or org for a policy context; a missing context (gateway-token auth) is unauthorized and a project outside every org of the principal is forbidden.
+ * @internal
+ */
 export function checkAccess(
   params: CheckAccessParams,
 ): Decision | ErrorResult<UnauthorizedError> {
