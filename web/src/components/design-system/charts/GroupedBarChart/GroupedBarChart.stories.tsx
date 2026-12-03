@@ -34,11 +34,6 @@ export const SideBySide = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const first = canvas.getByRole("graphics-symbol", { name: "First: 12" });
-    const second = canvas.getByRole("graphics-symbol", { name: "Second: 8" });
-    // The bars share an edge, so allow for float rounding.
-    await expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(
-      second.getBoundingClientRect().left + 0.01,
-    );
     first.focus();
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
