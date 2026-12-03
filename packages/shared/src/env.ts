@@ -424,6 +424,11 @@ const EnvSchema = z.object({
     .default("false"),
   LANGFUSE_S3_EVENT_UPLOAD_SSE: z.enum(["AES256", "aws:kms"]).optional(),
   LANGFUSE_S3_EVENT_UPLOAD_SSE_KMS_KEY_ID: z.string().optional(),
+  // EE: encrypt event-bucket objects in Langfuse before upload, with a data key
+  // wrapped by ENCRYPTION_KEY. Requires ENCRYPTION_KEY and an enterprise license.
+  LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED: z
+    .enum(["true", "false"])
+    .default("false"),
   LANGFUSE_S3_EVENT_KEY_MAX_SEGMENT_BYTES:
     langfuseS3EventKeyMaxSegmentBytesSchema,
   LANGFUSE_OTEL_MEDIA_UPLOAD_CONCURRENCY: z.coerce

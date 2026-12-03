@@ -299,6 +299,7 @@ export const projectRoleAccessRights: Record<Role, ProjectScope[]> = {
     "evaluator:CUD",
     "evaluator:read",
     "experiments:read",
+    "feedback:create",
     "llmApiKeys:read",
     "llmSchemas:CUD",
     "llmSchemas:read",

@@ -78,7 +78,7 @@ const guardrailColumn = createTableColumn<
         {getGuardrailBadge(row.original)}
       </span>
       <span
-        className="text-foreground truncate text-sm font-medium"
+        className="text-foreground truncate text-sm font-bold"
         title={row.original.name}
       >
         {row.original.name}

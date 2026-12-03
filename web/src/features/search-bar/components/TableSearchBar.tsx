@@ -48,7 +48,7 @@ export function TableSearchBar({
   spacing?: ComponentProps<typeof EventsSearchBarRow>["spacing"];
 }) {
   // The host owns the applied query and scope; the bar edits both together.
-  const { store, commit, applyFilters } = useEventsSearchBar({
+  const { store, commit, applyFilters, hiddenFilters } = useEventsSearchBar({
     projectId,
     tableName,
     registry,
@@ -76,6 +76,7 @@ export function TableSearchBar({
           isV4={isV4}
           store={store}
           commit={commit}
+          hiddenFilters={hiddenFilters}
           observed={observed}
           managedEnvironmentPolicy={managedEnvironmentPolicy}
           onApplyFilters={applyFilters}
