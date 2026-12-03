@@ -69,7 +69,7 @@ export const projectApiKeysRouter = createTRPCRouter({
           createdAt: "asc",
         },
       });
-      return apiKeys.map(withApiKeyRole);
+      return apiKeys.map((apiKey) => withApiKeyRole(apiKey, "project"));
     }),
   create: protectedProjectProcedure
     .input(

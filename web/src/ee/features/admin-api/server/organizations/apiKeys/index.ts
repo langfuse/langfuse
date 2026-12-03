@@ -51,7 +51,9 @@ export async function handleGetApiKeys(
     },
   });
 
-  return res.status(200).json({ apiKeys: apiKeys.map(apiKeyToResponse) });
+  return res.status(200).json({
+    apiKeys: apiKeys.map((apiKey) => apiKeyToResponse(apiKey, "organization")),
+  });
 }
 
 /** handleCreateApiKey provisions an organization key and records its audit event. */

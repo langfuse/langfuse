@@ -53,7 +53,9 @@ export async function handleGetApiKeys(
     },
   });
 
-  return res.status(200).json({ apiKeys: apiKeys.map(apiKeyToResponse) });
+  return res.status(200).json({
+    apiKeys: apiKeys.map((apiKey) => apiKeyToResponse(apiKey, "project")),
+  });
 }
 
 /** handleCreateApiKey provisions a project key and records its audit event. */

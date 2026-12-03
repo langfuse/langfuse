@@ -47,12 +47,12 @@ function withNoteAlias<T extends { name?: string; note?: string }>(
     }));
 }
 
-/** apiKeyToResponse exposes the name alias and a role when exactly one is assigned. */
+/** apiKeyToResponse exposes the name alias and the role the key authenticates with. */
 export function apiKeyToResponse<
   T extends {
     note: string | null;
     roleAssignments: { systemRole: SystemRole }[];
   },
->(apiKey: T) {
-  return { ...withApiKeyRole(apiKey), name: apiKey.note };
+>(apiKey: T, scope: "project" | "organization") {
+  return { ...withApiKeyRole(apiKey, scope), name: apiKey.note };
 }
