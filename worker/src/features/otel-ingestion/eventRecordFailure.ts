@@ -1,4 +1,4 @@
-import { Prisma } from "@langfuse/shared/src/db";
+import { isPostgresConnectionError, Prisma } from "@langfuse/shared/src/db";
 import {
   logger,
   recordIncrement,
@@ -7,13 +7,12 @@ import {
 
 const MAX_CAUSE_DEPTH = 8;
 
-// P1001 unreachable, P1002 and P1008 timed out, P1017 connection closed,
-// P2024 no pooled connection in time, P2037 too many connections.
+// Beyond the connection errors `isPostgresConnectionError` matches: P1002 and
+// P1008 timed out, P2024 no pooled connection in time, P2037 too many
+// connections.
 const POSTGRES_UNAVAILABLE_CODES = new Set([
-  "P1001",
   "P1002",
   "P1008",
-  "P1017",
   "P2024",
   "P2037",
 ]);
@@ -24,20 +23,16 @@ const POSTGRES_UNAVAILABLE_CODES = new Set([
 // deadlock (40001, 40P01).
 const POSTGRES_UNAVAILABLE_SQLSTATE = /^(08|53|57P|57014|58|40001|40P01)/;
 
+// Lookups are reads, so unlike the read-retry extension this also retries a
+// connection an administrator terminated.
 const POSTGRES_UNAVAILABLE_MESSAGES = [
-  "Can't reach database server",
   "Server has closed the connection",
   "Error in PostgreSQL connection",
   "Timed out fetching a new connection",
-  "the database system is starting up",
-  "the database system is shutting down",
-  "the database system is in recovery mode",
-  "the database system is not yet accepting connections",
   "terminating connection",
   "canceling statement due to statement timeout",
   "sorry, too many clients already",
   "remaining connection slots are reserved",
-  "Error opening a TLS connection",
 ];
 
 // ioredis rejects with these exact messages when it has no usable connection.
@@ -68,6 +63,7 @@ const NETWORK_ERROR_CODES = new Set([
 
 function isPostgresUnavailable(error: Error): boolean {
   if (
+    isPostgresConnectionError(error) ||
     error instanceof Prisma.PrismaClientInitializationError ||
     error instanceof Prisma.PrismaClientRustPanicError
   ) {

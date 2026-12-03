@@ -39,8 +39,8 @@ const CONNECTION_ERROR_MESSAGES = [
   "Error opening a TLS connection",
 ];
 
-// P1001: server unreachable, P1017: server closed the connection.
-const isConnectionError = (error: unknown): boolean => {
+/** Whether Postgres was unreachable or dropped the connection (P1001, P1017). */
+export const isPostgresConnectionError = (error: unknown): boolean => {
   const code = errorCode(error);
   if (code === "P1001" || code === "P1017") return true;
   const message = errorMessage(error);
@@ -52,7 +52,7 @@ const isConnectionError = (error: unknown): boolean => {
 // Writes and raw queries are never retried: a dropped connection may already
 // have committed them.
 const isRetryable = (error: unknown, operation: string): boolean =>
-  READ_OPERATIONS.has(operation) && isConnectionError(error);
+  READ_OPERATIONS.has(operation) && isPostgresConnectionError(error);
 
 const MAX_ATTEMPTS = 4;
 
