@@ -961,6 +961,43 @@ describe("typed params from the column registry", () => {
     );
   });
 
+  it.each([
+    [
+      "an object",
+      (map: Record<string, string>) => map,
+      (map: Record<string, string>) => map,
+    ],
+    [
+      "a typed JS Map",
+      (map: Record<string, string>) =>
+        typedValue<Record<string, string>>(
+          new Map(Object.entries(map)),
+          "Map(String, String)",
+        ),
+      (map: Record<string, string>) => new Map(Object.entries(map)),
+    ],
+  ])(
+    "binds each distinct map value, as %s, to its own placeholder",
+    (_, bind, sent) => {
+      const maps = [{ k: "a" }, { k: "b" }, { k: "a" }];
+      const { sql, params } = compile(
+        getClickhouseKysely()
+          .selectFrom("scores")
+          .select("id")
+          .where((eb) =>
+            eb.or(maps.map((map) => eb("metadata", "=", bind(map)))),
+          ),
+      );
+      const names = [
+        ...sql.matchAll(/metadata = \{(p\d+):Map\(String, String\)\}/g),
+      ].map(([, name]) => name);
+      expect(names.map((name) => params[name])).toEqual(
+        maps.map((map) => sent(map)),
+      );
+      expect(new Set(names).size).toBe(2);
+    },
+  );
+
   it("interns the same typed value to one placeholder across UNION branches", () => {
     const { sql, params } = compile(
       getClickhouseKysely()

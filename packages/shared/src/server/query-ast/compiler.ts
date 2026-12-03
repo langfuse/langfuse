@@ -142,7 +142,9 @@ const DATE_WRAPPER_FNS = new Set([
 
 // Interning key for a bound value: equal keys share one placeholder within a
 // compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
-// → `t:["b",2]` bind as two placeholders.
+// → `t:["b",2]` bind as two placeholders. A map value, a JS `Map` or an
+// object, keys on its entries in the order the client sends them:
+// `{ k: "a" }` → `m:[["string:k","string:a"]]`.
 function canonicalParamValue(value: unknown): string {
   if (value instanceof TypedParam) {
     return `typed:${canonicalParamValue(value.value)}`;
@@ -154,7 +156,19 @@ function canonicalParamValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
   }
+  if (value instanceof Map) return canonicalMapEntries(value.entries());
+  if (typeof value === "object" && value !== null) {
+    return canonicalMapEntries(Object.entries(value));
+  }
   return `${typeof value}:${String(value)}`;
+}
+
+function canonicalMapEntries(entries: Iterable<[unknown, unknown]>): string {
+  const canonical = Array.from(entries, ([key, item]) => [
+    canonicalParamValue(key),
+    canonicalParamValue(item),
+  ]);
+  return `m:${JSON.stringify(canonical)}`;
 }
 
 // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
