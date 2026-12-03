@@ -15,10 +15,7 @@ import {
 import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
-import {
-  TableCardContainer,
-  type TableCardMaxHeight,
-} from "@/src/components/layouts/TableCardContainer";
+import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
 import { isSelectAllBannerVisible } from "@/src/components/table/data-table-multi-select-actions/isSelectAllBannerVisible";
@@ -95,8 +92,6 @@ export type TableCardProps<TData extends object> = Omit<
   pagination?: PaginationBarProps;
   /** Offers selecting every matching row across pages once the whole first page is selected. */
   multiSelect?: MultiSelect;
-  /** `"viewport"` caps cards at `60dvh` with bottom margin for scrollable pages; `"container"` fills a bounded flex parent. */
-  maxHeight?: TableCardMaxHeight;
 };
 
 export function TableCard<TData extends object>({
@@ -111,7 +106,6 @@ export function TableCard<TData extends object>({
   rowHeightControl,
   pagination,
   multiSelect,
-  maxHeight = "viewport",
   ...tableProps
 }: TableCardProps<TData>) {
   const capture = usePostHogClientCapture();
@@ -147,16 +141,11 @@ export function TableCard<TData extends object>({
     tableProps.data.data.length === 0;
 
   return (
-    <div
-      className={cn(
-        "flex min-h-0 flex-col gap-2",
-        maxHeight === "container" && "flex-1",
-      )}
-    >
+    <div className="flex min-h-0 flex-col gap-2">
       {hasToolbar && (
         <div
           className={cn(
-            "flex shrink-0 items-center justify-between gap-2",
+            "flex items-center justify-between gap-2",
             hasFilters && "flex-wrap",
           )}
         >
@@ -279,13 +268,8 @@ export function TableCard<TData extends object>({
       {showEmptyState ? (
         emptyState
       ) : (
-        <div
-          className={cn(
-            "flex min-h-0 flex-col",
-            maxHeight === "viewport" && "mb-4",
-          )}
-        >
-          <TableCardContainer maxHeight={maxHeight}>
+        <div className="mb-4 flex min-h-0 flex-col">
+          <TableCardContainer>
             <Table
               columns={columns}
               columnVisibility={columnVisibility}

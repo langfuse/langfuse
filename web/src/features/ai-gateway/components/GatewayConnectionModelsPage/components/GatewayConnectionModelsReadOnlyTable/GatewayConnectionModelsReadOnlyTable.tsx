@@ -179,30 +179,32 @@ export function GatewayConnectionModelsReadOnlyTable({
   ];
 
   return (
-    <TableCard
-      tableName="gateway-connection-models-read-only"
-      maxHeight="container"
-      columns={columns}
-      data={{ status: "success", data: rows }}
-      orderBy={orderBy}
-      setOrderBy={handleOrderByChange}
-      search={{
-        value: search,
-        placeholder: "Search models",
-        onChange: handleSearchChange,
-      }}
-      filters={tableFilters.length > 0 ? tableFilters : undefined}
-      pagination={{
-        mode: "offset",
-        totalCount: sortedModels.length,
-        state: {
-          pageIndex: visiblePageIndex,
-          pageSize: pagination.pageSize,
-        },
-        onChange: handlePaginationChange,
-        pageSizeOptions: PAGE_SIZE_OPTIONS,
-      }}
-      noResultsMessage="No models match the current filters."
-    />
+    /* TableCardContainer caps height at 60dvh and TableCard adds mb-4 for scrollable settings pages; let the bounded Models page fill remaining height instead. */
+    <div className="flex min-h-0 flex-1 flex-col [&>div]:flex-1 [&>div>div:last-child]:mb-0 [&>div>div:last-child>*]:max-h-none [&>div>div:last-child>*]:min-h-0">
+      <TableCard
+        tableName="gateway-connection-models-read-only"
+        columns={columns}
+        data={{ status: "success", data: rows }}
+        orderBy={orderBy}
+        setOrderBy={handleOrderByChange}
+        search={{
+          value: search,
+          placeholder: "Search models",
+          onChange: handleSearchChange,
+        }}
+        filters={tableFilters.length > 0 ? tableFilters : undefined}
+        pagination={{
+          mode: "offset",
+          totalCount: sortedModels.length,
+          state: {
+            pageIndex: visiblePageIndex,
+            pageSize: pagination.pageSize,
+          },
+          onChange: handlePaginationChange,
+          pageSizeOptions: PAGE_SIZE_OPTIONS,
+        }}
+        noResultsMessage="No models match the current filters."
+      />
+    </div>
   );
 }

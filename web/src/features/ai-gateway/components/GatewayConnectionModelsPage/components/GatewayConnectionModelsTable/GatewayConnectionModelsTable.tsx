@@ -511,41 +511,43 @@ export const GatewayConnectionModelsTable = memo(
           {showUnpricedBanner ? (
             <UnpricedModelsBanner unpricedCount={enabledUnpricedCount} />
           ) : null}
-          <TableCard
-            tableName="gateway-connection-models"
-            maxHeight="container"
-            columns={columns}
-            data={{ status: "success", data: rows }}
-            orderBy={orderBy}
-            setOrderBy={handleOrderByChange}
-            search={{
-              value: search,
-              placeholder: "Search models",
-              onChange: handleSearchChange,
-            }}
-            filters={tableFilters.length > 0 ? tableFilters : undefined}
-            toolbarActions={toolbarActions}
-            pagination={{
-              mode: "offset",
-              totalCount: sortedModels.length,
-              state: {
-                pageIndex: visiblePageIndex,
+          {/* TableCardContainer caps height at 60dvh and TableCard adds mb-4 for scrollable settings pages; let the bounded Models page fill remaining height instead. */}
+          <div className="flex min-h-0 flex-1 flex-col [&>div]:flex-1 [&>div>div:last-child]:mb-0 [&>div>div:last-child>*]:max-h-none [&>div>div:last-child>*]:min-h-0">
+            <TableCard
+              tableName="gateway-connection-models"
+              columns={columns}
+              data={{ status: "success", data: rows }}
+              orderBy={orderBy}
+              setOrderBy={handleOrderByChange}
+              search={{
+                value: search,
+                placeholder: "Search models",
+                onChange: handleSearchChange,
+              }}
+              filters={tableFilters.length > 0 ? tableFilters : undefined}
+              toolbarActions={toolbarActions}
+              pagination={{
+                mode: "offset",
+                totalCount: sortedModels.length,
+                state: {
+                  pageIndex: visiblePageIndex,
+                  pageSize: pagination.pageSize,
+                },
+                onChange: handlePaginationChange,
+                pageSizeOptions: PAGE_SIZE_OPTIONS,
+              }}
+              multiSelect={{
+                selectAll,
+                setSelectAll: selectionActions.setSelectAll,
+                selectedRowIds: selectedPageRowIds,
+                setRowSelection: selectionActions.setRowSelection,
                 pageSize: pagination.pageSize,
-              },
-              onChange: handlePaginationChange,
-              pageSizeOptions: PAGE_SIZE_OPTIONS,
-            }}
-            multiSelect={{
-              selectAll,
-              setSelectAll: selectionActions.setSelectAll,
-              selectedRowIds: selectedPageRowIds,
-              setRowSelection: selectionActions.setRowSelection,
-              pageSize: pagination.pageSize,
-              pageIndex: visiblePageIndex,
-              totalCount: filteredModelIds.length,
-            }}
-            noResultsMessage="No models match the current filters."
-          />
+                pageIndex: visiblePageIndex,
+                totalCount: filteredModelIds.length,
+              }}
+              noResultsMessage="No models match the current filters."
+            />
+          </div>
         </div>
         <GatewayConnectionModelsSelectionBar
           filteredModelIds={filteredModelIds}
