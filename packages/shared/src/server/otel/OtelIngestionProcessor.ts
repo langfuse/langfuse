@@ -43,7 +43,7 @@ import {
 import { env } from "../../env";
 import { OtelIngestionQueue } from "../redis/otelIngestionQueue";
 import {
-  isValidDateString,
+  readDateString,
   flattenJsonToPathArrays,
   hasUnstorableYear,
 } from "./utils";
@@ -3659,23 +3659,19 @@ export class OtelIngestionProcessor {
 
   /**
    * The reported completion start time as written, or null when the attribute
-   * is not a date string. A number is not a date, also when it arrives as
-   * text: epoch seconds read as a `Date` would land in January 1970.
+   * holds no date string.
    */
   private static readCompletionStartTime(value: unknown): string | null {
-    if (typeof value !== "string") return null;
-
     // Older SDKs JSON-encode the timestamp: "\"2025-10-01T08:45:26.112648Z\""
-    let text = value;
-    try {
-      const parsed: unknown = JSON.parse(value);
-      if (typeof parsed !== "string") return null;
-      text = parsed;
-    } catch {
-      // Not JSON: the value is the date string itself.
+    if (typeof value === "string") {
+      try {
+        const parsed: unknown = JSON.parse(value);
+        if (typeof parsed === "string") return readDateString(parsed);
+      } catch {
+        // Not JSON: the value is the date string itself.
+      }
     }
-
-    return isValidDateString(text) ? text : null;
+    return readDateString(value);
   }
 
   /**
@@ -4061,9 +4057,9 @@ export class OtelIngestionProcessor {
    */
   private parseExperimentItemVersion(value: unknown): string | undefined {
     if (value == null || value === "") return undefined;
-    const stringValue = String(value);
-    if (isValidDateString(stringValue)) {
-      return convertDateToClickhouseDateTime(new Date(stringValue));
+    const dateString = readDateString(value);
+    if (dateString) {
+      return convertDateToClickhouseDateTime(new Date(dateString));
     }
     logger.warn(
       "OTEL invalid experiment item version, dropping. Expected timestamp.",

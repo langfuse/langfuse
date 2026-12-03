@@ -1694,6 +1694,28 @@ describe(
       },
     );
 
+    it.each([
+      ["a date", { stringValue: "2026-04-24" }, "2026-04-24 00:00:00.000000"],
+      ["a number", { intValue: "2025" }, null],
+    ] as const)(
+      "reads an experiment item version only from a date string: %s",
+      async (_name, value, expected) => {
+        const comparison = await runOtelReplayComparison({
+          bytes: focusedReplayBytes({
+            attributes: [{ key: "langfuse.experiment.item.version", value }],
+          }),
+          projectId: `${PROJECT_ID}-item-version`,
+          fileKey: `${FILE_KEY}.item-version`,
+        });
+        expect(
+          comparison.originalTs.storedRows.map(
+            (row) => row.experiment_item_version,
+          ),
+        ).toEqual([expected]);
+        expectRawNativeParity(comparison);
+      },
+    );
+
     it("persists empty string span IDs with TypeScript parity", async () => {
       const resource = buildFocusedResourceSpans({})[0];
       const scope = resource.scopeSpans![0];
