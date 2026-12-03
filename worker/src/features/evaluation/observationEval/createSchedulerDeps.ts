@@ -57,7 +57,11 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
 
     enqueueEvalJob: async (params) => {
       const shardingKey = `${params.projectId}-${params.jobExecutionId}`;
-      const options = { delay: params.delay, jobId: params.jobExecutionId };
+      // Retained failed jobs must allow redelivery of a pending execution.
+      const options = {
+        delay: params.delay,
+        deduplication: { id: params.jobExecutionId },
+      };
       const payload = {
         type: "observation" as const,
         projectId: params.projectId,

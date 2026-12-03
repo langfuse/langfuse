@@ -49,7 +49,7 @@ describe("createObservationEvalSchedulerDeps", () => {
           id: "job-1",
           payload: expect.objectContaining({ projectId: "project-1" }),
         }),
-        { delay: 10, jobId: "job-1" },
+        { delay: 10, deduplication: { id: "job-1" } },
       );
       expect(getCodeQueueInstance).not.toHaveBeenCalled();
     },
@@ -77,7 +77,7 @@ describe("createObservationEvalSchedulerDeps", () => {
         id: "job-2",
         payload: expect.objectContaining({ projectId: "project-1" }),
       }),
-      { delay: 20, jobId: "job-2" },
+      { delay: 20, deduplication: { id: "job-2" } },
     );
     expect(getLLMQueueInstance).not.toHaveBeenCalled();
   });
@@ -109,7 +109,7 @@ describe("createObservationEvalSchedulerDeps", () => {
           batchActionId: "batch-action-1",
         }),
       }),
-      { delay: 0, jobId: "job-3" },
+      { delay: 0, deduplication: { id: "job-3" } },
     );
   });
 });

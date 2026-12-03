@@ -8,7 +8,7 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import { Queue } from "bullmq";
+import { Queue, UnrecoverableError, Worker } from "bullmq";
 import { randomUUID } from "crypto";
 import Decimal from "decimal.js";
 import {
@@ -182,6 +182,59 @@ describe("Observation evaluation scheduling redelivery", () => {
       expect(await queue.getWaiting()).toMatchObject([
         { data: { payload: { jobExecutionId: executions[0].id } } },
       ]);
+    },
+  );
+
+  it.each([EvalTemplateType.CODE, EvalTemplateType.LLM_AS_JUDGE])(
+    "recovers a pending %s execution after its active job fails",
+    async (evaluatorType) => {
+      const queue =
+        evaluatorType === EvalTemplateType.CODE
+          ? setupCodeQueue()
+          : setupLLMQueue();
+      const worker = new Worker<TQueueJobTypes[ObservationQueueName]>(
+        queue.name,
+        undefined,
+        {
+          connection: await queue.client,
+          prefix: getQueuePrefix(queue.name),
+          autorun: false,
+        },
+      );
+      onTestFinished(() => worker.close());
+      const { schedule, getExecutions } =
+        await setupObservationScheduling(evaluatorType);
+
+      await schedule();
+      const [pending] = await getExecutions();
+      const token = randomUUID();
+      const active = await worker.getNextJob(token, { block: false });
+      if (!active) throw new Error("Expected an active evaluation job");
+      expect(active.data.payload.jobExecutionId).toBe(pending.id);
+
+      await Promise.all([schedule(), schedule()]);
+      expect(await queue.getWaiting()).toHaveLength(0);
+
+      // Finalize the job as BullMQ does when it exhausts stalled retries.
+      await active.moveToFailed(
+        new UnrecoverableError("job stalled more than allowable limit"),
+        token,
+      );
+      await Promise.all([schedule(), schedule()]);
+
+      expect(await getExecutions()).toMatchObject([
+        {
+          id: pending.id,
+          status: JobExecutionStatus.PENDING,
+          startTime: pending.startTime,
+        },
+      ]);
+      expect(await queue.getFailed()).toMatchObject([{ id: active.id }]);
+      const waiting = await queue.getWaiting();
+      expect(waiting).toMatchObject([
+        { data: { payload: { jobExecutionId: pending.id } } },
+      ]);
+      expect(waiting[0].id).not.toBe(active.id);
     },
   );
 
