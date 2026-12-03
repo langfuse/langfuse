@@ -30,7 +30,10 @@ import {
 } from "@langfuse/shared/src/db";
 import { redis } from "@langfuse/shared/src/server";
 import { ForbiddenError, InvalidRequestError, orderBy } from "@langfuse/shared";
-import { query as analyticsQuery } from "@langfuse/shared/query";
+import {
+  MAX_TIME_SERIES_BREAKDOWN_VALUES,
+  query as analyticsQuery,
+} from "@langfuse/shared/query";
 
 import {
   GatewayApiKeyService,
@@ -296,15 +299,16 @@ export const aiGatewayRouter = createTRPCRouter({
       });
     }),
 
-  /** Time-series gateway spend per selected group (aggregated per group, not per user). */
+  /** Time-series gateway spend per selected group (max 10 groups, aggregated per group). */
   executeGroupSpendQuery: protectedOrganizationProcedure
     .input(
       organizationInput.extend({
-        groupIds: z.array(z.string().min(1)),
+        groupIds: z
+          .array(z.string().min(1))
+          .max(MAX_TIME_SERIES_BREAKDOWN_VALUES),
         fromTimestamp: z.iso.datetime({ offset: true }),
         toTimestamp: z.iso.datetime({ offset: true }),
         granularity: z.enum(["day", "week", "month"]),
-        breakdownByGroup: z.boolean(),
       }),
     )
     .query(async ({ input, ctx }) => {
@@ -319,7 +323,6 @@ export const aiGatewayRouter = createTRPCRouter({
         fromTimestamp: input.fromTimestamp,
         toTimestamp: input.toTimestamp,
         granularity: input.granularity,
-        breakdownByGroup: input.breakdownByGroup,
       });
     }),
 

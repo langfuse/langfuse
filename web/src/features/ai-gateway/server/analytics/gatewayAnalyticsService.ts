@@ -17,6 +17,8 @@ import {
   type GatewayUsageScope,
 } from "@/src/features/ai-gateway/server/gatewayUsageScope";
 
+const MAX_GROUP_SPEND_MEMBERSHIPS = 10_000;
+
 /** Gateway analytics run on the observations the gateway records into its ingestion project. */
 export class GatewayAnalyticsService {
   constructor(
@@ -65,11 +67,9 @@ export class GatewayAnalyticsService {
   }
 
   /**
-   * Time-series gateway spend for selected groups, aggregated per group
-   * (never broken down into single users). When `breakdownByGroup` is true,
-   * each selected group produces one total-spend series tagged with
-   * `aiGatewayGroupId`; when false, returns one combined series deduplicated
-   * across overlapping group memberships.
+   * Time-series gateway spend for up to `MAX_TIME_SERIES_BREAKDOWN_VALUES`
+   * selected groups, returning one total-spend series per group tagged with
+   * `aiGatewayGroupId` (never broken down into single users).
    */
   async executeGroupSpendQuery(params: {
     organizationId: string;
@@ -77,7 +77,6 @@ export class GatewayAnalyticsService {
     fromTimestamp: string;
     toTimestamp: string;
     granularity: GatewayTimeSeriesInterval;
-    breakdownByGroup: boolean;
   }): Promise<Array<Record<string, unknown>>> {
     if (!this.prisma) {
       throw new Error("Prisma client is required for group spend queries");
@@ -94,10 +93,7 @@ export class GatewayAnalyticsService {
 
     const uniqueGroupIds = [...new Set(params.groupIds)];
     if (uniqueGroupIds.length === 0) return [];
-    if (
-      params.breakdownByGroup &&
-      uniqueGroupIds.length > MAX_TIME_SERIES_BREAKDOWN_VALUES
-    ) {
+    if (uniqueGroupIds.length > MAX_TIME_SERIES_BREAKDOWN_VALUES) {
       throw new InvalidRequestError(
         `Cannot break down more than ${MAX_TIME_SERIES_BREAKDOWN_VALUES} groups at once`,
       );
@@ -113,6 +109,8 @@ export class GatewayAnalyticsService {
         groupId: true,
         organizationMembership: { select: { userId: true } },
       },
+      orderBy: [{ groupId: "asc" }, { id: "asc" }],
+      take: MAX_GROUP_SPEND_MEMBERSHIPS,
     });
 
     const runCostSeries = (userIds: string[]) => {
@@ -139,18 +137,6 @@ export class GatewayAnalyticsService {
       if (!validation.valid) throw new InvalidRequestError(validation.reason);
       return executeQuery(projectId, query, "v2", true);
     };
-
-    if (!params.breakdownByGroup) {
-      const allUserIds = [
-        ...new Set(
-          memberships.map(
-            (membership) => membership.organizationMembership.userId,
-          ),
-        ),
-      ];
-      if (allUserIds.length === 0) return [];
-      return runCostSeries(allUserIds);
-    }
 
     const userIdsByGroupId = new Map<string, Set<string>>();
     for (const membership of memberships) {

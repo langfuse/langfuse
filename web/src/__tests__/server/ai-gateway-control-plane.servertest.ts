@@ -6763,7 +6763,6 @@ describe("AI gateway control plane", () => {
           fromTimestamp: weekAgo.toISOString(),
           toTimestamp: now.toISOString(),
           granularity: "day",
-          breakdownByGroup: true,
         }),
       ).toEqual([]);
 

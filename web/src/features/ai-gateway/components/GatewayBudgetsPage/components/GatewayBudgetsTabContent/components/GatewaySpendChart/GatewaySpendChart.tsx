@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { FilterState } from "@langfuse/shared";
 import { MAX_TIME_SERIES_BREAKDOWN_VALUES } from "@langfuse/shared/query";
 
 import { GatewayAnalyticsWidgetCard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsWidgetCard/GatewayAnalyticsWidgetCard";
@@ -35,6 +36,15 @@ const SPEND_WIDGET = {
   description: "Select rows below to see their spend.",
 };
 
+const ALL_USER_SPEND_FILTERS: FilterState = [
+  {
+    column: "aiGatewayKeyOwnerUserId",
+    operator: "is not null",
+    value: "",
+    type: "null",
+  },
+];
+
 const filterLabels = {
   users: "Selected users",
   groups: "Selected groups",
@@ -52,11 +62,28 @@ export function GatewaySpendChart({
   tags,
   onRemoveTag,
 }: GatewaySpendChartProps) {
-  const { widget, filters, labels } = useMemo(() => {
+  const { widget, filters, labels, useGroupQuery } = useMemo(() => {
     if (selection.status === "none") {
-      return { widget: SPEND_WIDGET, filters: [], labels: undefined };
+      return {
+        widget: SPEND_WIDGET,
+        filters: [],
+        labels: undefined,
+        useGroupQuery: false,
+      };
     }
     const subjects = selection.status === "selected" ? selection.subjects : [];
+    const exceedsBreakdownCap =
+      subjects.length > MAX_TIME_SERIES_BREAKDOWN_VALUES;
+    // Beyond 10 groups, fall back to combined user-attributed gateway spend via
+    // executeAnalyticsQuery so group queries stay strictly bounded.
+    if (tab === "groups" && exceedsBreakdownCap) {
+      return {
+        widget: SPEND_WIDGET,
+        filters: ALL_USER_SPEND_FILTERS,
+        labels: undefined,
+        useGroupQuery: false,
+      };
+    }
     const filters = toGatewaySpendFilters(
       tab,
       subjects.map(({ value }) => value),
@@ -65,9 +92,14 @@ export function GatewaySpendChart({
     if (
       selection.status !== "selected" ||
       subjects.length === 0 ||
-      subjects.length > MAX_TIME_SERIES_BREAKDOWN_VALUES
+      exceedsBreakdownCap
     ) {
-      return { widget: SPEND_WIDGET, filters, labels: undefined };
+      return {
+        widget: SPEND_WIDGET,
+        filters,
+        labels: undefined,
+        useGroupQuery: tab === "groups",
+      };
     }
     const column = GATEWAY_SPEND_TABS[tab].column;
     return {
@@ -79,13 +111,11 @@ export function GatewaySpendChart({
       },
       filters,
       labels: new Map(subjects.map(({ value, label }) => [value, label])),
+      useGroupQuery: tab === "groups",
     };
   }, [selection, tab]);
 
-  const activeFetchQuery =
-    tab === "groups" && selection.status !== "none"
-      ? groupFetchQuery
-      : fetchQuery;
+  const activeFetchQuery = useGroupQuery ? groupFetchQuery : fetchQuery;
 
   const handleIntervalChange = (value: string) => {
     const option = GATEWAY_SPEND_INTERVALS.find(

@@ -41,7 +41,6 @@ export function useGatewayGroupSpendFetchQuery(
             fromTimestamp: query.fromTimestamp,
             toTimestamp: query.toTimestamp,
             granularity: toGranularity(query.timeDimension?.granularity),
-            breakdownByGroup: query.dimensions.length > 0,
           },
           { trpc: { context: { skipBatch: true } } },
         );
