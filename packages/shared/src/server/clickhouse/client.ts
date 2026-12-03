@@ -336,6 +336,11 @@ export const convertDateToClickhouseDateTime = (date: Date): string => {
   return date.toISOString().replace("T", " ").replace("Z", "");
 };
 
+export const bindUtcDateTimeParam = (name: string, value: Date) => ({
+  placeholder: `{${name}: DateTime64(3, 'UTC')}`,
+  value: convertDateToClickhouseDateTime(value),
+});
+
 const CLICKHOUSE_DATETIME_STRING = /^\d{4}-\d{2}-\d{2} /;
 
 /**

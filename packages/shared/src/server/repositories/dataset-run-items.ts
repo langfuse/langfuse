@@ -1,5 +1,6 @@
-import { shouldSkipScoresDedup } from "../queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { DatasetRunItemDomain } from "../../domain/dataset-run-items";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
 import { type OrderByState } from "../../interfaces/orderBy";
 import { datasetRunItemsTableUiColumnDefinitions } from "../tableMappings/mapDatasetRunItemsTable";
@@ -7,16 +8,23 @@ import { datasetRunsTableUiColumnDefinitions } from "../../tableDefinitions/mapD
 import { datasetRunItemsTableCols } from "../../tableDefinitions/datasetRunItemsTable";
 import { datasetRunsTableCols } from "../../tableDefinitions/datasetRunsTable";
 import { FilterState } from "../../types";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringOptionsFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
 } from "./clickhouse";
 import { convertDatasetRunItemClickhouseToDomain } from "./dataset-run-items-converters";

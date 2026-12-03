@@ -4,6 +4,7 @@ import {
   PUBLIC_INTERNAL_EVAL_ENVIRONMENTS,
 } from "../llm/isInternalEvalEnvironment";
 import type { TopicEmbeddingConfig, TopicFacetRef } from "../../topics";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "./clickhouse";
 import { OBSERVATIONS_TO_TRACE_INTERVAL } from "./constants";
 

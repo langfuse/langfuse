@@ -2,6 +2,7 @@ import { Job, Processor } from "bullmq";
 import type { EarlyOtelBatch } from "@langfuse/native";
 import { z } from "zod";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   createIngestionEventSchema,
   getClickhouseEntityType,

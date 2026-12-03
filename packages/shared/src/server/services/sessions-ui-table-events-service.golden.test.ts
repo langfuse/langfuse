@@ -22,11 +22,11 @@ vi.mock("../repositories/clickhouse", async (importOriginal) => {
 // Enter through the server barrel: importing the service directly hits the
 // db -> server-barrel -> events import cycle before events.ts initializes.
 import {
-  ALL_SESSION_EVENTS_FIELDS,
   getSessionTracesFromEvents,
   getSessionsTableCountFromEvents,
   getSessionsTableFromEvents,
 } from "../index";
+import { ALL_SESSION_EVENTS_FIELDS } from "../queries/clickhouse-sql/index";
 
 const describeWithClickhouse = clickhouseFormatAvailable()
   ? describe
