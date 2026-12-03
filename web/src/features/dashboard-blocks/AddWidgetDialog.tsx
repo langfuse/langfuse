@@ -140,7 +140,7 @@ function ListCard({
         <Icon size="base" aria-hidden />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-bold">{title}</span>
+        <span>{title}</span>
         <span className="text-muted-foreground text-xs">
           {count === undefined
             ? "\u00a0"
