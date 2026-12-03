@@ -1,9 +1,5 @@
 import { useSession } from "next-auth/react";
-import {
-  isInternalFeaturePreviewFlag,
-  isInternalFlag,
-  isRestrictedFlag,
-} from "../available-flags";
+import { isInternalFlag, isRestrictedFlag } from "../available-flags";
 import type { Flag } from "../types";
 import { getContextualFeatureFlags, isInternalViewEnabled } from "../utils";
 
@@ -32,7 +28,7 @@ export default function useIsFeatureEnabled(
     return isInternalViewEnabled(session.data);
   }
 
-  if (isRestrictedFlag(feature) || isInternalFeaturePreviewFlag(feature)) {
+  if (isRestrictedFlag(feature)) {
     return isFeatureEnabledOnUser;
   }
 

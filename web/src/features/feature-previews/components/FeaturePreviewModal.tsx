@@ -16,8 +16,7 @@ import { Button } from "@/src/components/ui/button";
 import { cn } from "@/src/utils/tailwind";
 import {
   featurePreviewLabels,
-  isInternalFeaturePreviewFlag,
-  type PersonalFeaturePreviewFlag,
+  type UserFeaturePreviewFlag,
 } from "@/src/features/feature-flags/available-flags";
 
 import dashboardsDarkIllustration from "../assets/new-dashboards-dark.svg";
@@ -25,11 +24,10 @@ import dashboardsLightIllustration from "../assets/new-dashboards-light.svg";
 
 import modernSessionDarkIllustration from "../assets/modern-session-dark.svg";
 import modernSessionLightIllustration from "../assets/modern-session-light.svg";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 /** Flags the Feature Preview modal can toggle. Keep in sync with the
  *  userAccount.setFeaturePreviewEnabled allowlist and available-flags.ts. */
-export type PreviewFlag = PersonalFeaturePreviewFlag;
+export type PreviewFlag = UserFeaturePreviewFlag;
 
 type PreviewIllustration = {
   light: React.ComponentProps<typeof Image>["src"];
@@ -71,14 +69,6 @@ const PREVIEW_REGISTRY: PreviewRegistryItem[] = [
       "Compare multiple queries in one chart, calculate metrics with formulas, and add context with Markdown. Start from a template or build your own widgets.",
     details:
       "Includes refreshed built-in dashboards and an updated widget editor. Saved widgets remain visible to teammates who haven’t enabled the preview.",
-  },
-  {
-    flag: "traceTranscriptEvals",
-    description:
-      "Evaluate a whole trace from its conversation transcript instead of a single observation.",
-    details:
-      "Set an evaluation rule to trace scope, map evaluator variables to the trace's messages, and test it on sample traces. Rules run once a trace has been idle.",
-    feedbackUrl: "https://github.com/orgs/langfuse/discussions",
   },
   {
     flag: "sessionViewV2",
@@ -197,9 +187,6 @@ export function FeaturePreviewModal({
                       >
                         {featurePreviewLabels[selected.flag]}
                       </span>
-                      {isInternalFeaturePreviewFlag(selected.flag) && (
-                        <FeatureReleaseStatus status="internal" />
-                      )}
                     </h2>
                     <p className="text-muted-foreground mt-2 max-w-2xl text-sm">
                       {selected.description}

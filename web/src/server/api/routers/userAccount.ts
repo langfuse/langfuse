@@ -4,25 +4,19 @@ import {
   authenticatedProcedure,
 } from "@/src/server/api/trpc";
 import { TRPCError } from "@trpc/server";
-import { ForbiddenError, StringNoHTML } from "@langfuse/shared";
+import { StringNoHTML } from "@langfuse/shared";
 import { Role, Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import { canToggleV4 } from "@/src/features/events/lib/v4Rollout";
-import { belongsToTraceEvalsProject } from "@/src/features/evals/transcriptEvalsAccess";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import {
-  isInternalFeaturePreviewFlag,
-  isFeaturePreviewFlag,
   isFeaturePreviewAvailable,
-  personalFeaturePreviewFlags,
+  userFeaturePreviewFlags,
   INTERNAL_FEATURE_FLAG,
 } from "@/src/features/feature-flags/available-flags";
 import { setUserFeaturePreview } from "@/src/features/feature-flags/server/organizationFeatureFlags";
-import {
-  hasInternalAccess,
-  isInternalViewEnabled,
-} from "@/src/features/feature-flags/utils";
+import { hasInternalAccess } from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
 import {
   deleteUserBoundApiKeys,
@@ -154,39 +148,20 @@ export const userAccountRouter = createTRPCRouter({
       z.object({
         // Allowlist of user-toggleable Feature Preview flags (the Feature
         // Preview modal). Keep in sync with the modal's preview registry.
-        flag: z.enum(personalFeaturePreviewFlags),
+        flag: z.enum(userFeaturePreviewFlags),
         enabled: z.boolean(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const userId = ctx.session.user.id;
 
-      if (
-        isInternalFeaturePreviewFlag(input.flag) &&
-        !isInternalViewEnabled(ctx.session) &&
-        !ctx.session.user.featureFlags[input.flag] &&
-        !(
-          input.flag === "traceTranscriptEvals" &&
-          belongsToTraceEvalsProject(ctx.session.user)
-        )
-      ) {
-        throw new ForbiddenError(
-          "This feature preview requires Internal view or an existing feature grant.",
-        );
-      }
-
       const canEnableFeaturePreviews =
         Boolean(env.NEXT_PUBLIC_LANGFUSE_CLOUD_REGION) ||
-        (isFeaturePreviewFlag(input.flag) &&
-          isFeaturePreviewAvailable(input.flag, {
-            v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
-          }));
+        isFeaturePreviewAvailable(input.flag, {
+          v4BetaEnabled: ctx.session.user.v4BetaEnabled === true,
+        });
 
-      if (
-        input.enabled &&
-        !isInternalFeaturePreviewFlag(input.flag) &&
-        !canEnableFeaturePreviews
-      ) {
+      if (input.enabled && !canEnableFeaturePreviews) {
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message: `Feature previews require ${V4_PREVIEW_LABEL} on self-hosted deployments.`,

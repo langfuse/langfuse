@@ -19,21 +19,6 @@ export const featurePreviewFlags = [...userFeaturePreviewFlags] as const;
 
 export type FeaturePreviewFlag = (typeof featurePreviewFlags)[number];
 
-const internalFeaturePreviewFlags = ["traceTranscriptEvals"] as const;
-
-export const personalFeaturePreviewFlags = [
-  ...userFeaturePreviewFlags,
-  ...internalFeaturePreviewFlags,
-] as const;
-
-export type PersonalFeaturePreviewFlag =
-  (typeof personalFeaturePreviewFlags)[number];
-
-export const isInternalFeaturePreviewFlag = (
-  flag: string,
-): flag is (typeof internalFeaturePreviewFlags)[number] =>
-  internalFeaturePreviewFlags.some((internalFlag) => internalFlag === flag);
-
 const restrictedFlags = ["aiGateway"] as const;
 
 type RestrictedFlag = (typeof restrictedFlags)[number];
@@ -48,7 +33,7 @@ export const isRestrictedFlag = (flag: string): flag is RestrictedFlag =>
 export const INTERNAL_FEATURE_FLAG = "internalFeatures" as const;
 
 export type UserFeatureFlag =
-  | PersonalFeaturePreviewFlag
+  | UserFeaturePreviewFlag
   | typeof INTERNAL_FEATURE_FLAG;
 
 export const isInternalFlag = (
@@ -67,10 +52,9 @@ export const filterFeaturePreviewFlags = (
 export const featurePreviewLabels = {
   sessionViewV2: "Redesigned Session View",
   sessionViewV2Timeline: "Session Timeline",
-  traceTranscriptEvals: "Trace transcript evals",
   unifiedTraceSessionView: "Unified Trace and Session View",
   dashboardWidgets: "New dashboards",
-} satisfies Record<FeaturePreviewFlag | PersonalFeaturePreviewFlag, string>;
+} satisfies Record<FeaturePreviewFlag, string>;
 
 export type FeaturePreviewAvailabilityContext = {
   v4BetaEnabled: boolean;
@@ -95,7 +79,6 @@ export const isFeaturePreviewAvailable = (
 
 export const availableFlags = [
   ...featurePreviewFlags,
-  ...internalFeaturePreviewFlags,
   ...restrictedFlags,
   INTERNAL_FEATURE_FLAG,
   "templateFlag",
