@@ -498,7 +498,7 @@ export function ChartTooltip({
             ) : null}
             {activeTooltip.hint ? (
               <div
-                className="border-border/50 text-muted-foreground/70 grid border-t pt-1.5 text-[10px]"
+                className="border-border/50 text-muted-foreground/70 grid border-t pt-1.5 text-xs"
                 role="status"
               >
                 <span

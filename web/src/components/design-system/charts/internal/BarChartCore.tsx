@@ -270,7 +270,7 @@ function SingleBarChart({
                             value: valueFormatter(datum.value ?? 0),
                             heading: tooltipHeading?.(datum.label),
                             color: hasDistinctColors ? barColor : undefined,
-                            hint: "Click to copy label",
+                            hint: "Click to copy",
                             copyLabel: datum.label,
                           };
                           const { onPointerLeave, ...referenceProps } =

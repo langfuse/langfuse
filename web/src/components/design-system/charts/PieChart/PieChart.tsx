@@ -276,7 +276,7 @@ function PieChartContent({
                       label: slice.data.label,
                       value: `${valueFormatter(slice.data.value)} (${percentageFormatter.format(slice.data.value / totalValue)})`,
                       color,
-                      hint: "Click to copy label",
+                      hint: "Click to copy",
                       copyLabel: slice.data.label,
                       details: slice.data.details?.map((datum) => ({
                         label: datum.label,
