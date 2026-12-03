@@ -1,18 +1,11 @@
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import {
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { Button } from "@/src/components/ui/button";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { PopoverController } from "@/src/components/ui/popover";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { WidgetTypeIllustration } from "@/src/features/dashboard-blocks/WidgetTypeIllustration";
-import { dashboardWidgetChartTypeIcons } from "@/src/features/widgets/chart-library/chartTypeIcons";
 import { cn } from "@/src/utils/tailwind";
 export const chartOptions = [
   { value: "VERTICAL_BAR", label: "Bar chart" },
@@ -49,15 +42,12 @@ export function ChartTypePicker({
   onValueChange,
   onOpenChartType,
   field = false,
-  trailing,
 }: {
   value: MultiQueryTab["display"]["chartType"];
   onValueChange: (value: MultiQueryTab["display"]["chartType"]) => void;
   onOpenChartType?: () => void;
   /** List every chart type by name instead of a dropdown. */
   field?: boolean;
-  /** Sits right after the chart types in the field row. */
-  trailing?: ReactNode;
 }) {
   const selectedIndex = Math.max(
     0,
@@ -94,9 +84,9 @@ export function ChartTypePicker({
       if (option && option.value !== shown) onValueChange(option.value);
     };
     return (
-      <div className="@container flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-2">
+      <div className="@container flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
         {/* Keep every chart type accessible when the preview column is narrow. */}
-        <div className="hidden @3xl:block">
+        <div className="hidden @xl:block">
           <Tabs value={shown} onValueChange={select} activationMode="manual">
             <Tabs.List variant="inset" size="md" aria-label="Chart type">
               {fieldOptions.map((option) => (
@@ -104,13 +94,12 @@ export function ChartTypePicker({
                   key={option.value}
                   value={option.value}
                   label={option.label}
-                  icon={dashboardWidgetChartTypeIcons[option.value]}
                 />
               ))}
             </Tabs.List>
           </Tabs>
         </div>
-        <div className="@3xl:hidden">
+        <div className="@xl:hidden">
           <ChartTypePicker
             value={value}
             onValueChange={onValueChange}
@@ -120,7 +109,7 @@ export function ChartTypePicker({
         {shown === "VERTICAL_BAR" && (
           <label
             htmlFor={overTimeId}
-            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @3xl:flex"
+            className="text-muted-foreground hidden cursor-pointer items-center gap-1.5 text-xs @xl:flex"
           >
             <Switch
               id={overTimeId}
@@ -133,7 +122,6 @@ export function ChartTypePicker({
             Over time
           </label>
         )}
-        {trailing}
       </div>
     );
   }

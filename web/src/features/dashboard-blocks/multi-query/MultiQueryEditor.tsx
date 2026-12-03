@@ -183,7 +183,7 @@ export function MultiQueryEditor({
           </Tabs.List>
         </Tabs>
       </div>
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(31.25rem,1fr)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(24rem,3fr)_minmax(0,5fr)]">
         <div
           className={`${mobileArea === "series" ? "flex" : "hidden"} bg-muted/50 min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5 md:flex md:border-r`}
         >
@@ -234,37 +234,37 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="flex shrink-0 items-start gap-2">
-            <div className="min-w-0 shrink-0">
+          <div className="flex shrink-0 items-start justify-between gap-2">
+            <div className="min-w-0">
               <h3 className="text-sm font-bold">Preview</h3>
               <p className="text-muted-foreground text-sm">
                 {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
               </p>
             </div>
-            <div className="-mt-1.5 min-w-0 flex-1">
-              <ChartTypePicker
-                field
-                trailing={
-                  <IconButton
-                    label="Refresh preview"
-                    icon={RefreshCw}
-                    onClick={() => {
-                      runtime.refresh();
-                      track("multi_query_preview_refreshed");
-                    }}
-                  />
-                }
-                value={active.display.chartType}
-                onOpenChartType={() => track("multi_query_chart_type_opened")}
-                onValueChange={(chartType) => {
-                  changeTab({
-                    ...active,
-                    display: { ...active.display, chartType },
-                  });
-                  track("multi_query_chart_type_changed");
+            <div className="-mt-1.5 shrink-0">
+              <IconButton
+                label="Refresh preview"
+                icon={RefreshCw}
+                onClick={() => {
+                  runtime.refresh();
+                  track("multi_query_preview_refreshed");
                 }}
               />
             </div>
+          </div>
+          <div className="shrink-0">
+            <ChartTypePicker
+              field
+              value={active.display.chartType}
+              onOpenChartType={() => track("multi_query_chart_type_opened")}
+              onValueChange={(chartType) => {
+                changeTab({
+                  ...active,
+                  display: { ...active.display, chartType },
+                });
+                track("multi_query_chart_type_changed");
+              }}
+            />
           </div>
           {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
