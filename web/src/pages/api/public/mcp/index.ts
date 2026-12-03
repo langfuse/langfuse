@@ -39,6 +39,9 @@ import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
 import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 import { IN_APP_AGENT_MCP_TOOL_OVERRIDE_HEADER } from "@langfuse/shared/in-app-agent";
 import { InAppAgentMcpRunOverrideSchema } from "@langfuse/shared/in-app-agent/server/mcpPolicy";
+import { prisma } from "@langfuse/shared/src/db";
+import { authorizeHaloAutomationTools } from "@langfuse/shared/in-app-agent/server/automationExecution";
+import { env } from "@/src/env.mjs";
 
 /**
  * MCP API Route Handler
@@ -121,11 +124,24 @@ export default async function handler(
     // Build ServerContext from authenticated scope. In-app-agent keys need a
     // run override for mutating tools; read-only tools remain available
     // without it via their MCP readOnlyHint annotation.
+    const automationRun = scope.isInAppAgentKey
+      ? await prisma.haloAutomationRun.findUnique({
+          where: { mcpApiKeyId: scope.apiKeyId },
+          select: { id: true, automationId: true },
+        })
+      : null;
+    const inAppAgent = automationRun
+      ? await getHaloAutomationContext(scope.projectId, automationRun)
+      : getInAppAgentContext(req, scope.isInAppAgentKey);
     const context: ServerContext = {
       projectId: scope.projectId,
       orgId: scope.orgId,
       userId: undefined, // API keys don't have associated users
-      apiKeyId: scope.apiKeyId,
+      // Authentication uses a short-lived run credential; tool audit records
+      // use the durable automation identity.
+      apiKeyId: automationRun
+        ? `halo-automation:${automationRun.automationId}`
+        : scope.apiKeyId,
       accessLevel: "project",
       publicKey: scope.publicKey,
       plan: scope.plan,
@@ -136,7 +152,7 @@ export default async function handler(
         req.headers,
         req.socket.remoteAddress,
       ),
-      inAppAgent: getInAppAgentContext(req, scope.isInAppAgentKey),
+      inAppAgent,
       auth: ctx,
     };
 
@@ -196,6 +212,32 @@ export default async function handler(
       });
     }
   }
+}
+
+async function getHaloAutomationContext(
+  projectId: string,
+  run: { id: string; automationId: string },
+): Promise<ServerContext["inAppAgent"]> {
+  const getAllowedTools = () =>
+    authorizeHaloAutomationTools(
+      prisma,
+      projectId,
+      run.id,
+      env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
+    );
+  return {
+    permissions: "automation",
+    automationId: run.automationId,
+    allowedToolNames: await getAllowedTools(),
+    assertToolAccess: async (name) => {
+      const allowedTools: ReadonlySet<string> = await getAllowedTools();
+      if (!allowedTools.has(name)) {
+        throw new ForbiddenError(
+          "The Halo automation is not authorized for this tool.",
+        );
+      }
+    },
+  };
 }
 
 export function getInAppAgentContext(

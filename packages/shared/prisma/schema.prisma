@@ -92,6 +92,7 @@ model User {
   defaultViews              DefaultView[]               @relation("DefaultViewUser")
   inAppAgentConversations   InAppAgentConversation[]    @relation("InAppAgentConversationCreatedByUser")
   inAppAgentRuns            InAppAgentRun[]             @relation("InAppAgentRunTriggeredByUser")
+  haloAutomations           HaloAutomation[]
   apiKeysCreated            ApiKey[]                    @relation("ApiKeyCreatedByUser")
   apiKeys                   ApiKey[]                    @relation("ApiKeyUser")
   roleAssignments           RoleAssignment[]
@@ -236,6 +237,7 @@ model Project {
   InAppAgentConversation            InAppAgentConversation[]
   InAppAgentEvent                   InAppAgentEvent[]
   InAppAgentRun                     InAppAgentRun[]
+  haloAutomations                   HaloAutomation[]
   InAppAgentPendingToolApproval     InAppAgentPendingToolApproval[]
   topicClusteringRuns               TopicClusteringRun[]
   gatewayConfigs                    GatewayConfig[]                     @relation("GatewayDefaultIngestionProject")
@@ -610,6 +612,57 @@ model GatewayGuardrailAssignment {
 enum InAppAgentConversationVisibilityScope {
   PERSONAL
   PROJECT
+}
+
+model HaloAutomation {
+  id                 String              @id @default(cuid())
+  projectId          String              @map("project_id")
+  project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creatorId          String?             @map("creator_id")
+  creator            User?               @relation(fields: [creatorId], references: [id], onDelete: SetNull)
+  instruction        String
+  cron               String
+  timeZone           String              @map("time_zone")
+  capabilities       String[]
+  maxDurationSeconds Int                 @map("max_duration_seconds")
+  evaluatedThrough   DateTime            @map("evaluated_through")
+  pausedAt           DateTime?           @map("paused_at")
+  deletedAt          DateTime?           @map("deleted_at")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  runs               HaloAutomationRun[]
+
+  @@index([projectId, creatorId, deletedAt])
+  @@map("halo_automations")
+}
+
+model HaloAutomationRun {
+  mcpApiKeyId               String? @unique @map("mcp_api_key_id")
+  id                       String         @id @default(cuid())
+  automationId             String         @map("automation_id")
+  automation               HaloAutomation @relation(fields: [automationId], references: [id], onDelete: Cascade)
+  occurrenceKey            String?        @map("occurrence_key")
+  intendedLocalTime        String?        @map("intended_local_time")
+  timeZone                 String?        @map("time_zone")
+  scheduledAt              DateTime?      @map("scheduled_at")
+  triggeredByUserId        String?        @map("triggered_by_user_id")
+  instruction              String
+  capabilities             String[]
+  requestedDurationSeconds Int            @map("requested_duration_seconds")
+  effectiveDurationSeconds Int?           @map("effective_duration_seconds")
+  status                   String
+  reason                   String?
+  dispatchedAt             DateTime?      @map("dispatched_at")
+  startedAt                DateTime?      @map("started_at")
+  finishedAt               DateTime?      @map("finished_at")
+  leaseExpiresAt           DateTime?      @map("lease_expires_at")
+  conversationId           String?        @map("conversation_id")
+  createdAt                DateTime       @default(now()) @map("created_at")
+
+  @@unique([automationId, occurrenceKey])
+  @@index([automationId, createdAt, id])
+  @@index([status, scheduledAt])
+  @@map("halo_automation_runs")
 }
 
 model InAppAgentConversation {
