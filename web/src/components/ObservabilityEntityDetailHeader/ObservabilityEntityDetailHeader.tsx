@@ -697,7 +697,7 @@ function MetricContent({ metric }: { metric: HeaderMetric }) {
       <HoverCard
         placement="bottom-end"
         content={
-          <div className="ph-no-capture flex max-h-[70vh] w-120 flex-col overflow-y-auto px-4">
+          <div className="ph-no-capture flex max-h-[70vh] w-120 max-w-[calc(100vw-1rem)] flex-col overflow-y-auto px-4">
             <div className="flex items-center justify-between gap-2 border-b py-2.5">
               <span className="text-sm font-bold">{metric.title}</span>
               <TextLink path={metric.href} value={metric.linkText} />
