@@ -9,7 +9,6 @@ import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGate
 import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
-import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
 import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
 import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
@@ -48,7 +47,6 @@ export function ConnectionModelsEditor({
     retryDiscovery,
   } = connectionModels;
   const viewerAccess = useGatewayViewerModelAccess(organizationId);
-  const orgAccess = useGatewayOrgModelAccess(organizationId);
   const isProviderReportedPricing = providerReportsBilledCost(
     connection.provider,
   );
@@ -66,17 +64,13 @@ export function ConnectionModelsEditor({
     !isProviderReportedPricing &&
     viewerAccess.patterns?.some((policy) => policy.onlyPricedModels),
   );
-  const orgNeedsPrice = Boolean(
-    !isProviderReportedPricing &&
-    orgAccess.patterns?.some((policy) => policy.onlyPricedModels),
-  );
   const fallbackPricedModels = useGatewayPricedModels({
     organizationId,
     models,
     enabled:
       !isProviderReportedPricing &&
       !modelPrices.canReadOrganizationModels &&
-      (viewerNeedsPrice || orgNeedsPrice) &&
+      viewerNeedsPrice &&
       models.length > 0,
     silentErrorToast: true,
   });
@@ -114,35 +108,6 @@ export function ConnectionModelsEditor({
     viewerNeedsPrice,
   ]);
 
-  const orgReachableModels = useMemo(() => {
-    const matchesModel = orgAccess.matchesModel;
-    if (!matchesModel) return undefined;
-    if (orgNeedsPrice && !pricingReady) return undefined;
-    return new Set(
-      models.filter((model) => {
-        const isPriced =
-          isProviderReportedPricing ||
-          (modelPrices.canReadOrganizationModels
-            ? modelPrices.prices !== undefined &&
-              getGatewayModelPrice(modelPrices.prices, model) !== undefined
-            : (fallbackPricedModels.pricedModels?.has(model) ?? false));
-        return matchesModel(formatGatewayModelSlug(connection.name, model), {
-          isPriced,
-        });
-      }),
-    );
-  }, [
-    connection.name,
-    fallbackPricedModels.pricedModels,
-    isProviderReportedPricing,
-    modelPrices.canReadOrganizationModels,
-    modelPrices.prices,
-    models,
-    orgAccess.matchesModel,
-    orgNeedsPrice,
-    pricingReady,
-  ]);
-
   const isAvailabilityLoading =
     viewerAccess.isPending ||
     (viewerNeedsPrice &&
@@ -156,7 +121,6 @@ export function ConnectionModelsEditor({
 
   function handleRetryAccess() {
     viewerAccess.refetch();
-    orgAccess.refetch();
   }
 
   return (
@@ -167,7 +131,7 @@ export function ConnectionModelsEditor({
     >
       {({ openDialog: openAddCustomModelDialog }) => (
         <>
-          {viewerAccess.isError || orgAccess.isError ? (
+          {viewerAccess.isError ? (
             <Banner
               variant="error"
               title="Model access policies could not be loaded"
@@ -202,7 +166,6 @@ export function ConnectionModelsEditor({
                 ? "loading"
                 : (availableModels ?? "unavailable")
             }
-            orgReachableModels={orgReachableModels}
             isSaving={isSaving}
             filters={filters}
             toolbarActions={[

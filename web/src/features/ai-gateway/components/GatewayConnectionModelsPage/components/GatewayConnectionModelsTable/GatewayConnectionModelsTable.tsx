@@ -259,8 +259,6 @@ export type GatewayConnectionModelsTableProps = {
   customModels: GatewayCustomModel[];
   /** Models available to the current viewer under active access policies. */
   availableModels: GatewayTableAvailableModels;
-  /** Models reachable by at least one caller in the org; drives UnpricedModelsBanner. */
-  orgReachableModels?: ReadonlySet<string>;
   isSaving: boolean;
   /** Rendered before the search field, e.g. the connection selector. */
   filters?: ReactNode;
@@ -281,7 +279,6 @@ export const GatewayConnectionModelsTable = memo(
     onSetModelPrice,
     customModels,
     availableModels,
-    orgReachableModels,
     isSaving,
     filters,
     toolbarActions,
@@ -353,12 +350,10 @@ export const GatewayConnectionModelsTable = memo(
           .map((model) => model.id)
       : [];
     const unpricedCount = unpricedModelIds.length;
-    const bannerReachableModels =
-      orgReachableModels ??
-      (availableModels instanceof Set ? availableModels : undefined);
-    const availableUnpricedCount = bannerReachableModels
-      ? unpricedModelIds.filter((modelId) => bannerReachableModels.has(modelId))
-          .length
+    const availableSet =
+      availableModels instanceof Set ? availableModels : null;
+    const availableUnpricedCount = availableSet
+      ? unpricedModelIds.filter((modelId) => availableSet.has(modelId)).length
       : 0;
     const priceFilteredModels =
       priceFilter === "unpriced" && resolvedPrices
@@ -367,8 +362,6 @@ export const GatewayConnectionModelsTable = memo(
               getGatewayModelPrice(resolvedPrices, model.id) === undefined,
           )
         : apiFormatFilter.models;
-    const availableSet =
-      availableModels instanceof Set ? availableModels : null;
     const accessFilteredModels =
       accessFilter === "available" && availableSet
         ? priceFilteredModels.filter((model) => availableSet.has(model.id))
