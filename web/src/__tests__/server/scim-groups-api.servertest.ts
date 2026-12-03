@@ -140,6 +140,18 @@ describe("SCIM Groups API", () => {
   });
 
   describe("POST /Groups", () => {
+    it.each([
+      { members: null },
+      { members: { value: "x" } },
+      { externalId: null },
+    ])("rejects %j", async (body) => {
+      const res = await createGroup({
+        displayName: uniqueName("bad"),
+        ...body,
+      });
+      expect(res.status).toBe(400);
+    });
+
     it("creates a group with members (Okta Group Push)", async () => {
       const displayName = uniqueName("okta-push");
       const externalId = uniqueName("00g");
@@ -434,6 +446,37 @@ describe("SCIM Groups API", () => {
         expect(memberIds(after.body)).toEqual([alice, bob].sort());
       },
     );
+
+    it.each([
+      [{ op: "replace", path: "members", value: null }],
+      [{ op: "replace", path: "members" }],
+      [{ op: "replace", value: { members: null } }],
+      [{ op: "replace", path: "externalId", value: null }],
+    ])("rejects %j and keeps the members", async (operation) => {
+      const created = await createGroup({
+        displayName: uniqueName("patch"),
+        members: [{ value: alice }],
+      });
+      const res = await patchGroup(created.body.id, [operation]);
+      expect(res.status).toBe(400);
+      const after = await makeAPICall<ScimGroup>(
+        "GET",
+        `/api/public/scim/Groups/${created.body.id}`,
+        undefined,
+        auth(),
+      );
+      expect(memberIds(after.body)).toEqual([alice]);
+    });
+
+    it("ignores non-string displayName and externalId in a pathless op", async () => {
+      const displayName = uniqueName("patch");
+      const created = await createGroup({ displayName });
+      const res = await patchGroup(created.body.id, [
+        { op: "replace", value: { displayName: null, externalId: 5 } },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.displayName).toBe(displayName);
+    });
 
     it("treats a null path as a pathless op", async () => {
       const created = await createGroup({ displayName: uniqueName("patch") });

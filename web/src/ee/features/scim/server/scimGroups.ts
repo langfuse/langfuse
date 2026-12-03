@@ -211,7 +211,6 @@ function toListResponse(
 }
 
 function parseMemberIds(value: unknown): string[] {
-  if (value === undefined || value === null) return [];
   const items = Array.isArray(value) ? value : [value];
   return items.map((item) => {
     if (
@@ -232,7 +231,14 @@ function parseMemberIds(value: unknown): string[] {
 type Tx = Prisma.TransactionClient;
 
 function optionalString(value: unknown, name: string): string | undefined {
-  if (value === undefined || value === null) return undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new ScimError(400, `'${name}' must be a string`, "invalidValue");
+  }
+  return value;
+}
+
+function requireString(value: unknown, name: string): string {
   if (typeof value !== "string") {
     throw new ScimError(400, `'${name}' must be a string`, "invalidValue");
   }
@@ -267,10 +273,14 @@ async function transactOrConflict<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
 }
 
 function readScimGroup(body: Record<string, unknown>) {
+  const members = body.members === undefined ? [] : body.members;
+  if (!Array.isArray(members)) {
+    throw new ScimError(400, "'members' must be an array", "invalidValue");
+  }
   return {
     displayName: requireDisplayName(body.displayName),
     externalId: optionalString(body.externalId, "externalId"),
-    memberIds: parseMemberIds(body.members),
+    memberIds: parseMemberIds(members),
   };
 }
 
@@ -394,19 +404,16 @@ async function applyGroupAttribute(
   switch (update.path.toLowerCase()) {
     case "members": {
       const userIds =
-        update.value === undefined || update.value === null
-          ? undefined
-          : parseMemberIds(update.value);
+        update.value === undefined ? undefined : parseMemberIds(update.value);
+      if (!userIds && update.op !== "remove") {
+        throw new ScimError(400, "'members' needs a value", "invalidValue");
+      }
       switch (update.op) {
         case "add":
-          await addGroupMembers(tx, { orgId, groupId, userIds: userIds ?? [] });
+          await addGroupMembers(tx, { orgId, groupId, userIds: userIds! });
           return;
         case "replace":
-          await replaceGroupMembers(tx, {
-            orgId,
-            groupId,
-            userIds: userIds ?? [],
-          });
+          await replaceGroupMembers(tx, { orgId, groupId, userIds: userIds! });
           return;
         case "remove":
           await removeGroupMembers(tx, { groupId, userIds });
@@ -415,6 +422,7 @@ async function applyGroupAttribute(
       return;
     }
     case "displayname":
+      if (pathless && typeof update.value !== "string") return;
       if (update.op === "remove") {
         throw new ScimError(400, "displayName cannot be removed", "mutability");
       }
@@ -424,13 +432,14 @@ async function applyGroupAttribute(
       });
       return;
     case "externalid":
+      if (pathless && typeof update.value !== "string") return;
       await tx.group.update({
         where: { id: groupId, orgId },
         data: {
           externalId:
             update.op === "remove"
               ? null
-              : (optionalString(update.value, "externalId") ?? null),
+              : requireString(update.value, "externalId"),
         },
       });
       return;

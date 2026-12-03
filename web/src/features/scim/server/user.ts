@@ -44,12 +44,12 @@ const ScimRole = z.enum([
 ]);
 
 export type ScimUserResource = {
-  schemas: string[];
-  userName?: string;
   name?: string;
-  active: unknown;
+  userName?: string;
+  schemas: string[];
+  active?: boolean;
   activeProvided: boolean;
-  roles: unknown;
+  roles?: unknown[];
   rolesProvided: boolean;
 };
 
@@ -58,12 +58,44 @@ type UserAttributeUpdate = {
   role?: Role;
 };
 
+const optionalString = z.string().optional();
+const optionalArray = z.array(z.unknown()).optional();
+const optionalObject = z.record(z.string(), z.unknown()).optional();
+
+const scimUserSchema = z.object({
+  schemas: z.array(z.string()).default([]),
+  id: optionalString,
+  userName: optionalString,
+  externalId: optionalString,
+  displayName: optionalString,
+  nickName: optionalString,
+  profileUrl: optionalString,
+  title: optionalString,
+  userType: optionalString,
+  preferredLanguage: optionalString,
+  locale: optionalString,
+  timezone: optionalString,
+  password: optionalString,
+  active: z.boolean().optional(),
+  name: optionalObject,
+  meta: optionalObject,
+  "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": optionalObject,
+  phoneNumbers: optionalArray,
+  ims: optionalArray,
+  photos: optionalArray,
+  addresses: optionalArray,
+  groups: optionalArray,
+  entitlements: optionalArray,
+  roles: optionalArray,
+  x509Certificates: optionalArray,
+});
+
 function stringValue(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
 function nameRecord(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return;
+  if (!value) return;
   return value as {
     formatted?: unknown;
     givenName?: unknown;
@@ -92,19 +124,22 @@ export function readScimUser(body: unknown): ScimUserResource {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new InvalidRequestError("Request body must be a JSON object");
   }
-  const record = body as Record<string, unknown>;
+  const parsed = scimUserSchema.safeParse(body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw new InvalidRequestError(
+      `Invalid User: '${issue.path.join(".")}' ${issue.message}`,
+    );
+  }
+  const user = parsed.data;
   return {
-    schemas: Array.isArray(record.schemas)
-      ? record.schemas.filter(
-          (schema): schema is string => typeof schema === "string",
-        )
-      : [],
-    userName: stringValue(record.userName),
-    name: storedName(record.name, record.displayName),
-    active: record.active,
-    activeProvided: "active" in record,
-    roles: record.roles,
-    rolesProvided: "roles" in record,
+    schemas: user.schemas,
+    userName: stringValue(user.userName),
+    name: storedName(user.name, user.displayName),
+    active: user.active,
+    activeProvided: user.active !== undefined,
+    roles: user.roles,
+    rolesProvided: user.roles !== undefined,
   };
 }
 
@@ -131,37 +166,62 @@ export function readActive(value: unknown): boolean | undefined {
   return undefined;
 }
 
-function requireActive(value: unknown): boolean {
-  const active = readActive(value);
-  if (active === undefined) {
-    throw new InvalidRequestError("'active' must be a boolean");
-  }
-  return active;
-}
-
 const ENTRA_ROLE_PATH = 'roles[primary eq "true"].value';
+const USER_URN_PREFIX =
+  /^urn:ietf:params:scim:schemas:(core|extension:enterprise):2\.0:user:/;
+const PATCH_PATH = /^([a-z0-9_-]+)(\[[^\]]*\])?(\.[a-z0-9_-]+)?$/;
 
-// Synced by IdPs but not stored.
-const IGNORED_PATH =
-  /^(externalid|username|displayname|password|title|preferredlanguage|emails|phonenumbers|addresses|name|urn:ietf:params:scim:schemas:extension:enterprise:2\.0:user)([.[:]|$)/;
+// Accepted but not stored; ClickHouse Cloud's list plus the attributes it stores.
+const IGNORED_ATTRIBUTES = new Set([
+  "nickname",
+  "profileurl",
+  "phonenumbers",
+  "ims",
+  "photos",
+  "x509certificates",
+  "password",
+  "groups",
+  "externalid",
+  "usertype",
+  "title",
+  "preferredlanguage",
+  "locale",
+  "timezone",
+  "employeenumber",
+  "costcenter",
+  "division",
+  "department",
+  "organization",
+  "username",
+  "name",
+  "displayname",
+  "emails",
+  "entitlements",
+  "addresses",
+  "manager",
+]);
 
-function patchTarget(path: string) {
-  const normalized = path.toLowerCase();
+function patchTarget(path: string, pathless: boolean) {
+  const normalized = path.toLowerCase().replace(USER_URN_PREFIX, "");
   if (normalized === "active") return "active";
   if (normalized === "roles" || normalized === ENTRA_ROLE_PATH) return "role";
-  if (IGNORED_PATH.test(normalized)) return "ignored";
+  const attribute = PATCH_PATH.exec(normalized)?.[1];
+  if (pathless || (attribute && IGNORED_ATTRIBUTES.has(attribute))) {
+    return "ignored";
+  }
   throw new InvalidRequestError(`Unsupported PATCH path: ${path}`);
 }
 
 export function readUserPatch(body: unknown): UserAttributeUpdate {
   const update: UserAttributeUpdate = {};
   for (const operation of parseScimPatch(body)) {
+    const pathless = operation.path === undefined;
     for (const change of scimPatchChanges(operation)) {
-      const target = patchTarget(change.path);
+      const target = patchTarget(change.path, pathless);
       if (change.op === "remove") continue;
       switch (target) {
         case "active":
-          update.active = requireActive(change.value);
+          update.active = readActive(change.value) ?? update.active;
           break;
         case "role":
           update.role = readRole(change.value) ?? update.role;

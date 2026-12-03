@@ -1581,8 +1581,34 @@ describe("SCIM API", () => {
         expect(JSON.stringify(res.body)).toContain("Operations.0.op");
       });
 
+      it("ignores unknown keys in a pathless replace", async () => {
+        const userId = await createMember("Pathless Extras");
+        const res = await patchUser(userId, [
+          {
+            op: "replace",
+            value: { id: userId, schemas: [], meta: {}, active: false },
+          },
+        ]);
+        expect(res.status).toBe(204);
+        expect(await membershipRole(userId)).toBeUndefined();
+      });
+
       it.each([
         "nickName",
+        "urn:ietf:params:scim:schemas:core:2.0:User:nickName",
+        "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department",
+        'emails[type eq "work"].value',
+      ])("ignores the unstored PATCH path %s", async (path) => {
+        const userId = await createMember("Ignored Path");
+        const res = await patchUser(userId, [
+          { op: "replace", path, value: "x" },
+        ]);
+        expect(res.status).toBe(200);
+        expect(await membershipRole(userId)).toBe("MEMBER");
+      });
+
+      it.each([
+        "favoriteColor",
         "urn:ietf:params:scim:schemas:core:2.0:User",
         'roles[value eq "ADMIN"]',
       ])("rejects the unsupported PATCH path %s", async (path) => {
@@ -1628,7 +1654,43 @@ describe("SCIM API", () => {
         }
       });
 
-      it("follows Entra PUT: role object and string active", async () => {
+      it.each([
+        ["displayName", null],
+        ["externalId", 5],
+        ["active", "True"],
+        ["roles", "ADMIN"],
+        ["name", "Ada"],
+      ])("rejects %s = %j on PUT", async (field, value) => {
+        const userId = await createMember("Bad Put");
+        const res = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${userId}`,
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            active: false,
+            [field]: value,
+          },
+          auth(),
+        );
+        expect(res.status).toBe(400);
+        expect(JSON.stringify(res.body)).toContain(field);
+        expect(await membershipRole(userId)).toBe("MEMBER");
+      });
+
+      it("rejects a null displayName on POST", async () => {
+        const res = await makeAPICall(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            userName: `null.${randomUUID().substring(0, 8)}@example.com`,
+            displayName: null,
+          },
+          auth(),
+        );
+        expect(res.status).toBe(400);
+      });
+
+      it("follows Entra PUT: role object and boolean active", async () => {
         const email = `entra-put.${randomUUID().substring(0, 8)}@example.com`;
         const created = await makeAPICall<{ id: string }>(
           "POST",
@@ -1651,7 +1713,7 @@ describe("SCIM API", () => {
             schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
             userName: email,
             displayName: "Entra Put",
-            active: "True",
+            active: true,
             roles: [{ value: "ADMIN" }],
           },
           auth(),
@@ -1664,7 +1726,7 @@ describe("SCIM API", () => {
           `/api/public/scim/Users/${testUserId}`,
           {
             schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-            active: "False",
+            active: false,
           },
           auth(),
         );

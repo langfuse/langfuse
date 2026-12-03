@@ -56,7 +56,8 @@ export function parseScimPatch(body: unknown): ScimPatchOperation[] {
   }
   return parsed.data.Operations.map((operation) => ({
     op: scimOp(operation.op),
-    path: operation.path,
+    // IdPs send `null`, `""` or padded paths for pathless ops.
+    path: operation.path?.trim() || undefined,
     value: operation.value,
   }));
 }
