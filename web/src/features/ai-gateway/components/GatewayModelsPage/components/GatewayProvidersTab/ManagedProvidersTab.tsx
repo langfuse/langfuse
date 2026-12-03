@@ -12,6 +12,7 @@ import { GATEWAY_SETUP } from "@/src/features/ai-gateway/components/GatewaySetup
 import { useGatewayConnections } from "@/src/features/ai-gateway/hooks/useGatewayConnections";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
+import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
@@ -40,6 +41,9 @@ export function ManagedProvidersTab({
     refetch,
   } = useGatewayConnections(organizationId);
   const catalog = useGatewayModelCatalog(organizationId, {
+    enabled: connections !== undefined,
+  });
+  const orgAccess = useGatewayOrgModelAccess(organizationId, {
     enabled: connections !== undefined,
   });
   const discoveredModels = useMemo(() => {
@@ -96,16 +100,26 @@ export function ManagedProvidersTab({
   if (isError) return <GatewayLoadError kind="providers" onRetry={refetch} />;
   if (!connections) return <ProvidersTabSkeleton />;
 
-  const modelCounts = getGatewayModelCounts(catalog.results ?? [], connections);
-  const unpricedCounts = modelPrices.prices
-    ? getGatewayUnpricedModelCounts(
+  const modelCounts = orgAccess.isSuccess
+    ? getGatewayModelCounts(
         catalog.results ?? [],
         connections,
-        modelPrices.prices,
+        orgAccess.patterns ?? null,
       )
-    : undefined;
+    : {};
+  const unpricedCounts =
+    modelPrices.prices && orgAccess.isSuccess
+      ? getGatewayUnpricedModelCounts(
+          catalog.results ?? [],
+          connections,
+          modelPrices.prices,
+          orgAccess.patterns ?? null,
+        )
+      : undefined;
   const getModelCount = (connectionId: string) =>
-    catalog.isPending ? "loading" : modelCounts[connectionId];
+    catalog.isPending || orgAccess.isPending
+      ? "loading"
+      : modelCounts[connectionId];
 
   return (
     <ProviderDialogController

@@ -180,21 +180,24 @@ export class GatewayProviderRepository {
     );
   }
 
-  async createConnection(params: {
-    organizationId: string;
-    name: string;
-    provider: GatewayProvider;
-    encryptedCredential: string;
-    displaySecret: string;
-    externalId?: string | null;
-    config: GatewayProviderConfig | null;
-    baseURL: string | null;
-    extraHeaders: string | null;
-    extraHeaderKeys: string[];
-    createdById: string | null;
-    status: GatewayConnectionStatus;
-  }) {
-    const connection = await this.prisma.gatewayAiConnection.create({
+  async createConnection(
+    params: {
+      organizationId: string;
+      name: string;
+      provider: GatewayProvider;
+      encryptedCredential: string;
+      displaySecret: string;
+      externalId?: string | null;
+      config: GatewayProviderConfig | null;
+      baseURL: string | null;
+      extraHeaders: string | null;
+      extraHeaderKeys: string[];
+      createdById: string | null;
+      status: GatewayConnectionStatus;
+    },
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const connection = await client.gatewayAiConnection.create({
       data: { ...params, config: params.config ?? Prisma.DbNull },
       select: safeConnectionSelect,
     });

@@ -1,33 +1,32 @@
 import type { GatewayModelCount } from "@/src/features/ai-gateway/components/GatewayModelsPage/types/gatewayModelCount";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import type { RouterOutputs } from "@/src/utils/api";
 
 type ModelRefreshResult = RouterOutputs["aiGateway"]["refreshModels"][number];
 
-/** Enabled and discovered model counts per connection; failed discoveries are left out. */
+/** Enabled and discovered model counts per connection under active access policies; failed discoveries are left out. */
 export function getGatewayModelCounts(
   results: ModelRefreshResult[],
-  connections: ReadonlyArray<{ id: string; allowedModels: unknown }>,
+  connections: ReadonlyArray<{ id: string; name: string }>,
+  policyPatterns: readonly (readonly string[])[] | null = null,
 ): Record<string, GatewayModelCount> {
   const connectionsById = new Map(
     connections.map((connection) => [connection.id, connection]),
   );
+  const matchesPolicies = compileGatewayModelAccessPolicies(policyPatterns);
   return Object.fromEntries(
-    results.flatMap((result) => {
+    results.flatMap<[string, GatewayModelCount]>((result) => {
       const connection = connectionsById.get(result.connectionId);
       if (!result.success || !connection) return [];
-      const allowedModels = toGatewayAllowedModelsSet(connection.allowedModels);
       if (result.catalogUnavailable) {
-        return [
-          [
-            result.connectionId,
-            { enabled: allowedModels === null ? "all" : allowedModels.size },
-          ],
-        ];
+        if (policyPatterns === null) {
+          return [[result.connectionId, { enabled: "all" as const }]];
+        }
+        return [];
       }
       const enabled = result.models.filter((model) =>
-        isGatewayModelAllowed(allowedModels, model),
+        matchesPolicies(formatGatewayModelSlug(connection.name, model)),
       ).length;
       return [[result.connectionId, { enabled, total: result.models.length }]];
     }),

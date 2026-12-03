@@ -43,18 +43,7 @@ const PATTERN_HELP = [
 const defaultFormSchema = z
   .object({
     preset: z.enum(["all", "custom", "none"]),
-    patterns: z
-      .array(
-        z
-          .string()
-          .trim()
-          .min(1)
-          .max(GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH),
-      )
-      .max(
-        GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
-        `Add at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} model patterns`,
-      ),
+    patterns: z.array(z.string()),
   })
   .superRefine((values, ctx) => {
     if (values.preset !== "custom") return;
@@ -63,6 +52,28 @@ const defaultFormSchema = z
         code: "custom",
         path: ["patterns"],
         message: "Add at least one model pattern",
+      });
+      return;
+    }
+    if (values.patterns.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["patterns"],
+        message: `Add at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} model patterns`,
+      });
+      return;
+    }
+    if (
+      values.patterns.some(
+        (p) =>
+          p.trim().length === 0 ||
+          p.trim().length > GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH,
+      )
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["patterns"],
+        message: `Model patterns must be between 1 and ${GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH} characters`,
       });
       return;
     }

@@ -23,6 +23,7 @@ import {
 import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
 import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
+import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
@@ -249,19 +250,32 @@ export class GatewayProviderService {
     });
     let connection;
     try {
-      connection = await this.repository.createConnection({
-        organizationId: params.organizationId,
-        name,
-        provider: params.provider,
-        encryptedCredential: encrypt(
-          toStoredCredential(params.provider, params.credential),
-        ),
-        displaySecret: toDisplaySecret(params.provider, params.credential),
-        externalId: externalId ?? null,
-        config,
-        ...toStoredEndpoint(endpoint),
-        createdById: params.session.user.id,
-        status: "ENABLED",
+      connection = await this.prisma.$transaction(async (tx) => {
+        const created = await this.repository.createConnection(
+          {
+            organizationId: params.organizationId,
+            name,
+            provider: params.provider,
+            encryptedCredential: encrypt(
+              toStoredCredential(params.provider, params.credential),
+            ),
+            displaySecret: toDisplaySecret(params.provider, params.credential),
+            externalId: externalId ?? null,
+            config,
+            ...toStoredEndpoint(endpoint),
+            createdById: params.session.user.id,
+            status: "ENABLED",
+          },
+          tx,
+        );
+        await new GatewayModelAccessPolicyService(
+          this.prisma,
+        ).ensureConnectionUsableInDefault(tx, {
+          organizationId: params.organizationId,
+          connectionName: created.name,
+          userId: params.session.user.id,
+        });
+        return created;
       });
     } catch (error) {
       rethrowConnectionMutationError(error);
@@ -606,12 +620,24 @@ export class GatewayProviderService {
       existing.allowedModels === null
         ? null
         : [...new Set([...existing.allowedModels, params.model])];
-    return this.saveCustomModels({
+    const updated = await this.saveCustomModels({
       ...params,
       existing,
       allowedModels,
       customModels: [...existing.customModels, { id: params.model }],
     });
+    await this.prisma.$transaction((tx) =>
+      new GatewayModelAccessPolicyService(
+        this.prisma,
+      ).ensureModelUsableInDefault(tx, {
+        organizationId: params.organizationId,
+        connectionName: existing.name,
+        model: params.model,
+        userId: params.session.user.id,
+      }),
+    );
+    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    return updated;
   }
 
   async removeCustomModel(params: CustomModelChange) {

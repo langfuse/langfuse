@@ -6,6 +6,7 @@ import { GatewayNoProvidersReadOnlyEmptyState } from "@/src/features/ai-gateway/
 import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
+import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
 import { GatewayProviderCard } from "./components/GatewayProviderCard/GatewayProviderCard";
 import { GatewayProviderCardGrid } from "./components/GatewayProviderCardGrid";
 import { ProvidersTabSkeleton } from "./components/ProvidersTabSkeleton";
@@ -23,13 +24,22 @@ export function ReadOnlyProvidersTab({
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: connections !== undefined,
   });
+  const viewerAccess = useGatewayViewerModelAccess(organizationId, {
+    enabled: connections !== undefined,
+  });
 
   if (isError) return <GatewayLoadError kind="providers" onRetry={refetch} />;
   if (!connections) return <ProvidersTabSkeleton />;
 
   if (connections.length === 0) return <GatewayNoProvidersReadOnlyEmptyState />;
 
-  const modelCounts = getGatewayModelCounts(catalog.results ?? [], connections);
+  const modelCounts = viewerAccess.isSuccess
+    ? getGatewayModelCounts(
+        catalog.results ?? [],
+        connections,
+        viewerAccess.patterns ?? null,
+      )
+    : {};
 
   return (
     <div className="flex flex-col gap-4">
@@ -48,7 +58,9 @@ export function ReadOnlyProvidersTab({
             name={connection.name}
             provider={connection.provider}
             modelCount={
-              catalog.isPending ? "loading" : modelCounts[connection.id]
+              catalog.isPending || viewerAccess.isPending
+                ? "loading"
+                : modelCounts[connection.id]
             }
             modelsHref={buildGatewayModelsUrl(organizationId, connection.id)}
           />

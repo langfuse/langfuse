@@ -17,6 +17,9 @@ export function useInvalidateGatewayModelAccessPolicies(
       utils.aiGateway.modelAccessPolicies.getEffectiveForViewer.invalidate({
         orgId: organizationId,
       }),
+      utils.aiGateway.modelAccessPolicies.getOrgEffective.invalidate({
+        orgId: organizationId,
+      }),
     ]);
   }, [organizationId, utils]);
 }

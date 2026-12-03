@@ -402,4 +402,125 @@ describe("AI Gateway model access policies", () => {
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+
+  it("excludes unpriced models across Default and custom policies, and extends customized Default for new connections and custom models", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const admin = await createUser("Admin");
+    const engUser = await createUser("Eng");
+    const defaultUser = await createUser("DefaultUser");
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+    });
+    const engMembership = await createOrgMembership(prisma, {
+      orgId,
+      userId: engUser.id,
+      role: Role.MEMBER,
+    });
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: defaultUser.id,
+      role: Role.MEMBER,
+    });
+    const engGroup = await prisma.group.create({
+      data: {
+        orgId,
+        displayName: "Engineering",
+        source: "MANUAL",
+        members: { create: { orgMembershipId: engMembership.id } },
+      },
+    });
+
+    const connA = await createOpenAiConnection(orgId, "openai-a");
+    const engKey = await createGatewayKey(orgId, engUser.id);
+    const defaultKey = await createGatewayKey(orgId, defaultUser.id);
+    const adminCaller = createCaller({
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+    const adminSession = {
+      ...createSession({
+        user: { id: admin.id },
+        organizations: [
+          { id: orgId, name: "Model access policy test", role: Role.OWNER },
+        ],
+      }),
+      orgId,
+    };
+
+    // Engineering has wildcard `*`; disabling an unpriced model on connA must block both Default and Engineering.
+    await adminCaller.aiGateway.modelAccessPolicies.create({
+      orgId,
+      name: "Engineering all",
+      allowedModels: ["*"],
+      assignments: [{ scope: "GROUP", groupId: engGroup.id }],
+    });
+    await adminCaller.aiGateway.modelAccessPolicies.setConnectionUnpricedModelsDisabled(
+      {
+        orgId,
+        connectionId: connA.id,
+        unpricedModels: ["unpriced-model"],
+        disable: true,
+      },
+    );
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma, {
+      resolveCache: new GatewayResolveCache(null),
+    });
+    for (const key of [defaultKey, engKey]) {
+      await expect(
+        authenticator.authenticateRequest({
+          fastHashedSecretKey: key.fastHashedSecretKey,
+          apiFormat: "openai.responses",
+          model: "openai-a:unpriced-model",
+        }),
+      ).rejects.toThrow("Model is not allowed for this provider connection");
+    }
+
+    // With a customized allow-list Default, adding a new connection and custom model extends Default.
+    await adminCaller.aiGateway.modelAccessPolicies.updateDefault({
+      orgId,
+      allowedModels: ["openai-a:gpt-4o"],
+    });
+    const providerService = new GatewayProviderService(prisma, async () => ({
+      modelListingDenied: false,
+    }));
+    const connB = await providerService.create({
+      organizationId: orgId,
+      name: "openai-b",
+      provider: "OPENAI",
+      credential: "sk-test-2",
+      session: adminSession,
+    });
+    await providerService.addCustomModel({
+      organizationId: orgId,
+      id: connA.id,
+      model: "ft:gpt-4o:custom",
+      expectedUpdatedAt: connA.updatedAt,
+      session: adminSession,
+    });
+
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: `${connB.name}:gpt-4o-mini`,
+      }),
+    ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: "openai-a:ft:gpt-4o:custom",
+      }),
+    ).resolves.toMatchObject({ providerModel: "ft:gpt-4o:custom" });
+  });
 });

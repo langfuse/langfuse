@@ -350,12 +350,16 @@ describe("AI gateway provider registry", () => {
           };
         }),
       },
+      gatewayModelAccessPolicy: {
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
       auditLog: {
         create: vi.fn().mockResolvedValue({
           id: "audit-1",
           createdAt: new Date(0),
         }),
       },
+      $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
     } as unknown as PrismaClient;
 
     const service = new GatewayProviderService(prisma);

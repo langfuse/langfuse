@@ -5,14 +5,14 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { AddCustomModelDialogController } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/AddCustomModelDialogController/AddCustomModelDialogController";
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
-import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
+import { useGatewayOrgModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayOrgModelAccess";
+import { useGatewayViewerModelAccess } from "@/src/features/ai-gateway/hooks/useGatewayViewerModelAccess";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
-import { api } from "@/src/utils/api";
 
 type ConnectionModelsEditorProps = {
   organizationId: string;
@@ -45,20 +45,26 @@ export function ConnectionModelsEditor({
     removeCustomModel,
     retryDiscovery,
   } = connectionModels;
-  const viewerPolicies =
-    api.aiGateway.modelAccessPolicies.getEffectiveForViewer.useQuery({
-      orgId: organizationId,
-    });
+  const viewerAccess = useGatewayViewerModelAccess(organizationId);
+  const orgAccess = useGatewayOrgModelAccess(organizationId);
   const availableModels = useMemo(() => {
-    const matchesPolicies = compileGatewayModelAccessPolicies(
-      viewerPolicies.data ?? null,
-    );
+    const matchesModel = viewerAccess.matchesModel;
+    if (!matchesModel) return undefined;
     return new Set(
       models.filter((model) =>
-        matchesPolicies(formatGatewayModelSlug(connection.name, model)),
+        matchesModel(formatGatewayModelSlug(connection.name, model)),
       ),
     );
-  }, [connection.name, models, viewerPolicies.data]);
+  }, [connection.name, models, viewerAccess.matchesModel]);
+  const orgReachableModels = useMemo(() => {
+    const matchesModel = orgAccess.matchesModel;
+    if (!matchesModel) return undefined;
+    return new Set(
+      models.filter((model) =>
+        matchesModel(formatGatewayModelSlug(connection.name, model)),
+      ),
+    );
+  }, [connection.name, models, orgAccess.matchesModel]);
   const isProviderReportedPricing = providerReportsBilledCost(
     connection.provider,
   );
@@ -76,6 +82,11 @@ export function ConnectionModelsEditor({
     modelPrices.refetch();
   }
 
+  function handleRetryAccess() {
+    viewerAccess.refetch();
+    orgAccess.refetch();
+  }
+
   return (
     <AddCustomModelDialogController
       organizationId={organizationId}
@@ -84,6 +95,16 @@ export function ConnectionModelsEditor({
     >
       {({ openDialog: openAddCustomModelDialog }) => (
         <>
+          {viewerAccess.isError || orgAccess.isError ? (
+            <Banner
+              variant="error"
+              title="Model access policies could not be loaded"
+              actions={[{ text: "Retry", onClick: handleRetryAccess }]}
+            >
+              Retry to load which models are available under your access
+              policies.
+            </Banner>
+          ) : null}
           {modelPrices.isError ? (
             <Banner
               variant="error"
@@ -104,7 +125,12 @@ export function ConnectionModelsEditor({
             onPriceFilterChange={onPriceFilterChange}
             onSetModelPrice={onSetModelPrice}
             customModels={connection.customModels}
-            availableModels={availableModels}
+            availableModels={
+              viewerAccess.isPending
+                ? "loading"
+                : (availableModels ?? "unavailable")
+            }
+            orgReachableModels={orgReachableModels}
             isSaving={isSaving}
             filters={filters}
             toolbarActions={[

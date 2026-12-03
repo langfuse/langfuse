@@ -97,11 +97,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_group
 
 -- Backfill existing connection-level model allowlists into each organization's
 -- Default policy so model access policies are the single source of truth.
+-- Include every connection regardless of status so re-enabling a disabled or
+-- errored connection later preserves its allowlist.
 WITH orgs_with_allowlists AS (
     SELECT DISTINCT "organization_id"
     FROM "gateway_ai_connections"
-    WHERE "status" = 'enabled'
-      AND "allowed_models" IS NOT NULL
+    WHERE "allowed_models" IS NOT NULL
 ),
 org_default_patterns AS (
     SELECT
@@ -113,7 +114,6 @@ org_default_patterns AS (
     FROM orgs_with_allowlists o
     LEFT JOIN "gateway_ai_connections" c
         ON c."organization_id" = o."organization_id"
-        AND c."status" = 'enabled'
     LEFT JOIN LATERAL (
         SELECT c."name" || ':*' AS pattern
         WHERE c."allowed_models" IS NULL

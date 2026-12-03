@@ -146,6 +146,11 @@ function PriceColumnHeader({
   );
 }
 
+type GatewayTableAvailableModels =
+  | ReadonlySet<string>
+  | "loading"
+  | "unavailable";
+
 function createGatewayConnectionModelsColumns({
   connectionName,
   provider,
@@ -158,7 +163,7 @@ function createGatewayConnectionModelsColumns({
   connectionName: string;
   provider: GatewayProvider;
   isSaving: boolean;
-  availableModels: ReadonlySet<string>;
+  availableModels: GatewayTableAvailableModels;
   modelPrices?: GatewayTableModelPrices;
   removeCustomModel: (model: string) => void;
   onSetPrice?: (model: string) => void;
@@ -210,8 +215,8 @@ function createGatewayConnectionModelsColumns({
           }),
         ]
       : []),
-    createTableColumn<GatewayConnectionModelRow, boolean>({
-      accessorFn: (row) => availableModels.has(row.id),
+    createTableColumn<GatewayConnectionModelRow, string>({
+      accessorFn: (row) => row.id,
       id: "status",
       header: "Access",
       enableSorting: true,
@@ -220,12 +225,18 @@ function createGatewayConnectionModelsColumns({
       maxSize: 90,
       enableResizing: false,
       loadingCell: <SkeletonText length={6} />,
-      renderCell: (available, { row }) => (
-        <ModelAccessIndicator
-          available={Boolean(available)}
-          modelId={row.original.id}
-        />
-      ),
+      renderCell: (_id, { row }) => {
+        if (availableModels === "loading") return <SkeletonText length={4} />;
+        if (availableModels === "unavailable") {
+          return <span className="text-muted-foreground">—</span>;
+        }
+        return (
+          <ModelAccessIndicator
+            available={availableModels.has(row.original.id)}
+            modelId={row.original.id}
+          />
+        );
+      },
     }),
   ];
 }
@@ -243,7 +254,9 @@ export type GatewayConnectionModelsTableProps = {
   onSetModelPrice?: (modelId: string) => void;
   customModels: GatewayCustomModel[];
   /** Models available to the current viewer under active access policies. */
-  availableModels: ReadonlySet<string>;
+  availableModels: GatewayTableAvailableModels;
+  /** Models reachable by at least one caller in the org; drives UnpricedModelsBanner. */
+  orgReachableModels?: ReadonlySet<string>;
   isSaving: boolean;
   /** Rendered before the search field, e.g. the connection selector. */
   filters?: ReactNode;
@@ -264,6 +277,7 @@ export const GatewayConnectionModelsTable = memo(
     onSetModelPrice,
     customModels,
     availableModels,
+    orgReachableModels,
     isSaving,
     filters,
     toolbarActions,
@@ -333,9 +347,13 @@ export const GatewayConnectionModelsTable = memo(
           .map((model) => model.id)
       : [];
     const unpricedCount = unpricedModelIds.length;
-    const availableUnpricedCount = unpricedModelIds.filter((modelId) =>
-      availableModels.has(modelId),
-    ).length;
+    const bannerReachableModels =
+      orgReachableModels ??
+      (availableModels instanceof Set ? availableModels : undefined);
+    const availableUnpricedCount = bannerReachableModels
+      ? unpricedModelIds.filter((modelId) => bannerReachableModels.has(modelId))
+          .length
+      : 0;
     const priceFilteredModels =
       priceFilter === "unpriced" && resolvedPrices
         ? apiFormatFilter.models.filter(
@@ -346,11 +364,13 @@ export const GatewayConnectionModelsTable = memo(
     const filteredModels = priceFilteredModels.filter((model) =>
       model.id.toLowerCase().includes(normalizedSearch),
     );
+    const availableSet =
+      availableModels instanceof Set ? availableModels : null;
     const sortedModels = filteredModels.toSorted((left, right) => {
       const comparison =
-        orderBy?.column === "status"
-          ? Number(availableModels.has(left.id)) -
-            Number(availableModels.has(right.id))
+        orderBy?.column === "status" && availableSet
+          ? Number(availableSet.has(left.id)) -
+            Number(availableSet.has(right.id))
           : left.id.localeCompare(right.id);
       return orderBy?.order === "DESC" ? -comparison : comparison;
     });

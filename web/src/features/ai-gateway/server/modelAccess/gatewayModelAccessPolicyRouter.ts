@@ -98,6 +98,36 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
       });
     }),
 
+  getOrgEffective: protectedOrganizationProcedure
+    .input(organizationInput)
+    .query(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayModelAccessPolicyService(
+        ctx.prisma,
+      ).resolveOrgEffective(input.orgId);
+    }),
+
+  setConnectionUnpricedModelsDisabled: protectedOrganizationProcedure
+    .input(
+      organizationInput.extend({
+        connectionId: z.string().min(1),
+        unpricedModels: z.array(z.string().trim().min(1).max(500)).max(10_000),
+        disable: z.boolean(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
+      return new GatewayModelAccessPolicyService(
+        ctx.prisma,
+      ).setConnectionUnpricedModelsDisabled({
+        organizationId: input.orgId,
+        connectionId: input.connectionId,
+        unpricedModels: input.unpricedModels,
+        disable: input.disable,
+        session: ctx.session,
+      });
+    }),
+
   updateDefault: protectedOrganizationProcedure
     .input(
       organizationInput.extend({

@@ -121,6 +121,28 @@ export class GatewayModelAccessPolicyRepository {
     });
   }
 
+  findAllWithAssignmentsCount(organizationId: string) {
+    return this.prisma.gatewayModelAccessPolicy.findMany({
+      where: { organizationId },
+      select: {
+        id: true,
+        name: true,
+        isDefault: true,
+        allowedModels: true,
+        _count: { select: { assignments: true } },
+      },
+      orderBy: [{ isDefault: "desc" }, { id: "asc" }],
+    });
+  }
+
+  updatePatternsById(params: { id: string; allowedModels: string[] }) {
+    return this.prisma.gatewayModelAccessPolicy.update({
+      where: { id: params.id },
+      data: { allowedModels: params.allowedModels },
+      select: POLICY_SELECT,
+    });
+  }
+
   async listPage(params: {
     organizationId: string;
     searchQuery?: string;

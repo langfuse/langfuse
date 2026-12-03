@@ -10,8 +10,11 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
+  GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
@@ -64,6 +67,203 @@ export class GatewayModelAccessPolicyService {
     const defaultPolicy = policies.find((policy) => policy.isDefault);
     if (!defaultPolicy) return null;
     return [toStoredPatterns(defaultPolicy.allowedModels)];
+  }
+
+  /**
+   * Pattern lists reachable by at least one caller in the organization (Default
+   * plus every custom policy that has at least one assignment). Returns null
+   * when Default is uncustomized (`*`), since any unassigned caller can reach
+   * every model. Used for org-wide connection counts and unpriced model banners.
+   */
+  async resolveOrgEffective(
+    organizationId: string,
+  ): Promise<string[][] | null> {
+    const policies =
+      await this.repository.findAllWithAssignmentsCount(organizationId);
+    const defaultPolicy = policies.find((policy) => policy.isDefault);
+    if (!defaultPolicy) return null;
+
+    const active = policies.filter(
+      (policy) => policy.isDefault || policy._count.assignments > 0,
+    );
+    return active.map((policy) => toStoredPatterns(policy.allowedModels));
+  }
+
+  /**
+   * When a new connection is added in an org with a customized non-empty
+   * Default policy (such as a backfilled allow-list), extends Default with
+   * `<connectionName>:*` so callers on Default can use the new connection.
+   * Leaves strict allow-list Default (`[]`) untouched.
+   */
+  async ensureConnectionUsableInDefault(
+    tx: Prisma.TransactionClient,
+    params: { organizationId: string; connectionName: string; userId: string },
+  ) {
+    const repo = new GatewayModelAccessPolicyRepository(tx);
+    const defaultPolicy = await repo.findDefault(params.organizationId);
+    if (!defaultPolicy) return;
+    const patterns = toStoredPatterns(defaultPolicy.allowedModels);
+    if (patterns.length === 0) return;
+
+    const wildcard = `${params.connectionName}:*`;
+    const probeSlug = formatGatewayModelSlug(
+      params.connectionName,
+      "__gateway_new_connection_probe__",
+    );
+    if (compileGatewayModelAccessPolicies([patterns])(probeSlug)) return;
+
+    const next = appendUniquePatterns(patterns, [wildcard]);
+    if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) return;
+    await repo.upsertDefault({
+      organizationId: params.organizationId,
+      name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
+      allowedModels: next,
+      createdBy: params.userId,
+    });
+  }
+
+  /**
+   * When a custom model is added in an org with a customized non-empty Default
+   * policy that does not already match `<connectionName>:<model>`, appends it
+   * to Default so the custom model is usable immediately.
+   */
+  async ensureModelUsableInDefault(
+    tx: Prisma.TransactionClient,
+    params: {
+      organizationId: string;
+      connectionName: string;
+      model: string;
+      userId: string;
+    },
+  ) {
+    const repo = new GatewayModelAccessPolicyRepository(tx);
+    const defaultPolicy = await repo.findDefault(params.organizationId);
+    if (!defaultPolicy) return;
+    const patterns = toStoredPatterns(defaultPolicy.allowedModels);
+    if (patterns.length === 0) return;
+
+    const slug = formatGatewayModelSlug(params.connectionName, params.model);
+    if (compileGatewayModelAccessPolicies([patterns])(slug)) return;
+
+    const next = appendUniquePatterns(patterns, [slug]);
+    if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) return;
+    await repo.upsertDefault({
+      organizationId: params.organizationId,
+      name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
+      allowedModels: next,
+      createdBy: params.userId,
+    });
+  }
+
+  /**
+   * Disables or re-enables unpriced models for a connection across Default and
+   * every custom policy whose patterns match those models, so callers on custom
+   * policies cannot bypass the toggle.
+   */
+  async setConnectionUnpricedModelsDisabled(params: {
+    organizationId: string;
+    connectionId: string;
+    unpricedModels: string[];
+    disable: boolean;
+    session: OrgAuthedContext["session"];
+  }) {
+    const connection = await this.prisma.gatewayAiConnection.findFirst({
+      where: {
+        id: params.connectionId,
+        organizationId: params.organizationId,
+      },
+      select: { id: true, name: true },
+    });
+    if (!connection) {
+      throw new LangfuseNotFoundError("Provider connection");
+    }
+
+    const exclusions = params.unpricedModels.map(
+      (model) => `-${formatGatewayModelSlug(connection.name, model)}`,
+    );
+    const exclusionLowerSet = new Set(
+      exclusions.map((pattern) => pattern.toLowerCase()),
+    );
+    const unpricedSlugs = params.unpricedModels.map((model) =>
+      formatGatewayModelSlug(connection.name, model),
+    );
+
+    await this.prisma.$transaction(async (tx) => {
+      const repo = new GatewayModelAccessPolicyRepository(tx);
+      const policies = await repo.findAllWithAssignmentsCount(
+        params.organizationId,
+      );
+      const defaultPolicy = policies.find((policy) => policy.isDefault);
+
+      if (params.disable) {
+        if (!defaultPolicy) {
+          const nextDefault = appendUniquePatterns(
+            [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+            exclusions,
+          );
+          if (nextDefault.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) {
+            throw new InvalidRequestError(
+              `Policy cannot exceed ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} patterns`,
+            );
+          }
+          await repo.upsertDefault({
+            organizationId: params.organizationId,
+            name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
+            allowedModels: nextDefault,
+            createdBy: params.session.user.id,
+          });
+        }
+
+        for (const policy of policies) {
+          const current = toStoredPatterns(policy.allowedModels);
+          if (current.length === 0) continue;
+          const matcher = compileGatewayModelAccessPolicies([current]);
+          const matchedExclusions = unpricedSlugs
+            .filter((slug) => matcher(slug))
+            .map((slug) => `-${slug}`);
+          if (matchedExclusions.length === 0) continue;
+          const next = appendUniquePatterns(current, matchedExclusions);
+          if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) {
+            throw new InvalidRequestError(
+              `Policy "${policy.name}" cannot exceed ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} patterns`,
+            );
+          }
+          await repo.updatePatternsById({ id: policy.id, allowedModels: next });
+        }
+        return;
+      }
+
+      for (const policy of policies) {
+        const current = toStoredPatterns(policy.allowedModels);
+        const next = current.filter(
+          (pattern) => !exclusionLowerSet.has(pattern.toLowerCase()),
+        );
+        if (next.length === current.length) continue;
+        if (policy.isDefault && isDefaultWildcardOnly(next)) {
+          await repo.deleteDefault(params.organizationId);
+        } else {
+          await repo.updatePatternsById({ id: policy.id, allowedModels: next });
+        }
+      }
+    });
+
+    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
+    await auditLog(
+      {
+        session: params.session,
+        resourceType: "gatewayModelAccessPolicy",
+        resourceId: connection.id,
+        action: "update",
+        after: {
+          connectionId: connection.id,
+          connectionName: connection.name,
+          disableUnpriced: params.disable,
+          unpricedCount: params.unpricedModels.length,
+        },
+      },
+      this.prisma,
+    );
+    return { disableUnpriced: params.disable };
   }
 
   async list(params: {
@@ -467,6 +667,23 @@ function assertCustomPolicyName(name: string) {
 
 function isDefaultWildcardOnly(patterns: readonly string[]) {
   return patterns.length === 1 && patterns[0] === "*";
+}
+
+function appendUniquePatterns(
+  current: readonly string[],
+  additions: readonly string[],
+) {
+  const existingLower = new Set(
+    current.map((pattern) => pattern.toLowerCase()),
+  );
+  const next = [...current];
+  for (const pattern of additions) {
+    const lower = pattern.toLowerCase();
+    if (existingLower.has(lower)) continue;
+    existingLower.add(lower);
+    next.push(pattern);
+  }
+  return next;
 }
 
 function deduplicateAssignments(
