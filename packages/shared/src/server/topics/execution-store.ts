@@ -287,6 +287,29 @@ export async function listTopicAnalysisExecutions(
   return batches.map(summaryResult);
 }
 
+/** Every one-off analysis's id, label and status, newest first; enough to filter and page analyses. */
+export async function listTopicAnalysisHeaders(
+  projectId: string,
+): Promise<
+  { id: string; label: string; status: TopicExecutionSummary["status"] }[]
+> {
+  topicIdSchema.parse(projectId);
+  const rows = await prisma.$queryRaw<
+    { id: string; status: string; label: string }[]
+  >`
+    SELECT id, status, config #>> '{inputSettings,analysis,label}' AS label
+    FROM batch_actions
+    WHERE project_id = ${projectId} AND action_type = ${TOPICS_ACTION}
+      AND jsonb_typeof(config #> '{inputSettings,analysis,seed}') = 'string'
+    ORDER BY created_at DESC`;
+  return rows.flatMap(({ id, status, label }) => {
+    const known = (
+      Object.keys(statuses) as TopicExecutionSummary["status"][]
+    ).find((candidate) => statuses[candidate] === status);
+    return known ? [{ id, label, status: known }] : [];
+  });
+}
+
 export async function writeTopicExecution(
   execution: Pick<
     TopicExecutionSummary,

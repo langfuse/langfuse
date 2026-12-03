@@ -835,12 +835,14 @@ export async function getTopicResultCounts(input: {
   const unscopedByFacet = new Map<string, number>();
   const scopedByFacet = new Map<string, number>();
   const scopedRuleIds = new Set<string>();
+  const scopedRunIds = new Set<string>();
   const runIds = new Set<string>();
   for (const entry of input.facets) {
     if (entry.runId) runIds.add(entry.runId);
     if (entry.skipSummaryCounts) continue;
     if (entry.ruleId) {
       scopedRuleIds.add(entry.ruleId);
+      if (entry.runId) scopedRunIds.add(entry.runId);
       if (!scopedByFacet.has(entry.facetId))
         scopedByFacet.set(entry.facetId, entry.version ?? 0);
     } else if (!unscopedByFacet.has(entry.facetId)) {
@@ -891,6 +893,7 @@ export async function getTopicResultCounts(input: {
     scopedFacetIds.length > 0 && scopedRuleIds.size > 0
       ? queryClickhouse<SummaryCountRow>({
           ...READ_OPTIONS,
+          // A fit can sample summaries whose `rule_ids` lack its rule; they count as `assignedAny` does.
           query: `SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total,
               uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
               uniqCombinedIf(unit_hash, processing_state = 'complete'
@@ -900,16 +903,19 @@ export async function getTopicResultCounts(input: {
               uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
               uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
             FROM topic_facet_summaries
-            ARRAY JOIN rule_ids AS rule_id
+            ARRAY JOIN {scopedRuleIds:Array(String)} AS rule_id
             WHERE ${scope("unit_type = 'trace'", "facetIds")}
-              AND hasAny(rule_ids, {scopedRuleIds:Array(String)})
-              AND rule_id IN {scopedRuleIds:Array(String)}
+              AND (has(rule_ids, rule_id) OR (facet_id, unit_hash, rule_id) IN (
+                SELECT facet_id, unit_hash, rule_id FROM topic_assignments
+                WHERE ${scope("trace_id != ''", "facetIds")} AND origin = 'initial'
+                  AND clustering_run_id IN {scopedRunIds:Array(String)}))
             GROUP BY facet_id, rule_id`,
           params: {
             ...baseParams,
             facetIds: scopedFacetIds,
             versions: scopedFacetIds.map((id) => scopedByFacet.get(id) ?? 0),
             scopedRuleIds: [...scopedRuleIds],
+            scopedRunIds: [...scopedRunIds],
           },
           tags,
         })

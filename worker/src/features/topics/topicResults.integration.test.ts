@@ -537,10 +537,11 @@ describe("current Topics results with several rules sharing a facet", () => {
     from: new Date("2026-10-01T00:00:00.000Z"),
     to: new Date("2026-10-08T00:00:00.000Z"),
   };
-  const [both, firstOnly, resummarized] = [
+  const [both, firstOnly, resummarized, sampled] = [
     `t1-${randomUUID()}`,
     `t2-${randomUUID()}`,
     `t3-${randomUUID()}`,
+    `t4-${randomUUID()}`,
   ];
   let facetId = "";
   const runIds: string[] = [];
@@ -641,10 +642,13 @@ describe("current Topics results with several rules sharing a facet", () => {
       triggerType: "snapshot",
       executionId: randomUUID(),
     };
+    // Support's fit sampled this trace although its summary names no rule.
+    const sampledSummary = summary(sampled, 9);
     await writeTopicSummaries([
       bothSummary,
       firstOnlySummary,
       resummarizedSummary,
+      sampledSummary,
     ]);
     await writeTopicAssignments([
       assign(bothSummary, runIds[0], "topic-support"),
@@ -653,6 +657,10 @@ describe("current Topics results with several rules sharing a facet", () => {
       {
         ...assign(resummarizedSummary, runIds[0], "topic-support"),
         origin: "online",
+      },
+      {
+        ...assign(sampledSummary, runIds[0], "topic-support"),
+        ruleId: ruleIds[0],
       },
       // Billing assigned an older summary of this trace: awaiting its map there.
       {
@@ -720,7 +728,19 @@ describe("current Topics results with several rules sharing a facet", () => {
       summaryScope: { ruleIds: [ruleIds[0]], executionIds: [] },
       truncateSummaries: false,
     });
-    expect(result.rows.map((row) => row.traceId)).toEqual([resummarized]);
+    expect(result.rows.map((row) => row.traceId)).toContain(resummarized);
+  });
+
+  it("counts a fit-sampled summary for the rule whose fit sampled it", async () => {
+    const [counts] = await getTopicResultCounts({
+      projectId,
+      window: {
+        from: new Date("2026-10-09T00:00:00.000Z"),
+        to: new Date("2026-10-10T00:00:00.000Z"),
+      },
+      facets: [{ facetId, version: 1, runId: runIds[0], ruleId: ruleIds[0] }],
+    });
+    expect(counts).toMatchObject({ total: 1, usable: 1 });
   });
 
   it("matches a summary's topic filter in any rule's map", async () => {

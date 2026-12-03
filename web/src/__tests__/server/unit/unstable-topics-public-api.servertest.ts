@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   listTopicRules: vi.fn(),
   getTopicRule: vi.fn(),
   listTopicAnalysisExecutions: vi.fn(),
+  listTopicAnalysisHeaders: vi.fn(),
   readTopicExecutionSummary: vi.fn(),
   getCurrentTopicMapRows: vi.fn(),
   getTopicRuns: vi.fn(),
@@ -186,11 +187,29 @@ describe("unstable Topics public API", () => {
       id === "rule-1" ? makeRule() : null,
     );
     mocks.listTopicAnalysisExecutions.mockResolvedValue([]);
+    // Headers mirror whatever executions a test stores.
+    mocks.listTopicAnalysisHeaders.mockImplementation(async () =>
+      (await mocks.listTopicAnalysisExecutions(projectId)).map(
+        (execution: ReturnType<typeof makeSnapshot>) => ({
+          id: execution.id,
+          label: execution.input.analysis.label,
+          status: execution.status,
+        }),
+      ),
+    );
     mocks.readTopicExecutionSummary.mockResolvedValue(null);
     mocks.getTopicRuns.mockImplementation(async (_, ids: string[]) =>
       [oldRun, issuesRun].filter((run) => ids.includes(run.id)),
     );
-    mocks.getTopicRunRows.mockResolvedValue([]);
+    mocks.getTopicRunRows.mockImplementation(async (_, ids: string[]) =>
+      ids.map((id) => ({
+        id,
+        status: "completed",
+        facetVersion: 2,
+        finishedAt: null,
+        topicVersionIds: [],
+      })),
+    );
     mocks.getCurrentTopicMapRows.mockResolvedValue([
       { ruleId: "rule-1", run: runRow(issuesRun) },
     ]);
@@ -225,7 +244,10 @@ describe("unstable Topics public API", () => {
 
   it("lists unified live maps and snapshots with top-level filters", async () => {
     const snap = makeSnapshot("exec-1", "Gold tier customers");
-    mocks.listTopicAnalysisExecutions.mockResolvedValue([snap]);
+    mocks.listTopicAnalysisExecutions.mockImplementation(
+      async (_, ids?: string[]) =>
+        !ids || ids.includes(snap.id) ? [snap] : [],
+    );
     mocks.readTopicExecutionSummary.mockImplementation(async (_, id: string) =>
       id === "exec-1" ? snap : null,
     );
@@ -806,10 +828,13 @@ describe("unstable Topics public API", () => {
 
   it("resolves a named snapshot outside the newest 200 and clips it to a single bound", async () => {
     const snap = makeSnapshot("exec-old", "Old review", { runId: "run-2" });
-    // The listing no longer holds it; only the by-id read does.
+    // The capped listing no longer holds it; the by-id read and the uncapped headers do.
     mocks.listTopicAnalysisExecutions.mockImplementation(
       async (_, ids?: string[]) => (ids?.includes("exec-old") ? [snap] : []),
     );
+    mocks.listTopicAnalysisHeaders.mockResolvedValue([
+      { id: "exec-old", label: "Old review", status: "completed" },
+    ]);
     const read = (bounds: { fromTimestamp?: Date; toTimestamp?: Date }) =>
       listPublicTopics({
         projectId,
@@ -835,6 +860,33 @@ describe("unstable Topics public API", () => {
       toTimestamp: new Date("2026-08-01T00:00:00Z"),
     });
     expect(outside).toMatchObject({ window: null, facets: [], data: [] });
+
+    // Bounds covering the whole snapshot keep its stored skip counts.
+    const whole = await read({
+      fromTimestamp: new Date("2026-08-25T00:00:00Z"),
+      toTimestamp: new Date("2026-09-10T00:00:00Z"),
+    });
+    expect(whole.facets[0].counts).toMatchObject({
+      notApplicable: 1,
+      insufficientInput: 1,
+    });
+
+    // Found by name too, and result lists clip it to a single bound.
+    readers.listCurrentTopicSummaries.mockResolvedValue({ rows: [] });
+    const summaries = await listPublicTopicSummaries({
+      projectId,
+      plan: null,
+      orderBy: "timestamp.desc",
+      limit: 10,
+      truncateSummaries: false,
+      mapName: "old review",
+      fromTimestamp: new Date("2026-09-05T00:00:00Z"),
+    });
+    expect(summaries.window).toEqual(clippedWindow);
+
+    // A failed run's partial topics stay hidden.
+    mocks.getTopicRuns.mockResolvedValue([{ ...issuesRun, status: "failed" }]);
+    expect((await read({})).data).toEqual([]);
   });
 
   it("rejects windows longer than 30 days", async () => {

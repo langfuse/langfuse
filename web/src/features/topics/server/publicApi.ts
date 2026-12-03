@@ -31,6 +31,7 @@ import {
   getTopicRuns,
   getTopicTraceUnitTimeRange,
   listTopicAnalysisExecutions,
+  listTopicAnalysisHeaders,
   listTopicFacets,
   listTopicRules,
   readTopicExecutionSummary,
@@ -197,6 +198,19 @@ function resolveWindow(
 const windowKey = (window: TopicTimeRange) =>
   `${window.from.getTime()}:${window.to.getTime()}`;
 
+/** A snapshot's own window clipped to the requested bounds; empty when they exclude it. */
+const clipToBounds = (
+  range: TopicTimeRange,
+  bounds: { fromTimestamp?: Date; toTimestamp?: Date },
+): TopicTimeRange => ({
+  from: new Date(
+    Math.max(range.from.getTime(), bounds.fromTimestamp?.getTime() ?? 0),
+  ),
+  to: new Date(
+    Math.min(range.to.getTime(), bounds.toTimestamp?.getTime() ?? Infinity),
+  ),
+});
+
 /** A facet is active when a live map uses it. */
 async function loadRuleScope(projectId: string) {
   const rules = await listTopicRules(projectId);
@@ -353,7 +367,7 @@ async function hydrateTopicMaps(params: {
 type TopicMapSource = Pick<
   PublicTopicMap,
   "id" | "kind" | "name" | "enabled" | "status"
-> & { rule?: TopicRule; execution?: AnalysisExecution };
+> & { rule?: TopicRule; executionId?: string };
 
 const mapColumns: FilterColumns<TopicMapSource> = {
   id: { types: ["stringOptions"], value: (row) => row.id },
@@ -380,13 +394,13 @@ export async function listPublicTopicMaps(params: {
     eqBoolean("enabled", params.enabled),
     eqStringOptions("status", params.status),
   ]);
-  const [rules, executions] = await Promise.all([
+  const [rules, analyses] = await Promise.all([
     params.kind === "snapshot"
       ? Promise.resolve([])
       : listTopicRules(params.projectId),
     params.kind === "live"
       ? Promise.resolve([])
-      : listTopicAnalysisExecutions(params.projectId),
+      : listTopicAnalysisHeaders(params.projectId),
   ]);
   const sources: TopicMapSource[] = [
     ...rules.map((rule) => ({
@@ -397,13 +411,13 @@ export async function listPublicTopicMaps(params: {
       status: null,
       rule,
     })),
-    ...executions.filter(isAnalysisExecution).map((execution) => ({
-      id: toSnapshotMapId(execution.id),
+    ...analyses.map(({ id, label, status }) => ({
+      id: toSnapshotMapId(id),
       kind: "snapshot" as const,
-      name: execution.input.analysis.label,
+      name: label,
       enabled: null,
-      status: execution.status,
-      execution,
+      status,
+      executionId: id,
     })),
   ];
   // Every filter column is on the map itself, so only the page is hydrated.
@@ -412,14 +426,16 @@ export async function listPublicTopicMaps(params: {
     params.page,
     params.limit,
   );
+  const executions = await listTopicAnalysisExecutions(
+    params.projectId,
+    page.data.flatMap(({ executionId }) => (executionId ? [executionId] : [])),
+  );
   return {
     ...page,
     data: await hydrateTopicMaps({
       projectId: params.projectId,
       rules: page.data.flatMap(({ rule }) => (rule ? [rule] : [])),
-      executions: page.data.flatMap(({ execution }) =>
-        execution ? [execution] : [],
-      ),
+      executions: executions.filter(isAnalysisExecution),
     }),
   };
 }
@@ -552,7 +568,9 @@ const isSnapshotTarget = (
 
 const MAP_FILTER_COLUMNS = new Set(["mapId", "mapKind", "mapName"]);
 
-const mapTargetColumns: FilterColumns<ResolvedMapTarget> = {
+const mapTargetColumns: FilterColumns<
+  Pick<ResolvedMapTarget, "mapId" | "mapKind" | "mapName">
+> = {
   mapId: { types: ["stringOptions"], value: (row) => row.mapId },
   mapKind: { types: ["stringOptions"], value: (row) => row.mapKind },
   mapName: { types: ["string", "stringOptions"], value: (row) => row.mapName },
@@ -601,6 +619,29 @@ function shouldLoadSnapshots(filter: FilterState): boolean {
   return true;
 }
 
+/** Snapshots a map filter can match: named ids directly, else every analysis filtered by name and kind. */
+async function matchingSnapshotIds(projectId: string, mapFilter: FilterState) {
+  for (const condition of mapFilter)
+    if (
+      condition.column === "mapId" &&
+      condition.type === "stringOptions" &&
+      condition.operator === "any of"
+    )
+      return condition.value.flatMap((id) => {
+        const parsed = parseTopicMapId(id);
+        return parsed?.kind === "snapshot" ? [parsed.rawId] : [];
+      });
+  const analyses = (await listTopicAnalysisHeaders(projectId)).map(
+    ({ id, label }) => ({
+      id,
+      mapId: toSnapshotMapId(id),
+      mapKind: "snapshot" as const,
+      mapName: label,
+    }),
+  );
+  return applyFilter(analyses, mapFilter, mapTargetColumns).map(({ id }) => id);
+}
+
 async function resolveMapTargets(params: {
   projectId: string;
   rules: TopicRule[];
@@ -617,20 +658,13 @@ async function resolveMapTargets(params: {
     rule,
   }));
   if (mapFilter.length === 0) return liveTargets;
-  // Named snapshots load by id: the listing holds only the newest 200.
-  let namedSnapshotIds: string[] | undefined;
-  for (const condition of mapFilter)
-    if (
-      condition.column === "mapId" &&
-      condition.type === "stringOptions" &&
-      condition.operator === "any of"
-    )
-      namedSnapshotIds = condition.value.flatMap((id) => {
-        const parsed = parseTopicMapId(id);
-        return parsed?.kind === "snapshot" ? [parsed.rawId] : [];
-      });
   const snapshotTargets: ResolvedMapTarget[] = shouldLoadSnapshots(mapFilter)
-    ? (await listTopicAnalysisExecutions(params.projectId, namedSnapshotIds))
+    ? (
+        await listTopicAnalysisExecutions(
+          params.projectId,
+          await matchingSnapshotIds(params.projectId, mapFilter),
+        )
+      )
         .filter(isAnalysisExecution)
         .map((execution) => ({
           mapId: toSnapshotMapId(execution.id),
@@ -654,7 +688,7 @@ type TopicFacetEntryMeta = {
   mapName: string;
   rawId: string;
   window: TopicTimeRange;
-  isDefaultSnapshotWindow: boolean;
+  coversSnapshot: boolean;
   runId: string | null;
   snapshotProgress: TopicExecutionSummary["facets"][number] | null;
 };
@@ -723,7 +757,7 @@ async function liveTopicEntries(
         ...map,
         rawId: target.rawId,
         window,
-        isDefaultSnapshotWindow: false,
+        coversSnapshot: false,
         runId: runByRuleAndFacet.get(`${target.rawId}:${facet.id}`) ?? null,
         snapshotProgress: null,
       }),
@@ -738,18 +772,11 @@ function snapshotTopicEntries(
   facetFilter: FilterState,
   bounds: { fromTimestamp?: Date; toTimestamp?: Date },
 ): TopicFacetEntryMeta[] {
-  const isDefaultSnapshotWindow = !bounds.fromTimestamp && !bounds.toTimestamp;
   return targets.flatMap((target) => {
-    const { from, to } = target.execution.input.timeRange;
-    const window = {
-      from: new Date(
-        Math.max(from.getTime(), bounds.fromTimestamp?.getTime() ?? 0),
-      ),
-      to: new Date(
-        Math.min(to.getTime(), bounds.toTimestamp?.getTime() ?? Infinity),
-      ),
-    };
+    const range = target.execution.input.timeRange;
+    const window = clipToBounds(range, bounds);
     if (window.from >= window.to) return [];
+    const coversSnapshot = windowKey(window) === windowKey(range);
     const map = {
       mapId: target.mapId,
       mapKind: target.mapKind,
@@ -776,7 +803,7 @@ function snapshotTopicEntries(
           ...map,
           rawId: target.rawId,
           window,
-          isDefaultSnapshotWindow,
+          coversSnapshot,
           runId: progress?.runId ?? null,
           snapshotProgress: progress,
         };
@@ -871,7 +898,7 @@ function entryStatusCounts(
       inputTooLarge: counts?.inputTooLarge ?? 0,
     };
   // A snapshot's skipped traces are known only for its whole window, from its run.
-  const progress = entry.isDefaultSnapshotWindow
+  const progress = entry.coversSnapshot
     ? entry.snapshotProgress?.counts
     : undefined;
   return {
@@ -987,8 +1014,14 @@ async function loadPublicTopics(params: TopicsRequest) {
   const runIds = [
     ...new Set(entries.flatMap(({ runId }) => (runId ? [runId] : []))),
   ];
+  // A failed or unfinished snapshot run can hold partial topics and assignments.
   const runsById = new Map(
-    (await getTopicRuns(params.projectId, runIds)).map((run) => [run.id, run]),
+    (await getTopicRuns(params.projectId, runIds))
+      .filter(({ status }) => status === "completed")
+      .map((run) => [run.id, run]),
+  );
+  entries = entries.map((entry) =>
+    runsById.has(entry.runId ?? "") ? entry : { ...entry, runId: null },
   );
   const { topicStableId } = params;
   if (topicStableId)
@@ -1237,12 +1270,26 @@ async function resolveResultScope(params: {
     }
   }
 
+  // Only completed snapshot runs: a failed one can hold partial assignments.
+  const completedSnapshotRuns = new Set(
+    (
+      await getTopicRunRows(
+        params.projectId,
+        snapshotTargets.flatMap(({ execution }) =>
+          execution.facets.flatMap(({ runId }) => (runId ? [runId] : [])),
+        ),
+      )
+    )
+      .filter(({ status }) => status === "completed")
+      .map(({ id }) => id),
+  );
   for (const target of snapshotTargets) {
     for (const facet of target.execution.input.facets) {
       facetIdSet.add(facet.facetId);
     }
     for (const progress of target.execution.facets) {
-      if (!progress.runId) continue;
+      if (!progress.runId || !completedSnapshotRuns.has(progress.runId))
+        continue;
       recordRun(progress.facetId, progress.runId, {
         mapId: target.mapId,
         mapKind: target.mapKind,
@@ -1463,8 +1510,14 @@ async function resolveResultWindow(params: {
   targets: ResolvedMapTarget[];
   selectedFacetIds: string[];
 }): Promise<TopicTimeRange> {
-  if (params.fromTimestamp || params.toTimestamp)
+  if (params.fromTimestamp && params.toTimestamp)
     return clampWindowToPlan(
+      resolveWindow(params.fromTimestamp, params.toTimestamp),
+      params.plan,
+    );
+  // Live maps read the default window, or up to 30 days from a single bound.
+  const liveWindow = () =>
+    clampWindowToPlan(
       resolveWindow(params.fromTimestamp, params.toTimestamp),
       params.plan,
     );
@@ -1476,7 +1529,8 @@ async function resolveResultWindow(params: {
       condition.type === "stringOptions" &&
       condition.operator === "any of",
   )?.value;
-  if (Array.isArray(traceIds) && traceIds.length > 0) {
+  const hasBound = Boolean(params.fromTimestamp || params.toTimestamp);
+  if (!hasBound && Array.isArray(traceIds) && traceIds.length > 0) {
     const floor93d = clampWindowToPlan(
       {
         from: new Date(defaultWindow.to.getTime() - TOPICS_MAX_TIME_RANGE_MS),
@@ -1495,16 +1549,21 @@ async function resolveResultWindow(params: {
 
   const selected = new Set(params.selectedFacetIds);
   const windows = new Map<string, TopicTimeRange>();
+  let empty: TopicTimeRange | undefined;
   for (const target of params.targets) {
     const facetIds = isLiveTarget(target)
       ? target.rule.facetIds
       : target.execution.input.facets.map(({ facetId }) => facetId);
     if (!facetIds.some((id) => selected.has(id))) continue;
     const window = isLiveTarget(target)
-      ? defaultWindow
-      : clampWindowToPlan(target.execution.input.timeRange, params.plan);
-    // A snapshot entirely before the plan's data access reads nothing.
+      ? liveWindow()
+      : clampWindowToPlan(
+          clipToBounds(target.execution.input.timeRange, params),
+          params.plan,
+        );
+    // A snapshot outside the bound or the plan's data access reads nothing.
     if (window.from < window.to) windows.set(windowKey(window), window);
+    else empty = window;
   }
   if (windows.size > 1)
     throw createStructuredPublicApiError({
@@ -1516,7 +1575,7 @@ async function resolveResultWindow(params: {
         allowedValues: params.targets.map((target) => target.mapId),
       },
     });
-  return [...windows.values()][0] ?? defaultWindow;
+  return [...windows.values()][0] ?? empty ?? liveWindow();
 }
 
 async function prepareResultList(
