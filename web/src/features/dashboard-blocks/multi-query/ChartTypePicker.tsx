@@ -181,7 +181,7 @@ export function ChartTypePicker({
               )}
             >
               <WidgetTypeIllustration type={option.value} />
-              <span className="flex min-h-8 items-center justify-center text-xs leading-4 font-bold whitespace-normal">
+              <span className="flex min-h-8 items-center justify-center text-xs leading-4 whitespace-normal">
                 {option.label}
               </span>
             </Button>
