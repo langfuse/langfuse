@@ -11,6 +11,7 @@ export {
   EXPORT_SIGNALS_UI,
   HUB_TRACES_WARNING,
   hasAnyExportSignal,
+  isCostOnlyMetricsConfig,
   resolveSignalFlags,
 } from "@/src/features/otlp-enrichment/signals";
 export type {

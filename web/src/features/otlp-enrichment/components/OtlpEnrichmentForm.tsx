@@ -138,7 +138,14 @@ export function OtlpEnrichmentForm(props: Props) {
     <form
       className="space-y-5"
       onSubmit={form.handleSubmit(async (values) => {
-        await props.onSubmit(values);
+        try {
+          await props.onSubmit(values);
+        } catch (error) {
+          form.setError("root", {
+            message:
+              error instanceof Error ? error.message : "Could not save",
+          });
+        }
       })}
     >
       <label className="flex items-center gap-2 text-sm font-medium">
@@ -362,6 +369,12 @@ export function OtlpEnrichmentForm(props: Props) {
           </p>
           <p className="mt-1 text-xs opacity-90">{props.testResult.message}</p>
         </div>
+      )}
+
+      {errors.root?.message && (
+        <p role="alert" className="text-destructive text-sm">
+          {errors.root.message}
+        </p>
       )}
 
       <div className="flex flex-wrap gap-2">

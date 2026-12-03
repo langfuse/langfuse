@@ -20,18 +20,25 @@
 import { prisma } from "@langfuse/shared/src/db";
 import { decrypt } from "@langfuse/shared/encryption";
 import {
+  fetchWithSecureRedirects,
   getLatencyAndTotalCostForObservationsByTraces,
   getObservationById,
   getObservationsForTrace,
   logger,
+  validateWebhookURL,
+  webhookWhitelistFromEnv,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
 import {
   buildEvalScoreLogAttrs,
+  isCostOnlyMetricsConfig,
+  matchesExportFilter,
   normalizeOtlpProtocol,
   OTLP_EXPORTER_SCOPE,
   otlpContentType,
+  readResourceAttribute,
   resolveOtlpExporterEnabledFromEnv,
+  toOtelHexId,
   willExportMetrics,
   willExportTraces,
 } from "./otlpExportContract";
@@ -51,6 +58,11 @@ export type OtlpEnrichmentScorePayload = {
   environment?: string;
   /** Optional USD cost correlated with the observation (exportCost). */
   costUsd?: number | null;
+  /**
+   * Multi-score evals pass the run cost once. Later scores set this false so
+   * the same USD amount is not emitted again and ClickHouse is not re-read.
+   */
+  emitCost?: boolean;
 };
 
 function toFiniteNumber(value: unknown): number | null {
@@ -163,17 +175,6 @@ function isOtelSpanId(id: string | null | undefined): id is string {
   return typeof id === "string" && /^[0-9a-fA-F]{16}$/.test(id);
 }
 
-function metaString(
-  metadata: Record<string, unknown> | null | undefined,
-  key: string,
-): string | undefined {
-  if (!metadata || typeof metadata !== "object") return undefined;
-  const raw = metadata[key];
-  if (raw == null) return undefined;
-  const s = String(raw).trim();
-  return s.length > 0 ? s : undefined;
-}
-
 /**
  * Resolve app service.name (+ env) and root span id from Langfuse observations.
  */
@@ -210,7 +211,7 @@ async function resolveAppResourceContext(
       const rows = (await getObservationsForTrace({
         traceId,
         projectId,
-        includeIO: true,
+        includeIO: false,
         preferredClickhouseService: "ReadOnly",
       })) as ObsRow[];
       byId = new Map(
@@ -259,16 +260,33 @@ async function resolveAppResourceContext(
       current = parent;
     }
 
+    // The trace list omits metadata (includeIO: false). Read it from the root
+    // observation only, not from every span's input/output.
+    if (!current.metadata) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
+        const rootObs = await getObservationById({
+          id: current.id,
+          projectId,
+          preferredClickhouseService: "ReadOnly",
+          traceId,
+        });
+        if (rootObs?.metadata) {
+          current = {
+            ...current,
+            metadata: rootObs.metadata as Record<string, unknown>,
+          };
+        }
+      } catch {
+        // Keep the id/parent row; service.name falls back to unknown.
+      }
+    }
     const serviceName =
-      metaString(
-        current.metadata,
-        "resourceAttributes.service.name",
-      ) ?? SERVICE_UNKNOWN;
+      readResourceAttribute(current.metadata, "service.name") ??
+      SERVICE_UNKNOWN;
     const deploymentEnv =
-      metaString(
-        current.metadata,
-        "resourceAttributes.deployment.environment",
-      ) ?? fallbackEnv;
+      readResourceAttribute(current.metadata, "deployment.environment") ??
+      fallbackEnv;
 
     const resourceAttrs: Array<[string, string]> = [
       ["service.name", serviceName],
@@ -298,14 +316,6 @@ async function resolveAppResourceContext(
     );
     return fallback;
   }
-}
-
-function matchesFilter(
-  value: string | undefined,
-  filter: string | null | undefined,
-) {
-  if (!filter?.trim()) return true;
-  return (value ?? "").toLowerCase().includes(filter.toLowerCase());
 }
 
 function nowUnixNano(): string {
@@ -353,28 +363,6 @@ type SpanSpec = {
   endTimeUnixNano: string;
   attrs: Array<[string, string | number]>;
 };
-
-/** Preserve OTEL hex ids; otherwise hash to fixed-width hex for valid OTLP. */
-function toOtelHexId(id: string, byteLen: number): string {
-  const clean = id.replace(/[^0-9a-fA-F]/g, "");
-  if (clean.length === byteLen * 2) return clean.toLowerCase();
-  // FNV-1a 64-bit fold into byteLen bytes (deterministic, non-crypto).
-  let hash = 0xcbf29ce484222325n;
-  const bytes = Buffer.from(id, "utf8");
-  for (const b of bytes) {
-    hash ^= BigInt(b);
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
-  }
-  let out = "";
-  let n = hash;
-  for (let i = 0; i < 8; i++) {
-    out = (n & 0xffn).toString(16).padStart(2, "0") + out;
-    n >>= 8n;
-  }
-  // Extend/truncate to requested width.
-  while (out.length < byteLen * 2) out = out + out;
-  return out.slice(0, byteLen * 2);
-}
 
 function dateToUnixNano(value: Date | string | null | undefined): string {
   const ms =
@@ -538,15 +526,30 @@ async function buildObservationTreeSpans(
   let deploymentEnv = payload.environment?.trim() || undefined;
   const metaSource =
     (enrichTargetId && rows.find((r) => r.id === enrichTargetId)) || root;
-  if (metaSource?.metadata) {
+  let metaForResource = metaSource?.metadata ?? null;
+  if (!metaForResource && metaSource?.id) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
+      const obs = await getObservationById({
+        id: metaSource.id,
+        projectId: payload.projectId,
+        preferredClickhouseService: "ReadOnly",
+        ...(payload.traceId ? { traceId: payload.traceId } : {}),
+      });
+      metaForResource = (obs?.metadata ?? null) as Record<
+        string,
+        unknown
+      > | null;
+    } catch {
+      metaForResource = null;
+    }
+  }
+  if (metaForResource) {
     serviceName =
-      metaString(metaSource.metadata, "resourceAttributes.service.name") ??
-      serviceName;
+      readResourceAttribute(metaForResource, "service.name") ?? serviceName;
     deploymentEnv =
-      metaString(
-        metaSource.metadata,
-        "resourceAttributes.deployment.environment",
-      ) ?? deploymentEnv;
+      readResourceAttribute(metaForResource, "deployment.environment") ??
+      deploymentEnv;
   }
   const resourceAttrs: Array<[string, string]> = [
     ["service.name", serviceName],
@@ -604,8 +607,8 @@ function wrapResourceLogsJson(
                 body: { stringValue: r.body },
                 attributes: r.attrs.map(([k, v]) => attrAny(k, v)),
               };
-              if (r.traceId) record.traceId = r.traceId;
-              if (r.spanId) record.spanId = r.spanId;
+              if (r.traceId) record.traceId = toOtelHexId(r.traceId, 16);
+              if (r.spanId) record.spanId = toOtelHexId(r.spanId, 8);
               return record;
             }),
           },
@@ -619,6 +622,8 @@ function wrapResourceMetricsJson(
   count: number,
   resourceAttrs: Array<[string, string]>,
 ) {
+  const end = nowUnixNano();
+  const start = String(BigInt(end) - 1_000_000n);
   return {
     resourceMetrics: [
       {
@@ -635,11 +640,13 @@ function wrapResourceMetricsJson(
                   dataPoints: [
                     {
                       asDouble: count,
-                      timeUnixNano: nowUnixNano(),
+                      startTimeUnixNano: start,
+                      timeUnixNano: end,
                       attributes: [attrAny("kind", "scores")],
                     },
                   ],
-                  aggregationTemporality: 2,
+                  // DELTA: this export is one evaluation, not a cumulative total.
+                  aggregationTemporality: 1,
                   isMonotonic: true,
                 },
               },
@@ -729,8 +736,8 @@ function encodeLogRecordProto(opts: LogSpec): Buffer {
     encodeString(3, "INFO"),
     encodeDelimited(5, encodeString(1, opts.body)),
     attrs,
-    encodeHexId(9, opts.traceId),
-    encodeHexId(10, opts.spanId),
+    encodeHexId(9, opts.traceId ? toOtelHexId(opts.traceId, 16) : undefined),
+    encodeHexId(10, opts.spanId ? toOtelHexId(opts.spanId, 8) : undefined),
   ]);
 }
 
@@ -759,15 +766,18 @@ function encodeEvalCountMetricProto(
   resourceAttrs: Array<[string, string]>,
 ): Buffer {
   const now = BigInt(Date.now()) * 1_000_000n;
+  const start = now - 1_000_000n;
   const dpAttrs = encodeDelimited(7, encodeAttr("kind", "scores"));
+  // DELTA (aggregation_temporality = 1) with an interval, not a cumulative 1.
   const dp = Buffer.concat([
     dpAttrs,
+    encodeFixed64(2, start),
     encodeFixed64(3, now),
     encodeDouble(4, count),
   ]);
   const sum = Buffer.concat([
     encodeDelimited(1, dp),
-    Buffer.concat([encodeKey(2, 0), encodeVarint(2)]),
+    Buffer.concat([encodeKey(2, 0), encodeVarint(1)]),
     encodeBool(3, true),
   ]);
   const metric = Buffer.concat([
@@ -799,6 +809,15 @@ async function decryptHeaders(
   }
 }
 
+const OTLP_URL_OPTIONS = { allowedPorts: "any" as const };
+
+function validateOtlpExportUrl(
+  url: string,
+  whitelist = webhookWhitelistFromEnv(),
+): Promise<void> {
+  return validateWebhookURL(url, whitelist, OTLP_URL_OPTIONS);
+}
+
 async function postOtlp(
   url: string,
   protocol: string,
@@ -807,13 +826,31 @@ async function postOtlp(
 ): Promise<{ ok: boolean; status: number; text: string }> {
   // Must match the web test path (otlpContentType).
   const contentType = otlpContentType(protocol);
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { ...headers, "Content-Type": contentType },
-    body: typeof body === "string" ? body : new Uint8Array(body),
-  });
-  const text = await res.text().catch(() => "");
-  return { ok: res.ok, status: res.status, text };
+  const requestHeaders = { ...headers, "Content-Type": contentType };
+  const whitelist = webhookWhitelistFromEnv();
+  // Re-validate at send time. Save-time checks miss redirects and DNS changes.
+  await validateOtlpExportUrl(url, whitelist);
+  const { response } = await fetchWithSecureRedirects(
+    url,
+    {
+      method: "POST",
+      headers: requestHeaders,
+      body: typeof body === "string" ? body : new Uint8Array(body),
+    },
+    {
+      maxRedirects: 5,
+      additionalSensitiveHeaders: Object.keys(requestHeaders).filter(
+        (name) => name.toLowerCase() !== "content-type",
+      ),
+      redirectValidation: {
+        validateUrl: validateOtlpExportUrl,
+        whitelist,
+        logContext: "OTLP Exporter",
+      },
+    },
+  );
+  const text = await response.text().catch(() => "");
+  return { ok: response.ok, status: response.status, text };
 }
 
 async function markOk(projectId: string) {
@@ -879,6 +916,7 @@ function buildLogSpecs(
 
 async function exportViaBridge(
   payload: OtlpEnrichmentScorePayload,
+  cfg: IntegrationRow,
 ): Promise<boolean> {
   const bridge = env.OTLP_ENRICHMENT_BRIDGE_URL?.replace(/\/$/, "");
   if (!bridge) return false;
@@ -892,20 +930,38 @@ async function exportViaBridge(
       : payload.traceId
         ? { kind: "trace", traceId: payload.traceId }
         : undefined;
+  // Same collector target the test path sends to /api/test, plus the score.
+  // redirect:manual so a 3xx cannot move the headers to another host.
   const res = await fetch(`${bridge}/v1/score`, {
     method: "POST",
+    redirect: "manual",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       id: payload.scoreId,
+      projectId: payload.projectId,
       name: payload.name,
       value: payload.value,
       comment: payload.comment ?? "",
       source: payload.source ?? "EVAL",
       subject,
       environment: payload.environment,
-      cost_usd: payload.costUsd ?? undefined,
+      cost_usd:
+        payload.emitCost === false ? undefined : (payload.costUsd ?? undefined),
+      otlp_endpoint: cfg.otlpEndpoint,
+      protocol: cfg.protocol,
+      export_scores: cfg.exportScores,
+      export_cost: cfg.exportCost,
+      signal_logs: cfg.signalLogs,
+      signal_metrics: cfg.signalMetrics,
+      signal_traces: Boolean(cfg.signalTraces),
+      headers_json: cfg.encryptedHeaders
+        ? decrypt(cfg.encryptedHeaders)
+        : "{}",
     }),
   });
+  if (res.status >= 300 && res.status < 400) {
+    throw new Error(`bridge redirect blocked (HTTP ${res.status})`);
+  }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(`bridge HTTP ${res.status}: ${text.slice(0, 200)}`);
@@ -1010,11 +1066,14 @@ export async function exportScoreOtlpEnrichment(
       (cfg as { signalTraces?: boolean }).signalTraces,
     );
     if (!cfg.signalLogs && !cfg.signalMetrics && !signalTraces) return;
-    if (!matchesFilter(payload.name, cfg.filterEvalNames)) return;
-    if (!matchesFilter(payload.environment, cfg.filterEnvironment)) return;
+    if (!matchesExportFilter(payload.name, cfg.filterEvalNames)) return;
+    if (!matchesExportFilter(payload.environment, cfg.filterEnvironment)) return;
 
-    let costUsd = hasCostUsd(payload.costUsd) ? payload.costUsd : null;
+    const allowCost = payload.emitCost !== false;
+    let costUsd =
+      allowCost && hasCostUsd(payload.costUsd) ? payload.costUsd : null;
     if (
+      allowCost &&
       cfg.exportCost &&
       (cfg.signalLogs || signalTraces) &&
       costUsd == null
@@ -1031,10 +1090,20 @@ export async function exportScoreOtlpEnrichment(
       cfg.exportScores &&
       (cfg.signalLogs || cfg.signalMetrics || signalTraces);
     const willCost =
+      allowCost &&
       cfg.exportCost &&
       (cfg.signalLogs || signalTraces) &&
       hasCostUsd(enriched.costUsd);
-    if (!willScore && !willCost) return;
+    if (!willScore && !willCost) {
+      if (isCostOnlyMetricsConfig({ ...cfg, signalTraces })) {
+        const message =
+          "Cost export with only the metrics signal sends nothing. Enable scores, or logs or hub-mode traces.";
+        if (cfg.lastError !== message) {
+          await markError(payload.projectId, message);
+        }
+      }
+      return;
+    }
 
     // Resolve once so logs + metrics share the same app service.name / root span.
     const appCtx = await resolveAppResourceContext(enriched);
@@ -1048,7 +1117,7 @@ export async function exportScoreOtlpEnrichment(
         "otlp-enrichment: direct OTLP failed, trying bridge fallback",
         directErr,
       );
-      const bridged = await exportViaBridge(enriched);
+      const bridged = await exportViaBridge(enriched, cfgWithTraces);
       if (bridged) {
         await markOk(payload.projectId);
         return;
@@ -1114,6 +1183,7 @@ export async function testOtlpEnrichmentConnection(
     try {
       const res = await fetch(`${bridge}/api/test`, {
         method: "POST",
+        redirect: "manual",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           enabled: true,
@@ -1131,6 +1201,9 @@ export async function testOtlpEnrichmentConnection(
             : "{}",
         }),
       });
+      if (res.status >= 300 && res.status < 400) {
+        throw new Error(`bridge redirect blocked (HTTP ${res.status})`);
+      }
       const json = (await res.json()) as { ok?: boolean; message?: string };
       if (json.ok) {
         await markOk(projectId);

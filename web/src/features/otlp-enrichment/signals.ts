@@ -69,3 +69,23 @@ export function hasAnyExportSignal(flags: {
 }): boolean {
   return Boolean(flags.signalLogs || flags.signalMetrics || flags.signalTraces);
 }
+
+/**
+ * Cost is a log or hub-trace attribute. Metrics only count scores.
+ * This combination would persist and then export nothing.
+ */
+export function isCostOnlyMetricsConfig(cfg: {
+  exportScores: boolean;
+  exportCost: boolean;
+  signalLogs: boolean;
+  signalMetrics: boolean;
+  signalTraces?: boolean;
+}): boolean {
+  return (
+    cfg.exportCost &&
+    !cfg.exportScores &&
+    cfg.signalMetrics &&
+    !cfg.signalLogs &&
+    !cfg.signalTraces
+  );
+}

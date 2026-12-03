@@ -104,6 +104,7 @@ export async function completeEvalExecution({
   // Fire-and-forget so eval latency is not blocked by the collector.
   // Prefer cost from eval metadata; the exporter falls back to ClickHouse
   // when exportCost is on and metadata omits totalCost/costUsd.
+  // The run cost is attached to the first score only.
   // comment → langfuse_eval_comment (empty string when null).
   const costFromMeta = (() => {
     const raw =
@@ -115,10 +116,11 @@ export async function completeEvalExecution({
     return Number.isFinite(n) ? n : null;
   })();
   void Promise.allSettled(
-    scoreWritePayloads.map(async ({ scoreId, event }) => {
+    scoreWritePayloads.map(async ({ scoreId, event }, index) => {
       const { exportScoreOtlpEnrichment } = await import(
         "../otlp-enrichment/exportScoreOtlp.js"
       );
+      const includeRunCost = index === 0;
       await exportScoreOtlpEnrichment({
         projectId,
         scoreId,
@@ -129,7 +131,8 @@ export async function completeEvalExecution({
         traceId: event.body.traceId ?? traceId,
         observationId: event.body.observationId ?? observationId,
         environment,
-        costUsd: costFromMeta,
+        costUsd: includeRunCost ? costFromMeta : null,
+        emitCost: includeRunCost,
       });
     }),
   ).catch((e) => logger.warn("otlp-exporter hook failed", e));

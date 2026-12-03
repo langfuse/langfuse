@@ -107,3 +107,113 @@ export function resolveOtlpExporterEnabledFromEnv(envLike: {
   // Zod defaults enrichment to "true" when unset; mirror that here.
   return true;
 }
+
+/**
+ * Cost is written on logs or hub traces. The eval-count metric only counts
+ * scores. Cost plus metrics, with scores/logs/traces off, would save and then
+ * export nothing.
+ */
+export function isCostOnlyMetricsConfig(cfg: {
+  exportScores: boolean;
+  exportCost: boolean;
+  signalLogs: boolean;
+  signalMetrics: boolean;
+  signalTraces?: boolean;
+}): boolean {
+  return (
+    cfg.exportCost &&
+    !cfg.exportScores &&
+    cfg.signalMetrics &&
+    !cfg.signalLogs &&
+    !cfg.signalTraces
+  );
+}
+
+/**
+ * Comma-separated terms, each a case-insensitive substring.
+ * Blank or empty terms match everything.
+ */
+export function matchesExportFilter(
+  value: string | undefined,
+  filter: string | null | undefined,
+): boolean {
+  if (!filter?.trim()) return true;
+  const terms = filter
+    .split(",")
+    .map((term) => term.trim().toLowerCase())
+    .filter((term) => term.length > 0);
+  if (terms.length === 0) return true;
+  const haystack = (value ?? "").toLowerCase();
+  return terms.some((term) => haystack.includes(term));
+}
+
+/** 32 hex chars for a trace id, 16 for a span id. Non-OTEL ids are folded. */
+export function toOtelHexId(id: string, byteLen: number): string {
+  const clean = id.replace(/[^0-9a-fA-F]/g, "");
+  if (clean.length === byteLen * 2) return clean.toLowerCase();
+  let hash = 0xcbf29ce484222325n;
+  const bytes = Buffer.from(id, "utf8");
+  for (const b of bytes) {
+    hash ^= BigInt(b);
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  let out = "";
+  let n = hash;
+  for (let i = 0; i < 8; i++) {
+    out = (n & 0xffn).toString(16).padStart(2, "0") + out;
+    n >>= 8n;
+  }
+  while (out.length < byteLen * 2) out = out + out;
+  return out.slice(0, byteLen * 2);
+}
+
+/**
+ * service.name / deployment.environment from flat metadata keys or a nested
+ * resourceAttributes object (including a JSON string).
+ */
+export function readResourceAttribute(
+  metadata: Record<string, unknown> | null | undefined,
+  key: string,
+): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const flat = metadata[`resourceAttributes.${key}`];
+  const flatString = asNonEmptyString(flat);
+  if (flatString) return flatString;
+
+  let resource: unknown = metadata.resourceAttributes;
+  if (typeof resource === "string") {
+    const trimmed = resource.trim();
+    if (!trimmed) return undefined;
+    try {
+      resource = JSON.parse(trimmed) as unknown;
+    } catch {
+      return undefined;
+    }
+  }
+  if (!resource || typeof resource !== "object" || Array.isArray(resource)) {
+    return undefined;
+  }
+  const record = resource as Record<string, unknown>;
+  const direct = asNonEmptyString(record[key]);
+  if (direct) return direct;
+
+  let current: unknown = record;
+  for (const part of key.split(".")) {
+    if (!current || typeof current !== "object" || Array.isArray(current)) {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[part];
+  }
+  return asNonEmptyString(current);
+}
+
+function asNonEmptyString(value: unknown): string | undefined {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return undefined;
+}

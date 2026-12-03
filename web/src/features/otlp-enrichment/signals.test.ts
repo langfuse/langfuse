@@ -4,6 +4,7 @@ import {
   deriveExportSignals,
   hasAnyExportSignal,
   HUB_TRACES_WARNING,
+  isCostOnlyMetricsConfig,
   otlpEnrichmentFormSchema,
   resolveSignalFlags,
 } from "@/src/features/otlp-enrichment/types";
@@ -106,5 +107,16 @@ describe("OTLP Exporter signals (fanout + hub)", () => {
       }),
     ).toBe(true);
     expect(HUB_TRACES_WARNING).toMatch(/duplicates waterfalls/i);
+  });
+
+  it("rejects cost export that only enables metrics", () => {
+    expect(
+      isCostOnlyMetricsConfig({
+        exportScores: false,
+        exportCost: true,
+        signalLogs: false,
+        signalMetrics: true,
+      }),
+    ).toBe(true);
   });
 });

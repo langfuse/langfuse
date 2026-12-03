@@ -10,11 +10,13 @@ import { decrypt, encrypt } from "@langfuse/shared/encryption";
 import {
   deriveExportSignals,
   hasAnyExportSignal,
+  isCostOnlyMetricsConfig,
   otlpEnrichmentFormSchema,
 } from "@/src/features/otlp-enrichment/types";
 import { TRPCError } from "@trpc/server";
 import { env } from "@/src/env.mjs";
 import {
+  fetchWithSecureRedirects,
   validateWebhookURL,
   webhookWhitelistFromEnv,
 } from "@langfuse/shared/src/server";
@@ -37,6 +39,45 @@ function asFetchBody(body: string | Uint8Array): BodyInit {
   const copy = new ArrayBuffer(body.byteLength);
   new Uint8Array(copy).set(body);
   return copy;
+}
+
+const OTLP_URL_OPTIONS = { allowedPorts: "any" as const };
+
+function validateOtlpExportUrl(
+  url: string,
+  whitelist = webhookWhitelistFromEnv(),
+): Promise<void> {
+  return validateWebhookURL(url, whitelist, OTLP_URL_OPTIONS);
+}
+
+/**
+ * Collector posts re-check the URL, pin DNS at connect time, and validate
+ * every redirect. Save-time validation does not cover a later redirect or
+ * a DNS change. Custom headers are dropped on a cross-origin redirect.
+ */
+async function postOtlp(
+  url: string,
+  headers: Record<string, string>,
+  body: BodyInit,
+): Promise<Response> {
+  const whitelist = webhookWhitelistFromEnv();
+  await validateOtlpExportUrl(url, whitelist);
+  const { response } = await fetchWithSecureRedirects(
+    url,
+    { method: "POST", headers, body },
+    {
+      maxRedirects: 5,
+      additionalSensitiveHeaders: Object.keys(headers).filter(
+        (name) => name.toLowerCase() !== "content-type",
+      ),
+      redirectValidation: {
+        validateUrl: validateOtlpExportUrl,
+        whitelist,
+        logContext: "OTLP Exporter",
+      },
+    },
+  );
+  return response;
 }
 
 function isOtlpExporterMasterEnabled(): boolean {
@@ -180,6 +221,13 @@ export const otlpEnrichmentRouter = createTRPCRouter({
         throw new TRPCError({
           code: "BAD_REQUEST",
           message: "Enable at least one export: scores or cost",
+        });
+      }
+      if (isCostOnlyMetricsConfig(input)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "Cost is exported on logs or hub-mode traces, and metrics only count scores. Enable scores, or enable logs or hub-mode traces.",
         });
       }
 
@@ -358,14 +406,11 @@ export const otlpEnrichmentRouter = createTRPCRouter({
             : encodeResourceLogsProto([logSpec]),
         );
         try {
-          const res = await fetch(logsUrl(row.otlpEndpoint), {
-            method: "POST",
-            headers: {
-              ...extraHeaders,
-              "Content-Type": contentType,
-            },
+          const res = await postOtlp(
+            logsUrl(row.otlpEndpoint),
+            { ...extraHeaders, "Content-Type": contentType },
             body,
-          });
+          );
           if (!res.ok) {
             const text = await res.text().catch(() => "");
             errors.push(`logs HTTP ${res.status}: ${text.slice(0, 160)}`);
@@ -401,6 +446,9 @@ export const otlpEnrichmentRouter = createTRPCRouter({
                               dataPoints: [
                                 {
                                   asDouble: 1,
+                                  startTimeUnixNano: String(
+                                    BigInt(nowNs) - 1_000_000n,
+                                  ),
                                   timeUnixNano: nowNs,
                                   attributes: [
                                     {
@@ -410,7 +458,7 @@ export const otlpEnrichmentRouter = createTRPCRouter({
                                   ],
                                 },
                               ],
-                              aggregationTemporality: 2,
+                              aggregationTemporality: 1,
                               isMonotonic: true,
                             },
                           },
@@ -427,14 +475,11 @@ export const otlpEnrichmentRouter = createTRPCRouter({
               ),
         );
         try {
-          const res = await fetch(metricsUrl(row.otlpEndpoint), {
-            method: "POST",
-            headers: {
-              ...extraHeaders,
-              "Content-Type": contentType,
-            },
+          const res = await postOtlp(
+            metricsUrl(row.otlpEndpoint),
+            { ...extraHeaders, "Content-Type": contentType },
             body,
-          });
+          );
           if (!res.ok) {
             const text = await res.text().catch(() => "");
             errors.push(`metrics HTTP ${res.status}: ${text.slice(0, 160)}`);
@@ -501,14 +546,11 @@ export const otlpEnrichmentRouter = createTRPCRouter({
             : encodeResourceSpansProto([spanSpec]),
         );
         try {
-          const res = await fetch(tracesUrl(row.otlpEndpoint), {
-            method: "POST",
-            headers: {
-              ...extraHeaders,
-              "Content-Type": contentType,
-            },
+          const res = await postOtlp(
+            tracesUrl(row.otlpEndpoint),
+            { ...extraHeaders, "Content-Type": contentType },
             body,
-          });
+          );
           if (!res.ok) {
             const text = await res.text().catch(() => "");
             errors.push(`traces HTTP ${res.status}: ${text.slice(0, 160)}`);
@@ -546,8 +588,13 @@ export const otlpEnrichmentRouter = createTRPCRouter({
       }
 
       try {
-        const res = await fetch(`${bridgeUrl.replace(/\/$/, "")}/api/test`, {
+        const bridgeEndpoint = `${bridgeUrl.replace(/\/$/, "")}/api/test`;
+        // Operator-configured bridge. Do not follow redirects: a 3xx must not
+        // carry the collector config to another host. Private bridge hosts
+        // stay reachable; the per-project collector URL is the SSRF boundary.
+        const res = await fetch(bridgeEndpoint, {
           method: "POST",
+          redirect: "manual",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             enabled: true,
@@ -563,6 +610,9 @@ export const otlpEnrichmentRouter = createTRPCRouter({
               : "{}",
           }),
         });
+        if (res.status >= 300 && res.status < 400) {
+          throw new Error(`bridge redirect blocked (HTTP ${res.status})`);
+        }
         const json = (await res.json()) as { ok?: boolean; message?: string };
         const ok = Boolean(json.ok);
         const message = json.message ?? `HTTP ${res.status}`;

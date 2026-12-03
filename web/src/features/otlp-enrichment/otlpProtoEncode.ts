@@ -136,11 +136,18 @@ export function encodeEvalCountMetricProto(
   serviceName = "langfuse-web",
 ): Uint8Array {
   const now = BigInt(Date.now()) * 1_000_000n;
+  const start = now - 1_000_000n;
   const dpAttrs = encodeDelimited(7, encodeAttr("kind", kindAttr));
-  const dp = concatBytes(dpAttrs, encodeFixed64(3, now), encodeDouble(4, count));
+  // DELTA (1), not CUMULATIVE: each probe is one event, not a running total.
+  const dp = concatBytes(
+    dpAttrs,
+    encodeFixed64(2, start),
+    encodeFixed64(3, now),
+    encodeDouble(4, count),
+  );
   const sum = concatBytes(
     encodeDelimited(1, dp),
-    concatBytes(encodeKey(2, 0), encodeVarint(2)),
+    concatBytes(encodeKey(2, 0), encodeVarint(1)),
     encodeBool(3, true),
   );
   const metric = concatBytes(encodeString(1, name), encodeDelimited(7, sum));

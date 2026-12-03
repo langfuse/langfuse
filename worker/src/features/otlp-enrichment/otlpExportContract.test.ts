@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildEvalScoreLogAttrs,
+  isCostOnlyMetricsConfig,
+  matchesExportFilter,
   normalizeEvalComment,
   normalizeOtlpProtocol,
   OTLP_EXPORTER_SCOPE,
   otlpContentType,
+  readResourceAttribute,
   resolveOtlpExporterEnabledFromEnv,
+  toOtelHexId,
   willExportLogs,
   willExportMetrics,
   willExportTraces,
@@ -159,5 +163,80 @@ describe("otlpExportContract", () => {
 
   it("uses langfuse.otlp_exporter instrumentation scope", () => {
     expect(OTLP_EXPORTER_SCOPE).toBe("langfuse.otlp_exporter");
+  });
+
+  describe("eval name filter", () => {
+    it("matches any comma-separated substring", () => {
+      expect(matchesExportFilter("toxicity", "toxicity,relevance")).toBe(true);
+      expect(matchesExportFilter("relevance-v2", "toxicity,relevance")).toBe(
+        true,
+      );
+      expect(matchesExportFilter("helpfulness", "toxicity,relevance")).toBe(
+        false,
+      );
+      expect(matchesExportFilter("anything", "  ,  ")).toBe(true);
+      expect(matchesExportFilter("anything", null)).toBe(true);
+    });
+  });
+
+  describe("OTLP ids", () => {
+    it("strips UUID dashes into 16-byte hex", () => {
+      expect(toOtelHexId("550e8400-e29b-41d4-a716-446655440000", 16)).toBe(
+        "550e8400e29b41d4a716446655440000",
+      );
+    });
+
+    it("keeps an id that is already the right width", () => {
+      expect(toOtelHexId("ab".repeat(16), 16)).toBe("ab".repeat(16));
+      expect(toOtelHexId("cd".repeat(8), 8)).toBe("cd".repeat(8));
+    });
+  });
+
+  describe("resource attributes", () => {
+    it("reads flat and nested service.name", () => {
+      expect(
+        readResourceAttribute(
+          { "resourceAttributes.service.name": "flat-app" },
+          "service.name",
+        ),
+      ).toBe("flat-app");
+      expect(
+        readResourceAttribute(
+          { resourceAttributes: { "service.name": "nested-app" } },
+          "service.name",
+        ),
+      ).toBe("nested-app");
+      expect(
+        readResourceAttribute(
+          {
+            resourceAttributes: JSON.stringify({
+              service: { name: "json-app" },
+            }),
+          },
+          "service.name",
+        ),
+      ).toBe("json-app");
+    });
+  });
+
+  it("rejects cost export that only enables metrics", () => {
+    expect(
+      isCostOnlyMetricsConfig({
+        exportScores: false,
+        exportCost: true,
+        signalLogs: false,
+        signalMetrics: true,
+        signalTraces: false,
+      }),
+    ).toBe(true);
+    expect(
+      isCostOnlyMetricsConfig({
+        exportScores: true,
+        exportCost: true,
+        signalLogs: false,
+        signalMetrics: true,
+        signalTraces: false,
+      }),
+    ).toBe(false);
   });
 });
