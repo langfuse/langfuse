@@ -40,7 +40,7 @@ export function ChartEditorDialog({
         aria-describedby={undefined}
         className={cn(
           motionStyles.content,
-          "ph-no-capture fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg sm:top-1/2 sm:left-1/2 sm:h-[80vh] sm:max-w-[80vw] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg",
+          "ph-no-capture fixed top-0 left-0 flex h-dvh w-full flex-col bg-modal shadow-lg [--surface-context:hsl(var(--modal))] sm:top-1/2 sm:left-1/2 sm:h-[80vh] sm:max-w-[80vw] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg",
         )}
         onOpenAutoFocus={(event) => {
           event.preventDefault();

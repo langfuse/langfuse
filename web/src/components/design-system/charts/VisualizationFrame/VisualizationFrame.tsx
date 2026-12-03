@@ -491,7 +491,7 @@ function DataTableContent({
         {/* Keep the vertical fade off the horizontal scrollbar. */}
         <div className="scroll-fade-b h-full w-max min-w-full overflow-x-hidden overflow-y-auto">
           <table className="divide-border animate-in animate-out min-w-full divide-y">
-            <thead className="bg-background sticky top-0 z-10">
+            <thead className="bg-surface sticky top-0 z-10">
               <tr>
                 {columns.map((column) => {
                   const label = (
