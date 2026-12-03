@@ -539,6 +539,7 @@ describe("AI gateway provider registry", () => {
     const context = {
       organizationId: "org-1",
       keyAllowedModels: null,
+      modelAccessPolicies: null,
     } as GatewayApiKeyAuthContext;
 
     const messages = await service.list({
@@ -600,6 +601,7 @@ describe("AI gateway provider registry", () => {
           context: {
             organizationId: "org-1",
             keyAllowedModels: null,
+            modelAccessPolicies: null,
           } as GatewayApiKeyAuthContext,
           apiFormat: "openai.responses",
         }),

@@ -9,6 +9,8 @@ export class GatewayModelRoutingService {
     apiFormat?: GatewayApiFormat,
     /** The calling key's model patterns; implicit routing skips connections they deny. */
     keyAllowedModels: readonly string[] | null = null,
+    /** Matched model access policies for the caller; implicit routing skips connections they deny. */
+    policyPatterns: readonly (readonly string[])[] | null = null,
   ): { connection: Connection | null; providerModel: string } | null {
     const modelSlug = parseGatewayModelSlug(model);
     const explicitConnection = modelSlug
@@ -30,6 +32,7 @@ export class GatewayModelRoutingService {
           connections,
           "OPENAI",
           keyAllowedModels,
+          policyPatterns,
         ),
         providerModel: model,
       };
@@ -61,6 +64,7 @@ export class GatewayModelRoutingService {
         connections,
         provider,
         keyAllowedModels,
+        policyPatterns,
       ),
       providerModel: model,
     };
@@ -72,6 +76,7 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
   connections: readonly Connection[],
   provider: "OPENAI" | "ANTHROPIC",
   keyAllowedModels: readonly string[] | null,
+  policyPatterns: readonly (readonly string[])[] | null,
 ) {
   let firstProviderConnection: Connection | null = null;
   for (const connection of connections) {
@@ -81,6 +86,7 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
       isGatewayModelAllowed(connection.allowedModels, model, {
         connectionName: connection.name,
         allowedModels: keyAllowedModels,
+        policyPatterns,
       })
     ) {
       return connection;

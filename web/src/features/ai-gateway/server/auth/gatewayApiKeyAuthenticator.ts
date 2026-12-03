@@ -27,6 +27,7 @@ import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayMo
 import { normalizeGatewaySpendBudgetAlertThresholds } from "@/src/features/ai-gateway/fns/spendLimits/normalizeGatewaySpendBudgetAlertThresholds";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { GatewayGuardrailService } from "@/src/features/ai-gateway/server/guardrails/gatewayGuardrailService";
+import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import { GatewayModelRoutingService } from "@/src/features/ai-gateway/server/routing/gatewayModelRoutingService";
 import {
   type CachedResolveContext,
@@ -57,6 +58,7 @@ export class GatewayApiKeyAuthenticator {
   private readonly repository: GatewayResolveRepository;
   private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly guardrails: GatewayGuardrailService;
+  private readonly modelAccessPolicies: GatewayModelAccessPolicyService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
 
@@ -67,6 +69,7 @@ export class GatewayApiKeyAuthenticator {
     this.repository = new GatewayResolveRepository(prisma);
     this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
+    this.modelAccessPolicies = new GatewayModelAccessPolicyService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
 
@@ -81,6 +84,7 @@ export class GatewayApiKeyAuthenticator {
       context.connections,
       params.apiFormat,
       context.keyAllowedModels,
+      context.modelAccessPolicies,
     );
     if (!route) {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
@@ -95,6 +99,7 @@ export class GatewayApiKeyAuthenticator {
         {
           connectionName: route.connection.name,
           allowedModels: context.keyAllowedModels,
+          policyPatterns: context.modelAccessPolicies,
         },
       )
     ) {
@@ -190,27 +195,36 @@ export class GatewayApiKeyAuthenticator {
       : [];
     // Needs the key's organization and user, so it follows the key lookup, but
     // runs alongside the permission check rather than after it.
-    const [guardrails, , { groupTotalLimits, winningGroupMemberDefault }] =
-      await Promise.all([
-        this.guardrails.resolveForKey({
-          organizationId,
-          apiKeyId: row.id,
-          userId: row.userId,
-        }),
-        // Any organization key may call the gateway when its roles grant
-        // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
-        assertCanInvokeGateway(this.prisma, row, organizationId),
-        row.userId && hasGroupsEntitlement
-          ? this.spendLimits.resolveGroupLimitsForUser({
-              organizationId,
-              userId: row.userId,
-              hasOwnUserLimit: userOwnSpendLimits.length > 0,
-            })
-          : Promise.resolve({
-              groupTotalLimits: [],
-              winningGroupMemberDefault: null,
-            }),
-      ]);
+    const [
+      guardrails,
+      modelAccessPolicies,
+      ,
+      { groupTotalLimits, winningGroupMemberDefault },
+    ] = await Promise.all([
+      this.guardrails.resolveForKey({
+        organizationId,
+        apiKeyId: row.id,
+        userId: row.userId,
+      }),
+      this.modelAccessPolicies.resolveForKey({
+        organizationId,
+        apiKeyId: row.id,
+        userId: row.userId,
+      }),
+      // Any organization key may call the gateway when its roles grant
+      // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
+      assertCanInvokeGateway(this.prisma, row, organizationId),
+      row.userId && hasGroupsEntitlement
+        ? this.spendLimits.resolveGroupLimitsForUser({
+            organizationId,
+            userId: row.userId,
+            hasOwnUserLimit: userOwnSpendLimits.length > 0,
+          })
+        : Promise.resolve({
+            groupTotalLimits: [],
+            winningGroupMemberDefault: null,
+          }),
+    ]);
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,
@@ -222,6 +236,7 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
+      modelAccessPolicies,
       // Additive layers: key budget, user budget (explicit USER > winning
       // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
       // the organization budget. Whichever is reached first blocks the request.

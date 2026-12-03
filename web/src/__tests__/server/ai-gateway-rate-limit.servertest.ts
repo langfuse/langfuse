@@ -46,6 +46,7 @@ describe("AI Gateway organization rate limits", () => {
     userEmail: null,
     keyMetadata: {},
     keyAllowedModels: null,
+    modelAccessPolicies: null,
     spendLimits: [],
     guardrails: [],
     ingestionProjectId: "project-1",

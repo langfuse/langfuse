@@ -3,6 +3,7 @@ import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
@@ -72,6 +73,10 @@ export class GatewayModelsService {
       );
     }
 
+    const matchesPolicies = compileGatewayModelAccessPolicies(
+      params.context.modelAccessPolicies,
+    );
+
     return {
       data: successfulResults
         .flatMap(({ connection, catalog }) => {
@@ -85,7 +90,11 @@ export class GatewayModelsService {
                 isGatewayModelAllowed(allowedModels, model.id, {
                   connectionName: connection.name,
                   allowedModels: params.context.keyAllowedModels,
-                }) && modelMatchesApiFormat(model, params.apiFormat),
+                }) &&
+                matchesPolicies(
+                  formatGatewayModelSlug(connection.name, model.id),
+                ) &&
+                modelMatchesApiFormat(model, params.apiFormat),
             )
             .map(({ apiFormats: _apiFormats, ...model }) => ({
               ...model,
