@@ -64,6 +64,7 @@ import {
   getObservationsForTraceFromEventsTable,
   MAX_OBSERVATIONS_PER_TRACE,
   applyCommentFilters,
+  isCommentFilterColumn,
   getLatestSdkVersionInfoFromEvents,
 } from "@langfuse/shared/src/server";
 
@@ -214,8 +215,7 @@ export const eventsRouter = createTRPCRouter({
       const filter = isProjectMember(ctx.session?.user, input.projectId)
         ? (input.filter ?? [])
         : (input.filter ?? []).filter(
-            ({ column }) =>
-              column !== "commentContent" && column !== "commentCount",
+            ({ column }) => !isCommentFilterColumn(column),
           );
 
       if (filter.some(isTopicFilter))

@@ -14,7 +14,7 @@ import {
 } from "@/src/utils/date-range-utils";
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { useModelSelection } from "@/src/features/dashboard/hooks/useModelSelection";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
@@ -75,8 +75,7 @@ export const ModelUsageCard = ({
   const hasModelSelection = selectedModels.length > 0 && allModels.length > 0;
   const isModelUsageEnabled = !isLoading && hasModelSelection;
 
-  const modelUsageQuery: QueryType = {
-    view: "observations",
+  const modelUsageQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "providedModelName" }],
     metrics: [
       { measure: "totalCost", aggregation: "sum" },
@@ -104,7 +103,7 @@ export const ModelUsageCard = ({
     fromTimestamp: fromTimestamp.toISOString(),
     toTimestamp: toTimestamp.toISOString(),
     orderBy: null,
-  };
+  });
 
   const queryResult = useScheduledDashboardExecuteQuery(
     {

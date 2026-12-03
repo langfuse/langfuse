@@ -174,8 +174,6 @@ export function EmailTagInput({
           aria-label="Email addresses"
           aria-describedby={ariaDescribedBy}
           autoFocus={autoFocus}
-          // Lets a dialog give it the focus when another dialog underneath took it back.
-          data-autofocus={autoFocus ? "" : undefined}
           readOnly={readOnly}
           className="placeholder:text-muted-foreground h-6 min-w-24 flex-1 border-0 bg-transparent p-0 text-sm shadow-none outline-hidden focus:ring-0"
           value={draft}
