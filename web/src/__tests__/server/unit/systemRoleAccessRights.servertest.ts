@@ -183,11 +183,6 @@ describe("systemRoleAccessRights", () => {
     expect(missing).toEqual([]);
   });
 
-  it("offers OWNER for organization keys but not for project keys", () => {
-    expect(apiKeyRolesForScope("organization")).toContain("OWNER");
-    expect(apiKeyRolesForScope("project")).not.toContain("OWNER");
-  });
-
   it("keys every definition by its own id", () => {
     for (const [key, definition] of Object.entries(systemRoleAccessRights)) {
       expect(definition.id).toBe(key);
@@ -222,5 +217,10 @@ describe("systemRoleAccessRights", () => {
       expect(tagsFor(role)).toContain("principal:user");
     }
     expect(tagsFor("AI_GATEWAY")).toEqual(["principal:user"]);
+  });
+
+  it("offers OWNER for organization keys but not for project keys", () => {
+    expect(apiKeyRolesForScope("organization")).toContain("OWNER");
+    expect(apiKeyRolesForScope("project")).not.toContain("OWNER");
   });
 });
