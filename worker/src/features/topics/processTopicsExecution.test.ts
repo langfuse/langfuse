@@ -148,7 +148,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         clustering: slot("clustering", "gpt-5.6-terra"),
       };
     },
-    readTopicExecutionSummary: async (_project: string, id: string) => {
+    readTopicExecution: async (_project: string, id: string) => {
       const execution = state.executions.get(id);
       return execution ? structuredClone(execution) : null;
     },
@@ -471,9 +471,7 @@ function execution(
   id: string,
   count: number,
   facets = [facet],
-): TopicExecution & {
-  input: Extract<TopicExecution["input"], { operation: "update" }>;
-} {
+): TopicExecution {
   facets.forEach((selected) =>
     state.facets.set(`${selected.facetId}/${selected.version}`, selected),
   );
@@ -490,8 +488,8 @@ function execution(
       from: new Date("2026-01-01T00:00:00.000Z"),
       to: new Date("2026-01-08T00:00:00.000Z"),
     },
+    analysis: { label: "Snapshot", filter: [], seed: "seed" },
   });
-  if (input.operation !== "update") throw new Error("Expected an update.");
   return {
     id,
     projectId: "project",
@@ -529,6 +527,34 @@ function execution(
 async function updateSelection(id: string) {
   state.executions.set(id, execution(id, 0));
   await processTopicUpdateExecution({ projectId: "project", executionId: id });
+}
+
+// Only a rule refit continues a map: hand the published maps to the rule, then refit each facet.
+async function refitContinuing(id: string, facets = [facet]) {
+  for (const run of state.runs.values())
+    if (run.status === "completed")
+      Object.assign(run, { ruleId: "rule", batchActionId: null });
+  for (const selected of facets) {
+    const runId = facets.length > 1 ? `${id}-${selected.facetId}` : id;
+    state.runs.set(runId, {
+      ...pendingRun({
+        id: runId,
+        projectId: "project",
+        facetId: selected.facetId,
+        facetVersion: selected.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+    await processTopicRuleRefit({ projectId: "project", runId });
+  }
 }
 
 beforeEach(() => {
@@ -648,23 +674,27 @@ describe("Topics execution", () => {
       ).toHaveLength(50);
 
     state.name.mockClear();
-    await updateSelection("retry-label");
+    await refitContinuing("retry-label", facets);
 
     expect(state.name).toHaveBeenCalledOnce();
-    const retried = [...state.runs.values()].at(-1)!;
-    expect(state.executions.get("retry-label")?.status).toBe("completed");
+    const retried = state.runs.get(`retry-label-${facet.facetId}`)!;
+    expect(retried.status).toBe("completed");
     expect(retried.topics).toContainEqual(named);
     const relabeled = retried.topics.find(
       (topic) => topic.topicId === placeholder.topicId,
     )!;
     expect(relabeled.metadata.namingFailure).toBeUndefined();
     expect(relabeled.topicVersionId).not.toBe(placeholder.topicVersionId);
-    expect(relabeled.centroid).toEqual(placeholder.centroid);
-    expect(relabeled.radius).toBe(placeholder.radius);
+    // Same members; the refit recomputes the geometry up to float roundoff.
+    relabeled.centroid.forEach((value, index) =>
+      expect(value).toBeCloseTo(placeholder.centroid[index], 9),
+    );
+    expect(relabeled.radius).toBeCloseTo(placeholder.radius, 9);
     const membership = (runId: string) =>
       [...state.assignments.values()]
         .filter((row) => row.runId === runId)
-        .map(({ traceId, topicId }) => ({ traceId, topicId }));
+        .map(({ traceId, topicId }) => `${traceId}:${topicId}`)
+        .sort();
     expect(membership(retried.id)).toEqual(membership(published.id));
   });
 
@@ -894,12 +924,9 @@ describe("Topics execution", () => {
     state.assignmentWrites.mockRejectedValueOnce(
       new Error("Temporary failure"),
     );
-    await updateSelection("second");
+    await refitContinuing("second");
     expect([...state.runs.values()].at(-1)?.status).toBe("failed");
-    await processTopicUpdateExecution({
-      projectId: "project",
-      executionId: "second",
-    });
+    await refitContinuing("second-retry");
     const second = [...state.runs.values()].at(-1)!;
     expect(second.status).toBe("completed");
     expect(second.topics).toEqual(first.topics);
@@ -914,7 +941,11 @@ describe("Topics execution", () => {
     ).toBe(
       first.topics.find((topic) => topic.centroid[0] > 0.5)?.topicVersionId,
     );
-    expect(state.runs.get(first.id)).toEqual(first);
+    expect(state.runs.get(first.id)).toEqual({
+      ...first,
+      ruleId: "rule",
+      batchActionId: null,
+    });
   });
 
   it("retains only populations served by stored geometry when near-tied definitions are reused", async () => {
@@ -936,7 +967,7 @@ describe("Topics execution", () => {
     first.topics.find((topic) => topic.centroid[1] === 0)!.centroid[0] -=
       4 * Number.EPSILON;
     const retained = first.topics.find((topic) => topic.centroid[1] > 0)!;
-    await updateSelection("second");
+    await refitContinuing("second");
     const second = [...state.runs.values()].at(-1)!;
     expect(second.topics).toEqual([retained]);
     expect(state.name).toHaveBeenCalledTimes(2);
@@ -968,7 +999,7 @@ describe("Topics execution", () => {
           summary.embedding[3] = index % 2 ? 0.04 : -0.04;
         else summary.embedding[3] += 0.001;
       });
-      await updateSelection("second");
+      await refitContinuing("second");
       const second = [...state.runs.values()].at(-1)!;
       const old = first.topics.find((topic) => topic.centroid[0] > 0.5)!;
       const updated = second.topics.find(
@@ -985,7 +1016,11 @@ describe("Topics execution", () => {
       expect(state.name.mock.calls[2][0]).toMatchObject({
         previousTopic: { name: old.name, description: old.description },
       });
-      expect(state.runs.get(first.id)).toEqual(first);
+      expect(state.runs.get(first.id)).toEqual({
+        ...first,
+        ruleId: "rule",
+        batchActionId: null,
+      });
     },
   );
 
@@ -1023,7 +1058,7 @@ describe("Topics execution", () => {
         },
       );
       const calls = state.name.mock.calls.length;
-      await updateSelection("second");
+      await refitContinuing("second");
       const [, conflictCall] = state.name.mock.calls.slice(calls);
       expect(conflictCall[2]).toMatchObject({
         name: unchanged.name,
@@ -1047,60 +1082,53 @@ describe("Topics execution", () => {
     },
   );
 
-  it.each([
-    { owner: "the setup snapshot", ruleId: null, continued: true },
-    { owner: "another rule's map", ruleId: "other-rule", continued: false },
-  ])(
-    "fits a rule's first map from its scheduled run, continuing $owner only if no rule owns it",
-    async ({ ruleId, continued }) => {
-      seedSummaries(100);
-      await updateSelection("published");
-      const published = {
-        ...[...state.runs.values()].at(-1)!,
-        batchActionId: ruleId ? null : "setup",
-        ruleId,
-      };
-      state.runs.set(published.id, published);
-      state.runs.set("refit", {
-        ...pendingRun({
-          id: "refit",
-          projectId: "project",
-          facetId: facet.facetId,
-          facetVersion: facet.version,
-          config: {
-            embeddingModel: "eu.cohere.embed-v4:0",
-            dimensions: 256,
-            timeRange: {
-              from: "2026-01-01T00:00:00.000Z",
-              to: "2026-01-08T00:00:00.000Z",
-            },
+  it("fits a rule's first map from its scheduled run without continuing another rule's map", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    const published = {
+      ...[...state.runs.values()].at(-1)!,
+      batchActionId: null,
+      ruleId: "other-rule",
+    };
+    state.runs.set(published.id, published);
+    state.runs.set("refit", {
+      ...pendingRun({
+        id: "refit",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
           },
-        }),
-        ruleId: "rule",
-      });
-      state.name.mockClear();
+        },
+      }),
+      ruleId: "rule",
+    });
+    state.name.mockClear();
 
-      await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
 
-      const refit = state.runs.get("refit")!;
-      expect(refit).toMatchObject({ status: "completed", ruleId: "rule" });
-      expect(recordIncrement).toHaveBeenCalledWith(
-        "langfuse.topics.rule_fits",
-        1,
-        { outcome: "published", trigger: "automatic" },
-      );
-      const sameTopics = refit.topics.some((topic) =>
-        published.topics.some((other) => other.topicId === topic.topicId),
-      );
-      expect(sameTopics).toBe(continued);
-      if (continued) expect(state.name).not.toHaveBeenCalled();
-      expect(
-        [...state.assignments.values()].filter(
-          (row) => row.runId === "refit" && row.origin === "initial",
-        ),
-      ).toHaveLength(100);
-    },
-  );
+    const refit = state.runs.get("refit")!;
+    expect(refit).toMatchObject({ status: "completed", ruleId: "rule" });
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "published", trigger: "automatic" },
+    );
+    const sameTopics = refit.topics.some((topic) =>
+      published.topics.some((other) => other.topicId === topic.topicId),
+    );
+    expect(sameTopics).toBe(false);
+    expect(
+      [...state.assignments.values()].filter(
+        (row) => row.runId === "refit" && row.origin === "initial",
+      ),
+    ).toHaveLength(100);
+  });
 
   it("fails a manual refresh replayed after its fit started and counts it as an interrupted manual fit", async () => {
     seedSummaries(100);

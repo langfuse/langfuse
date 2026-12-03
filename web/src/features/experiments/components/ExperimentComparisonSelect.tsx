@@ -39,7 +39,7 @@ export function ExperimentComparisonSelect({
         },
       }}
       groups={groups}
-      label="Compare"
+      prefix={{ label: "Compare" }}
       dropdownWidth="extra-wide"
       search={{
         placeholder: "Search experiments...",

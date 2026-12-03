@@ -3,6 +3,7 @@ import { z } from "zod";
 export const SandboxFileSchema = z.object({
   path: z.string(),
   content: z.string(),
+  mtimeMs: z.number().nonnegative().optional(),
 });
 
 const ReadSandboxOperationSchema = z.object({
