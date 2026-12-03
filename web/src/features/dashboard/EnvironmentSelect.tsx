@@ -26,7 +26,8 @@ export function EnvironmentSelect({
           value: option,
           label: option === "" ? "(empty)" : option,
         }))}
-        label={label}
+        prefix={{ label, appearance: "inline" }}
+        sizing="compact"
         placeholder="All environments"
         searchPlaceholder="Environment"
         emptyMessage="No results found."
