@@ -97,9 +97,7 @@ For an additive field/filter:
 - Express new requirements in the vocabulary shared code already has; adding a
   concept to a shared abstraction is the last resort, not the first.
 - Use OpenTelemetry and DataDog for backend observability.
-- Filter project-scoped Prisma queries by `projectId`. New ClickHouse reads
-  use the query AST in a shared repository; `compileClickhouseQuery` injects
-  the `project_id` filter (see `references/database-patterns.md`).
+- Filter project-scoped Prisma queries by `projectId`; raw-SQL ClickHouse reads write `project_id = {projectId: String}` themselves. New ClickHouse reads use the query AST in a shared repository; `compileClickhouseQuery` injects the `project_id` filter (see `references/database-patterns.md`).
 - Keep Fern API definitions in sync with public TypeScript API contracts.
 - Keep backend tests independent and parallel-safe.
 
