@@ -12,6 +12,7 @@ export function InlineNameField({
   maxLength = 200,
   emptyFallback,
   placeholderIsName = false,
+  secondary = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -23,6 +24,8 @@ export function InlineNameField({
   emptyFallback?: string;
   /** The placeholder is the default name, so it reads like one. */
   placeholderIsName?: boolean;
+  /** A muted line under a name, in regular weight and without the pencil. */
+  secondary?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -37,20 +40,22 @@ export function InlineNameField({
         onBlur={() => {
           if (emptyFallback && !value.trim()) onChange(emptyFallback);
         }}
-        className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} group-hover/name:bg-accent focus:bg-accent -mx-1 field-sizing-content max-w-full min-w-8 cursor-text rounded-sm border-0 bg-transparent px-1 py-0.5 font-bold shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
+        className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} group-hover/name:bg-accent focus:bg-accent -mx-1 field-sizing-content max-w-full min-w-8 cursor-text rounded-sm border-0 bg-transparent px-1 py-0.5 ${secondary ? "text-muted-foreground" : "font-bold"} shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
-      <span className="[&_button]:group-hover/name:text-foreground flex">
-        <IconButton
-          label={`Rename: ${label}`}
-          icon={Pencil}
-          size="sm"
-          variant="plain"
-          onClick={() => {
-            input.current?.focus();
-            input.current?.select();
-          }}
-        />
-      </span>
+      {!secondary && (
+        <span className="[&_button]:group-hover/name:text-foreground flex">
+          <IconButton
+            label={`Rename: ${label}`}
+            icon={Pencil}
+            size="sm"
+            variant="plain"
+            onClick={() => {
+              input.current?.focus();
+              input.current?.select();
+            }}
+          />
+        </span>
+      )}
     </span>
   );
 }

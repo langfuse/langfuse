@@ -7,11 +7,10 @@ import {
   type MultiQueryFormula,
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
-import { ChevronDown, ChevronRight, RefreshCw } from "@langfuse/icons";
+import { ChevronDown, ChevronRight } from "@langfuse/icons";
+import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -19,9 +18,9 @@ import { formatDateRange } from "@/src/utils/date-range-utils";
 import { buildMultiQueryPlan, createMultiQueryTab } from "./multiQueryModel";
 import { MultiQueryResultView } from "./MultiQueryResultView";
 import { ChartTypePicker } from "./ChartTypePicker";
-import { EditorFieldRow } from "./EditorFieldRow";
 import { ChartEditorDialog } from "./ChartEditorDialog";
 import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
+import { MultiQueryRowLimit } from "./MultiQueryRowLimit";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
 import { incompatibleTabUnits, unitName } from "./multiQueryTabEditing";
 import {
@@ -155,6 +154,13 @@ export function MultiQueryEditor({
     setValue("display", chart.display);
     setValue("formulas", chart.formulas);
   };
+  const chooseTable = () => {
+    changeTab({
+      ...active,
+      display: { ...active.display, chartType: "PIVOT_TABLE" },
+    });
+    track("multi_query_chart_type_changed");
+  };
   const changeInvalid = (sourceId: string, invalid: boolean) => {
     setInvalidFilters((prev) => {
       if (prev.has(sourceId) === invalid) return prev;
@@ -174,7 +180,7 @@ export function MultiQueryEditor({
     }
   };
   const editor = (
-    <div className="ph-no-capture -m-4 flex h-[min(75vh,54rem)] min-h-80 min-w-0 flex-col border-t">
+    <div className="ph-no-capture -m-4 flex min-h-80 min-w-0 flex-1 flex-col border-t">
       <div className="p-4 pb-0 md:hidden">
         <Tabs value={mobileArea} onValueChange={setMobileArea}>
           <Tabs.List variant="inset" size="sm" aria-label="Chart editor areas">
@@ -196,7 +202,20 @@ export function MultiQueryEditor({
             onInvalidChange={changeInvalid}
             track={track}
           />
-          <div className="flex min-w-0 flex-col gap-2">
+          {["PIVOT_TABLE", "VERTICAL_BAR", "HORIZONTAL_BAR", "PIE"].includes(
+            active.display.chartType,
+          ) &&
+            active.queries.some((query) => query.dimensions.length > 0) && (
+              <MultiQueryRowLimit tab={active} onChange={changeTab} />
+            )}
+          <div
+            className={
+              active.display.chartType === "HISTOGRAM" ||
+              active.display.chartType === "PIVOT_TABLE"
+                ? "flex min-w-0 flex-col gap-2"
+                : "hidden"
+            }
+          >
             <button
               type="button"
               aria-expanded={displayOpen}
@@ -211,46 +230,22 @@ export function MultiQueryEditor({
               More options
             </button>
             {displayOpen && (
-              <>
-                <EditorFieldRow label="Description">
-                  <div className="min-w-0 flex-1">
-                    <Input
-                      aria-label="Widget description"
-                      value={config.description}
-                      maxLength={10000}
-                      onChange={(e) => setValue("description", e.target.value)}
-                    />
-                  </div>
-                </EditorFieldRow>
-                <MultiQueryDisplayOptions
-                  tab={active}
-                  onChange={changeTab}
-                  track={track}
-                />
-              </>
+              <MultiQueryDisplayOptions
+                tab={active}
+                onChange={changeTab}
+                track={track}
+              />
             )}
           </div>
         </div>
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="flex shrink-0 items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-sm font-bold">Preview</h3>
-              <p className="text-muted-foreground text-sm">
-                {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
-              </p>
-            </div>
-            <div className="-mt-1.5 shrink-0">
-              <IconButton
-                label="Refresh preview"
-                icon={RefreshCw}
-                onClick={() => {
-                  runtime.refresh();
-                  track("multi_query_preview_refreshed");
-                }}
-              />
-            </div>
+          <div className="min-w-0 shrink-0">
+            <h3 className="text-sm font-bold">Preview</h3>
+            <p className="text-muted-foreground text-sm">
+              {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
+            </p>
           </div>
           <div className="shrink-0">
             <ChartTypePicker
@@ -272,7 +267,8 @@ export function MultiQueryEditor({
                 These queries use different units
               </p>
               <p className="text-muted-foreground text-xs">
-                {plotUnits.map(unitName).join(" · ")}. Choose Table to see the
+                {plotUnits.map(unitName).join(" · ")}. Choose{" "}
+                <TextLink value="Table" onClick={chooseTable} /> to see the
                 values together, or give each unit its own widget.
               </p>
             </div>
@@ -325,6 +321,10 @@ export function MultiQueryEditor({
       title={isNew ? "New widget" : "Edit widget"}
       name={config.title}
       onNameChange={(title) => setValue("title", title)}
+      description={config.description}
+      onDescriptionChange={(description) =>
+        setValue("description", description)
+      }
       isSaving={savePending}
     >
       <Dialog.Body>{editor}</Dialog.Body>
