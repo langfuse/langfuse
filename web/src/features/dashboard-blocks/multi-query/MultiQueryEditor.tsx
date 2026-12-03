@@ -234,35 +234,38 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="min-w-0 shrink-0">
-            <h3 className="text-sm font-bold">Preview</h3>
-            <p className="text-muted-foreground text-sm">
-              {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
-            </p>
-          </div>
-          <ChartTypePicker
-            field
-            trailing={
-              <IconButton
-                label="Refresh preview"
-                icon={RefreshCw}
-                variant="outline"
-                onClick={() => {
-                  runtime.refresh();
-                  track("multi_query_preview_refreshed");
+          <div className="flex shrink-0 items-center gap-2">
+            <div className="min-w-0 shrink-0">
+              <h3 className="text-sm font-bold">Preview</h3>
+              <p className="text-muted-foreground text-sm">
+                {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
+              </p>
+            </div>
+            <div className="min-w-0 flex-1">
+              <ChartTypePicker
+                field
+                trailing={
+                  <IconButton
+                    label="Refresh preview"
+                    icon={RefreshCw}
+                    onClick={() => {
+                      runtime.refresh();
+                      track("multi_query_preview_refreshed");
+                    }}
+                  />
+                }
+                value={active.display.chartType}
+                onOpenChartType={() => track("multi_query_chart_type_opened")}
+                onValueChange={(chartType) => {
+                  changeTab({
+                    ...active,
+                    display: { ...active.display, chartType },
+                  });
+                  track("multi_query_chart_type_changed");
                 }}
               />
-            }
-            value={active.display.chartType}
-            onOpenChartType={() => track("multi_query_chart_type_opened")}
-            onValueChange={(chartType) => {
-              changeTab({
-                ...active,
-                display: { ...active.display, chartType },
-              });
-              track("multi_query_chart_type_changed");
-            }}
-          />
+            </div>
+          </div>
           {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
               <p className="text-sm font-bold">

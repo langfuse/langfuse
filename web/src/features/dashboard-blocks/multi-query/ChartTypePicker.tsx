@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
-import { CheckIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { PopoverController } from "@/src/components/ui/popover";
@@ -96,7 +95,7 @@ export function ChartTypePicker({
       if (option && option.value !== shown) onValueChange(option.value);
     };
     return (
-      <div className="@container flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="@container flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-2">
         {/* Keep every chart type accessible when the preview column is narrow. */}
         <div className="hidden @3xl:block">
           <Tabs value={shown} onValueChange={select} activationMode="manual">
@@ -186,11 +185,6 @@ export function ChartTypePicker({
               <span className="flex min-h-8 items-center justify-center text-xs leading-4 font-bold whitespace-normal">
                 {option.label}
               </span>
-              {value === option.value ? (
-                <span className="absolute top-1 right-1">
-                  <CheckIcon size="sm" aria-hidden />
-                </span>
-              ) : null}
             </Button>
           ))}
         </div>
@@ -200,7 +194,7 @@ export function ChartTypePicker({
         <Trigger
           type="button"
           aria-label="Chart type"
-          className="hover:bg-accent text-foreground-secondary hover:text-foreground focus-visible:ring-ring inline-flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-sm focus-visible:ring-2 focus-visible:outline-hidden"
+          className="hover:bg-accent focus-visible:ring-ring inline-flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-sm font-bold focus-visible:ring-2 focus-visible:outline-hidden"
         >
           <Icon size="base" aria-hidden />
           <span
