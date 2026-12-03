@@ -1671,6 +1671,9 @@ async function prepareResultList(
     return { facets: facetsById, resultScope, window, readerInput: null };
 
   const targets = resultScope.targets;
+  const completedMapIds = new Set(
+    [...resultScope.mapInfoByRunId.values()].map(({ mapId }) => mapId),
+  );
   return {
     facets: facetsById,
     resultScope,
@@ -1693,8 +1696,10 @@ async function prepareResultList(
       // Scope even a single live map: snapshots also write summaries of its facets.
       summaryScope: {
         ruleIds: targets.filter(isLiveTarget).map(({ rawId }) => rawId),
+        // Only snapshots with a completed run, as topic and assignment reads.
         executionIds: targets
           .filter(isSnapshotTarget)
+          .filter(({ mapId }) => completedMapIds.has(mapId))
           .map(({ rawId }) => rawId),
       },
     },

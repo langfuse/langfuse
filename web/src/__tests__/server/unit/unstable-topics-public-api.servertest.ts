@@ -921,6 +921,20 @@ describe("unstable Topics public API", () => {
       return [];
     });
     expect((await read({})).data).toEqual([]);
+    // Nor do its partial summaries.
+    await listPublicTopicSummaries({
+      projectId,
+      plan: null,
+      orderBy: "timestamp.desc",
+      limit: 10,
+      truncateSummaries: false,
+      mapId: "snapshot_exec-old",
+    });
+    expect(readers.listCurrentTopicSummaries).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        summaryScope: { ruleIds: [], executionIds: [] },
+      }),
+    );
   });
 
   it("rejects windows longer than 30 days", async () => {
