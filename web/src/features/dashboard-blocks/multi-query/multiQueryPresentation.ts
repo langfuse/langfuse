@@ -9,13 +9,18 @@ import {
 import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
+/** Two decimals at most. A value that would read as 0 keeps two significant digits. */
+function roundFormulaValue(value: number) {
+  const rounded = Math.round(value * 100) / 100 + 0;
+  return rounded === 0 && value !== 0 ? Number(value.toPrecision(2)) : rounded;
+}
+
 export const multiQueryFormatter =
   (unit: string | undefined, formula = false): MetricFormatterFunction =>
   (value, options) => {
     const metricUnit = parseMetricUnit(unit);
     // A formula's number or percentage shows two decimals at most. Dollars and durations keep their unit's precision.
-    const shown =
-      formula && !metricUnit ? Math.round(value * 100) / 100 + 0 : value;
+    const shown = formula && !metricUnit ? roundFormulaValue(value) : value;
     const formatted = formatMetric(shown, { ...options, unit: metricUnit });
     return unit === "percent"
       ? { ...formatted, suffix: (formatted.suffix ?? "") + "%" }

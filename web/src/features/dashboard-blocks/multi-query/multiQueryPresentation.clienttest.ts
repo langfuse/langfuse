@@ -54,10 +54,11 @@ it("renders calculated percentage points once, including a measured zero", () =>
   expect(toFullMetricString(format(0, { style: "compact" }))).toBe("0%");
 });
 
-it("shows a formula's number or percentage with two decimals at most", () => {
+it("shows a formula's number or percentage with two decimals at most, and a smaller value with two significant digits", () => {
   const number = multiQueryFormatter("number", true);
   expect(toFullMetricString(number(1 / 3, { style: "full" }))).toBe("0.33");
-  expect(toFullMetricString(number(-0.004, { style: "full" }))).toBe("0");
+  expect(toFullMetricString(number(-0.004, { style: "full" }))).toBe("-0.004");
+  expect(toFullMetricString(number(0, { style: "full" }))).toBe("0");
   const percent = multiQueryFormatter("percent", true);
   expect(toFullMetricString(percent(100 / 3, { style: "compact" }))).toBe(
     "33.33%",
