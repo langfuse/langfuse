@@ -189,6 +189,7 @@ function ApiKeyCreateForm({
                       key={r}
                       role={r}
                       display={apiKeyRoleDisplay}
+                      showIcon
                       onViewPermissions={openPermissions}
                     />
                   ))}
