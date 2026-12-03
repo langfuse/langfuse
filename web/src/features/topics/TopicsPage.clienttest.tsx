@@ -523,7 +523,7 @@ it.each(["live map", "snapshot"])(
           },
         ],
       };
-      state.map = "snap_snapshot";
+      state.map = "snapshot_snapshot";
     }
     renderTopicsPage();
     const trigger = screen.getByRole("button", { name: /Topic map:/ });

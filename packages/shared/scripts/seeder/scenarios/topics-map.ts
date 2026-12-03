@@ -540,7 +540,8 @@ export const topicsMapScenario: ScenarioDefinition = {
         snapshotRunIds.push(...snapshots.map(({ runId }) => runId));
         summary.links.push(
           ...snapshots.map(
-            ({ id }) => `${summary.links[0]}?map=snap_${id}&executionId=${id}`,
+            ({ id }) =>
+              `${summary.links[0]}?map=snapshot_${id}&executionId=${id}`,
           ),
         );
       }

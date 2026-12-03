@@ -18,7 +18,7 @@ describe("topicMapQuery", () => {
       map: "live_support",
     });
     expect(topicMapQuery({ kind: "analysis", id: "refunds" })).toEqual({
-      map: "snap_refunds",
+      map: "snapshot_refunds",
     });
   });
 });
@@ -36,7 +36,7 @@ describe("resolveTopicMapSelection", () => {
       kind: "rule",
       id: "checkout",
     });
-    expect(resolveTopicMapSelection(overview, "snap_refunds")).toEqual({
+    expect(resolveTopicMapSelection(overview, "snapshot_refunds")).toEqual({
       kind: "analysis",
       id: "refunds",
     });
@@ -54,7 +54,7 @@ describe("resolveTopicMapSelection", () => {
   });
 
   it("falls back to the first rule for a deleted map", () => {
-    expect(resolveTopicMapSelection(overview, "snap_gone")).toEqual({
+    expect(resolveTopicMapSelection(overview, "snapshot_gone")).toEqual({
       kind: "rule",
       id: "support",
     });
@@ -94,7 +94,7 @@ describe("nextQueryAfterTopicMapDelete", () => {
   it("clears both map and executionId when deleting the selected snapshot", () => {
     expect(
       nextQueryAfterTopicMapDelete(
-        { projectId: "p", map: "snap_snap-1", executionId: "snap-1" },
+        { projectId: "p", map: "snapshot_snap-1", executionId: "snap-1" },
         { kind: "analysis", id: "snap-1" },
       ),
     ).toEqual({ projectId: "p" });

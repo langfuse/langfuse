@@ -17,7 +17,7 @@ export type TopicDeleteTarget =
   | { kind: "analysis"; id: string; name: string };
 
 const LIVE_MAP_QUERY_PREFIX = "live_";
-const SNAPSHOT_MAP_QUERY_PREFIX = "snap_";
+const SNAPSHOT_MAP_QUERY_PREFIX = "snapshot_";
 const LEGACY_LIVE_MAP_QUERY_PREFIX = "rule:";
 const LEGACY_SNAPSHOT_MAP_QUERY_PREFIX = "analysis:";
 
@@ -56,7 +56,7 @@ function parseTopicMapQuery(map: string | undefined): TopicMapSelection | null {
   return null;
 }
 
-/** Reads `?map=live_<id>` or `?map=snap_<executionId>` (plus legacy `rule:<id>` / `analysis:<executionId>`); unknown IDs fall back to the first rule, or first snapshot if no rules remain. */
+/** Reads `?map=live_<id>` or `?map=snapshot_<executionId>` (plus legacy `rule:<id>` / `analysis:<executionId>`); unknown IDs fall back to the first rule, or first snapshot if no rules remain. */
 export function resolveTopicMapSelection(
   overview: TopicMapsOverview | undefined,
   map: string | undefined,
