@@ -109,6 +109,35 @@ describe("transformMediaPayload", () => {
     );
   });
 
+  it.each(["\n", "\r\n", " \n"])(
+    "keeps base64 wrapped onto the next line inline (line break %j)",
+    async (lineBreak) => {
+      const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+      // One transparent pixel, wrapped inside its image data.
+      const firstLine =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhf";
+      const rest = "DwAChwGA60e6kgAAAABJRU5ErkJggg==";
+      const params = {
+        processCandidate,
+        onInvalidCandidate: vi.fn(),
+        onIgnoredCandidate: vi.fn(),
+        onDetectionPath: vi.fn(),
+      };
+      const wrapped = `see data:image/png;base64,${firstLine}${lineBreak}${rest} end`;
+
+      expect((await transformMediaPayload(wrapped, params)).value).toBe(
+        wrapped,
+      );
+      expect(processCandidate).not.toHaveBeenCalled();
+
+      // A caption on the next line does not continue the media.
+      const captioned = `see data:image/png;base64,${firstLine}${rest}${lineBreak}the end`;
+      expect((await transformMediaPayload(captioned, params)).value).toBe(
+        `see ${MEDIA_REFERENCE}${lineBreak}the end`,
+      );
+    },
+  );
+
   it.each([true, false])(
     "processes inline media between references (upload succeeds: %s)",
     async (uploadSucceeds) => {

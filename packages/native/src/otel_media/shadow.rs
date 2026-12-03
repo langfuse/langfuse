@@ -2,7 +2,7 @@
 
 use jiter::Jiter;
 
-use super::data_uri::find_data_uri_candidates;
+use super::data_uri::{find_data_uri_candidates, line_continues_base64};
 use super::encoding::is_base64_character;
 use super::json::validate_json;
 use super::payload::{MediaEncoding, MediaSource};
@@ -143,18 +143,7 @@ fn continues_base64(uri: &str, after_line_break: &[u8]) -> bool {
     if escapes > 0 && next_line.get(escapes) != Some(&b'"') {
         return true;
     }
-    if !uri.ends_with('=') {
-        // With no terminal padding, even a short final line can supply more media bytes.
-        return next_line
-            .first()
-            .is_some_and(|&byte| is_base64_character(byte));
-    }
-    // A long base64-looking line stays ambiguous even after terminal padding.
-    next_line.first_chunk::<20>().is_some_and(|prefix| {
-        prefix
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
-    })
+    line_continues_base64(uri, next_line)
 }
 
 /// Skip whitespace, written literally or as a JSON escape.

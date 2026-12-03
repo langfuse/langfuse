@@ -677,6 +677,108 @@ mod tests {
         assert_eq!(registry[0].decode().unwrap(), b"gemini");
     }
 
+    // One transparent pixel.
+    const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+    /// Extract from an input string holding a JSON document whose message is `content`.
+    fn extract_from_stringified_message(content: &str) -> (String, Vec<ExtractedMedia>) {
+        let mut value = Value::from(serde_json::json!({ "content": content }).to_string());
+        let mut registry = Vec::new();
+        extract_normalized_media(&mut value, &mut registry).expect("extract media");
+        (value.as_str().unwrap().to_owned(), registry)
+    }
+
+    #[test]
+    fn keeps_media_wrapped_across_lines_inline() {
+        // The line break falls inside the image data chunk.
+        let (first_line, rest) = PNG.split_at(60);
+        // In a plain string, where the line break is a real character.
+        for line_break in ["\n", "\r\n", " \n", "\n\t"] {
+            let text = format!("see data:image/png;base64,{first_line}{line_break}{rest} end");
+            let mut value = Value::from(text.clone());
+            let mut registry = Vec::new();
+            extract_normalized_media(&mut value, &mut registry).expect("extract media");
+            assert_eq!(registry.len(), 0, "{line_break:?}");
+            assert_eq!(value.as_str().unwrap(), text);
+        }
+        // In a document held in a string, where it is an escape.
+        for line_break in ["\n", "\r\n", "\n  ", " \n", "\t\r\n"] {
+            let content = format!("see data:image/png;base64,{first_line}{line_break}{rest} end");
+            let (text, media) = extract_from_stringified_message(&content);
+            assert_eq!(media.len(), 0, "{line_break:?}");
+            assert_eq!(text, serde_json::json!({ "content": content }).to_string());
+        }
+
+        let (text, media) =
+            extract_from_stringified_message(&format!("see data:image/png;base64,{PNG}\nthe end"));
+        assert_eq!(media.len(), 1);
+        assert_eq!(media[0].decode().unwrap(), BASE64.decode(PNG).unwrap());
+        assert_eq!(
+            text,
+            serde_json::json!({ "content": format!("see {}\nthe end", media[0].reference()) })
+                .to_string()
+        );
+    }
+
+    #[test]
+    fn keeps_an_image_literal_that_cannot_be_an_image_inline_where_typescript_does() {
+        let literal = "data:image/png;base64,aGk";
+        let quoted = format!(r#"set src to "{literal}" in the example"#);
+        let document = |content: &str| serde_json::json!({ "content": content }).to_string();
+        for text in [
+            // As written, an escaped quote follows the literal.
+            document(&quoted),
+            // The letter of an escaped line break precedes it.
+            document(&format!("example:\n{literal}")),
+            // It is a whole value of a document that another document holds in a string.
+            document(&document(literal)),
+        ] {
+            let mut value = Value::from(text.clone());
+            let mut registry = Vec::new();
+            extract_normalized_media(&mut value, &mut registry).expect("extract media");
+            assert_eq!(registry.len(), 0, "{text}");
+            assert_eq!(value.as_str().unwrap(), text);
+        }
+
+        // Long enough to be an image, whatever its bytes.
+        let png = data_uri(&[7; 16]);
+        for (text, uri, body) in [
+            (
+                document(&quoted.replace(literal, &png)),
+                png.as_str(),
+                vec![7; 16],
+            ),
+            // Not an image.
+            (
+                document(&quoted.replace("image/png", "text/plain")),
+                "data:text/plain;base64,aGk",
+                b"hi".to_vec(),
+            ),
+            // TypeScript replaces the literal where it reads the string as written,
+            (document(literal), literal, b"hi".to_vec()),
+            // and where a provider media shape makes it parse the document.
+            (
+                serde_json::json!([
+                    {"type": "base64", "media_type": "image/png", "data": PNG},
+                    {"type": "text", "text": quoted},
+                ])
+                .to_string(),
+                literal,
+                b"hi".to_vec(),
+            ),
+        ] {
+            let mut value = Value::from(text.clone());
+            let mut registry = Vec::new();
+            extract_normalized_media(&mut value, &mut registry).expect("extract media");
+            let bodies = registry
+                .iter()
+                .map(|media| media.decode().unwrap())
+                .collect::<Vec<_>>();
+            assert!(bodies.contains(&body), "{text}");
+            assert!(!value.as_str().unwrap().contains(uri), "{text}");
+        }
+    }
+
     fn data_uri(value: &[u8]) -> String {
         format!("data:image/png;base64,{}", BASE64.encode(value))
     }

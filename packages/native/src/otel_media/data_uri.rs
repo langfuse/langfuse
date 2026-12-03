@@ -104,9 +104,88 @@ pub(super) fn find_data_uri_candidates(value: &str) -> Vec<(Range<usize>, &str)>
             continue;
         };
         if let Some(content_type) = candidate.valid {
-            candidates.push((candidate.start..candidate.end, content_type));
+            if !wraps_onto_next_line(&value.as_bytes()[candidate.end..]) {
+                candidates.push((candidate.start..candidate.end, content_type));
+            }
         }
         cursor = candidate.end.max(start + DATA_URI_PREFIX.len());
     }
     candidates
+}
+
+/// Whether a Data URI whose line ends right after it has certainly ended there.
+/// Base64 can wrap across lines, so `after` may hold more of the same attachment.
+/// Spaces and tabs may trail the URI before the line break.
+pub(super) fn ends_before(uri: &str, after: &str) -> bool {
+    let after = after.trim_start_matches([' ', '\t']).as_bytes();
+    !matches!(after.first(), Some(b'\n' | b'\r'))
+        || !line_continues_base64(uri, after.trim_ascii_start())
+}
+
+/// Whether `next_line` can continue the base64 of `uri`, which ended at a line break.
+pub(super) fn line_continues_base64(uri: &str, next_line: &[u8]) -> bool {
+    if !uri.ends_with('=') {
+        // With no terminal padding, even a short final line can supply more media bytes.
+        return next_line
+            .first()
+            .is_some_and(|&byte| is_base64_character(byte));
+    }
+    // A long base64-looking line stays ambiguous even after terminal padding.
+    next_line.first_chunk::<20>().is_some_and(|prefix| {
+        prefix
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+    })
+}
+
+/// Whether the payload of `uri` is long enough to be an image. A few bytes labelled
+/// as an image are a placeholder or an example; other types can be that short.
+pub(super) fn can_hold_file(content_type: &str, uri: &str) -> bool {
+    const SMALLEST_IMAGE_BYTES: usize = 16;
+    !content_type.starts_with("image/")
+        || uri.split_once(BASE64_MARKER).is_some_and(|(_, payload)| {
+            payload.trim_end_matches('=').len() * 3 / 4 >= SMALLEST_IMAGE_BYTES
+        })
+}
+
+/// Whether the base64 of a Data URI wraps onto the next line, given the text `after`
+/// it: the URI's line ends there, and the next line starts with a long base64 run or
+/// a shorter one that ends in padding. Such a URI is one line of a larger attachment.
+/// A line break counts whether it is a character or still written as a JSON escape.
+pub(super) fn wraps_onto_next_line(after: &[u8]) -> bool {
+    const LONG_RUN: usize = 20;
+    let line_end = after
+        .iter()
+        .position(|byte| !matches!(byte, b' ' | b'\t'))
+        .unwrap_or(after.len());
+    let after = &after[line_end..];
+    if !matches!(after.first(), Some(b'\n' | b'\r'))
+        && !matches!(escaped_whitespace(after), Some((b'n' | b'r', _)))
+    {
+        return false;
+    }
+    let mut next_line = after;
+    loop {
+        next_line = next_line.trim_ascii_start();
+        match escaped_whitespace(next_line) {
+            Some((_, length)) => next_line = &next_line[length..],
+            None => break,
+        }
+    }
+    let run = next_line
+        .iter()
+        .take(LONG_RUN)
+        .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+        .count();
+    run == LONG_RUN || (run > 0 && next_line.get(run) == Some(&b'='))
+}
+
+/// The letter and length of a JSON whitespace escape (`\n`, `\r` or `\t`) that starts
+/// `text`. Each layer of JSON held in a string adds backslashes before the letter.
+fn escaped_whitespace(text: &[u8]) -> Option<(u8, usize)> {
+    let backslashes = text.iter().take_while(|&&byte| byte == b'\\').count();
+    match text.get(backslashes) {
+        Some(&letter @ (b'n' | b'r' | b't')) if backslashes > 0 => Some((letter, backslashes + 1)),
+        _ => None,
+    }
 }

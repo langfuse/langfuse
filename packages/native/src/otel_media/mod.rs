@@ -19,7 +19,9 @@
 //!
 //! Both forms can also occur in JSON stored inside strings, within `scanner`'s
 //! embedded-JSON nesting limit. Beyond that limit, only unambiguous Data URI text
-//! is extracted.
+//! is extracted. A Data URI found only by decoding such a string, one the TypeScript
+//! path keeps inline, is extracted when it certainly ends where it appears to and,
+//! for an image, holds more than a few bytes.
 //!
 //! Early extraction inspects the payload locations selected by `rules`. Arbitrary
 //! base64-looking strings outside recognized provider objects stay inline, as do

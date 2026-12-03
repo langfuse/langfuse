@@ -32,15 +32,20 @@ use std::sync::Arc;
 use base64::Engine;
 use jiter::Jiter;
 
+use super::data_uri::{can_hold_file, ends_before};
 pub(super) use super::data_uri::{find_data_uri_candidates, parse_data_uri};
-use super::encoding::{hash_encoded_data, is_python_bytes_literal, is_valid_base64_syntax, BASE64};
+use super::encoding::{
+    has_data_uri_boundary, hash_encoded_data, is_python_bytes_literal, is_valid_base64_syntax,
+    BASE64,
+};
 use super::payload::{
     validate_edit_plan, EarlyMediaError, MediaEncoding, MediaManifest, MediaManifestEntry,
     MediaMetadata, MediaPayloadKind, MediaSource,
 };
 use super::rules::{
     contains_unicode_escape, find_data_uri_prefix, is_media_reference, is_supported_content_type,
-    may_be_serialized_json, may_contain_serialized_media, DATA_URI_PREFIX,
+    may_be_serialized_json, may_contain_serialized_media, typescript_scans_parsed_strings,
+    DATA_URI_PREFIX,
 };
 use super::structural_walk::Candidate;
 use super::WalkStats;
@@ -53,6 +58,9 @@ pub(super) use super::rules::MIN_EARLY_MEDIA_BYTES;
 #[derive(Default)]
 struct ScanState {
     metadata: HashMap<String, Arc<MediaMetadata>>,
+    /// Whether TypeScript also decodes the strings of the outermost document held in
+    /// a string, the one at embedded depth 1 that contains the current scan.
+    typescript_scans_parsed_strings: bool,
 }
 
 /// Discover media in validated text whose media marker check already matched.
@@ -96,6 +104,9 @@ fn discover_inner(
     state: &mut ScanState,
     stats: &mut WalkStats,
 ) -> Result<MediaManifest, EarlyMediaError> {
+    if embedded_depth == 1 {
+        state.typescript_scans_parsed_strings = typescript_scans_parsed_strings(input);
+    }
     let candidates = super::structural_walk::scan(
         input.as_bytes(),
         embedded_depth == 0,
@@ -243,8 +254,16 @@ impl MediaDiscovery<'_, '_, '_> {
             {
                 continue;
             }
+            let uri = &value[range.clone()];
+            // TypeScript keeps this URI inline. Replace it only when it certainly ends
+            // here and, for an image, holds more than a few bytes.
+            if self.is_found_only_by_decoding(&source_range)
+                && !(ends_before(uri, &value[range.end..]) && can_hold_file(content_type, uri))
+            {
+                continue;
+            }
             self.register_candidate(
-                value[range].as_bytes(),
+                uri.as_bytes(),
                 content_type,
                 MediaPayloadKind::DataUri,
                 MediaSource::Base64DataUri,
@@ -253,6 +272,29 @@ impl MediaDiscovery<'_, '_, '_> {
             )?;
         }
         Ok(())
+    }
+
+    /// Whether a URI at `source_range` is found only because this scan decodes more
+    /// layers of JSON held in strings than TypeScript does. TypeScript reads a string
+    /// as written, or one layer decoded when it parses the document. In the text it
+    /// reads, an escape sits at one end of the URI: a quote or line break
+    /// after it, or the letter of an escape such as `\n` before it.
+    fn is_found_only_by_decoding(&self, source_range: &Range<usize>) -> bool {
+        let layers_typescript_decodes = usize::from(self.state.typescript_scans_parsed_strings);
+        let Some(extra_layers) = self
+            .embedded_depth
+            .checked_sub(layers_typescript_decodes)
+            .filter(|layers| *layers > 0)
+        else {
+            return false;
+        };
+        let ends_at_escape = match self.input.as_bytes().get(source_range.end) {
+            Some(b'\\') => true,
+            // The closing quote of a string is itself escaped in the text one layer out.
+            Some(b'"') => extra_layers > 1,
+            _ => false,
+        };
+        ends_at_escape || !has_data_uri_boundary(self.input, source_range.start)
     }
 
     fn discover_structured(

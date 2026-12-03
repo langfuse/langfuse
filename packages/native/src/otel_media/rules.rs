@@ -246,6 +246,37 @@ pub(super) fn may_contain_serialized_media(value: &str) -> bool {
     has_provider_shape || has_quoted_root_candidate
 }
 
+/// Whether the TypeScript path parses the valid JSON document `value` and scans the
+/// strings inside it. It does so only for a document that names a provider media shape.
+pub(super) fn typescript_scans_parsed_strings(value: &str) -> bool {
+    if !matches!(value.trim_start().as_bytes().first(), Some(b'{' | b'[')) {
+        return false;
+    }
+    let has_data = value.contains("\"data\"");
+    let has_mime_type = value.contains("\"mime_type\"");
+    let has_provider_keys = (has_data && (value.contains("\"media_type\"") || has_mime_type))
+        || (value.contains("\"content\"") && has_mime_type)
+        || ((has_data || value.contains("\"image\"")) && value.contains("\"mediaType\""));
+    (has_provider_keys && has_provider_media_type(value))
+        || (has_data
+            && (value.contains("\"inline_data\"") || value.contains("\"inlineData\""))
+            && (has_mime_type || value.contains("\"mimeType\"")))
+}
+
+/// Whether `value` holds a `"type"` field naming a provider media kind.
+fn has_provider_media_type(value: &str) -> bool {
+    value.match_indices("\"type\"").any(|(start, key)| {
+        value[start + key.len()..]
+            .trim_start()
+            .strip_prefix(':')
+            .is_some_and(|kind| {
+                ["\"base64\"", "\"media\"", "\"blob\"", "\"file\""]
+                    .iter()
+                    .any(|name| kind.trim_start().starts_with(name))
+            })
+    })
+}
+
 /// Return true when raw or validated JSON might contain a media candidate.
 /// Unicode escapes are included because they can spell a marker after decoding.
 pub(crate) fn may_contain_media_candidate(value: impl AsRef<[u8]>) -> bool {
