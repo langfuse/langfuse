@@ -73,9 +73,10 @@ export class QueryBuilder {
   /**
    * The ClickHouse SQL and parameters of `query` for `projectId`. The
    * declarations in {@link AST_VIEWS} compile through the query AST; every
-   * other view and version is assembled as SQL text ({@link buildSqlText}).
+   * other v1 view is assembled as SQL text ({@link buildSqlText}).
    *
-   * Errors: `InvalidRequestError` for a query the schema or the view rejects.
+   * Errors: `InvalidRequestError` for a query the schema or the view rejects;
+   * `QueryCompileError` for a v2 declaration missing from {@link AST_VIEWS}.
    */
   public async build(
     query: QueryType,

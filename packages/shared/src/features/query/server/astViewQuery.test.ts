@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import { billableUnitsView, getViewDeclaration } from "../dataModel";
+import {
+  billableUnitsView,
+  getViewDeclaration,
+  scoresNumericViewV2,
+} from "../dataModel";
 import { SCORES_LISTABLE_COUNT_VIEW, views, viewVersions } from "../types";
 import { QueryCompileError } from "../../../server/query-ast/errors";
 import { astViewsByDeclaration, defineAstView } from "./astViewQuery";
 import type { BillableUnitsDb } from "./billableUnitsRegistry";
 import { eventsTracesAstView } from "./eventsTracesQuery";
 import { AST_VIEWS } from "./queryBuilder";
+import { buildSqlText } from "./sqlTextQuery";
 
 describe("AST view dispatch", () => {
   // Fails when a view moves onto or off the query AST, and when the
   // declaration `getViewDeclaration` returns is not the object an AST view
-  // serves (a copy falls back to SQL text).
+  // serves (a v2 copy throws at build time).
   it("leaves exactly these declarations off the AST view map", () => {
     const onSqlText = viewVersions.options.flatMap((version) =>
       [...views.options, SCORES_LISTABLE_COUNT_VIEW]
@@ -26,6 +31,28 @@ describe("AST view dispatch", () => {
       "v1:scores-boolean",
       "v1:scores-listable-count",
     ]);
+  });
+
+  it('rejects a v2 view on the SQL-text path (version === "v2")', async () => {
+    await expect(
+      buildSqlText(
+        {
+          view: "scores-numeric",
+          dimensions: [{ field: "traceName" }],
+          metrics: [{ measure: "count", aggregation: "count" }],
+          filters: [],
+          timeDimension: null,
+          fromTimestamp: "2026-01-07T00:00:00.000Z",
+          toTimestamp: "2026-01-07T06:00:00.000Z",
+          orderBy: null,
+        },
+        scoresNumericViewV2,
+        "project-1",
+        false,
+        "v2",
+        undefined,
+      ),
+    ).rejects.toThrow(QueryCompileError);
   });
 
   it("throws for a declaration that two AST views serve", () => {
