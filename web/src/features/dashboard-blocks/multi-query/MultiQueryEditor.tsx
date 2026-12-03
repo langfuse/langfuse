@@ -204,10 +204,7 @@ export function MultiQueryEditor({
           />
           {["PIVOT_TABLE", "VERTICAL_BAR", "HORIZONTAL_BAR", "PIE"].includes(
             active.display.chartType,
-          ) &&
-            active.queries.some((query) => query.dimensions.length > 0) && (
-              <MultiQueryRowLimit tab={active} onChange={changeTab} />
-            )}
+          ) && <MultiQueryRowLimit tab={active} onChange={changeTab} />}
           <div
             className={
               active.display.chartType === "HISTOGRAM" ||
