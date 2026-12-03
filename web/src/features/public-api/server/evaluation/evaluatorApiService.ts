@@ -10,11 +10,17 @@ import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { EVAL_TEMPLATE_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { EvaluatorService } from "@/src/features/evals/v2/server/evaluators/evaluatorService";
 import {
+  assertCompleteEvaluatorVariableMapping,
+  extractEvaluatorPromptVariables,
+} from "@/src/features/evals/v2/server/evaluators/evaluatorValidation";
+import {
   encodeResourceCursor,
   type CreateEvaluatorBodyType,
+  type EvaluatorDefinitionType,
   type ResourceCursorType,
   type UpdateEvaluatorBodyType,
 } from "@/src/features/public-api/types/evaluation/evaluators";
+import { PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE } from "@/src/features/public-api/types/evaluation/publicEvalsContract";
 import {
   isPublicApiEvaluatorType,
   PUBLIC_API_EVALUATOR_TYPES,
@@ -22,6 +28,12 @@ import {
   toPublicEvaluator,
   toPublicEvaluatorVersion,
 } from "./evaluationAdapters";
+
+type ServiceEvaluator = Awaited<ReturnType<EvaluatorService["get"]>>;
+type ServiceEvaluatorVersion = ServiceEvaluator["versions"][number];
+type ServiceEvaluatorDefinition = ReturnType<
+  typeof toEvaluatorServiceDefinition
+>;
 
 async function getPublicApiEvaluator(
   service: EvaluatorService,
@@ -35,6 +47,56 @@ async function getPublicApiEvaluator(
     );
   }
   return evaluator;
+}
+
+function withCurrentLlmJudgeDefaults(
+  definition: ServiceEvaluatorDefinition,
+  input: EvaluatorDefinitionType,
+  current: ServiceEvaluator,
+): ServiceEvaluatorDefinition {
+  const latestVersion = current.versions[0];
+  if (
+    definition.type !== EvalTemplateType.LLM_AS_JUDGE ||
+    input.type !== PUBLIC_EVALUATOR_TYPE_LLM_AS_JUDGE ||
+    current.type !== EvalTemplateType.LLM_AS_JUDGE ||
+    !latestVersion
+  ) {
+    return definition;
+  }
+  return {
+    ...definition,
+    ...(input.modelConfig === undefined
+      ? {
+          provider: latestVersion.provider,
+          model: latestVersion.model,
+          modelParams: ZodModelConfig.nullable().parse(
+            latestVersion.modelParams,
+          ),
+        }
+      : {}),
+    ...(input.variableMapping === undefined
+      ? { variableMapping: writableStoredVariableMapping(latestVersion) }
+      : {}),
+  };
+}
+
+// Stored mappings that fail write validation for their own version (e.g. legacy
+// column ids) were never sent by the caller, so they fall back to no default.
+function writableStoredVariableMapping(version: ServiceEvaluatorVersion) {
+  const variableMapping = jsonSchema.nullable().parse(version.variableMapping);
+  if (variableMapping === null) return null;
+  try {
+    assertCompleteEvaluatorVariableMapping({
+      promptVariables: extractEvaluatorPromptVariables(
+        version.promptMessages ?? [],
+      ),
+      variableMapping,
+    });
+    return variableMapping;
+  } catch (error) {
+    if (error instanceof InvalidRequestError) return null;
+    throw error;
+  }
 }
 
 function evaluatorService(auditScope: ApiAccessScope) {
@@ -124,40 +186,14 @@ export async function updateEvaluatorForPublicApi(params: {
     params.projectId,
     params.evaluatorId,
   );
-  let definition =
+  const definition =
     "type" in params.input
-      ? toEvaluatorServiceDefinition(params.input)
+      ? withCurrentLlmJudgeDefaults(
+          toEvaluatorServiceDefinition(params.input),
+          params.input,
+          current,
+        )
       : undefined;
-
-  const latestVersion = current.versions[0];
-  if (
-    definition?.type === EvalTemplateType.LLM_AS_JUDGE &&
-    "type" in params.input &&
-    params.input.type === "llm_as_judge" &&
-    current.type === EvalTemplateType.LLM_AS_JUDGE &&
-    latestVersion
-  ) {
-    // Omitted fields keep the current value; explicit `null` clears it.
-    definition = {
-      ...definition,
-      ...(params.input.modelConfig === undefined
-        ? {
-            provider: latestVersion.provider,
-            model: latestVersion.model,
-            modelParams: ZodModelConfig.nullable().parse(
-              latestVersion.modelParams,
-            ),
-          }
-        : {}),
-      ...(params.input.variableMapping === undefined
-        ? {
-            variableMapping: jsonSchema
-              .nullable()
-              .parse(latestVersion.variableMapping),
-          }
-        : {}),
-    };
-  }
 
   return toPublicEvaluator(
     await service.patch(

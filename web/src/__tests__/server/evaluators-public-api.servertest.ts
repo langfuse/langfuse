@@ -750,6 +750,50 @@ describe("stable evaluators public API", () => {
     expect(cleared.body).toMatchObject({ version: 3, variableMapping: null });
   });
 
+  it("drops an omitted stored variable mapping that is no longer writable", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const created = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "migrated dataset evaluator",
+        type: "llm_as_judge",
+        prompt: "Judge {{expected}}",
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    await prisma.evaluatorVersion.updateMany({
+      where: { evaluatorId: created.body.id },
+      data: {
+        variableMapping: [
+          {
+            templateVariable: "expected",
+            langfuseObject: "dataset_item",
+            objectName: null,
+            selectedColumnId: "expected_output",
+            jsonSelector: null,
+          },
+        ],
+      },
+    });
+
+    const patched = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      {
+        type: "llm_as_judge",
+        prompt: "Judge carefully: {{expected}}",
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+    );
+    expect(patched.body).toMatchObject({ version: 2, variableMapping: null });
+  });
+
   it("patches an evaluator", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await createCodeEvaluator("concurrent evaluator", auth);

@@ -647,7 +647,7 @@ types:
         docs: Explicit model configuration. Omit to keep the current model configuration, or set to `null` to use the project's default evaluation model.
       variableMapping:
         type: optional<nullable<list<evals.PromptVariableMappingInput>>>
-        docs: Complete replacement default variable mapping. Omit to keep the current mapping, or set to `null` to remove the default. When the new prompt uses different variables, provide an updated mapping or `null`.
+        docs: Complete replacement default variable mapping. Omit to keep the current mapping, or set to `null` to remove the default. A stored mapping the API can no longer accept, such as one migrated from a legacy evaluator, is removed when omitted. When the new prompt uses different variables, provide an updated mapping or `null`.
       outputDefinition:
         type: evals.EvaluatorOutputDefinition
         docs: Complete replacement output schema. Do not include an internal persistence version.
