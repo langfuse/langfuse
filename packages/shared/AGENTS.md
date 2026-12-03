@@ -16,6 +16,7 @@
 ## High-Signal Entry Points
 
 - Main exports: `src/index.ts`
+- Dashboard widget formats live in `src/features/dashboards/`. Saved `DashboardWidget.definition` owns versioned charts and Markdown; dashboards use ordinary widget placements. A null definition uses the classic query fields. All saved kinds share the whole-widget `schemaVersion: 1` contract. The `multiQuery` kind contains one visualization with queries and browser formulas; `markdown` contains Markdown. Breaking changes advance the global schema version, not a kind-specific version. Unshipped version-tagged/tabbed rich definitions are unsupported; classic Home preset cards retain explicit conversion into separate widgets. Structural reads preserve invalid queries for repair; saves validate their semantics. `src/server/services/DashboardService/widget-definition-storage.ts` owns revision-checked widget saves, atomic Home-card replacement and classic-field projections. Its `projectedWidget` export computes fallback fields without deployment checks; author saves and conversion use `validatedWidgetProjection` to enforce the deployed query engine. New authoring must create saved widgets, not inline dashboard content. `chart-conversion.ts` replaces one placement atomically; `curated-dashboard.ts` resolves feature-gated managed layouts and chart/Markdown widgets directly from the code catalog. Cloning snapshots those widgets into project-owned rows; existing classic catalog registration remains for dashboard metadata and Home foreign keys.
 - DB clients and types: `src/db.ts`
 - Server exports: `src/server/index.ts`
 - CloudWatch metrics: `recordGauge` batches values; windowed measurements can
@@ -163,6 +164,7 @@
 - `@langfuse/shared/encryption` via `src/encryption/index.ts`: encryption and
   signature helpers for secrets and signed payloads.
 - `@langfuse/shared/query` via `src/features/query/index.ts`: dashboard query feature.
+- `@langfuse/shared/dashboards` via `src/features/dashboards/index.ts` exposes client-safe dashboard definitions, widget schemas and multi-query configuration.
 - `@langfuse/shared/rbac` via `src/features/rbac/index.ts`: client-safe tagged IDs,
   role assignments, role catalog, and permission vocabulary.
 - `@langfuse/shared/rbac/server` via `src/features/rbac/server.ts`: server-only

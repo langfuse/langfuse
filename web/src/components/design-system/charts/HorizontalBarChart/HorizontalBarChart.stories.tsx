@@ -113,9 +113,7 @@ export const LayoutAndCopy = meta.story({
     const tooltip = await within(canvasElement.ownerDocument.body).findByRole(
       "tooltip",
     );
-    await expect(tooltip).toHaveTextContent(
-      "Click or press Enter to copy label",
-    );
+    await expect(tooltip).toHaveTextContent("Click to copy label");
 
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {

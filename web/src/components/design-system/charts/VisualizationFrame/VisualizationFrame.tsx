@@ -22,10 +22,12 @@ import { CartesianChart } from "../internal/CartesianChart";
 export type Visualization =
   | ({ type: "loading" } & ChartLoadingStateProps)
   | { type: "empty"; message?: string; description?: string; href?: string }
-  | ({ type: "error"; message: string; onRetry?: () => void } & Pick<
-      ChartLoadingStateProps,
-      "layout"
-    >)
+  | ({
+      type: "error";
+      title?: string;
+      message: string;
+      onRetry?: () => void;
+    } & Pick<ChartLoadingStateProps, "layout">)
   | {
       type: "confirmation";
       title: string;
@@ -102,7 +104,8 @@ function ChartStatusState({
   const isTight = layout === "tight";
   const title = (() => {
     if (content.type === "confirmation") return content.title;
-    if (content.type === "error") return "Query needs attention";
+    if (content.type === "error")
+      return content.title ?? "Query needs attention";
     return content.message ?? "No data";
   })();
   const description =

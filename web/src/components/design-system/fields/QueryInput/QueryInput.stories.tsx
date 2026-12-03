@@ -741,6 +741,9 @@ export const TestCollectionPreviewHover = TestPreviewEscapeInDialog.extend({
       );
       await expect(dialog).toBeVisible();
       const preview = await body.findByTestId("search-bar-token-tooltip");
+      await expect(
+        body.getByRole("checkbox", { name: /^open$/ }),
+      ).toBeChecked();
       const expectInsideViewport = () => {
         const bounds = preview.getBoundingClientRect();
         expect(bounds.top).toBeGreaterThanOrEqual(0);
@@ -803,11 +806,23 @@ export const TestCollectionEditAffordance = meta.story({
     );
 
     await userEvent.hover(collection);
-    const preview = await body.findByTestId("search-bar-token-tooltip");
+    const preview = await body.findByRole("dialog", { name: "Status values" });
     await userEvent.click(
-      within(preview).getByRole("button", { name: "Edit values" }),
+      within(preview).getByRole("checkbox", { name: /^open$/ }),
     );
     await expect(args.onEditToken).toHaveBeenCalledTimes(2);
+    await expect(args.onEditToken).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: args.tokens[0]?.id }),
+      collection,
+      "open",
+    );
+
+    await userEvent.hover(collection);
+    const reopened = await body.findByRole("dialog", { name: "Status values" });
+    await userEvent.click(
+      within(reopened).getByRole("button", { name: "Edit values" }),
+    );
+    await expect(args.onEditToken).toHaveBeenCalledTimes(3);
     await expect(args.onEditToken).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: args.tokens[0]?.id }),
       collection,
