@@ -2016,41 +2016,19 @@ Task text: {{task_text}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `/**
- * Checks whether every required tool was called at least once across all
- * threads of the trace, regardless of call order or extra tool calls.
- *
- * Swap \`REQUIRED_TOOLS\` below with the exact \`toolName\` values your agent
- * must call.
- */
-const REQUIRED_TOOLS: string[] = ["search_docs", "get_account"];
+        source: `// Update with the toolName values your agent must call.
+const REQUIRED_TOOLS = ["search_docs", "get_account"];
 
 function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
-  const requiredTools = Array.from(
-    new Set(REQUIRED_TOOLS.map((tool) => tool.trim()).filter(Boolean)),
-  );
+  const calledTools = ctx.trace.threads
+    .flatMap((t) => t.messages)
+    .flatMap((m) => m.parts)
+    .filter((p) => p.type === "tool-call")
+    .map((p) => p.toolName);
 
-  // Nothing configured: return no score rather than a misleading pass/fail.
-  if (requiredTools.length === 0) return { scores: [] };
-
-  const calledTools: string[] = [];
-  for (const thread of ctx.trace.threads) {
-    for (const message of thread.messages) {
-      for (const part of message.parts) {
-        if (part.type === "tool-call") {
-          calledTools.push(part.toolName);
-        }
-      }
-    }
-  }
-
-  const calledToolSet = new Set(calledTools);
-  const missingTools = requiredTools.filter((tool) => !calledToolSet.has(tool));
+  const calledSet = new Set(calledTools);
+  const missingTools = REQUIRED_TOOLS.filter((tool) => !calledSet.has(tool));
   const passed = missingTools.length === 0;
-
-  const comment = passed
-    ? \`All \${requiredTools.length} required \${requiredTools.length === 1 ? "tool" : "tools"} called.\`
-    : \`Missing required \${missingTools.length === 1 ? "tool" : "tools"}: \${missingTools.join(", ")}.\`;
 
   return {
     scores: [
@@ -2058,9 +2036,11 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
         name: "Required tool usage",
         value: passed,
         dataType: "BOOLEAN",
-        comment,
+        comment: passed
+          ? "All required tools called."
+          : \`Missing required tools: \${missingTools.join(", ")}.\`,
         metadata: {
-          requiredTools,
+          requiredTools: REQUIRED_TOOLS,
           calledTools,
           missingTools,
         },
@@ -2069,47 +2049,22 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
   };
 }`,
         sourceByLanguage: {
-          PYTHON: `"""
-Checks whether every required tool was called at least once across all
-threads of the trace, regardless of call order or extra tool calls.
-
-Swap \`REQUIRED_TOOLS\` below with the exact \`toolName\` values your agent
-must call.
-"""
-
-REQUIRED_TOOLS: list[str] = ["search_docs", "get_account"]
+          PYTHON: `# Update with the toolName values your agent must call.
+REQUIRED_TOOLS = ["search_docs", "get_account"]
 
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  required_tools = list(
-    dict.fromkeys(tool.strip() for tool in REQUIRED_TOOLS if tool.strip())
-  )
-
-  # Nothing configured: return no score rather than a misleading pass/fail.
-  if not required_tools:
-    return EvaluationResult(scores=[])
-
-  called_tools: list[str] = []
-  for thread in ctx.trace.threads:
-    for message in thread.get("messages", []):
-      for part in message.get("parts", []):
-        if part.get("type") == "tool-call":
-          tool_name = part.get("toolName")
-          if isinstance(tool_name, str):
-            called_tools.append(tool_name)
-
-  called_tool_set = set(called_tools)
-  missing_tools = [
-    tool for tool in required_tools if tool not in called_tool_set
+  called_tools = [
+    part["toolName"]
+    for thread in ctx.trace.threads
+    for message in thread["messages"]
+    for part in message["parts"]
+    if part["type"] == "tool-call"
   ]
-  passed = len(missing_tools) == 0
 
-  if passed:
-    unit = "tool" if len(required_tools) == 1 else "tools"
-    comment = f"All {len(required_tools)} required {unit} called."
-  else:
-    unit = "tool" if len(missing_tools) == 1 else "tools"
-    comment = f"Missing required {unit}: {', '.join(missing_tools)}."
+  called_set = set(called_tools)
+  missing_tools = [tool for tool in REQUIRED_TOOLS if tool not in called_set]
+  passed = not missing_tools
 
   return EvaluationResult(
     scores=[
@@ -2117,9 +2072,13 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
         name="Required tool usage",
         value=passed,
         data_type="BOOLEAN",
-        comment=comment,
+        comment=(
+          "All required tools called."
+          if passed
+          else f"Missing required tools: {', '.join(missing_tools)}."
+        ),
         metadata={
-          "requiredTools": required_tools,
+          "requiredTools": REQUIRED_TOOLS,
           "calledTools": called_tools,
           "missingTools": missing_tools,
         },
@@ -2142,57 +2101,31 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `/**
- * Checks whether tools were called in the expected order across all threads
- * of the trace. Consecutive calls to the same tool are collapsed so
- * back-to-back retries (for example, error recovery) still pass.
- *
- * Swap \`EXPECTED_TOOL_ORDER\` below with the exact \`toolName\` sequence your
- * agent should follow.
- */
-const EXPECTED_TOOL_ORDER: string[] = [
+        source: `// Update with the expected toolName sequence. Consecutive retries are collapsed.
+const EXPECTED_TOOL_ORDER = [
   "lookup_user",
   "verify_identity",
   "issue_refund",
 ];
 
 function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
-  const expectedOrder = EXPECTED_TOOL_ORDER.map((tool) => tool.trim()).filter(
-    Boolean,
+  const calledTools = ctx.trace.threads
+    .flatMap((t) => t.messages)
+    .flatMap((m) => m.parts)
+    .filter((p) => p.type === "tool-call")
+    .map((p) => p.toolName);
+
+  // Collapse consecutive retries of the same tool.
+  const collapsedCalls = calledTools.filter(
+    (tool, i) => tool !== calledTools[i - 1],
   );
 
-  // Nothing configured: return no score rather than a misleading pass/fail.
-  if (expectedOrder.length === 0) return { scores: [] };
-
-  const calledTools: string[] = [];
-  for (const thread of ctx.trace.threads) {
-    for (const message of thread.messages) {
-      for (const part of message.parts) {
-        if (part.type === "tool-call") {
-          calledTools.push(part.toolName);
-        }
-      }
-    }
-  }
-
-  // Collapse back-to-back calls to the same tool to allow retries.
-  const collapsedCalls: string[] = [];
-  for (const tool of calledTools) {
-    if (collapsedCalls[collapsedCalls.length - 1] !== tool) {
-      collapsedCalls.push(tool);
-    }
-  }
-
   const matches =
-    collapsedCalls.length === expectedOrder.length &&
-    expectedOrder.every((tool, index) => collapsedCalls[index] === tool);
+    collapsedCalls.length === EXPECTED_TOOL_ORDER.length &&
+    EXPECTED_TOOL_ORDER.every((tool, i) => collapsedCalls[i] === tool);
 
-  const expectedSummary = expectedOrder.join(" -> ");
-  const actualSummary =
-    collapsedCalls.length > 0 ? collapsedCalls.join(" -> ") : "(none)";
-  const comment = matches
-    ? \`Tools called in expected order: \${expectedSummary}.\`
-    : \`Expected order \${expectedSummary}, got \${actualSummary}.\`;
+  const expected = EXPECTED_TOOL_ORDER.join(" -> ");
+  const actual = collapsedCalls.join(" -> ") || "(none)";
 
   return {
     scores: [
@@ -2200,9 +2133,11 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
         name: "Tool call order",
         value: matches,
         dataType: "BOOLEAN",
-        comment,
+        comment: matches
+          ? \`Tools called in expected order: \${expected}.\`
+          : \`Expected \${expected}, got \${actual}.\`,
         metadata: {
-          expectedOrder,
+          expectedOrder: EXPECTED_TOOL_ORDER,
           calledTools,
           collapsedCalls,
         },
@@ -2211,57 +2146,29 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
   };
 }`,
         sourceByLanguage: {
-          PYTHON: `"""
-Checks whether tools were called in the expected order across all threads
-of the trace. Consecutive calls to the same tool are collapsed so
-back-to-back retries (for example, error recovery) still pass.
-
-Swap \`EXPECTED_TOOL_ORDER\` below with the exact \`toolName\` sequence your
-agent should follow.
-"""
-
-EXPECTED_TOOL_ORDER: list[str] = [
-  "lookup_user",
-  "verify_identity",
-  "issue_refund",
-]
+          PYTHON: `# Update with the expected toolName sequence. Consecutive retries are collapsed.
+EXPECTED_TOOL_ORDER = ["lookup_user", "verify_identity", "issue_refund"]
 
 
 def evaluate(ctx: EvaluationContext) -> EvaluationResult:
-  expected_order = [
-    tool.strip() for tool in EXPECTED_TOOL_ORDER if tool.strip()
+  called_tools = [
+    part["toolName"]
+    for thread in ctx.trace.threads
+    for message in thread["messages"]
+    for part in message["parts"]
+    if part["type"] == "tool-call"
   ]
 
-  # Nothing configured: return no score rather than a misleading pass/fail.
-  if not expected_order:
-    return EvaluationResult(scores=[])
+  # Collapse consecutive retries of the same tool.
+  collapsed_calls = [
+    tool
+    for i, tool in enumerate(called_tools)
+    if i == 0 or tool != called_tools[i - 1]
+  ]
 
-  called_tools: list[str] = []
-  for thread in ctx.trace.threads:
-    for message in thread.get("messages", []):
-      for part in message.get("parts", []):
-        if part.get("type") == "tool-call":
-          tool_name = part.get("toolName")
-          if isinstance(tool_name, str):
-            called_tools.append(tool_name)
-
-  # Collapse back-to-back calls to the same tool to allow retries.
-  collapsed_calls: list[str] = []
-  for tool in called_tools:
-    if not collapsed_calls or collapsed_calls[-1] != tool:
-      collapsed_calls.append(tool)
-
-  matches = collapsed_calls == expected_order
-
-  expected_summary = " -> ".join(expected_order)
-  actual_summary = (
-    " -> ".join(collapsed_calls) if collapsed_calls else "(none)"
-  )
-  comment = (
-    f"Tools called in expected order: {expected_summary}."
-    if matches
-    else f"Expected order {expected_summary}, got {actual_summary}."
-  )
+  matches = collapsed_calls == EXPECTED_TOOL_ORDER
+  expected = " -> ".join(EXPECTED_TOOL_ORDER)
+  actual = " -> ".join(collapsed_calls) or "(none)"
 
   return EvaluationResult(
     scores=[
@@ -2269,9 +2176,13 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
         name="Tool call order",
         value=matches,
         data_type="BOOLEAN",
-        comment=comment,
+        comment=(
+          f"Tools called in expected order: {expected}."
+          if matches
+          else f"Expected {expected}, got {actual}."
+        ),
         metadata={
-          "expectedOrder": expected_order,
+          "expectedOrder": EXPECTED_TOOL_ORDER,
           "calledTools": called_tools,
           "collapsedCalls": collapsed_calls,
         },
