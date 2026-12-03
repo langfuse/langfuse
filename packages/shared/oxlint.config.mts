@@ -20,6 +20,13 @@ const gatewaySpendKeyspace = {
     "The gateway-spend: Redis keyspace belongs to the Rust AI gateway. Read spend from ClickHouse.",
 };
 
+const legacyRepeat = {
+  selector:
+    "CallExpression[callee.property.name='add'] > ObjectExpression > Property[key.name='repeat']",
+  message:
+    "Register recurring jobs with scheduleRecurringJob (packages/shared/src/server/redis/scheduleRecurringJob.ts), not Queue.add({ repeat }).",
+};
+
 const config: OxlintConfig = {
   ...baseConfig,
   overrides: [
@@ -93,7 +100,11 @@ const config: OxlintConfig = {
       files: ["src/**/*.ts"],
       jsPlugins: [eslintJs],
       rules: {
-        "eslint-js/no-restricted-syntax": ["error", gatewaySpendKeyspace],
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          gatewaySpendKeyspace,
+          legacyRepeat,
+        ],
       },
     },
     {

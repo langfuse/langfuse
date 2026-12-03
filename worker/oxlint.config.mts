@@ -36,6 +36,12 @@ export default {
             message:
               "The gateway-spend: Redis keyspace belongs to the Rust AI gateway. Read spend from ClickHouse.",
           },
+          {
+            selector:
+              "CallExpression[callee.property.name='add'] > ObjectExpression > Property[key.name='repeat']",
+            message:
+              "Register recurring jobs with scheduleRecurringJob from @langfuse/shared, not Queue.add({ repeat }).",
+          },
         ],
       },
     },
