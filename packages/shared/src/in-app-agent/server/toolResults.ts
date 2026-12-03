@@ -5,6 +5,7 @@ import {
   IN_APP_AGENT_SILENT_MCP_OUTPUT_TYPE,
 } from "../constants";
 import type { AgUiEvent } from "../schema";
+import { parseJsonPrioritised } from "../../utils/json";
 import { isRecord } from "./toolErrors";
 
 export type SilentInAppAgentMcpToolOutput = {
@@ -58,6 +59,91 @@ export function getSandboxInAppAgentMcpToolResultContent(content: string) {
   const parsed = JSON.parse(content) as unknown;
 
   return isSilentInAppAgentMcpToolOutput(parsed) ? parsed.output : parsed;
+}
+
+const MCP_TOOL_RESULT_KEYS = new Set(["content", "isError", "_meta"]);
+const MCP_TEXT_CONTENT_KEYS = new Set(["type", "text"]);
+const JSON_ENCODED_RECORD_KEYS = new Set(["input", "output", "metadata"]);
+const JSON_CONTAINER_START = /^\s*[[{]/;
+
+type McpTextToolResult = {
+  content: Array<{ type: "text"; text: string }>;
+  isError?: unknown;
+  _meta?: unknown;
+};
+
+/**
+ * Shapes a successful tool result for a sandbox `tool_calls` file so plain jq
+ * can read it. An all-text MCP result becomes its parsed text, and
+ * JSON-encoded `input`, `output` and `metadata` strings (raw observation IO)
+ * become the objects or arrays they encode.
+ */
+export function toSandboxToolCallFileResult(response: unknown): {
+  response: unknown;
+  isError?: unknown;
+  _meta?: unknown;
+} {
+  if (!isMcpTextToolResult(response)) {
+    return { response: parseJsonEncodedRecordFields(response) };
+  }
+
+  const values = response.content.map(({ text }) => parseJsonPrioritised(text));
+
+  return {
+    response: parseJsonEncodedRecordFields(
+      values.length === 1 ? values[0] : values,
+    ),
+    ...("isError" in response ? { isError: response.isError } : {}),
+    ...("_meta" in response ? { _meta: response._meta } : {}),
+  };
+}
+
+// Results with other fields (structuredContent) or non-text blocks keep the
+// raw envelope, so unwrapping never drops data.
+function isMcpTextToolResult(value: unknown): value is McpTextToolResult {
+  return (
+    isRecord(value) &&
+    Object.keys(value).every((key) => MCP_TOOL_RESULT_KEYS.has(key)) &&
+    Array.isArray(value.content) &&
+    value.content.length > 0 &&
+    value.content.every(
+      (block) =>
+        isRecord(block) &&
+        block.type === "text" &&
+        typeof block.text === "string" &&
+        Object.keys(block).every((key) => MCP_TEXT_CONTENT_KEYS.has(key)),
+    )
+  );
+}
+
+// IO values are customer payloads: parse them one level and never walk into
+// them, so strings nested inside a payload stay as the customer sent them.
+function parseJsonEncodedRecordFields(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(parseJsonEncodedRecordFields);
+  }
+
+  if (!isRecord(value)) {
+    return value;
+  }
+
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [
+      key,
+      JSON_ENCODED_RECORD_KEYS.has(key)
+        ? parseJsonContainerString(entry)
+        : parseJsonEncodedRecordFields(entry),
+    ]),
+  );
+}
+
+function parseJsonContainerString(value: unknown): unknown {
+  if (typeof value !== "string" || !JSON_CONTAINER_START.test(value)) {
+    return value;
+  }
+
+  const parsed = parseJsonPrioritised(value);
+  return typeof parsed === "object" && parsed !== null ? parsed : value;
 }
 
 export function isSilentInAppAgentMcpToolOutput(

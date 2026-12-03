@@ -119,7 +119,14 @@ describe("in-app agent sandbox", () => {
           id: "listObservations",
           description: "List observations",
           inputSchema: z.object({}),
-          execute: async () => ({ data: [{ id: "observation-1" }] }),
+          execute: async () => ({
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify({ data: [{ id: "observation-1" }] }),
+              },
+            ],
+          }),
         }),
       },
       sandbox: sandbox.sandbox,
@@ -140,9 +147,11 @@ describe("in-app agent sandbox", () => {
     });
 
     expect(JSON.parse((result as { content: string }).content)).toEqual({
+      toolName: "listObservations",
+      toolCallId: "tool-call-1",
+      createdAt: expect.any(String),
       request: { silent: true },
       response: { data: [{ id: "observation-1" }] },
-      error: null,
     });
   });
 
