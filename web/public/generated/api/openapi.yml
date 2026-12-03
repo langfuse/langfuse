@@ -1889,11 +1889,14 @@ paths:
 
 
         Definition fields are flattened into the request. To replace a
-        definition, include `type` and every definition field for that type.
-        Definition fields are replaced as a complete unit rather than merged.
-        For LLM-as-a-judge evaluators, omitting or setting `modelConfig` to
-        `null` selects the project's default evaluation model. Decision-model
-        evaluators always require `modelConfig`.
+        definition, include `type` and every required definition field for that
+        type. Each provided definition field replaces its current value as a
+        whole rather than being merged. For LLM-as-a-judge evaluators, omitting
+        `modelConfig` or `variableMapping` keeps its current value; set
+        `modelConfig` to `null` to use the project's default evaluation model,
+        or `variableMapping` to `null` to remove the default mapping.
+        Decision-model evaluators always require `modelConfig` and
+        `variableMapping`.
 
 
         Replacing a definition automatically returns an evaluator paused by an
@@ -13788,16 +13791,19 @@ components:
           $ref: '#/components/schemas/EvaluatorModelConfig'
           nullable: true
           description: >-
-            Explicit model configuration. Set to `null` or omit to use the
-            project's default evaluation model.
+            Explicit model configuration. Omit to keep the current model
+            configuration, or set to `null` to use the project's default
+            evaluation model.
         variableMapping:
           type: array
           items:
             $ref: '#/components/schemas/PromptVariableMappingInput'
           nullable: true
           description: >-
-            Complete replacement default variable mapping, or `null` when no
-            default is configured.
+            Complete replacement default variable mapping. Omit to keep the
+            current mapping, or set to `null` to remove the default. When the
+            new prompt uses different variables, provide an updated mapping or
+            `null`.
         outputDefinition:
           $ref: '#/components/schemas/EvaluatorOutputDefinition'
           description: >-

@@ -1,6 +1,7 @@
 import {
   EvalTemplateType,
   InvalidRequestError,
+  jsonSchema,
   ZodModelConfig,
 } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
@@ -22,7 +23,7 @@ import {
   toPublicEvaluatorVersion,
 } from "./evaluationAdapters";
 
-async function assertPublicApiEvaluator(
+async function getPublicApiEvaluator(
   service: EvaluatorService,
   projectId: string,
   evaluatorId: string,
@@ -33,6 +34,7 @@ async function assertPublicApiEvaluator(
       "This evaluator type is experimental and not available through the public API",
     );
   }
+  return evaluator;
 }
 
 function evaluatorService(auditScope: ApiAccessScope) {
@@ -117,28 +119,44 @@ export async function updateEvaluatorForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = evaluatorService(params.auditScope);
-  await assertPublicApiEvaluator(service, params.projectId, params.evaluatorId);
+  const current = await getPublicApiEvaluator(
+    service,
+    params.projectId,
+    params.evaluatorId,
+  );
   let definition =
     "type" in params.input
       ? toEvaluatorServiceDefinition(params.input)
       : undefined;
 
+  const latestVersion = current.versions[0];
   if (
     definition?.type === EvalTemplateType.LLM_AS_JUDGE &&
     "type" in params.input &&
     params.input.type === "llm_as_judge" &&
-    params.input.modelConfig === undefined
+    current.type === EvalTemplateType.LLM_AS_JUDGE &&
+    latestVersion
   ) {
-    const current = await service.get(params.projectId, params.evaluatorId);
-    const latestVersion = current.versions[0];
-    if (current.type === EvalTemplateType.LLM_AS_JUDGE && latestVersion) {
-      definition = {
-        ...definition,
-        provider: latestVersion.provider,
-        model: latestVersion.model,
-        modelParams: ZodModelConfig.nullable().parse(latestVersion.modelParams),
-      };
-    }
+    // Omitted fields keep the current value; explicit `null` clears it.
+    definition = {
+      ...definition,
+      ...(params.input.modelConfig === undefined
+        ? {
+            provider: latestVersion.provider,
+            model: latestVersion.model,
+            modelParams: ZodModelConfig.nullable().parse(
+              latestVersion.modelParams,
+            ),
+          }
+        : {}),
+      ...(params.input.variableMapping === undefined
+        ? {
+            variableMapping: jsonSchema
+              .nullable()
+              .parse(latestVersion.variableMapping),
+          }
+        : {}),
+    };
   }
 
   return toPublicEvaluator(
@@ -161,7 +179,7 @@ export async function deleteEvaluatorForPublicApi(params: {
   auditScope: ApiAccessScope;
 }) {
   const service = evaluatorService(params.auditScope);
-  await assertPublicApiEvaluator(service, params.projectId, params.evaluatorId);
+  await getPublicApiEvaluator(service, params.projectId, params.evaluatorId);
   await service.delete(params.projectId, params.evaluatorId);
   return { id: params.evaluatorId };
 }

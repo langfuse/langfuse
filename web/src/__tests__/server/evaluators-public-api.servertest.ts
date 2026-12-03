@@ -706,6 +706,50 @@ describe("stable evaluators public API", () => {
     });
   });
 
+  it("preserves an omitted variable mapping and clears an explicit null", async () => {
+    const { auth } = await createOrgProjectAndApiKey();
+    const variableMapping = [
+      { variable: "input", source: "input", jsonPath: "$.question" },
+    ];
+    const created = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "POST",
+      "/api/public/v2/evaluators",
+      {
+        name: "mapped evaluator",
+        type: "llm_as_judge",
+        prompt: "Judge {{input}}",
+        variableMapping,
+        outputDefinition: { dataType: "BOOLEAN" },
+      },
+      auth,
+      201,
+    );
+    const definition = {
+      type: "llm_as_judge",
+      prompt: "Judge carefully: {{input}}",
+      outputDefinition: { dataType: "BOOLEAN" },
+    };
+
+    const preserved = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      definition,
+      auth,
+    );
+    expect(preserved.body).toMatchObject({ version: 2, variableMapping });
+
+    const cleared = await makeZodVerifiedAPICall(
+      LlmAsJudgeEvaluator,
+      "PATCH",
+      `/api/public/v2/evaluators/${created.body.id}`,
+      { ...definition, variableMapping: null },
+      auth,
+    );
+    expect(cleared.body).toMatchObject({ version: 3, variableMapping: null });
+  });
+
   it("patches an evaluator", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const evaluator = await createCodeEvaluator("concurrent evaluator", auth);
