@@ -11,6 +11,7 @@ import {
   type GatewaySpendTab,
 } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/constants/gatewaySpendTabs";
 import { useAddGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useAddGatewayBudgets";
+import { useSetGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useSetGatewayBudgets";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
 import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
@@ -58,13 +59,25 @@ export function GatewayAddBudgetDialogController({
   const modelsHref = canManageGateway
     ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
     : undefined;
-  const { addBudgets, mutation } = useAddGatewayBudgets(organizationId);
+  const { addBudgets, mutation: addMutation } =
+    useAddGatewayBudgets(organizationId);
+  const { setBudgets, mutation: setMutation } =
+    useSetGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
+  const isPending = addMutation.isPending || setMutation.isPending;
+  const resetMutations = () => {
+    addMutation.reset();
+    setMutation.reset();
+  };
+  const activeMutation = addMutation.isError ? addMutation : setMutation;
+  const errorMessage = activeMutation.isError
+    ? (activeMutation.error?.message ?? "Try again.")
+    : null;
 
   return (
     <DialogController<GatewayAddedBudgets>
-      onBeforeClose={() => !mutation.isPending}
-      onDismiss={() => mutation.reset()}
+      onBeforeClose={() => !isPending}
+      onDismiss={resetMutations}
       renderDialog={({ state, closeDialog }) => (
         <ConnectedGatewayAddBudgetDialog
           organizationId={organizationId}
@@ -74,18 +87,23 @@ export function GatewayAddBudgetDialogController({
             .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
           modelsHref={modelsHref}
-          errorMessage={
-            mutation.isError ? (mutation.error?.message ?? "Try again.") : null
-          }
-          isSubmitting={mutation.isPending}
+          errorMessage={errorMessage}
+          isSubmitting={isPending}
           onSubmit={async ({ targetIds, spendLimit, groupScope }) => {
-            const added = await addBudgets({
-              tab: state.targetType,
-              scope: groupScope,
-              subjectIds: targetIds,
-              spendLimit,
-            });
-            if (!added) return;
+            const saved =
+              state.targetType === "groups"
+                ? await setBudgets({
+                    tab: "groups",
+                    scope: groupScope,
+                    subjects: { type: "ids", subjectIds: targetIds },
+                    spendLimit,
+                  })
+                : await addBudgets({
+                    tab: state.targetType,
+                    subjectIds: targetIds,
+                    spendLimit,
+                  });
+            if (!saved) return;
             captureBudgetChange({
               surface: "budgets_page",
               scope: groupScope ?? GATEWAY_SPEND_TABS[state.targetType].scope,
@@ -93,7 +111,7 @@ export function GatewayAddBudgetDialogController({
               spendLimit,
             });
             closeDialog();
-            mutation.reset();
+            resetMutations();
           }}
         />
       )}
@@ -137,30 +155,16 @@ function ConnectedGatewayAddBudgetDialog({
     { placeholderData: keepPreviousData },
   );
   const effectiveGroupScope = targetType === "groups" ? groupScope : undefined;
-  const candidateRows = candidates.data?.rows ?? [];
-  const options = candidateRows.map((row) =>
-    toTargetOption(targetType, row, effectiveGroupScope),
+  const options = (candidates.data?.rows ?? []).map((row) =>
+    toTargetOption(targetType, row),
   );
-  const isTargetUnavailable = (
-    targetId: string,
-    nextScope: GroupBudgetScopeChoice,
-  ) => {
-    const row = candidateRows.find(
-      (candidate) => candidate.subjectId === targetId,
-    );
-    return row ? toUnavailableTarget(row, nextScope) !== undefined : false;
-  };
 
   return (
     <GatewayAddBudgetDialog
       {...props}
       groupScope={
         targetType === "groups"
-          ? {
-              value: groupScope,
-              onChange: setGroupScope,
-              isTargetUnavailable,
-            }
+          ? { value: groupScope, onChange: setGroupScope }
           : undefined
       }
       targetPicker={{
@@ -176,27 +180,25 @@ function ConnectedGatewayAddBudgetDialog({
   );
 }
 
-/** Keys show their user; users show their email; groups show their member count. Those with a budget are disabled. */
+/** Keys show their user; users show their email; groups show their member count. Groups can always be overwritten. */
 function toTargetOption(
   targetType: GatewaySpendTab,
   row: GatewayBudgetRow,
-  groupScope?: GroupBudgetScopeChoice,
 ): GatewayAddBudgetDialogProps["targetPicker"]["options"][number] {
-  const budgeted = toUnavailableTarget(row, groupScope);
-  if (targetType === "apiKeys") {
-    return {
-      value: row.subjectId,
-      label: row.name,
-      secondaryLabel: row.user?.name ?? undefined,
-      ...budgeted,
-    };
-  }
   if (targetType === "groups") {
     const memberCount = row.memberCount ?? 0;
     return {
       value: row.subjectId,
       label: row.name,
       secondaryLabel: `${memberCount} ${memberCount === 1 ? "member" : "members"}`,
+    };
+  }
+  const budgeted = toUnavailableTarget(row);
+  if (targetType === "apiKeys") {
+    return {
+      value: row.subjectId,
+      label: row.name,
+      secondaryLabel: row.user?.name ?? undefined,
       ...budgeted,
     };
   }
@@ -211,16 +213,7 @@ function toTargetOption(
 }
 
 /** Rows on the default have no budget of their own, but only admins may replace it. */
-function toUnavailableTarget(
-  row: GatewayBudgetRow,
-  groupScope?: GroupBudgetScopeChoice,
-) {
-  if (groupScope === "GROUP_MEMBER_DEFAULT") {
-    if (row.memberDefaultLimit !== null && !row.isMemberDefaultInherited) {
-      return ALREADY_BUDGETED;
-    }
-    return undefined;
-  }
+function toUnavailableTarget(row: GatewayBudgetRow) {
   if (row.spendLimit !== null && !row.isDefault) return ALREADY_BUDGETED;
   if (!row.isEditable) return ADMIN_DEFAULT_BUDGET;
   return undefined;

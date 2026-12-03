@@ -110,8 +110,13 @@ export class GatewayAnalyticsService {
         organizationMembership: { select: { userId: true } },
       },
       orderBy: [{ groupId: "asc" }, { id: "asc" }],
-      take: MAX_GROUP_SPEND_MEMBERSHIPS,
+      take: MAX_GROUP_SPEND_MEMBERSHIPS + 1,
     });
+    if (memberships.length > MAX_GROUP_SPEND_MEMBERSHIPS) {
+      throw new InvalidRequestError(
+        "Selected groups have too many members to plot individually. Narrow the selection.",
+      );
+    }
 
     const runCostSeries = (userIds: string[]) => {
       const query: QueryType = {
