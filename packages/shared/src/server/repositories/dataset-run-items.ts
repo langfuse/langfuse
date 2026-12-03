@@ -214,9 +214,7 @@ const getProjectDatasetIdDefaultFilter = (
   runIds?: string[],
 ) => {
   return {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     datasetRunItemsFilter: new FilterList([
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "dataset_run_items_rmt",
         field: "project_id",
@@ -225,7 +223,6 @@ const getProjectDatasetIdDefaultFilter = (
       }),
       ...(datasetId
         ? [
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             new StringFilter({
               clickhouseTable: "dataset_run_items_rmt",
               field: "dataset_id",
@@ -236,7 +233,6 @@ const getProjectDatasetIdDefaultFilter = (
         : []),
       ...(runIds && runIds.length > 0
         ? [
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             new StringOptionsFilter({
               clickhouseTable: "dataset_run_items_rmt",
               field: "dataset_run_id",
@@ -309,9 +305,7 @@ const getDatasetRunsTableInternal = async <T>(
 
   const baseFilter = datasetRunItemsFilter.apply();
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList([
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",
@@ -322,7 +316,6 @@ const getDatasetRunsTableInternal = async <T>(
 
   const appliedScoresFilter = scoresFilter.apply();
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const userFilters = createFilterFromFilterState(
     filter,
     datasetRunsTableUiColumnDefinitions,
@@ -595,7 +588,6 @@ const getQualifyingDatasetItems = async <T>(opts: {
     const { runId, filters: filterState } = runFilter;
 
     // Create run ID condition
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const runConditionFilter = new StringFilter({
       clickhouseTable: "dataset_run_items_rmt",
       field: "dataset_run_id",
@@ -604,7 +596,6 @@ const getQualifyingDatasetItems = async <T>(opts: {
     });
 
     // Create user filters for this run
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const userFilters = createFilterFromFilterState(
       filterState,
       datasetRunItemsTableUiColumnDefinitions,
@@ -612,7 +603,6 @@ const getQualifyingDatasetItems = async <T>(opts: {
     );
 
     // Combine run condition with user filters using AND and apply immediately
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const runFilterList = new FilterList([runConditionFilter, ...userFilters]);
     return runFilterList.apply();
   });
@@ -623,9 +613,7 @@ const getQualifyingDatasetItems = async <T>(opts: {
       return;
     }
     // Create run ID condition
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const runConditionFilter = new FilterList([
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "dataset_run_items_rmt",
         field: "dataset_run_id",
@@ -649,9 +637,7 @@ const getQualifyingDatasetItems = async <T>(opts: {
     .some((f) => f.column.toLowerCase().includes("score"));
 
   // Build scores filter
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList([
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",
@@ -803,7 +789,6 @@ const getDatasetRunItemsTableInternal = async <
   const baseFilter = datasetRunItemsFilter.apply();
 
   datasetRunItemsFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       datasetRunItemsTableUiColumnDefinitions,
@@ -812,9 +797,7 @@ const getDatasetRunItemsTableInternal = async <
   );
   const appliedFilter = datasetRunItemsFilter.apply();
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList([
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",
@@ -1033,16 +1016,13 @@ export const getDatasetItemIdsByTraceIdCh = async (
 > => {
   const { projectId, traceId, filter } = opts;
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const datasetRunItemsFilter = new FilterList([
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "dataset_run_items_rmt",
       field: "project_id",
       operator: "=",
       value: projectId,
     }),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "dataset_run_items_rmt",
       field: "trace_id",
@@ -1052,7 +1032,6 @@ export const getDatasetItemIdsByTraceIdCh = async (
   ]);
 
   datasetRunItemsFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       datasetRunItemsTableUiColumnDefinitions,

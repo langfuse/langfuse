@@ -9,12 +9,10 @@ import { StringFilter, StringOptionsFilter } from "./clickhouse-filter";
 
 const stringFilter = (
   field: string,
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   operator: StringFilter["operator"],
   value: string,
   clickhouseTable = "events_proto",
 ) =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable,
     field,
@@ -77,7 +75,6 @@ describe("StringFilter ngram column acceleration (events_full)", () => {
 
 describe("StringOptionsFilter ngram column acceleration (events_full)", () => {
   it("adds a lowered IN prefilter for `any of`", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query, params } = new StringOptionsFilter({
       clickhouseTable: "events_proto",
       field: "name",
@@ -91,7 +88,6 @@ describe("StringOptionsFilter ngram column acceleration (events_full)", () => {
   });
 
   it("does not accelerate `none of` (NOT IN cannot be pruned)", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new StringOptionsFilter({
       clickhouseTable: "events_proto",
       field: "name",
@@ -103,7 +99,6 @@ describe("StringOptionsFilter ngram column acceleration (events_full)", () => {
   });
 
   it("leaves non-events tables untouched", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new StringOptionsFilter({
       clickhouseTable: "traces",
       field: "name",

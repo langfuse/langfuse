@@ -105,9 +105,7 @@ export const getSessionTracesFromEvents = async (props: {
     projectId,
   );
   const filters = sessionTraceFilterSchema.parse(props.filter);
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const traceFilters = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       filters.filter((filter) => filter.column === "traceName"),
       tracesTableUiColumnDefinitions,
@@ -267,9 +265,7 @@ const getSessionsTableFromEventsGeneric = async <T>(
     );
   }
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const sessionFilters = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       filter,
       sessionEventsCols,
@@ -282,7 +278,6 @@ const getSessionsTableFromEventsGeneric = async <T>(
     (f) =>
       f.field === "min_timestamp" &&
       (f.operator === ">=" || f.operator === ">"),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   // Only push the session_id filter into the inner aggregation CTE for
@@ -290,11 +285,9 @@ const getSessionsTableFromEventsGeneric = async <T>(
   // contradict the outer `NOT IN (...)` for "none of" and yield empty results.
   const sessionIdFilter = sessionFilters.find(
     (f) =>
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       f instanceof StringOptionsFilter &&
       f.field === "session_id" &&
       f.operator === "any of",
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as StringOptionsFilter | undefined;
 
   const requiresScoresJoin =
@@ -437,9 +430,7 @@ const buildMetadataSessionPrefilter = (filter: FilterState) => {
   if (prunableMetadataFilters.length === 0) {
     return null;
   }
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       prunableMetadataFilters,
       sessionEventsCols.map((column) =>

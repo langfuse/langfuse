@@ -303,7 +303,6 @@ abstract class AbstractQueryBuilder {
    * Apply filters from a FilterList.
    * Subclasses can override to add optimizations (e.g., partition pruning).
    */
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   applyFilters(filterList: FilterList): this {
     this.where(filterList.apply());
     return this;
@@ -588,7 +587,6 @@ abstract class BaseEventsQueryBuilder<
    * Apply filters with automatic query optimizations.
    * Adds xxHash32 optimization for trace_id equality filters.
    */
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   override applyFilters(filterList: FilterList): this {
     const traceIdFilter = filterList.find(
       (f) =>
@@ -596,7 +594,6 @@ abstract class BaseEventsQueryBuilder<
         f.field === 'e."trace_id"' &&
         f.operator === "=",
     );
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     if (traceIdFilter instanceof StringFilter) {
       this.whereRaw("xxHash32(trace_id) = xxHash32({traceIdXxHash: String})", {
         traceIdXxHash: traceIdFilter.value,
@@ -1664,8 +1661,6 @@ export type ExperimentsAggregationFieldSetName =
 
 /**
  * ExperimentsAggregationQueryBuilder - Aggregates events by (experiment_id, project_id).
- *
- * @deprecated No AST replacement yet (query-ast README, "Migrating from the legacy builders").
  */
 export class ExperimentsAggregationQueryBuilder extends BaseEventsQueryBuilder<
   typeof EXPERIMENT_AGGREGATION_SQL

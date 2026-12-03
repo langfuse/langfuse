@@ -137,9 +137,7 @@ const unionFilter = (filters: Filter[], junction: "AND" | "OR"): Filter => ({
  * (De Morgan), not `NOT(obs OR trace)`, so they use AND.
  */
 export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   if (filter instanceof NumberObjectFilter && filter.field === "s.scores_avg") {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const traceFilter = new NumberObjectFilter({
       clickhouseTable: filter.clickhouseTable,
       field: OBSERVATION_SCORE_FIELDS["s.scores_avg"],
@@ -152,11 +150,9 @@ export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
   }
 
   if (
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filter instanceof CategoryOptionsFilter &&
     filter.field === "s.score_categories"
   ) {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const traceFilter = new CategoryOptionsFilter({
       clickhouseTable: filter.clickhouseTable,
       field: OBSERVATION_SCORE_FIELDS["s.score_categories"],
@@ -172,11 +168,9 @@ export const toLevelAgnosticScoreFilter = (filter: Filter): Filter => {
   }
 
   if (
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filter instanceof BooleanObjectFilter &&
     filter.field === "s.score_booleans"
   ) {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const traceFilter = new BooleanObjectFilter({
       clickhouseTable: filter.clickhouseTable,
       field: OBSERVATION_SCORE_FIELDS["s.score_booleans"],
@@ -411,7 +405,6 @@ const compileScoreRowConditions = ({
   filterGroups: EventsObservationFilterGroups;
   ordersByScore: boolean;
 }) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const rawScoreFilters = createFilterFromFilterState(
     [...filterGroups.observationScores, ...filterGroups.traceScores],
     eventsTableUiColumnDefinitions,
@@ -421,12 +414,10 @@ const compileScoreRowConditions = ({
     // Observation-scoped score filters are rewritten into a level-agnostic
     // union across the obs (`s.`) and trace (`ts.`) score columns, for
     // every caller of this planner (events list, stream).
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     scoreFilter: new FilterList(
       rawScoreFilters.map(toLevelAgnosticScoreFilter),
     ),
     scoreRowsFilter: planScoreFilterPushdown({
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       filters: new FilterList(rawScoreFilters),
       scoreDataRequirement: resolveScoreDataRequirement({
         ordersByScoreData: ordersByScore,

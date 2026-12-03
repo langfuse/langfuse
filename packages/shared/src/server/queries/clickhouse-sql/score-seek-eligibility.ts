@@ -46,12 +46,10 @@ export const isSeekEligibleFilter = (filter: Filter): boolean => {
   if (filter.clickhouseTable !== "scores") return false;
   if (!SEEK_ELIGIBLE_FIELDS.has(filter.field)) return false;
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   if (filter instanceof StringFilter && filter.operator === "=") {
     return !(filter.emptyEqualsNull && filter.value === "");
   }
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   if (filter instanceof StringOptionsFilter && filter.operator === "any of") {
     if (filter.values.length === 0) return false;
     return !(filter.emptyEqualsNull && filter.values.includes(""));
@@ -66,6 +64,5 @@ export const isSeekEligibleFilter = (filter: Filter): boolean => {
  * (a superset collection); this only decides whether to take the seek path at
  * all versus the single-pass fallback.
  */
-// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export const scoreOnlyFiltersAreSeekEligible = (filters: FilterList): boolean =>
   filters.some(isSeekEligibleFilter);

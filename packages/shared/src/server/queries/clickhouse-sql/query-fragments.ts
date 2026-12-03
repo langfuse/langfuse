@@ -365,9 +365,7 @@ export const eventsExperimentsAggregation = (params: {
   fieldSet?: ExperimentsAggregationFieldSetName;
   experimentIds?: string[];
   startTimeFrom?: string | null;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 }): ExperimentsAggregationQueryBuilder => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return new ExperimentsAggregationQueryBuilder({
     projectId: params.projectId,
   })

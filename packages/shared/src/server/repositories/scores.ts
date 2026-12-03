@@ -994,10 +994,8 @@ export const getScoresGroupedByNameSourceType = async ({
   fromTimestamp?: Date;
   toTimestamp?: Date;
 }) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList();
   scoresFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       scoresColumnsTableUiColumnDefinitions,
@@ -1033,9 +1031,7 @@ export const getScoresGroupedByNameSourceType = async ({
     const eventsBuilder = eventsExperimentTraceIds(projectId);
 
     // Create filters from the event filter state using the proper column mappings
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const cteEventFilters = new FilterList(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       createFilterFromFilterState(eventFilterState, scoresEventsFilterMapping),
     );
     eventsFilterRes = cteEventFilters.apply();
@@ -1111,15 +1107,13 @@ export const getNumericScoresGroupedByName = async (
   // compatible filter. Trace tables use this to scope discovery to scores that
   // roll up into trace aggregates, not just direct trace-level scores.
   const chFilter = filter
-    ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-      createFilterFromFilterState(
+    ? createFilterFromFilterState(
         filter,
         scoresColumnsTableUiColumnDefinitions,
         scoresTableCols,
       )
     : undefined;
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterRes = chFilter ? new FilterList(chFilter).apply() : undefined;
 
   // We mainly use queries like this to retrieve filter options.
@@ -1156,15 +1150,13 @@ export const getBooleanScoresGroupedByName = async (
   filter?: FilterState,
 ) => {
   const chFilter = filter
-    ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-      createFilterFromFilterState(
+    ? createFilterFromFilterState(
         filter,
         scoresColumnsTableUiColumnDefinitions,
         scoresTableCols,
       )
     : undefined;
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterRes = chFilter ? new FilterList(chFilter).apply() : undefined;
 
   const query = `
@@ -1203,15 +1195,13 @@ export const getCategoricalScoresGroupedByName = async (
   // Mirrors `getNumericScoresGroupedByName`: callers can provide any score
   // scope filters, not just timestamp predicates.
   const chFilter = filter
-    ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-      createFilterFromFilterState(
+    ? createFilterFromFilterState(
         filter,
         scoresColumnsTableUiColumnDefinitions,
         scoresTableCols,
       )
     : undefined;
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterRes = chFilter ? new FilterList(chFilter).apply() : undefined;
 
   const query = `
@@ -1475,7 +1465,6 @@ const getScoresUiGeneric = async <T>(props: {
     tracesPrefix: "t",
   });
   scoresFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       scoresTableUiColumnDefinitions,
@@ -1592,12 +1581,10 @@ const buildScoresDatePrune = (
   );
   if (!timestampColumn) return { query: "", params: {} };
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const timestampFilters = createFilterFromFilterState(
     filter.filter((f) => matchesUiColumnMapping(timestampColumn, f.column)),
     scoresTableUiColumnDefinitionsFromEvents,
     scoresTableCols,
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ).filter((f): f is DateTimeFilter => f instanceof DateTimeFilter);
 
   const params: Record<string, unknown> = {};
@@ -1647,7 +1634,6 @@ const getScoresUiGenericFromEvents = async <T>(props: {
     tracesPrefix: "t",
   });
   scoresFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       scoresTableUiColumnDefinitionsFromEvents,
@@ -1703,9 +1689,7 @@ const getScoresUiGenericFromEvents = async <T>(props: {
     );
 
     if (traceFilterState.length > 0) {
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       const cteTraceFilters = new FilterList(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         createFilterFromFilterState(
           traceFilterState,
           scoresTraceFilterEventsMapping,
@@ -2063,9 +2047,7 @@ export const getScoreNames = async (
   projectId: string,
   timestampFilter: FilterState,
 ) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       timestampFilter,
       scoresTableUiColumnDefinitions,
@@ -2113,9 +2095,7 @@ export const getScoreStringValues = async (
   projectId: string,
   timestampFilter: FilterState,
 ) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       timestampFilter,
       scoresTableUiColumnDefinitions,
@@ -2285,9 +2265,7 @@ export const getNumericScoreHistogram = async (
   filter: FilterState,
   limit: number,
 ) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(filter, dashboardColumnDefinitions),
   );
   const chFilterRes = chFilter.apply();
@@ -3106,9 +3084,7 @@ export const _handleGenerateScoresForPublicApi = async ({
   apiVersion,
 }: {
   projectId: string;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   scoresFilter: FilterList;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   tracesFilter: FilterList;
   scoreScope: "traces_only" | "all";
   includeTrace: boolean;
@@ -3234,9 +3210,7 @@ export const _handleGetScoresCountForPublicApi = async ({
   apiVersion,
 }: {
   projectId: string;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   scoresFilter: FilterList;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   tracesFilter: FilterList;
   scoreScope: "traces_only" | "all";
   includeTrace: boolean;
@@ -3364,7 +3338,6 @@ function buildDynamicFilters(params: ListFilterParams): {
   query: string;
   params: Record<string, unknown>;
 } {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterList = new FilterList();
 
   type StringOptionFilterKey = Extract<
@@ -3405,7 +3378,6 @@ function buildDynamicFilters(params: ListFilterParams): {
     const values = params[key];
     if (values?.length) {
       filterList.push(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringOptionsFilter({
           clickhouseTable: "scores",
           field,
@@ -3418,7 +3390,6 @@ function buildDynamicFilters(params: ListFilterParams): {
   }
   if (params.fromTimestamp !== undefined)
     filterList.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new DateTimeFilter({
         clickhouseTable: "scores",
         field: "timestamp",
@@ -3429,7 +3400,6 @@ function buildDynamicFilters(params: ListFilterParams): {
     );
   if (params.toTimestamp !== undefined)
     filterList.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new DateTimeFilter({
         clickhouseTable: "scores",
         field: "timestamp",
@@ -3440,7 +3410,6 @@ function buildDynamicFilters(params: ListFilterParams): {
     );
   if (params.valueMin !== undefined)
     filterList.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new NumberFilter({
         clickhouseTable: "scores",
         field: "value",
@@ -3452,7 +3421,6 @@ function buildDynamicFilters(params: ListFilterParams): {
     );
   if (params.valueMax !== undefined)
     filterList.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new NumberFilter({
         clickhouseTable: "scores",
         field: "value",

@@ -79,7 +79,6 @@ export const resolveLegacyScoreFilterColumn = (
 // This function ensures that the user only selects valid columns from the clickhouse schema.
 // The filter property in this column needs to be zod verified.
 // User input for values (e.g. project_id = <value>) are sent to Clickhouse as parameters to prevent SQL injection
-/** @deprecated Builds legacy SQL-text filters. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export const createFilterFromFilterState = (
   filter: EventsTableFilterState,
   columnMapping: UiColumnMappings,
@@ -117,7 +116,6 @@ export const createFilterFromFilterState = (
 
     switch (frontEndFilter.type) {
       case "string":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new StringFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -127,7 +125,6 @@ export const createFilterFromFilterState = (
           emptyEqualsNull: column.emptyEqualsNull,
         });
       case "datetime":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new DateTimeFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -136,7 +133,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "stringOptions":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new StringOptionsFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -146,7 +142,6 @@ export const createFilterFromFilterState = (
           emptyEqualsNull: column.emptyEqualsNull,
         });
       case "categoryOptions":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new CategoryOptionsFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -156,7 +151,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "number":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new NumberFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -166,7 +160,6 @@ export const createFilterFromFilterState = (
           clickhouseTypeOverwrite: column.clickhouseTypeOverwrite,
         });
       case "arrayOptions":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new ArrayOptionsFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -175,7 +168,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "boolean":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new BooleanFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -184,7 +176,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "numberObject":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new NumberObjectFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -194,7 +185,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "booleanObject":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new BooleanObjectFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -204,7 +194,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "stringObject":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new StringObjectFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -214,7 +203,6 @@ export const createFilterFromFilterState = (
           tablePrefix: column.queryPrefix,
         });
       case "null":
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         return new NullFilter({
           clickhouseTable: column.clickhouseTableName,
           field: column.clickhouseSelect,
@@ -340,17 +328,12 @@ export function getProjectIdDefaultFilter(
   projectId: string,
   opts: { tracesPrefix: string },
 ): {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   tracesFilter: FilterList;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   scoresFilter: FilterList;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   observationsFilter: FilterList;
 } {
   return {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     tracesFilter: new FilterList([
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "traces",
         field: "project_id",
@@ -359,9 +342,7 @@ export function getProjectIdDefaultFilter(
         tablePrefix: opts.tracesPrefix,
       }),
     ]),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     scoresFilter: new FilterList([
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "scores",
         field: "project_id",
@@ -369,9 +350,7 @@ export function getProjectIdDefaultFilter(
         value: projectId,
       }),
     ]),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     observationsFilter: new FilterList([
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringFilter({
         clickhouseTable: "observations",
         field: "project_id",

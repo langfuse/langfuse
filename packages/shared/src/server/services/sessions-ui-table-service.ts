@@ -201,7 +201,6 @@ const getSessionsTableGeneric = async <T>(props: FetchSessionsTableProps) => {
   });
 
   tracesFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(filter, sessionCols, sessionsViewCols),
   );
 
@@ -210,18 +209,15 @@ const getSessionsTableGeneric = async <T>(props: FetchSessionsTableProps) => {
     .apply();
   const scoresFilterRes = scoresFilter.apply();
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const traceTimestampFilter: DateTimeFilter | undefined = tracesFilter.find(
     (f) =>
       f.field === "min_timestamp" &&
       (f.operator === ">=" || f.operator === ">"),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   const filters = [];
   if (traceTimestampFilter) {
     filters.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new DateTimeFilter({
         clickhouseTable: "traces",
         field: "timestamp",
@@ -241,7 +237,6 @@ const getSessionsTableGeneric = async <T>(props: FetchSessionsTableProps) => {
     .forEach((f) => filters.push(f));
 
   const singleTraceFilter =
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filters.length > 0 ? new FilterList(filters).apply() : undefined;
 
   const requiresScoresJoin =

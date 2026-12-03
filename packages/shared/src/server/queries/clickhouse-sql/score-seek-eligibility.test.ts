@@ -13,7 +13,6 @@ import {
 } from "./score-seek-eligibility";
 
 const projectIdFilter = () =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "project_id",
@@ -22,7 +21,6 @@ const projectIdFilter = () =>
   });
 
 const traceIdEq = (value = "trace-1") =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "trace_id",
@@ -32,7 +30,6 @@ const traceIdEq = (value = "trace-1") =>
   });
 
 const observationIdEq = (value: string, emptyEqualsNull = true) =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "observation_id",
@@ -43,7 +40,6 @@ const observationIdEq = (value: string, emptyEqualsNull = true) =>
   });
 
 const observationIdIn = (values: string[], emptyEqualsNull = true) =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringOptionsFilter({
     clickhouseTable: "scores",
     field: "observation_id",
@@ -54,7 +50,6 @@ const observationIdIn = (values: string[], emptyEqualsNull = true) =>
   });
 
 const nameIn = (values: string[]) =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringOptionsFilter({
     clickhouseTable: "scores",
     field: "name",
@@ -64,7 +59,6 @@ const nameIn = (values: string[]) =>
   });
 
 const idEq = (value = "id-1") =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "id",
@@ -74,7 +68,6 @@ const idEq = (value = "id-1") =>
   });
 
 const nameEq = (value = "accuracy") =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "name",
@@ -84,7 +77,6 @@ const nameEq = (value = "accuracy") =>
   });
 
 const sessionIdEq = (value = "sess-1") =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "session_id",
@@ -95,7 +87,6 @@ const sessionIdEq = (value = "sess-1") =>
   });
 
 const evaluatorIdEq = (value = "eval-1") =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringFilter({
     clickhouseTable: "scores",
     field: "evaluator_id",
@@ -106,7 +97,6 @@ const evaluatorIdEq = (value = "eval-1") =>
   });
 
 const evaluationRuleIdIn = (values: string[]) =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringOptionsFilter({
     clickhouseTable: "scores",
     field: "evaluation_rule_id",
@@ -117,7 +107,6 @@ const evaluationRuleIdIn = (values: string[]) =>
   });
 
 const environmentNoneOf = () =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringOptionsFilter({
     clickhouseTable: "scores",
     field: "environment",
@@ -127,7 +116,6 @@ const environmentNoneOf = () =>
   });
 
 const valueRange = () =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new NumberFilter({
     clickhouseTable: "scores",
     field: "value",
@@ -187,7 +175,6 @@ describe("isSeekEligibleFilter", () => {
   it("rejects trace_id 'contains' (not an index-prunable operator)", () => {
     expect(
       isSeekEligibleFilter(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringFilter({
           clickhouseTable: "scores",
           field: "trace_id",
@@ -202,7 +189,6 @@ describe("isSeekEligibleFilter", () => {
   it("rejects a null filter on an index column", () => {
     expect(
       isSeekEligibleFilter(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new NullFilter({
           clickhouseTable: "scores",
           field: "observation_id",
@@ -217,7 +203,6 @@ describe("isSeekEligibleFilter", () => {
 
 describe("scoreOnlyFiltersAreSeekEligible", () => {
   it("is eligible when trace_id = is ANDed with a non-prunable observation OR-null sibling", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const filters = new FilterList([
       projectIdFilter(),
       traceIdEq(),
@@ -229,13 +214,11 @@ describe("scoreOnlyFiltersAreSeekEligible", () => {
   it("is ineligible for environment-only / value-range filters", () => {
     expect(
       scoreOnlyFiltersAreSeekEligible(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([projectIdFilter(), environmentNoneOf()]),
       ),
     ).toBe(false);
     expect(
       scoreOnlyFiltersAreSeekEligible(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([projectIdFilter(), valueRange()]),
       ),
     ).toBe(false);
@@ -243,7 +226,6 @@ describe("scoreOnlyFiltersAreSeekEligible", () => {
 
   it("is ineligible for the bare project filter (no user predicate)", () => {
     expect(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       scoreOnlyFiltersAreSeekEligible(new FilterList([projectIdFilter()])),
     ).toBe(false);
   });

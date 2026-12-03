@@ -87,9 +87,7 @@ async function matchingObservationsQuery(
       ]),
   });
   queryBuilder.applyFilters(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new FilterList(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       createFilterFromFilterState(
         filterState.filter((filter) => filter.column === "traceName"),
         [

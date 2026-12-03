@@ -267,7 +267,6 @@ describe("buildEventsFullTableSplitQuery", () => {
 
 describe("ExperimentsAggregationQueryBuilder", () => {
   it("reads non propagated experiment-level attributes from experiment item root spans", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const { query } = new ExperimentsAggregationQueryBuilder({
       projectId: "test-project",
     })

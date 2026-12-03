@@ -230,7 +230,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
   filter: BaseQueryType,
   columnMapping: ApiColumnMapping[],
 ) {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterList = new FilterList();
 
   columnMapping.forEach((columnMapping) => {
@@ -249,8 +248,7 @@ export function convertApiProvidedFilterToClickhouseFilter(
           finalOperator &&
           typeof value === "string" &&
           ["<", "<=", ">", ">="].includes(finalOperator)
-            ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-              (filterInstance = new DateTimeFilter({
+            ? (filterInstance = new DateTimeFilter({
                 clickhouseTable: columnMapping.clickhouseTable,
                 field: columnMapping.clickhouseSelect,
                 operator: finalOperator as "<" | "<=" | ">" | ">=",
@@ -263,7 +261,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
         }
         case "ArrayOptionsFilter":
           if (Array.isArray(value) || typeof value === "string") {
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             filterInstance = new ArrayOptionsFilter({
               clickhouseTable: columnMapping.clickhouseTable,
               field: columnMapping.clickhouseSelect,
@@ -275,7 +272,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
           break;
         case "StringOptionsFilter":
           if (Array.isArray(value) || typeof value === "string") {
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             filterInstance = new StringOptionsFilter({
               clickhouseTable: columnMapping.clickhouseTable,
               field: columnMapping.clickhouseSelect,
@@ -298,7 +294,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
               parsedOperatorCategory.success &&
               typeof filter.key === "string"
             ) {
-              // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
               filterInstance = new CategoryOptionsFilter({
                 clickhouseTable: columnMapping.clickhouseTable,
                 field: columnMapping.clickhouseSelect,
@@ -313,7 +308,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
 
         case "StringFilter":
           if (typeof value === "string") {
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             filterInstance = new StringFilter({
               clickhouseTable: columnMapping.clickhouseTable,
               field: columnMapping.clickhouseSelect,
@@ -333,7 +327,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
           );
 
           if (parsedOperatorNum.success) {
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             filterInstance = new NumberFilter({
               clickhouseTable: columnMapping.clickhouseTable,
               field: columnMapping.clickhouseSelect,
@@ -346,7 +339,6 @@ export function convertApiProvidedFilterToClickhouseFilter(
         }
         case "BooleanFilter":
           if (typeof value === "boolean") {
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             filterInstance = new BooleanFilter({
               clickhouseTable: columnMapping.clickhouseTable,
               field: columnMapping.clickhouseSelect,
@@ -405,12 +397,9 @@ export function deriveFilters<T extends BaseQueryType>(
   advancedFilters: EventsTableFilterState | undefined,
   uiColumnDefinitions: UiColumnMappings,
   columnDefinitions?: ColumnDefinition[],
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): FilterList {
   // Start with advanced filters converted to FilterList
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const filterList = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       advancedFilters ?? [],
       uiColumnDefinitions,

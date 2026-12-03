@@ -458,9 +458,7 @@ export const buildEventsFilterOptionColumnQuery = (params: {
 
   const column = normalizeEventFilterOptionColumn(params.column);
   const definition = EVENTS_FILTER_OPTION_DEFINITIONS[column];
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       params.filter,
       eventsTableUiColumnDefinitions,
@@ -771,9 +769,7 @@ export const buildEventsMetadataValuesQuery = (params: {
   }
 
   const sampleRows = params.sampleRows ?? 0;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       params.filter,
       eventsTableUiColumnDefinitions,

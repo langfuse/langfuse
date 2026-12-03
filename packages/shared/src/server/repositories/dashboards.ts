@@ -33,7 +33,6 @@ const extractEnvironmentFilterFromFilters = (
 };
 
 const convertEnvFilterToClickhouseFilter = (filter: FilterState) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   return createFilterFromFilterState(filter, [
     {
       clickhouseSelect: "environment",
@@ -50,20 +49,16 @@ export const getScoreAggregate = async (
 ) => {
   const { envFilter, remainingFilters } =
     extractEnvironmentFilterFromFilters(filter);
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const environmentFilter = new FilterList(
     convertEnvFilterToClickhouseFilter(envFilter),
   ).apply();
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(remainingFilters, dashboardColumnDefinitions),
   );
 
   const timeFilter = chFilter.find(
     (f) =>
       f.field === "timestamp" && (f.operator === ">=" || f.operator === ">"),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   const chFilterApplied = chFilter.apply();
@@ -117,13 +112,10 @@ export const getObservationCostByTypeByTime = async (
 ) => {
   const { envFilter, remainingFilters } =
     extractEnvironmentFilterFromFilters(filter);
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const environmentFilter = new FilterList(
     convertEnvFilterToClickhouseFilter(envFilter),
   ).apply();
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(remainingFilters, dashboardColumnDefinitions),
   );
 
@@ -136,7 +128,6 @@ export const getObservationCostByTypeByTime = async (
           f.clickhouseTable === "observations" &&
           f.field.includes("start_time") &&
           (f.operator === ">=" || f.operator === ">"),
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       ) as DateTimeFilter | undefined)
     : undefined;
 
@@ -214,13 +205,10 @@ export const getObservationUsageByTypeByTime = async (
 ) => {
   const { envFilter, remainingFilters } =
     extractEnvironmentFilterFromFilters(filter);
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const environmentFilter = new FilterList(
     convertEnvFilterToClickhouseFilter(envFilter),
   ).apply();
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const chFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(remainingFilters, dashboardColumnDefinitions),
   );
 
@@ -233,7 +221,6 @@ export const getObservationUsageByTypeByTime = async (
           f.clickhouseTable === "observations" &&
           f.field.includes("start_time") &&
           (f.operator === ">=" || f.operator === ">"),
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       ) as DateTimeFilter | undefined)
     : undefined;
 

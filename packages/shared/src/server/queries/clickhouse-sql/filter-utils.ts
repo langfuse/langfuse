@@ -11,12 +11,10 @@ function isTimeFilter(
   tableName: "events_proto" | "traces" = "events_proto",
   fieldName: "start_time" | "timestamp" = "start_time",
   prefix?: "e" | "t",
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): filter is DateTimeFilter {
   const field = filter.field.replaceAll('"', "");
   const expectedField = prefix ? `${prefix}.${fieldName}` : fieldName;
   return (
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filter instanceof DateTimeFilter &&
     (tableName === "events_proto"
       ? filter.clickhouseTable.startsWith("events_")
@@ -30,7 +28,6 @@ function isTimeFilter(
  * Common pattern: find time filter and convert to ClickHouse DateTime format
  */
 export function extractTimeFilter(
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList,
   tableName: "events_proto" | "traces" = "events_proto",
   fieldName: "start_time" | "timestamp" = "start_time",
@@ -43,7 +40,6 @@ export function extractTimeFilter(
   );
 
   return timeFilter
-    ? // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
-      convertDateToClickhouseDateTime((timeFilter as DateTimeFilter).value)
+    ? convertDateToClickhouseDateTime((timeFilter as DateTimeFilter).value)
     : null;
 }

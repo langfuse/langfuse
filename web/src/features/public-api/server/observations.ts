@@ -50,7 +50,6 @@ function buildObservationsFilter(props: ObservationsApiQueryProps) {
   );
 
   filteredChFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "observations",
       field: "project_id",

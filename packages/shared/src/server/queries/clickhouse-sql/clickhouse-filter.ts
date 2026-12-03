@@ -53,7 +53,6 @@ const EVENTS_METADATA_MAP_FIELDS = new Set([
   "experiment_item_metadata",
 ]);
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class StringFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -191,7 +190,6 @@ export class StringFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class NumberFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -227,7 +225,6 @@ export class NumberFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class DateTimeFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -267,7 +264,6 @@ export class DateTimeFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class StringOptionsFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -340,7 +336,6 @@ export class StringOptionsFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class CategoryOptionsFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -398,7 +393,6 @@ export class CategoryOptionsFilter implements Filter {
 // For observations/traces tables: uses Map column (metadata)
 // For events tables (events_core, events_full): uses Array columns (metadata_names/metadata_values)
 // We can only filter efficiently on the first level of a json obj.
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class StringObjectFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -574,7 +568,6 @@ export class StringObjectFilter implements Filter {
 }
 
 // this is used when we want to filter multiple values on a clickhouse column which is also an array
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class ArrayOptionsFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -622,7 +615,6 @@ export class ArrayOptionsFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class NullFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -695,7 +687,6 @@ export class NullFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class NumberObjectFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -731,7 +722,6 @@ export class NumberObjectFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class BooleanObjectFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -770,7 +760,6 @@ export class BooleanObjectFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class BooleanFilter implements Filter {
   public clickhouseTable: string;
   public field: string;
@@ -802,7 +791,6 @@ export class BooleanFilter implements Filter {
   }
 }
 
-/** @deprecated Legacy SQL-text filter. Events: `fromFilterState` + `lowerEventsPredicate`; traces, observations, scores: none yet (query-ast README, "Migrating from the legacy builders"). */
 export class FilterList {
   private filters: Filter[];
 
@@ -819,12 +807,10 @@ export class FilterList {
   }
 
   filter(predicate: (filter: Filter) => boolean) {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     return new FilterList(this.filters.filter(predicate));
   }
 
   map(predicate: (filter: Filter) => Filter) {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     return new FilterList(this.filters.map(predicate));
   }
 
@@ -871,7 +857,6 @@ export class FilterList {
 const filterRequiresEventsFull = (filter: Filter): boolean => {
   if (
     !isFtsEventsTable(filter.clickhouseTable) ||
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filter instanceof NullFilter
   ) {
     return false;
@@ -887,6 +872,5 @@ const filterRequiresEventsFull = (filter: Filter): boolean => {
   return false;
 };
 
-// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export const filtersRequireEventsFull = (filters: FilterList): boolean =>
   filters.some(filterRequiresEventsFull);

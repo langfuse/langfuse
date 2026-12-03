@@ -22,11 +22,9 @@ const exactly200 = "a".repeat(200);
 const over200 = "a".repeat(500);
 
 const metadataString = (
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   operator: StringObjectFilter["operator"],
   value: string,
 ) =>
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   new StringObjectFilter({
     clickhouseTable: "events_core",
     field: "metadata",
@@ -105,9 +103,7 @@ describe("metadataFilterIsEventsCoreSafe", () => {
 });
 
 describe("filtersRequireEventsFull metadata routing", () => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const requires = (filter: StringObjectFilter | NumberObjectFilter) =>
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filtersRequireEventsFull(new FilterList([filter]));
 
   it("keeps a metadata `=` with a sub-200 param on events_core", () => {
@@ -120,7 +116,6 @@ describe("filtersRequireEventsFull metadata routing", () => {
     expect(requires(metadataString("starts with", exactly200))).toBe(false);
     expect(
       requires(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new NumberObjectFilter({
           clickhouseTable: "events_core",
           field: "metadata",
@@ -132,9 +127,7 @@ describe("filtersRequireEventsFull metadata routing", () => {
     ).toBe(false);
     expect(
       filtersRequireEventsFull(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([
-          // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
           new BooleanObjectFilter({
             clickhouseTable: "events_core",
             field: "metadata",
@@ -147,9 +140,7 @@ describe("filtersRequireEventsFull metadata routing", () => {
     ).toBe(false);
     expect(
       filtersRequireEventsFull(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([
-          // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
           new NullFilter({
             clickhouseTable: "events_core",
             field: "metadata",
@@ -183,9 +174,7 @@ describe("StringObjectFilter key presence/absence operators", () => {
   });
 
   it("compiles `is set` / `is not set` to mapContains() on map tables", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const mapFilter = (operator: StringObjectFilter["operator"]) =>
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringObjectFilter({
         clickhouseTable: "traces",
         field: "metadata",
@@ -203,12 +192,10 @@ describe("StringObjectFilter key presence/absence operators", () => {
 
   it("keeps presence/absence filters on events_core", () => {
     expect(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       filtersRequireEventsFull(new FilterList([metadataString("is set", "")])),
     ).toBe(false);
     expect(
       filtersRequireEventsFull(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([metadataString("is not set", "")]),
       ),
     ).toBe(false);
@@ -223,14 +210,12 @@ describe("NullFilter metadata filters on events tables", () => {
   ] as const)(
     "compiles `%s` null checks against `%s`",
     (field, namesColumn) => {
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       const isNullFilter = new NullFilter({
         clickhouseTable: "events_proto",
         field,
         operator: "is null",
         tablePrefix: "e",
       });
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       const isNotNullFilter = new NullFilter({
         clickhouseTable: "events_proto",
         field,
@@ -251,7 +236,6 @@ describe("NullFilter metadata filters on events tables", () => {
 
   it("lowers events tag null filters with empty() for every id that maps to tags", () => {
     for (const column of ["tags", "traceTags"]) {
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       const [filter] = createFilterFromFilterState(
         [{ column, type: "null", operator: "is null", value: "" }],
         eventsTableUiColumnDefinitions,
@@ -267,7 +251,6 @@ describe("NullFilter metadata filters on events tables", () => {
   });
 
   it("keeps null filters on legacy map tables unchanged", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const filter = new NullFilter({
       clickhouseTable: "traces",
       field: "metadata",
@@ -283,7 +266,6 @@ describe("NullFilter metadata filters on events tables", () => {
 
 describe("NullFilter metadata aliases through table mappings", () => {
   it("compiles experiment item metadata null filters against its names array", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     const [filter] = createFilterFromFilterState(
       [
         {
@@ -327,7 +309,6 @@ describe("StringObjectFilter empty-value rejection", () => {
 
 describe("filtersRequireEventsFull input/output routing", () => {
   const ioFilter = (field: "input" | "output") =>
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "events_core",
       field,
@@ -336,11 +317,9 @@ describe("filtersRequireEventsFull input/output routing", () => {
     });
 
   it("always forces events_full for input/output filters (truncated + no I/O FTS index)", () => {
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     expect(filtersRequireEventsFull(new FilterList([ioFilter("input")]))).toBe(
       true,
     );
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     expect(filtersRequireEventsFull(new FilterList([ioFilter("output")]))).toBe(
       true,
     );
@@ -351,9 +330,7 @@ describe("filtersRequireEventsFull input/output routing", () => {
       for (const operator of ["is null", "is not null"] as const) {
         expect(
           filtersRequireEventsFull(
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             new FilterList([
-              // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
               new NullFilter({
                 clickhouseTable: "events_core",
                 field,
@@ -370,9 +347,7 @@ describe("filtersRequireEventsFull input/output routing", () => {
   it("ignores filters on non-events tables", () => {
     expect(
       filtersRequireEventsFull(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([
-          // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
           new StringObjectFilter({
             clickhouseTable: "traces",
             field: "metadata",
@@ -388,7 +363,6 @@ describe("filtersRequireEventsFull input/output routing", () => {
   it("forces events_full if any filter in the list is truncation-sensitive", () => {
     expect(
       filtersRequireEventsFull(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new FilterList([
           metadataString("=", under200),
           metadataString("contains", "needle"),

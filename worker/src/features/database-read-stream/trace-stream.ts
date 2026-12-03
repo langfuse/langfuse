@@ -91,11 +91,9 @@ export const getTraceStream = async (props: {
   );
 
   // Build filters for traces
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const tracesFilter = new FilterList([]);
 
   tracesFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       [
         ...traceOnlyFilters,
@@ -113,9 +111,7 @@ export const getTraceStream = async (props: {
 
   const appliedTracesFilter = tracesFilter.apply();
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const scoresFilter = new FilterList([
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",

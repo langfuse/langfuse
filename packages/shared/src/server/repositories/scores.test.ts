@@ -113,9 +113,7 @@ describe("public score lists without dedup", () => {
     mockShouldSkipScoresDedup.mockReturnValue(skipDedup);
     await _handleGenerateScoresForPublicApi({
       projectId: "proj-1",
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       scoresFilter: new FilterList([]),
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       tracesFilter: new FilterList([]),
       scoreScope: "all",
       includeTrace: false,

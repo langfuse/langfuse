@@ -15,7 +15,6 @@ export const generateDailyMetrics = async ({
   pagination,
 }: {
   projectId: string;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList;
   pagination?: { limit: number; page: number };
 }) => {
@@ -29,7 +28,6 @@ export const generateDailyMetrics = async ({
       f.clickhouseTable === "traces" &&
       f.field.includes("timestamp") &&
       (f.operator === ">=" || f.operator === ">"),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   const hasNonTimestampsFilter =
@@ -146,7 +144,6 @@ export const getDailyMetricsCount = async ({
   filter,
 }: {
   projectId: string;
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   filter: FilterList;
 }) => {
   const tracesFilter = filter.filter((f) => f.clickhouseTable === "traces");

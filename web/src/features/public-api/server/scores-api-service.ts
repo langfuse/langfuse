@@ -161,7 +161,6 @@ const secureTraceFilterOptions = [
 function buildScoreFilters(
   props: ScoreQueryType,
   scoreDataTypes?: readonly ScoreDataTypeType[],
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 ): { scoresFilter: FilterList; tracesFilter: FilterList } {
   const scoresFilter = deriveFilters(
     props,
@@ -171,7 +170,6 @@ function buildScoreFilters(
     scoresTableCols,
   );
   scoresFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     new StringFilter({
       clickhouseTable: "scores",
       field: "project_id",
@@ -182,7 +180,6 @@ function buildScoreFilters(
 
   if (scoreDataTypes) {
     scoresFilter.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringOptionsFilter({
         clickhouseTable: "scores",
         field: "data_type",
@@ -203,7 +200,6 @@ function buildScoreFilters(
       ? props.environment
       : [props.environment];
     tracesFilter.push(
-      // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
       new StringOptionsFilter({
         clickhouseTable: "traces",
         field: "environment",

@@ -254,7 +254,6 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
     getProjectIdDefaultFilter(projectId, { tracesPrefix: "t" });
 
   tracesFilter.push(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     ...createFilterFromFilterState(
       filter,
       tracesTableUiColumnDefinitions,
@@ -264,18 +263,15 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
 
   const traceIdFilter = tracesFilter.find(
     (f) => f.clickhouseTable === "traces" && f.field === "id",
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as StringFilter | StringOptionsFilter | undefined;
 
   traceIdFilter
     ? scoresFilter.push(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringOptionsFilter({
           clickhouseTable: "scores",
           field: "trace_id",
           operator: "any of",
           values:
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             traceIdFilter instanceof StringFilter
               ? [traceIdFilter.value]
               : traceIdFilter.values,
@@ -284,13 +280,11 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
     : null;
   traceIdFilter
     ? observationsFilter.push(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new StringOptionsFilter({
           clickhouseTable: "observations",
           field: "trace_id",
           operator: "any of",
           values:
-            // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
             traceIdFilter instanceof StringFilter
               ? [traceIdFilter.value]
               : traceIdFilter.values,
@@ -303,7 +297,6 @@ async function getTracesTableGeneric(props: FetchTracesTableProps) {
   const timeStampFilter = tracesFilter.find(
     (f) =>
       f.field === "timestamp" && (f.operator === ">=" || f.operator === ">"),
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   ) as DateTimeFilter | undefined;
 
   const ordersByScoreData =

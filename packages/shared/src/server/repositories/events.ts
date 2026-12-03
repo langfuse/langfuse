@@ -2434,7 +2434,6 @@ function buildObservationsV2Query(
     ] as const) {
       if (!value) continue;
       baseBuilder.where(
-        // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
         new DateTimeFilter({
           clickhouseTable: "events_core",
           field: "start_time",
@@ -3072,9 +3071,7 @@ export const getEventsNumericStatsByFilterColumn = async (
     throw new Error(`Column ${columnId} is not supported for numeric stats`);
   }
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(
       filter,
       eventsTableUiColumnDefinitions,
@@ -3857,9 +3854,7 @@ export const getUsersFromEventsTable = async (
   limit?: number,
   offset?: number,
 ) => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(filter, usersFromEventsTableColumnDefinitions),
   );
   const appliedEventsFilter = eventsFilter.apply();
@@ -3899,9 +3894,7 @@ export const getUsersCountFromEventsTable = async (
   filter: FilterState,
   searchQuery?: string,
 ): Promise<{ totalCount: string }[]> => {
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(filter, usersFromEventsTableColumnDefinitions),
   );
   const appliedEventsFilter = eventsFilter.apply();
@@ -3950,9 +3943,7 @@ export const getUserMetricsFromEventsTable = async (
     return [];
   }
 
-  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const eventsFilter = new FilterList(
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     createFilterFromFilterState(filter, usersFromEventsTableColumnDefinitions),
   );
   const appliedEventsFilter = eventsFilter.apply();

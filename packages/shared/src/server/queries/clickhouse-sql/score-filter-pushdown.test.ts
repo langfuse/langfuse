@@ -34,7 +34,6 @@ const plan = (
   scoreDataRequirement: ScoreDataRequirement = "filter-only",
 ) =>
   planScoreFilterPushdown({
-    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     filters: new FilterList(filters),
     scoreDataRequirement,
   });
