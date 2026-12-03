@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import { singleAssignedRole } from "@/src/features/public-api/server/singleAssignedRole";
 
 const apiKeyCreationFields = {
   name: z.string().optional(),
@@ -56,9 +57,6 @@ export function apiKeyToResponse<
   return {
     ...apiKey,
     name: apiKey.note,
-    role:
-      roleAssignments.length === 1
-        ? (roleAssignments[0]?.systemRole ?? null)
-        : null,
+    role: singleAssignedRole(roleAssignments),
   };
 }
