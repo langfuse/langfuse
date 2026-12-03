@@ -40,6 +40,7 @@ import type {
   UpdateRuleInput,
 } from "./ruleTypes";
 import * as evaluatorRepository from "../evaluators/evaluatorRepository";
+import type { EvaluatorDefinition } from "../evaluators/evaluatorTypes";
 import {
   assertActiveRuleLimitNotExceeded,
   assertEnabledRuleHasAssignments,
@@ -960,50 +961,49 @@ export class RuleService {
   }
 }
 
-/** Rules that inherit the evaluator's latest mapping but can't read it from their target. */
-export async function listInheritingRuleWarnings(params: {
-  prisma: PrismaClient;
+/** Rejects an evaluator mapping that enabled rules inheriting it can't read. */
+export async function assertInheritingRulesCanReadMapping(params: {
+  prisma: repository.RulePrisma;
   projectId: string;
-  evaluator: {
-    id: string;
-    type: EvalTemplateType;
-    versions: { variableMapping: unknown }[];
-  };
+  evaluatorId: string;
+  definition: EvaluatorDefinition;
   visibility?: repository.RuleVisibility;
-}): Promise<
-  {
-    evaluationRuleId: string;
-    evaluationRuleName: string;
-    enabled: boolean;
-    message: string;
-  }[]
-> {
-  const { evaluator } = params;
-  const latestVersion = evaluator.versions[0];
-  if (evaluator.type === EvalTemplateType.CODE || !latestVersion) return [];
+}) {
+  const { definition } = params;
+  if (definition.type === EvalTemplateType.CODE) return;
+  // Every rule is checked; visibility only decides which names the error may show.
   const assignments = await repository.listRulesForEvaluator({
     prisma: params.prisma,
     projectId: params.projectId,
-    evaluatorId: evaluator.id,
-    visibility: params.visibility,
+    evaluatorId: params.evaluatorId,
+    visibility: { includeTraceTranscriptRules: true },
   });
-  return rulesNeedingOverride(
+  const brokenRules = rulesNeedingOverride(
     prepareModernRuleVariableMapping(
-      latestVersion.variableMapping,
-      evaluator.type,
+      definition.variableMapping,
+      definition.type,
     ).defaultVariableMapping,
     assignments.filter(
-      ({ evaluationRule }) => !isLegacyEvalTarget(evaluationRule.targetObject),
+      ({ evaluationRule }) =>
+        evaluationRule.enabled &&
+        !isLegacyEvalTarget(evaluationRule.targetObject),
     ),
-  ).map((rule) => ({
-    evaluationRuleId: rule.id,
-    evaluationRuleName: rule.name,
-    enabled: rule.enabled,
-    message:
-      rule.targetObject === TopicsTargetObject
-        ? `Rule "${rule.name}" targets traces, but this evaluator maps observation variables. Add a variableMapping override on this rule.`
-        : `Rule "${rule.name}" targets observations, but this evaluator maps trace variables. Add a variableMapping override on this rule.`,
-  }));
+  );
+  if (brokenRules.length === 0) return;
+  const visibleNames = brokenRules.flatMap(({ name, targetObject }) =>
+    targetObject === TopicsTargetObject &&
+    !params.visibility?.includeTraceTranscriptRules
+      ? []
+      : [`"${name}"`],
+  );
+  const hiddenCount = brokenRules.length - visibleNames.length;
+  const ruleList =
+    visibleNames.length === 0
+      ? ""
+      : `: ${visibleNames.join(", ")}${hiddenCount > 0 ? ` and ${hiddenCount} more` : ""}`;
+  throw new InvalidRequestError(
+    `This variable mapping breaks enabled rules that inherit it${ruleList}. Set an override mapping on each rule, or disable or detach it, then save again.`,
+  );
 }
 
 type StoredRule = NonNullable<Awaited<ReturnType<typeof repository.findRule>>>;

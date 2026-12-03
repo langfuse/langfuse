@@ -54,7 +54,7 @@ import {
   assertEvaluatorConfigurationValid,
   getDecisionModelConfigurationError,
 } from "./evaluatorValidation";
-import { listInheritingRuleWarnings } from "../rules/ruleService";
+import { assertInheritingRulesCanReadMapping } from "../rules/ruleService";
 import type { RuleVisibility } from "../rules/ruleRepository";
 
 type SuggestEvaluatorTextParams = {
@@ -434,6 +434,7 @@ export class EvaluatorService {
         createdByUserId,
         forceNewVersion: options?.forceNewVersion ?? false,
         block,
+        ruleVisibility: options?.ruleVisibility,
       }),
     );
     await invalidateProjectEvalConfigCaches(input.projectId);
@@ -442,20 +443,7 @@ export class EvaluatorService {
       projectId: input.projectId,
       evaluatorId: evaluator.id,
     });
-    const warnings = await listInheritingRuleWarnings({
-      prisma: this.prisma,
-      projectId: input.projectId,
-      evaluator,
-      visibility: options?.ruleVisibility,
-    }).catch((error) => {
-      logger.error("Evaluator update warning lookup failed", {
-        projectId: input.projectId,
-        evaluatorId: evaluator.id,
-        error,
-      });
-      return [];
-    });
-    return { ...normalizeEvaluatorPromptMessages(evaluator), warnings };
+    return normalizeEvaluatorPromptMessages(evaluator);
   }
 
   async patch(input: PatchEvaluatorInput, createdByUserId: string | null) {
@@ -846,6 +834,12 @@ async function patchEvaluator(params: {
       input.definition,
     );
     if (definitionChanged) {
+      await assertInheritingRulesCanReadMapping({
+        prisma: tx,
+        projectId: input.projectId,
+        evaluatorId: input.evaluatorId,
+        definition: input.definition,
+      });
       await repository.appendEvaluatorVersion({
         tx,
         evaluatorId: input.evaluatorId,
@@ -879,6 +873,7 @@ async function updateEvaluator(params: {
   createdByUserId: string | null;
   forceNewVersion: boolean;
   block: Awaited<ReturnType<typeof validateEvaluatorForPersistence>>;
+  ruleVisibility?: RuleVisibility;
 }) {
   const { tx, input, createdByUserId } = params;
   const current = await repository.findEvaluator({
@@ -906,6 +901,16 @@ async function updateEvaluator(params: {
     name: input.name,
     description: input.description,
   });
+
+  if (definitionChanged) {
+    await assertInheritingRulesCanReadMapping({
+      prisma: tx,
+      projectId: input.projectId,
+      evaluatorId: input.evaluatorId,
+      definition: input.definition,
+      visibility: params.ruleVisibility,
+    });
+  }
 
   // Name-based upserts from the unstable API preserve every write as a new
   // version. Stable ID-based updates only version actual definition changes.
