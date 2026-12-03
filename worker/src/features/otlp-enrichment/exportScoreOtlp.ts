@@ -978,17 +978,47 @@ async function exportViaBridge(
   return true;
 }
 
+/** A later signal failed after an earlier one had already accepted the run cost. */
+class OtlpPartialExportError extends Error {
+  readonly costAccepted: boolean;
+
+  constructor(message: string, costAccepted: boolean) {
+    super(message);
+    this.name = "OtlpPartialExportError";
+    this.costAccepted = costAccepted;
+  }
+}
+
+function runCostOnLogs(
+  cfg: IntegrationRow,
+  payload: OtlpEnrichmentScorePayload,
+): boolean {
+  return Boolean(
+    cfg.exportCost && cfg.signalLogs && hasCostUsd(payload.costUsd),
+  );
+}
+
+function runCostOnTraces(
+  cfg: IntegrationRow,
+  payload: OtlpEnrichmentScorePayload,
+): boolean {
+  return Boolean(
+    cfg.exportCost && cfg.signalTraces && hasCostUsd(payload.costUsd),
+  );
+}
+
 async function exportDirectOtlp(
   cfg: IntegrationRow,
   payload: OtlpEnrichmentScorePayload,
   appCtx?: AppResourceContext,
-): Promise<void> {
+): Promise<{ costAccepted: boolean }> {
   const headers = await decryptHeaders(cfg.encryptedHeaders);
   const protocol = normalizeOtlpProtocol(cfg.protocol);
   const resolved =
     appCtx ??
     (await resolveAppResourceContext(payload));
   const logSpecs = buildLogSpecs(cfg, payload, resolved.rootSpanId);
+  let costAccepted = false;
 
   // Gate: buildLogSpecs is empty when signalLogs is off (logs-only | all).
   if (logSpecs.length > 0) {
@@ -1009,6 +1039,7 @@ async function exportDirectOtlp(
         `OTLP logs HTTP ${result.status}: ${result.text.slice(0, 200)}`,
       );
     }
+    if (runCostOnLogs(cfg, payload)) costAccepted = true;
   }
 
   if (willExportMetrics(cfg)) {
@@ -1025,15 +1056,24 @@ async function exportDirectOtlp(
       body,
     );
     if (!result.ok) {
-      throw new Error(
+      throw new OtlpPartialExportError(
         `OTLP metrics HTTP ${result.status}: ${result.text.slice(0, 200)}`,
+        costAccepted,
       );
     }
   }
 
   // Hub mode: re-export observation tree for evaluated traceId as /v1/traces.
   if (willExportTraces(cfg) && payload.traceId) {
-    const tree = await buildObservationTreeSpans(payload, cfg);
+    let tree: Awaited<ReturnType<typeof buildObservationTreeSpans>>;
+    try {
+      tree = await buildObservationTreeSpans(payload, cfg);
+    } catch (e) {
+      throw new OtlpPartialExportError(
+        e instanceof Error ? e.message : "OTLP traces failed",
+        costAccepted,
+      );
+    }
     if (tree && tree.spans.length > 0) {
       const body =
         protocol === "http/json"
@@ -1048,10 +1088,12 @@ async function exportDirectOtlp(
         body,
       );
       if (!result.ok) {
-        throw new Error(
+        throw new OtlpPartialExportError(
           `OTLP traces HTTP ${result.status}: ${result.text.slice(0, 200)}`,
+          costAccepted,
         );
       }
+      if (runCostOnTraces(cfg, payload)) costAccepted = true;
     } else {
       logger.debug(
         "otlp-enrichment: signalTraces on but no observation tree to export",
@@ -1059,6 +1101,8 @@ async function exportDirectOtlp(
       );
     }
   }
+
+  return { costAccepted };
 }
 
 export async function exportScoreOtlpEnrichment(
@@ -1123,10 +1167,15 @@ export async function exportScoreOtlpEnrichment(
     const appCtx = await resolveAppResourceContext(enriched);
 
     try {
-      await exportDirectOtlp(cfgWithTraces, enriched, appCtx);
+      const direct = await exportDirectOtlp(cfgWithTraces, enriched, appCtx);
       await markOk(payload.projectId);
-      return { costEmitted: allowCost };
+      return { costEmitted: allowCost || direct.costAccepted };
     } catch (directErr) {
+      // Logs (or an earlier signal) already handed the collector the run cost.
+      // Bridging or the next score would record that USD amount again.
+      const costAccepted =
+        directErr instanceof OtlpPartialExportError && directErr.costAccepted;
+      if (costAccepted) throw directErr;
       logger.warn(
         "otlp-enrichment: direct OTLP failed, trying bridge fallback",
         directErr,
@@ -1144,7 +1193,9 @@ export async function exportScoreOtlpEnrichment(
       payload.projectId,
       e instanceof Error ? e.message : "export failed",
     );
-    return skipped;
+    const costAccepted =
+      e instanceof OtlpPartialExportError && e.costAccepted;
+    return { costEmitted: costAccepted };
   }
 }
 

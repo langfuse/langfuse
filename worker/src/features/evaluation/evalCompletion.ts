@@ -104,8 +104,9 @@ export async function completeEvalExecution({
   // Fire-and-forget so eval latency is not blocked by the collector.
   // Prefer cost from eval metadata; the exporter falls back to ClickHouse
   // when exportCost is on and metadata omits totalCost/costUsd.
-  // The run cost goes on the first score that is actually exported.
-  // A name filter can drop an earlier score; that score must not consume it.
+  // The run cost goes on the first score whose collector post accepts it.
+  // A filtered score does not consume it. A later failed signal does not
+  // release it once /v1/logs (or hub traces) has already accepted it.
   // comment → langfuse_eval_comment (empty string when null).
   const costFromMeta = (() => {
     const raw =
