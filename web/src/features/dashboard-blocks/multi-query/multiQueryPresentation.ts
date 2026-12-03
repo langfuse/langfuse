@@ -55,7 +55,7 @@ export function prepareMultiQueryUnitVisualization(
           value,
           valueFormatter: multiQueryNumberFormatter(
             unit,
-            series.some((item) => isFormulaSeriesId(item.id)),
+            isFormulaSeriesId(rows[0]?.seriesId ?? ""),
           ),
         };
   }

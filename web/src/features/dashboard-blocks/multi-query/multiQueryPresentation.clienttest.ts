@@ -144,6 +144,41 @@ describe("multi-query value presentation", () => {
     );
     expect(actualZero).toMatchObject({ type: "number", value: 0 });
   });
+
+  it("keeps a query's precision on a big number that also has a formula series", () => {
+    const config = createMultiQueryTab();
+    config.display.chartType = "NUMBER";
+    const series: MultiQuerySeries = {
+      id: "a.score",
+      label: "Quality",
+      unit: undefined,
+      aggregation: "avg",
+      color: "blue",
+      fillColor: "lightblue",
+    };
+    const row: MultiQueryValue = {
+      seriesId: series.id,
+      queryId: "a",
+      metricId: "score",
+      queryLabel: "Quality",
+      metricLabel: "Average value",
+      time: null,
+      dimensions: {},
+      unit: undefined,
+      value: 0.004,
+    };
+    const view = prepareMultiQueryUnitVisualization(
+      config,
+      [series, { ...series, id: "formula:f", label: "Scaled" }],
+      [row],
+      { visualization: { type: "empty" } },
+    );
+    const formatter =
+      view.type === "number" && "valueFormatter" in view
+        ? view.valueFormatter
+        : undefined;
+    expect(formatter?.(0.004, { style: "compact" }).main).toBe("0.004");
+  });
 });
 
 it("shows the empty population when a comparison contains only zero record counts", () => {

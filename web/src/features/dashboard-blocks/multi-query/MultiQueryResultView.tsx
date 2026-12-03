@@ -354,7 +354,8 @@ function MultiQueryUnitChart({
     config: colors,
     metricFormatter: multiQueryFormatter(
       unit,
-      series.some((item) => isFormulaSeriesId(item.id)),
+      // One formatter serves the whole chart, so a query plotted beside a formula keeps its precision.
+      series.every((item) => isFormulaSeriesId(item.id)),
     ),
     missingValue: chartData.missingValue,
     legendPosition: "none",

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 
@@ -9,6 +10,8 @@ export function MultiQueryRowLimit({
   tab: MultiQueryTab;
   onChange: (tab: MultiQueryTab) => void;
 }) {
+  // Text being typed. Only whole numbers from 1 to 1000 reach the chart, so an empty field cannot block saving.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="flex min-w-0 items-center gap-2 text-sm">
       <span className="text-muted-foreground">
@@ -20,13 +23,14 @@ export function MultiQueryRowLimit({
           type="number"
           min={1}
           max={1000}
-          value={tab.display.rowLimit ?? 100}
-          onChange={(e) =>
-            onChange({
-              ...tab,
-              display: { ...tab.display, rowLimit: Number(e.target.value) },
-            })
-          }
+          value={draft ?? tab.display.rowLimit ?? 100}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const rowLimit = Number(e.target.value);
+            if (Number.isInteger(rowLimit) && rowLimit >= 1 && rowLimit <= 1000)
+              onChange({ ...tab, display: { ...tab.display, rowLimit } });
+          }}
+          onBlur={() => setDraft(null)}
         />
       </span>
     </label>
