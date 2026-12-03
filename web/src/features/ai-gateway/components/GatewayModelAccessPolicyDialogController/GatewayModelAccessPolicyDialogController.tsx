@@ -245,6 +245,7 @@ function PolicyDialogContent({
           name: values.name,
           allowedModels: values.allowedModels,
           onlyPricedModels: values.onlyPricedModels,
+          expectedUpdatedAt: state.policy.updatedAt,
           assignments,
         });
       }

@@ -96,6 +96,7 @@ export type GatewayModelAccessPolicyRow = {
   name: string;
   allowedModels: string[];
   onlyPricedModels: boolean;
+  updatedAt: Date;
   assignments: GatewayModelAccessPolicyAssignment[];
 };
 

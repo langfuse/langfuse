@@ -424,7 +424,7 @@ describe("AI Gateway model access policies", () => {
       }),
     ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
 
-    // A new default policy can be created once none exists.
+    // A new default policy can be created once none exists, and stale updates are rejected.
     const restoredDefault =
       await adminCaller.aiGateway.modelAccessPolicies.create({
         orgId,
@@ -432,6 +432,26 @@ describe("AI Gateway model access policies", () => {
         allowedModels: ["openai-new:gpt-4o-mini"],
         assignments: [{ scope: "ORGANIZATION" }],
       });
+    await adminCaller.aiGateway.modelAccessPolicies.update({
+      orgId,
+      id: restoredDefault.id,
+      name: "Baseline",
+      allowedModels: ["openai-new:gpt-4o*"],
+      expectedUpdatedAt: restoredDefault.updatedAt,
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    await expect(
+      adminCaller.aiGateway.modelAccessPolicies.update({
+        orgId,
+        id: restoredDefault.id,
+        name: "Baseline",
+        allowedModels: ["*"],
+        expectedUpdatedAt: restoredDefault.updatedAt,
+        assignments: [{ scope: "ORGANIZATION" }],
+      }),
+    ).rejects.toThrow(
+      "This policy changed while the dialog was open. Reload and try again.",
+    );
     const afterRestore = await adminCaller.aiGateway.modelAccessPolicies.list({
       orgId,
     });

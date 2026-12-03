@@ -54,6 +54,8 @@ export type GatewayApiKeyAuthContext = Omit<
 > & {
   connection: CachedResolveContext["connections"][number] | null;
   providerModel: string | null;
+  /** True when the caller's policy requires a price check that was deferred to run alongside rate limiting. */
+  requiresModelPriceCheck?: boolean;
 };
 
 type GatewayApiKeyAuthenticatorConfig = {
@@ -83,6 +85,8 @@ export class GatewayApiKeyAuthenticator {
     fastHashedSecretKey: string;
     apiFormat: GatewayApiFormat;
     model: string;
+    /** Defer the `onlyPricedModels` check so /resolve can run it in parallel with rate limiting. */
+    deferModelPriceCheck?: boolean;
   }): Promise<GatewayApiKeyAuthContext> {
     const context = await this.authenticateKey(params);
     const route = this.modelRoutingService.resolve(
@@ -95,6 +99,7 @@ export class GatewayApiKeyAuthenticator {
     if (!route) {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
+    let requiresModelPriceCheck = false;
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
     if (route.connection) {
@@ -124,16 +129,12 @@ export class GatewayApiKeyAuthenticator {
         policyVerdict === "needs_price" &&
         !providerReportsBilledCost(route.connection.provider)
       ) {
-        const prices = await findOrganizationModelPrices({
-          organizationId: context.organizationId,
-          models: [route.providerModel],
-          prismaClient: this.prisma,
-        });
-        if (!Object.hasOwn(prices, route.providerModel)) {
-          throw new GatewayControlPlaneError(
-            "Model is not allowed for this provider connection",
-            403,
-            "model_not_allowed",
+        if (params.deferModelPriceCheck) {
+          requiresModelPriceCheck = true;
+        } else {
+          await this.assertModelPriced(
+            context.organizationId,
+            route.providerModel,
           );
         }
       }
@@ -143,7 +144,43 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: route.providerModel,
       connection: route.connection,
+      requiresModelPriceCheck,
     };
+  }
+
+  /**
+   * Verifies `onlyPricedModels` when deferred from `authenticateRequest`.
+   * Starts immediately so /resolve can run it alongside rate limiting.
+   */
+  verifyModelPrice(context: GatewayApiKeyAuthContext): Promise<void> {
+    if (!context.requiresModelPriceCheck || !context.providerModel) {
+      return Promise.resolve();
+    }
+    const check = this.assertModelPriced(
+      context.organizationId,
+      context.providerModel,
+    );
+    // Avoid an unhandled rejection if rate limiting rejects before callers await this.
+    check.catch(() => {});
+    return check;
+  }
+
+  private async assertModelPriced(
+    organizationId: string,
+    providerModel: string,
+  ): Promise<void> {
+    const prices = await findOrganizationModelPrices({
+      organizationId,
+      models: [providerModel],
+      prismaClient: this.prisma,
+    });
+    if (!Object.hasOwn(prices, providerModel)) {
+      throw new GatewayControlPlaneError(
+        "Model is not allowed for this provider connection",
+        403,
+        "model_not_allowed",
+      );
+    }
   }
 
   async authenticateModelsRequest(params: {

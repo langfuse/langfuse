@@ -240,8 +240,39 @@ export class GatewayModelAccessPolicyRepository {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    expectedUpdatedAt?: Date;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
   }) {
+    if (params.expectedUpdatedAt !== undefined) {
+      const result = await this.prisma.gatewayModelAccessPolicy.updateMany({
+        where: {
+          id: params.id,
+          organizationId: params.organizationId,
+          updatedAt: params.expectedUpdatedAt,
+        },
+        data: {
+          name: params.name,
+          allowedModels: params.allowedModels,
+          onlyPricedModels: params.onlyPricedModels,
+          updatedAt: new Date(),
+        },
+      });
+      if (result.count === 0) return null;
+      await this.prisma.gatewayModelAccessPolicyAssignment.deleteMany({
+        where: { policyId: params.id, organizationId: params.organizationId },
+      });
+      await this.prisma.gatewayModelAccessPolicyAssignment.createMany({
+        data: params.assignments.map((assignment) => ({
+          policyId: params.id,
+          ...toAssignmentCreateData(params.organizationId, assignment),
+        })),
+      });
+      return this.findById({
+        organizationId: params.organizationId,
+        id: params.id,
+      });
+    }
+
     await this.prisma.gatewayModelAccessPolicyAssignment.deleteMany({
       where: { policyId: params.id, organizationId: params.organizationId },
     });
@@ -280,6 +311,13 @@ export class GatewayModelAccessPolicyRepository {
           ...toAssignmentCreateData(params.organizationId, assignment),
         })),
       ),
+    });
+    await this.prisma.gatewayModelAccessPolicy.updateMany({
+      where: {
+        organizationId: params.organizationId,
+        id: { in: params.ids },
+      },
+      data: { updatedAt: new Date() },
     });
     return this.findByIds({
       organizationId: params.organizationId,

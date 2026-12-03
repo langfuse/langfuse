@@ -156,6 +156,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: policyNameSchema,
         allowedModels: GatewayModelAccessPolicyPatternsSchema,
         onlyPricedModels: z.boolean().default(false),
+        expectedUpdatedAt: z.date().optional(),
         assignments: GatewayModelAccessPolicyAssignmentsInputSchema,
       }),
     )
@@ -172,6 +173,7 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: input.name,
         allowedModels: input.allowedModels,
         onlyPricedModels: input.onlyPricedModels,
+        expectedUpdatedAt: input.expectedUpdatedAt,
         assignments: input.assignments,
         session: ctx.session,
       });

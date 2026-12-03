@@ -253,6 +253,7 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    expectedUpdatedAt?: Date;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     session: OrgAuthedContext["session"];
   }) {
@@ -288,14 +289,21 @@ export class GatewayModelAccessPolicyService {
         assignments,
         params.id,
       );
-      return repo.update({
+      const saved = await repo.update({
         organizationId: params.organizationId,
         id: params.id,
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
+        expectedUpdatedAt: params.expectedUpdatedAt,
         assignments,
       });
+      if (!saved) {
+        throw new LangfuseConflictError(
+          "This policy changed while the dialog was open. Reload and try again.",
+        );
+      }
+      return saved;
     });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
@@ -627,6 +635,7 @@ function toPolicyDto(
     name: row.name,
     allowedModels: toStoredPatterns(row.allowedModels),
     onlyPricedModels: row.onlyPricedModels,
+    updatedAt: row.updatedAt,
     assignments: row.assignments.map(
       (assignment): GatewayModelAccessPolicyAssignment => {
         switch (assignment.scope) {

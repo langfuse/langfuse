@@ -51,12 +51,27 @@ describe("getGatewayModelPatternSuggestions", () => {
     ]);
   });
 
-  it("maps * and 'all models' queries to the all-models option instead of a raw * pattern", () => {
+  it("maps * and 'all models' queries to the all-models option without clearing existing API key patterns", () => {
     expect(getGatewayModelPatternSuggestions("*", enabledModels, [])).toEqual([
       { kind: "all-models", pattern: null },
     ]);
     expect(
       getGatewayModelPatternSuggestions("all", enabledModels, [])[0],
     ).toEqual({ kind: "all-models", pattern: null });
+    // API key fields (`allowAllModelsWhenNonEmpty: false`) do not offer `all-models`
+    // while patterns are already set so Enter cannot wipe existing excludes.
+    expect(
+      getGatewayModelPatternSuggestions("*", enabledModels, ["-*opus*"]),
+    ).toEqual([{ kind: "typed-pattern", pattern: "*" }]);
+    expect(
+      getGatewayModelPatternSuggestions("al", enabledModels, ["-*opus*"]),
+    ).not.toContainEqual({ kind: "all-models", pattern: null });
+    // Policy fields (`allowAllModelsWhenNonEmpty: true`) still offer `all-models`
+    // so admins can add `*` alongside excludes.
+    expect(
+      getGatewayModelPatternSuggestions("*", enabledModels, ["-*opus*"], {
+        allowAllModelsWhenNonEmpty: true,
+      }),
+    ).toEqual([{ kind: "all-models", pattern: null }]);
   });
 });

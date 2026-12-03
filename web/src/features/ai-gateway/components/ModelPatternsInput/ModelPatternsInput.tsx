@@ -78,6 +78,7 @@ export function ModelPatternsInput({
       query,
       enabledModels,
       patterns,
+      { allowAllModelsWhenNonEmpty: !emptyRepresentsAll },
     );
     return suggestions.map((suggestion) => ({
       value: suggestion.pattern ?? ALL_MODELS_VALUE,

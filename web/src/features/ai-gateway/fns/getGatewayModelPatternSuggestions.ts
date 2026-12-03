@@ -26,7 +26,10 @@ export function getGatewayModelPatternSuggestions(
   query: string,
   enabledModels: GatewayEnabledModels,
   patterns: readonly string[],
+  options?: { allowAllModelsWhenNonEmpty?: boolean },
 ): GatewayModelPatternSuggestion[] {
+  const canSuggestAllModels =
+    patterns.length === 0 || (options?.allowAllModelsWhenNonEmpty ?? false);
   const excludes = patterns.filter(isGatewayModelExcludePattern);
   const suggestableModels = enabledModels.models.filter((model) =>
     matchesGatewayModelPatterns(excludes, model.slug),
@@ -64,14 +67,17 @@ export function getGatewayModelPatternSuggestions(
   }
   const typedPattern = toTypedGatewayModelPattern(trimmed);
   if (typedPattern === null) return [];
-  if (typedPattern === "*") {
+  if (typedPattern === "*" && canSuggestAllModels) {
     return [{ kind: "all-models" as const, pattern: null }];
   }
 
   const needle = term.toLowerCase();
   const hasWildcard = term.includes("*");
   const allModelsMatch =
-    !prefix && needle.length >= 2 && "all models".startsWith(needle)
+    canSuggestAllModels &&
+    !prefix &&
+    needle.length >= 2 &&
+    "all models".startsWith(needle)
       ? [{ kind: "all-models" as const, pattern: null }]
       : [];
   const connections = connectionNames

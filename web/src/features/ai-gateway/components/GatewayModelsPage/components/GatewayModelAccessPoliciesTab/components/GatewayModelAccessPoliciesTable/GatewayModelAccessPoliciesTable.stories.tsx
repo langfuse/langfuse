@@ -12,11 +12,14 @@ const selectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow> = {
   cell: () => null,
 };
 
+const STORY_UPDATED_AT = new Date("2026-12-03T12:00:00.000Z");
+
 const defaultUnrestrictedRow: GatewayModelAccessPolicyRow = {
   id: "pol-default",
   name: "Default",
   allowedModels: ["*"],
   onlyPricedModels: true,
+  updatedAt: STORY_UPDATED_AT,
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone (default)" },
   ],
@@ -27,6 +30,7 @@ const defaultRestrictedRow: GatewayModelAccessPolicyRow = {
   name: "Default",
   allowedModels: ["*", "-openai-prod:o3*", "-anthropic-prod:claude-opus-*"],
   onlyPricedModels: true,
+  updatedAt: STORY_UPDATED_AT,
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone (default)" },
   ],
@@ -37,6 +41,7 @@ const frontierRow: GatewayModelAccessPolicyRow = {
   name: "Frontier models",
   allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
   onlyPricedModels: false,
+  updatedAt: STORY_UPDATED_AT,
   assignments: [
     { id: "a-1", scope: "GROUP", groupId: "grp-1", label: "Engineering" },
     {
@@ -60,6 +65,7 @@ const unassignedRow: GatewayModelAccessPolicyRow = {
   name: "Legacy team models",
   allowedModels: ["openai-prod:gpt-4o-mini"],
   onlyPricedModels: false,
+  updatedAt: STORY_UPDATED_AT,
   assignments: [],
 };
 
