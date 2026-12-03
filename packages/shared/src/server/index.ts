@@ -348,6 +348,7 @@ export { buildEventsBlobExportStreamQuery } from "./queries/clickhouse-sql/event
 export { buildEventsStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
 export { type EventsStreamQuery } from "./queries/clickhouse-sql/events-stream-query";
 export { type EventsStreamQueryInput } from "./queries/clickhouse-sql/events-stream-query";
+export { buildEventsBatchExportFormattedQuery } from "./queries/clickhouse-sql/events-batch-export-format";
 export { buildEventsObservationRowSelection } from "./queries/clickhouse-sql/events-observation-row-selection";
 export { eventSearchCondition } from "./queries/clickhouse-sql/events-observation-row-selection";
 export { groupEventsObservationFilters } from "./queries/clickhouse-sql/events-observation-row-selection";

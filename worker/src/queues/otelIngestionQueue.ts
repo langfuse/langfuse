@@ -36,6 +36,7 @@ import {
   v4WritesToEventsTable,
   v4WritesToLegacyTables,
 } from "../env";
+import { isProjectSelected } from "../utils/projectSelection";
 import { IngestionService } from "../services/IngestionService";
 import { prisma } from "@langfuse/shared/src/db";
 import { ClickhouseWriter } from "../services/ClickhouseWriter";
@@ -620,10 +621,10 @@ export const otelIngestionQueueProcessorBuilder = (
 
       const earlyMediaEnabled =
         env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED === "true" &&
-        (env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS.includes("*") ||
-          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS.includes(
-            projectId,
-          ));
+        isProjectSelected(
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS,
+          projectId,
+        );
       mediaPath = earlyMediaEnabled ? "early" : "reference";
       span?.setAttribute("langfuse.ingestion.otel.media_path", mediaPath);
       // Count selection once per queue attempt, including jobs that later fail.

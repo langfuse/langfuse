@@ -36,7 +36,10 @@ vi.mock("@langfuse/shared/src/server", () => ({
 }));
 
 vi.mock("../env", () => ({
-  env: { LANGFUSE_S3_BATCH_EXPORT_ENABLED: "true" },
+  env: {
+    LANGFUSE_S3_BATCH_EXPORT_ENABLED: "true",
+    LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS: [],
+  },
 }));
 
 vi.mock("../features/database-read-stream/event-stream", () => ({

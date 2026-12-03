@@ -1,0 +1,59 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`buildEventsBatchExportFormattedQuery > places score columns like the JS path and quotes their names 1`] = `
+"SELECT
+  r.id AS \`id\`,
+  r.trace_id AS \`traceId\`,
+  nullIf(r.trace_name, '') AS \`traceName\`,
+  r.type AS \`type\`,
+  r.name AS \`name\`,
+  r.start_time AS \`startTime\`,
+  r.end_time AS \`endTime\`,
+  r.completion_start_time AS \`completionStartTime\`,
+  r.environment AS \`environment\`,
+  r.version AS \`version\`,
+  r.user_id AS \`userId\`,
+  r.session_id AS \`sessionId\`,
+  r.level AS \`level\`,
+  r.status_message AS \`statusMessage\`,
+  r.prompt_name AS \`promptName\`,
+  r.prompt_id AS \`promptId\`,
+  r.prompt_version AS \`promptVersion\`,
+  r.model_id AS \`modelId\`,
+  r.provided_model_name AS \`providedModelName\`,
+  r.model_parameters AS \`modelParameters\`,
+  toJSONString(r.usage_details) AS \`usageDetails\`,
+  toJSONString(r.cost_details) AS \`costDetails\`,
+  r.total_cost AS \`totalCost\`,
+  r.input AS \`input\`,
+  r.output AS \`output\`,
+  toJSONString(mapFromArrays(arrayFilter((k, u) -> u = 1, arrayReverse(mapKeys(r.metadata)), arrayEnumerateUniq(arrayReverse(mapKeys(r.metadata)))), arrayFilter((v, u) -> u = 1, arrayReverse(mapValues(r.metadata)), arrayEnumerateUniq(arrayReverse(mapKeys(r.metadata)))))) AS \`metadata\`,
+  r.latency AS \`latencyMs\`,
+  r.time_to_first_token AS \`timeToFirstTokenMs\`,
+  toJSONString(r.tags) AS \`tags\`,
+  r.__scores[{exportScoreName1: String}] AS \`release\`,
+  r.parent_observation_id AS \`parentObservationId\`,
+  r.__scores[{exportScoreName3: String}] AS \`comments\`,
+  r.__scores[{exportScoreName0: String}] AS \`quality\`,
+  r.__scores[{exportScoreName2: String}] AS \`we\\\`ird\\\\name\`
+FROM (
+  SELECT
+    *,
+    mapFromArrays(
+      __score_names,
+      arrayMap(
+        n -> if(
+          has(__numeric_score_names, n),
+          toJSONString(arrayMap(s -> s.2, arrayFilter(s -> s.1 = n, arrayConcat(scores_avg, trace_scores_avg)))),
+          toJSONString(arrayMap(s -> assumeNotNull(s.2), arrayFilter(s -> s.1 = n, arrayConcat(score_categories_tuples, trace_score_categories_tuples))))
+        ),
+        __score_names
+      )
+    ) AS __scores,
+    arrayMap(s -> s.1, arrayConcat(scores_avg, trace_scores_avg)) AS __numeric_score_names,
+    arrayDistinct(arrayConcat(__numeric_score_names, arrayMap(s -> s.1, arrayConcat(score_categories_tuples, trace_score_categories_tuples)))) AS __score_names
+  FROM (
+SELECT 1
+  ) AS export_rows
+) AS r"
+`;

@@ -24,10 +24,14 @@ import {
   type PreferredClickhouseService,
 } from "@langfuse/shared/src/server";
 import { env } from "../../env";
+import { isProjectSelected } from "../../utils/projectSelection";
 import { getDatabaseReadStreamPaginated } from "../database-read-stream/getDatabaseReadStream";
 import { getObservationStream } from "../database-read-stream/observation-stream";
 import { getTraceStream } from "../database-read-stream/trace-stream";
-import { getEventsStream } from "../database-read-stream/event-stream";
+import {
+  getEventsExportFileStream,
+  getEventsStream,
+} from "../database-read-stream/event-stream";
 import { findInCauseChain } from "./findInCauseChain";
 
 // Map table names to comment object types for preprocessing
@@ -39,6 +43,20 @@ const tableToCommentType: Record<string, CommentObjectType | undefined> = {
 };
 
 const BATCH_EXPORT_CLICKHOUSE_SERVICE: PreferredClickhouseService = "ReadOnly";
+
+/**
+ * Whether ClickHouse writes this export's file: an events export of a project
+ * in `LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS`.
+ */
+const isClickhouseFormattedExport = (
+  projectId: string,
+  tableName: string,
+): boolean =>
+  tableName === BatchExportTableName.Events &&
+  isProjectSelected(
+    env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS,
+    projectId,
+  );
 
 /**
  * Checks whether `target` produced `error`, telling a read/transform failure
@@ -215,84 +233,98 @@ const runExport = async ({
     }
   }
 
+  const fileFormat = jobDetails.format as BatchExportFileFormat;
+  const clickhouseFormatted = isClickhouseFormattedExport(
+    projectId,
+    parsedQuery.data.tableName,
+  );
+  span?.setAttribute(
+    "batchExport.path",
+    clickhouseFormatted ? "clickhouse" : "standard",
+  );
+
   // handle db read stream
 
-  const dbReadStream =
-    parsedQuery.data.tableName === BatchExportTableName.Observations
+  const readProps = {
+    projectId,
+    cutoffCreatedAt: jobDetails.createdAt,
+    ...parsedQuery.data,
+    filter: processedFilter,
+  };
+
+  const dbReadStream = clickhouseFormatted
+    ? await getEventsExportFileStream({ ...readProps, fileFormat })
+    : parsedQuery.data.tableName === BatchExportTableName.Observations
       ? await getObservationStream({
-          projectId,
-          cutoffCreatedAt: jobDetails.createdAt,
-          ...parsedQuery.data,
-          filter: processedFilter,
-          fileFormat: jobDetails.format as BatchExportFileFormat,
+          ...readProps,
+          fileFormat,
           preferredClickhouseService: BATCH_EXPORT_CLICKHOUSE_SERVICE,
         })
       : parsedQuery.data.tableName === BatchExportTableName.Traces
-        ? await getTraceStream({
-            projectId,
-            cutoffCreatedAt: jobDetails.createdAt,
-            ...parsedQuery.data,
-            filter: processedFilter,
-          })
+        ? await getTraceStream(readProps)
         : parsedQuery.data.tableName === BatchExportTableName.Events
-          ? await getEventsStream({
-              projectId,
-              cutoffCreatedAt: jobDetails.createdAt,
-              ...parsedQuery.data,
-              filter: processedFilter,
-            })
+          ? await getEventsStream(readProps)
           : await getDatabaseReadStreamPaginated({
-              projectId,
-              cutoffCreatedAt: jobDetails.createdAt,
-              ...parsedQuery.data,
-              filter: processedFilter,
+              ...readProps,
               preferredClickhouseService: BATCH_EXPORT_CLICKHOUSE_SERVICE,
             });
-
-  // Transform data to desired format
-  let rowCount = 0;
-
-  const loggingTransform = new Transform({
-    objectMode: true,
-    transform(chunk, encoding, callback) {
-      rowCount++;
-      if (rowCount % 5000 === 0) {
-        logger.info(
-          `[BATCH EXPORT] Batch export ${batchExportId}: processed ${rowCount} rows`,
-        );
-      }
-      callback(null, chunk);
-    },
-  });
 
   // The read/transform pipeline is piped into the buffered uploader below. A
   // mid-stream failure here (e.g. a ClickHouse query timeout) surfaces inside
   // the uploader's try/catch and gets rewrapped as a storage error, so we
   // capture the real cause here to re-attribute it after the upload rejects.
   let readStreamError: unknown = null;
+  // Rows for the JS-formatted read; bytes for the ClickHouse-formatted file.
+  let rowCount = 0;
+  let byteCount = 0;
 
-  const fileStream = pipeline(
-    dbReadStream,
-    loggingTransform,
-    streamTransformations[jobDetails.format as BatchExportFileFormat](),
-    (err) => {
-      if (err) {
-        readStreamError = err;
-        logger.error(
-          "[BATCH EXPORT] Getting data from DB and transform failed: ",
-          err,
-        );
-      } else {
-        logger.info(
-          `[BATCH EXPORT] Batch export ${batchExportId}: completed processing ${rowCount} total rows`,
-        );
-      }
-    },
-  );
+  const onPipelineDone = (err: NodeJS.ErrnoException | null) => {
+    if (err) {
+      readStreamError = err;
+      logger.error(
+        "[BATCH EXPORT] Getting data from DB and transform failed: ",
+        err,
+      );
+    } else {
+      logger.info(
+        clickhouseFormatted
+          ? `[BATCH EXPORT] Batch export ${batchExportId}: completed reading ${byteCount} bytes formatted by ClickHouse`
+          : `[BATCH EXPORT] Batch export ${batchExportId}: completed processing ${rowCount} total rows`,
+      );
+    }
+  };
+
+  const fileStream = clickhouseFormatted
+    ? pipeline(
+        dbReadStream,
+        new Transform({
+          transform(chunk: Buffer, encoding, callback) {
+            byteCount += chunk.length;
+            callback(null, chunk);
+          },
+        }),
+        onPipelineDone,
+      )
+    : pipeline(
+        dbReadStream,
+        new Transform({
+          objectMode: true,
+          transform(chunk, encoding, callback) {
+            rowCount++;
+            if (rowCount % 5000 === 0) {
+              logger.info(
+                `[BATCH EXPORT] Batch export ${batchExportId}: processed ${rowCount} rows`,
+              );
+            }
+            callback(null, chunk);
+          },
+        }),
+        streamTransformations[fileFormat](),
+        onPipelineDone,
+      );
 
   const fileDate = new Date().getTime();
-  const fileExtension =
-    exportOptions[jobDetails.format as BatchExportFileFormat].extension;
+  const fileExtension = exportOptions[fileFormat].extension;
   const fileName = `${env.LANGFUSE_S3_BATCH_EXPORT_PREFIX}${fileDate}-lf-${parsedQuery.data.tableName}-export-${projectId}.${fileExtension}`;
   const expiresInSeconds =
     env.BATCH_EXPORT_DOWNLOAD_LINK_EXPIRATION_HOURS * 3600;
@@ -322,8 +354,7 @@ const runExport = async ({
   try {
     await storageService.uploadFileBuffered({
       fileName,
-      fileType:
-        exportOptions[jobDetails.format as BatchExportFileFormat].fileType,
+      fileType: exportOptions[fileFormat].fileType,
       data: fileStream,
       partSizeBytes: env.BATCH_EXPORT_S3_PART_SIZE_MIB * 1024 * 1024,
     });

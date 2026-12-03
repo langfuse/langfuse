@@ -1,6 +1,7 @@
 import { removeEmptyEnvVariables } from "@langfuse/shared";
 import { langfuseS3EventKeyMaxSegmentBytesSchema } from "@langfuse/shared/src/env";
 import { z } from "zod";
+import { isProjectSelected } from "./utils/projectSelection";
 
 /** A comma-separated list of project IDs. */
 const projectIdList = z
@@ -12,6 +13,15 @@ const projectIdList = z
       .map((id) => id.trim())
       .filter(Boolean),
   );
+
+/** A comma-separated list of project IDs, or "*" alone for every project. */
+const projectIdListOrAll = projectIdList.refine(
+  (ids) => !ids.includes("*") || ids.length === 1,
+  {
+    message:
+      'Use "*" alone to select all projects, or a comma-separated list of project IDs',
+  },
+);
 
 const EnvSchema = z.object({
   BUILD_ID: z.string().optional(),
@@ -117,6 +127,8 @@ const EnvSchema = z.object({
     .positive()
     .default(24),
   BATCH_EXPORT_S3_PART_SIZE_MIB: z.coerce.number().min(5).max(100).default(10),
+  // Projects whose events CSV/JSON/JSONL exports ClickHouse formats (no comments column).
+  LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS: projectIdListOrAll,
   LANGFUSE_MAX_HISTORIC_EVAL_CREATION_LIMIT: z.coerce
     .number()
     .positive()
@@ -148,13 +160,7 @@ const EnvSchema = z.object({
   LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: z
     .enum(["true", "false"])
     .default("false"),
-  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: projectIdList.refine(
-    (ids) => !ids.includes("*") || ids.length === 1,
-    {
-      message:
-        'Use "*" alone to select all projects, or a comma-separated list of project IDs',
-    },
-  ),
+  LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS: projectIdListOrAll,
   // Records trace activity at ingestion; the events-dispatch consumer host also runs the dispatcher.
   LANGFUSE_EVENTS_DISPATCH_ENABLED: z.enum(["true", "false"]).default("true"),
   QUEUE_CONSUMER_EVENTS_DISPATCH_QUEUE_IS_ENABLED: z
@@ -887,9 +893,9 @@ const validateOtelDirectImplementationConfig = (parsed: ParsedEnv): void => {
   // early-media selection would stay on TypeScript without a sign of it.
   const earlyMediaProjects =
     parsed.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS;
-  const withoutEarlyMedia = earlyMediaProjects.includes("*")
-    ? []
-    : rustProjects.filter((id) => !earlyMediaProjects.includes(id));
+  const withoutEarlyMedia = rustProjects.filter(
+    (id) => !isProjectSelected(earlyMediaProjects, id),
+  );
   if (withoutEarlyMedia.length > 0) {
     throw new Error(
       `LANGFUSE_OTEL_DIRECT_IMPLEMENTATION_RUST_PROJECT_IDS lists projects that LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_PROJECT_IDS does not select: ${withoutEarlyMedia.join(", ")}`,
