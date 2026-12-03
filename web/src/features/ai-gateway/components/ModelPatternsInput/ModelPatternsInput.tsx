@@ -17,7 +17,7 @@ import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatew
 
 const NO_ENABLED_MODELS: GatewayEnabledModels = { models: [], connections: [] };
 const ALL_MODELS_VALUE = "__all_enabled_models__";
-const ALL_MODELS_LABEL = "All enabled models";
+const ALL_MODELS_LABEL = "All models";
 
 type ModelPatternsInputProps = {
   /** cmdk owns the input id, so the accessible name comes from its own label. */
@@ -25,9 +25,9 @@ type ModelPatternsInputProps = {
   describedById: string | undefined;
   name: string;
   patterns: string[];
-  /** Undefined offers only "All enabled models" and the typed pattern. */
+  /** Undefined offers only "All models" and the typed pattern. */
   enabledModels: GatewayEnabledModels | undefined;
-  /** True for API keys where empty patterns mean all enabled models; false for policies where `*` must be explicit. */
+  /** True for API keys where empty patterns mean all models; false for policies where `*` must be explicit. */
   emptyRepresentsAll?: boolean;
   onPatternsChange: (patterns: string[]) => void;
   onBlur: () => void;
@@ -55,6 +55,13 @@ export function ModelPatternsInput({
   const selectedItems = useMemo<AsyncAutocompleteOption[]>(
     () =>
       patterns.map((pattern) => {
+        if (pattern === "*") {
+          return {
+            value: pattern,
+            label: ALL_MODELS_LABEL,
+            title: describeGatewayModelPattern(pattern),
+          };
+        }
         const isExclude = isGatewayModelExcludePattern(pattern);
         return {
           value: pattern,
@@ -88,7 +95,15 @@ export function ModelPatternsInput({
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
     setQuery("");
     if (option.value === ALL_MODELS_VALUE) {
-      onPatternsChange(emptyRepresentsAll ? [] : ["*"]);
+      if (emptyRepresentsAll) {
+        onPatternsChange([]);
+      } else {
+        onPatternsChange(
+          patterns.includes("*")
+            ? patterns.filter((item) => item !== "*")
+            : ["*", ...patterns],
+        );
+      }
       return;
     }
     const pattern = option.value;
@@ -174,5 +189,5 @@ function isSuggestionChecked(
 ) {
   if (pattern !== null) return patterns.includes(pattern);
   if (emptyRepresentsAll) return patterns.length === 0;
-  return patterns.length === 1 && patterns[0] === "*";
+  return patterns.includes("*");
 }

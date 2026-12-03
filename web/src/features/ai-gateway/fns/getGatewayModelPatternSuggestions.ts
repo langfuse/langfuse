@@ -12,13 +12,14 @@ const MAX_MODEL_SUGGESTIONS = 50;
 const toConnectionName = (slug: string) => slug.split(":")[0];
 
 /**
- * Without a query: "All enabled models" (only while no pattern is set, so
+ * Without a query: "All models" (only while no pattern is set, so
  * Enter can't clear the patterns) and one `connection:*` per connection;
  * with only `-`, one `-connection:*` per connection.
  * With a query: matching connections and models, then the query as a pattern
- * (see toTypedGatewayModelPattern). A query with a wildcard is offered first,
- * so Enter adds it as typed. Models the current exclude patterns remove are
- * not suggested, nor are connections without any other model. A connection
+ * (see toTypedGatewayModelPattern). A query of `*` maps to the "All models"
+ * option instead of a raw `*` pattern; a query with another wildcard is offered
+ * first so Enter adds it as typed. Models the current exclude patterns remove
+ * are not suggested, nor are connections without any other model. A connection
  * whose catalog is unknown is suggested unless an exclude covers all of it.
  */
 export function getGatewayModelPatternSuggestions(
@@ -63,9 +64,16 @@ export function getGatewayModelPatternSuggestions(
   }
   const typedPattern = toTypedGatewayModelPattern(trimmed);
   if (typedPattern === null) return [];
+  if (typedPattern === "*") {
+    return [{ kind: "all-models" as const, pattern: null }];
+  }
 
   const needle = term.toLowerCase();
   const hasWildcard = term.includes("*");
+  const allModelsMatch =
+    !prefix && needle.length >= 2 && "all models".startsWith(needle)
+      ? [{ kind: "all-models" as const, pattern: null }]
+      : [];
   const connections = connectionNames
     .filter((name) => name.toLowerCase().includes(needle))
     .map((name) => ({
@@ -81,7 +89,7 @@ export function getGatewayModelPatternSuggestions(
       provider: model.provider,
     }));
 
-  const matches = [...connections, ...models].filter(
+  const matches = [...allModelsMatch, ...connections, ...models].filter(
     (suggestion) => suggestion.pattern !== typedPattern,
   );
   const typed = { kind: "typed-pattern" as const, pattern: typedPattern };

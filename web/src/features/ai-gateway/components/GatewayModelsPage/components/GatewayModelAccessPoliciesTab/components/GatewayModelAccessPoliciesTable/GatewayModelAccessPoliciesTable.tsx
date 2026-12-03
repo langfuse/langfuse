@@ -203,20 +203,22 @@ function PolicyModelsCell({
     );
   }
   const [first, second, ...rest] = patterns;
+  const formatPatternBadge = (pattern: string) =>
+    pattern === "*" ? "All models" : pattern;
   return (
     <span className="ph-no-capture flex min-w-0 items-center gap-1">
       {first !== undefined ? (
-        <Badge color="filled" size="md" text={first} />
+        <Badge color="filled" size="md" text={formatPatternBadge(first)} />
       ) : null}
       {second !== undefined ? (
-        <Badge color="filled" size="md" text={second} />
+        <Badge color="filled" size="md" text={formatPatternBadge(second)} />
       ) : null}
       {rest.length > 0 ? (
         <Badge
           color="filled"
           size="md"
           text={`+${rest.length}`}
-          title={rest.join(", ")}
+          title={rest.map(formatPatternBadge).join(", ")}
         />
       ) : null}
       {onlyPricedModels ? (

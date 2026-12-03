@@ -50,4 +50,13 @@ describe("getGatewayModelPatternSuggestions", () => {
       "-proxy:*",
     ]);
   });
+
+  it("maps * and 'all models' queries to the all-models option instead of a raw * pattern", () => {
+    expect(getGatewayModelPatternSuggestions("*", enabledModels, [])).toEqual([
+      { kind: "all-models", pattern: null },
+    ]);
+    expect(
+      getGatewayModelPatternSuggestions("all", enabledModels, [])[0],
+    ).toEqual({ kind: "all-models", pattern: null });
+  });
 });
