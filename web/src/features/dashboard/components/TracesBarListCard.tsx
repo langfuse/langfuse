@@ -2,7 +2,7 @@
 import { type FilterState } from "@langfuse/shared";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { compactNumberFormatter } from "@/src/utils/numbers";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { type ViewVersion } from "@langfuse/shared/query";
 import { formatMetric } from "@/src/features/widgets/chart-library/utils";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
@@ -40,14 +40,17 @@ export const TracesBarListCard = ({
   const countField = isV2 ? "uniq_traceId" : "count_count";
 
   // Total traces query using executeQuery
-  const totalTracesQuery: QueryType = {
-    ...traceViewQuery({ metricsVersion, globalFilterState }),
-    dimensions: [],
-    timeDimension: null,
-    fromTimestamp: fromTimestamp.toISOString(),
-    toTimestamp: toTimestamp.toISOString(),
-    orderBy: null,
-  };
+  const totalTracesQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    query: {
+      dimensions: [],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: null,
+    },
+  });
 
   const totalTraces = useScheduledDashboardExecuteQuery(
     {
@@ -67,19 +70,19 @@ export const TracesBarListCard = ({
   );
 
   // Traces grouped by name query using executeQuery
-  const tracesQuery: QueryType = {
-    ...traceViewQuery({
-      metricsVersion,
-      globalFilterState,
-      groupedByName: true,
-    }),
-    dimensions: [{ field: traceNameField }],
-    timeDimension: null,
-    fromTimestamp: fromTimestamp.toISOString(),
-    toTimestamp: toTimestamp.toISOString(),
-    orderBy: [{ field: countField, direction: "desc" }],
-    chartConfig: { type: "table", row_limit: MAX_BARS },
-  };
+  const tracesQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    groupedByName: true,
+    query: {
+      dimensions: [],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: [{ field: countField, direction: "desc" }],
+      chartConfig: { type: "table", row_limit: MAX_BARS },
+    },
+  });
 
   const traces = useScheduledDashboardExecuteQuery(
     {
