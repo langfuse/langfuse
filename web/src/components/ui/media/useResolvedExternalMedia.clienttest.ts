@@ -7,7 +7,10 @@ import {
 } from "@tanstack/react-query";
 import { createElement, type PropsWithChildren } from "react";
 
-import { useResolvedExternalMedia } from "./useResolvedExternalMedia";
+import {
+  useInlineExternalMedia,
+  useResolvedExternalMedia,
+} from "./useResolvedExternalMedia";
 import { type RouterOutputs } from "@/src/utils/api";
 
 type ResolvedMedia = RouterOutputs["media"]["resolveExternalMedia"];
@@ -119,5 +122,36 @@ describe("useResolvedExternalMedia", () => {
     expect(resolveMedia).toHaveBeenCalledOnce();
     expect(result.current.status).toBe("ready");
     expect(result.current.url).toBe(renewedMedia.url);
+  });
+
+  it("keeps an inline preview on its shown URL while a renewal is in flight", async () => {
+    let finishRenewal: (media: ResolvedMedia) => void = () => {};
+    resolveMedia.mockReturnValue(
+      new Promise((resolve) => (finishRenewal = resolve)),
+    );
+    const shownPreview = renderHook(() => useInlineExternalMedia(descriptor), {
+      wrapper,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60 * 1000));
+    expect(resolveMedia).toHaveBeenCalledOnce();
+    vi.setSystemTime(new Date("2026-10-09T14:09:30.000Z"));
+    shownPreview.rerender();
+    const newPreview = renderHook(() => useInlineExternalMedia(descriptor), {
+      wrapper,
+    });
+
+    expect(shownPreview.result.current).toMatchObject({
+      status: "ready",
+      url: cachedMedia.url,
+    });
+    expect(newPreview.result.current.status).toBe("loading");
+
+    await act(() => {
+      finishRenewal(renewedMedia);
+      return vi.advanceTimersByTimeAsync(0);
+    });
+    expect(shownPreview.result.current.url).toBe(renewedMedia.url);
+    expect(newPreview.result.current.url).toBe(renewedMedia.url);
   });
 });

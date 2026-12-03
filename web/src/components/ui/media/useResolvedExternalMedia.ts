@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { api } from "@/src/utils/api";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { getSignedUrlState } from "@/src/features/media/fns/getSignedUrlState";
@@ -39,4 +40,46 @@ export function useResolvedExternalMedia(
   return getSignedUrlState(query, { enabled, projectId });
 }
 
+/**
+ * Resolves media for an inline preview, which stays mounted. While a renewal
+ * is in flight it keeps returning the URL already on screen, so a playing or
+ * expanded preview is not torn down. The element has loaded from that URL, so
+ * it keeps working even once expired; a view with nothing on screen yet still
+ * waits on `loading`, because it would fail to load from an expired URL.
+ */
+export function useInlineExternalMedia(descriptor: S3MediaDescriptor) {
+  const media = useResolvedExternalMedia(descriptor, { enabled: true });
+  const [shown, setShown] = useState<ShownMedia>();
+
+  const nextShown = getShownMedia(media, descriptor.uri, shown);
+  if (nextShown?.url !== shown?.url || nextShown?.uri !== shown?.uri) {
+    setShown(nextShown);
+  }
+
+  if (media.status === "loading" && shown?.uri === descriptor.uri) {
+    return {
+      ...media,
+      status: "ready" as const,
+      url: shown.url,
+      contentLength: shown.contentLength,
+    };
+  }
+  return media;
+}
+
+function getShownMedia(
+  media: ReturnType<typeof useResolvedExternalMedia>,
+  uri: string,
+  shown: ShownMedia | undefined,
+): ShownMedia | undefined {
+  if (media.status === "ready" && media.url) {
+    return { uri, url: media.url, contentLength: media.contentLength };
+  }
+  // Only a renewal in flight keeps what is on screen; an error or a missing
+  // URL replaces the preview, so a later fetch must not revive the old URL.
+  return media.status === "loading" ? shown : undefined;
+}
+
 type S3MediaDescriptor = Extract<MediaDescriptor, { kind: "s3" }>;
+
+type ShownMedia = { uri: string; url: string; contentLength?: number };
