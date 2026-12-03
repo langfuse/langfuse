@@ -118,7 +118,6 @@ const EXAMPLES = [
 ] as const;
 
 const TRACE_EXAMPLES = [
-  EXAMPLES.find((example) => example.label === "Experiments")!,
   {
     label: "Errors",
     icon: CircleAlert,

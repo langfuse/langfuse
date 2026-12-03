@@ -59,7 +59,7 @@ describe("rule setup store", () => {
     expect(isRuleDraftDirty(store.getState())).toBe(true);
   });
 
-  it("drops filters the trace scope rejects when switching to it", () => {
+  it("drops filters the trace scope rejects or hides when switching to it", () => {
     const store = createRuleSetupStore(initialDraft);
     const kept = {
       column: "environment",
@@ -75,6 +75,12 @@ describe("rule setup store", () => {
         value: ["search"],
       },
       { ...kept, operator: "none of" },
+      {
+        column: "isExperimentItemRootSpan",
+        type: "boolean",
+        operator: "=",
+        value: true,
+      },
       kept,
     ]);
 
