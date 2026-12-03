@@ -1,6 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
+import { useMediaQuery } from "react-responsive";
 
 import { ControlledHoverCard } from "@/src/components/design-system/ControlledHoverCard/ControlledHoverCard";
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
@@ -121,10 +122,12 @@ function LegendOverflow({
   selection?: ChartLegendSelection;
 }) {
   const [open, setOpen] = useState(false);
+  const hasHover = useMediaQuery({ query: "(hover: hover)" });
   return (
     <ControlledHoverCard
       open={open}
       onOpenChange={setOpen}
+      interaction={hasHover ? "hover" : "click"}
       openDelay={120}
       content={
         <div
@@ -162,7 +165,7 @@ function LegendOverflow({
           type="button"
           className="text-muted-foreground hover:text-foreground shrink-0 text-xs"
           aria-label={`Show ${hiddenItems.length} additional series`}
-          {...getTriggerProps({ onClick: () => setOpen(true) })}
+          {...getTriggerProps(hasHover ? { onClick: () => setOpen(true) } : {})}
         >
           +{hiddenItems.length}
         </button>
