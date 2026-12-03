@@ -264,7 +264,14 @@ describe("trace selection", () => {
 });
 
 describe("Open in Tracing", () => {
-  it("filters by the topic over a window the tracing topic filter accepts", () => {
+  const rootObservationFilter = {
+    column: "isRootObservation",
+    type: "boolean",
+    operator: "=",
+    value: true,
+  } as const;
+
+  it("filters by the topic and root observations over a window the tracing topic filter accepts", () => {
     const to = new Date("2026-09-23T00:00:00Z");
     const facet = {
       name: "Intent",
@@ -293,6 +300,7 @@ describe("Open in Tracing", () => {
         operator: "any of",
         value: ["topic-billing"],
       },
+      rootObservationFilter,
     ]);
     // The server adds 1 ms to the inclusive upper bound before checking the maximum.
     const [from, until] = url.searchParams
@@ -340,6 +348,46 @@ describe("Open in Tracing", () => {
         key: "Sentiment",
         operator: "any of",
         value: ["topic-negative"],
+      },
+      rootObservationFilter,
+    ]);
+
+    const explicitRootUrl = new URL(
+      topicTracesHref("p1", true, {
+        facet,
+        filters: [
+          {
+            column: "topics",
+            type: "categoryOptions",
+            key: "Intent",
+            operator: "any of",
+            value: ["topic-billing"],
+          },
+          {
+            column: "isRootObservation",
+            type: "boolean",
+            operator: "=",
+            value: false,
+          },
+        ],
+      })!,
+      "http://localhost",
+    );
+    expect(
+      decodeFiltersGeneric(explicitRootUrl.searchParams.get("filter")!),
+    ).toEqual([
+      {
+        column: "topics",
+        type: "categoryOptions",
+        key: "Intent",
+        operator: "any of",
+        value: ["topic-billing"],
+      },
+      {
+        column: "isRootObservation",
+        type: "boolean",
+        operator: "=",
+        value: false,
       },
     ]);
   });
