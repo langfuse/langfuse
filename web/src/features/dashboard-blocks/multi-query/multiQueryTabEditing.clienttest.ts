@@ -56,4 +56,14 @@ describe("hideFormulaSourcesOnUnitClash", () => {
     );
     expect(hiddenIds(next)).toEqual([]);
   });
+
+  it("hides nothing when the formula cannot draw from the mixed units", () => {
+    const next = hideFormulaSourcesOnUnitClash(
+      tab("a.cost +"),
+      tab("a.cost + b.count"),
+      "f",
+      "v4",
+    );
+    expect(hiddenIds(next)).toEqual([]);
+  });
 });

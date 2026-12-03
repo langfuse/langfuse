@@ -69,5 +69,9 @@ export function hideFormulaSourcesOnUnitClash(
       used.has(query.id) ? { ...query, hidden: true } : query,
     ),
   };
-  return incompatibleTabUnits(hidden, readPath).length === 0 ? hidden : after;
+  // A formula that cannot be computed has no unit: hiding its queries would leave nothing to draw.
+  return multiQueryTabUnits(hidden, readPath).has(formula.id) &&
+    incompatibleTabUnits(hidden, readPath).length === 0
+    ? hidden
+    : after;
 }
