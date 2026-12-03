@@ -286,7 +286,7 @@ export function MultiQueryEditor({
                 }}
               />
             ) : (
-              <div className="flex min-h-64 flex-1 flex-col">
+              <div className="-mx-4 flex min-h-64 flex-1 flex-col">
                 <MultiQueryResultView
                   key={active.id}
                   config={runtime.config}
