@@ -58,9 +58,33 @@ describe("getConversationMessages", () => {
 });
 
 describe("createSandboxToolCallFileAccumulator", () => {
-  it("incrementally builds files from tool-call events", () => {
+  it("incrementally builds files with the MCP result parsed into plain JSON", () => {
     const accumulator = createSandboxToolCallFileAccumulator([]);
     const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const mcpResult = {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            {
+              data: [
+                {
+                  id: "observation-1",
+                  input: JSON.stringify({
+                    messages: [{ role: "user", content: "hi" }],
+                  }),
+                  output: "plain completion",
+                  metadata: JSON.stringify({ tags: ["prod"] }),
+                },
+              ],
+              meta: {},
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
 
     accumulator.processEvent({
       createdAt,
@@ -68,7 +92,7 @@ describe("createSandboxToolCallFileAccumulator", () => {
       event: {
         type: EventType.TOOL_CALL_START,
         toolCallId: "tool-call-1",
-        toolCallName: "langfuse_getHealth",
+        toolCallName: "langfuse_listObservations",
       },
     });
     accumulator.processEvent({
@@ -95,24 +119,36 @@ describe("createSandboxToolCallFileAccumulator", () => {
       event: {
         type: EventType.TOOL_CALL_RESULT,
         toolCallId: "tool-call-1",
-        content: '{"status":"ok"}',
+        content: JSON.stringify({
+          type: "silent-mcp-output",
+          output: mcpResult,
+          toolCallId: "tool-call-1",
+          toolName: "langfuse_listObservations",
+        }),
       },
     });
 
-    expect(accumulator.getFiles()).toEqual([
-      {
-        path: "tool_calls/langfuse_getHealth_tool-call-1.json",
-        content: JSON.stringify(
-          {
-            request: { projectId: "project-1" },
-            response: { status: "ok" },
-            error: null,
-          },
-          null,
-          2,
-        ),
-      },
+    const files = accumulator.getFiles();
+    expect(files.map(({ path }) => path)).toEqual([
+      "tool_calls/langfuse_listObservations_tool-call-1.json",
     ]);
+    expect(JSON.parse(files[0]?.content ?? "")).toEqual({
+      toolName: "langfuse_listObservations",
+      toolCallId: "tool-call-1",
+      createdAt: "2026-08-05T00:00:00.000Z",
+      request: { projectId: "project-1" },
+      response: {
+        data: [
+          {
+            id: "observation-1",
+            input: { messages: [{ role: "user", content: "hi" }] },
+            output: "plain completion",
+            metadata: { tags: ["prod"] },
+          },
+        ],
+        meta: {},
+      },
+    });
   });
 });
 

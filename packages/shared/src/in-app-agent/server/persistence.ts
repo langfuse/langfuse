@@ -39,6 +39,7 @@ import {
   getInAppAgentSilentMcpOutputFilePath,
   getPublicInAppAgentMcpToolResultContent,
   getSandboxInAppAgentMcpToolResultContent,
+  toSandboxToolCallFileResult,
 } from "./toolResults";
 import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
@@ -321,23 +322,17 @@ export function createSandboxToolCallFileAccumulator(
       return;
     }
 
-    files.push({
-      path: getInAppAgentSilentMcpOutputFilePath(
-        draft?.toolName ?? toolCall.toolName,
-        toolCall.toolCallId,
-      ),
-      content: JSON.stringify(
-        {
-          request: draft
-            ? parseSandboxToolCallValue(draft.request)
-            : toolCall.request,
-          response: toolCall.response,
-          error: toolCall.error,
-        },
-        null,
-        2,
-      ),
-    });
+    files.push(
+      toSandboxToolCallFile({
+        toolName: draft?.toolName ?? toolCall.toolName,
+        toolCallId: toolCall.toolCallId,
+        createdAt: toolCall.createdAt,
+        request: draft
+          ? parseSandboxToolCallValue(draft.request)
+          : toolCall.request,
+        response: toolCall.response,
+      }),
+    );
   };
 
   const processEvent = ({
@@ -399,18 +394,15 @@ export function createSandboxToolCallFileAccumulator(
       return;
     }
 
-    files.push({
-      path: getInAppAgentSilentMcpOutputFilePath(draft.toolName, toolCallId),
-      content: JSON.stringify(
-        {
-          request: parseSandboxToolCallValue(draft.request),
-          response,
-          error,
-        },
-        null,
-        2,
-      ),
-    });
+    files.push(
+      toSandboxToolCallFile({
+        toolName: draft.toolName,
+        toolCallId,
+        createdAt: draft.createdAt,
+        request: parseSandboxToolCallValue(draft.request),
+        response,
+      }),
+    );
   };
 
   for (const event of events) {
@@ -1469,6 +1461,32 @@ function compactObject<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).filter(([, entry]) => entry !== undefined),
   ) as T;
+}
+
+function toSandboxToolCallFile(params: {
+  toolName: string;
+  toolCallId: string;
+  createdAt: Date;
+  request: unknown;
+  response: unknown;
+}): { path: string; content: string } {
+  return {
+    path: getInAppAgentSilentMcpOutputFilePath(
+      params.toolName,
+      params.toolCallId,
+    ),
+    content: JSON.stringify(
+      {
+        toolName: params.toolName,
+        toolCallId: params.toolCallId,
+        createdAt: params.createdAt,
+        request: params.request,
+        ...toSandboxToolCallFileResult(params.response),
+      },
+      null,
+      2,
+    ),
+  };
 }
 
 function parseSandboxToolCallValue(
