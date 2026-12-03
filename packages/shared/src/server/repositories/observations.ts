@@ -86,7 +86,11 @@ import {
  *
  * Notes:
  * • Filters with two days lookback window subject to startTime
- * • Used for validating observation references before eval job creation
+ * • Used for validating observation references before eval job creation and
+ *   comment creation
+ * • Reads only the filter columns: ClickHouse loads the marks of every column
+ *   a query reads for each part it selects, and an id lookup without a time
+ *   bound selects every part that holds the project's data
  */
 export const checkObservationExists = async (
   projectId: string,
@@ -94,16 +98,15 @@ export const checkObservationExists = async (
   startTime: Date | undefined,
 ): Promise<boolean> => {
   const query = `
-    SELECT id, project_id
-    FROM observations o
+    SELECT 1 AS one
+    FROM observations
     WHERE project_id = {projectId: String}
     AND id = {id: String}
     ${startTime ? `AND start_time >= {startTime: DateTime64(3)} - ${OBSERVATIONS_TO_TRACE_INTERVAL}` : ""}
-    ORDER BY event_ts DESC
-    LIMIT 1 BY id, project_id
+    LIMIT 1
   `;
 
-  const rows = await queryClickhouse<{ id: string; project_id: string }>({
+  const rows = await queryClickhouse<{ one: number }>({
     query,
     params: {
       id,

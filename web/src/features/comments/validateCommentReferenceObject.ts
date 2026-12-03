@@ -5,11 +5,82 @@ import {
 } from "@langfuse/shared";
 import { type z } from "zod";
 import {
-  getObservationById,
+  checkObservationExists,
   getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTracesIdentifierForSession,
 } from "@langfuse/shared/src/server";
+import { env } from "@/src/env.mjs";
+
+type ObservationExistsCheck = (params: {
+  id: string;
+  projectId: string;
+  startTime?: Date;
+}) => Promise<boolean>;
+
+const existsInEventsTables: ObservationExistsCheck = async (params) => {
+  try {
+    await getObservationIdentityByIdFromEventsTable(params);
+    return true;
+  } catch (e) {
+    if (e instanceof LangfuseNotFoundError) return false;
+    throw e;
+  }
+};
+
+// The hint is the observation's own start time, so as a lower bound it keeps
+// the observation and skips everything older.
+const existsInObservationsTable: ObservationExistsCheck = ({
+  id,
+  projectId,
+  startTime,
+}) => checkObservationExists(projectId, id, startTime);
+
+/**
+ * The tables to search for a comment's observation, in order. An id lookup
+ * prunes far better on the events tables than on legacy `observations`, so the
+ * events tables come first wherever they are written. While legacy tables are
+ * also written, they stay the fallback: rows reach the events tables minutes
+ * later on the propagation path, and some never do.
+ */
+const observationExistsChecks = (
+  v4BetaEnabled: boolean,
+): ObservationExistsCheck[] => {
+  if (v4BetaEnabled) return [existsInEventsTables];
+  switch (env.LANGFUSE_MIGRATION_V4_WRITE_MODE) {
+    case "legacy":
+      return [existsInObservationsTable];
+    case "dual":
+      return [existsInEventsTables, existsInObservationsTable];
+    case "events_only":
+      return [existsInEventsTables];
+  }
+};
+
+const observationExists = async ({
+  id,
+  projectId,
+  startTime,
+  v4BetaEnabled,
+}: {
+  id: string;
+  projectId: string;
+  startTime?: Date;
+  v4BetaEnabled: boolean;
+}): Promise<boolean> => {
+  const checks = observationExistsChecks(v4BetaEnabled);
+  // objectStartTime is a performance hint: it bounds each lookup so ClickHouse
+  // can prune parts/partitions. After a miss in every table we retry
+  // unbounded, so a wrong or stale hint only ever costs speed, never
+  // correctness.
+  const bounds = startTime ? [startTime, undefined] : [undefined];
+  for (const bound of bounds) {
+    for (const exists of checks) {
+      if (await exists({ id, projectId, startTime: bound })) return true;
+    }
+  }
+  return false;
+};
 
 export const validateCommentReferenceObject = async ({
   ctx,
@@ -23,27 +94,12 @@ export const validateCommentReferenceObject = async ({
   let commentTarget;
   switch (objectType) {
     case CommentObjectType.OBSERVATION: {
-      const getObservation = (
-        params: Parameters<typeof getObservationIdentityByIdFromEventsTable>[0],
-      ) =>
-        ctx.session?.user?.v4BetaEnabled === true
-          ? getObservationIdentityByIdFromEventsTable(params)
-          : // eslint-disable-next-line @typescript-eslint/no-deprecated
-            getObservationById(params);
-      try {
-        commentTarget = await getObservation({
-          id: objectId,
-          projectId,
-          // objectStartTime is a performance hint: it bounds the lookup to its
-          // minute so ClickHouse can prune parts/partitions. On a miss we retry
-          // unbounded below, so a wrong or stale hint only ever costs speed,
-          // never correctness.
-          startTime: objectStartTime ?? undefined,
-        });
-      } catch (e) {
-        if (!(e instanceof LangfuseNotFoundError) || !objectStartTime) throw e;
-        commentTarget = await getObservation({ id: objectId, projectId });
-      }
+      commentTarget = await observationExists({
+        id: objectId,
+        projectId,
+        startTime: objectStartTime ?? undefined,
+        v4BetaEnabled: ctx.session?.user?.v4BetaEnabled === true,
+      });
       break;
     }
     case CommentObjectType.TRACE: {
