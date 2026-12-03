@@ -272,3 +272,28 @@ fn prices_anthropic_token_names_with_the_generic_prices_of_older_claude_models()
     let total = cost.total.unwrap();
     assert!((total - 0.14).abs() < 1e-12, "{total}");
 }
+
+#[test]
+fn only_total_counters_that_may_have_been_written_long_enough_ago_are_restored() {
+    let now = DateTime::<Utc>::from(SystemTime::now());
+    let days_ago = |days: i64| (now - chrono::Duration::days(days)).timestamp_millis();
+    let limit = |interval: &str, active_since: Option<i64>| -> SpendLimit {
+        serde_json::from_value(json!({
+            "id": "default:key", "scope": "api_key", "interval": interval, "limit_usd": 10,
+            "counting_started_at": days_ago(365), "active_since": active_since,
+        }))
+        .unwrap()
+    };
+
+    assert!(Window::may_have_expired(&limit("total", None), now));
+    assert!(Window::may_have_expired(
+        &limit("total", Some(days_ago(31))),
+        now
+    ));
+    // A key three days old under a year-old default never wrote its counter.
+    assert!(!Window::may_have_expired(
+        &limit("total", Some(days_ago(3))),
+        now
+    ));
+    assert!(!Window::may_have_expired(&limit("monthly", None), now));
+}
