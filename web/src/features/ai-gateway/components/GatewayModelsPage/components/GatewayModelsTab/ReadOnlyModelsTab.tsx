@@ -6,8 +6,6 @@ import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLo
 import { GatewayNoProvidersReadOnlyEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersReadOnlyEmptyState";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
 import { api, type RouterOutputs } from "@/src/utils/api";
@@ -89,12 +87,7 @@ function ReadOnlyConnectionModels({
   const result = results?.find(
     ({ connectionId }) => connectionId === connection.id,
   );
-  const allowedModels = toGatewayAllowedModelsSet(connection.allowedModels);
-  // Without the catalog, an allowlist that allows everything has no rows to show.
-  if (
-    !result?.success ||
-    (result.catalogUnavailable && allowedModels === null)
-  ) {
+  if (!result?.success || result.catalogUnavailable) {
     return (
       <>
         {filters}
@@ -114,10 +107,8 @@ function ReadOnlyConnectionModels({
       modelApiFormats={result.modelApiFormats}
       enabledModels={
         new Set(
-          result.models.filter(
-            (model) =>
-              isGatewayModelAllowed(allowedModels, model) &&
-              matchesPolicies(formatGatewayModelSlug(connection.name, model)),
+          result.models.filter((model) =>
+            matchesPolicies(formatGatewayModelSlug(connection.name, model)),
           ),
         )
       }

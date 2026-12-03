@@ -119,7 +119,6 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: policyNameSchema,
         allowedModels: GatewayModelAccessPolicyPatternsSchema,
         assignments: GatewayModelAccessPolicyAssignmentsInputSchema,
-        excludeFromDefault: z.boolean().optional(),
       }),
     )
     .mutation(async ({ input, ctx }) => {
@@ -134,7 +133,6 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         name: input.name,
         allowedModels: input.allowedModels,
         assignments: input.assignments,
-        excludeFromDefault: input.excludeFromDefault,
         session: ctx.session,
       });
     }),

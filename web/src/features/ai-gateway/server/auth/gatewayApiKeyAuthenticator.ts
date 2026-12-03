@@ -89,19 +89,15 @@ export class GatewayApiKeyAuthenticator {
     if (!route) {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
-    // A key's patterns only narrow what the admin enabled, and a denial reads
-    // the same either way.
+    // Policies govern which models a caller may use, and a key's own patterns
+    // narrow them further; a denial reads the same either way.
     if (
       route.connection &&
-      !isGatewayModelAllowed(
-        route.connection.allowedModels,
-        route.providerModel,
-        {
-          connectionName: route.connection.name,
-          allowedModels: context.keyAllowedModels,
-          policyPatterns: context.modelAccessPolicies,
-        },
-      )
+      !isGatewayModelAllowed(null, route.providerModel, {
+        connectionName: route.connection.name,
+        allowedModels: context.keyAllowedModels,
+        policyPatterns: context.modelAccessPolicies,
+      })
     ) {
       throw new GatewayControlPlaneError(
         "Model is not allowed for this provider connection",

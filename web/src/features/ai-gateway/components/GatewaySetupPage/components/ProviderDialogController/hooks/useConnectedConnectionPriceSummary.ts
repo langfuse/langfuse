@@ -1,6 +1,8 @@
 import { useState } from "react";
 
+import { GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { chunkGatewayModelNames } from "@/src/features/ai-gateway/fns/chunkGatewayModelNames";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { getGatewayModelPrice } from "@/src/features/ai-gateway/fns/getGatewayModelPrice";
 import type { GatewayProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
 import { api, reportNonTrpcError, sendAsPostOption } from "@/src/utils/api";
@@ -18,7 +20,8 @@ export type ConnectedConnectionSummary = {
 
 /**
  * After creating a connection, checks its models against organization prices,
- * disables unpriced models by default, and manages toggling that setting live.
+ * excludes unpriced models from the Default access policy when possible, and
+ * manages toggling that setting live.
  */
 export function useConnectedConnectionPriceSummary(organizationId: string) {
   const utils = api.useUtils();
@@ -26,7 +29,58 @@ export function useConnectedConnectionPriceSummary(organizationId: string) {
   const [summary, setSummary] = useState<ConnectedConnectionSummary | null>(
     null,
   );
-  const updateModels = api.aiGateway.updateConnectionModels.useMutation();
+  const updateDefaultPolicy =
+    api.aiGateway.modelAccessPolicies.updateDefault.useMutation();
+
+  const applyUnpricedExclusions = async (
+    connectionName: string,
+    unpricedModels: readonly string[],
+    exclude: boolean,
+  ): Promise<boolean> => {
+    const list = await utils.aiGateway.modelAccessPolicies.list.fetch({
+      orgId: organizationId,
+      page: 0,
+      limit: 1,
+    });
+    const currentPatterns = list.defaultPolicy.allowedModels;
+    const exclusions = unpricedModels.map(
+      (model) => `-${formatGatewayModelSlug(connectionName, model)}`,
+    );
+    const exclusionSet = new Set(exclusions.map((p) => p.toLowerCase()));
+
+    let nextPatterns: string[];
+    if (exclude) {
+      if (currentPatterns.length === 0) return true;
+      const existingLower = new Set(
+        currentPatterns.map((p) => p.toLowerCase()),
+      );
+      nextPatterns = [
+        ...currentPatterns,
+        ...exclusions.filter((p) => !existingLower.has(p.toLowerCase())),
+      ];
+      if (nextPatterns.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) {
+        return false;
+      }
+    } else {
+      nextPatterns = currentPatterns.filter(
+        (p) => !exclusionSet.has(p.toLowerCase()),
+      );
+    }
+
+    await updateDefaultPolicy.mutateAsync({
+      orgId: organizationId,
+      allowedModels: nextPatterns,
+    });
+    await Promise.all([
+      utils.aiGateway.modelAccessPolicies.list.invalidate({
+        orgId: organizationId,
+      }),
+      utils.aiGateway.modelAccessPolicies.getEffectiveForViewer.invalidate({
+        orgId: organizationId,
+      }),
+    ]);
+    return true;
+  };
 
   const loadSummary = async (saved: {
     id: string;
@@ -66,18 +120,13 @@ export function useConnectedConnectionPriceSummary(organizationId: string) {
       }
       if (unpricedModels.length === 0) return null;
 
-      let connectionUpdatedAt = saved.updatedAt;
       let disableUnpriced = false;
       try {
-        const updated =
-          await utils.client.aiGateway.updateConnectionModels.mutate({
-            orgId: organizationId,
-            id: saved.id,
-            allowedModels: pricedModels,
-            expectedUpdatedAt: saved.updatedAt,
-          });
-        connectionUpdatedAt = updated.updatedAt;
-        disableUnpriced = true;
+        disableUnpriced = await applyUnpricedExclusions(
+          saved.name,
+          unpricedModels,
+          true,
+        );
       } catch {
         // Keep the summary open with the switch reflecting that models are still enabled.
       }
@@ -89,11 +138,10 @@ export function useConnectedConnectionPriceSummary(organizationId: string) {
         totalModelCount: modelsResult.models.length,
         pricedModels,
         unpricedModels,
-        connectionUpdatedAt,
+        connectionUpdatedAt: saved.updatedAt,
         disableUnpriced,
       };
     } catch {
-      // Price checks must not surface as a save failure once the connection is created.
       return null;
     } finally {
       setIsCheckingPrices(false);
@@ -101,34 +149,20 @@ export function useConnectedConnectionPriceSummary(organizationId: string) {
   };
 
   const toggleDisableUnpriced = async (nextDisabled: boolean) => {
-    if (!summary || updateModels.isPending) return;
+    if (!summary || updateDefaultPolicy.isPending) return;
     const targetConnectionId = summary.connectionId;
     try {
-      const updated = await updateModels.mutateAsync({
-        orgId: organizationId,
-        id: targetConnectionId,
-        allowedModels: nextDisabled ? summary.pricedModels : null,
-        expectedUpdatedAt: summary.connectionUpdatedAt,
-      });
+      const applied = await applyUnpricedExclusions(
+        summary.connectionName,
+        summary.unpricedModels,
+        nextDisabled,
+      );
+      if (!applied) return;
       setSummary((current) =>
         current && current.connectionId === targetConnectionId
-          ? {
-              ...current,
-              connectionUpdatedAt: updated.updatedAt,
-              disableUnpriced: nextDisabled,
-            }
+          ? { ...current, disableUnpriced: nextDisabled }
           : current,
       );
-      await Promise.all([
-        utils.aiGateway.listConnections.invalidate({ orgId: organizationId }),
-        utils.aiGateway.listModelConnections.invalidate({
-          orgId: organizationId,
-        }),
-        utils.aiGateway.getConnection.invalidate({
-          orgId: organizationId,
-          id: targetConnectionId,
-        }),
-      ]);
     } catch (error) {
       reportNonTrpcError(error, "ai-gateway-providers");
     }
@@ -138,9 +172,9 @@ export function useConnectedConnectionPriceSummary(organizationId: string) {
     summary,
     setSummary,
     isCheckingPrices,
-    isUpdatingDisableUnpriced: updateModels.isPending,
+    isUpdatingDisableUnpriced: updateDefaultPolicy.isPending,
     loadSummary,
     toggleDisableUnpriced,
-    resetMutation: updateModels.reset,
+    resetMutation: updateDefaultPolicy.reset,
   };
 }

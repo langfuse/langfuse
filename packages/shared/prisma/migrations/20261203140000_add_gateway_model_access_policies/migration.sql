@@ -94,3 +94,62 @@ CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_user_
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_group_key"
     ON "gateway_model_access_policy_assignments"("policy_id", "group_id")
     WHERE "group_id" IS NOT NULL;
+
+-- Backfill existing connection-level model allowlists into each organization's
+-- Default policy so model access policies are the single source of truth.
+WITH orgs_with_allowlists AS (
+    SELECT DISTINCT "organization_id"
+    FROM "gateway_ai_connections"
+    WHERE "status" = 'enabled'
+      AND "allowed_models" IS NOT NULL
+),
+org_default_patterns AS (
+    SELECT
+        o."organization_id",
+        COALESCE(
+            jsonb_agg(DISTINCT p.pattern ORDER BY p.pattern) FILTER (WHERE p.pattern IS NOT NULL),
+            '[]'::jsonb
+        ) AS "allowed_models"
+    FROM orgs_with_allowlists o
+    LEFT JOIN "gateway_ai_connections" c
+        ON c."organization_id" = o."organization_id"
+        AND c."status" = 'enabled'
+    LEFT JOIN LATERAL (
+        SELECT c."name" || ':*' AS pattern
+        WHERE c."allowed_models" IS NULL
+        UNION ALL
+        SELECT c."name" || ':' || elem AS pattern
+        FROM jsonb_array_elements_text(
+            CASE
+                WHEN jsonb_typeof(c."allowed_models") = 'array' THEN c."allowed_models"
+                ELSE '[]'::jsonb
+            END
+        ) AS elem
+        WHERE c."allowed_models" IS NOT NULL
+    ) p ON true
+    GROUP BY o."organization_id"
+)
+INSERT INTO "gateway_model_access_policies" ("id", "organization_id", "name", "is_default", "allowed_models")
+SELECT
+    'pol_default_' || "organization_id",
+    "organization_id",
+    'Default',
+    true,
+    "allowed_models"
+FROM org_default_patterns
+ON CONFLICT ("organization_id", "name") DO NOTHING;
+
+INSERT INTO "gateway_model_access_policy_assignments" ("id", "policy_id", "organization_id", "scope")
+SELECT
+    'pol_default_assign_' || p."organization_id",
+    p."id",
+    p."organization_id",
+    'ORGANIZATION'::"GatewayModelAccessAssignmentScope"
+FROM "gateway_model_access_policies" p
+WHERE p."is_default" = true
+  AND NOT EXISTS (
+      SELECT 1
+      FROM "gateway_model_access_policy_assignments" a
+      WHERE a."policy_id" = p."id"
+        AND a."scope" = 'ORGANIZATION'
+  );

@@ -39,8 +39,6 @@ import {
   GATEWAY_GUARDRAIL_UNSUPPORTED_BACKREFERENCE_ERROR_MESSAGE,
   GATEWAY_GUARDRAIL_UNSUPPORTED_LOOKAROUND_ERROR_MESSAGE,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrails";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { GatewayConfigService } from "@/src/features/ai-gateway/server/config/gatewayConfigService";
 import {
   GatewayGuardrailRepository,
@@ -1020,7 +1018,7 @@ export class GatewayGuardrailService {
   private async requireDecisionModelConnection(
     organizationId: string,
     connectionId: string | null,
-    model: string,
+    _model: string,
   ): Promise<ResolvedGuardrailConnection> {
     if (!connectionId) {
       throw new InvalidRequestError("Select a gateway connection");
@@ -1042,16 +1040,6 @@ export class GatewayGuardrailService {
     if (!providerSupportsApiFormat(provider, "openai.decisions")) {
       throw new InvalidRequestError(
         "Selected gateway connection does not support decision models",
-      );
-    }
-    if (
-      !isGatewayModelAllowed(
-        toGatewayAllowedModelsSet(connection.allowedModels),
-        model,
-      )
-    ) {
-      throw new InvalidRequestError(
-        "Selected model is not enabled on this gateway connection",
       );
     }
     return {

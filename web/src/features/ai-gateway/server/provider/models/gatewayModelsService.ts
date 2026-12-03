@@ -8,7 +8,6 @@ import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGate
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
   type GatewayApiFormat,
@@ -81,21 +80,18 @@ export class GatewayModelsService {
       data: successfulResults
         .flatMap(({ connection, catalog }) => {
           if (!catalog.success) return [];
-          const allowedModels = toGatewayAllowedModelsSet(
-            connection.allowedModels,
-          );
           return catalog.models
-            .filter(
-              (model) =>
-                isGatewayModelAllowed(allowedModels, model.id, {
+            .filter((model) => {
+              const slug = formatGatewayModelSlug(connection.name, model.id);
+              return (
+                matchesPolicies(slug) &&
+                isGatewayModelAllowed(null, model.id, {
                   connectionName: connection.name,
                   allowedModels: params.context.keyAllowedModels,
                 }) &&
-                matchesPolicies(
-                  formatGatewayModelSlug(connection.name, model.id),
-                ) &&
-                modelMatchesApiFormat(model, params.apiFormat),
-            )
+                modelMatchesApiFormat(model, params.apiFormat)
+              );
+            })
             .map(({ apiFormats: _apiFormats, ...model }) => ({
               ...model,
               id: formatGatewayModelSlug(connection.name, model.id),

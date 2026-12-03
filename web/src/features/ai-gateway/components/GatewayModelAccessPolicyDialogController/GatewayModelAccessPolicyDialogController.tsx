@@ -28,7 +28,7 @@ type BulkTargetsInput =
   RouterInputs["aiGateway"]["modelAccessPolicies"]["setAssignments"]["target"];
 
 export type ModelAccessPolicyDialogState =
-  | { mode: "create"; isDefaultAllModels: boolean }
+  | { mode: "create" }
   | { mode: "edit"; policy: GatewayModelAccessPolicyRow }
   | { mode: "editDefault"; initialPatterns: string[] }
   | {
@@ -219,7 +219,6 @@ function PolicyDialogContent({
           name: values.name,
           allowedModels: values.allowedModels,
           assignments,
-          excludeFromDefault: values.excludeFromDefault,
         });
       } else {
         await updateMutation.mutateAsync({
@@ -243,22 +242,17 @@ function PolicyDialogContent({
           name: "",
           allowedModels: [],
           targets: [],
-          excludeFromDefault: false,
         }
       : {
           name: state.policy.name,
           allowedModels: state.policy.allowedModels,
           targets: assignmentsToTargetOptions(state.policy.assignments),
-          excludeFromDefault: false,
         };
 
   return (
     <GatewayModelAccessPolicyFormDialog
       mode={state.mode}
       initialValues={initialValues}
-      isDefaultAllModels={
-        state.mode === "create" ? state.isDefaultAllModels : false
-      }
       enabledModels={enabledModels}
       targetPicker={targetPicker}
       isSubmitting={

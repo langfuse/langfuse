@@ -89,16 +89,14 @@ const meta = preview.meta({
   component: StoryPolicyFormDialog,
 });
 
-export const CreateWithDefaultAllWarning = meta.story({
+export const CreatePolicy = meta.story({
   args: {
     mode: "create",
     initialValues: {
       name: "Frontier models",
       allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
       targets: [TARGET_OPTIONS[0]!],
-      excludeFromDefault: true,
     },
-    isDefaultAllModels: true,
     isSubmitting: false,
     errorMessage: null,
   },
@@ -111,9 +109,7 @@ export const CreateWithoutGroupsEntitlement = meta.story({
       name: "",
       allowedModels: [],
       targets: [],
-      excludeFromDefault: false,
     },
-    isDefaultAllModels: false,
     supportsGroups: false,
     isSubmitting: false,
     errorMessage: null,
@@ -127,9 +123,7 @@ export const EditPolicy = meta.story({
       name: "Frontier models",
       allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
       targets: [TARGET_OPTIONS[0]!, TARGET_OPTIONS[1]!],
-      excludeFromDefault: false,
     },
-    isDefaultAllModels: false,
     isSubmitting: false,
     errorMessage: null,
   },

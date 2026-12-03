@@ -1,11 +1,10 @@
 import { useId } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
@@ -77,7 +76,6 @@ const formSchema = z.object({
       GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
       `Select at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS} targets`,
     ),
-  excludeFromDefault: z.boolean(),
 });
 
 export type GatewayModelAccessPolicyFormValues = z.infer<typeof formSchema>;
@@ -85,8 +83,6 @@ export type GatewayModelAccessPolicyFormValues = z.infer<typeof formSchema>;
 export type GatewayModelAccessPolicyFormDialogProps = {
   mode: "create" | "edit";
   initialValues: GatewayModelAccessPolicyFormValues;
-  /** True when the org's Default policy currently grants all enabled models (`*`). */
-  isDefaultAllModels: boolean;
   enabledModels: GatewayEnabledModels | undefined;
   targetPicker: GatewayGuardrailTargetPicker;
   isSubmitting: boolean;
@@ -97,7 +93,6 @@ export type GatewayModelAccessPolicyFormDialogProps = {
 export function GatewayModelAccessPolicyFormDialog({
   mode,
   initialValues,
-  isDefaultAllModels,
   enabledModels,
   targetPicker,
   isSubmitting,
@@ -105,7 +100,6 @@ export function GatewayModelAccessPolicyFormDialog({
   onSubmit,
 }: GatewayModelAccessPolicyFormDialogProps) {
   const formId = useId();
-  const excludeCheckboxId = useId();
   const form = useForm<GatewayModelAccessPolicyFormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: initialValues,
@@ -113,11 +107,6 @@ export function GatewayModelAccessPolicyFormDialog({
   });
 
   const patterns = form.watch("allowedModels");
-  const hasSpecificIncludes = patterns.some(
-    (pattern) => !isGatewayModelExcludePattern(pattern) && pattern !== "*",
-  );
-  const showExcludeFromDefaultOption =
-    mode === "create" && isDefaultAllModels && hasSpecificIncludes;
 
   const matchedModels = enabledModels
     ? enabledModels.models.filter((model) =>
@@ -155,6 +144,11 @@ export function GatewayModelAccessPolicyFormDialog({
           actions={[]}
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
+          <p className="text-muted-foreground text-sm">
+            Replaces the Default policy for assigned targets. If a caller
+            matches multiple policies, their allowed models are combined.
+          </p>
+
           <FormField control={form.control} name="name" label="Name">
             {({ id, inputDescribedById, error, value, onChange, onBlur }) => (
               <Input
@@ -212,45 +206,6 @@ export function GatewayModelAccessPolicyFormDialog({
               />
             )}
           </FormField>
-
-          {showExcludeFromDefaultOption ? (
-            <Banner
-              variant="info"
-              title="Default currently allows all enabled models"
-            >
-              <div className="flex flex-col gap-2">
-                <p>
-                  Everyone in the organization can already call these models
-                  through the Default policy unless you exclude them from
-                  Default.
-                </p>
-                <Controller
-                  control={form.control}
-                  name="excludeFromDefault"
-                  render={({ field }) => {
-                    const handleCheckedChange = (
-                      checked: boolean | "indeterminate",
-                    ) => {
-                      field.onChange(checked === true);
-                    };
-                    return (
-                      <label
-                        htmlFor={excludeCheckboxId}
-                        className="flex cursor-pointer items-center gap-2 text-sm"
-                      >
-                        <Checkbox
-                          id={excludeCheckboxId}
-                          checked={field.value}
-                          onCheckedChange={handleCheckedChange}
-                        />
-                        <span>Also exclude these patterns from Default</span>
-                      </label>
-                    );
-                  }}
-                />
-              </div>
-            </Banner>
-          ) : null}
 
           {errorMessage !== null ? (
             <Banner variant="error" title="Policy could not be saved">

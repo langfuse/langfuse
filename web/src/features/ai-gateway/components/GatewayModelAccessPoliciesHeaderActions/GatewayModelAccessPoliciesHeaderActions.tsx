@@ -18,9 +18,6 @@ export function GatewayModelAccessPoliciesHeaderActions({
   const customCount = policies.data?.customCount ?? 0;
   const isAtLimit =
     customCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION;
-  const isDefaultAllModels = isPolicyAllModels(
-    policies.data?.defaultPolicy.allowedModels,
-  );
 
   if (isAtLimit) {
     return (
@@ -35,17 +32,11 @@ export function GatewayModelAccessPoliciesHeaderActions({
   return (
     <GatewayModelAccessPolicyDialogController organizationId={organizationId}>
       {({ openDialog }) => {
-        const handleAddClick = () =>
-          openDialog({ mode: "create", isDefaultAllModels });
+        const handleAddClick = () => openDialog({ mode: "create" });
         return (
           <Button icon={Plus} text="Add policy" onClick={handleAddClick} />
         );
       }}
     </GatewayModelAccessPolicyDialogController>
   );
-}
-
-function isPolicyAllModels(patterns: readonly string[] | undefined) {
-  if (!patterns) return true;
-  return patterns.length === 1 && patterns[0] === "*";
 }

@@ -155,8 +155,7 @@ export function GatewayDefaultModelAccessPolicyDialog({
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
           <p className="text-muted-foreground text-sm">
-            Controls which enabled models everyone in the organization can use
-            by default. Additional policies add access on top.
+            Applies to callers who do not match a more specific access policy.
           </p>
 
           <Controller

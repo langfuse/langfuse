@@ -83,7 +83,7 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
     if (connection.provider !== provider) continue;
     if (!firstProviderConnection) firstProviderConnection = connection;
     if (
-      isGatewayModelAllowed(connection.allowedModels, model, {
+      isGatewayModelAllowed(null, model, {
         connectionName: connection.name,
         allowedModels: keyAllowedModels,
         policyPatterns,

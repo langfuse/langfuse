@@ -1,16 +1,18 @@
-import { type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Plus, RefreshCw } from "@langfuse/icons";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { AddCustomModelDialogController } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/AddCustomModelDialogController/AddCustomModelDialogController";
 import { GatewayConnectionModelsTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsTable/GatewayConnectionModelsTable";
 import type { useGatewayConnectionModels } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayConnectionModels";
-import { useGatewayModelAccess } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/hooks/useGatewayModelAccess";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { useGatewayModelPrices } from "@/src/features/ai-gateway/hooks/useGatewayModelPrices";
 import type { GatewayModelPriceFilter } from "@/src/features/ai-gateway/types/gatewayModelPrice";
 import type { GatewayConnection } from "@/src/features/ai-gateway/types/gatewayProvider";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
+import { api } from "@/src/utils/api";
 
 type ConnectionModelsEditorProps = {
   organizationId: string;
@@ -25,10 +27,6 @@ type ConnectionModelsEditorProps = {
   onSetModelPrice?: (modelId: string) => void;
 };
 
-/**
- * Mounted once the connection and its models are loaded, which seeds the
- * toggle store. Keyed by connection so another connection gets a fresh store.
- */
 export function ConnectionModelsEditor({
   organizationId,
   connection,
@@ -46,13 +44,21 @@ export function ConnectionModelsEditor({
     isSaving,
     removeCustomModel,
     retryDiscovery,
-    setModelsEnabled,
   } = connectionModels;
-  const modelAccess = useGatewayModelAccess({
-    organizationId,
-    connectionId: connection.id,
-    allowedModels: connection.allowedModels,
-  });
+  const viewerPolicies =
+    api.aiGateway.modelAccessPolicies.getEffectiveForViewer.useQuery({
+      orgId: organizationId,
+    });
+  const availableModels = useMemo(() => {
+    const matchesPolicies = compileGatewayModelAccessPolicies(
+      viewerPolicies.data ?? null,
+    );
+    return new Set(
+      models.filter((model) =>
+        matchesPolicies(formatGatewayModelSlug(connection.name, model)),
+      ),
+    );
+  }, [connection.name, models, viewerPolicies.data]);
   const isProviderReportedPricing = providerReportsBilledCost(
     connection.provider,
   );
@@ -98,7 +104,7 @@ export function ConnectionModelsEditor({
             onPriceFilterChange={onPriceFilterChange}
             onSetModelPrice={onSetModelPrice}
             customModels={connection.customModels}
-            modelAccessStore={modelAccess.store}
+            availableModels={availableModels}
             isSaving={isSaving}
             filters={filters}
             toolbarActions={[
@@ -121,9 +127,7 @@ export function ConnectionModelsEditor({
                 onClick: retryDiscovery,
               },
             ]}
-            onToggleModel={modelAccess.toggleModel}
             onRemoveCustomModel={removeCustomModel}
-            onSetModelsEnabled={setModelsEnabled}
           />
         </>
       )}

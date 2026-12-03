@@ -10,10 +10,8 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
-  GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
-import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import type {
@@ -46,9 +44,10 @@ export class GatewayModelAccessPolicyService {
   }
 
   /**
-   * Pattern lists of policies matching a gateway key (or user), in the resolve
-   * cache's shape. Returns null when the org has not customized Default
-   * (implicit `*`, allowing every connection-enabled model).
+   * Pattern lists governing a gateway key (or user), in the resolve cache's
+   * shape. Custom policies assigned to the caller replace Default (unioned when
+   * multiple custom policies match). When no custom policy matches, falls back
+   * to the organization's Default policy (null when uncustomized = implicit `*`).
    */
   async resolveForKey(params: {
     organizationId: string;
@@ -56,9 +55,15 @@ export class GatewayModelAccessPolicyService {
     userId: string | null;
   }): Promise<string[][] | null> {
     const policies = await this.repository.findAssigned(params);
-    const hasCustomDefault = policies.some((policy) => policy.isDefault);
-    if (!hasCustomDefault) return null;
-    return policies.map((policy) => toStoredPatterns(policy.allowedModels));
+    const customPolicies = policies.filter((policy) => !policy.isDefault);
+    if (customPolicies.length > 0) {
+      return customPolicies.map((policy) =>
+        toStoredPatterns(policy.allowedModels),
+      );
+    }
+    const defaultPolicy = policies.find((policy) => policy.isDefault);
+    if (!defaultPolicy) return null;
+    return [toStoredPatterns(defaultPolicy.allowedModels)];
   }
 
   async list(params: {
@@ -141,7 +146,6 @@ export class GatewayModelAccessPolicyService {
     name: string;
     allowedModels: string[];
     assignments: GatewayModelAccessPolicyAssignmentInput[];
-    excludeFromDefault?: boolean;
     session: OrgAuthedContext["session"];
   }) {
     assertCustomPolicyName(params.name);
@@ -150,49 +154,25 @@ export class GatewayModelAccessPolicyService {
       params.assignments,
     );
 
-    const { created, updatedDefaultBefore, updatedDefaultAfter } =
-      await this.writePolicy(async (tx) => {
-        const repo = new GatewayModelAccessPolicyRepository(tx);
-        const existingCount = await repo.countCustomByOrganization(
-          params.organizationId,
+    const created = await this.writePolicy(async (tx) => {
+      const repo = new GatewayModelAccessPolicyRepository(tx);
+      const existingCount = await repo.countCustomByOrganization(
+        params.organizationId,
+      );
+      if (existingCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION) {
+        throw new InvalidRequestError(
+          `Organizations can have at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION} model access policies`,
         );
-        if (existingCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION) {
-          throw new InvalidRequestError(
-            `Organizations can have at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION} model access policies`,
-          );
-        }
+      }
 
-        const created = await repo.createCustom({
-          organizationId: params.organizationId,
-          name: params.name,
-          allowedModels: params.allowedModels,
-          assignments,
-          createdBy: params.session.user.id,
-        });
-
-        let updatedDefaultBefore: GatewayModelAccessPolicyRecord | null = null;
-        let updatedDefaultAfter: GatewayModelAccessPolicyRecord | null = null;
-        if (params.excludeFromDefault) {
-          updatedDefaultBefore = await repo.findDefault(params.organizationId);
-          const currentDefaultPatterns = updatedDefaultBefore
-            ? toStoredPatterns(updatedDefaultBefore.allowedModels)
-            : [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS];
-          const nextDefaultPatterns = appendExcludesToDefaultPatterns(
-            currentDefaultPatterns,
-            params.allowedModels,
-          );
-          if (nextDefaultPatterns !== null) {
-            updatedDefaultAfter = await repo.upsertDefault({
-              organizationId: params.organizationId,
-              name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
-              allowedModels: nextDefaultPatterns,
-              createdBy: params.session.user.id,
-            });
-          }
-        }
-
-        return { created, updatedDefaultBefore, updatedDefaultAfter };
+      return repo.createCustom({
+        organizationId: params.organizationId,
+        name: params.name,
+        allowedModels: params.allowedModels,
+        assignments,
+        createdBy: params.session.user.id,
       });
+    });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
     await auditLog(
@@ -205,26 +185,6 @@ export class GatewayModelAccessPolicyService {
       },
       this.prisma,
     );
-    if (updatedDefaultAfter) {
-      await auditLog(
-        {
-          session: params.session,
-          resourceType: "gatewayModelAccessPolicy",
-          resourceId: updatedDefaultAfter.id,
-          action: "update",
-          before: updatedDefaultBefore
-            ? toAuditSnapshot(updatedDefaultBefore)
-            : {
-                isDefault: true,
-                allowedModels: [
-                  ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
-                ],
-              },
-          after: toAuditSnapshot(updatedDefaultAfter),
-        },
-        this.prisma,
-      );
-    }
 
     return toPolicyDto(created, {
       canManageGateway: true,
@@ -507,35 +467,6 @@ function assertCustomPolicyName(name: string) {
 
 function isDefaultWildcardOnly(patterns: readonly string[]) {
   return patterns.length === 1 && patterns[0] === "*";
-}
-
-function appendExcludesToDefaultPatterns(
-  currentDefaultPatterns: readonly string[],
-  policyPatterns: readonly string[],
-): string[] | null {
-  const toExclude = policyPatterns
-    .filter(
-      (pattern) => !isGatewayModelExcludePattern(pattern) && pattern !== "*",
-    )
-    .map((pattern) => `-${pattern}`);
-  if (toExclude.length === 0) return null;
-
-  const existingLower = new Set(
-    currentDefaultPatterns.map((pattern) => pattern.toLowerCase()),
-  );
-  const next = [...currentDefaultPatterns];
-  for (const exclude of toExclude) {
-    if (!existingLower.has(exclude.toLowerCase())) {
-      existingLower.add(exclude.toLowerCase());
-      next.push(exclude);
-    }
-  }
-  if (next.length > GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS) {
-    throw new InvalidRequestError(
-      `Default policy cannot exceed ${GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS} patterns`,
-    );
-  }
-  return next;
 }
 
 function deduplicateAssignments(

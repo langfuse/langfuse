@@ -124,7 +124,7 @@ describe("AI Gateway model access policies", () => {
     }
   });
 
-  it("enforces Default exclusions, additive Group/User/API-key policies, per-key narrowing, and fail-closed group deletion", async () => {
+  it("supports narrowing a group below Default, expanding above Default, multi-policy union, per-key narrowing, and fail-closed group delete", async () => {
     Object.assign(env, {
       LANGFUSE_AI_GATEWAY_ENABLED: "true",
       LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
@@ -132,6 +132,7 @@ describe("AI Gateway model access policies", () => {
 
     const orgId = await createOrganization();
     const admin = await createUser("Admin");
+    const intern = await createUser("Intern");
     const alice = await createUser("Alice");
     const bob = await createUser("Bob");
     const carol = await createUser("Carol");
@@ -140,6 +141,11 @@ describe("AI Gateway model access policies", () => {
       orgId,
       userId: admin.id,
       role: Role.OWNER,
+    });
+    const internMembership = await createOrgMembership(prisma, {
+      orgId,
+      userId: intern.id,
+      role: Role.MEMBER,
     });
     const aliceMembership = await createOrgMembership(prisma, {
       orgId,
@@ -157,7 +163,15 @@ describe("AI Gateway model access policies", () => {
       role: Role.MEMBER,
     });
 
-    const group = await prisma.group.create({
+    const internsGroup = await prisma.group.create({
+      data: {
+        orgId,
+        displayName: "Interns",
+        source: "MANUAL",
+        members: { create: { orgMembershipId: internMembership.id } },
+      },
+    });
+    const engGroup = await prisma.group.create({
       data: {
         orgId,
         displayName: "Engineering",
@@ -167,6 +181,7 @@ describe("AI Gateway model access policies", () => {
     });
 
     await createOpenAiConnection(orgId, "openai-prod");
+    const internKey = await createGatewayKey(orgId, intern.id);
     const aliceKey = await createGatewayKey(orgId, alice.id);
     const aliceRestrictedKey = await createGatewayKey(orgId, alice.id, {
       allowedModels: ["-*o3*"],
@@ -180,8 +195,36 @@ describe("AI Gateway model access policies", () => {
     const authenticator = new GatewayApiKeyAuthenticator(prisma, {
       resolveCache: new GatewayResolveCache(null),
     });
+    const adminCaller = createCaller({
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
 
-    // Untouched org: everyone can access all enabled models.
+    // 1. Default = `*`: narrowing `Interns` overrides Default in one step.
+    await adminCaller.aiGateway.modelAccessPolicies.create({
+      orgId,
+      name: "Interns only",
+      allowedModels: ["openai-prod:gpt-4o-mini"],
+      assignments: [{ scope: "GROUP", groupId: internsGroup.id }],
+    });
+
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: internKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: "openai-prod:gpt-4o-mini",
+      }),
+    ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: internKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: "openai-prod:o3-pro",
+      }),
+    ).rejects.toThrow("Model is not allowed for this provider connection");
+    // Unassigned users still inherit Default (`*`).
     await expect(
       authenticator.authenticateRequest({
         fastHashedSecretKey: carolKey.fastHashedSecretKey,
@@ -190,27 +233,23 @@ describe("AI Gateway model access policies", () => {
       }),
     ).resolves.toMatchObject({ providerModel: "o3-pro" });
 
-    const adminCaller = createCaller({
+    // 2. Narrow Default to `gpt-4o-mini`; grant Frontier to Engineering, Bob, and serviceKey.
+    await adminCaller.aiGateway.modelAccessPolicies.updateDefault({
       orgId,
-      userId: admin.id,
-      role: Role.OWNER,
-      plan: "cloud:enterprise",
+      allowedModels: ["openai-prod:gpt-4o-mini"],
     });
-
-    // Create "Frontier models" and atomically exclude its patterns from Default.
     await adminCaller.aiGateway.modelAccessPolicies.create({
       orgId,
       name: "Frontier models",
-      allowedModels: ["openai-prod:o3*"],
+      allowedModels: ["openai-prod:gpt-4o-mini", "openai-prod:o3*"],
       assignments: [
-        { scope: "GROUP", groupId: group.id },
+        { scope: "GROUP", groupId: engGroup.id },
         { scope: "USER", userId: bob.id },
         { scope: "API_KEY", apiKeyId: serviceKey.id },
       ],
-      excludeFromDefault: true,
     });
 
-    // Default now excludes `openai-prod:o3*` while keeping `gpt-4o-mini` open.
+    // Carol falls back to Default (gpt-4o-mini allowed, o3-pro denied).
     await expect(
       authenticator.authenticateRequest({
         fastHashedSecretKey: carolKey.fastHashedSecretKey,
@@ -218,7 +257,6 @@ describe("AI Gateway model access policies", () => {
         model: "openai-prod:gpt-4o-mini",
       }),
     ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
-
     await expect(
       authenticator.authenticateRequest({
         fastHashedSecretKey: carolKey.fastHashedSecretKey,
@@ -227,7 +265,7 @@ describe("AI Gateway model access policies", () => {
       }),
     ).rejects.toThrow("Model is not allowed for this provider connection");
 
-    // Alice (group), Bob (user), and serviceKey (API key) are allowed `o3-pro`.
+    // Alice (group), Bob (user), and serviceKey (API key) can call `o3-pro`.
     for (const key of [aliceKey, bobKey, serviceKey]) {
       await expect(
         authenticator.authenticateRequest({
@@ -247,8 +285,8 @@ describe("AI Gateway model access policies", () => {
       }),
     ).rejects.toThrow("Model is not allowed for this provider connection");
 
-    // Deleting the group cascades its assignment and fails closed for Alice.
-    await prisma.group.delete({ where: { id: group.id } });
+    // Deleting the group cascades its assignment so Alice falls back to Default (`o3-pro` denied).
+    await prisma.group.delete({ where: { id: engGroup.id } });
     await expect(
       authenticator.authenticateRequest({
         fastHashedSecretKey: aliceKey.fastHashedSecretKey,
@@ -287,7 +325,6 @@ describe("AI Gateway model access policies", () => {
       plan: "cloud:enterprise",
     });
 
-    // Lock Default down to allow-list (`[]`).
     await adminCaller.aiGateway.modelAccessPolicies.updateDefault({
       orgId,
       allowedModels: [],
@@ -305,7 +342,6 @@ describe("AI Gateway model access policies", () => {
       }),
     ).rejects.toThrow("Model is not allowed for this provider connection");
 
-    // Grant member access to `openai-old:gpt-4o*`.
     await adminCaller.aiGateway.modelAccessPolicies.create({
       orgId,
       name: "Basic",
@@ -313,7 +349,6 @@ describe("AI Gateway model access policies", () => {
       assignments: [{ scope: "USER", userId: member.id }],
     });
 
-    // Rename the connection and verify policy patterns rewrite atomically.
     const adminSession = createSession({
       user: { id: admin.id },
       organizations: [

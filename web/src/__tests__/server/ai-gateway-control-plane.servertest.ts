@@ -5311,11 +5311,9 @@ describe("AI gateway control plane", () => {
       connection: { id: connection.id, provider_model: "gpt-4o" },
     });
 
-    await caller.aiGateway.updateConnectionModels({
+    await caller.aiGateway.modelAccessPolicies.updateDefault({
       orgId: org.id,
-      id: connection.id,
-      allowedModels: ["gpt-4o-mini"],
-      expectedUpdatedAt: connection.updatedAt,
+      allowedModels: ["OpenAI:gpt-4o-mini"],
     });
 
     await expect(
@@ -5372,19 +5370,14 @@ describe("AI gateway control plane", () => {
       data: [{ id: "OpenAI:gpt-4o-mini" }],
     });
 
-    const listed = await caller.aiGateway.listConnections({ orgId: org.id });
-    expect(listed.data[0]?.allowedModels).toEqual(["gpt-4o-mini"]);
-    await caller.aiGateway.updateConnectionModels({
+    await caller.aiGateway.modelAccessPolicies.updateDefault({
       orgId: org.id,
-      id: connection.id,
-      allowedModels: null,
-      expectedUpdatedAt: listed.data[0]!.updatedAt,
+      allowedModels: ["*"],
     });
-    const allowAll = await caller.aiGateway.getConnection({
+    const listedPolicies = await caller.aiGateway.modelAccessPolicies.list({
       orgId: org.id,
-      id: connection.id,
     });
-    expect(allowAll.allowedModels).toBeNull();
+    expect(listedPolicies.defaultPolicy.allowedModels).toEqual(["*"]);
   });
 
   it("enforces key model patterns and keeps them through a connection rename", async () => {
