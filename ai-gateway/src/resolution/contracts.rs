@@ -497,6 +497,10 @@ pub(crate) struct SpendLimit {
     /// When the gateway started counting, in Unix milliseconds. Part of the
     /// counter key, so a new counting start begins a new counter.
     pub counting_started_at: i64,
+    /// Unix milliseconds. Set on a default limit whose key or user is younger than it;
+    /// no spend counts against the limit before then.
+    #[serde(default)]
+    pub active_since: Option<i64>,
     /// Usage percentages (e.g. 85, 95, 100) that trigger an email alert.
     /// Defaults to `[100]` for Web versions that predate warning thresholds.
     #[serde(default = "default_alert_thresholds")]

@@ -116,6 +116,8 @@ function prepareEvaluatorDefinitionForPersistence(
   definition: EvaluatorDefinition,
 ): EvaluatorDefinitionForPersistence {
   if (definition.type === EvalTemplateType.CODE) {
+    // Observation jobs still read this stored list. Trace jobs ignore it and
+    // read [{ threads }], with the payload shaped by targetType.
     return {
       ...definition,
       variableMapping: getCodeEvalVariableMapping(),

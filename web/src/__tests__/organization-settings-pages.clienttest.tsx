@@ -186,14 +186,14 @@ describe("useOrganizationSettingsPages", () => {
     );
   });
 
-  it("shows Groups with the admin-api entitlement and groups:read, outside Internal view", () => {
+  it("shows Groups with groups:read even without the admin-api entitlement", () => {
     grantScopesOf(Role.MEMBER);
 
     expect(visibleSlugs()).toContain("groups");
 
     vi.mocked(useHasEntitlement).mockImplementation(() => false);
 
-    expect(visibleSlugs()).not.toContain("groups");
+    expect(visibleSlugs()).toContain("groups");
   });
 
   it("gates the v4 migration link on deployment availability", () => {

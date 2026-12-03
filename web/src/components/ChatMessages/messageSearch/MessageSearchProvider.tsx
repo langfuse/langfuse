@@ -1,4 +1,3 @@
-/* eslint-disable @repo/component-file-structure */
 "use client";
 
 import {
@@ -21,8 +20,6 @@ import {
 const MessageSearchContext = createContext<MessageSearchController | null>(
   null,
 );
-const MessageSearchPageContext = createContext<string | null>(null);
-
 export function MessageSearchProvider({
   children,
   pageIds,
@@ -110,24 +107,6 @@ export function useMessageSearchActions() {
 
 export function useOptionalMessageSearchActions() {
   return useContext(MessageSearchContext);
-}
-
-export function MessageSearchPageProvider({
-  children,
-  pageId,
-}: {
-  children: ReactNode;
-  pageId: string;
-}) {
-  return (
-    <MessageSearchPageContext.Provider value={pageId}>
-      {children}
-    </MessageSearchPageContext.Provider>
-  );
-}
-
-export function useOptionalMessageSearchPageId() {
-  return useContext(MessageSearchPageContext);
 }
 
 export function useMessageSearch() {
