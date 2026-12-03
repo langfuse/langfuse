@@ -13,7 +13,7 @@ import {
   getContextualFeatureFlags,
   hasInternalAccess,
 } from "@/src/features/feature-flags/utils";
-import { canUseTraceTranscriptEvals } from "@/src/features/evals/server/traceTranscriptEvalsAccess";
+import { canViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
   createTRPCRouter,
@@ -553,7 +553,7 @@ export const eventsRouter = createTRPCRouter({
         !(
           ctx.session?.user &&
           ctx.session.environment &&
-          canUseTraceTranscriptEvals(
+          canViewTraceTranscriptsEvals(
             {
               ...ctx.session,
               user: ctx.session.user,

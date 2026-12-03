@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { useRouter } from "next/router";
 import { LayoutDashboard } from "@langfuse/icons";
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { api } from "@/src/utils/api";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
@@ -65,13 +65,11 @@ export const AddToDashboardButton = React.memo(function AddToDashboardButton({
       <Button
         variant="outline"
         size="sm"
-        className="h-7 gap-1.5"
+        icon={LayoutDashboard}
+        text="Add to dashboard"
         onClick={() => setOpen(true)}
         disabled={createWidget.isPending}
-      >
-        <LayoutDashboard size="base" color="default" />
-        Add to dashboard
-      </Button>
+      />
       <SelectDashboardDialog
         open={open}
         onOpenChange={setOpen}

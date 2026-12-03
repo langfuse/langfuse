@@ -19,6 +19,15 @@ type DialogControllerProps<State = void> = {
   }) => React.ReactNode;
 };
 
+/** Returns the focus to the element that opened the dialog; set by the DialogController around it. */
+const DialogReturnFocusContext = React.createContext<
+  ((event: Event) => void) | null
+>(null);
+
+function useDialogReturnFocus() {
+  return React.useContext(DialogReturnFocusContext);
+}
+
 function DialogController<State = void>({
   initialState,
   children,
@@ -40,6 +49,20 @@ function DialogController<State = void>({
       ? { status: "uninitialized" }
       : { status: "initialized", isOpen: true, state, openCount: 0 };
   });
+
+  // Without a Radix trigger, focus would go to the body on close.
+  const openerRef = React.useRef<HTMLElement | null>(null);
+  const returnFocus = (event: Event) => {
+    // A dialog that opened as this one closed keeps the focus.
+    if (document.activeElement?.closest("[role$='dialog']")) {
+      event.preventDefault();
+      return;
+    }
+    const opener = openerRef.current;
+    if (!opener?.isConnected) return;
+    event.preventDefault();
+    opener.focus();
+  };
 
   const closeDialog = () => {
     if (onBeforeClose?.() === false) return false;
@@ -65,7 +88,11 @@ function DialogController<State = void>({
       {children({
         isOpen:
           controllerState.status === "initialized" && controllerState.isOpen,
-        openDialog: (...args) =>
+        openDialog: (...args) => {
+          openerRef.current =
+            document.activeElement instanceof HTMLElement
+              ? document.activeElement
+              : null;
           setControllerState((currentState) => ({
             status: "initialized",
             isOpen: true,
@@ -74,21 +101,24 @@ function DialogController<State = void>({
               currentState.status === "initialized"
                 ? currentState.openCount + 1
                 : 0,
-          })),
+          }));
+        },
       })}
       {controllerState.status === "initialized" ? (
         // Keep the closed content mounted for Radix's exit animation, but
         // start a fresh content instance whenever the dialog opens again.
-        <React.Fragment key={controllerState.openCount}>
-          {renderDialog({
-            state: controllerState.state,
-            isOpen: controllerState.isOpen,
-            closeDialog,
-          })}
-        </React.Fragment>
+        <DialogReturnFocusContext.Provider value={returnFocus}>
+          <React.Fragment key={controllerState.openCount}>
+            {renderDialog({
+              state: controllerState.state,
+              isOpen: controllerState.isOpen,
+              closeDialog,
+            })}
+          </React.Fragment>
+        </DialogReturnFocusContext.Provider>
       ) : null}
     </DialogPrimitive.Root>
   );
 }
 
-export { DialogController };
+export { DialogController, useDialogReturnFocus };

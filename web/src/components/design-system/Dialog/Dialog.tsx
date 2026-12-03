@@ -8,6 +8,7 @@ import * as React from "react";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
+import { useDialogReturnFocus } from "@/src/components/design-system/DialogController/DialogController";
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
 import { cn } from "@/src/utils/tailwind";
@@ -72,6 +73,8 @@ type DialogProps = {
   description?: string;
   /** A muted note at the start of the footer, beside the buttons. */
   footerHint?: string;
+  /** Runs as the dialog closes, before the focus goes back to its opener; preventDefault keeps it where the handler put it. */
+  onCloseAutoFocus?: (event: Event) => void;
 } & (
   | { children?: React.ReactNode; text?: never }
   | { children?: never; text: string }
@@ -96,6 +99,7 @@ function DialogRoot({
   icon: Icon,
   description,
   footerHint,
+  onCloseAutoFocus,
 }: DialogProps) {
   const container = useLayerContainer("modal");
   const [popoverContainer, setPopoverContainer] =
@@ -115,6 +119,7 @@ function DialogRoot({
   const isCloseOnly =
     !hideCloseButton && !hasActions && closeLabel !== undefined;
   const actionButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const returnFocus = useDialogReturnFocus();
 
   return (
     <DialogPrimitive.Portal container={container}>
@@ -143,7 +148,23 @@ function DialogRoot({
             return;
           }
 
-          if (text === undefined) return;
+          if (text === undefined) {
+            // A field that took focus as it mounted keeps it, rather than the first tabbable.
+            // Over another dialog, that one pulls the focus back first, so a field marked
+            // data-autofocus is focused again.
+            const content = event.currentTarget;
+            if (!(content instanceof HTMLElement)) return;
+            if (content.contains(document.activeElement)) {
+              event.preventDefault();
+              return;
+            }
+            const field =
+              content.querySelector<HTMLElement>("[data-autofocus]");
+            if (!field) return;
+            event.preventDefault();
+            field.focus();
+            return;
+          }
 
           let safeActionButton: HTMLButtonElement | null = null;
           for (let index = (actions?.length ?? 0) - 1; index >= 0; index--) {
@@ -166,6 +187,10 @@ function DialogRoot({
           }
 
           closeButtonRef.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event);
+          if (!event.defaultPrevented) returnFocus?.(event);
         }}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
