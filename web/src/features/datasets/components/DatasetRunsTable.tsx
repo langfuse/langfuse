@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/prefer-array-some -- baseline before rule enablement */
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { DataTable } from "@/src/components/table/data-table";

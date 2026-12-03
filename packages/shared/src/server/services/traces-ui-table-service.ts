@@ -1,3 +1,4 @@
+/* oxlint-disable unicorn/prefer-array-some -- baseline before rule enablement */
 import { OrderByState } from "../../interfaces/orderBy";
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
 import { tracesTableUiColumnDefinitions } from "../tableMappings/mapTracesTable";
