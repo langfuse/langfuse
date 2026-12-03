@@ -61,11 +61,9 @@ type SkillRef = {
 
 /**
  * Logical TS type of a column: the value a caller binds, and what a result
- * value means once parsed. Not the wire type — `JSONEachRow` returns
- * `DateTime64` as a `YYYY-MM-DD hh:mm:ss.ffffff` string, and `UInt64` as a
- * string on servers that quote 64-bit integers. Rows inferred from a builder
- * (`InferResult`) therefore do not describe raw query results; read those
- * through a read schema and converter.
+ * value means once parsed. Not the wire type: `JSONEachRow` returns
+ * `DateTime` / `DateTime64` as a `YYYY-MM-DD hh:mm:ss[.ffffff]` string. Type
+ * raw query results with `WireRow`, which maps `Date` to `string`.
  */
 type TsTypeOfColumn<T extends ChColumnType> = T extends "String"
   ? string

@@ -42,4 +42,4 @@ The compiler's rules live in `../../server/query-ast/README.md` ("Using it") and
 - Leave dedup to the registry; don't add FINAL or LIMIT BY in a view. The observations view opts the `scores` join into FINAL with `$call(useFinal(["scores"]))`.
 - A helper that takes a column takes an `Expression<T>` (`eb.ref("e.col")`), never a column-name string. Group and order by a SELECT alias with `aliasRef(...)`.
 - Don't cast or `@ts-expect-error` a query past the types. Add the missing column to the registry or the missing helper instead.
-- Registry types are logical, not wire types: rows arrive as JSON (dates as strings). Parse results with a read schema, not the builder's `InferResult`.
+- Registry types are logical, not wire types: rows arrive as JSON (dates as strings). Type a fixed select list's rows with `WireRow<typeof builder>`, never the builder's bare `InferResult`.

@@ -41,6 +41,7 @@ import {
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import type { ClickHouseDatabase } from "../query-ast/schema";
+import type { WireRow } from "../query-ast/wireRow";
 import { promptGenerationEvents } from "./prompt-events";
 import {
   aliasRef,
@@ -1413,16 +1414,11 @@ export const getObservationIdentityByIdFromEventsTable = async ({
     startTime,
     startTimeLowerBound,
     traceId,
-  }).select(observationIdentitySelects);
+  }).select((eb) => observationIdentitySelects(eb));
 
   const { sql: query, params } = compileClickhouseQuery(builder, projectId);
 
-  const [record] = await queryClickhouse<
-    Pick<
-      EventsObservationRecordReadType,
-      "id" | "trace_id" | "type" | "start_time"
-    >
-  >({
+  const [record] = await queryClickhouse<WireRow<typeof builder>>({
     query,
     params,
     tags: { projectId },
@@ -1434,7 +1430,7 @@ export const getObservationIdentityByIdFromEventsTable = async ({
 
   const observation = {
     id: record.id,
-    traceId: record.trace_id ?? null,
+    traceId: record.trace_id,
     type: record.type as ObservationType,
     startTime: parseClickhouseUTCDateTimeFormat(record.start_time),
   };

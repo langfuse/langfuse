@@ -678,11 +678,14 @@ export function scopedToEvents<A extends unknown[], R>(
     build(eb as unknown as EventsExpressionBuilder, ...args);
 }
 
-/** For a keyed select map: the selects of the given keys, in their order. */
+/**
+ * Generic in the picked keys, so a query's inferred row has only the picked
+ * columns, not every key of the map.
+ */
 function pickSelects<M extends Record<string, EventsSelection>>(
   map: (eb: EventsExpressionBuilder) => M,
 ) {
-  return (keys: ReadonlyArray<keyof M>) =>
+  return <K extends keyof M>(keys: ReadonlyArray<K>) =>
     scopedToEvents((eb) => {
       const selects = map(eb);
       return keys.map((key) => selects[key]);
