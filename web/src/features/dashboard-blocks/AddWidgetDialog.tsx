@@ -4,11 +4,12 @@ import {
   LayoutTemplate,
   type IconComponent,
 } from "@langfuse/icons";
-import { type ReactNode, useId, useState } from "react";
+import { type ComponentProps, useId, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { InAppAgentWidgetComposer } from "@/src/features/in-app-agent/components/InAppAgentWidgetComposer";
 import { cn } from "@/src/utils/tailwind";
 import { WidgetTypeIllustration } from "./WidgetTypeIllustration";
 
@@ -151,8 +152,8 @@ function ListCard({
 }
 
 type AddWidgetContentProps = {
-  /** The Halo prompt field, when the assistant is available. */
-  composer?: ReactNode;
+  /** Shows the Halo prompt field; left out when the assistant is unavailable. */
+  halo?: Omit<ComponentProps<typeof InAppAgentWidgetComposer>, "onSubmitted">;
   chartTypes: AddWidgetOption[];
   /** Undefined while the lists are loading. */
   templates: AddWidgetOption[] | undefined;
@@ -176,7 +177,10 @@ export function AddWidgetDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <Dialog title="Add widget" size="lg" noCapture>
-        <AddWidgetContent {...content} />
+        <AddWidgetContent
+          {...content}
+          onHaloSubmitted={() => onOpenChange(false)}
+        />
         <div className="flex shrink-0 justify-end p-4">
           <Button
             variant="outline"
@@ -191,7 +195,8 @@ export function AddWidgetDialog({
 
 /** Mounted with the open dialog, so both lists start closed and the search empty. */
 function AddWidgetContent({
-  composer,
+  halo,
+  onHaloSubmitted,
   chartTypes,
   templates,
   widgets,
@@ -200,7 +205,7 @@ function AddWidgetContent({
   onSelectTemplate,
   onSelectWidget,
   onOpenList,
-}: AddWidgetContentProps) {
+}: AddWidgetContentProps & { onHaloSubmitted: () => void }) {
   const [list, setList] = useState<AddWidgetList | null>(null);
   const [query, setQuery] = useState("");
   const listId = useId();
@@ -216,7 +221,9 @@ function AddWidgetContent({
   return (
     <Dialog.Body separators="both">
       <div className="flex flex-col gap-6">
-        {composer}
+        {halo && (
+          <InAppAgentWidgetComposer {...halo} onSubmitted={onHaloSubmitted} />
+        )}
         <section>
           <h3 className="text-muted-foreground mb-2 text-xs font-bold">
             Start from scratch

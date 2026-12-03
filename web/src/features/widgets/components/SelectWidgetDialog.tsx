@@ -208,15 +208,7 @@ export function SelectWidgetDialog({
       <AddWidgetDialog
         open={open}
         onOpenChange={onOpenChange}
-        composer={
-          isAvailable && (
-            <InAppAgentWidgetComposer
-              onSubmitted={() => onOpenChange(false)}
-              openAssistant={openAssistant}
-              submit={submit}
-            />
-          )
-        }
+        halo={isAvailable ? { openAssistant, submit } : undefined}
         chartTypes={[
           ...chartOptions
             // The editor offers bars over time as a switch on the bar chart.
