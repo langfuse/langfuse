@@ -148,11 +148,47 @@ export function buildConversationDisplayItems(
       (found, turnMessage) => getRedirectAction(turnMessage) ?? found,
       undefined,
     );
-    const joinedAnswer = joinAnswerMessages(
+    let joinedAnswer = joinAnswerMessages(
       answerMessages,
       turnSources,
       turnRedirectAction,
     );
+    if (
+      !isInProgress &&
+      !endsAtQuestionnaire &&
+      !answerMessages.some(
+        (message) =>
+          message.content.type === "text" && message.content.text.trim(),
+      )
+    ) {
+      const seenToolNames = new Set<string>();
+      const failedAction = activityMessages.findLast(
+        (message) =>
+          message.content.type === "toolGroup" &&
+          message.content.tools.toReversed().some((tool) => {
+            // Only the latest attempt determines whether a tool still failed.
+            if (seenToolNames.has(tool.name)) {
+              return false;
+            }
+            seenToolNames.add(tool.name);
+            return tool.status === "failed";
+          }),
+      );
+      if (failedAction) {
+        // A navigation button alone must not hide an action failure in the drawer.
+        joinedAnswer = {
+          ...failedAction,
+          id: `${failedAction.id}-failure-notice`,
+          content: {
+            type: "text",
+            text: "An action could not be completed. Open the activity details for more information.",
+            ...(turnRedirectAction
+              ? { redirectAction: turnRedirectAction }
+              : {}),
+          },
+        };
+      }
+    }
     const precedingMessage = visibleMessages[turnStartIndex - 1];
     const followsUser =
       precedingMessage?.role === "user" ||

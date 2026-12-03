@@ -151,6 +151,8 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_updateScoreConfig: ["scoreConfigs"],
   langfuse_deleteScoreConfig: ["scoreConfigs"],
   langfuse_createDashboardWidget: ["dashboard", "dashboardWidgets"],
+  langfuse_saveDashboardWidget: ["dashboard", "dashboardWidgets"],
+  langfuse_getDashboardWidgetGuide: [],
   langfuse_listDashboardWidgets: [],
   langfuse_getDashboardWidget: [],
   langfuse_updateDashboardWidget: ["dashboard", "dashboardWidgets"],
