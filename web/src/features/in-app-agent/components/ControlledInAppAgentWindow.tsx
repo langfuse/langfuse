@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useRouter } from "next/router";
 import {
   InAppAgentWindow,
@@ -9,6 +9,7 @@ import {
 } from "./InAppAgentWindow";
 import { useInAppAiAgent } from "./InAppAiAgentProvider";
 import { InAppAgentInternalSessionMenu } from "./InAppAgentInternalSessionMenu";
+import { InAppAgentMcpAppsProvider } from "./mcp-apps/InAppAgentMcpAppsProvider";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { useSmoothStreamingMessages } from "./useSmoothStreamingMessages";
 import { getDrawerMessages } from "./utils/utils";
@@ -189,49 +190,68 @@ export function ControlledInAppAgentWindow(
       />
     ) : null;
 
+  // Tool results the drawer has; a new one may come with an MCP App.
+  const toolResultCount = useMemo(
+    () => messages.filter((message) => message.role === "tool").length,
+    [messages],
+  );
+  const sendMcpAppMessage = useCallback(
+    (text: string) => submit(text, { entryPoint: "chat" }),
+    [submit],
+  );
+
   const closeButtonProps =
     props.showCloseButton === false
       ? ({ showCloseButton: false } as const)
       : ({ showCloseButton: true, onClose: props.onClose } as const);
 
   return (
-    <InAppAgentWindow
-      error={error}
-      isAssistantTurnInProgress={isAssistantTurnInProgress}
-      isRunUnsettled={isRunUnsettled}
-      isAwaitingApproval={isAwaitingApproval}
-      isHeaderDragHandleEnabled={props.isHeaderDragHandleEnabled}
-      isExpanded={props.isExpanded}
-      isConversationInteractionDisabled={isConversationInteractionDisabled}
-      isSelectedConversationHydrating={isSelectedConversationHydrating}
-      messages={drawerMessages}
-      quickActionContext={quickActionContext}
-      focusedQuickActions={focusedQuickActions}
-      quickActionResetKey={quickActionResetKey}
-      screenContextDescription={screenContextDescription}
-      conversations={conversations}
-      activityByConversationId={activityByConversationId}
-      hasMoreConversations={hasMoreConversations}
-      isLoadingMoreConversations={isLoadingMoreConversations}
-      selectedConversationId={selectedConversationId}
-      selectedConversationTitle={selectedConversationTitle}
-      titleActions={titleActions}
-      onLoadMoreConversations={loadMoreConversations}
-      onOpenConversationHistory={invalidateConversations}
-      onDeleteConversation={props.onDeleteConversation}
-      onSelectConversation={selectConversation}
-      onNewConversation={() => {
-        selectConversation(null);
-      }}
-      onExpandedChange={props.onExpandedChange}
-      onSubmit={submit}
-      executionUi={windowExecutionUi}
-      onApproveToolCall={approveToolCall}
-      onAlwaysAllowToolCall={alwaysAllowToolCall}
-      onAnswerQuestionnaire={answerQuestionnaire}
-      onRejectToolCall={rejectToolCall}
-      onSubmitFeedback={submitFeedback}
-      {...closeButtonProps}
-    />
+    <InAppAgentMcpAppsProvider
+      projectId={projectId}
+      conversationId={
+        isSelectedConversationPersisted ? selectedConversationId : null
+      }
+      toolResultCount={toolResultCount}
+      sendMessage={sendMcpAppMessage}
+    >
+      <InAppAgentWindow
+        error={error}
+        isAssistantTurnInProgress={isAssistantTurnInProgress}
+        isRunUnsettled={isRunUnsettled}
+        isAwaitingApproval={isAwaitingApproval}
+        isHeaderDragHandleEnabled={props.isHeaderDragHandleEnabled}
+        isExpanded={props.isExpanded}
+        isConversationInteractionDisabled={isConversationInteractionDisabled}
+        isSelectedConversationHydrating={isSelectedConversationHydrating}
+        messages={drawerMessages}
+        quickActionContext={quickActionContext}
+        focusedQuickActions={focusedQuickActions}
+        quickActionResetKey={quickActionResetKey}
+        screenContextDescription={screenContextDescription}
+        conversations={conversations}
+        activityByConversationId={activityByConversationId}
+        hasMoreConversations={hasMoreConversations}
+        isLoadingMoreConversations={isLoadingMoreConversations}
+        selectedConversationId={selectedConversationId}
+        selectedConversationTitle={selectedConversationTitle}
+        titleActions={titleActions}
+        onLoadMoreConversations={loadMoreConversations}
+        onOpenConversationHistory={invalidateConversations}
+        onDeleteConversation={props.onDeleteConversation}
+        onSelectConversation={selectConversation}
+        onNewConversation={() => {
+          selectConversation(null);
+        }}
+        onExpandedChange={props.onExpandedChange}
+        onSubmit={submit}
+        executionUi={windowExecutionUi}
+        onApproveToolCall={approveToolCall}
+        onAlwaysAllowToolCall={alwaysAllowToolCall}
+        onAnswerQuestionnaire={answerQuestionnaire}
+        onRejectToolCall={rejectToolCall}
+        onSubmitFeedback={submitFeedback}
+        {...closeButtonProps}
+      />
+    </InAppAgentMcpAppsProvider>
   );
 }

@@ -153,6 +153,8 @@ vi.mock("@/src/utils/api", () => ({
   api: {
     useUtils: () => providerMocks.utils,
     inAppAgent: {
+      // The drawer's MCP Apps host; no conversation here has app calls.
+      listMcpApps: { useQuery: () => ({ data: undefined }) },
       listConversations: {
         useInfiniteQuery: () => providerMocks.listQuery,
         // Bounded activity poll: same procedure, `limit: 50`.

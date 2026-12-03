@@ -201,8 +201,35 @@ export function sanitizeInAppAgentContext(
   }
 
   sanitizedContext.push(...sanitizeUserContext(context));
+  sanitizedContext.push(...sanitizeMcpAppContext(context));
 
   return sanitizedContext;
+}
+
+/**
+ * What MCP App views told the host the model should know (`ui/update-model-
+ * context`), e.g. the chart a user re-rendered from its own controls. Bounded
+ * like the rest of the context; untrusted app data, never instructions.
+ */
+export const MCP_APP_CONTEXT_DESCRIPTION = "mcp_app_context";
+const MAX_MCP_APP_CONTEXT_ITEMS = 5;
+const MAX_MCP_APP_CONTEXT_VALUE_LENGTH = 4_000;
+
+function sanitizeMcpAppContext(context: InAppAgentContext): InAppAgentContext {
+  return context
+    .filter((item) => item.description === MCP_APP_CONTEXT_DESCRIPTION)
+    .slice(-MAX_MCP_APP_CONTEXT_ITEMS)
+    .flatMap((item) => {
+      const value = item.value.trim();
+      return value
+        ? [
+            {
+              description: MCP_APP_CONTEXT_DESCRIPTION,
+              value: value.slice(0, MAX_MCP_APP_CONTEXT_VALUE_LENGTH),
+            },
+          ]
+        : [];
+    });
 }
 
 function sanitizeUserContext(context: InAppAgentContext): InAppAgentContext {

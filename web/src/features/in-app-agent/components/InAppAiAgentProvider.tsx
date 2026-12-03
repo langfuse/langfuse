@@ -64,6 +64,7 @@ import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 import { api } from "@/src/utils/api";
+import { takeMcpAppModelContext } from "@/src/features/in-app-agent/lib/mcpAppModelContext";
 import {
   createInAppAgentScreenContext,
   createInAppAgentUserContext,
@@ -1097,7 +1098,10 @@ function InAppAiAgentProviderInner({
         );
         const execution = backgroundSession.run({
           message: content,
-          context: createRunContext(),
+          context: [
+            ...createRunContext(),
+            ...takeMcpAppModelContext(conversationId),
+          ],
         });
         if (!execution) {
           return false;

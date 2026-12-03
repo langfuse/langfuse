@@ -34,6 +34,7 @@ import { contextWithLangfuseProps, logger } from "@langfuse/shared/src/server";
 import { context as otelContext } from "@opentelemetry/api";
 import { langfuseSkills } from "@/src/features/mcp/server/skills/resources";
 import { registerWidgetAppResource } from "@/src/features/mcp/server/apps/resources";
+import { env } from "@/src/env.mjs";
 
 const MCP_SERVER_NAME = "langfuse";
 
@@ -80,6 +81,14 @@ export async function createMcpServer(
   context: ServerContext,
   clientCapabilities?: ClientCapabilities,
 ): Promise<McpServer> {
+  // Halo's MCP clients declare the MCP Apps extension without the mime types
+  // `clientMayRenderApps` looks for, so for in-app agent keys the flag decides
+  // whether app tools and their `ui://` resource are offered.
+  const mayRenderApps =
+    clientMayRenderApps(clientCapabilities) ||
+    (context.inAppAgent !== undefined &&
+      env.LANGFUSE_IN_APP_AGENT_MCP_APPS_ENABLED === "true");
+
   const server = new McpServer(
     {
       name: MCP_SERVER_NAME,
@@ -105,7 +114,7 @@ export async function createMcpServer(
 
   const skillCatalog = await langfuseSkills;
   skillCatalog.attach(server);
-  if (clientMayRenderApps(clientCapabilities)) {
+  if (mayRenderApps) {
     registerWidgetAppResource(server);
   }
 
@@ -124,7 +133,7 @@ export async function createMcpServer(
         _meta: definition._meta,
       }),
     );
-    const tools = clientMayRenderApps(clientCapabilities)
+    const tools = mayRenderApps
       ? definitions
       : definitions.filter((definition) => !isAppTool(definition));
 

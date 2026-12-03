@@ -712,6 +712,16 @@ export const env = createEnv({
     LANGFUSE_AI_AWS_BEDROCK_REGION: z.string().optional(),
     LANGFUSE_AI_VERTEX_LOCATION: z.string().optional(),
     LANGFUSE_IN_APP_AGENT_ENABLED: z.enum(["true", "false"]).optional(),
+    // Offers MCP App tools (renderWidget) to the in-app agent and lets the
+    // drawer host their `ui://` views. Prototype; off unless "true".
+    LANGFUSE_IN_APP_AGENT_MCP_APPS_ENABLED: z
+      .enum(["true", "false"])
+      .optional(),
+    // Origin the drawer loads MCP App views from, e.g.
+    // http://mcp-sandbox.localhost:3000. Its host must differ from the app's
+    // (cookies ignore ports); the app serves only the view frame there.
+    // Unset: views load from the app origin in an opaque sandbox.
+    LANGFUSE_IN_APP_AGENT_MCP_APPS_SANDBOX_ORIGIN: z.url().optional(),
     LANGFUSE_EVALUATOR_MEDIA_TRANSPORT: z
       .enum(["url", "inline", "disabled"])
       .optional(),
@@ -1425,6 +1435,10 @@ export const env = createEnv({
     LANGFUSE_AI_AWS_BEDROCK_REGION: process.env.LANGFUSE_AI_AWS_BEDROCK_REGION,
     LANGFUSE_AI_VERTEX_LOCATION: process.env.LANGFUSE_AI_VERTEX_LOCATION,
     LANGFUSE_IN_APP_AGENT_ENABLED: process.env.LANGFUSE_IN_APP_AGENT_ENABLED,
+    LANGFUSE_IN_APP_AGENT_MCP_APPS_ENABLED:
+      process.env.LANGFUSE_IN_APP_AGENT_MCP_APPS_ENABLED,
+    LANGFUSE_IN_APP_AGENT_MCP_APPS_SANDBOX_ORIGIN:
+      process.env.LANGFUSE_IN_APP_AGENT_MCP_APPS_SANDBOX_ORIGIN,
     LANGFUSE_EVALUATOR_MEDIA_TRANSPORT:
       process.env.LANGFUSE_EVALUATOR_MEDIA_TRANSPORT,
     LANGFUSE_EVALUATOR_MEDIA_INLINE_MAX_BYTES:

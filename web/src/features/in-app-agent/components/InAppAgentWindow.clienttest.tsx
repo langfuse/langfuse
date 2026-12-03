@@ -82,6 +82,8 @@ vi.mock("@/src/utils/api", () => ({
       telemetryProject: {
         useQuery: () => telemetryProjectQuery.value,
       },
+      // The drawer's MCP Apps host; no conversation here has app calls.
+      listMcpApps: { useQuery: () => ({ data: undefined }) },
     },
   },
 }));
