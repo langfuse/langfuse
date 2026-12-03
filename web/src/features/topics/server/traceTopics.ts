@@ -136,15 +136,12 @@ export async function topicStripeMap(projectId: string, facetName: string) {
       item.facetIds.includes(facet.id) &&
       maps.some((map) => map.ruleId === item.id),
   );
-  // A facet no rule covers keeps its serving map.
-  const map = rule
-    ? maps.find((item) => item.ruleId === rule.id)
-    : maps.find((item) => item.ruleId === null);
-  if (!map) return null;
+  const map = rule && maps.find((item) => item.ruleId === rule.id);
+  if (!rule || !map) return null;
   return {
     facetId: facet.id,
-    ruleId: rule?.id ?? null,
-    mapName: rule?.name ?? null,
+    ruleId: rule.id,
+    mapName: rule.name,
     runId: map.run.id,
   };
 }

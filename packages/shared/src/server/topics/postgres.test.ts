@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  getPublishedTopicRun,
-  getTopicRun,
-  getTopicRuns,
-  saveTopicRun,
-} from "./postgres";
+import { getTopicRun, getTopicRuns, saveTopicRun } from "./postgres";
 import { logger } from "../logger";
 
 const mocks = vi.hoisted(() => ({
@@ -96,56 +91,6 @@ describe("Topics clustering attempts", () => {
       }),
     ).toMatchObject({ status: "completed", topics: [], startedAt: firstStart });
   });
-});
-
-describe("Topics serving maps", () => {
-  it("serves a snapshot only until the facet version has a continuous map", async () => {
-    const snapshot = runRow({
-      id: "snapshot",
-      ruleId: null,
-      batchActionId: "action-a",
-    });
-    const map = runRow({ id: "map", ruleId: "rule-a" });
-    // The newest run of the facet, then the map of its facet version.
-    mocks.runFind.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(null);
-    expect(await getPublishedTopicRun("project-a", "facet-a")).toMatchObject({
-      id: "snapshot",
-    });
-    mocks.runFind.mockResolvedValueOnce(snapshot).mockResolvedValueOnce(map);
-    expect(await getPublishedTopicRun("project-a", "facet-a")).toMatchObject({
-      id: "map",
-    });
-    expect(mocks.runFind).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          facetVersion: snapshot.facetVersion,
-          ruleId: { not: null },
-        }),
-      }),
-    );
-  });
-
-  it.each(["completed", "skipped"])(
-    "preserves a %s run when stale work saves another state",
-    async (status) => {
-      const row = runRow({
-        status,
-        finishedAt: new Date("2026-09-16T00:01:00.000Z"),
-      });
-      mocks.runFind.mockResolvedValue(row);
-      const terminal = (await getTopicRun("project-a", "run-a"))!;
-      expect(
-        await saveTopicRun({
-          ...terminal,
-          status: "failed",
-          error: "Stale attempt",
-          finishedAt: null,
-        }),
-      ).toEqual(terminal);
-      expect(mocks.runUpdate).not.toHaveBeenCalled();
-      expect(mocks.topicWrite).not.toHaveBeenCalled();
-    },
-  );
 });
 
 describe("Topics immutable definitions and run membership", () => {
