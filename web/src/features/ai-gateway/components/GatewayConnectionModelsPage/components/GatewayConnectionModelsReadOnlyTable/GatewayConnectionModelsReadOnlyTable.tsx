@@ -11,6 +11,7 @@ import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import type { LangfuseColumnDef } from "@/src/components/table/types";
 import { CopyModelIdButton } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/CopyModelIdButton/CopyModelIdButton";
+import { GatewayTableContainer } from "@/src/features/ai-gateway/components/GatewayTableContainer";
 import { filterGatewayModelsByApiFormat } from "@/src/features/ai-gateway/fns/filterGatewayModelsByApiFormat";
 import { createGatewayRoutesTableColumn } from "@/src/features/ai-gateway/fns/createGatewayRoutesTableColumn";
 import {
@@ -179,8 +180,7 @@ export function GatewayConnectionModelsReadOnlyTable({
   ];
 
   return (
-    /* TableCardContainer caps height at 60dvh and TableCard adds mb-4 for scrollable settings pages; let the bounded Models page fill remaining height instead. */
-    <div className="flex min-h-0 flex-1 flex-col [&>div]:flex-1 [&>div>div:last-child]:mb-0 [&>div>div:last-child>*]:max-h-none [&>div>div:last-child>*]:min-h-0">
+    <GatewayTableContainer>
       <TableCard
         tableName="gateway-connection-models-read-only"
         columns={columns}
@@ -205,6 +205,6 @@ export function GatewayConnectionModelsReadOnlyTable({
         }}
         noResultsMessage="No models match the current filters."
       />
-    </div>
+    </GatewayTableContainer>
   );
 }

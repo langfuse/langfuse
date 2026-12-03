@@ -33,6 +33,7 @@ import { formatGatewaySpendBudgetResetsAt } from "@/src/features/ai-gateway/fns/
 import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/GatewayDefaultBudgetTag/GatewayDefaultBudgetTag";
 import { GatewayGroupBudgetTag } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsTabContent/components/GatewayBudgetsTable/components/GatewayGroupBudgetTag/GatewayGroupBudgetTag";
 import { GatewaySpendBudgetBadge } from "@/src/features/ai-gateway/components/GatewaySpendBudgetBadge/GatewaySpendBudgetBadge";
+import { GatewayTableContainer } from "@/src/features/ai-gateway/components/GatewayTableContainer";
 import {
   GatewaySubjectFilterDropdown,
   type GatewaySubjectFilterDropdownProps,
@@ -454,49 +455,51 @@ export function GatewayBudgetsTable({
   };
 
   return (
-    <TableCard
-      tableName={GATEWAY_SPEND_TABS[tab].tableName}
-      columns={[selectColumn, ...columnsByTab[tab]]}
-      data={data}
-      onRowClick={onRowClick}
-      actions={getRowActions}
-      pagination={pagination}
-      multiSelect={multiSelect}
-      search={{ ...search, placeholder: copy.searchPlaceholder }}
-      filters={[
-        {
-          id: "status",
-          type: "select",
-          label: "Status",
-          placeholder: "All",
-          options: statusOptions,
-          value: status.value,
-          onChange: (value) => status.onChange(toGatewayBudgetStatus(value)),
-          muted: status.value === "all",
-          minWidth: STATUS_FILTER_MIN_WIDTH_PX,
-        },
-        ...(userFilter
-          ? [
-              {
-                id: "users",
-                type: "custom" as const,
-                content: <GatewaySubjectFilterDropdown {...userFilter} />,
-              },
-            ]
-          : []),
-        ...(groupFilter
-          ? [
-              {
-                id: "groups",
-                type: "custom" as const,
-                content: <GatewaySubjectFilterDropdown {...groupFilter} />,
-              },
-            ]
-          : []),
-      ]}
-      toolbarActions={toolbarActions}
-      noResultsMessage={isFiltered ? copy.noMatches : copy.noBudgets}
-    />
+    <GatewayTableContainer>
+      <TableCard
+        tableName={GATEWAY_SPEND_TABS[tab].tableName}
+        columns={[selectColumn, ...columnsByTab[tab]]}
+        data={data}
+        onRowClick={onRowClick}
+        actions={getRowActions}
+        pagination={pagination}
+        multiSelect={multiSelect}
+        search={{ ...search, placeholder: copy.searchPlaceholder }}
+        filters={[
+          {
+            id: "status",
+            type: "select",
+            label: "Status",
+            placeholder: "All",
+            options: statusOptions,
+            value: status.value,
+            onChange: (value) => status.onChange(toGatewayBudgetStatus(value)),
+            muted: status.value === "all",
+            minWidth: STATUS_FILTER_MIN_WIDTH_PX,
+          },
+          ...(userFilter
+            ? [
+                {
+                  id: "users",
+                  type: "custom" as const,
+                  content: <GatewaySubjectFilterDropdown {...userFilter} />,
+                },
+              ]
+            : []),
+          ...(groupFilter
+            ? [
+                {
+                  id: "groups",
+                  type: "custom" as const,
+                  content: <GatewaySubjectFilterDropdown {...groupFilter} />,
+                },
+              ]
+            : []),
+        ]}
+        toolbarActions={toolbarActions}
+        noResultsMessage={isFiltered ? copy.noMatches : copy.noBudgets}
+      />
+    </GatewayTableContainer>
   );
 }
 

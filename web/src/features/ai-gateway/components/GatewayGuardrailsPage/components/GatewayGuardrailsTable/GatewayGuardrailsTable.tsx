@@ -32,6 +32,7 @@ import {
   GATEWAY_GUARDRAIL_TEMPLATES,
   resolveGuardrailTemplate,
 } from "@/src/features/ai-gateway/constants/gatewayGuardrailTemplates";
+import { GatewayTableContainer } from "@/src/features/ai-gateway/components/GatewayTableContainer";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { numberFormatter } from "@/src/utils/numbers";
 import { assertUnreachable } from "@/src/utils/types";
@@ -177,45 +178,47 @@ export function GatewayGuardrailsTable({
   const isFiltered = search.value.trim().length > 0;
 
   return (
-    <TableCard
-      tableName="gateway-guardrails"
-      columns={[
-        selectColumn,
-        ...STATIC_DATA_COLUMNS,
-        createFlaggedColumn({ ingestionProjectId, tracesTarget }),
-      ]}
-      data={data}
-      onRowClick={onRowClick}
-      actions={
-        canManage
-          ? (row) => [
-              {
-                id: "editGuardrail",
-                type: "item",
-                title: "Edit guardrail",
-                icon: Pencil,
-                onClick: () => onEditGuardrail(row),
-              },
-              {
-                id: "deleteGuardrail",
-                type: "item",
-                title: "Delete guardrail",
-                icon: Trash2,
-                variant: "destructive",
-                onClick: () => onDeleteGuardrail(row),
-              },
-            ]
-          : undefined
-      }
-      pagination={pagination}
-      multiSelect={multiSelect}
-      search={{ ...search, placeholder: "Search guardrails" }}
-      noResultsMessage={
-        isFiltered
-          ? "No guardrails match your search."
-          : "No guardrails configured yet."
-      }
-    />
+    <GatewayTableContainer>
+      <TableCard
+        tableName="gateway-guardrails"
+        columns={[
+          selectColumn,
+          ...STATIC_DATA_COLUMNS,
+          createFlaggedColumn({ ingestionProjectId, tracesTarget }),
+        ]}
+        data={data}
+        onRowClick={onRowClick}
+        actions={
+          canManage
+            ? (row) => [
+                {
+                  id: "editGuardrail",
+                  type: "item",
+                  title: "Edit guardrail",
+                  icon: Pencil,
+                  onClick: () => onEditGuardrail(row),
+                },
+                {
+                  id: "deleteGuardrail",
+                  type: "item",
+                  title: "Delete guardrail",
+                  icon: Trash2,
+                  variant: "destructive",
+                  onClick: () => onDeleteGuardrail(row),
+                },
+              ]
+            : undefined
+        }
+        pagination={pagination}
+        multiSelect={multiSelect}
+        search={{ ...search, placeholder: "Search guardrails" }}
+        noResultsMessage={
+          isFiltered
+            ? "No guardrails match your search."
+            : "No guardrails configured yet."
+        }
+      />
+    </GatewayTableContainer>
   );
 }
 
