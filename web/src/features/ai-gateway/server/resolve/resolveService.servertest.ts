@@ -111,6 +111,7 @@ const serviceWith = (
     gatewayAiConnection: {
       findMany: () => Promise.resolve(guardrailConnections),
     },
+    groupMembership: { findMany: () => Promise.resolve([]) },
     roleAssignment: {
       findMany: () =>
         Promise.resolve([
@@ -836,6 +837,7 @@ describe("GatewayResolveService", () => {
     const prisma = {
       apiKey: { findFirst: () => Promise.resolve(bedrockRow) },
       gatewayGuardrail: { findMany: () => Promise.resolve(roleGuardrails) },
+      groupMembership: { findMany: () => Promise.resolve([]) },
       roleAssignment: {
         findMany: () =>
           Promise.resolve([
@@ -952,6 +954,7 @@ describe("GatewayResolveService", () => {
       const prisma = {
         apiKey: { findFirst: () => Promise.resolve(azureRow) },
         gatewayGuardrail: { findMany: () => Promise.resolve([]) },
+        groupMembership: { findMany: () => Promise.resolve([]) },
         roleAssignment: {
           findMany: () =>
             Promise.resolve([

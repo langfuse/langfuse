@@ -67,7 +67,7 @@ export function GatewayGuardrailTestInput({
         Paste sample text to test with the gateway engine. Sample text is not
         saved.
       </p>
-      <div className="bg-background border-input focus-within:ring-ring relative flex min-h-36 flex-1 overflow-hidden rounded-md border focus-within:ring-2 focus-within:ring-offset-2 md:min-h-60">
+      <div className="bg-background border-input focus-within:border-foreground/40 focus-within:ring-foreground/10 relative flex min-h-36 flex-1 overflow-hidden rounded-md border focus-within:ring-3 md:min-h-60">
         <div
           ref={backdropRef}
           aria-hidden

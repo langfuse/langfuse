@@ -118,7 +118,7 @@ export function TopicFacetUpdateDialogView({
             {updates.map((update) => (
               <div key={update.facetId} className="flex flex-col gap-1.5">
                 {!single && (
-                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                  <label className="flex cursor-pointer items-center gap-2 font-bold">
                     <Checkbox
                       checked={selected.includes(update.facetId)}
                       onCheckedChange={(checked) =>
@@ -206,7 +206,7 @@ export function TopicFacetUpdateDialogView({
                         key={map.id}
                         className="flex flex-wrap items-center gap-1.5 text-xs"
                       >
-                        <span className="text-foreground font-medium">
+                        <span className="text-foreground font-bold">
                           {map.name}
                         </span>
                         {map.filters.length === 0 ? (

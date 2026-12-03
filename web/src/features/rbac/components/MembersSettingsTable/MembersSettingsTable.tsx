@@ -1,4 +1,3 @@
-/* eslint-disable react/no-unstable-nested-components */
 import { useCallback, useMemo } from "react";
 import { Trash } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
@@ -194,6 +193,96 @@ function directRoleEditor(
   };
 }
 
+type GroupEffectiveRoleColumnContext = DirectRoleEditorContext &
+  Pick<
+    MembersSettingsTableProps,
+    "orgId" | "canSeeOrgGroups" | "canSeeProjectGroups"
+  >;
+
+function groupEffectiveRoleColumn(
+  ctx: GroupEffectiveRoleColumnContext,
+): LangfuseColumnDef<MembersSettingsTableRow> {
+  const { orgId, project, canSeeOrgGroups, canSeeProjectGroups } = ctx;
+  const onProjectView = Boolean(project);
+  return {
+    accessorKey: onProjectView ? "projectRole" : "orgRole",
+    header: onProjectView ? "Project role" : "Organization role",
+    headerTooltip: {
+      description: onProjectView
+        ? "The roles this member has on this project, from their direct role and their groups. Click it to see where each role comes from and change the direct project role."
+        : "The roles this member has in the organization, from their direct role and their groups. Click it to see where each role comes from and change the direct role.",
+      href: "https://langfuse.com/docs/administration/rbac",
+    },
+    size: 280,
+    cell: ({ row }) => {
+      const member = row.original;
+      const onProject = Boolean(project) && ctx.projectRolesEntitlement;
+      const effective = resolveEffectiveRole({
+        orgRole: member.orgRole,
+        projectRole: onProject ? member.projectRole : undefined,
+        groupRoles: member.groupRoles,
+        level: onProject ? "project" : "organization",
+      });
+      return (
+        <EffectiveRoleDialogController
+          effective={effective}
+          orgRole={member.orgRole}
+          orgId={orgId}
+          projectId={onProject ? project?.id : undefined}
+          projectName={onProject ? project?.name : undefined}
+          canSeeOrgGroups={canSeeOrgGroups}
+          canSeeProjectGroups={canSeeProjectGroups}
+          member={{ name: member.user.name, email: member.email }}
+          editor={directRoleEditor(member, effective, ctx)}
+        >
+          {(openDialog) => (
+            <RoleCellTrigger
+              {...describeRoleCell(effective, onProject)}
+              onClick={openDialog}
+            />
+          )}
+        </EffectiveRoleDialogController>
+      );
+    },
+  };
+}
+
+function memberFeaturePreviewsColumn(
+  orgId: string,
+): LangfuseColumnDef<MembersSettingsTableRow> {
+  return {
+    accessorKey: "featurePreviews",
+    header: "Feature Previews",
+    enableHiding: true,
+    size: 140,
+    cell: ({ row }) => {
+      const { featurePreviews, featurePreviewManagement, meta } = row.original;
+      if (!featurePreviews || !featurePreviewManagement) return null;
+      return (
+        <Popover>
+          <UserFeaturePreviewsControl
+            orgId={orgId}
+            userId={meta.userId}
+            featurePreviews={featurePreviews}
+            management={featurePreviewManagement}
+          >
+            {({ enabledCount, totalCount, content }) => (
+              <>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    {enabledCount}/{totalCount} enabled
+                  </Button>
+                </PopoverTrigger>
+                {content}
+              </>
+            )}
+          </UserFeaturePreviewsControl>
+        </Popover>
+      );
+    },
+  };
+}
+
 export function MembersSettingsTable({
   orgId,
   project,
@@ -238,59 +327,22 @@ export function MembersSettingsTable({
       }),
       ...(isGroupsEnabled
         ? [
-            {
-              accessorKey: project ? "projectRole" : "orgRole",
-              header: project ? "Project role" : "Organization role",
-              headerTooltip: {
-                description: project
-                  ? "The roles this member has on this project, from their direct role and their groups. Click it to see where each role comes from and change the direct project role."
-                  : "The roles this member has in the organization, from their direct role and their groups. Click it to see where each role comes from and change the direct role.",
-                href: "https://langfuse.com/docs/administration/rbac",
-              },
-              size: 280,
-              cell: ({ row }) => {
-                const member = row.original;
-                const onProject = Boolean(project) && projectRolesEntitlement;
-                const effective = resolveEffectiveRole({
-                  orgRole: member.orgRole,
-                  projectRole: onProject ? member.projectRole : undefined,
-                  groupRoles: member.groupRoles,
-                  level: onProject ? "project" : "organization",
-                });
-                return (
-                  <EffectiveRoleDialogController
-                    effective={effective}
-                    orgRole={member.orgRole}
-                    orgId={orgId}
-                    projectId={onProject ? project?.id : undefined}
-                    projectName={onProject ? project?.name : undefined}
-                    canSeeOrgGroups={canSeeOrgGroups}
-                    canSeeProjectGroups={canSeeProjectGroups}
-                    member={{ name: member.user.name, email: member.email }}
-                    editor={directRoleEditor(member, effective, {
-                      project,
-                      projectRolesEntitlement,
-                      hasOrgCudAccess,
-                      hasProjectCudAccess,
-                      canManageOrgOwnership,
-                      canManageProjectOwnership,
-                      isAiGatewayEnabled,
-                      updatingOrgRoleMembershipIds,
-                      updatingProjectRoleMembershipIds,
-                      onUpdateOrgRole,
-                      onUpdateProjectRole,
-                    })}
-                  >
-                    {(openDialog) => (
-                      <RoleCellTrigger
-                        {...describeRoleCell(effective, onProject)}
-                        onClick={openDialog}
-                      />
-                    )}
-                  </EffectiveRoleDialogController>
-                );
-              },
-            } satisfies LangfuseColumnDef<MembersSettingsTableRow>,
+            groupEffectiveRoleColumn({
+              orgId,
+              project,
+              canSeeOrgGroups,
+              canSeeProjectGroups,
+              projectRolesEntitlement,
+              hasOrgCudAccess,
+              hasProjectCudAccess,
+              canManageOrgOwnership,
+              canManageProjectOwnership,
+              isAiGatewayEnabled,
+              updatingOrgRoleMembershipIds,
+              updatingProjectRoleMembershipIds,
+              onUpdateOrgRole,
+              onUpdateProjectRole,
+            }),
           ]
         : directRoleColumns({
             orgId,
@@ -310,42 +362,7 @@ export function MembersSettingsTable({
             onUpdateOrgRole,
             onUpdateProjectRole,
           })),
-      ...(showFeaturePreviews
-        ? ([
-            {
-              accessorKey: "featurePreviews",
-              header: "Feature Previews",
-              enableHiding: true,
-              size: 140,
-              cell: ({ row }) => {
-                const { featurePreviews, featurePreviewManagement, meta } =
-                  row.original;
-                if (!featurePreviews || !featurePreviewManagement) return null;
-                return (
-                  <Popover>
-                    <UserFeaturePreviewsControl
-                      orgId={orgId}
-                      userId={meta.userId}
-                      featurePreviews={featurePreviews}
-                      management={featurePreviewManagement}
-                    >
-                      {({ enabledCount, totalCount, content }) => (
-                        <>
-                          <PopoverTrigger asChild>
-                            <Button variant="outline" size="sm">
-                              {enabledCount}/{totalCount} enabled
-                            </Button>
-                          </PopoverTrigger>
-                          {content}
-                        </>
-                      )}
-                    </UserFeaturePreviewsControl>
-                  </Popover>
-                );
-              },
-            },
-          ] satisfies LangfuseColumnDef<MembersSettingsTableRow>[])
-        : []),
+      ...(showFeaturePreviews ? [memberFeaturePreviewsColumn(orgId)] : []),
       createDateTableColumn<MembersSettingsTableRow>({
         accessorKey: "createdAt",
         header: "Member Since",
