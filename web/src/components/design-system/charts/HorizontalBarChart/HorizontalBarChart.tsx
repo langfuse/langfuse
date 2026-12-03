@@ -5,6 +5,7 @@ import { truncateWithSuffix } from "@langfuse/shared";
 
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
+  BAR_RADIUS,
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
@@ -19,6 +20,24 @@ const MIN_ROW_PX = 14;
 const CHARACTER_WIDTH = 7;
 const MAX_GRIDLINE_TO_VALUE_GAP = 24;
 const SCROLL_FADE_SIZE = "calc(var(--spacing) * 8)";
+
+/** Bar outline with only the corners away from the axis rounded. */
+function barPath({
+  left,
+  top,
+  width,
+  height,
+}: {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}) {
+  const r = Math.min(BAR_RADIUS, width / 2, height / 2);
+  const right = left + width;
+  const bottom = top + height;
+  return `M ${left} ${top} H ${right - r} Q ${right} ${top} ${right} ${top + r} V ${bottom - r} Q ${right} ${bottom} ${right - r} ${bottom} H ${left} Z`;
+}
 
 function layoutHorizontalBarLabel({
   label,
@@ -274,13 +293,14 @@ export function HorizontalBarChart({
                           aria-hidden="true"
                           {...referenceProps}
                         />
-                        <rect
+                        <path
                           data-bar-fill=""
-                          x={left}
-                          y={y}
-                          width={barWidth}
-                          height={rowHeight}
-                          rx={Math.min(4, rowHeight / 2)}
+                          d={barPath({
+                            left,
+                            top: y,
+                            width: barWidth,
+                            height: rowHeight,
+                          })}
                           fill={
                             inactive
                               ? `color-mix(in srgb, ${datum.color ?? color} ${INACTIVE_CHART_COLOR_STRENGTH}%, hsl(var(--background)))`
@@ -309,7 +329,7 @@ export function HorizontalBarChart({
                           data-row-label=""
                           x={labelOutside ? labelX : left + 8}
                           y={y + rowHeight / 2}
-                          dominantBaseline="central"
+                          dominantBaseline="middle"
                           fontSize={12}
                           fill={labelTextColor}
                           className={
@@ -334,7 +354,7 @@ export function HorizontalBarChart({
                           x={valueRight}
                           y={y + rowHeight / 2}
                           textAnchor="end"
-                          dominantBaseline="central"
+                          dominantBaseline="middle"
                           fontSize={12}
                           fill={valueTextColor}
                           {...referenceProps}

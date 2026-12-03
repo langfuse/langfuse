@@ -5,6 +5,7 @@ import { scaleLinear } from "d3-scale";
 
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
+  BAR_RADIUS,
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
@@ -63,9 +64,6 @@ export function BarChartCore(
   }
   return <MultiSeriesBarChart {...props} />;
 }
-
-/** Matches rounded-xs. */
-const BAR_RADIUS = 2;
 
 /** Bar outline with only the corners away from the baseline rounded. */
 function barPath({
