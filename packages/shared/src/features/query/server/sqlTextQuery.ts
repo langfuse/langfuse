@@ -13,10 +13,12 @@ import {
   shouldSkipScoresDedup,
 } from "../../../server/clickhouse/queryOptions";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
   type Filter,
 } from "../../../server/queries/clickhouse-sql/clickhouse-filter";
 import { bindUtcDateTimeParam } from "../../../server/clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../../../server/queries/clickhouse-sql/factory";
 import {
   type QueryType,

@@ -1,12 +1,14 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import {
   generateObservationsForPublicApi as _generateObservationsForPublicApi,
   getObservationsCountForPublicApi as _getObservationsCountForPublicApi,
   observationsTableUiColumnDefinitions,
 } from "@langfuse/shared/src/server";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   createPublicApiObservationsColumnMapping,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   deriveFilters,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
 } from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { observationsTableCols, type FilterState } from "@langfuse/shared";

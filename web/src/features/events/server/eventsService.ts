@@ -26,8 +26,8 @@ import {
   type EventsToolData,
   type ClickhouseQueryOpts,
 } from "@langfuse/shared/src/server";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EVENTS_APPROX_TOTAL_COUNT_MARKER,
   type EventFilterOptionColumn,
 } from "@langfuse/shared/src/server/queries/clickhouse-sql";
