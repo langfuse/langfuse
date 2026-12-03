@@ -69,7 +69,9 @@ export function GatewayAddBudgetDialogController({
         <ConnectedGatewayAddBudgetDialog
           organizationId={organizationId}
           targetType={state.targetType}
-          selectedRows={state.selectedRows}
+          initialTargets={state.selectedRows
+            .map((row) => toTargetOption(state.targetType, row))
+            .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
           modelsHref={modelsHref}
           errorMessage={
@@ -104,15 +106,13 @@ export function GatewayAddBudgetDialogController({
 /** Searches the keys, users, or groups the budget can be added to while the dialog is open. */
 function ConnectedGatewayAddBudgetDialog({
   organizationId,
-  selectedRows,
   onSubmit,
   ...props
 }: Omit<
   GatewayAddBudgetDialogProps,
-  "targetPicker" | "initialTargets" | "groupScope" | "onSubmit"
+  "targetPicker" | "groupScope" | "onSubmit"
 > & {
   organizationId: string;
-  selectedRows: GatewayBudgetRow[];
   onSubmit: (budget: {
     targetIds: string[];
     spendLimit: Parameters<
@@ -141,27 +141,14 @@ function ConnectedGatewayAddBudgetDialog({
   const options = candidateRows.map((row) =>
     toTargetOption(targetType, row, effectiveGroupScope),
   );
-  const initialTargets = selectedRows
-    .map((row) => toTargetOption(targetType, row, effectiveGroupScope))
-    .filter((option) => !option.disabled);
-  const resolveTargetsForScope = (
-    currentTargets: GatewayAddBudgetDialogProps["initialTargets"],
-    isTargetsDirty: boolean,
+  const isTargetUnavailable = (
+    targetId: string,
     nextScope: GroupBudgetScopeChoice,
   ) => {
-    if (!isTargetsDirty) {
-      return selectedRows
-        .map((row) => toTargetOption(targetType, row, nextScope))
-        .filter((option) => !option.disabled);
-    }
-    return currentTargets.filter((target) => {
-      const row =
-        candidateRows.find(
-          (candidate) => candidate.subjectId === target.value,
-        ) ??
-        selectedRows.find((candidate) => candidate.subjectId === target.value);
-      return !row || toUnavailableTarget(row, nextScope) === undefined;
-    });
+    const row = candidateRows.find(
+      (candidate) => candidate.subjectId === targetId,
+    );
+    return row ? toUnavailableTarget(row, nextScope) !== undefined : false;
   };
 
   return (
@@ -172,11 +159,10 @@ function ConnectedGatewayAddBudgetDialog({
           ? {
               value: groupScope,
               onChange: setGroupScope,
-              resolveTargetsForScope,
+              isTargetUnavailable,
             }
           : undefined
       }
-      initialTargets={initialTargets}
       targetPicker={{
         options,
         search,
