@@ -479,12 +479,12 @@ export function ChartTooltip({
                   ) : null}
                   <div className="flex min-w-0 flex-1 items-center justify-between gap-x-3">
                     <span
-                      className={`${item.kind === "primary" || item.emphasis === "emphasized" ? "text-foreground" : "text-muted-foreground"} truncate`}
+                      className={`${item.kind === "detail" ? "text-muted-foreground" : "text-foreground"} truncate`}
                       title={item.label}
                     >
                       {item.label}
                     </span>
-                    <span className="text-foreground shrink-0 font-mono whitespace-nowrap tabular-nums">
+                    <span className="text-muted-foreground shrink-0 font-mono whitespace-nowrap tabular-nums">
                       {item.value}
                     </span>
                   </div>
