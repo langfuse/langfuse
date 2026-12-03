@@ -12,7 +12,6 @@ import {
 } from "@langfuse/shared/src/db";
 import { organizationRoleAccessRights } from "@langfuse/shared/rbac";
 import {
-  getGatewayGroupBudgetsSpendSinceFromEvents,
   getGatewaySpendSinceFromEvents,
   logger,
 } from "@langfuse/shared/src/server";
@@ -314,22 +313,17 @@ export class GatewaySpendLimitService {
         : (limit ??
           winningGroupByUserId.get(subjectId)?.limit ??
           params.fallback);
-      return applied ? [{ subjectId, limit: applied }] : [];
+      return applied
+        ? [{ subjectId: isGroup ? applied.id : subjectId, limit: applied }]
+        : [];
     });
     const recordingProjectId =
       budgeted.length > 0
         ? await this.getRecordingProjectId(params.organizationId)
         : null;
-    let spend: Map<string, number> | null = null;
-    if (recordingProjectId) {
-      spend =
-        params.scope === "GROUP"
-          ? await readGroupTotalSpend(
-              recordingProjectId,
-              budgeted.map(({ limit }) => limit),
-            )
-          : await readSpend(recordingProjectId, params.scope, budgeted);
-    }
+    const spend = recordingProjectId
+      ? await readSpend(recordingProjectId, params.scope, budgeted)
+      : null;
 
     return params.rows.map(
       ({
@@ -856,9 +850,13 @@ export class GatewaySpendLimitService {
           ])
         : Promise.resolve(null),
       groupTotalLimits.length > 0
-        ? readGroupTotalSpend(
+        ? readSpend(
             recordingProjectId,
-            groupTotalLimits.map(({ limit }) => limit),
+            "GROUP",
+            groupTotalLimits.map(({ limit }) => ({
+              subjectId: limit.id,
+              limit,
+            })),
           )
         : Promise.resolve(null),
     ]);
@@ -1117,18 +1115,6 @@ export class GatewaySpendLimitService {
  * What ClickHouse has recorded against each budget in its current window,
  * counted from when the budget was set if that is later.
  */
-function effectiveLimitSince(
-  limit: Pick<GatewaySpendLimitRecord, "interval" | "countingStartedAt">,
-  now: Date,
-) {
-  return new Date(
-    Math.max(
-      getGatewaySpendLimitWindowStart(limit.interval, now).getTime(),
-      limit.countingStartedAt.getTime(),
-    ),
-  );
-}
-
 async function readSpend(
   projectId: string,
   scope: Parameters<typeof getGatewaySpendSinceFromEvents>[0]["scope"],
@@ -1143,26 +1129,12 @@ async function readSpend(
     scope,
     subjects: budgeted.map(({ subjectId, limit }) => ({
       id: subjectId,
-      since: effectiveLimitSince(limit, now),
-    })),
-  });
-  return new Map(spend.map(({ id, spendUsd }) => [id, spendUsd]));
-}
-
-/** Exact ClickHouse spend for shared GROUP total limits, read via metadata_names. */
-async function readGroupTotalSpend(
-  projectId: string,
-  limits: Pick<
-    GatewaySpendLimitRecord,
-    "id" | "interval" | "countingStartedAt"
-  >[],
-) {
-  const now = new Date();
-  const spend = await getGatewayGroupBudgetsSpendSinceFromEvents({
-    projectId,
-    limits: limits.map((limit) => ({
-      id: limit.id,
-      since: effectiveLimitSince(limit, now),
+      since: new Date(
+        Math.max(
+          getGatewaySpendLimitWindowStart(limit.interval, now).getTime(),
+          limit.countingStartedAt.getTime(),
+        ),
+      ),
     })),
   });
   return new Map(spend.map(({ id, spendUsd }) => [id, spendUsd]));

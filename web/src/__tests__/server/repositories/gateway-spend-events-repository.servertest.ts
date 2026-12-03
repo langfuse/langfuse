@@ -13,7 +13,6 @@ import {
 import {
   createEvent,
   createEventsCh,
-  getGatewayGroupBudgetsSpendSinceFromEvents,
   getGatewaySpendSinceFromEvents,
 } from "@langfuse/shared/src/server";
 import { randomUUID } from "crypto";
@@ -122,9 +121,10 @@ maybe("getGatewaySpendSinceFromEvents", () => {
     ]);
 
     await waitForExpect(async () => {
-      const spend = await getGatewayGroupBudgetsSpendSinceFromEvents({
+      const spend = await getGatewaySpendSinceFromEvents({
         projectId,
-        limits: [
+        scope: "GROUP",
+        subjects: [
           { id: engLimitId, since: new Date("2026-11-17T00:00:00Z") },
           { id: platformLimitId, since: new Date("2026-11-17T00:00:00Z") },
           { id: "unused-group-limit", since: new Date("2026-11-01T00:00:00Z") },
