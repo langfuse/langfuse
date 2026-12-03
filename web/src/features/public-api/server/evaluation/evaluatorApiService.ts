@@ -27,6 +27,7 @@ import {
   toEvaluatorServiceDefinition,
   toPublicEvaluator,
   toPublicEvaluatorVersion,
+  toRoundTrippedStoredMappingList,
 } from "./evaluationAdapters";
 
 type ServiceEvaluator = Awaited<ReturnType<EvaluatorService["get"]>>;
@@ -80,21 +81,33 @@ function withCurrentLlmJudgeDefaults(
   };
 }
 
-// Stored mappings that fail write validation for their own version (e.g. legacy
-// column ids) were never sent by the caller, so they fall back to no default.
+// The caller never sent the stored mapping, so a legacy one it cannot write
+// back, even with aliased columns normalized, falls back to no default.
 function writableStoredVariableMapping(version: ServiceEvaluatorVersion) {
-  const variableMapping = jsonSchema.nullable().parse(version.variableMapping);
-  if (variableMapping === null) return null;
+  const stored = jsonSchema.nullable().parse(version.variableMapping);
+  if (stored === null) return null;
+  const promptVariables = extractEvaluatorPromptVariables(
+    version.promptMessages ?? [],
+  );
+  const candidates = [stored, toRoundTrippedStoredMappingList(stored)];
+  return (
+    candidates.find(
+      (variableMapping) =>
+        variableMapping !== null &&
+        isWritableVariableMapping(promptVariables, variableMapping),
+    ) ?? null
+  );
+}
+
+function isWritableVariableMapping(
+  promptVariables: string[],
+  variableMapping: unknown,
+) {
   try {
-    assertCompleteEvaluatorVariableMapping({
-      promptVariables: extractEvaluatorPromptVariables(
-        version.promptMessages ?? [],
-      ),
-      variableMapping,
-    });
-    return variableMapping;
+    assertCompleteEvaluatorVariableMapping({ promptVariables, variableMapping });
+    return true;
   } catch (error) {
-    if (error instanceof InvalidRequestError) return null;
+    if (error instanceof InvalidRequestError) return false;
     throw error;
   }
 }

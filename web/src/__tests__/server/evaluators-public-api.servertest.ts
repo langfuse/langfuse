@@ -750,7 +750,7 @@ describe("stable evaluators public API", () => {
     expect(cleared.body).toMatchObject({ version: 3, variableMapping: null });
   });
 
-  it("drops an omitted stored variable mapping that is no longer writable", async () => {
+  it("carries an omitted stored mapping over only in a form the API can write", async () => {
     const { auth } = await createOrgProjectAndApiKey();
     const created = await makeZodVerifiedAPICall(
       LlmAsJudgeEvaluator,
@@ -765,33 +765,54 @@ describe("stable evaluators public API", () => {
       auth,
       201,
     );
-    await prisma.evaluatorVersion.updateMany({
-      where: { evaluatorId: created.body.id },
-      data: {
-        variableMapping: [
-          {
-            templateVariable: "expected",
-            langfuseObject: "dataset_item",
-            objectName: null,
-            selectedColumnId: "expected_output",
-            jsonSelector: null,
-          },
-        ],
-      },
-    });
+    const storeMapping = (selectedColumnId: string) =>
+      prisma.evaluatorVersion.updateMany({
+        where: { evaluatorId: created.body.id },
+        data: {
+          variableMapping: [
+            {
+              templateVariable: "expected",
+              langfuseObject: "dataset_item",
+              objectName: null,
+              selectedColumnId,
+              jsonSelector: null,
+            },
+          ],
+        },
+      });
+    const patchPrompt = (prompt: string) =>
+      makeZodVerifiedAPICall(
+        LlmAsJudgeEvaluator,
+        "PATCH",
+        `/api/public/v2/evaluators/${created.body.id}`,
+        {
+          type: "llm_as_judge",
+          prompt,
+          outputDefinition: { dataType: "BOOLEAN" },
+        },
+        auth,
+      );
 
-    const patched = await makeZodVerifiedAPICall(
-      LlmAsJudgeEvaluator,
-      "PATCH",
-      `/api/public/v2/evaluators/${created.body.id}`,
+    await storeMapping("expected_output");
+    const normalized = await patchPrompt("Judge carefully: {{expected}}");
+    expect(normalized.body).toMatchObject({
+      version: 2,
+      variableMapping: [{ variable: "expected", source: "expected_output" }],
+    });
+    const normalizedVersion = await prisma.evaluatorVersion.findFirstOrThrow({
+      where: { evaluatorId: created.body.id, version: 2 },
+    });
+    expect(normalizedVersion.variableMapping).toEqual([
       {
-        type: "llm_as_judge",
-        prompt: "Judge carefully: {{expected}}",
-        outputDefinition: { dataType: "BOOLEAN" },
+        templateVariable: "expected",
+        selectedColumnId: "experimentItemExpectedOutput",
+        jsonSelector: null,
       },
-      auth,
-    );
-    expect(patched.body).toMatchObject({ version: 2, variableMapping: null });
+    ]);
+
+    await storeMapping("unknown_column");
+    const dropped = await patchPrompt("Judge strictly: {{expected}}");
+    expect(dropped.body).toMatchObject({ version: 3, variableMapping: null });
   });
 
   it("patches an evaluator", async () => {

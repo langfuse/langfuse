@@ -13802,9 +13802,9 @@ components:
           description: >-
             Complete replacement default variable mapping. Omit to keep the
             current mapping, or set to `null` to remove the default. A stored
-            mapping the API can no longer accept, such as one migrated from a
-            legacy evaluator, is removed when omitted. When the new prompt uses
-            different variables, provide an updated mapping or `null`.
+            mapping the API cannot accept, for example one using an unsupported
+            column or JSONPath, is removed when omitted. When the new prompt
+            uses different variables, provide an updated mapping or `null`.
         outputDefinition:
           $ref: '#/components/schemas/EvaluatorOutputDefinition'
           description: >-
