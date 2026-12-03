@@ -87,6 +87,19 @@ export function formatMultiQueryFormula(
   return expression.replace(tokenPattern, (token) => names.get(token) ?? token);
 }
 
+/** The expression with each query's name in place of its letter, for chart labels. */
+export function nameMultiQueryFormula(tab: MultiQueryTab, expression: string) {
+  const names = new Map(
+    formulaOperands(tab).map((op) => [
+      op.reference,
+      op.query.metrics.length > 1
+        ? op.query.label + " · " + multiQueryMetricLabel(op.metric)
+        : op.query.label,
+    ]),
+  );
+  return expression.replace(tokenPattern, (token) => names.get(token) ?? token);
+}
+
 export function parseMultiQueryFormulaInput(tab: MultiQueryTab, text: string) {
   let stored = "";
   let end = 0;
