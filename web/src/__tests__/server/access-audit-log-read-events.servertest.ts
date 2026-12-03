@@ -243,7 +243,6 @@ describe("access events on the MCP getScore tool", () => {
       projectId: fixture.projectId,
       orgId: fixture.orgId,
       apiKeyId: apiKey.id,
-      accessLevel: "project",
       publicKey: fixture.publicKey,
       plan: "cloud:enterprise",
       rateLimitOverrides: [],

@@ -1,7 +1,6 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { type ZodType, type z } from "zod";
 import {
-  type ApiAccessLevel,
   type ApiAccessScopeWithOptionalApiKeyId,
   type AuthHeaderValidVerificationResult,
   traceException,
@@ -56,9 +55,6 @@ import {
   type AccessAuditMeta,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { recordPublicApiAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
-
-/** RouteAccessLevel is the access level a project-scoped route's scope carries. */
-type RouteAccessLevel = Exclude<ApiAccessLevel, "organization">;
 
 /** The read a route performs, recorded as an audit access event. */
 type PublicApiAccessAudit<TResponse> = Omit<AccessAuditMeta, "idKey"> & {
@@ -176,7 +172,7 @@ export type AuthedProjectAPIRouteConfig<
     req: NextApiRequest;
     res: NextApiResponse;
     auth: AuthHeaderValidVerificationResult & {
-      scope: { projectId: string; accessLevel: RouteAccessLevel };
+      scope: { projectId: string };
     };
     /**
      * Policy context from the auth pipeline. Absent on gateway-token auth.
@@ -252,12 +248,11 @@ export const createAuthedProjectAPIRoute = <
       }
     }
 
-    // The route's action guarantees a project scope; narrow off the phantom org level.
+    // The route's action guarantees a project scope; narrow projectId to a string.
     let auth: {
       validKey: true;
       scope: ApiAccessScopeWithOptionalApiKeyId & {
         projectId: string;
-        accessLevel: RouteAccessLevel;
       };
     };
     let authzCtx: AuthorizationContext | undefined;
@@ -281,7 +276,6 @@ export const createAuthedProjectAPIRoute = <
         validKey: true,
         scope: result.scope as ApiAccessScopeWithOptionalApiKeyId & {
           projectId: string;
-          accessLevel: RouteAccessLevel;
         },
       };
       authzCtx = result.ctx;
@@ -409,7 +403,7 @@ export const createAuthedProjectAPIRoute = <
     // A gateway-token scope carries no apiKeyId; route handlers that need
     // one gate on the api-key path, so narrow to the required shape here.
     const routeAuth = auth as AuthHeaderValidVerificationResult & {
-      scope: { projectId: string; accessLevel: RouteAccessLevel };
+      scope: { projectId: string };
     };
 
     return opentelemetry.context.with(otelCtx, async () => {

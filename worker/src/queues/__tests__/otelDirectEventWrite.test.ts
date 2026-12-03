@@ -187,7 +187,6 @@ describe("Rust OTEL events-only queue path", () => {
                   scope: {
                     projectId: "project",
                     orgId: "org",
-                    accessLevel: "project",
                   },
                 },
               },
@@ -944,7 +943,6 @@ describe("early media extraction rollout", () => {
             scope: {
               projectId,
               orgId: "org",
-              accessLevel: "project",
             },
           },
           ingestionVersion: "4",

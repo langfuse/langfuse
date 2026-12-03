@@ -13,11 +13,8 @@ export type AuthHeaderValidVerificationResultIngestion = {
   scope: ApiAccessScopeIngestion;
 };
 
-export type ApiAccessLevel = "organization" | "project" | "scores";
-
 type BaseApiAccessScope = {
   projectId: string | null;
-  accessLevel: ApiAccessLevel;
 };
 
 type ApiAccessScopeMetadata = {

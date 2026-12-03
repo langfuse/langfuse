@@ -136,7 +136,6 @@ describe("authorizeProtectedLabelMutation", () => {
           projectId: PRJ,
           orgId: ORG,
           apiKeyId: "key_1",
-          accessLevel: "project" as const,
         },
         ctx: authContext([
           { ...allowPrompts, actions: ["promptProtectedLabels:CUD"] },

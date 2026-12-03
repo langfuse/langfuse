@@ -225,7 +225,6 @@ describe("legacy ingestion score-only organization cutoff", () => {
     enforceAuth.mockResolvedValue({
       success: true,
       scope: {
-        accessLevel: "project",
         projectId: "project",
         orgId: "org",
         organizationCreatedAt,
@@ -364,7 +363,6 @@ describe("Langfuse Cloud v3 ingestion cutoff", () => {
     enforceAuth.mockResolvedValue({
       success: true,
       scope: {
-        accessLevel: "project",
         projectId: "project",
         orgId: "org",
         apiKeyId: "key",
@@ -425,7 +423,6 @@ describe("Langfuse Cloud v3 ingestion cutoff", () => {
     enforceAuth.mockResolvedValue({
       success: true,
       scope: {
-        accessLevel: "project",
         projectId: "project",
         orgId: "org",
         organizationCreatedAt: "2026-06-01T00:00:00.000Z",
@@ -479,7 +476,6 @@ describe("ingestion per-event authorization", () => {
     enforceAuth.mockResolvedValue({
       success: true,
       scope: {
-        accessLevel: "scores",
         projectId: "project",
         orgId: "org",
         apiKeyId: "key",
@@ -535,7 +531,6 @@ describe("ingestion error responses", () => {
     enforceAuth.mockResolvedValue({
       success: true,
       scope: {
-        accessLevel: "project",
         projectId: "project",
         orgId: "org",
         apiKeyId: "key",

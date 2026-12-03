@@ -1,6 +1,5 @@
 import { ForbiddenError, hasProjectAccessByRole } from "@langfuse/shared";
 import { type Prisma, type Role } from "@langfuse/shared/src/db";
-import { type ApiAccessLevel } from "@langfuse/shared/src/server";
 
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { authorizeResource } from "@/src/features/public-api/server/enforceAuth";
@@ -10,7 +9,6 @@ export type ApiKeyProjectContext = {
   projectId: string;
   orgId: string;
   apiKeyId: string;
-  accessLevel: ApiAccessLevel;
 };
 
 /**

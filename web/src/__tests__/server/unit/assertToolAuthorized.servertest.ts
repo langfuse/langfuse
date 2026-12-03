@@ -59,7 +59,6 @@ const serverContext = (auth: AuthorizationContext): ServerContext => ({
   projectId: PRJ,
   orgId: "org_1",
   apiKeyId: "key_1",
-  accessLevel: "project",
   publicKey: "pk-lf-1",
   plan: "cloud:hobby",
   rateLimitOverrides: [],

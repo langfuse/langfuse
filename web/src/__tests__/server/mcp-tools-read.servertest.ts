@@ -417,7 +417,6 @@ describe("MCP Read Tools", () => {
         projectId: setup.projectId,
         orgId: setup.orgId,
         apiKeyId: setup.apiKeyId,
-        accessLevel: "project" as const,
       };
       const version = await service.createVersion({
         projectId: setup.projectId,

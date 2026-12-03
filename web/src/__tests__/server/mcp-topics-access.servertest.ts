@@ -43,7 +43,6 @@ async function contextFor(key: {
     projectId: key.projectId,
     orgId: key.orgId,
     apiKeyId: apiKey.id,
-    accessLevel: "project",
     publicKey: key.publicKey,
     plan: "oss",
     rateLimitOverrides: [],

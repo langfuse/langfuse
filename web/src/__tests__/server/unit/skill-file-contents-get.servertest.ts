@@ -65,7 +65,6 @@ describe("GET /api/public/skills/files/content", () => {
       scope: {
         projectId: "project-1",
         orgId: "org-1",
-        accessLevel: "project",
       },
     });
     getFileContents.mockResolvedValue({ data: [] });

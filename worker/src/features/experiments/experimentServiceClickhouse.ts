@@ -102,7 +102,6 @@ async function processItem(
     validKey: true as const,
     scope: {
       projectId: config.projectId,
-      accessLevel: "project" as const,
     },
   };
 
@@ -484,7 +483,6 @@ async function createAllDatasetRunItemsWithConfigError(
       validKey: true as const,
       scope: {
         projectId,
-        accessLevel: "project" as const,
       },
     };
 

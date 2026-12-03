@@ -22,7 +22,7 @@ import type { McpToolName } from "./server/tools";
  *
  * PII Protection: userId is PII - use sanitized logging
  *
- * RBAC: Check accessLevel and scope before operations
+ * RBAC: Each tool authorizes its action against `auth` before operating
  *
  * Rate Limiting: Use RateLimitService from public API
  *
@@ -50,7 +50,6 @@ export interface ServerContext {
    * Access level from API key
    * MCP enforces "project" level access only
    */
-  accessLevel: "project";
 
   /** Public key used for authentication */
   publicKey: string;

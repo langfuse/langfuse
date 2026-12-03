@@ -86,8 +86,13 @@ export default async function handler(
 
     const { scope, ctx } = authResult;
 
-    // MCP requires project-scoped access (no Bearer auth, no org-level keys)
-    if (scope.accessLevel !== "project" || !scope.projectId) {
+    // MCP requires a secret key resolved to a project: public keys and
+    // org keys without a target project are rejected.
+    if (
+      ctx.principal.kind !== "apiKey" ||
+      ctx.principal.presentation !== "privateKey" ||
+      !scope.projectId
+    ) {
       throw new ForbiddenError(
         "Access denied: MCP requires project-scoped API keys with BasicAuth",
       );
@@ -127,7 +132,6 @@ export default async function handler(
       orgId: scope.orgId,
       userId: undefined, // API keys don't have associated users
       apiKeyId: scope.apiKeyId,
-      accessLevel: "project",
       publicKey: scope.publicKey,
       plan: scope.plan,
       rateLimitOverrides: scope.rateLimitOverrides,

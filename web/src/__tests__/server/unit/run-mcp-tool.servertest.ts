@@ -46,7 +46,6 @@ const context: ServerContext = {
   projectId: "project-id",
   orgId: "org-id",
   apiKeyId: "api-key-id",
-  accessLevel: "project",
   publicKey: "pk-lf-test",
   plan: "oss",
   rateLimitOverrides: [],

@@ -149,7 +149,6 @@ describe("SkillService versions", () => {
         projectId: "project",
         orgId: "org",
         apiKeyId: "api-key",
-        accessLevel: "project" as const,
         ctx: {
           principal: {
             kind: "apiKey",

@@ -41,7 +41,6 @@ const validScope = {
   rateLimitOverrides: [],
   apiKeyId: "api-key-1",
   publicKey: "pk-test",
-  accessLevel: "project",
   isIngestionSuspended: false,
   isInAppAgentKey: false,
 };
