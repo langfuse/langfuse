@@ -1,3 +1,5 @@
+import { ArrowUpRight } from "@langfuse/icons";
+
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
 import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
@@ -202,6 +204,23 @@ export function ConnectedGatewayBudgetsTable({
                     toolbarActions={
                       canManageGateway
                         ? [
+                            ...(tab === "groups" &&
+                            hasGroupsEntitlement &&
+                            canReadGroups
+                              ? [
+                                  {
+                                    id: "groupsSettings",
+                                    label: "Groups",
+                                    trailingIcon: (
+                                      <ArrowUpRight size="sm" aria-hidden />
+                                    ),
+                                    variant: "outline" as const,
+                                    title:
+                                      "Manage groups in organization settings",
+                                    href: `/organization/${organizationId}/settings/groups`,
+                                  },
+                                ]
+                              : []),
                             {
                               id: "defaultBudget",
                               label:
