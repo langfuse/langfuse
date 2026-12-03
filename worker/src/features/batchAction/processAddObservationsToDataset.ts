@@ -142,6 +142,15 @@ async function insertChunk(params: {
   };
 }
 
+type Progress = {
+  cursor: AddToDatasetCursor | undefined;
+  processedCount: number;
+  failedCount: number;
+  errors: string[];
+};
+
+type BatchActionWhere = { id: string; projectId: string };
+
 /**
  * Adds the streamed observations to the dataset in chunks. Each chunk's items
  * commit in one transaction with the cursor and counts, so a retried job
@@ -154,82 +163,120 @@ export async function processAddObservationsToDataset(params: {
   openObservationStream: () => Promise<AsyncIterable<ObservationForMapping>>;
 }): Promise<void> {
   const { projectId, batchActionId, config, openObservationStream } = params;
-  const { datasetId, mapping } = config;
   const where = { id: batchActionId, projectId };
 
   const resumeState = await startOrResume(where);
   if (!resumeState) return;
-  let { cursor, processedCount, failedCount, errors } = resumeState;
-  const resumed = cursor !== undefined;
+  const resumed = resumeState.cursor !== undefined;
 
   const pending = await readPendingObservations({
     openObservationStream,
-    after: cursor,
+    after: resumeState.cursor,
   });
-  const totalCount = processedCount + failedCount + pending.length;
+  const totalCount =
+    resumeState.processedCount + resumeState.failedCount + pending.length;
   await prisma.batchAction.update({ where, data: { totalCount } });
 
+  let progress = resumeState;
   for (let i = 0; i < pending.length; i += CHUNK_SIZE) {
-    const observations = pending.slice(i, i + CHUNK_SIZE);
-    const chunk = mapChunk({ datasetId, mapping, observations });
-    const nextCursor: AddToDatasetCursor = {
-      observationId: observations[observations.length - 1].id,
-    };
-
-    // Only moves the cursor on from where this attempt last left it, so two
-    // attempts running at once cannot both commit the same chunk.
-    const commitProgress = async (
-      tx: Prisma.TransactionClient,
-      result: ChunkResult,
-    ) => {
-      const next = {
-        processedCount: processedCount + result.processed,
-        failedCount: failedCount + result.failed,
-        errors: [...errors, ...result.errors].slice(0, MAX_ERROR_LOG_LINES),
-      };
-      const { count } = await tx.batchAction.updateMany({
-        where: {
-          ...where,
-          cursor: { equals: cursor ?? Prisma.DbNull },
-        },
-        data: {
-          processedCount: next.processedCount,
-          failedCount: next.failedCount,
-          // Until the final summary, `log` holds the raw error lines.
-          log: next.errors.length > 0 ? next.errors.join("\n") : null,
-          cursor: nextCursor,
-        },
-      });
-      if (count !== 1) {
-        throw new Error(
-          `Batch action ${batchActionId} progressed in another attempt`,
-        );
-      }
-      return next;
-    };
-
-    // A failed write rolls the whole chunk back and throws, so the job's
-    // retry writes this chunk again instead of skipping it.
-    ({ processedCount, failedCount, errors } = await prisma.$transaction(
-      async (tx) =>
-        commitProgress(tx, await insertChunk({ projectId, chunk, tx })),
-      { timeout: CHUNK_TRANSACTION_TIMEOUT_MS },
-    ));
-    cursor = nextCursor;
+    progress = await addChunk({
+      where,
+      config,
+      progress,
+      observations: pending.slice(i, i + CHUNK_SIZE),
+    });
   }
 
-  // Determine final status
-  const finalStatus = (() => {
-    if (failedCount === 0) {
-      return BatchActionStatus.Completed;
-    }
-    if (processedCount === 0) {
-      return BatchActionStatus.Failed;
-    }
-    return BatchActionStatus.Partial;
-  })();
+  const finalStatus = await finishBatchAction({ where, totalCount, progress });
 
-  // Aggregate error summary
+  logger.info(`Completed observation-add-to-dataset action ${batchActionId}`, {
+    totalCount,
+    processed: progress.processedCount,
+    failed: progress.failedCount,
+    finalStatus,
+    resumed,
+  });
+}
+
+/**
+ * Inserts one chunk and moves the cursor past it in one transaction. A failed
+ * write rolls the chunk back and throws, so the job's retry writes it again
+ * instead of skipping it.
+ */
+async function addChunk(params: {
+  where: BatchActionWhere;
+  config: ObservationAddToDatasetConfig;
+  progress: Progress;
+  observations: ObservationForMapping[];
+}): Promise<Progress> {
+  const { where, config, progress, observations } = params;
+  const chunk = mapChunk({
+    datasetId: config.datasetId,
+    mapping: config.mapping,
+    observations,
+  });
+  const nextCursor: AddToDatasetCursor = {
+    observationId: observations[observations.length - 1].id,
+  };
+
+  return prisma.$transaction(
+    async (tx) => {
+      const result = await insertChunk({
+        projectId: where.projectId,
+        chunk,
+        tx,
+      });
+      return commitProgress({ tx, where, progress, result, nextCursor });
+    },
+    { timeout: CHUNK_TRANSACTION_TIMEOUT_MS },
+  );
+}
+
+/**
+ * Only moves the cursor on from where this attempt last left it, so two
+ * attempts running at once cannot both commit the same chunk.
+ */
+async function commitProgress(params: {
+  tx: Prisma.TransactionClient;
+  where: BatchActionWhere;
+  progress: Progress;
+  result: ChunkResult;
+  nextCursor: AddToDatasetCursor;
+}): Promise<Progress> {
+  const { tx, where, progress, result, nextCursor } = params;
+  const next: Progress = {
+    cursor: nextCursor,
+    processedCount: progress.processedCount + result.processed,
+    failedCount: progress.failedCount + result.failed,
+    errors: [...progress.errors, ...result.errors].slice(
+      0,
+      MAX_ERROR_LOG_LINES,
+    ),
+  };
+
+  const { count } = await tx.batchAction.updateMany({
+    where: { ...where, cursor: { equals: progress.cursor ?? Prisma.DbNull } },
+    data: {
+      processedCount: next.processedCount,
+      failedCount: next.failedCount,
+      // Until the final summary, `log` holds the raw error lines.
+      log: next.errors.length > 0 ? next.errors.join("\n") : null,
+      cursor: nextCursor,
+    },
+  });
+  if (count !== 1) throw progressConflict(where);
+  return next;
+}
+
+async function finishBatchAction(params: {
+  where: BatchActionWhere;
+  totalCount: number;
+  progress: Progress;
+}) {
+  const { where, totalCount, progress } = params;
+  const { processedCount, failedCount, errors } = progress;
+
+  const finalStatus = finalStatusOf(progress);
   const errorSummary =
     errors.length > 0
       ? `${failedCount} items failed validation. Sample errors:\n${errors.join("\n")}`
@@ -246,14 +293,17 @@ export async function processAddObservationsToDataset(params: {
       log: errorSummary,
     },
   });
+  return finalStatus;
+}
 
-  logger.info(`Completed observation-add-to-dataset action ${batchActionId}`, {
-    totalCount,
-    processed: processedCount,
-    failed: failedCount,
-    finalStatus,
-    resumed,
-  });
+function finalStatusOf({ processedCount, failedCount }: Progress) {
+  if (failedCount === 0) return BatchActionStatus.Completed;
+  if (processedCount === 0) return BatchActionStatus.Failed;
+  return BatchActionStatus.Partial;
+}
+
+function progressConflict(where: BatchActionWhere) {
+  return new Error(`Batch action ${where.id} progressed in another attempt`);
 }
 
 /**
@@ -295,7 +345,9 @@ const FINISHED_STATUSES: string[] = [
  * action that already finished, because dead-letter retries replay failed
  * jobs and a finished action must stay as it is.
  */
-async function startOrResume(where: { id: string; projectId: string }) {
+async function startOrResume(
+  where: BatchActionWhere,
+): Promise<Progress | null> {
   const checkpoint = await prisma.batchAction.findUniqueOrThrow({
     where,
     select: {
@@ -310,8 +362,18 @@ async function startOrResume(where: { id: string; projectId: string }) {
 
   const resumeCursor = AddToDatasetCursorSchema.safeParse(checkpoint.cursor);
   if (!resumeCursor.success) {
-    await prisma.batchAction.update({
-      where,
+    // Guarded on the cursor just read, so a chunk another attempt committed
+    // in the meantime is not reset and written again.
+    const { count } = await prisma.batchAction.updateMany({
+      where: {
+        ...where,
+        cursor: {
+          equals:
+            checkpoint.cursor === null
+              ? Prisma.DbNull
+              : (checkpoint.cursor as Prisma.InputJsonValue),
+        },
+      },
       data: {
         status: BatchActionStatus.Processing,
         processedCount: 0,
@@ -320,12 +382,8 @@ async function startOrResume(where: { id: string; projectId: string }) {
         cursor: Prisma.DbNull,
       },
     });
-    return {
-      cursor: undefined,
-      processedCount: 0,
-      failedCount: 0,
-      errors: [] as string[],
-    };
+    if (count !== 1) throw progressConflict(where);
+    return { cursor: undefined, processedCount: 0, failedCount: 0, errors: [] };
   }
 
   await prisma.batchAction.update({
@@ -333,7 +391,7 @@ async function startOrResume(where: { id: string; projectId: string }) {
     data: { status: BatchActionStatus.Processing },
   });
   return {
-    cursor: resumeCursor.data as AddToDatasetCursor | undefined,
+    cursor: resumeCursor.data,
     processedCount: checkpoint.processedCount ?? 0,
     failedCount: checkpoint.failedCount ?? 0,
     errors: checkpoint.log ? checkpoint.log.split("\n") : [],
