@@ -48,6 +48,8 @@ const DEFAULT_WINDOW_MS = 7 * 86_400_000;
 const MAX_WINDOW_MS = 30 * 86_400_000;
 const LIVE_MAP_PREFIX = "live_";
 const SNAPSHOT_MAP_PREFIX = "snapshot_";
+// Name and kind filters match the newest snapshots; older ones need a mapId.
+const MAX_MATCHED_SNAPSHOTS = 100;
 
 const toLiveMapId = (ruleId: string) => `${LIVE_MAP_PREFIX}${ruleId}`;
 const toSnapshotMapId = (executionId: string) =>
@@ -281,7 +283,9 @@ async function hydrateTopicMaps(params: {
           execution.facets.flatMap((f) => (f.runId ? [f.runId] : [])),
         ),
       )
-    ).map((run) => [run.id, run]),
+    )
+      .filter(({ status }) => status === "completed")
+      .map((run) => [run.id, run]),
   );
 
   const liveMaps: PublicTopicMap[] = params.rules.map((rule) => {
@@ -337,7 +341,7 @@ async function hydrateTopicMaps(params: {
           facetId,
           facetName: facet?.name ?? facetId,
           facetVersion: run?.facetVersion ?? progress?.facetVersion ?? version,
-          clusteringRunId: progress?.runId ?? null,
+          clusteringRunId: run?.id ?? null,
           outcome: progress?.outcome ?? null,
           completedAt: run?.finishedAt ?? null,
           topicCount: run?.topicVersionIds.length ?? 0,
@@ -619,7 +623,7 @@ function shouldLoadSnapshots(filter: FilterState): boolean {
   return true;
 }
 
-/** Snapshots a map filter can match: named ids directly, else every analysis filtered by name and kind. */
+/** Snapshots a map filter can match: named ids directly, else the newest analyses matching name and kind. */
 async function matchingSnapshotIds(projectId: string, mapFilter: FilterState) {
   for (const condition of mapFilter)
     if (
@@ -639,7 +643,9 @@ async function matchingSnapshotIds(projectId: string, mapFilter: FilterState) {
       mapName: label,
     }),
   );
-  return applyFilter(analyses, mapFilter, mapTargetColumns).map(({ id }) => id);
+  return applyFilter(analyses, mapFilter, mapTargetColumns)
+    .slice(0, MAX_MATCHED_SNAPSHOTS)
+    .map(({ id }) => id);
 }
 
 async function resolveMapTargets(params: {
@@ -1015,10 +1021,14 @@ async function loadPublicTopics(params: TopicsRequest) {
     ...new Set(entries.flatMap(({ runId }) => (runId ? [runId] : []))),
   ];
   // A failed or unfinished snapshot run can hold partial topics and assignments.
+  const completedRunIds = (await getTopicRunRows(params.projectId, runIds))
+    .filter(({ status }) => status === "completed")
+    .map(({ id }) => id);
   const runsById = new Map(
-    (await getTopicRuns(params.projectId, runIds))
-      .filter(({ status }) => status === "completed")
-      .map((run) => [run.id, run]),
+    (await getTopicRuns(params.projectId, completedRunIds)).map((run) => [
+      run.id,
+      run,
+    ]),
   );
   entries = entries.map((entry) =>
     runsById.has(entry.runId ?? "") ? entry : { ...entry, runId: null },
@@ -1516,11 +1526,13 @@ async function resolveResultWindow(params: {
       params.plan,
     );
   // Live maps read the default window, or up to 30 days from a single bound.
+  // Computed once, so every live map shares the same clock reading.
+  let live: TopicTimeRange | undefined;
   const liveWindow = () =>
-    clampWindowToPlan(
+    (live ??= clampWindowToPlan(
       resolveWindow(params.fromTimestamp, params.toTimestamp),
       params.plan,
-    );
+    ));
   const defaultWindow = clampWindowToPlan(resolveWindow(), params.plan);
 
   const traceIds = params.filter.find(

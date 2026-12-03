@@ -316,6 +316,21 @@ describe("unstable Topics public API", () => {
     // A missing definition cannot fail the listing: it reads none.
     expect(mocks.getTopicRuns).not.toHaveBeenCalled();
 
+    // An unfinished snapshot run reports no run yet.
+    mocks.getTopicRunRows.mockResolvedValueOnce([
+      { ...runRow(issuesRun), id: "snap-run-exec-1", status: "running" },
+    ]);
+    const running = await listPublicTopicMaps({
+      projectId,
+      page: 1,
+      limit: 50,
+    });
+    expect(running.data[1].facets[0]).toMatchObject({
+      clusteringRunId: null,
+      completedAt: null,
+      topicCount: 0,
+    });
+
     const onlySnapshots = await listPublicTopicMaps({
       projectId,
       kind: "snapshot",
@@ -884,8 +899,14 @@ describe("unstable Topics public API", () => {
     });
     expect(summaries.window).toEqual(clippedWindow);
 
-    // A failed run's partial topics stay hidden.
-    mocks.getTopicRuns.mockResolvedValue([{ ...issuesRun, status: "failed" }]);
+    // A failed run's partial topics stay hidden, without hydrating its definitions.
+    mocks.getTopicRunRows.mockResolvedValue([
+      { ...runRow(issuesRun), status: "failed" },
+    ]);
+    mocks.getTopicRuns.mockImplementation(async (_, ids: string[]) => {
+      if (ids.length > 0) throw new Error("missing topic definitions");
+      return [];
+    });
     expect((await read({})).data).toEqual([]);
   });
 
@@ -1050,6 +1071,37 @@ describe("unstable Topics public API", () => {
       expect(readers.listCurrentTopicAssignments).toHaveBeenLastCalledWith(
         expect.objectContaining({ publishedRunIds: ["run-2"] }),
       );
+    });
+
+    it("reads several live maps in one default window while the clock ticks", async () => {
+      mocks.listTopicRules.mockResolvedValue([
+        makeRule({ id: "rule-1", name: "Support" }),
+        makeRule({ id: "rule-2", name: "Billing" }),
+      ]);
+      // Every `new Date()` lands a millisecond later.
+      const RealDate = Date;
+      let tick = RealDate.now();
+      vi.stubGlobal(
+        "Date",
+        class extends RealDate {
+          constructor(value?: number | string | Date) {
+            super(value ?? tick++);
+          }
+        },
+      );
+      try {
+        await expect(
+          listPublicTopicSummaries({
+            projectId,
+            plan: null,
+            orderBy: "timestamp.desc",
+            limit: 10,
+            truncateSummaries: false,
+          }),
+        ).resolves.toMatchObject({ data: expect.any(Array) });
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it("requires a mapId or timestamps when matched maps cover different windows", async () => {

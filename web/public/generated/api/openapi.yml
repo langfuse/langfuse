@@ -8971,7 +8971,8 @@ paths:
 
         When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
         to all live maps only. `mapName` searches both live maps and snapshots
-        and returns results for all matching maps.
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         The window applies to the trace start time. It defaults to the last 7
         days for live maps (at most 30 days) or each snapshot's fixed window
@@ -9243,7 +9244,8 @@ paths:
         the listed traces at their own start time within the last 93 days.
         Without timestamps, matched maps must share one window; maps with
         different windows (for example several snapshots) return 400
-        `invalid_query` with the candidate `mapId`s.
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
@@ -9459,7 +9461,8 @@ paths:
         the listed traces at their own start time within the last 93 days.
         Without timestamps, matched maps must share one window; maps with
         different windows (for example several snapshots) return 400
-        `invalid_query` with the candidate `mapId`s.
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
