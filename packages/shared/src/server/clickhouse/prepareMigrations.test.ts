@@ -530,7 +530,9 @@ describe("ClickHouse migration preparation", () => {
         );
         // The atomic swap uses renameat2, which NFS-backed volumes such as
         // EFS reject. Redefine a view with DROP VIEW IF EXISTS + CREATE VIEW.
-        if (/CREATE\s+OR\s+REPLACE\s+(VIEW|TABLE)|EXCHANGE\s+TABLES/i.test(sql)) {
+        if (
+          /CREATE\s+OR\s+REPLACE\s+(VIEW|TABLE)|EXCHANGE\s+TABLES/i.test(sql)
+        ) {
           violations.push(`${mode} ${file}: atomic replace`);
         }
         if (Number(file.slice(0, 4)) < alterSyncRequiredFromVersion) continue;

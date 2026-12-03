@@ -53,9 +53,21 @@ test("unconditional skips are rejected in test files only", () => {
     ruleIds([
       { path: "worker/src/a.test.ts", line: 1, text: `${skip}("x", () => {})` },
       { path: "web/src/a.clienttest.ts", line: 1, text: `${todo}("later")` },
-      { path: "web/src/__tests__/b.ts", line: 1, text: '  // it("old", () => {' },
-      { path: "web/src/c.test.ts", line: 1, text: 'it.skipIf(!env.CI)("x", f)' },
-      { path: "web/src/c.test.ts", line: 2, text: `const maybe = ok ? it : ${skip};` },
+      {
+        path: "web/src/__tests__/b.ts",
+        line: 1,
+        text: '  // it("old", () => {',
+      },
+      {
+        path: "web/src/c.test.ts",
+        line: 1,
+        text: 'it.skipIf(!env.CI)("x", f)',
+      },
+      {
+        path: "web/src/c.test.ts",
+        line: 2,
+        text: `const maybe = ok ? it : ${skip};`,
+      },
       { path: "web/src/c.ts", line: 1, text: `${skip}("not a test file")` },
     ]),
     ["skipped-test", "skipped-test", "skipped-test"],
@@ -75,9 +87,17 @@ test("lint suppressions need the approval flag", () => {
 test("fixed image heights are rejected in docs but not in READMEs", () => {
   assert.deepEqual(
     ruleIds([
-      { path: "web/src/features/x/README.md", line: 1, text: '<img src="a.png" height="300">' },
+      {
+        path: "web/src/features/x/README.md",
+        line: 1,
+        text: '<img src="a.png" height="300">',
+      },
       { path: "docs/a.mdx", line: 1, text: '<img src="a.png" width="600">' },
-      { path: "README.md", line: 1, text: '<img src="avatar.png" height="40">' },
+      {
+        path: "README.md",
+        line: 1,
+        text: '<img src="avatar.png" height="40">',
+      },
     ]),
     ["markdown-image-height"],
   );

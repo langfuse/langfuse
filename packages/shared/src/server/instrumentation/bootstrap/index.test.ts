@@ -65,7 +65,8 @@ function resolveLocal(fromFile: string, specifier: string): string {
     `${base}.tsx`,
     `${base}/index.ts`,
   ].find((path) => path.endsWith(".ts") && existsSync(path));
-  if (!candidate) throw new Error(`Cannot resolve ${specifier} from ${fromFile}`);
+  if (!candidate)
+    throw new Error(`Cannot resolve ${specifier} from ${fromFile}`);
   return candidate;
 }
 
@@ -83,7 +84,8 @@ describe("instrumentation bootstrap", () => {
         const from = relative(sharedRoot, file);
         if (specifier.startsWith(".")) {
           const target = resolveLocal(file, specifier);
-          if (target === serverBarrel) violations.push(`${from} -> server barrel`);
+          if (target === serverBarrel)
+            violations.push(`${from} -> server barrel`);
           else pending.push(target);
         } else if (
           instrumentedLibrary.test(specifier) ||

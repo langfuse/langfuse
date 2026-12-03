@@ -97,7 +97,10 @@ test("instructions outside AGENTS.md and skills are rejected", (t) => {
     "worker/CLAUDE.md",
     ".cursor/rules",
   ]) {
-    assert.match(result.stderr, new RegExp(`Misplaced agent instructions in ${path}`));
+    assert.match(
+      result.stderr,
+      new RegExp(`Misplaced agent instructions in ${path}`),
+    );
   }
 
   for (const path of [
@@ -141,9 +144,18 @@ test("always-loaded guidance is held to the configured budgets", (t) => {
   assertSuccess(run());
   const result = run("--check", "--check-paths");
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /\.agents\/AGENTS\.md is 41 bytes; the budget is 40/);
+  assert.match(
+    result.stderr,
+    /\.agents\/AGENTS\.md is 41 bytes; the budget is 40/,
+  );
   assert.match(result.stderr, /web\/AGENTS\.md is 41 bytes/);
-  assert.match(result.stderr, /\.agents\/skills\/other has a 33-character description/);
-  assert.match(result.stderr, /Skill descriptions total 50 characters; the budget is 30/);
+  assert.match(
+    result.stderr,
+    /\.agents\/skills\/other has a 33-character description/,
+  );
+  assert.match(
+    result.stderr,
+    /Skill descriptions total 50 characters; the budget is 30/,
+  );
   assert.doesNotMatch(result.stderr, /skills\/example has/);
 });
