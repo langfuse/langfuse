@@ -44,11 +44,8 @@ function memoryBucket() {
 function setup() {
   const bucket = memoryBucket();
   const keys = memoryKeyStore();
-  const client = (
-    options: Partial<{ encryptWrites: boolean; rejectPlaintext: boolean }> = {},
-  ) =>
+  const client = (options: Partial<{ rejectPlaintext: boolean }> = {}) =>
     new EncryptingStorageService(bucket as unknown as StorageService, {
-      encryptWrites: options.encryptWrites ?? true,
       rejectPlaintext: options.rejectPlaintext ?? false,
       // A fresh keyring per client, like separate web and worker pods.
       keyring: memoryKeyring(keys),
@@ -57,7 +54,7 @@ function setup() {
 }
 
 describe("EncryptingStorageService", () => {
-  it("stores only ciphertext and reads it back on another pod, also when that pod does not encrypt writes", async () => {
+  it("stores only ciphertext and reads it back on another pod", async () => {
     const { bucket, client } = setup();
     const writer = client();
     await writer.uploadJson(`${PREFIX}p1/trace/t1/e1.json`, [
@@ -75,8 +72,7 @@ describe("EncryptingStorageService", () => {
       expect(object.bytes.includes(SENTINEL)).toBe(false);
     }
 
-    // A client whose writes are not encrypted, e.g. without a license, still decrypts.
-    const reader = client({ encryptWrites: false });
+    const reader = client();
     expect(
       JSON.parse(await reader.download(`${PREFIX}p1/trace/t1/e1.json`)),
     ).toEqual([{ body: { input: SENTINEL } }]);
@@ -88,12 +84,8 @@ describe("EncryptingStorageService", () => {
 
   it("passes plaintext objects through unless plaintext is rejected", async () => {
     const { bucket, client } = setup();
-    await client({ encryptWrites: false }).uploadJson(`${PREFIX}p1/a.json`, [
-      { id: "ü" },
-    ]);
-    expect(bucket.objects.get(`${PREFIX}p1/a.json`)?.contentType).toBe(
-      "application/json",
-    );
+    // Written before encryption was turned on.
+    await bucket.uploadJson(`${PREFIX}p1/a.json`, [{ id: "ü" }]);
 
     expect(await client().download(`${PREFIX}p1/a.json`)).toBe('[{"id":"ü"}]');
     await expect(

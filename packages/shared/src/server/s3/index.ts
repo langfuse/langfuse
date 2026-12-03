@@ -1,6 +1,6 @@
 import { env } from "../../env";
 import { EncryptingStorageService } from "../ee/encryption/encryptingStorageService";
-import { isEventBucketEncryptionEnabled } from "../ee/encryption/policy";
+import { assertEncryptionConfig } from "../ee/encryption/policy";
 import {
   StorageService,
   StorageServiceFactory,
@@ -78,8 +78,10 @@ export function createEventUploadStorageService(
   if (env.LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED !== "true") {
     return storage;
   }
+  // Web and worker run this at startup; it also stops a process that skipped
+  // startup from creating a client without the key or license.
+  assertEncryptionConfig();
   return new EncryptingStorageService(storage, {
-    encryptWrites: isEventBucketEncryptionEnabled(),
     rejectPlaintext:
       env.LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_REJECT_PLAINTEXT === "true",
   });

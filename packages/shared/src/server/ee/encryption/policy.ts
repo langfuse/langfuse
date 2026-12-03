@@ -2,23 +2,9 @@ import { env, type SharedEnv } from "../../../env";
 import { isEnterpriseLicenseAvailable } from "../licenseCheck";
 
 /**
- * Whether new event-bucket objects are encrypted: an enterprise license and
- * LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED. Event-bucket clients decrypt
- * LFE1 objects whenever the setting is on, whatever this returns.
- */
-export function isEventBucketEncryptionEnabled(
-  envOverride?: SharedEnv,
-): boolean {
-  const e = envOverride ?? env;
-  return (
-    e.LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED === "true" &&
-    isEnterpriseLicenseAvailable(e)
-  );
-}
-
-/**
- * Startup check: when encryption is turned on, stop instead of silently
- * writing plaintext because ENCRYPTION_KEY or the license is missing.
+ * When event-bucket encryption is turned on, throw if ENCRYPTION_KEY or the
+ * enterprise license is missing. Web and worker call this at startup, and the
+ * event-bucket client factory before it wraps a client.
  */
 export function assertEncryptionConfig(envOverride?: SharedEnv): void {
   const e = envOverride ?? env;
