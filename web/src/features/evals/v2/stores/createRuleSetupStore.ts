@@ -1,6 +1,7 @@
 import {
   EvalTargetObject,
   TRACE_TRANSCRIPT_EVAL_COLUMN,
+  validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
 import isEqual from "lodash/isEqual";
@@ -11,6 +12,21 @@ import type {
   RuleSetupStore,
   RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
+
+// The builder hides rejected filters, yet saving still submits them.
+function filtersAcceptedBy(
+  targetObject: RuleTargetObject,
+  filter: FilterState,
+): FilterState {
+  const rejected = new Set(
+    validateEvaluatorFiltersForTarget({ targetObject, filter }).issues.map(
+      ({ index }) => index,
+    ),
+  );
+  return rejected.size === 0
+    ? filter
+    : filter.filter((_, index) => !rejected.has(index));
+}
 
 export function createRuleSetupStore(
   initialDraft: RuleDraft,
@@ -33,10 +49,11 @@ export function createRuleSetupStore(
       setTargetObject: (targetObject) =>
         set((state) => ({
           targetObject,
-          ...(defaultFilterFor &&
-          isEqual(state.filter, defaultFilterFor(state.targetObject))
-            ? { filter: defaultFilterFor(targetObject) }
-            : {}),
+          filter:
+            defaultFilterFor &&
+            isEqual(state.filter, defaultFilterFor(state.targetObject))
+              ? defaultFilterFor(targetObject)
+              : filtersAcceptedBy(targetObject, state.filter),
           assignments: state.assignments.map((assignment) =>
             assignment.variableMapping?.some(
               ({ selectedColumnId }) =>

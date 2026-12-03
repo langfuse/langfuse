@@ -15,14 +15,21 @@ import {
   TracingSearchType,
 } from "@langfuse/shared";
 import {
-  buildEventsBatchExportFormattedQuery,
-  buildEventsBlobExportStreamQuery,
-  buildEventsStreamQuery,
   getDistinctScoreNames,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs the ClickHouse-formatted export file query
   queryClickhouseExecRaw,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
   logger,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- wraps the legacy events export read so ClickHouse writes the file
+  buildEventsBatchExportFormattedQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsBlobExportStreamQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsStreamQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { Readable } from "stream";
 import { env } from "../../env";
 import {

@@ -7,10 +7,15 @@ import type { ClickhouseCompilable } from "../../compile";
 import { getClickhouseKysely } from "../../dialect";
 import {
   arrayJoin,
+  count,
+  cube,
+  grouping,
+  groupingSets,
   limitBy,
   mapKeys,
   mapValues,
   metadataValue,
+  rollup,
   useFinal,
 } from "../../extensions";
 
@@ -363,6 +368,75 @@ export const CATALOG: CatalogEntry[] = [
           eb.fn.countAll().as("n"),
         ])
         .groupBy("model"),
+  },
+  {
+    // GROUPING SETS: one row per trace id and environment, plus one total per
+    // trace id, which `grouping(t.environment) = 1` marks.
+    id: "grouping_sets",
+    tier: 6,
+    referenceSql: `
+      SELECT t.id, t.environment, grouping(t.environment) AS is_total, count() AS n
+      FROM traces AS t
+      WHERE t.project_id = {p1:String}
+      GROUP BY GROUPING SETS ((t.id, t.environment), (t.id))
+    `,
+    build: () =>
+      db()
+        .selectFrom("traces as t")
+        .select((eb) => [
+          "t.id",
+          "t.environment",
+          grouping(eb.ref("t.environment")).as("is_total"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [
+          groupingSets([
+            [eb.ref("t.id"), eb.ref("t.environment")],
+            [eb.ref("t.id")],
+          ]),
+        ]),
+  },
+  {
+    // ROLLUP: the sets (id, environment), (id) and the grand total.
+    id: "group_by_rollup",
+    tier: 6,
+    referenceSql: `
+      SELECT t.id, t.environment, grouping(t.id, t.environment) AS level, count() AS n
+      FROM traces AS t
+      WHERE t.project_id = {p1:String}
+      GROUP BY ROLLUP(t.id, t.environment)
+    `,
+    build: () =>
+      db()
+        .selectFrom("traces as t")
+        .select((eb) => [
+          "t.id",
+          "t.environment",
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("level"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [rollup([eb.ref("t.id"), eb.ref("t.environment")])]),
+  },
+  {
+    // CUBE: the ROLLUP sets plus (environment).
+    id: "group_by_cube",
+    tier: 6,
+    referenceSql: `
+      SELECT t.id, t.environment, grouping(t.id, t.environment) AS level, count() AS n
+      FROM traces AS t
+      WHERE t.project_id = {p1:String}
+      GROUP BY CUBE(t.id, t.environment)
+    `,
+    build: () =>
+      db()
+        .selectFrom("traces as t")
+        .select((eb) => [
+          "t.id",
+          "t.environment",
+          grouping(eb.ref("t.id"), eb.ref("t.environment")).as("level"),
+          count().as("n"),
+        ])
+        .groupBy((eb) => [cube([eb.ref("t.id"), eb.ref("t.environment")])]),
   },
   {
     // mapKeys/mapValues filtering in a WHERE position over a real Map column.

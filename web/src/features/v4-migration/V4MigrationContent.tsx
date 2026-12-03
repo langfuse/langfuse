@@ -10,6 +10,7 @@ import { useIsInAppAgentLauncherVisible } from "@/src/features/in-app-agent/comp
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
 import { useSupportDrawer } from "@/src/features/support-chat/SupportDrawerProvider";
 import { useUiCustomization } from "@/src/ee/features/ui-customization/useUiCustomization";
+import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { Button } from "@/src/components/ui/button";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { HoverCard } from "@/src/components/design-system/HoverCard/HoverCard";
@@ -504,7 +505,13 @@ export function V4MigrationDetailsContent({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const { openWithMode: openSupportDrawerWithMode } = useSupportDrawer();
+  const hasUiCustomization = useHasEntitlement("self-host-ui-customization");
   const uiCustomization = useUiCustomization();
+  const customBookACallHref = uiCustomization?.bookACallHref;
+  const bookACallHref =
+    hasUiCustomization && (!uiCustomization || customBookACallHref === "NONE")
+      ? undefined
+      : (customBookACallHref ?? "https://cal.com/team/langfuse/v4-upgrade");
 
   const routeProjectId = router.query.projectId;
   const projectId =
@@ -703,11 +710,11 @@ export function V4MigrationDetailsContent({
           >
             Email an engineer
           </button>
-          {!uiCustomization?.hideBookACall && (
+          {bookACallHref && (
             <>
               <span>·</span>
               <a
-                href="https://cal.com/team/langfuse/v4-upgrade"
+                href={bookACallHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() =>

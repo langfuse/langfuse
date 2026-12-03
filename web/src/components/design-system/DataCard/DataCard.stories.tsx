@@ -512,7 +512,7 @@ export const ConsistentHeaderHeight = meta.story({
         select.top + select.height / 2 - heading.top - heading.height / 2,
       ),
     ).toBeLessThan(1);
-    const menuButton = canvas.getByRole("button", { name: "Widget actions" });
+    const menuButton = canvas.getByRole("button", { name: "Card actions" });
     menuButton.focus();
     await expect(menuButton).toBeVisible();
     const menu = menuButton.getBoundingClientRect();

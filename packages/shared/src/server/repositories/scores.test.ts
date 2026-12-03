@@ -18,7 +18,7 @@ vi.mock("./clickhouse", () => ({
 
 // Break the query-options -> server-barrel import cycle that otherwise fails
 // module initialization when the graph is entered from this repository file.
-vi.mock("../queries/clickhouse-sql/query-options", () => ({
+vi.mock("../clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: mockShouldSkipScoresDedup,
 }));
@@ -29,8 +29,8 @@ import {
   getScoresForExperiments,
   listScoresV3ForPublicApi,
   _handleGenerateScoresForPublicApi,
-  FilterList,
 } from "../index";
+import { FilterList } from "../queries/clickhouse-sql/index";
 
 const PAGINATION_CLAUSE = "limit {limit: Int32} offset {offset: Int32}";
 

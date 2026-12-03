@@ -2,7 +2,7 @@
 import { useStore } from "zustand";
 import { Plus } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { DialogBody, DialogFooter } from "@/src/components/ui/dialog";
 import { DatasetItemEditorLayout } from "@/src/features/datasets/components/DatasetItemEditorLayout";
 import { DatasetItemPreviewField } from "@/src/features/datasets/components/DatasetItemPreviewField";

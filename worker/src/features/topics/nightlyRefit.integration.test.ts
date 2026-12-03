@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TopicSummary } from "@langfuse/shared/topics";
 import {
   createTopicFacet,
+  createTopicFacetVersion,
   createTopicRun,
   enqueueTopicRuleRefit,
   getAllEnabledTopicsModels,
@@ -170,6 +171,23 @@ describe("nightly Topics refits against storage", () => {
     ).resolves.toBe(0);
     expect(await runs("skipped")).toEqual([
       expect.objectContaining({ ruleId: rule.id, batchActionId: null }),
+    ]);
+
+    // After a facet update, the map is refit with small samples so a quiet map keeps placing traces.
+    expect((first.config as { refresh?: boolean }).refresh).toBeUndefined();
+    await createTopicFacetVersion({
+      projectId,
+      facetId: facet.id,
+      prompt: "Describe the request in one sentence.",
+    });
+    await expect(
+      schedule(new Date(later.getTime() + 2 * 86_400_000)),
+    ).resolves.toBe(1);
+    expect(await runs("pending")).toEqual([
+      expect.objectContaining({
+        facetVersion: 2,
+        config: expect.objectContaining({ refresh: true }),
+      }),
     ]);
   });
 

@@ -1,8 +1,8 @@
 import { type RouterOutputs } from "@/src/utils/api";
 import { MoreHorizontal, X } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
-import { AsyncMultiSelectTagInput } from "@/src/components/design-system/AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
-import { useRef } from "react";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
+import { useRef, useState } from "react";
 
 interface UserAssignmentSectionProps {
   selectedUserIds: string[];
@@ -36,6 +36,7 @@ export const UserAssignmentSection = ({
   onRemove,
 }: UserAssignmentSectionProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const selectedUsers = selectedUserIds.map((id) => {
     const user = users.find((user) => user.id === id);
     return { value: id, label: user?.name || user?.email || id };
@@ -45,7 +46,7 @@ export const UserAssignmentSection = ({
 
   return (
     <div className="space-y-4" ref={containerRef}>
-      <AsyncMultiSelectTagInput
+      <ControlledMultiSelectTagInput
         aria-label="Users to assign"
         value={selectedUsers}
         onValueChange={(selection) =>
@@ -67,15 +68,19 @@ export const UserAssignmentSection = ({
         disabled={!canWrite}
         placeholder="Search users to add..."
         emptyMessage="No users found."
-        onAfterOpenChange={(open) => {
-          if (open) {
-            setTimeout(() => {
-              containerRef.current?.scrollIntoView({
-                behavior: "smooth",
-                block: "center",
-              });
-            }, 100);
-          }
+        openState={{
+          open: pickerOpen,
+          onOpenChange: (open) => {
+            setPickerOpen(open);
+            if (open) {
+              setTimeout(() => {
+                containerRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "center",
+                });
+              }, 100);
+            }
+          },
         }}
       />
       {hasMoreResults && !isLoading && (

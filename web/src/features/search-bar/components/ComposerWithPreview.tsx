@@ -23,7 +23,7 @@ import { cn } from "@/src/utils/tailwind";
 
 import { scoreTypeContextFromObserved } from "@/src/features/search-bar/lib/observed-options";
 import { SearchComposer } from "@/src/features/search-bar/components/SearchComposer/SearchComposer";
-import { QueryInput } from "@/src/components/design-system/QueryInput/QueryInput";
+import { QueryInput } from "@/src/components/design-system/fields/QueryInput/QueryInput";
 import { deriveQueryTokens } from "../lib/fns/deriveQueryTokens";
 import { EVENTS_FIELD_REGISTRY } from "../lib/fields";
 import { useSearchBarStore } from "@/src/features/search-bar/store/SearchBarStoreProvider";

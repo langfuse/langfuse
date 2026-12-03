@@ -11,7 +11,7 @@ import {
   type UiColumnMappings,
 } from "../../../tableDefinitions/types";
 
-import { COMPATIBLE_FILTER_TYPES } from "./filterTypeCompatibility";
+import { COMPATIBLE_FILTER_TYPES } from "../../clickhouse/filterTypeCompatibility";
 import {
   StringFilter,
   DateTimeFilter,

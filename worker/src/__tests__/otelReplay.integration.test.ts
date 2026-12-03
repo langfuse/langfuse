@@ -287,7 +287,7 @@ function intAttribute(key: string, value: number) {
 function buildResourceSpans(
   options: { separateTraces?: boolean } = {},
 ): ResourceSpan[] {
-  const imageDataUri = `data:image/png;base64,${Buffer.from("small-image").toString("base64")}`;
+  const imageDataUri = `data:image/png;base64,${Buffer.from("small-image-data").toString("base64")}`;
   const commonAttributes = [
     stringAttribute("langfuse.observation.type", "generation"),
     stringAttribute("langfuse.observation.model.name", "gpt-4o-mini"),
@@ -1252,6 +1252,77 @@ describe(
       );
     });
 
+    it("stores no token count for an AI SDK span that reports none", async () => {
+      // A stream that ends before Anthropic reports usage carries `usage: null`.
+      const withoutUsage = stringAttribute(
+        "ai.response.providerMetadata",
+        JSON.stringify({ anthropic: { usage: null } }),
+      );
+      const tier = {
+        usage_pricing_tier_id: "otel-replay-tier",
+        usage_pricing_tier_name: "Replay default",
+      };
+      const noUsage = {
+        provided_usage_details: {},
+        usage_details: {},
+        cost_details: {},
+        usage_pricing_tier_id: null,
+        usage_pricing_tier_name: null,
+      };
+      const count = (name: string, value: number) =>
+        intAttribute(`gen_ai.usage.${name}_tokens`, value);
+      // OTLP JSON writes a count the SDK does not know as the text "NaN".
+      const unknownCount = (name: string) => ({
+        key: `gen_ai.usage.${name}_tokens`,
+        value: { doubleValue: "NaN" },
+      });
+      const cases = [
+        { attributes: [withoutUsage], stored: noUsage },
+        {
+          attributes: [unknownCount("input"), unknownCount("output")],
+          stored: noUsage,
+        },
+        {
+          attributes: [withoutUsage, count("input", 0), count("output", 0)],
+          stored: {
+            provided_usage_details: { input: 0, output: 0 },
+            usage_details: { input: 0, output: 0, total: 0 },
+            cost_details: { input: 0, output: 0, total: 0 },
+            ...tier,
+          },
+        },
+        {
+          attributes: [withoutUsage, count("input", 5)],
+          stored: {
+            provided_usage_details: { input: 5 },
+            usage_details: { input: 5, total: 5 },
+            cost_details: { input: 0.05, total: 0.05 },
+            ...tier,
+          },
+        },
+      ];
+      for (const { attributes, stored } of cases) {
+        const comparison = await runOtelReplayComparison({
+          bytes: focusedReplayBytes({
+            scopeName: "ai",
+            attributes: [
+              stringAttribute("ai.model.id", "gpt-4o-mini"),
+              ...attributes,
+            ],
+          }),
+          projectId: `${PROJECT_ID}-unreported-usage`,
+          fileKey: `${FILE_KEY}.unreported-usage`,
+        });
+        expectRawNativeParity(comparison);
+        const [row] = comparison.earlyRust.storedRows;
+        expect(
+          Object.fromEntries(
+            Object.keys(stored).map((column) => [column, row?.[column]]),
+          ),
+        ).toEqual(stored);
+      }
+    });
+
     it("dispatches batch evaluations together and writes each settled observation", async () => {
       const evaluations = [
         Promise.withResolvers<void>(),
@@ -1554,11 +1625,20 @@ describe(
       ["2025-10-01\t08:45:26", localCompletionDate, null],
       ["2025-10-01\n08:45:26", localCompletionDate, null],
       ["2025-10-0108:45:26", null, null],
+      [
+        "2025-10-01 08:45:26.123456",
+        "2025-10-01 08:45:26.123456",
+        "2025-10-01 08:45:26.123456",
+      ],
+      // Epoch seconds are not a date string, also when JSON parsing turns them into a number.
+      ["1796280312", null, null],
     ] as const)(
       "persists completion date %s without losing sibling spans",
       async (value, expectedTs, expectedRust) => {
         const resourceSpans = buildFocusedResourceSpans({
           attributes: [
+            // Only a generation carries its completion time into the legacy tables.
+            stringAttribute("langfuse.observation.type", "generation"),
             stringAttribute(
               "langfuse.observation.completion_start_time",
               value,
@@ -1575,9 +1655,18 @@ describe(
           bytes: Buffer.from(JSON.stringify(resourceSpans)),
           projectId: `${PROJECT_ID}-completion-date`,
           fileKey: `${FILE_KEY}.completion-date`,
+          writeMode: "dual",
         });
         for (const result of Object.values(comparison)) {
           expect(result.storedRows).toHaveLength(2);
+          // The legacy tables keep both spans, and the same instant in milliseconds.
+          const legacyRows = new Map(
+            result.legacyRows?.observations?.map((row) => [row.id, row]),
+          );
+          expect(legacyRows.size).toBe(2);
+          expect(
+            legacyRows.get(FIRST_SPAN_ID)?.completion_start_time ?? null,
+          ).toBe(expectedTs?.slice(0, 23) ?? null);
           const rows = new Map(
             result.storedRows.map((row) => [row.span_id, row]),
           );
@@ -1602,6 +1691,28 @@ describe(
           earlyTs: withoutCompletionTime(comparison.earlyTs),
           earlyRust: withoutCompletionTime(comparison.earlyRust),
         });
+      },
+    );
+
+    it.each([
+      ["a date", { stringValue: "2026-04-24" }, "2026-04-24 00:00:00.000000"],
+      ["a number", { intValue: "2025" }, null],
+    ] as const)(
+      "reads an experiment item version only from a date string: %s",
+      async (_name, value, expected) => {
+        const comparison = await runOtelReplayComparison({
+          bytes: focusedReplayBytes({
+            attributes: [{ key: "langfuse.experiment.item.version", value }],
+          }),
+          projectId: `${PROJECT_ID}-item-version`,
+          fileKey: `${FILE_KEY}.item-version`,
+        });
+        expect(
+          comparison.originalTs.storedRows.map(
+            (row) => row.experiment_item_version,
+          ),
+        ).toEqual([expected]);
+        expectRawNativeParity(comparison);
       },
     );
 
@@ -3143,7 +3254,7 @@ describe(
               observationId: FIRST_SPAN_ID,
               field: "input",
               contentType: "image/png",
-              contentBase64: Buffer.from("small-image").toString("base64"),
+              contentBase64: Buffer.from("small-image-data").toString("base64"),
               origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
             }),
             expect.objectContaining({
@@ -3152,7 +3263,7 @@ describe(
               observationId: undefined,
               field: "input",
               contentType: "image/png",
-              contentBase64: Buffer.from("small-image").toString("base64"),
+              contentBase64: Buffer.from("small-image-data").toString("base64"),
               origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
             }),
             expect.objectContaining({

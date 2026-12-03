@@ -86,7 +86,11 @@ pub(super) fn parse_data_uri(value: &str, mut start: usize) -> Option<ParsedData
         valid = false;
     }
     let encoded = &value[data_start..end];
-    let valid = (valid && !encoded.is_empty() && encoded.len() % 4 != 1).then_some(content_type);
+    let valid = (valid
+        && !encoded.is_empty()
+        && encoded.len() % 4 != 1
+        && !is_placeholder_image(content_type, encoded))
+    .then_some(content_type);
     Some(ParsedDataUri { start, end, valid })
 }
 
@@ -104,9 +108,84 @@ pub(super) fn find_data_uri_candidates(value: &str) -> Vec<(Range<usize>, &str)>
             continue;
         };
         if let Some(content_type) = candidate.valid {
-            candidates.push((candidate.start..candidate.end, content_type));
+            // The payload is what follows the last comma: base64 holds none.
+            let uri = &value[candidate.start..candidate.end];
+            let encoded = uri.rsplit(',').next().unwrap_or_default();
+            let after = &value.as_bytes()[candidate.end..];
+            if !wraps_onto_next_line(encoded.as_bytes(), after) {
+                candidates.push((candidate.start..candidate.end, content_type));
+            }
         }
         cursor = candidate.end.max(start + DATA_URI_PREFIX.len());
     }
     candidates
+}
+
+/// Whether `encoded` is too short to be an image: a few bytes labelled as one are a
+/// placeholder or an example, not an attachment. Other types can be that short.
+fn is_placeholder_image(content_type: &str, encoded: &str) -> bool {
+    const SMALLEST_IMAGE_BYTES: usize = 16;
+    content_type.starts_with("image/")
+        && encoded.trim_end_matches('=').len() * 3 / 4 < SMALLEST_IMAGE_BYTES
+}
+
+/// Whether the base64 of a Data URI wraps onto the next line, given its `encoded`
+/// payload and the text `after` it: the URI's line ends there, and the next line
+/// starts with a long base64 run or a shorter one that padding completes. Such a URI
+/// is one line of a larger attachment. A line break counts whether it is a character
+/// or still written as a JSON escape. Padding ends base64, so a padded payload never
+/// wraps.
+fn wraps_onto_next_line(encoded: &[u8], after: &[u8]) -> bool {
+    const LONG_RUN: usize = 20;
+    if encoded.ends_with(b"=") {
+        return false;
+    }
+    let line_end = after
+        .iter()
+        .position(|byte| !matches!(byte, b' ' | b'\t'))
+        .unwrap_or(after.len());
+    let after = &after[line_end..];
+    if !matches!(after.first(), Some(b'\n' | b'\r'))
+        && !matches!(escaped_whitespace(after), Some((b'n' | b'r', _)))
+    {
+        return false;
+    }
+    let mut next_line = after;
+    loop {
+        next_line = next_line.trim_ascii_start();
+        match escaped_whitespace(next_line) {
+            Some((_, length)) => next_line = &next_line[length..],
+            None => break,
+        }
+    }
+    let run = next_line
+        .iter()
+        .take(LONG_RUN)
+        .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+        .count();
+    if run == LONG_RUN {
+        return true;
+    }
+    // A shorter run is the last line when its padding completes the final base64
+    // group, counted from the start of the payload.
+    let padding = next_line[run..]
+        .iter()
+        .take_while(|&&byte| byte == b'=')
+        .count();
+    run > 0
+        && matches!(padding, 1 | 2)
+        && (encoded.len() + run + padding).is_multiple_of(4)
+        && !next_line
+            .get(run + padding)
+            .is_some_and(|&byte| is_base64_character(byte))
+}
+
+/// The letter and length of a JSON whitespace escape (`\n`, `\r` or `\t`) that starts
+/// `text`. Each layer of JSON held in a string adds backslashes before the letter.
+fn escaped_whitespace(text: &[u8]) -> Option<(u8, usize)> {
+    let backslashes = text.iter().take_while(|&&byte| byte == b'\\').count();
+    match text.get(backslashes) {
+        Some(&letter @ (b'n' | b'r' | b't')) if backslashes > 0 => Some((letter, backslashes + 1)),
+        _ => None,
+    }
 }

@@ -2,7 +2,7 @@ import { expect, within } from "storybook/test";
 
 import preview from "../../../../.storybook/preview";
 import { Form } from "../Form/Form";
-import { Input } from "../Input/Input";
+import { Input } from "../fields/Input/Input";
 import { FormCompositeField } from "./FormCompositeField";
 
 const meta = preview.meta({

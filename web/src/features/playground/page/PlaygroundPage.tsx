@@ -10,7 +10,7 @@ import { type MultiWindowState } from "@/src/features/playground/page/types";
 import Page from "@/src/components/layouts/Page";
 import MultiWindowPlayground from "@/src/features/playground/page/components/MultiWindowPlayground";
 import { NoModelConfiguredAlert } from "@/src/features/playground/page/components/NoModelConfiguredAlert";
-import { MessageSearchProvider } from "@/src/components/ChatMessages/messageSearch/context";
+import { MessageSearchProvider } from "@/src/components/ChatMessages/messageSearch/MessageSearchProvider";
 import { MessageSearchToolbar } from "@/src/components/ChatMessages/messageSearch/toolbar";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { Spinner } from "@/src/components/design-system/Spinner/Spinner";

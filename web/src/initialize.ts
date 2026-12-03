@@ -57,14 +57,14 @@ if (
 }
 
 if (
-  env.LANGFUSE_UI_HIDE_BOOK_A_CALL === "true" &&
+  env.LANGFUSE_UI_BOOK_A_CALL_HREF &&
   !hasEntitlementBasedOnPlan({
     plan: getSelfHostedInstancePlanServerSide(),
     entitlement: "self-host-ui-customization",
   })
 ) {
   logger.warn(
-    "LANGFUSE_UI_HIDE_BOOK_A_CALL is set but has no effect: it requires a Langfuse Enterprise license.",
+    "LANGFUSE_UI_BOOK_A_CALL_HREF is set but has no effect: it requires a Langfuse Enterprise license.",
   );
 }
 

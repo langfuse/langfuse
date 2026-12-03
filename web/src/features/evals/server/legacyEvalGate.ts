@@ -25,7 +25,7 @@ export function assertCanCreateLegacyEvalJob(params: {
 
   if (!allowed) {
     throw new InvalidRequestError(
-      "Trace- and dataset-level evaluators are no longer available. Create an observation- or experiment-level evaluator instead.",
+      "Legacy trace and dataset evaluators are no longer available. Create an observation- or experiment-level evaluator instead.",
     );
   }
 }

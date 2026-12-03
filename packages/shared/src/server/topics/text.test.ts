@@ -1173,6 +1173,65 @@ describe("generateTopicEmbeddings", () => {
     },
   );
 
+  it("retries without the size option when an OpenAI-compatible provider rejects it with 422", async () => {
+    const vectors = [
+      Array.from({ length: 1024 }, () => 0.25),
+      Array.from({ length: 1024 }, () => 0.5),
+    ];
+    const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+      const { dimensions } = (await new Request(url, init).json()) as {
+        dimensions?: number;
+      };
+      return dimensions
+        ? Response.json(
+            {
+              object: "error",
+              message: {
+                detail: [
+                  {
+                    type: "extra_forbidden",
+                    loc: ["body", "EmbeddingRequest", "dimensions"],
+                    msg: "Extra inputs are not permitted",
+                    input: dimensions,
+                  },
+                ],
+              },
+            },
+            { status: 422, statusText: "Unprocessable Entity" },
+          )
+        : Response.json({
+            data: vectors.map((embedding, index) => ({ embedding, index })),
+            usage: { prompt_tokens: 6 },
+          });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    const result = await generateTopicEmbeddings({
+      model: {
+        slot: "embedding",
+        provider: "mistral-topics",
+        adapter: LLMAdapter.OpenAI,
+        model: "mistral-embed",
+        connection: {
+          secretKey: encrypt("mistral-key"),
+          baseURL: "https://api.mistral.ai/v1",
+        },
+      },
+      summaries: ["Account access", "Refund request"],
+      dimensions: 1024,
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await new Request(...fetch.mock.calls[0]).json()).toMatchObject({
+      model: "mistral-embed",
+      dimensions: 1024,
+    });
+    expect(await new Request(...fetch.mock.calls[1]).json()).not.toHaveProperty(
+      "dimensions",
+    );
+    expect(result.embeddings).toEqual(vectors);
+  });
+
   it("falls back when a rate-limit retry precedes the size rejection", async () => {
     const vector = Array.from({ length: 1536 }, () => 0.5);
     const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {

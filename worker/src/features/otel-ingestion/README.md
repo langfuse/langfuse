@@ -97,13 +97,13 @@ For projects whose direct writer is TypeScript, `LANGFUSE_OTEL_NATIVE_SHADOW_SAM
 - `not_found`: neither table had the row when it was read.
 - `read_error`, `unverified`: the read failed, or the row's start time was not readable.
 
-The Rust verifier runs `small_inline_media` on the libuv pool. It checks sub-1 KiB data URIs in message content and in strings inside array-valued message fields. The URI must end at a double quote or the end of the string. Direct `messages[].content` also permits a newline. An unpadded URI followed by a line starting with a base64 character stays flagged because that line could continue the attachment.
+The Rust verifier runs its rules on the libuv pool, for a changed `input` or `output`.
 
-The inline-media rule uses the ingestion decoder to derive each reference from the original media bytes. It accepts a difference only when those replacements reproduce the entire stored Rust input byte for byte.
+The `inline_media` rule covers a data URI that TypeScript stored inline and Rust replaced with a media reference. TypeScript scans a stored string as written, while Rust also decodes JSON held in strings, such as tool-call arguments, so Rust finds URIs that only end at an escaped quote or line break. The rule applies to any shape. At every point where the two values diverge, TypeScript must hold a complete data URI and Rust the reference that the ingestion decoder derives from its bytes; every other byte must be equal. A URI both paths keep inline is part of that equal text. The URI must start outside a longer word and end at a double quote, a line break or the end of the value. After a line break, the URI stays flagged when the next line could continue the attachment: it starts with a base64 character or an escape after an unpadded URI, or with 20 base64 characters after a padded one.
 
 The `media_json_formatting` rule covers JSON objects and arrays containing a media reference. TypeScript can reserialize a document during media extraction while Rust preserves its original spacing and Unicode escapes. The verifier compares decoded strings and requires the same field order, array order, and spelling of numbers and other literals. Whitespace inside a string remains significant.
 
-The worker logs one summary per compared file with the file key and the number of rows each rule explains. Other changed columns still count toward `different`.
+The worker logs one summary per compared file with the file key and the number of values each rule explains. Other changed columns still count toward `different`.
 
 For `duration_ms`, compare only batches tagged `side_effects:none` and `write_mode:events_only`.
 
@@ -111,8 +111,8 @@ For the Rust breakdown, group `langfuse.shadow.ingestion.otel.stage_duration_ms`
 
 **Limits.**
 
-- A failed TypeScript media upload can show as a `different` row because the Rust run simulates upload success. The input exception above compares stored representations only.
-- Only input mismatches trigger a batched follow-up read for the Rust rule. It checks up to 64 candidate rows, dividing a 16 MiB payload budget equally across their TypeScript and Rust inputs. Differences outside that budget, or whose original values can no longer be read, are reported.
+- A failed TypeScript media upload can show as a `different` row because the Rust run simulates upload success. The rules above compare stored representations only.
+- Only input and output mismatches trigger follow-up reads for the Rust rules, one batched read per column. They check up to 64 changed values, dividing a 16 MiB payload budget equally across their TypeScript and Rust copies. Differences outside that budget, or whose original values can no longer be read, are reported.
 - Rows that reach ClickHouse after the comparison read count as missing, or as `not_found` when both sides are late.
 - A span sent twice, such as an exporter retry, is stored in two files but keeps one row in `events_full`. When the kept row belongs to the other file, the sampled file's span counts as `missing_ts`.
 - A batch whose TypeScript processing fails before the direct step is not compared.

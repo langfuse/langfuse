@@ -1,6 +1,7 @@
-import { PreparedEvent, shadowInputMismatchRule } from "@langfuse/native";
+import { PreparedEvent, shadowMismatchRule } from "@langfuse/native";
 import {
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   recordIncrement,
   TupleParam,
@@ -52,12 +53,20 @@ type Comparison = {
   readError?: string;
 };
 
-/** Input hashes identify the exact stored values seen by the comparison read. */
+/** The columns whose differences a verifier rule can explain. */
+const EXPLAINABLE_COLUMNS = ["input", "output"] as const;
+type ExplainableColumn = (typeof EXPLAINABLE_COLUMNS)[number];
+
+/** A changed column a rule may explain. The hashes identify the exact stored values seen by the comparison read. */
+type ChangedValue = [
+  column: ExplainableColumn,
+  tsHash: string,
+  rustHash: string,
+];
 type StoredDifference = [
   id: RowId,
   columns: string[],
-  tsHash: string,
-  rustHash: string,
+  explainable: ChangedValue[],
 ];
 type StoredComparison = Omit<
   Comparison,
@@ -77,7 +86,7 @@ const SETTLE_MS = 20_000;
 const FIELD_BYTES = 100_000;
 const ID_FIELDS_PER_READ = 4;
 const READ_TIMEOUT_S = 60;
-const MAX_RULE_INPUTS = 64;
+const MAX_RULE_VALUES = 64;
 const RULE_READ_BYTES = 16 * 1024 * 1024;
 /**
  * A batch is sampled only while fewer rows than this wait to be compared, so
@@ -295,7 +304,7 @@ const inWantedGranules = `(project_id, toStartOfMinute(start_time), xxHash32(tra
 const isWantedRow = `(indexOf({files: Array(String)}, blob_storage_file_path), project_id, trace_id, span_id, start_time) IN ids`;
 
 const storedRowId = `(project_id, trace_id, span_id, toString(start_time, 'UTC'))`;
-const inputKey = (file: string, id: RowId, side: string, hash: string) =>
+const valueKey = (file: string, id: RowId, side: string, hash: string) =>
   JSON.stringify([file, ...id, side, hash]);
 
 /** The wanted rows one table stores, each with its column hashes. */
@@ -351,7 +360,10 @@ SELECT
   toUInt32(countIf(ts_rows = 0)) AS missing_ts,
   toUInt32(countIf(rust_rows = 0)) AS missing_rust,
   groupArrayIf(3)(span_id, ts_rows = 0 OR rust_rows = 0) AS exampleSpanIds,
-  groupArrayIf((${storedRowId}, changed, toString(ts['input']), toString(rust['input'])), notEmpty(changed)) AS differences
+  groupArrayIf((${storedRowId}, changed,
+      arrayMap(name -> (name, toString(ts[name]), toString(rust[name])),
+               arrayFilter(name -> has(changed, name), [${EXPLAINABLE_COLUMNS.map((name) => `'${name}'`).join(", ")}]))),
+    notEmpty(changed)) AS differences
 FROM paired
 GROUP BY file`;
 
@@ -395,27 +407,31 @@ function queryRows<T>({ idFields, fileKeys }: Read, sql: string) {
   });
 }
 
-function selectInputCandidates(files: StoredComparison[]) {
+/** The changed inputs and outputs a rule may explain, up to the number the follow-up reads cover. */
+function selectRuleCandidates(files: StoredComparison[]) {
   return files
     .flatMap(({ file, differences }) =>
-      differences
-        .filter(([, columns]) => columns.includes("input"))
-        .map((difference) => ({ file, difference })),
+      differences.flatMap(([id, , explainable]) =>
+        explainable.map((value) => ({ file, id, value })),
+      ),
     )
-    .slice(0, MAX_RULE_INPUTS);
+    .slice(0, MAX_RULE_VALUES);
 }
 
-// Bound the number and size of inputs returned to the worker in a single read.
-async function readCandidateInputs(read: Read, candidateCount: number) {
-  const bytesPerInput = Math.floor(RULE_READ_BYTES / (2 * candidateCount));
+/** What both tables store in one column of the given rows, each value up to a size limit. */
+async function readCandidateValues(
+  read: Read,
+  column: ExplainableColumn,
+  bytesPerValue: number,
+) {
   const select = (side: "ts" | "rust", table: string) => `
     SELECT '${side}' AS side, blob_storage_file_path AS file, ${storedRowId} AS id,
-      argMax((toString(sipHash64(tuple(input))),
-              if(length(input) <= ${bytesPerInput}, input, NULL)), event_ts) AS stored
+      argMax((toString(sipHash64(tuple(${column}))),
+              if(length(${column}) <= ${bytesPerValue}, ${column}, NULL)), event_ts) AS stored
     FROM ${table}
     WHERE ${inWantedGranules} AND ${isWantedRow}
     GROUP BY blob_storage_file_path, project_id, trace_id, span_id, start_time`;
-  const inputs = await queryRows<{
+  const values = await queryRows<{
     file: string;
     id: RowId;
     side: string;
@@ -426,37 +442,41 @@ async function readCandidateInputs(read: Read, candidateCount: number) {
         ${select("ts", "events_full")} UNION ALL ${select("rust", "events_native_test")}`,
   );
   return new Map<string, string | null>(
-    inputs.map(({ file, id, side, stored: [hash, value] }) => [
-      inputKey(file, id, side, hash),
+    values.map(({ file, id, side, stored: [hash, value] }) => [
+      valueKey(file, id, side, hash),
       value,
     ]),
   );
 }
 
-async function explainInputDifferences(files: StoredComparison[]) {
-  const candidates = selectInputCandidates(files);
-  const [read] = packRowsIntoReads(
-    candidates.map(({ file, difference: [id] }) => ({
-      fileKey: file,
-      rows: [id],
-    })),
-  );
-  const explained = new Map<StoredDifference, string>();
-  if (!read) return explained;
+/** The rule that explains each changed input or output, read one column at a time. */
+async function explainDifferences(files: StoredComparison[]) {
+  const candidates = selectRuleCandidates(files);
+  const explained = new Map<ChangedValue, string>();
+  if (candidates.length === 0) return explained;
+  // Bound the size of the values returned to the worker across both reads.
+  const bytesPerValue = Math.floor(RULE_READ_BYTES / (2 * candidates.length));
 
   try {
-    const values = await readCandidateInputs(read, candidates.length);
-    for (const { file, difference } of candidates) {
-      const [id, , tsHash, rustHash] = difference;
-      const ts = values.get(inputKey(file, id, "ts", tsHash));
-      const rust = values.get(inputKey(file, id, "rust", rustHash));
-      if (ts && rust) {
-        const rule = await shadowInputMismatchRule(ts, rust);
-        if (rule) explained.set(difference, rule);
+    for (const column of EXPLAINABLE_COLUMNS) {
+      const ofColumn = candidates.filter(({ value }) => value[0] === column);
+      const [read] = packRowsIntoReads(
+        ofColumn.map(({ file, id }) => ({ fileKey: file, rows: [id] })),
+      );
+      if (!read) continue;
+      const values = await readCandidateValues(read, column, bytesPerValue);
+      for (const { file, id, value } of ofColumn) {
+        const [, tsHash, rustHash] = value;
+        const ts = values.get(valueKey(file, id, "ts", tsHash));
+        const rust = values.get(valueKey(file, id, "rust", rustHash));
+        if (ts && rust) {
+          const rule = await shadowMismatchRule(ts, rust);
+          if (rule) explained.set(value, rule);
+        }
       }
     }
   } catch (error) {
-    logger.warn("OTEL shadow input comparison unavailable", {
+    logger.warn("OTEL shadow value comparison unavailable", {
       reason: classifyJobFailure(error),
     });
   }
@@ -465,7 +485,7 @@ async function explainInputDifferences(files: StoredComparison[]) {
 
 function summarizeComparison(
   { differences, ...counts }: StoredComparison,
-  explained: Map<StoredDifference, string>,
+  explained: Map<ChangedValue, string>,
 ): Comparison {
   const summary: Comparison = {
     ...counts,
@@ -473,13 +493,16 @@ function summarizeComparison(
     matchedRules: [],
     changedColumns: [],
   };
-  for (const difference of differences) {
-    const [id, columns] = difference;
-    const rule = explained.get(difference);
-    if (rule) summary.matchedRules.push(rule);
-    const remaining = rule
-      ? columns.filter((name) => name !== "input")
-      : columns;
+  for (const [id, columns, explainable] of differences) {
+    const explainedColumns = new Set<string>();
+    for (const value of explainable) {
+      const rule = explained.get(value);
+      if (rule) {
+        summary.matchedRules.push(rule);
+        explainedColumns.add(value[0]);
+      }
+    }
+    const remaining = columns.filter((name) => !explainedColumns.has(name));
     if (remaining.length > 0) {
       summary.different++;
       summary.changedColumns.push(...remaining);
@@ -495,7 +518,7 @@ async function compare(read: Read): Promise<Comparison[]> {
       read,
       query(read.idFields.length),
     );
-    const explained = await explainInputDifferences(files);
+    const explained = await explainDifferences(files);
     return files.map((file) => summarizeComparison(file, explained));
   } catch (error) {
     const readError = classifyJobFailure(error);
@@ -558,7 +581,7 @@ function reportFile(
   if (total.matchedRules.length > 0) {
     const rules: Record<string, number> = {};
     for (const rule of total.matchedRules) rules[rule] = (rules[rule] ?? 0) + 1;
-    logger.info("OTEL shadow input differences explained", { fileKey, rules });
+    logger.info("OTEL shadow differences explained", { fileKey, rules });
   }
   if (unmatched > 0) {
     logger.warn("OTEL shadow rows differ", {

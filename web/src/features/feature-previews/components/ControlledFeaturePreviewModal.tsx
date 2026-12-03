@@ -1,3 +1,6 @@
+import { useRouter } from "next/router";
+import { asSingleQueryParam } from "@/src/hooks/useReadyRouteParams";
+import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
 /* eslint-disable no-nested-ternary */
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -5,7 +8,10 @@ import { useSession } from "next-auth/react";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { V4_PREVIEW_LABEL } from "@/src/features/events/lib/v4PreviewLabel";
-import { featurePreviewLabels } from "@/src/features/feature-flags/available-flags";
+import {
+  featurePreviewLabels,
+  isFeaturePreviewAvailable,
+} from "@/src/features/feature-flags/available-flags";
 import { useInternalFeaturesEnabled } from "@/src/features/feature-flags/hooks/useInternalFeaturesEnabled";
 import { belongsToTraceEvalsProject } from "@/src/features/evals/transcriptEvalsAccess";
 import { api } from "@/src/utils/api";
@@ -27,13 +33,21 @@ export function ControlledFeaturePreviewModal({
   onOpenChange,
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
+  const router = useRouter();
   const internalViewEnabled = useInternalFeaturesEnabled();
   const { isV4 } = useReadPath();
   const capture = usePostHogClientCapture();
+  const utils = api.useUtils();
   const setFeaturePreviewEnabled =
     api.userAccount.setFeaturePreviewEnabled.useMutation({
       onSuccess: async (_data, variables) => {
         await authSession.update();
+        if (variables.flag === "dashboardWidgets") {
+          await Promise.all([
+            utils.dashboard.invalidate(),
+            utils.dashboardWidgets.invalidate(),
+          ]);
+        }
         capture("user_settings:feature_preview_toggled", {
           feature: variables.flag,
           isEnabled: variables.enabled,
@@ -86,6 +100,22 @@ export function ControlledFeaturePreviewModal({
   })();
 
   const state: Partial<Record<PreviewFlag, PreviewState>> = {
+    ...(isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: isV4 })
+      ? {
+          dashboardWidgets: {
+            enabled: canAuthorDashboardBlocks(
+              authSession.data,
+              asSingleQueryParam(router.query.projectId),
+            ),
+            disabled: enableExperimentalFeatures,
+            warningReason: enableExperimentalFeatures
+              ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
+              : undefined,
+            onToggle: onToggle("dashboardWidgets"),
+            isToggling: setFeaturePreviewEnabled.isPending,
+          },
+        }
+      : {}),
     unifiedTraceSessionView: {
       enabled:
         isV4 &&
