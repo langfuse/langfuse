@@ -988,7 +988,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: hsl(var(--muted-foreground));
+    color: hsl(var(--foreground-tertiary));
   }
 
   /* Three dots in the corner: one dot, the other two are its shadows. */
