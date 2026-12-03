@@ -74,6 +74,7 @@ describe("widget filter search registry", () => {
   it("round-trips view-specific names and rejects unsupported search and score joins", () => {
     for (const [view, version] of [
       ["observations", "v2"],
+      ["traces", "v2"],
       ["scores-numeric", "v2"],
       ["observations", "v1"],
       ["traces", "v1"],
@@ -125,7 +126,7 @@ describe("widget filter search registry", () => {
         },
       ];
       const retainedText = filterStateToQueryText(retained, {}, registry);
-      if (view === "observations" && version === "v2") {
+      if (version === "v2") {
         expect(retainedText.skippedFilters).toEqual([]);
         const numericResult = planCommit(
           retainedText.text,
@@ -150,28 +151,35 @@ describe("widget filter search registry", () => {
       ).toBe("invalid");
     }
   });
-  it("allows numeric metadata only where the query backend supports it", () => {
-    const observationColumns = columns("observations");
-    expect(
-      planCommit(
+  it.each(["observations", "traces", "scores-numeric"] as const)(
+    "allows numeric metadata on %s v2 and rejects it on v1",
+    (view) => {
+      const result = planCommit(
         "metadata.attempt:>2",
         undefined,
-        widgetFilterRegistry(observationColumns, "observations", "v2"),
-      ).status,
-    ).toBe("committed");
-    expect(
-      planCommit(
-        "metadata.attempt:>2",
-        undefined,
-        widgetFilterRegistry(observationColumns, "observations", "v1"),
-      ).status,
-    ).toBe("invalid");
-    expect(
-      planCommit(
-        "metadata.attempt:>2",
-        undefined,
-        widgetFilterRegistry(columns("scores-numeric"), "scores-numeric", "v2"),
-      ).status,
-    ).toBe("invalid");
-  });
+        widgetFilterRegistry(columns(view), view, "v2"),
+      );
+      expect(result.status).toBe("committed");
+      if (result.status === "committed")
+        expect(
+          partitionWidgetUiTableFiltersToView(view, result.filters)
+            .mappedFilters,
+        ).toEqual([
+          {
+            column: "metadata",
+            type: "numberObject",
+            key: "attempt",
+            operator: ">",
+            value: 2,
+          },
+        ]);
+      expect(
+        planCommit(
+          "metadata.attempt:>2",
+          undefined,
+          widgetFilterRegistry(columns(view, "v1"), view, "v1"),
+        ).status,
+      ).toBe("invalid");
+    },
+  );
 });
