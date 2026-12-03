@@ -193,6 +193,7 @@ export default {
         "default-param-last": "warn",
         "prefer-const": "warn",
         "no-self-compare": "warn",
+        "unicorn/prefer-array-some": "warn",
         "no-param-reassign": "warn",
         "no-use-before-define": [
           "warn",
