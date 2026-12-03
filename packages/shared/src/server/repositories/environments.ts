@@ -3,7 +3,7 @@ import { env } from "../../env";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { literal } from "../query-ast/extensions";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs query-AST output
 import { queryClickhouse } from "./clickhouse";
 
 export type EnvironmentFilterProps = {
