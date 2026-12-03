@@ -127,7 +127,8 @@ const NUMBER_BIND_TYPE = "Decimal128(12)";
  * `null` one on a query that joins only `s`); `InvalidRequestError` for a
  * condition type or operator the field does not take. A `joined` alias the
  * query lacks is a type error at `eb`, which Kysely reports deep in its
- * builder types.
+ * builder types. `NoInfer<R>` makes `joined` alone set `R`, so an empty
+ * `joined` sets `R` to `never` and fails at `eb`.
  */
 export const lowerEventsScoreCondition = <R extends ScoreRelation>(
   eb: ScoreAggregatesExpressionBuilder<NoInfer<R>>,
