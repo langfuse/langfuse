@@ -12,12 +12,19 @@ export function ChartContainer({
   const containerRef = useRef<HTMLDivElement>(null);
   const [{ width, height }, setSize] = useState({ width: 0, height: 0 });
   // The layout size, so a scaled ancestor (a dialog while it opens) does not shrink the chart.
+  // The on-screen box stands in where no layout size is reported.
   const measure = useCallback(() => {
-    if (!containerRef.current) return;
-    const style = getComputedStyle(containerRef.current);
+    const element = containerRef.current;
+    if (!element) return;
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const layoutSize = (value: string, fallback: number) => {
+      const size = Number.parseFloat(value);
+      return Number.isFinite(size) ? size : fallback;
+    };
     setSize({
-      width: Number.parseFloat(style.width) || 0,
-      height: Number.parseFloat(style.height) || 0,
+      width: layoutSize(style.width, box.width),
+      height: layoutSize(style.height, box.height),
     });
   }, []);
   useResizeObserver(containerRef, measure);
