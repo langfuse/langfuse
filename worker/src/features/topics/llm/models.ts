@@ -135,6 +135,7 @@ async function topicModelCall<T>(
   requestBytes: number,
   metadata: TopicCallMetadata | undefined,
   call: (maxRetries: number) => Promise<T>,
+  abortSignal?: AbortSignal,
 ): Promise<T> {
   // A summary 429 waits for the trace queue's backoff; other stages keep the SDK's retries.
   const ownRetries = stage === "summary";
@@ -159,6 +160,11 @@ async function topicModelCall<T>(
       span.setAttributes(fields);
       recordTopicRequestBytes(stage, model.adapter, requestBytes);
       for (let attempt = 0; ; attempt++) {
+        if (abortSignal?.aborted) {
+          throw abortSignal.reason instanceof Error
+            ? abortSignal.reason
+            : new Error("Topics model request aborted");
+        }
         try {
           const result = await call(ownRetries ? 0 : 2);
           recordTopicModelCall(stage, model.adapter, {});
@@ -170,6 +176,11 @@ async function topicModelCall<T>(
           });
           return result;
         } catch (error) {
+          if (abortSignal?.aborted) {
+            throw abortSignal.reason instanceof Error
+              ? abortSignal.reason
+              : error;
+          }
           const failure = topicProviderError(error, model);
           const { httpStatus } = failure.details;
           recordTopicModelCall(stage, model.adapter, {
@@ -233,6 +244,7 @@ async function structuredCall<T>(
   metadata?: TopicCallMetadata,
   traceName = `topics-${stage}`,
   onCost?: (costDetails: Record<string, number>) => void,
+  abortSignal?: AbortSignal,
 ): Promise<ModelResult<T>> {
   async function priceResponse(response: TopicTextUsageDetails) {
     const priced = await priceTopicUsage(
@@ -261,6 +273,7 @@ async function structuredCall<T>(
         input,
         schema,
         maxOutputTokens: outputLimit,
+        abortSignal,
         trace,
         onFailedResponseUsage: onCost
           ? async (usage) => {
@@ -268,6 +281,7 @@ async function structuredCall<T>(
             }
           : undefined,
       }),
+    abortSignal,
   );
   recordTopicTokenUsage(stage, {
     input: result.usage.inputTokens,
@@ -730,6 +744,7 @@ export async function nameTopicGroup(
   metadata: TopicCallMetadata & { run_id: string },
   conflict?: NamingConflict,
   onCost?: (costDetails: Record<string, number>) => void,
+  abortSignal?: AbortSignal,
 ) {
   const memberIds = new Set(group.members.map((member) => member.id));
   const schema = namingSchema.extend({
@@ -795,6 +810,7 @@ export async function nameTopicGroup(
     },
     conflict ? "topics-naming-conflict" : undefined,
     onCost,
+    abortSignal,
   );
 }
 

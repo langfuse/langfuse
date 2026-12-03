@@ -16,6 +16,10 @@ type TopicsSetupJob = TQueueJobTypes[QueueName.TopicsSetup];
 
 function createTopicsQueue<Job extends TopicsUpdateJob | TopicsSetupJob>(
   queueName: QueueName.TopicsUpdate | QueueName.TopicsSetup,
+  defaultJobOptions?: {
+    attempts?: number;
+    backoff?: { type: "exponential" | "fixed"; delay: number };
+  },
 ): Queue<Job> | null {
   const options = createBullMQQueueOptionsWithRedis(queueName);
   if (!options) return null;
@@ -23,6 +27,7 @@ function createTopicsQueue<Job extends TopicsUpdateJob | TopicsSetupJob>(
     ...options,
     defaultJobOptions: {
       attempts: 1,
+      ...defaultJobOptions,
       removeOnComplete: { age: 86400, count: 1000 },
       removeOnFail: { age: RETENTION_SECONDS, count: 1000 },
     },
@@ -34,7 +39,10 @@ export class TopicsUpdateQueue {
   private static instance: Queue<TopicsUpdateJob> | null = null;
   static getInstance(): Queue<TopicsUpdateJob> | null {
     if (!this.instance)
-      this.instance = createTopicsQueue(QueueName.TopicsUpdate);
+      this.instance = createTopicsQueue(QueueName.TopicsUpdate, {
+        attempts: 2,
+        backoff: { type: "exponential", delay: 10_000 },
+      });
     return this.instance;
   }
 }

@@ -18,6 +18,8 @@ import {
 import { recordIncrement } from "@langfuse/shared/src/server";
 import { topicExecutionInputSchema } from "@langfuse/shared/topics";
 import { TopicsProviderUnavailable } from "./provider-error";
+import { TopicsFitSignalError } from "./numeric";
+import { TopicsUpdateShutdownError } from "./inFlightUpdates";
 const { topicSourceKey } = vi.hoisted(() => ({
   topicSourceKey: (
     row: Pick<
@@ -59,15 +61,28 @@ vi.mock("@langfuse/shared/src/db", async (importOriginal) => ({
           where,
           data,
         }: {
-          where: { id: string; status: string };
-          data: { status: TopicRun["status"]; error: string; finishedAt: Date };
+          where: {
+            projectId?: string;
+            id: string;
+            status: string;
+            topicVersionIds?: { isEmpty?: boolean };
+          };
+          data: {
+            status: TopicRun["status"];
+            error: string | null;
+            finishedAt: Date | null;
+            config?: Record<string, unknown>;
+          };
         }) => {
           const run = state.runs.get(where.id);
           if (run?.status !== where.status) return { count: 0 };
+          if (where.topicVersionIds?.isEmpty && run.topics.length > 0)
+            return { count: 0 };
           state.runs.set(where.id, {
             ...run,
             ...data,
-            finishedAt: data.finishedAt.toISOString(),
+            config: data.config ?? run.config,
+            finishedAt: data.finishedAt ? data.finishedAt.toISOString() : null,
           });
           return { count: 1 };
         },
@@ -1102,9 +1117,12 @@ describe("Topics execution", () => {
     },
   );
 
-  it("fails a manual refresh replayed after its fit started and counts it as an interrupted manual fit", async () => {
+  it("safely retries a running refit with empty topicVersionIds using an attempt nonce and fails once persisted or exhausted", async () => {
     seedSummaries(100);
     await updateSelection("published");
+    // Another rule's map is not continued, so the refit creates fresh definitions.
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
     state.runs.set("refit", {
       ...pendingRun({
         id: "refit",
@@ -1123,7 +1141,7 @@ describe("Topics execution", () => {
       }),
       ruleId: "rule",
     });
-    // The worker dies during the numerical fit, leaving the row as it was then.
+    // Capture the run mid-fit (running, empty topicVersionIds, refitAttempt = 1).
     const fit = state.numeric.getMockImplementation()!;
     let midFit: TopicRun | undefined;
     state.numeric.mockImplementationOnce(async (...args) => {
@@ -1131,17 +1149,181 @@ describe("Topics execution", () => {
       return fit(...args);
     });
     await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+    const firstAttemptVersionIds = state.runs
+      .get("refit")!
+      .topics.map((topic) => topic.topicVersionId);
+
+    // Replay from mid-fit: empty topicVersionIds + attempt < 2 retries cleanly
+    // with a distinct attempt-nonce topicVersionId.
     state.runs.set("refit", midFit!);
     vi.mocked(recordIncrement).mockClear();
-
     await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+    const retried = state.runs.get("refit")!;
+    expect(retried.status).toBe("completed");
+    expect(retried.config.refitAttempt).toBe(2);
+    expect(retried.topics.map((topic) => topic.topicVersionId)).not.toEqual(
+      firstAttemptVersionIds,
+    );
 
+    // Replay when topicVersionIds are already populated: cannot overwrite
+    // assignments safely, so fails as interrupted.
+    state.runs.set("refit", {
+      ...retried,
+      status: "running",
+      finishedAt: null,
+    });
+    vi.mocked(recordIncrement).mockClear();
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
     expect(state.runs.get("refit")?.status).toBe("failed");
     expect(recordIncrement).toHaveBeenCalledWith(
       "langfuse.topics.rule_fits",
       1,
       { outcome: "interrupted", trigger: "manual", owner: "platform" },
     );
+
+    // Replay when attempts are exhausted (refitAttempt >= 2) even with empty
+    // topicVersionIds: fails as interrupted instead of looping.
+    state.runs.set("refit", {
+      ...midFit!,
+      config: { ...midFit!.config, refitAttempt: 2 },
+    });
+    vi.mocked(recordIncrement).mockClear();
+    await processTopicRuleRefit({ projectId: "project", runId: "refit" });
+    expect(state.runs.get("refit")?.status).toBe("failed");
+    expect(recordIncrement).toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      1,
+      { outcome: "interrupted", trigger: "manual", owner: "platform" },
+    );
+  });
+
+  it("resets a pre-persistence refit back to pending on shutdown abort, and finishes once persistence starts", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
+    state.runs.set("refit-shutdown", {
+      ...pendingRun({
+        id: "refit-shutdown",
+        projectId: "project",
+        facetId: facet.facetId,
+        facetVersion: facet.version,
+        config: {
+          embeddingModel: "eu.cohere.embed-v4:0",
+          dimensions: 256,
+          timeRange: {
+            from: "2026-01-01T00:00:00.000Z",
+            to: "2026-01-08T00:00:00.000Z",
+          },
+        },
+      }),
+      ruleId: "rule",
+    });
+
+    // Abort during fit (pre-persistence): CAS-resets running -> pending and throws shutdown error.
+    const preController = new AbortController();
+    state.numeric.mockImplementationOnce(async () => {
+      preController.abort(new TopicsUpdateShutdownError());
+      throw new TopicsUpdateShutdownError();
+    });
+    vi.mocked(recordIncrement).mockClear();
+    await expect(
+      processTopicRuleRefit(
+        { projectId: "project", runId: "refit-shutdown" },
+        { signal: preController.signal, attempt: 0, maxAttempts: 2 },
+      ),
+    ).rejects.toBeInstanceOf(TopicsUpdateShutdownError);
+    expect(state.runs.get("refit-shutdown")).toMatchObject({
+      status: "pending",
+      error: null,
+      finishedAt: null,
+    });
+    expect(state.runs.get("refit-shutdown")?.config).toMatchObject({
+      refitAttempt: 0,
+      shutdownRequeues: 1,
+    });
+    expect(recordIncrement).not.toHaveBeenCalledWith(
+      "langfuse.topics.rule_fits",
+      expect.anything(),
+      expect.anything(),
+    );
+
+    // Abort once assignment persistence has started: finishes cleanly and publishes.
+    const postController = new AbortController();
+    state.assignmentWrites.mockImplementationOnce(() => {
+      postController.abort(new TopicsUpdateShutdownError());
+    });
+    await expect(
+      processTopicRuleRefit(
+        { projectId: "project", runId: "refit-shutdown" },
+        { signal: postController.signal, attempt: 0, maxAttempts: 2 },
+      ),
+    ).resolves.toBeUndefined();
+    expect(state.runs.get("refit-shutdown")?.status).toBe("completed");
+  });
+
+  it("rethrows retriable errors on non-final attempts while failing terminal errors immediately", async () => {
+    seedSummaries(100);
+    await updateSelection("published");
+    const published = [...state.runs.values()].at(-1)!;
+    state.runs.set(published.id, { ...published, ruleId: "other-rule" });
+    const makeRefit = (id: string) =>
+      state.runs.set(id, {
+        ...pendingRun({
+          id,
+          projectId: "project",
+          facetId: facet.facetId,
+          facetVersion: facet.version,
+          config: {
+            embeddingModel: "eu.cohere.embed-v4:0",
+            dimensions: 256,
+            timeRange: {
+              from: "2026-01-01T00:00:00.000Z",
+              to: "2026-01-08T00:00:00.000Z",
+            },
+          },
+        }),
+        ruleId: "rule",
+      });
+
+    // Retriable fit signal error on attempt 0 of 2: resets to pending and rethrows.
+    makeRefit("refit-retriable");
+    state.numeric.mockRejectedValueOnce(
+      new TopicsFitSignalError("SIGKILL", ""),
+    );
+    await expect(
+      processTopicRuleRefit(
+        { projectId: "project", runId: "refit-retriable" },
+        { attempt: 0, maxAttempts: 2 },
+      ),
+    ).rejects.toBeInstanceOf(TopicsFitSignalError);
+    expect(state.runs.get("refit-retriable")?.status).toBe("pending");
+    expect(state.runs.get("refit-retriable")?.config.refitAttempt).toBe(1);
+
+    // Final attempt (attempt 1 of 2): marks failed and resolves without rethrowing.
+    state.numeric.mockRejectedValueOnce(
+      new TopicsFitSignalError("SIGKILL", ""),
+    );
+    await expect(
+      processTopicRuleRefit(
+        { projectId: "project", runId: "refit-retriable" },
+        { attempt: 1, maxAttempts: 2 },
+      ),
+    ).resolves.toBeUndefined();
+    expect(state.runs.get("refit-retriable")?.status).toBe("failed");
+
+    // Non-retriable customer error on attempt 0 of 2: fails immediately without rethrowing.
+    makeRefit("refit-terminal");
+    state.name.mockRejectedValueOnce(
+      new TopicsProviderUnavailable("invalid auth", "authentication"),
+    );
+    await expect(
+      processTopicRuleRefit(
+        { projectId: "project", runId: "refit-terminal" },
+        { attempt: 0, maxAttempts: 2 },
+      ),
+    ).resolves.toBeUndefined();
+    expect(state.runs.get("refit-terminal")?.status).toBe("failed");
   });
 
   it("counts a refit whose naming output fails validation as a customer failure", async () => {

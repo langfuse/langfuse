@@ -501,6 +501,9 @@ export let topicsNightlyRefitRunner: TopicsNightlyRefitRunner | null = null;
 if (env.QUEUE_CONSUMER_TOPICS_UPDATE_QUEUE_IS_ENABLED === "true") {
   WorkerManager.register(QueueName.TopicsUpdate, topicsUpdateQueueProcessor, {
     concurrency: 1,
+    lockDuration: 60_000,
+    stalledInterval: 120_000,
+    maxStalledCount: 3,
   });
   // Setup ticks get their own queue so they never wait behind a fit.
   WorkerManager.register(QueueName.TopicsSetup, topicsSetupQueueProcessor, {

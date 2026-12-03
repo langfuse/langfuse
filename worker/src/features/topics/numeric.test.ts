@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   runTopicClustering,
   topicClusterSettings,
+  TopicsFitSignalError,
   TopicsFitTimeout,
 } from "./numeric";
 
@@ -124,4 +125,41 @@ it("does not start a child or deadline if the request cannot be serialized", asy
   ).rejects.toThrow("Invalid string length");
   expect(spawn).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("spawns detached, kills the child process group on abort, and tags signal exits", async () => {
+  const child = Object.assign(
+    numericalChild(() => ""),
+    { pid: 4242 },
+  );
+  child.stdin.removeAllListeners("data");
+  const killGroup = vi.spyOn(process, "kill").mockImplementation(() => true);
+  const controller = new AbortController();
+  const pending = runTopicClustering(
+    Array.from({ length: 100 }, () => [1, 0]),
+    topicClusterSettings(false),
+    controller.signal,
+  );
+
+  expect(vi.mocked(spawn).mock.calls[0]?.[2]).toMatchObject({
+    detached: true,
+    env: { NODE_ENV: "production" },
+  });
+
+  const reason = new Error("shutdown abort");
+  controller.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+  expect(killGroup).toHaveBeenCalledWith(-4242, "SIGKILL");
+
+  const killed = numericalChild(() => "");
+  killed.stdin.removeAllListeners("data");
+  killed.stdin.on("data", () => {
+    killed.emit("close", null, "SIGTERM");
+  });
+  await expect(
+    runTopicClustering(
+      Array.from({ length: 100 }, () => [1, 0]),
+      topicClusterSettings(false),
+    ),
+  ).rejects.toBeInstanceOf(TopicsFitSignalError);
 });

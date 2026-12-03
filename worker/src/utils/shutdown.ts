@@ -11,6 +11,10 @@ import {
   abortBlobExportsForShutdown,
   logInFlightBlobExportsOnShutdown,
 } from "../features/blobstorage/inFlightExports";
+import {
+  abortTopicsUpdatesForShutdown,
+  logInFlightTopicsUpdatesOnShutdown,
+} from "../features/topics/inFlightUpdates";
 import { abortActiveInAppAgentRuns } from "../features/in-app-agent/executeInAppAgentRun";
 import { prisma } from "@langfuse/shared/src/db";
 import { BackgroundMigrationManager } from "../backgroundMigrations/backgroundMigrationManager";
@@ -126,6 +130,11 @@ const runDrainAndClose = async () => {
   // Abort running exports so closeWorkers() can re-queue their jobs instead
   // of waiting until ECS kills the task.
   if (drainStartedBySignal) abortBlobExportsForShutdown();
+
+  logInFlightTopicsUpdatesOnShutdown();
+  // Abort pre-persistence Topics refits on graceful shutdown so they re-queue
+  // cleanly instead of being killed by ECS stopTimeout.
+  if (drainStartedBySignal) abortTopicsUpdatesForShutdown();
 
   // Abort in-flight agent loops at their next step boundary so closeWorkers()
   // does not wait out a full agent turn; each run finishes FAILED
