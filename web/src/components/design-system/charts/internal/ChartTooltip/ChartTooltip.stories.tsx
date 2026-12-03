@@ -279,6 +279,32 @@ export const LongContent = meta.story({
   },
 });
 
+export const ManyItems = meta.story({
+  name: "(Test) Many Items",
+  args: {
+    data: {
+      type: "items",
+      index: 0,
+      anchor: { type: "element" },
+      heading: "November 30, 2026",
+      emphasizedItemId: "tool-11",
+      items: Array.from({ length: 12 }, (_, index) => ({
+        id: `tool-${index}`,
+        label: `Tool ${index + 1}`,
+        value: "$0.78",
+        color: chartColors[index % chartColors.length],
+      })),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const tooltip = await focusTooltip(canvasElement);
+    await expect(within(tooltip).getByText("Tool 8")).toBeVisible();
+    await expect(within(tooltip).queryByText("Tool 9")).toBeNull();
+    await expect(within(tooltip).getByText("Tool 12")).toBeVisible();
+    await expect(within(tooltip).getByText("+3 more")).toBeVisible();
+  },
+});
+
 export const PointerHover = meta.story({
   name: "(Test) Pointer Hover",
   args: { data: itemsData },
