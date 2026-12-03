@@ -725,7 +725,7 @@ export async function countRulesForEvaluators(params: {
 }
 
 export async function listRulesForEvaluator(params: {
-  prisma: PrismaClient;
+  prisma: RulePrisma;
   projectId: string;
   evaluatorId: string;
   visibility?: RuleVisibility;

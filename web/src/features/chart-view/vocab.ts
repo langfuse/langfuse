@@ -1,4 +1,5 @@
 import { type DashboardWidgetChartType } from "@langfuse/shared/src/db";
+import { type DimensionName, type MeasureName } from "@langfuse/shared/query";
 import {
   AreaChart,
   BarChart3,
@@ -30,7 +31,7 @@ export interface MetricDef {
   key: MetricKey;
   label: string;
   /** The observations-view measure name this metric aggregates over. */
-  measure: string;
+  measure: MeasureName<"observations", "v2">;
   /** Passed through to `formatMetric` so axes/tooltips render units. */
   unit?: "milliseconds" | "USD";
   /** Aggregations that make sense for this metric. */
@@ -70,7 +71,7 @@ export interface DimensionDef {
   key: DimensionKey;
   label: string;
   /** The observations-view dimension field; `null` for "no breakdown". */
-  field: string | null;
+  field: DimensionName<"observations", "v2"> | null;
 }
 
 export const DIMENSIONS: DimensionDef[] = [

@@ -1,4 +1,8 @@
 import { type FilterCondition, type FilterState } from "@langfuse/shared";
+import {
+  mappedViewFilters,
+  type MappedViewFilter,
+} from "@langfuse/shared/query";
 import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 import { isComparison } from "@/src/features/search-bar/lib/adapter";
 import { numericMetadataEquality } from "@/src/features/search-bar/lib/number-literal";
@@ -174,13 +178,15 @@ export function chartFacetExclusionReason(
  * the few columns whose observations-view dimension name differs. The inverse
  * of {@link chartConditionExclusionReason} on the forwarding side.
  */
-export function toChartFilters(filterState: FilterState): FilterState {
-  return filterState
-    .filter((f) => chartConditionExclusionReason(f) === null)
-    .map((f) => {
-      const renamed = CHART_FILTER_COLUMN_RENAME[f.column];
-      return renamed ? { ...f, column: renamed } : f;
-    });
+export function toChartFilters(filterState: FilterState): MappedViewFilter[] {
+  return mappedViewFilters(
+    filterState
+      .filter((f) => chartConditionExclusionReason(f) === null)
+      .map((f) => {
+        const renamed = CHART_FILTER_COLUMN_RENAME[f.column];
+        return renamed ? { ...f, column: renamed } : f;
+      }),
+  );
 }
 
 /**

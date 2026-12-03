@@ -12,6 +12,20 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
 }));
 
+// The invite controller needs the router; these tests are about its host.
+vi.mock(
+  "@/src/features/rbac/components/CreateProjectMemberDialogController",
+  () => ({
+    CreateProjectMemberDialogController: ({
+      children,
+    }: {
+      children: (control: {
+        hasAccess: boolean;
+        openDialog: () => void;
+      }) => unknown;
+    }) => children({ hasAccess: false, openDialog: () => {} }),
+  }),
+);
 vi.mock("@/src/features/rbac/utils/checkProjectAccess", () => ({
   useHasProjectAccess: () => false,
 }));

@@ -259,7 +259,7 @@ export { type FullObservationsWithScores } from "./queries/createGenerationsQuer
 export { type FullEventsObservation } from "./queries/createGenerationsQuery";
 export { type FullEventsObservations } from "./queries/createGenerationsQuery";
 export { type ObservationPriceFields } from "./queries/createGenerationsQuery";
-export { encodeBooleanScoreEntry } from "./repositories/events-score-predicate";
+export { encodeBooleanScoreEntry } from "./repositories/events-score-aggregates";
 export { metadataFilterCanPruneEventsFull } from "./clickhouse/eventsFullPruning";
 export { type ClickhouseOperator } from "./clickhouse/clickhouseOperator";
 export { metadataFilterIsEventsCoreSafe } from "./clickhouse/eventsCoreTruncation";
@@ -694,6 +694,7 @@ export {
   type TopicAssignmentStatus,
   type TopicResultCondition,
   type TopicResultCursor,
+  type TopicResultSummaryScope,
   type TopicSummaryRow,
   type TopicSummaryState,
 } from "./repositories/topic-results";
