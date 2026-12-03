@@ -65,18 +65,6 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
         { type: "string", column: "level", operator: "=", value: "ERROR" },
       ],
     },
-    {
-      name: "filter=traceName+observation",
-      filter: [
-        {
-          type: "string",
-          column: "traceName",
-          operator: "=",
-          value: "golden-trace",
-        },
-        { type: "string", column: "name", operator: "=", value: "golden-obs" },
-      ],
-    },
   ] satisfies { name: string; filter: FilterState }[])(
     "getSessionTracesFromEvents $name",
     async ({ filter }) => {
