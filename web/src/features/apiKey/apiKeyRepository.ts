@@ -58,7 +58,7 @@ export class ApiKeyRepository {
 }
 
 /** containsNulByte reports a key no row can match: Postgres text cannot store NUL and rejects it in a query. */
-export function containsNulByte(value: string): boolean {
+function containsNulByte(value: string): boolean {
   return value.includes("\u0000");
 }
 
