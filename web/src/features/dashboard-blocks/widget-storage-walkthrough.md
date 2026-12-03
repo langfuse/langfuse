@@ -552,7 +552,7 @@ The design therefore preserves the existing widget identity and placement model 
 ## Implementation references
 
 - [Prisma schema](../../../../packages/shared/prisma/schema.prisma): the two existing tables and new widget fields.
-- [Migration](../../../../packages/shared/prisma/migrations/20261126230000_add_widget_definitions/migration.sql): additive columns, function, and trigger.
+- [Migration](../../../../packages/shared/prisma/migrations/20261203105300_add_widget_definitions/migration.sql): additive columns, function, and trigger.
 - [Dashboard placement schemas](../../../../packages/shared/src/features/dashboards/index.ts): saved-widget and preset references.
 - [Widget definition schemas and adapters](../../../../packages/shared/src/features/dashboards/widgetDefinition.ts): global schema version, kind dispatch, and classic adaptation.
 - [Chart configuration schemas](../../../../packages/shared/src/features/dashboards/multiQuery.ts): queries, formulas, display options, and validation.
