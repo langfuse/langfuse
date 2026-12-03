@@ -90,19 +90,18 @@ export class GatewayModelAccessPolicyService {
     const before = await this.repository.findDefault(params.organizationId);
     const isUnrestrictedDefault = isDefaultWildcardOnly(params.allowedModels);
 
-    let after: GatewayModelAccessPolicyRecord | null = null;
-    await this.prisma.$transaction(async (tx) => {
+    const after = await this.prisma.$transaction(async (tx) => {
       const repo = new GatewayModelAccessPolicyRepository(tx);
       if (isUnrestrictedDefault) {
         await repo.deleteDefault(params.organizationId);
-      } else {
-        after = await repo.upsertDefault({
-          organizationId: params.organizationId,
-          name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
-          allowedModels: params.allowedModels,
-          createdBy: params.session.user.id,
-        });
+        return null;
       }
+      return repo.upsertDefault({
+        organizationId: params.organizationId,
+        name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
+        allowedModels: params.allowedModels,
+        createdBy: params.session.user.id,
+      });
     });
 
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);
