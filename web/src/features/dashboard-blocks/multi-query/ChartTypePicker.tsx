@@ -66,7 +66,6 @@ export function ChartTypePicker({
   const [focusedIndex, setFocusedIndex] = useState(selectedIndex);
   const overTimeId = useId();
   const tiles = useRef<(HTMLButtonElement | null)[]>([]);
-  const Icon = dashboardWidgetChartTypeIcons[value];
   const moveFocus = (
     event: KeyboardEvent<HTMLButtonElement>,
     index: number,
@@ -196,7 +195,6 @@ export function ChartTypePicker({
           aria-label="Chart type"
           className="hover:bg-accent focus-visible:ring-ring inline-flex min-h-7 max-w-full items-center gap-1.5 rounded px-1.5 text-left text-sm font-bold focus-visible:ring-2 focus-visible:outline-hidden"
         >
-          <Icon size="base" aria-hidden />
           <span
             className="min-w-0 truncate"
             title={chartOptions[selectedIndex]!.label}
