@@ -16,7 +16,7 @@ export function EvaluatorsEmptyState({
 }) {
   const capture = useEvalCapture();
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
-  const emptyState = prepareEvaluatorEmptyState();
+  const emptyState = prepareEvaluatorEmptyState({ traceEvalsAvailable });
 
   const handleSelectTemplate = (template: GalleryTemplate) => {
     if (template.source === "managed") {
