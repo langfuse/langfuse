@@ -499,10 +499,11 @@ function TopicsWorkspaceContent({
       shallow: true,
     });
   };
-  const setupBlockedReason = startBlockedReason(
-    running,
-    modelSettings.automaticProcessing.state.status === "on",
-  );
+  // Only live maps analyze new traces, so with none the switch alone summarizes nothing.
+  const analyzingTraces =
+    modelSettings.automaticProcessing.state.status === "on" &&
+    Boolean(maps.data?.rules.length);
+  const setupBlockedReason = startBlockedReason(running, analyzingTraces);
   const awaitingSetupMap =
     selectedRule !== undefined &&
     !selectedRule.lastRefitAt &&
@@ -515,7 +516,7 @@ function TopicsWorkspaceContent({
       Boolean(setup?.active) ||
       Boolean(selectedRule?.refresh?.running) ||
       awaitingSetupMap,
-    pollForSummaries: modelSettings.automaticProcessing.state.status === "on",
+    pollForSummaries: analyzingTraces,
     refreshAfter: Math.max(refreshAfter, refitAfter),
     ruleId: selectedRule?.id,
     enabled: !analysisId,
@@ -585,10 +586,7 @@ function TopicsWorkspaceContent({
     !results.error &&
     !hasStoredSummaries;
   // Without a tracked setup run, automatic processing still shows progress.
-  const waitingForTraces =
-    showLanding &&
-    !showSetupProgress &&
-    modelSettings.automaticProcessing.state.status === "on";
+  const waitingForTraces = showLanding && !showSetupProgress && analyzingTraces;
   // A setup keeps the header while other maps exist, so they stay reachable.
   const setupInline =
     showSetupProgress &&

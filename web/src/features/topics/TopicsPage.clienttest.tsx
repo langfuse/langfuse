@@ -681,6 +681,22 @@ it("offers creating maps in the menu while onboarding hides the map picker", asy
   ]);
 });
 
+it("offers a new live map after the project's last map is deleted", async () => {
+  withSummaries();
+  // Topics stays on and keeps its facets and summaries without any map.
+  state.settings = { ...state.settings, enabled: true };
+  state.rules = [];
+  renderTopicsPage();
+  fireEvent.click(screen.getByRole("button", { name: "Topics actions" }));
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.map((item) => item.textContent)).toEqual([
+    "New live map",
+    "New snapshot",
+    "History",
+    "Settings",
+  ]);
+});
+
 it.each([
   { access: "with topics:CUD", canWrite: true },
   { access: "without topics:CUD", canWrite: false },
