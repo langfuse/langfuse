@@ -6,9 +6,10 @@ import {
   EvalTargetObject,
   EvalTemplateType,
 } from "@langfuse/shared";
-import { expect, describe, it } from "vitest";
+import { expect, describe, it, vi } from "vitest";
 import { v4 as uuidv4 } from "uuid";
 import { handleBatchActionJob } from "../features/batchAction/handleBatchActionJob";
+import { batchActionQueueProcessor } from "../queues/batchActionQueue";
 import {
   getDatabaseReadStreamPaginated,
   getTraceIdentifierStream,
@@ -1386,6 +1387,151 @@ maybeDescribe("events table batch actions", () => {
     });
     expect(updatedBatchAction?.status).toBe(BatchActionStatus.Completed);
     expect(updatedBatchAction?.processedCount).toBe(1);
+  });
+
+  it("should not add observations to the dataset again when a failed attempt is retried", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+
+    const traceId = uuidv4();
+    await createTracesCh([
+      createTrace({
+        project_id: projectId,
+        id: traceId,
+        timestamp: new Date().getTime(),
+      }),
+    ]);
+    // More than one chunk of 100.
+    const events = Array.from({ length: 150 }, (_, i) =>
+      createEvent({
+        project_id: projectId,
+        trace_id: traceId,
+        input: { prompt: `prompt ${i}` },
+        output: { response: `response ${i}` },
+      }),
+    );
+    await createEventsCh(events);
+
+    const dataset = await prisma.dataset.create({
+      data: { id: uuidv4(), projectId, name: uuidv4() },
+    });
+    const batchAction = await prisma.batchAction.create({
+      data: {
+        projectId,
+        userId: "test-user",
+        actionType: "observation-add-to-dataset",
+        tableName: BatchTableNames.Events,
+        status: BatchActionStatus.Queued,
+        query: { filter: [], orderBy: null },
+      },
+    });
+    const job = {
+      id: uuidv4(),
+      timestamp: new Date(),
+      name: QueueJobs.BatchActionProcessingJob as const,
+      payload: {
+        batchActionId: batchAction.id,
+        projectId,
+        actionId: "observation-add-to-dataset" as const,
+        tableName: BatchTableNames.Events,
+        cutoffCreatedAt: new Date(),
+        query: { filter: [], orderBy: null },
+        config: {
+          datasetId: dataset.id,
+          datasetName: dataset.name,
+          mapping: {
+            input: { mode: "full" as const },
+            expectedOutput: { mode: "full" as const },
+            metadata: { mode: "none" as const },
+          },
+        },
+        type: BatchActionType.Create,
+      },
+    };
+
+    // The first attempt fails after its items are written, as a failed final
+    // status write would.
+    const update = prisma.batchAction.update.bind(prisma.batchAction);
+    let failedOnce = false;
+    const updateSpy = vi
+      .spyOn(prisma.batchAction, "update")
+      .mockImplementation(((args: Parameters<typeof update>[0]) => {
+        if (args.data.finishedAt && !failedOnce) {
+          failedOnce = true;
+          throw new Error("Simulated status write failure");
+        }
+        return update(args);
+      }) as never);
+
+    try {
+      await expect(handleBatchActionJob(job)).rejects.toThrow(
+        "Simulated status write failure",
+      );
+      await handleBatchActionJob(job);
+    } finally {
+      updateSpy.mockRestore();
+    }
+
+    const datasetItems = await prisma.datasetItem.findMany({
+      where: { datasetId: dataset.id },
+    });
+    expect(datasetItems.map((item) => item.sourceObservationId).sort()).toEqual(
+      events.map((event) => event.span_id).sort(),
+    );
+
+    const finishedBatchAction = await prisma.batchAction.findUniqueOrThrow({
+      where: { id: batchAction.id },
+    });
+    expect(finishedBatchAction).toMatchObject({
+      status: BatchActionStatus.Completed,
+      totalCount: 150,
+      processedCount: 150,
+      failedCount: 0,
+    });
+  });
+
+  it("should mark an add-to-dataset batch action failed when its last attempt fails", async () => {
+    const { projectId } = await createOrgProjectAndApiKey();
+    const batchAction = await prisma.batchAction.create({
+      data: {
+        projectId,
+        userId: "test-user",
+        actionType: "observation-add-to-dataset",
+        tableName: BatchTableNames.Events,
+        status: BatchActionStatus.Queued,
+        query: { filter: [], orderBy: null },
+      },
+    });
+
+    // The dataset config is invalid, so the attempt fails before processing.
+    const job = {
+      id: batchAction.id,
+      attemptsMade: 9,
+      opts: { attempts: 10 },
+      data: {
+        id: uuidv4(),
+        timestamp: new Date(),
+        name: QueueJobs.BatchActionProcessingJob as const,
+        payload: {
+          batchActionId: batchAction.id,
+          projectId,
+          actionId: "observation-add-to-dataset" as const,
+          tableName: BatchTableNames.Events,
+          cutoffCreatedAt: new Date(),
+          query: { filter: [], orderBy: null },
+          config: {},
+          type: BatchActionType.Create,
+        },
+      },
+    };
+
+    await expect(batchActionQueueProcessor(job as never)).rejects.toThrow();
+
+    const failedBatchAction = await prisma.batchAction.findUniqueOrThrow({
+      where: { id: batchAction.id },
+    });
+    expect(failedBatchAction.status).toBe(BatchActionStatus.Failed);
+    expect(failedBatchAction.finishedAt).not.toBeNull();
+    expect(failedBatchAction.log).toBeTruthy();
   });
 
   it("should add observations to annotation queue from events table", async () => {
