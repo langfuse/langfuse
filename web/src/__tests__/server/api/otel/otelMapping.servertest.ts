@@ -8751,7 +8751,7 @@ describe("OTel Resource Span Mapping", () => {
         ).toEqual([createdTraceId, failedTraceId].sort());
       } finally {
         setSpy.mockRestore();
-        await client.del(...markerKeys);
+        await Promise.all(markerKeys.map((key) => client.del(key)));
       }
     });
   });
