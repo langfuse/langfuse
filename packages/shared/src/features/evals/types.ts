@@ -335,6 +335,10 @@ export type ObservationVariableMapping = z.infer<
   typeof observationVariableMapping
 >;
 
+export const traceVariableMapping = observationVariableMapping.extend({
+  selectedColumnId: z.literal(TRACE_TRANSCRIPT_EVAL_VARIABLE_COLUMN_ID),
+});
+
 /**
  * Per-evaluator mapping override for a one-shot batch evaluation. `null`
  * inherits the evaluator version's mapping. Absent from the payload means

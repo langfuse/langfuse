@@ -10,7 +10,7 @@ import {
   normalizeEvaluationRuleTarget,
   observationVariableMappingList,
   TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  traceVariableMapping,
   validateEvaluatorFiltersForTarget,
   type FilterState,
   type ObservationVariableMapping,
@@ -1016,8 +1016,8 @@ function prepareAssignment(
     storedVariableMapping ?? prepared.defaultVariableMapping;
   const unreadableVariables = variableMapping
     .filter(
-      ({ selectedColumnId }) =>
-        (selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN) !== isTraceRule,
+      (mapping) =>
+        traceVariableMapping.safeParse(mapping).success !== isTraceRule,
     )
     .map(({ templateVariable }) => `"${templateVariable}"`);
   if (unreadableVariables.length > 0) {
