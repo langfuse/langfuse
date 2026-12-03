@@ -32,23 +32,13 @@ import { NotificationQueue } from "./notificationQueue";
 import { MonitorQueue } from "./monitorQueue";
 import { InAppAgentRunQueue } from "./inAppAgentRunQueue";
 import { V4LegacyApiUsageQueue } from "./v4LegacyApiUsageQueue";
+import type { ShardedQueueName } from "./shardedQueues";
 
-// Sharded queues require a sharding key.
-// Use the queue class directly, for example IngestionQueue.getInstance({ shardingKey }).
+// Sharded queues require a sharding key and are registered in SHARDED_QUEUES
+// (./shardedQueues.ts) instead of here. Use the queue class directly, for
+// example IngestionQueue.getInstance({ shardingKey }).
 export function getQueue(
-  queueName: Exclude<
-    QueueName,
-    | QueueName.IngestionQueue
-    | QueueName.IngestionSecondaryQueue
-    | QueueName.EvaluationExecution
-    | QueueName.EvaluationExecutionSecondaryQueue
-    | QueueName.LLMAsJudgeExecution
-    | QueueName.TopicsTrace
-    | QueueName.CodeEvalExecution
-    | QueueName.TraceUpsert
-    | QueueName.OtelIngestionQueue
-    | QueueName.OtelIngestionSecondaryQueue
-  >,
+  queueName: Exclude<QueueName, ShardedQueueName>,
 ): Queue | null {
   switch (queueName) {
     case QueueName.TopicsUpdate:

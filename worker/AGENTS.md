@@ -17,7 +17,6 @@
   - prompt experiments select observation rules only on their root span, and transcript recording keeps Topics' exclusion of internal environments, prompt experiments included;
   - manual observation batches keep their scheduler and execution-mode semantics; the direct internal writer keeps its root-only ready callback.
 - Events dispatch (`src/features/eventsDispatch/`): new names say events-dispatch; the Redis maps keep their `trace-dispatch` names.
-- Sharding a queue: update `src/queues/shardedQueueRegistry.ts`, `web/src/pages/api/admin/bullmq/index.ts` and `web/src/__tests__/test-utils.ts` together; no test checks that they agree.
 - In-app-agent lifecycle values are shared constants (`tunables`), not env vars, so web and worker cannot diverge.
 - Avoid extra `JSON.parse` calls in the ingestion pipeline: payloads can be very large, so parse each JSON subset once.
 - Changes to `src/features/blobstorage/` (export pipeline, enrichment, field additions, latency units): compare with the published docs ([export to blob storage](https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage), [export fields](https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields)) and report discrepancies.

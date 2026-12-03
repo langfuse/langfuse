@@ -48,7 +48,6 @@ Update this file in the same PR when a contract it states changes; exported-surf
 ## Queues, migrations and exports
 
 - Keep queue payloads backward compatible during rolling deploys.
-- Sharding a queue: add its shard-count env in `src/env.ts` and update the worker and web lists named in `worker/AGENTS.md`.
 - When changing a cron pattern passed to `scheduleRecurringJob` (`src/server/redis/scheduleRecurringJob.ts`), append the old one to `previousPatterns` so its legacy schedule is removed.
 - ClickHouse migrations follow `.agents/skills/clickhouse-best-practices/SKILL.md` and `clickhouse/migrations/README.md`.
 - When a change touches columns, types or nullability read by blob storage exports (the `get*ForBlobStorageExport` repositories, the EventsQueryBuilder `export` field set) or constants they use (`LISTABLE_SCORE_TYPES` in `src/domain/scores.ts`, score data type enums), compare with the published [export to blob storage](https://langfuse.com/docs/api-and-data-platform/features/export-to-blob-storage) and [export fields](https://langfuse.com/docs/api-and-data-platform/features/blob-storage-export-fields) docs and report discrepancies.
