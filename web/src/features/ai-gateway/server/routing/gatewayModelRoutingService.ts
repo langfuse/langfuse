@@ -1,5 +1,9 @@
-import type { GatewayModelAccessPolicyMatcherInput } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
+import {
+  compileGatewayModelAccessPolicies,
+  type GatewayModelAccessPolicyMatcherInput,
+} from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { isOpenAiEmbeddingModel } from "@/src/features/ai-gateway/fns/isOpenAiEmbeddingModel";
 import type { GatewayApiFormat } from "@/src/features/ai-gateway/server/provider/registry";
 
@@ -82,15 +86,14 @@ function findImplicitConnection<Connection extends GatewayRouteConnection>(
   policyPatterns: readonly GatewayModelAccessPolicyMatcherInput[] | null,
 ) {
   let firstProviderConnection: Connection | null = null;
+  const policyMatcher = compileGatewayModelAccessPolicies(policyPatterns);
   for (const connection of connections) {
     if (connection.provider !== provider) continue;
     if (!firstProviderConnection) firstProviderConnection = connection;
+    const slug = formatGatewayModelSlug(connection.name, model);
     if (
-      isGatewayModelAllowed(null, model, {
-        connectionName: connection.name,
-        allowedModels: keyAllowedModels,
-        policyPatterns,
-      })
+      matchesGatewayModelPatterns(keyAllowedModels, slug) &&
+      policyMatcher.matches(slug)
     ) {
       return connection;
     }
@@ -115,5 +118,4 @@ function parseGatewayModelSlug(model: string) {
 type GatewayRouteConnection = {
   name: string;
   provider: string;
-  allowedModels: Set<string> | readonly string[] | null;
 };

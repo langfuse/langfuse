@@ -76,7 +76,6 @@ export const CachedResolveContext = z.object({
       provider: z.enum(gatewayProviders),
       encryptedCredential: z.string(),
       externalId: z.string().nullable().default(null),
-      allowedModels: z.array(z.string()).nullable(),
       config: GatewayProviderConfigSchema.nullable().default(null),
       baseURL: z.string().nullable().default(null),
       /** Still encrypted; decrypted only when a request resolves to this connection. */

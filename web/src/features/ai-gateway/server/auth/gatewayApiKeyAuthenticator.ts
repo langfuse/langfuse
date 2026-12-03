@@ -342,7 +342,6 @@ export class GatewayApiKeyAuthenticator {
       rateLimitOverrides: cloudConfig?.rateLimitOverrides ?? [],
       connections: organization.gatewayAiConnections.map((connection) => ({
         ...connection,
-        allowedModels: parseGatewayAllowedModels(connection.allowedModels),
         config:
           GatewayProviderConfigSchema.safeParse(connection.config).data ?? null,
       })),
