@@ -675,26 +675,12 @@ function translateLegacyProviderOptions(params: {
       const useResponsesApi = connection.config?.useResponsesApi === true;
       const useOpenAICompatibleChat =
         !useResponsesApi && isOpenAICompatibleEndpoint(connection.baseURL);
-      const { tools, ...optionsWithoutTools } =
-        modelParams.providerOptions ?? {};
-      // OpenAI-compatible chat endpoints receive `tools` on the wire like any
-      // other unknown option.
-      const hasProviderTools = tools !== undefined && !useOpenAICompatibleChat;
-      const providerOptions = hasProviderTools
-        ? optionsWithoutTools
-        : modelParams.providerOptions;
-      if (hasProviderTools) {
-        translatedTools = translateOpenAIProviderTools(tools);
-        // The Chat Completions provider drops provider-executed tools.
-        if (translatedTools.ok && translatedTools.tools && !useResponsesApi) {
-          throw new LLMValidationError({
-            code: "invalid-request",
-            message:
-              'OpenAI tools in provider options require the Responses API; enable "Use Responses API" on the LLM connection',
-          });
-        }
-      }
-      translated = translateOpenAIProviderOptions(providerOptions, {
+      const split = splitOpenAIProviderTools(modelParams.providerOptions, {
+        useResponsesApi,
+        useOpenAICompatibleChat,
+      });
+      translatedTools = split.translatedTools;
+      translated = translateOpenAIProviderOptions(split.providerOptions, {
         passthroughUnknown: useOpenAICompatibleChat,
         target: useOpenAICompatibleChat ? "openai-compatible" : "openai",
       });
@@ -710,11 +696,9 @@ function translateLegacyProviderOptions(params: {
       break;
     case LLMAdapter.Anthropic: {
       namespace = "anthropic";
-      const { tools, ...providerOptions } = modelParams.providerOptions ?? {};
-      if (tools !== undefined) {
-        translatedTools = translateAnthropicProviderTools(tools);
-      }
-      translated = translateAnthropicProviderOptions(providerOptions);
+      const split = splitAnthropicProviderTools(modelParams.providerOptions);
+      translatedTools = split.translatedTools;
+      translated = translateAnthropicProviderOptions(split.providerOptions);
       break;
     }
     case LLMAdapter.Bedrock:
@@ -776,6 +760,50 @@ function translateLegacyProviderOptions(params: {
       ? ({ [namespace]: translated.value } as ProviderOptions)
       : undefined,
     tools: translatedTools?.tools,
+  };
+}
+
+type SplitProviderTools = {
+  providerOptions: ModelParams["providerOptions"];
+  translatedTools?: TranslatedProviderTools;
+};
+
+/**
+ * Separates provider-executed tools from persisted OpenAI provider options.
+ * OpenAI-compatible chat endpoints keep `tools` in the options, where it
+ * reaches the wire like any other unknown key.
+ */
+function splitOpenAIProviderTools(
+  providerOptions: ModelParams["providerOptions"],
+  target: { useResponsesApi: boolean; useOpenAICompatibleChat: boolean },
+): SplitProviderTools {
+  const { tools, ...optionsWithoutTools } = providerOptions ?? {};
+  if (tools === undefined || target.useOpenAICompatibleChat) {
+    return { providerOptions };
+  }
+
+  const translatedTools = translateOpenAIProviderTools(tools);
+  // The Chat Completions provider drops provider-executed tools.
+  if (translatedTools.ok && translatedTools.tools && !target.useResponsesApi) {
+    throw new LLMValidationError({
+      code: "invalid-request",
+      message:
+        'OpenAI tools in provider options require the Responses API; enable "Use Responses API" on the LLM connection',
+    });
+  }
+
+  return { providerOptions: optionsWithoutTools, translatedTools };
+}
+
+/** Separates provider-executed tools from persisted Anthropic provider options. */
+function splitAnthropicProviderTools(
+  providerOptions: ModelParams["providerOptions"],
+): SplitProviderTools {
+  const { tools, ...optionsWithoutTools } = providerOptions ?? {};
+  return {
+    providerOptions: optionsWithoutTools,
+    translatedTools:
+      tools === undefined ? undefined : translateAnthropicProviderTools(tools),
   };
 }
 
