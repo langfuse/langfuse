@@ -17,7 +17,7 @@ const actionBarVariants = cva(
   {
     variants: {
       placement: {
-        inline: "gap-1",
+        inline: "gap-2",
         overlay:
           "bg-card absolute top-2 right-2 z-1 gap-2 rounded-md border p-1.5 shadow-sm",
       },
@@ -64,7 +64,7 @@ export function DataCardActionBar({
             <IconButton
               label={label}
               icon={icon}
-              size={placement === "inline" ? "md" : "xsTouch"}
+              size="xsTouch"
               disabled={disabled}
               {...getTriggerProps({ onClick })}
             />
@@ -81,7 +81,7 @@ export function DataCardActionBar({
             <IconButton
               label="Card actions"
               icon={MoreVerticalIcon}
-              size={placement === "inline" ? "md" : "xsTouch"}
+              size="xsTouch"
               {...getTriggerProps()}
             />
           )}
