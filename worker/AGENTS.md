@@ -22,6 +22,9 @@
   `src/features/otel-ingestion/processOtelEvents.ts`; the OTEL queue calls this
   after its legacy persistence path for event normalization, evaluation
   scheduling, direct events-table writes, and trace-dispatch recording.
+  A lookup that fails because Postgres or Redis is unavailable fails the job on
+  both direct paths; other lookup failures drop only that event. See "Event
+  lookup failures" in the OTEL ingestion README.
 - OTEL durable writes: the direct processors receive their writes as arguments (`RustOtelWrites` in `otelWrites.ts`, `EvalWrites` in `scheduleEvals.ts`, `MediaWrites` in `resolveExtractedMedia.ts`). `processRustOtelEvents.ts` reaches storage, queues and the events table only through them; add a new write to those types instead of calling it directly.
 - Rust shadow run: `withOtelShadow` processes a sample of TypeScript-written batches with the Rust path into `events_native_test`, and `OtelShadowRowVerifier` compares the stored rows. Read the "Rust shadow run" section of the OTEL ingestion README before changing either.
 - Automatic evaluation scheduling: OTel ingestion, including prompt-experiment telemetry, uses
