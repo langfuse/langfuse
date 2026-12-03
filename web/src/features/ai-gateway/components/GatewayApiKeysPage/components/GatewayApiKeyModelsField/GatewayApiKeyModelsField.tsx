@@ -51,8 +51,8 @@ export function GatewayApiKeyModelsField<
       <CustomTooltip
         content={
           <span>
-            Limits which models this key can call. Models an admin disables stay
-            blocked.
+            Limits which models this key can call. Models blocked by access
+            policies stay blocked.
           </span>
         }
       >
@@ -79,7 +79,7 @@ export function GatewayApiKeyModelsField<
       </CustomTooltip>
       {patterns.length === 0 ? (
         <p className="text-muted-foreground text-sm">
-          Allowed models: all enabled models, including ones added later
+          Allowed models: all models allowed by your access policies
         </p>
       ) : null}
       {patterns.length > 0 && allowedModels ? (
