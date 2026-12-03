@@ -41,17 +41,11 @@ type ScimTarget = {
   ctx: AuthorizationContext | undefined;
 };
 
-// Members of the caller's org only, unless re-provisioning (`active: true`).
-async function findTargetUser(
-  userId: string,
-  orgId: string,
-  allowNonMember: boolean,
-) {
-  return prisma.user.findFirst({
-    where: {
-      id: userId,
-      ...(!allowNonMember && { organizationMemberships: { some: { orgId } } }),
-    },
+function userNotFound(res: NextApiResponse) {
+  return res.status(404).json({
+    schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
+    detail: "User not found",
+    status: 404,
   });
 }
 
@@ -395,6 +389,18 @@ export default async function handler(
   );
 
   try {
+    // An unknown id is a 404 before the body is read.
+    const user = await prisma.user.findUnique({
+      where: { id: req.query.id as string },
+      include: {
+        organizationMemberships: {
+          where: { orgId: authCheck.scope.orgId },
+          select: { id: true },
+        },
+      },
+    });
+    if (!user) return userNotFound(res);
+
     const body = parseJsonBody(req.body);
     const patch = req.method === "PATCH" ? readUserPatch(body) : undefined;
     const resource = req.method === "PUT" ? readScimUser(body) : undefined;
@@ -403,18 +409,10 @@ export default async function handler(
         `Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
       );
     }
+    // Users outside the caller's org are invisible unless re-provisioned.
     const reprovisioning = patch?.active === true || resource?.active === true;
-    const user = await findTargetUser(
-      req.query.id as string,
-      authCheck.scope.orgId,
-      reprovisioning,
-    );
-    if (!user) {
-      return res.status(404).json({
-        schemas: ["urn:ietf:params:scim:api:messages:2.0:Error"],
-        detail: "User not found",
-        status: 404,
-      });
+    if (user.organizationMemberships.length === 0 && !reprovisioning) {
+      return userNotFound(res);
     }
     const target: ScimTarget = {
       user,
@@ -456,10 +454,6 @@ export default async function handler(
   }
 }
 
-// Resolve the caller organization's membership for `userId`. When the user is
-// not a member, write a 404 that never echoes any of the user's attributes and
-// return null.
-// GET - Retrieve a specific user
 async function handlePatch(
   res: NextApiResponse,
   { active, role }: ReturnType<typeof readUserPatch>,
