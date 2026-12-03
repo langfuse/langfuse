@@ -1,3 +1,4 @@
+import { env } from "@/src/env.mjs";
 import { prisma } from "@langfuse/shared/src/db";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
 import { getPoliciesForUser } from "@/src/features/auth/policy/contextResolver";
@@ -59,7 +60,10 @@ export async function getDashboardAuthoringUser(context: ServerContext) {
     membership.organization.featureFlagOrgDefaults,
     { v4BetaEnabled: user.v4BetaEnabled },
   );
-  return hasDashboardWidgetAccess({ email: user.email, featureFlags })
+  return hasDashboardWidgetAccess(
+    { featureFlags },
+    env.LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES === "true",
+  )
     ? user
     : undefined;
 }

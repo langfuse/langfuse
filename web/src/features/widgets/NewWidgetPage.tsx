@@ -25,7 +25,9 @@ import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingF
 export default function NewWidgetPage() {
   const route = useReadyRouteParams(["projectId"]);
   const router = useRouter();
-  const authoringEnabled = useCanAuthorDashboardWidgets();
+  const authoringEnabled = useCanAuthorDashboardWidgets(
+    route.ready ? route.params.projectId : undefined,
+  );
   if (!route.ready) return <RouteParamsPendingFallback />;
   if (authoringEnabled)
     return (

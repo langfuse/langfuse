@@ -181,10 +181,10 @@ describe("OrganizationFeaturePreviewsSettings", () => {
     render(<OrganizationFeaturePreviewsSettings orgId="org-1" />);
 
     expect(
-      screen.queryByRole("checkbox", {
+      screen.getByRole("checkbox", {
         name: "Toggle New dashboards organization default",
       }),
-    ).not.toBeInTheDocument();
+    ).toBeChecked();
     const switches = screen.getAllByRole("checkbox", {
       name: /organization default/i,
     });

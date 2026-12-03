@@ -171,7 +171,7 @@ export function SavedWidgetEditor({
       return (
         <Dialog title="Widget authoring unavailable" noCapture>
           <Dialog.Body>
-            Widget authoring is available to employees in Internal view.
+            Enable the New dashboards feature preview to edit this widget.
           </Dialog.Body>
         </Dialog>
       );

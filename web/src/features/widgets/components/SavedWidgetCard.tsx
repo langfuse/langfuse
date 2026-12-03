@@ -47,7 +47,7 @@ export function SavedWidgetCard({
   const router = useRouter();
   const capture = usePostHogClientCapture();
   const context = useContext(DashboardBlocksContext);
-  const authoring = useCanAuthorDashboardWidgets();
+  const authoring = useCanAuthorDashboardWidgets(props.projectId);
   const permission = useHasProjectAccess({
     projectId: props.projectId,
     scope: "dashboards:CUD",

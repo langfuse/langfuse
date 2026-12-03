@@ -67,7 +67,7 @@ export function DashboardBlocksProvider({
   useEffect(() => {
     if (pendingEdit) clearPendingPresetEdit(pendingEdit);
   }, [pendingEdit]);
-  const authoringEnabled = useCanAuthorDashboardWidgets();
+  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
   const canAuthor =
     dashboardReady && authoringEnabled && (canEdit || canCloneToEdit);
   const capabilitiesQuery = useDashboardBlockCapabilities(projectId, canAuthor);

@@ -56,18 +56,18 @@ describe("dashboard widget minVersion", () => {
     sharedEnv.LANGFUSE_MIGRATION_V4_WRITE_MODE = originalWriteMode;
   });
 
-  function makeCaller(v4BetaEnabled = false, internalView?: boolean) {
+  function makeCaller(v4BetaEnabled = false, dashboardPreview?: boolean) {
     const session: Session = createSession({
       user: {
         id: userId,
         name: "Test User",
         v4BetaEnabled,
-        ...(internalView !== undefined
+        ...(dashboardPreview !== undefined
           ? {
-              email: "dashboard-review@langfuse.com",
+              email: "dashboard-review@example.com",
               featureFlags: {
                 ...createSession().user.featureFlags,
-                internalFeatures: internalView,
+                dashboardWidgets: dashboardPreview,
               },
             }
           : {}),
@@ -424,7 +424,7 @@ describe("dashboard widget minVersion", () => {
         await expect(
           makeCaller(false, false).dashboardWidgets.copyToProject(input),
         ).rejects.toThrow(
-          "Widget authoring requires an employee account in Internal view.",
+          "Enable the New dashboards feature preview to edit this widget.",
         );
         expect(
           await prisma.dashboardWidget.count({ where: { projectId } }),

@@ -719,7 +719,7 @@ export class DashboardService {
     }
     if (sourceWidget.definition && !props.canAuthorDashboardBlocks) {
       throw new ForbiddenError(
-        "Widget authoring requires an employee account in Internal view.",
+        "Enable the New dashboards feature preview to edit this widget.",
       );
     }
     if (sourceWidget.invalid)

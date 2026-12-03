@@ -36,9 +36,15 @@ describe("project dashboard blocks", () => {
     project: string,
     role: "ADMIN" | "VIEWER" = "ADMIN",
     {
-      email = "author@langfuse.com",
+      email = "author@example.com",
       experimental = false,
-      internalView = true,
+      dashboardPreview = true,
+      organizationDashboardPreview,
+    }: {
+      email?: string;
+      experimental?: boolean;
+      dashboardPreview?: boolean;
+      organizationDashboardPreview?: boolean;
     } = {},
   ) {
     const session = createSession({
@@ -46,12 +52,23 @@ describe("project dashboard blocks", () => {
         id: userId,
         email,
         featureFlags: testFeatureFlags({
-          internalFeatures: internalView,
+          dashboardWidgets: dashboardPreview,
         }),
       },
       environment: { enableExperimentalFeatures: experimental },
       organizations: [
-        { id: orgId, role: "NONE", projects: [{ id: project, role }] },
+        {
+          id: orgId,
+          role: "NONE",
+          projects: [{ id: project, role }],
+          ...(organizationDashboardPreview !== undefined
+            ? {
+                featureFlags: testFeatureFlags({
+                  dashboardWidgets: organizationDashboardPreview,
+                }),
+              }
+            : {}),
+        },
       ],
     });
     return appRouter.createCaller({
@@ -430,7 +447,7 @@ describe("project dashboard blocks", () => {
     const before = await prisma.dashboardWidget.count({ where: { projectId } });
     await expect(
       caller(projectId, "ADMIN", {
-        internalView: false,
+        dashboardPreview: false,
       }).dashboardWidgets.convertToCharts(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
@@ -515,9 +532,12 @@ describe("project dashboard blocks", () => {
     );
   });
 
-  it("stores rich content on reusable widgets and replaces a Home placement atomically", async () => {
-    const author = caller(projectId);
-    const reader = caller(projectId, "VIEWER", { internalView: false });
+  it("stores rich content with organization preview access and replaces a Home placement atomically", async () => {
+    const author = caller(projectId, "ADMIN", {
+      dashboardPreview: false,
+      organizationDashboardPreview: true,
+    });
+    const reader = caller(projectId, "VIEWER", { dashboardPreview: false });
     const placement = {
       type: "preset" as const,
       id: "model-costs",
@@ -548,7 +568,7 @@ describe("project dashboard blocks", () => {
     };
     await expect(
       caller(projectId, "ADMIN", {
-        internalView: false,
+        dashboardPreview: false,
       }).dashboardWidgets.saveDefinition(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
@@ -556,8 +576,8 @@ describe("project dashboard blocks", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
       caller(projectId, "ADMIN", {
-        email: "external@example.com",
-        experimental: true,
+        email: "author@langfuse.com",
+        dashboardPreview: false,
       }).dashboardWidgets.saveDefinition(input),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
@@ -669,7 +689,7 @@ describe("project dashboard blocks", () => {
 
   it("saves every Home template on both read paths without losing its query definition", async () => {
     const author = caller(projectId);
-    const reader = caller(projectId, "VIEWER", { internalView: false });
+    const reader = caller(projectId, "VIEWER", { dashboardPreview: false });
     const failures: string[] = [];
     for (const version of ["v1", "v2"] as const) {
       for (const preset of HOME_DASHBOARD_PRESET_IDS) {
@@ -746,7 +766,7 @@ describe("project dashboard blocks", () => {
       where: { id: widget.id, projectId },
       data: { definition: invalid, revision: { increment: 1 } },
     });
-    const reader = caller(projectId, "VIEWER", { internalView: false });
+    const reader = caller(projectId, "VIEWER", { dashboardPreview: false });
     await expect(
       reader.dashboardWidgets.get({ projectId, widgetId: widget.id }),
     ).resolves.toMatchObject({ definition: invalid });
@@ -790,7 +810,7 @@ describe("project dashboard blocks", () => {
         revision: -1,
       },
     });
-    const reader = caller(projectId, "VIEWER", { internalView: false });
+    const reader = caller(projectId, "VIEWER", { dashboardPreview: false });
     await expect(
       reader.dashboardWidgets.get({ projectId, widgetId: row.id }),
     ).resolves.toMatchObject({
@@ -832,7 +852,7 @@ describe("project dashboard blocks", () => {
   });
 
   it("keeps classic layout edits and clones as plain widget placements", async () => {
-    const author = caller(projectId, "ADMIN", { internalView: false });
+    const author = caller(projectId, "ADMIN", { dashboardPreview: false });
     const placement = {
       id: "home-card",
       type: "preset" as const,

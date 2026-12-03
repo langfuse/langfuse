@@ -157,10 +157,10 @@ describe("UserFeaturePreviewsControl", () => {
       management: { allowed: true },
     });
     expect(
-      screen.queryByRole("checkbox", {
+      screen.getByRole("checkbox", {
         name: "Toggle New dashboards for user",
       }),
-    ).not.toBeInTheDocument();
+    ).toBeEnabled();
     const timelineSwitch = screen.getByRole("checkbox", {
       name: "Toggle Session Timeline for user",
     });

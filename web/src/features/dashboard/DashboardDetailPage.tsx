@@ -182,7 +182,7 @@ function DashboardDetailView({
 }) {
   const router = useRouter();
   const utils = api.useUtils();
-  const authoringEnabled = useCanAuthorDashboardWidgets();
+  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
   const capture = usePostHogClientCapture();
   const onFilterAnalyticsEvent = useFilterBuilderAnalytics("dashboard", false);
 

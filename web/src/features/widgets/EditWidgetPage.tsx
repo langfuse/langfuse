@@ -17,12 +17,12 @@ import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 
 export default function EditWidgetPage() {
   const router = useRouter();
-  const authoringEnabled = useCanAuthorDashboardWidgets();
   const { projectId, widgetId, dashboardId } = router.query as {
     projectId: string;
     widgetId: string;
     dashboardId?: string;
   };
+  const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
 
   // Fetch the widget details
   const utils = api.useUtils();

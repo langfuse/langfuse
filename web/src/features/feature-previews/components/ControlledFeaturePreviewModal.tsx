@@ -1,3 +1,6 @@
+import { useRouter } from "next/router";
+import { asSingleQueryParam } from "@/src/hooks/useReadyRouteParams";
+import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
 /* eslint-disable no-nested-ternary */
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
@@ -30,6 +33,7 @@ export function ControlledFeaturePreviewModal({
   onOpenChange,
 }: ControlledFeaturePreviewModalProps) {
   const authSession = useSession();
+  const router = useRouter();
   const internalViewEnabled = useInternalFeaturesEnabled();
   const { isV4 } = useReadPath();
   const capture = usePostHogClientCapture();
@@ -99,16 +103,14 @@ export function ControlledFeaturePreviewModal({
     ...(isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: isV4 })
       ? {
           dashboardWidgets: {
-            enabled:
-              internalViewEnabled ||
-              authSession.data?.user?.featureFlags.dashboardWidgets === true ||
-              enableExperimentalFeatures,
-            disabled: internalViewEnabled || enableExperimentalFeatures,
-            warningReason: internalViewEnabled
-              ? "New dashboards are enabled by Internal view. Switch to External view to use your personal preference."
-              : enableExperimentalFeatures
-                ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
-                : undefined,
+            enabled: canAuthorDashboardBlocks(
+              authSession.data,
+              asSingleQueryParam(router.query.projectId),
+            ),
+            disabled: enableExperimentalFeatures,
+            warningReason: enableExperimentalFeatures
+              ? "This preview is enabled by LANGFUSE_ENABLE_EXPERIMENTAL_FEATURES, so a per-user opt-out does not disable it."
+              : undefined,
             onToggle: onToggle("dashboardWidgets"),
             isToggling: setFeaturePreviewEnabled.isPending,
           },

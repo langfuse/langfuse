@@ -542,7 +542,7 @@ export const dashboardRouter = createTRPCRouter({
 
       return resolveCuratedDashboard(
         dashboard,
-        canAuthorDashboardBlocks(ctx.session),
+        canAuthorDashboardBlocks(ctx.session, input.projectId),
         ctx.session.user.v4BetaEnabled === true,
       );
     }),
@@ -556,7 +556,7 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:read",
       });
       const enabled =
-        canAuthorDashboardBlocks(ctx.session) &&
+        canAuthorDashboardBlocks(ctx.session, input.projectId) &&
         hasProjectAccess({
           session: ctx.session,
           projectId: input.projectId,
@@ -638,10 +638,13 @@ export const dashboardRouter = createTRPCRouter({
         source &&
         (await resolveCuratedDashboard(
           source,
-          canAuthorDashboardBlocks(ctx.session),
+          canAuthorDashboardBlocks(ctx.session, input.projectId),
           ctx.session.user.v4BetaEnabled === true,
         ));
-      if (input.definition && !canAuthorDashboardBlocks(ctx.session)) {
+      if (
+        input.definition &&
+        !canAuthorDashboardBlocks(ctx.session, input.projectId)
+      ) {
         const sourceWidgetIds = new Set(
           viewedSource?.definition.widgets.flatMap((placement) =>
             placement.type === "widget" ? [placement.widgetId] : [],
@@ -659,7 +662,7 @@ export const dashboardRouter = createTRPCRouter({
           throw new TRPCError({
             code: "FORBIDDEN",
             message:
-              "Widget authoring requires an employee account in Internal view.",
+              "Enable the New dashboards feature preview to edit this widget.",
           });
       }
       return DashboardService.cloneDashboard({
@@ -705,7 +708,7 @@ export const dashboardRouter = createTRPCRouter({
         dashboard: dashboard
           ? await resolveCuratedDashboard(
               dashboard,
-              canAuthorDashboardBlocks(ctx.session),
+              canAuthorDashboardBlocks(ctx.session, input.projectId),
               ctx.session.user.v4BetaEnabled === true,
             )
           : null,

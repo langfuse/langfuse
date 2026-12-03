@@ -85,7 +85,7 @@ export function getWidgetImportAccessError(
   authoringEnabled: boolean,
 ): string | undefined {
   if (!authoringEnabled && widgets.some((widget) => widget.definition))
-    return "Widget authoring is available to employees in Internal view";
+    return "Enable the New dashboards feature preview to edit this widget.";
   return undefined;
 }
 
