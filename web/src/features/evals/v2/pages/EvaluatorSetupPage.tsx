@@ -37,7 +37,6 @@ import { SampleScopeSwitcher } from "@/src/features/evals/v2/components/Evaluato
 import { applyFallbackDecisionModel } from "@/src/features/evals/v2/fns/evaluators/preferredDecisionModel";
 import { prepareEvaluatorDraft } from "@/src/features/evals/v2/fns/evaluators/prepareEvaluatorDraft";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
-import { managedTemplateDefaultsToTraces } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateDefaultsToTraces";
 import {
   type RuleNeedingOverride,
   rulesNeedingOverride,
@@ -173,32 +172,6 @@ export function getEvaluatorVersionDefinition(
 }
 
 /** @internal */
-export function getInitialEvaluatorTargetObject(
-  params:
-    | {
-        mode: "edit";
-        initialTargetObject?: EvaluatorTargetObject;
-      }
-    | {
-        mode: "create";
-        creationSource: EvaluatorCreationSource;
-        initialDraft: EvaluatorSetupDraft | null;
-        traceEvalsAvailable: boolean;
-      },
-): EvaluatorTargetObject | undefined {
-  if (params.mode === "edit") return params.initialTargetObject;
-  if (!params.traceEvalsAvailable) return undefined;
-  if (
-    params.creationSource.type === "managed" &&
-    params.initialDraft !== null &&
-    managedTemplateDefaultsToTraces(params.creationSource.templateKey)
-  ) {
-    return TopicsTargetObject;
-  }
-  return undefined;
-}
-
-/** @internal */
 export function restoreEvaluatorVersion({
   store,
   version,
@@ -287,16 +260,8 @@ export function EvaluatorSetupPage(
       initialType: props.mode === "create" ? props.initialType : undefined,
       initialTargetObject:
         props.mode === "edit"
-          ? getInitialEvaluatorTargetObject({
-              mode: "edit",
-              initialTargetObject: props.initialTargetObject,
-            })
-          : getInitialEvaluatorTargetObject({
-              mode: "create",
-              creationSource: props.creationSource,
-              initialDraft: props.initialDraft,
-              traceEvalsAvailable,
-            }),
+          ? props.initialTargetObject
+          : initialDraft?.targetObject,
       defaultModel: projectDefaultModel.defaultModel,
       mode: props.mode,
     }),

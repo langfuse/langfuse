@@ -1,29 +1,12 @@
-import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
+import {
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
+} from "@langfuse/shared";
 
 import type {
   EvaluatorSetupDraft,
   ManagedTemplate,
 } from "@/src/features/evals/v2/types/templateGallery";
-
-function resolveTemplateVariableMapping(
-  templateVariable: string,
-  defaultMapping: { field: string },
-  traceDefaultMapping: { jsonSelector: string | null } | undefined,
-  useTraceDefaultMapping: boolean,
-) {
-  if (useTraceDefaultMapping && traceDefaultMapping) {
-    return {
-      templateVariable,
-      selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
-      jsonSelector: traceDefaultMapping.jsonSelector,
-    };
-  }
-  return {
-    templateVariable,
-    selectedColumnId: defaultMapping.field,
-    jsonSelector: null,
-  };
-}
 
 function managedTemplateDefinition(
   evaluator: ManagedTemplate["evaluator"],
@@ -39,13 +22,11 @@ function managedTemplateDefinition(
         modelParams: null,
         vars: evaluator.variables.map(({ name }) => name),
         variableMapping: evaluator.variables.map(
-          ({ name, defaultMapping, traceDefaultMapping }) =>
-            resolveTemplateVariableMapping(
-              name,
-              defaultMapping,
-              traceDefaultMapping,
-              useTraceDefaultMapping,
-            ),
+          ({ name, defaultMapping }) => ({
+            templateVariable: name,
+            selectedColumnId: defaultMapping.field,
+            jsonSelector: null,
+          }),
         ),
         outputDefinition: evaluator.outputDefinition,
       };
@@ -64,12 +45,17 @@ function managedTemplateDefinition(
         vars: evaluator.state.map(({ key }) => key),
         variableMapping: evaluator.state.map(
           ({ key, defaultMapping, traceDefaultMapping }) =>
-            resolveTemplateVariableMapping(
-              key,
-              defaultMapping,
-              traceDefaultMapping,
-              useTraceDefaultMapping,
-            ),
+            useTraceDefaultMapping && traceDefaultMapping
+              ? {
+                  templateVariable: key,
+                  selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+                  jsonSelector: traceDefaultMapping.jsonSelector,
+                }
+              : {
+                  templateVariable: key,
+                  selectedColumnId: defaultMapping.field,
+                  jsonSelector: null,
+                },
         ),
       };
   }
@@ -79,7 +65,7 @@ export function managedTemplateToEvaluatorSetupDraft(
   template: ManagedTemplate,
   options?: { traceEvalsAvailable?: boolean },
 ): EvaluatorSetupDraft {
-  const useTraceDefaultMapping =
+  const defaultsToTraces =
     Boolean(options?.traceEvalsAvailable) && template.target === "trace";
   const sourceCodeDrafts =
     template.evaluator.type === "CODE"
@@ -92,10 +78,8 @@ export function managedTemplateToEvaluatorSetupDraft(
   return {
     name: template.name,
     description: template.description,
-    definition: managedTemplateDefinition(
-      template.evaluator,
-      useTraceDefaultMapping,
-    ),
+    definition: managedTemplateDefinition(template.evaluator, defaultsToTraces),
+    ...(defaultsToTraces ? { targetObject: TopicsTargetObject } : {}),
     ...(sourceCodeDrafts ? { sourceCodeDrafts } : {}),
   };
 }

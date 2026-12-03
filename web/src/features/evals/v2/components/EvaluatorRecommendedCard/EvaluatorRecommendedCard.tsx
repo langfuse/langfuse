@@ -2,7 +2,6 @@ import { CircleDot, ListTree } from "@langfuse/icons";
 
 import { EvaluatorGalleryMethodBadge } from "@/src/features/evals/v2/components/EvaluatorGalleryMethodBadge/EvaluatorGalleryMethodBadge";
 import { getGalleryTemplatePresentation } from "@/src/features/evals/v2/fns/templateGallery/galleryTemplatePresentation";
-import { managedTemplateDefaultsToTraces } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateDefaultsToTraces";
 import type { GalleryTemplate } from "@/src/features/evals/v2/types/templateGallery";
 import { cn } from "@/src/utils/tailwind";
 
@@ -21,7 +20,7 @@ export function EvaluatorRecommendedCard({
   traceEvalsAvailable = false,
 }: EvaluatorRecommendedCardProps) {
   const { description, type } = getGalleryTemplatePresentation(template);
-  const isTraceTarget = managedTemplateDefaultsToTraces(template);
+  const isTraceTarget = template.target === "trace";
   const TargetIcon = isTraceTarget ? ListTree : CircleDot;
   const targetLabel = isTraceTarget ? "Trace" : "Observation";
   const targetTooltip = isTraceTarget

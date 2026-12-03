@@ -1,4 +1,7 @@
-import { TRACE_TRANSCRIPT_EVAL_COLUMN } from "@langfuse/shared";
+import {
+  TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
+} from "@langfuse/shared";
 
 import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
@@ -51,7 +54,24 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
     }
   });
 
-  it("maps agent-execution-quality to the entire threads column when trace evals are available", () => {
+  it("defaults only trace-target templates to traces when trace evals are available", () => {
+    const traceTargetKeys = MANAGED_TEMPLATES_CATALOG.templates
+      .filter(
+        (template) =>
+          managedTemplateToEvaluatorSetupDraft(template, {
+            traceEvalsAvailable: true,
+          }).targetObject === TopicsTargetObject,
+      )
+      .map(({ key }) => key);
+
+    expect(traceTargetKeys).toEqual([
+      "out-of-scope-request",
+      "groundedness",
+      "agent-execution-quality",
+      "required-tools",
+      "tool-call-order",
+    ]);
+
     const template = MANAGED_TEMPLATES_CATALOG.templates.find(
       ({ key }) => key === "agent-execution-quality",
     );
@@ -62,6 +82,7 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
         traceEvalsAvailable: true,
       }),
     ).toMatchObject({
+      targetObject: TopicsTargetObject,
       definition: {
         type: "DECISION_MODEL",
         variableMapping: [
@@ -74,11 +95,11 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
       },
     });
 
-    expect(
-      managedTemplateToEvaluatorSetupDraft(template!, {
-        traceEvalsAvailable: false,
-      }),
-    ).toMatchObject({
+    const withoutTrace = managedTemplateToEvaluatorSetupDraft(template!, {
+      traceEvalsAvailable: false,
+    });
+    expect(withoutTrace.targetObject).toBeUndefined();
+    expect(withoutTrace).toMatchObject({
       definition: {
         type: "DECISION_MODEL",
         variableMapping: [

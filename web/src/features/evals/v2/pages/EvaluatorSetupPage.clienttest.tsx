@@ -1,22 +1,10 @@
-import {
-  EvalTargetObject,
-  TopicsTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
-} from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
-import { MANAGED_TEMPLATES_CATALOG } from "@/src/features/evals/v2/constants/managedTemplatesCatalog";
-import {
-  TRACE_TRANSCRIPT_DEFAULT_FIELD,
-  variableFieldsForTarget,
-} from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
-import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { getEvaluatorNameStep } from "@/src/features/evals/v2/components/Evaluators/EvaluatorSetupEditor/evaluatorSetupSteps";
 import {
   applyEvaluatorSuggestion,
   getEvaluatorVersionDefinition,
-  getInitialEvaluatorTargetObject,
   restoreEvaluatorVersion,
   shouldOfferRuleAttachment,
 } from "./EvaluatorSetupPage";
@@ -135,117 +123,5 @@ describe("applyEvaluatorSuggestion", () => {
 
     expect(applyEvaluatorSuggestion("Quality judge", setSuggestion)).toBe(true);
     expect(setSuggestion).toHaveBeenCalledWith("Quality judge");
-  });
-});
-
-describe("getInitialEvaluatorTargetObject", () => {
-  const managedDraft = (key: string, traceEvalsAvailable = false) => {
-    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
-      (candidate) => candidate.key === key,
-    );
-    expect(template).toBeDefined();
-    return managedTemplateToEvaluatorSetupDraft(template!, {
-      traceEvalsAvailable,
-    });
-  };
-
-  it("defaults only explicit trace-target managed templates to traces when trace evals are available", () => {
-    for (const key of [
-      "agent-execution-quality",
-      "groundedness",
-      "out-of-scope-request",
-      "required-tools",
-      "tool-call-order",
-    ]) {
-      const draft = managedDraft(key, true);
-      const target = getInitialEvaluatorTargetObject({
-        mode: "create",
-        creationSource: { type: "managed", templateKey: key },
-        initialDraft: draft,
-        traceEvalsAvailable: true,
-      });
-
-      expect(target).toBe(TopicsTargetObject);
-      const store = createEvaluatorSetupStore({
-        initialEvaluator: draft,
-        initialTargetObject: target,
-        mode: "create",
-      });
-      expect(store.getState().targetObject).toBe(TopicsTargetObject);
-
-      if (key === "agent-execution-quality") {
-        expect(
-          variableFieldsForTarget(
-            TopicsTargetObject,
-            store.getState().variableFields,
-          ),
-        ).toEqual({
-          input: {
-            selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
-            jsonSelector: null,
-          },
-        });
-      } else if (key === "out-of-scope-request") {
-        expect(
-          variableFieldsForTarget(
-            TopicsTargetObject,
-            store.getState().variableFields,
-          ),
-        ).toEqual({
-          messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
-        });
-      }
-    }
-  });
-
-  it("keeps observations for observation-scoped, scratch, and trace-disabled templates", () => {
-    expect(
-      getInitialEvaluatorTargetObject({
-        mode: "create",
-        creationSource: {
-          type: "managed",
-          templateKey: "agent-execution-quality",
-        },
-        initialDraft: managedDraft("agent-execution-quality"),
-        traceEvalsAvailable: false,
-      }),
-    ).toBeUndefined();
-
-    for (const key of [
-      "chat-intent",
-      "conversation-signals",
-      "quality-criterion",
-      "topic-decision-model",
-      "pii-leakage",
-      "correctness",
-      "answer-relevance",
-      "context-recall",
-      "all-caps",
-    ]) {
-      expect(
-        getInitialEvaluatorTargetObject({
-          mode: "create",
-          creationSource: { type: "managed", templateKey: key },
-          initialDraft: managedDraft(key),
-          traceEvalsAvailable: true,
-        }),
-      ).toBeUndefined();
-    }
-
-    expect(
-      getInitialEvaluatorTargetObject({
-        mode: "create",
-        creationSource: { type: "scratch" },
-        initialDraft: null,
-        traceEvalsAvailable: true,
-      }),
-    ).toBeUndefined();
-
-    expect(
-      getInitialEvaluatorTargetObject({
-        mode: "edit",
-        initialTargetObject: EvalTargetObject.EVENT,
-      }),
-    ).toBe(EvalTargetObject.EVENT);
   });
 });

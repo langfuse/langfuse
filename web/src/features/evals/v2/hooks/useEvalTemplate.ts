@@ -3,7 +3,6 @@ import { useSession } from "next-auth/react";
 import { useCanViewTraceTranscriptsEvals } from "@/src/features/evals/transcriptEvalsAccess";
 import { evaluatorToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/evaluatorToEvaluatorSetupDraft";
 import { managedEvaluatorTemplateService } from "@/src/features/evals/v2/fns/templateGallery/managedEvaluatorTemplateService";
-import { managedTemplateDefaultsToTraces } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateDefaultsToTraces";
 import { managedTemplateToEvaluatorSetupDraft } from "@/src/features/evals/v2/fns/templateGallery/managedTemplateToEvaluatorSetupDraft";
 import { api } from "@/src/utils/api";
 
@@ -19,7 +18,6 @@ export function useEvalTemplate({
   enabled: boolean;
 }) {
   const session = useSession();
-  const hasSessionData = Boolean(session.data);
   const traceEvalsAvailable = useCanViewTraceTranscriptsEvals(projectId);
   const projectEvaluator = api.evalsV2.get.useQuery(
     { projectId, evaluatorId: evaluatorId ?? "" },
@@ -32,10 +30,9 @@ export function useEvalTemplate({
   // Observations draft before trace-eval access resolves, while keeping the
   // setup form mounted during `session.update()` rechecks that retain data.
   const waitingForTraceAccess = Boolean(
-    managedTemplate &&
-    managedTemplateDefaultsToTraces(managedTemplate) &&
+    managedTemplate?.target === "trace" &&
     session.status === "loading" &&
-    !hasSessionData,
+    !session.data,
   );
   const draft = (() => {
     if (managedTemplate) {

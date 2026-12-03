@@ -335,12 +335,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Required-tools code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
-        "function evaluate(ctx)",
-      )
-      .replaceAll(": string[]", "");
+    const javascript = template.evaluator.source.replace(
+      'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
+      "function evaluate(ctx)",
+    );
     const createEvaluator = new Function(
       `${javascript}\nreturn evaluate;`,
     ) as () => (ctx: {
@@ -434,12 +432,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Tool-call-order code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
-        "function evaluate(ctx)",
-      )
-      .replaceAll(": string[]", "");
+    const javascript = template.evaluator.source.replace(
+      'function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult',
+      "function evaluate(ctx)",
+    );
     const createEvaluator = new Function(
       `${javascript}\nreturn evaluate;`,
     ) as () => (ctx: {
