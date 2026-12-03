@@ -1,7 +1,7 @@
 // Builds the observations query for a chart view config and maps result rows
 // to chart data points.
 
-import { type FilterState, type QueryType } from "@langfuse/shared";
+import { type MappedViewFilter, type TypedQuery } from "@langfuse/shared/query";
 import type { DataPoint } from "@/src/features/widgets/chart-library/chart-props";
 import { getWidgetMissingBucketValue } from "@/src/features/widgets/utils";
 import { type ChartViewConfig } from "../types";
@@ -22,7 +22,7 @@ export const metricField = (config: ChartViewConfig): string =>
   `${config.aggregation}_${getMetric(config.metric).measure}`;
 
 /**
- * Builds the dashboard `QueryType` for a chart-view config over the v4
+ * Builds the typed dashboard query for a chart-view config over the v4
  * observations read path. Mirrors `WidgetForm`'s query construction: a time
  * series carries an auto-granularity `timeDimension`; a categorical chart drops
  * the time dimension and sorts top-N descending; a big number ignores the
@@ -36,10 +36,10 @@ export function buildChartQuery({
   toTimestamp,
 }: {
   config: ChartViewConfig;
-  filters: FilterState;
+  filters: MappedViewFilter[];
   fromTimestamp: Date;
   toTimestamp: Date;
-}): QueryType {
+}): TypedQuery<typeof VIEW, "v2"> {
   const metric = getMetric(config.metric);
   const dimension = getDimension(config.breakdown);
   const isTimeSeries = isTimeSeriesChartType(config.chartType);

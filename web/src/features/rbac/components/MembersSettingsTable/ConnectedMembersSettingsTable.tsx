@@ -18,7 +18,7 @@ import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { useIsGroupsUiEnabled } from "@/src/features/groups/hooks/useIsGroupsUiEnabled";
 import { showSuccessToast } from "@/src/features/notifications/showSuccessToast";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
@@ -224,16 +224,11 @@ export function ConnectedMembersSettingsTable({
   }
 
   return (
-    <CreateProjectMemberDialogController
+    <ConnectedCreateProjectMemberDialogController
       target={{ orgId, project }}
       surface="members_settings"
     >
-      {({
-        hasAccess,
-        hasOnlySingleProjectAccess,
-        isSubmitting,
-        openDialog,
-      }) => (
+      {({ hasAccess, hasOnlySingleProjectAccess, openInviteDialog }) => (
         <MembersSettingsTable
           orgId={orgId}
           project={project}
@@ -342,10 +337,10 @@ export function ConnectedMembersSettingsTable({
                 ? "Add project member"
                 : "Add new member",
               variant: "secondary",
-              loading: isSubmitting,
               hasAccess,
               icon: <PlusIcon size="base" aria-hidden="true" />,
-              onClick: openDialog,
+              "aria-haspopup": "dialog",
+              onClick: (event) => openInviteDialog(event.currentTarget),
             },
             ...(isGroupsEnabled && project && hasOrgCudAccess
               ? [
@@ -366,7 +361,7 @@ export function ConnectedMembersSettingsTable({
           }}
         />
       )}
-    </CreateProjectMemberDialogController>
+    </ConnectedCreateProjectMemberDialogController>
   );
 }
 

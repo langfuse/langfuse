@@ -14,7 +14,10 @@ export interface ValueProposition {
   description: string;
   icon?: IconComponent;
   /** An inline action after the description. */
-  action?: { label: string; onClick: () => void };
+  action?: {
+    label: string;
+    onClick: React.MouseEventHandler<HTMLButtonElement>;
+  };
 }
 
 export interface ActionConfig {
