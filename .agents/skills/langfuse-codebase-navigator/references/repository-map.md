@@ -109,11 +109,6 @@ Repo-local skills in `langfuse/.agents/skills`:
 - `turborepo`: task graph, caching, package-boundary work.
 - `weekly-production-review`: weekly production review across Datadog, incident.io, Linear, and fixes.
 
-Additional web skills in `langfuse/web/.agents/skills`:
-
-- `vercel-react-best-practices`
-- `vercel-composition-patterns`
-
 ## Docs Repo
 
 Start at the sibling checkout `langfuse-docs` in the same parent directory as the current Langfuse repo.
