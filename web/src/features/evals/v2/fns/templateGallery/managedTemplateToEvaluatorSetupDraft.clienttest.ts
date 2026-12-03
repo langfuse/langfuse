@@ -25,22 +25,30 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
     });
   });
 
-  it("prefills the Exact Match code evaluator with TypeScript and Python drafts", () => {
-    const template = MANAGED_TEMPLATES_CATALOG.templates.find(
-      ({ key }) => key === "exact-match",
+  it("prefills every code evaluator template with both TypeScript and Python drafts", () => {
+    const codeTemplates = MANAGED_TEMPLATES_CATALOG.templates.filter(
+      (template) => template.evaluator.type === "CODE",
     );
-    expect(template).toBeDefined();
+    expect(codeTemplates.map(({ key }) => key)).toEqual([
+      "all-caps",
+      "exact-match",
+      "keyword-match",
+      "required-tools",
+      "tool-call-order",
+    ]);
 
-    const draft = managedTemplateToEvaluatorSetupDraft(template!);
-    expect(draft).toMatchObject({
-      name: "Check if Output Is an Exact Match",
-      definition: {
-        type: "CODE",
-        sourceCodeLanguage: "TYPESCRIPT",
-      },
-    });
-    expect(draft.sourceCodeDrafts?.TYPESCRIPT).toContain('name: "Exact match"');
-    expect(draft.sourceCodeDrafts?.PYTHON).toContain('name="Exact match"');
+    for (const template of codeTemplates) {
+      const draft = managedTemplateToEvaluatorSetupDraft(template, {
+        traceEvalsAvailable: template.target === "trace",
+      });
+      expect(draft.definition.type, template.key).toBe("CODE");
+      expect(draft.sourceCodeDrafts?.TYPESCRIPT, template.key).toContain(
+        "function evaluate(",
+      );
+      expect(draft.sourceCodeDrafts?.PYTHON, template.key).toContain(
+        "def evaluate(",
+      );
+    }
   });
 
   it("maps agent-execution-quality to the entire threads column when trace evals are available", () => {
