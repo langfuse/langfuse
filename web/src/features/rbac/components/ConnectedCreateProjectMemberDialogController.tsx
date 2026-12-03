@@ -13,6 +13,7 @@ import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAcces
 import { getSeatState } from "@/src/features/rbac/fns/getSeatState";
 import type { MemberInviteSurface } from "@/src/features/rbac/types/memberInviteAnalytics";
 import { api } from "@/src/utils/api";
+import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
 
 type ConnectedCreateProjectMemberDialogControllerProps = {
   /** The organization and project to invite to. */
@@ -35,7 +36,27 @@ type ConnectedCreateProjectMemberDialogControllerProps = {
  * The whole invite flow behind any trigger: access, seats, the request and
  * its events. The caller supplies the trigger when opening the dialog.
  */
-export function ConnectedCreateProjectMemberDialogController({
+export function ConnectedCreateProjectMemberDialogController(
+  props: Omit<ConnectedCreateProjectMemberDialogControllerProps, "target"> &
+    Partial<Pick<ConnectedCreateProjectMemberDialogControllerProps, "target">>,
+) {
+  if (!props.target) return <RouteInviteDialogController {...props} />;
+  return <TargetedInviteDialogController {...props} target={props.target} />;
+}
+
+function RouteInviteDialogController(
+  props: Omit<ConnectedCreateProjectMemberDialogControllerProps, "target">,
+) {
+  const { organization, project } = useQueryProjectOrOrganization();
+  return (
+    <TargetedInviteDialogController
+      {...props}
+      target={{ orgId: organization?.id ?? "", project: project ?? undefined }}
+    />
+  );
+}
+
+function TargetedInviteDialogController({
   target,
   surface,
   defaultOrgRole,

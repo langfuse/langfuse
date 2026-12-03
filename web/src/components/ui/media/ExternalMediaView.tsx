@@ -3,7 +3,7 @@ import type { MediaContentType } from "@/src/features/media/validation";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
 import { MediaFileView } from "./MediaFileView";
 import { type MediaDescriptor } from "./mediaUtils";
-import { useResolvedExternalMedia } from "./useResolvedExternalMedia";
+import { useInlineExternalMedia } from "./useResolvedExternalMedia";
 
 const PREVIEW_AUTO_EXPAND_MAX_BYTES = 50 * 1024 * 1024;
 
@@ -31,9 +31,7 @@ function ProjectExternalMediaView({
 }
 
 function EnabledExternalMediaView({ descriptor }: ExternalMediaViewProps) {
-  const { status, url, contentLength } = useResolvedExternalMedia(descriptor, {
-    enabled: true,
-  });
+  const { status, url, contentLength } = useInlineExternalMedia(descriptor);
 
   if (status === "idle" || status === "error") {
     return <ExternalMediaFallback uri={descriptor.uri} />;
