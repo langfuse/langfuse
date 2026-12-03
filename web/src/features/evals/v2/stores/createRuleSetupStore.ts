@@ -1,6 +1,7 @@
 import {
   EvalTargetObject,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  EvalTemplateTypeEnum,
+  findUnreadableVariables,
   validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
@@ -10,6 +11,7 @@ import { createStore } from "zustand/vanilla";
 import type {
   RuleDraft,
   RuleSetupStore,
+  RuleSetupStoreState,
   RuleTargetObject,
 } from "@/src/features/evals/v2/types/rules";
 
@@ -55,10 +57,9 @@ export function createRuleSetupStore(
               ? defaultFilterFor(targetObject)
               : filtersAcceptedBy(targetObject, state.filter),
           assignments: state.assignments.map((assignment) =>
-            assignment.variableMapping?.some(
-              ({ selectedColumnId }) =>
-                selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
-            )
+            assignment.variableMapping &&
+            findUnreadableVariables(assignment.variableMapping, targetObject)
+              .length > 0
               ? { ...assignment, variableMapping: null }
               : assignment,
           ),
@@ -96,4 +97,21 @@ export function isRuleDraftDirty(
       assignments: state.assignments,
     }) !== JSON.stringify(state.initialDraft)
   );
+}
+
+/**
+ * Judge and decision-model assignments whose effective mapping reads columns
+ * the target does not provide. Code evaluators have no mapping to check.
+ */
+export function findUnreadableAssignments(
+  state: Pick<RuleSetupStoreState, "assignments" | "targetObject">,
+) {
+  return state.assignments.flatMap((assignment) => {
+    if (assignment.evaluatorType === EvalTemplateTypeEnum.CODE) return [];
+    const variables = findUnreadableVariables(
+      assignment.variableMapping ?? assignment.defaultVariableMapping,
+      state.targetObject,
+    );
+    return variables.length > 0 ? [{ ...assignment, variables }] : [];
+  });
 }
