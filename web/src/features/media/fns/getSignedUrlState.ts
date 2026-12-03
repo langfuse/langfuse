@@ -12,6 +12,8 @@ const MAX_RENEWAL_MARGIN_MS = 30_000;
  * Expiry is measured on the browser clock from `dataUpdatedAt` plus the
  * server-reported lifetime, so server/browser clock skew cannot flip it. The
  * early margin absorbs network latency and leaves time to click the link.
+ * An expiring URL reads as `loading`, not `error`: callers renew it with
+ * `refreshIfNeeded` before they need it.
  */
 export function getSignedUrlState(
   query: SignedUrlQuery,
@@ -43,7 +45,7 @@ export function getSignedUrlState(
   if (!enabled || !projectId) return { status: "idle", refreshIfNeeded };
   if (isUnusable()) {
     return {
-      status: query.isFetching ? "loading" : "error",
+      status: query.isError && !query.isFetching ? "error" : "loading",
       refreshIfNeeded,
     };
   }

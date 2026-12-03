@@ -1,3 +1,4 @@
+import { useEffect, useEffectEvent } from "react";
 import { useHasExternalMediaStorageAccess } from "@/src/ee/features/external-media-storage/hooks/useHasExternalMediaStorageAccess";
 import type { MediaContentType } from "@/src/features/media/validation";
 import useProjectIdFromURL from "@/src/hooks/useProjectIdFromURL";
@@ -31,9 +32,17 @@ function ProjectExternalMediaView({
 }
 
 function EnabledExternalMediaView({ descriptor }: ExternalMediaViewProps) {
-  const { status, url, contentLength } = useResolvedExternalMedia(descriptor, {
-    enabled: true,
+  const { status, url, contentLength, refreshIfNeeded } =
+    useResolvedExternalMedia(descriptor, { enabled: true });
+  const renewExpiringUrl = useEffectEvent(() => {
+    refreshIfNeeded().catch(() => undefined);
   });
+
+  // Unlike media chips, inline previews have no peek whose opening renews the
+  // signed URL, so they renew it once a render finds it expiring.
+  useEffect(() => {
+    if (status === "loading") renewExpiringUrl();
+  }, [status]);
 
   if (status === "idle" || status === "error") {
     return <ExternalMediaFallback uri={descriptor.uri} />;
