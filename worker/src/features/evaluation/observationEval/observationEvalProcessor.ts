@@ -18,7 +18,7 @@ import {
   getTraceCodeEvalVariableMapping,
   observationForEvalSchema,
   observationVariableMappingList,
-  traceVariableMapping,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   type EvalTemplateWithType,
   canRunEvalRule,
 } from "@langfuse/shared";
@@ -407,7 +407,10 @@ function observationTarget(params: {
       const parsedMapping =
         observationVariableMappingList.parse(variableMapping);
       const threadsVariables = parsedMapping
-        .filter((mapping) => traceVariableMapping.safeParse(mapping).success)
+        .filter(
+          ({ selectedColumnId }) =>
+            selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
+        )
         .map(({ templateVariable }) => `"${templateVariable}"`);
       if (threadsVariables.length > 0) {
         throw new UnrecoverableEvalFailureError(
