@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-use-before-define */
 import { type NextApiRequest } from "next";
 import { type Span } from "@opentelemetry/api";
 
@@ -48,6 +47,47 @@ const orgIdHeader = "langfuse-organization-id";
 
 /** projectIdHeader selects the target project for keys without a bound project. */
 const projectIdHeader = "langfuse-project-id";
+
+/** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
+export type EnforceAuthParams = {
+  req: NextApiRequest;
+  action: ApiAction;
+  allowInAppAgentKey?: boolean;
+  isAdminApiKeyAuthAllowed?: boolean;
+};
+
+/** AuthorizeResourceParams is the per-item action and the resource it targets, checked against the request's context. */
+export type AuthorizeResourceParams = {
+  ctx: AuthorizationContext | undefined;
+  action: ApiAction;
+  resource: Resource;
+};
+
+/** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
+export type ApiAction = Action | typeof __dangerouslySkipAuthz;
+
+/** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
+type AccessResult = Success & {
+  scope: ApiAccessScope;
+  ctx: AuthorizationContext;
+};
+
+/** EnforceAuthResult is the authorized scope, or the typed error the route renders. */
+export type EnforceAuthResult =
+  | AccessResult
+  | ErrorResult<
+      | UnauthorizedError
+      | InternalServerError
+      | ForbiddenError
+      | LangfuseNotFoundError
+      | ServiceUnavailableError
+    >;
+
+/** ResolvedOrg is org target resolution's success outcome. */
+type ResolvedOrg = Success & { orgId: string };
+
+/** ResolvedProject is project target resolution's success outcome. */
+type ResolvedProject = Success & { projectId: string };
 
 /** enforceAuth authenticates the request and authorizes the action for the given endpoint, or only resolves context when the route skips authz (combines authz and authn). */
 export async function enforceAuth({
@@ -176,6 +216,11 @@ function enforceOrgAuthz(
   return access(context, org.orgId);
 }
 
+/** ownsProject reports whether the project belongs to one of the key's organizations. */
+const ownsProject = (principal: Principal, projectId: string) =>
+  "organizations" in principal &&
+  principal.organizations.some((o) => o.projectIds.includes(projectId));
+
 /** enforceProjectAuthz resolves, authorizes, and scopes a project-scoped api-key request against its bound org; an organization key naming a project outside its org is told the project does not exist, as the route handlers do. */
 function enforceProjectAuthz(
   context: AuthorizationContext,
@@ -273,11 +318,6 @@ async function lookupProjectOrgId(
   }
 }
 
-/** ownsProject reports whether the project belongs to one of the key's organizations. */
-const ownsProject = (principal: Principal, projectId: string) =>
-  "organizations" in principal &&
-  principal.organizations.some((o) => o.projectIds.includes(projectId));
-
 /** getBoundOrgId returns the org an api key is bound to. */
 function getBoundOrgId(context: AuthorizationContext): string | undefined {
   if (context.principal.kind !== "apiKey") return undefined;
@@ -364,47 +404,6 @@ function access(
     ctx: context,
   };
 }
-
-/** EnforceAuthParams is the request, the connection action, and the request's key-kind opt-ins. */
-export type EnforceAuthParams = {
-  req: NextApiRequest;
-  action: ApiAction;
-  allowInAppAgentKey?: boolean;
-  isAdminApiKeyAuthAllowed?: boolean;
-};
-
-/** AuthorizeResourceParams is the per-item action and the resource it targets, checked against the request's context. */
-export type AuthorizeResourceParams = {
-  ctx: AuthorizationContext | undefined;
-  action: ApiAction;
-  resource: Resource;
-};
-
-/** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
-export type ApiAction = Action | typeof __dangerouslySkipAuthz;
-
-/** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
-type AccessResult = Success & {
-  scope: ApiAccessScope;
-  ctx: AuthorizationContext;
-};
-
-/** EnforceAuthResult is the authorized scope, or the typed error the route renders. */
-export type EnforceAuthResult =
-  | AccessResult
-  | ErrorResult<
-      | UnauthorizedError
-      | InternalServerError
-      | ForbiddenError
-      | LangfuseNotFoundError
-      | ServiceUnavailableError
-    >;
-
-/** ResolvedOrg is org target resolution's success outcome. */
-type ResolvedOrg = Success & { orgId: string };
-
-/** ResolvedProject is project target resolution's success outcome. */
-type ResolvedProject = Success & { projectId: string };
 
 /** @internal */
 export const __test = {
