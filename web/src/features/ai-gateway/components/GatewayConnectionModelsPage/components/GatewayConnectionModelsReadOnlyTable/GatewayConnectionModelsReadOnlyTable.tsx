@@ -181,6 +181,7 @@ export function GatewayConnectionModelsReadOnlyTable({
   return (
     <TableCard
       tableName="gateway-connection-models-read-only"
+      maxHeight="container"
       columns={columns}
       data={{ status: "success", data: rows }}
       orderBy={orderBy}

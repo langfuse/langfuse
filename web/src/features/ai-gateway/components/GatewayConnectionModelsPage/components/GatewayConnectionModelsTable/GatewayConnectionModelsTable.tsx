@@ -513,6 +513,7 @@ export const GatewayConnectionModelsTable = memo(
           ) : null}
           <TableCard
             tableName="gateway-connection-models"
+            maxHeight="container"
             columns={columns}
             data={{ status: "success", data: rows }}
             orderBy={orderBy}
