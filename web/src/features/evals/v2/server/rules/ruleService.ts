@@ -40,6 +40,7 @@ import type {
   UpdateRuleInput,
 } from "./ruleTypes";
 import * as evaluatorRepository from "../evaluators/evaluatorRepository";
+import type { EvaluatorDefinition } from "../evaluators/evaluatorTypes";
 import {
   assertActiveRuleLimitNotExceeded,
   assertEnabledRuleHasAssignments,
@@ -47,6 +48,7 @@ import {
 import * as repository from "./ruleRepository";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
+import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
@@ -957,6 +959,51 @@ export class RuleService {
       }
     }
   }
+}
+
+/** Rejects an evaluator mapping that enabled rules inheriting it can't read. */
+export async function assertInheritingRulesCanReadMapping(params: {
+  prisma: repository.RulePrisma;
+  projectId: string;
+  evaluatorId: string;
+  definition: EvaluatorDefinition;
+  visibility?: repository.RuleVisibility;
+}) {
+  const { definition } = params;
+  if (definition.type === EvalTemplateType.CODE) return;
+  // Every rule is checked; visibility only decides which names the error may show.
+  const assignments = await repository.listRulesForEvaluator({
+    prisma: params.prisma,
+    projectId: params.projectId,
+    evaluatorId: params.evaluatorId,
+    visibility: { includeTraceTranscriptRules: true },
+  });
+  const brokenRules = rulesNeedingOverride(
+    prepareModernRuleVariableMapping(
+      definition.variableMapping,
+      definition.type,
+    ).defaultVariableMapping,
+    assignments.filter(
+      ({ evaluationRule }) =>
+        evaluationRule.enabled &&
+        !isLegacyEvalTarget(evaluationRule.targetObject),
+    ),
+  );
+  if (brokenRules.length === 0) return;
+  const visibleNames = brokenRules.flatMap(({ name, targetObject }) =>
+    targetObject === TopicsTargetObject &&
+    !params.visibility?.includeTraceTranscriptRules
+      ? []
+      : [`"${name}"`],
+  );
+  const hiddenCount = brokenRules.length - visibleNames.length;
+  const ruleList =
+    visibleNames.length === 0
+      ? ""
+      : `: ${visibleNames.join(", ")}${hiddenCount > 0 ? ` and ${hiddenCount} more` : ""}`;
+  throw new InvalidRequestError(
+    `This variable mapping breaks enabled rules that inherit it${ruleList}. Set an override mapping on each rule, or disable or detach it, then save again.`,
+  );
 }
 
 type StoredRule = NonNullable<Awaited<ReturnType<typeof repository.findRule>>>;
