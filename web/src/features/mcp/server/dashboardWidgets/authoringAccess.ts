@@ -10,10 +10,12 @@ export async function getDashboardUser(
   action: "dashboards:read" | "dashboards:CUD" = "dashboards:CUD",
 ) {
   if (!context.inAppAgent) return undefined;
+  const projectId = context.projectId;
+  if (!projectId) return undefined;
   const key = await prisma.apiKey.findFirst({
     where: {
       id: context.apiKeyId,
-      projectId: context.projectId,
+      projectId,
       isInAppAgentKey: true,
     },
     select: {
@@ -32,7 +34,7 @@ export async function getDashboardUser(
       orgId: context.orgId,
       userId: user.id,
       organization: {
-        projects: { some: { id: context.projectId, deletedAt: null } },
+        projects: { some: { id: projectId, deletedAt: null } },
       },
     },
     select: {
@@ -45,7 +47,7 @@ export async function getDashboardUser(
       { policies: [await getPoliciesForUser(prisma, user.id)] },
       OrganizationId(context.orgId),
       action,
-      ProjectId(context.projectId),
+      ProjectId(projectId),
     ).success
   )
     return undefined;
