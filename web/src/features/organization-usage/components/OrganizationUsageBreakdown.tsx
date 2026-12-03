@@ -12,7 +12,7 @@ import { DEFAULT_MAX_RENDERED_SERIES } from "@/src/features/widgets/chart-librar
 import {
   VisualizationFrame,
   type Visualization,
-} from "@/src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame";
+} from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import {
   useLargeDatasetGuard,
   LARGE_DATASET_CONFIRMATION,

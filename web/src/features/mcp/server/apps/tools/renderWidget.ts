@@ -5,6 +5,7 @@ import {
   InvalidRequestError,
   isoDateTime,
   LangfuseNotFoundError,
+  widgetDefinitionSaveSchema,
 } from "@langfuse/shared";
 import {
   getResultUnit,
@@ -30,7 +31,7 @@ import {
 } from "@/src/features/widgets/server/public-dashboard-widget-service";
 import { sanitizePivotTableDefaultSort } from "@/src/features/widgets/utils";
 import {
-  PostUnstableDashboardWidgetBody,
+  ClassicDashboardWidgetBody,
   type PostUnstableDashboardWidgetBodyType,
 } from "@/src/features/public-api/types/unstable-dashboard-widgets";
 import { defineTool } from "../../../core/define-tool";
@@ -53,6 +54,7 @@ import {
 } from "../../dashboardWidgets/tools/createDashboardWidget";
 import { WIDGET_APP_RESOURCE_URI } from "../resources";
 import { summarizeWidget } from "./widgetSummary";
+import { renderRichWidget } from "./renderRichWidget";
 import {
   DEFAULT_WIDGET_TIME_RANGE,
   WIDGET_TIME_RANGES,
@@ -96,6 +98,24 @@ const renderOptions = {
 const RenderWidgetBaseSchema = CreateDashboardWidgetBaseSchema.partial().extend(
   {
     ...renderOptions,
+    definition: z
+      .object({
+        schemaVersion: z
+          .literal(1)
+          .describe(
+            "Version of the complete widget definition contract, shared by every kind.",
+          ),
+        kind: z.enum(["multiQuery", "markdown"]),
+        config: z
+          .looseObject({})
+          .describe(
+            "Markdown has title and content. A chart has title, description, queries, display and optional formulas. Use getDashboardWidgetGuide when available for schema and examples; there are no tabs.",
+          ),
+      })
+      .optional()
+      .describe(
+        "Render a single chart with multiple queries or Markdown without saving. No classic fields are needed when definition is supplied.",
+      ),
     name: z
       .string()
       .optional()
@@ -109,8 +129,11 @@ const RenderWidgetBaseSchema = CreateDashboardWidgetBaseSchema.partial().extend(
   },
 );
 
-const RenderWidgetInputSchema = PostUnstableDashboardWidgetBody.partial()
-  .extend(renderOptions)
+const RenderWidgetInputSchema = ClassicDashboardWidgetBody.partial()
+  .extend({
+    ...renderOptions,
+    definition: widgetDefinitionSaveSchema.optional(),
+  })
   .superRefine((input, ctx) => {
     if (
       (input.fromTimestamp === undefined) !==
@@ -132,7 +155,7 @@ const RenderWidgetInputSchema = PostUnstableDashboardWidgetBody.partial()
         message: "toTimestamp must be after fromTimestamp",
       });
     }
-    if (input.widgetId) return;
+    if (input.widgetId || input.definition) return;
     if (!input.view) {
       ctx.addIssue({
         code: "custom",
@@ -175,7 +198,11 @@ const loadSavedWidget = async (widgetId: string, context: ServerContext) => {
   if (!widget) {
     throw new LangfuseNotFoundError(`Dashboard widget ${widgetId} not found`);
   }
-  return toPublicWidgetInput(widget);
+  if (widget.invalid)
+    throw new InvalidRequestError(
+      "This widget has an unsupported configuration and cannot be rendered",
+    );
+  return { ...toPublicWidgetInput(widget), definition: widget.definition };
 };
 
 /**
@@ -205,7 +232,7 @@ const adHocWidget = (input: RenderWidgetInput) => {
   }
 };
 
-type ChartedWidget = Awaited<ReturnType<typeof loadSavedWidget>>;
+type ChartedWidget = ReturnType<typeof toPublicWidgetInput>;
 
 type TimeWindow = {
   /** The range as requested: a relative preset or a custom window. */
@@ -428,8 +455,9 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
   name: RENDER_WIDGET_TOOL_NAME,
   action: "metrics:read",
   description: [
-    "Render a Langfuse chart inline in the chat: a big number, a time series, a breakdown, a table or a histogram.",
+    "Render a saved Langfuse widget, including multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
     "Use it whenever a metrics question is better answered visually, e.g. 'what is our average cost?', 'latency by model this week', or to show a saved dashboard widget (pass widgetId).",
+    "For an unsaved multi-query chart or Markdown, pass definition with version, kind and config; it is rendered without saving. When available, read getDashboardWidgetGuide for examples and use saveDashboardWidget to save the same definition.",
     "For an ad-hoc chart pass a widget definition in the same shape as createDashboardWidget (view, metrics with agg, dimensions, filters, chartType, chartConfig); it is rendered, not saved. To save the chart, pass the same arguments to createDashboardWidget.",
     "Pick the time range with timeRange, or a custom window with fromTimestamp and toTimestamp, and call the tool again for another range. The text result summarizes the chart (totals, peaks, latest values per series) and links to Langfuse; no follow-up query is needed to describe it.",
   ].join(" "),
@@ -447,13 +475,43 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
         "mcp.widget_time_range": input.timeRange,
       },
       fn: async () => {
+        const window = resolveTimeWindow(input, context);
+        const sourceUrl = new URL(
+          input.widgetId
+            ? buildDashboardWidgetUrl({
+                projectId: context.projectId,
+                widgetId: input.widgetId,
+              })
+            : buildDashboardsUrl({ projectId: context.projectId }),
+        );
+        sourceUrl.searchParams.set(
+          "dateRange",
+          `${window.fromTimestamp.getTime()}-${window.toTimestamp.getTime()}`,
+        );
+        const url = sourceUrl.toString();
+        if (!input.widgetId && input.definition) {
+          return renderRichWidget({
+            definition: input.definition,
+            projectId: context.projectId,
+            window,
+            url,
+          });
+        }
         const widget = input.widgetId
           ? await loadSavedWidget(input.widgetId, context)
           : adHocWidget(input);
+        if ("definition" in widget && widget.definition != null) {
+          return renderRichWidget({
+            widget,
+            definition: widget.definition,
+            projectId: context.projectId,
+            window,
+            url,
+          });
+        }
         if (widget.metrics.length === 0) {
           throw new InvalidRequestError("The widget has no metrics");
         }
-        const window = resolveTimeWindow(input, context);
         const filters = await resolveFilters(widget, context.projectId, window);
         const query = buildRenderQuery(widget, filters, window);
         const rows = await runQuery(query, context.projectId);
@@ -462,12 +520,7 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
           rows,
           window,
           rowLimit: query.chartConfig?.row_limit,
-          url: input.widgetId
-            ? buildDashboardWidgetUrl({
-                projectId: context.projectId,
-                widgetId: input.widgetId,
-              })
-            : buildDashboardsUrl({ projectId: context.projectId }),
+          url,
         });
       },
     }),

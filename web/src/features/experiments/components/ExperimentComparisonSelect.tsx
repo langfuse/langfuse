@@ -1,5 +1,5 @@
 import { type ComponentProps, useState } from "react";
-import { ControlledMultiSelectTagInput } from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { MAX_SELECTED_EXPERIMENTS } from "@/src/features/experiments/constants/comparison";
 
 type TagInputProps = ComponentProps<
@@ -39,7 +39,7 @@ export function ExperimentComparisonSelect({
         },
       }}
       groups={groups}
-      label="Compare"
+      prefix={{ label: "Compare" }}
       dropdownWidth="extra-wide"
       search={{
         placeholder: "Search experiments...",

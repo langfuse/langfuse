@@ -47,6 +47,7 @@
 # RBAC and entitlements
 /packages/shared/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
+/web/src/features/rbac/components/
 /web/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/server/entitlements/ @marksalpeter @jordibosch20 @Steffen911
@@ -83,29 +84,34 @@
 /web/src/ee/features/multi-tenant-sso/ @jordibosch20 @Steffen911 @marksalpeter
 
 # Query builder: code that applies the project_id (tenant isolation) filter.
-/packages/shared/src/features/query/server/queryBuilder.ts @niklassemmler @Steffen911
-/packages/shared/src/server/queries/clickhouse-sql/event-query-builder.ts @niklassemmler @Steffen911
+/packages/shared/src/features/query/server/queryBuilder.ts @niklassemmler
+/packages/shared/src/server/queries/clickhouse-sql/event-query-builder.ts @niklassemmler
 
 # Query AST: the tenancy pass, what it relies on, and the core compile path.
-# Helpers (extensions.ts), the schema registry, type checks and tests stay
-# open. Every registry table is tenanted; an opt-out lives in tenancy.ts, so
+# Helpers (extensions.ts), the schema registry, the function allowlist, type
+# checks and tests stay open, except the golden SQL baselines below. Every registry table is tenanted; an opt-out lives in tenancy.ts, so
 # schema.ts edits cannot drop the project scope.
-/packages/shared/src/server/query-ast/tenancy.ts @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/query-ast/tenancy.ts @niklassemmler
 # Passes that rewrite relations around tenancy: routing renames tables before
 # it, dedup rebuilds the FROM after it and re-stamps the tree.
-/packages/shared/src/server/query-ast/eventsRouting.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/dedup.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/relations.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/transformer.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/nodes.ts @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/query-ast/eventsRouting.ts @niklassemmler
+/packages/shared/src/server/query-ast/dedup.ts @niklassemmler
+/packages/shared/src/server/query-ast/relations.ts @niklassemmler
+/packages/shared/src/server/query-ast/transformer.ts @niklassemmler
+/packages/shared/src/server/query-ast/nodes.ts @niklassemmler
 # Passes that keep relation names unambiguous for the tenancy pass
-/packages/shared/src/server/query-ast/ctes.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/schemaReferences.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/shadowing.ts @niklassemmler @sumerman @Steffen911
-# Function allowlist: some ClickHouse functions read tables (dictGet, url, file)
-/packages/shared/src/server/query-ast/functions.ts @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/query-ast/ctes.ts @niklassemmler
+/packages/shared/src/server/query-ast/schemaReferences.ts @niklassemmler
+/packages/shared/src/server/query-ast/shadowing.ts @niklassemmler
+# Function guard: the enforcement of the allowlist and the denylist of
+# functions that read tables or server state. The allowlist data in
+# functions.ts stays open, so benign functions need no review.
+/packages/shared/src/server/query-ast/functionGuard.ts @niklassemmler
 # Entry points, pass list and dialect compiler (refuses unstamped trees and raw SQL)
-/packages/shared/src/server/query-ast/compile.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/compiler.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/dialect.ts @niklassemmler @sumerman @Steffen911
-/packages/shared/src/server/query-ast/DECISIONS.md @niklassemmler @sumerman @Steffen911
+/packages/shared/src/server/query-ast/compile.ts @niklassemmler
+/packages/shared/src/server/query-ast/compiler.ts @niklassemmler
+/packages/shared/src/server/query-ast/dialect.ts @niklassemmler
+# Golden SQL baselines: a changed expected SQL is a scope change, so it needs an owner
+/packages/shared/src/server/query-ast/tenancy.golden.test.ts @niklassemmler
+/packages/shared/src/server/repositories/events.golden.test.ts @niklassemmler
+/packages/shared/src/server/repositories/__snapshots__/events.golden.test.ts.snap @niklassemmler

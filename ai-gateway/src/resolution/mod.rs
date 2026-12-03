@@ -25,6 +25,7 @@ use std::{
 const RESOLVE_PATH: &str = "/api/internal/ai-gateway/v1/resolve";
 const MODELS_PATH: &str = "/api/internal/ai-gateway/v1/models";
 const SPEND_LIMIT_ALERTS_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-alerts";
+const SPEND_LIMIT_USAGE_PATH: &str = "/api/internal/ai-gateway/v1/spend-limit-usage";
 
 /// A limit threshold a request reached, identified as resolve returned it.
 #[derive(Debug, serde::Serialize)]
@@ -68,6 +69,7 @@ pub struct ControlPlaneConfig {
     service_key: SecretString,
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
+    spend_usage_limits: ControlPlaneLimits,
 }
 
 impl ControlPlaneConfig {
@@ -131,6 +133,12 @@ impl ControlPlaneConfig {
             models_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(30),
                 max_response_bytes: 10 * 1024 * 1024,
+            },
+            // Per attempt. Sums every gateway event since a total limit started
+            // counting, which takes longer than resolving; it runs about once per idle limit.
+            spend_usage_limits: ControlPlaneLimits {
+                timeout: Duration::from_secs(10),
+                max_response_bytes: 1024,
             },
         })
     }
@@ -281,6 +289,65 @@ impl ControlPlaneClient {
         self.execute_retrying_once(request, self.config.resolve_limits)
             .await
             .map(drop)
+    }
+
+    /// The USD Langfuse recorded against one of the gateway key's total limits since its
+    /// counting start, to restore the limit's counter after it expired. Retried once. `api_format`
+    /// is the request's, so Web reads the key's limits as resolve returned them.
+    ///
+    /// # Errors
+    /// Returns the same sanitized errors as [`Self::resolve`].
+    pub(crate) async fn spend_limit_usage(
+        &self,
+        gateway_key: &str,
+        api_format: ApiFormat,
+        limit_id: &str,
+        counting_started_at: i64,
+        request_id: &str,
+    ) -> Result<f64, ResolutionError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Usage {
+            spent_usd: f64,
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ResolutionError::Unavailable)?;
+        let body = serde_json::to_vec(&serde_json::json!({
+            "apiFormat": api_format,
+            "limitId": limit_id,
+            "countingStartedAt": counting_started_at,
+        }))
+        .map_err(|_| ResolutionError::Configuration)?;
+        let request = self
+            .authenticated_request(
+                Method::POST,
+                self.config.endpoint(SPEND_LIMIT_USAGE_PATH),
+                gateway_key,
+                timestamp.as_secs(),
+                request_id,
+            )?
+            .header(CONTENT_TYPE, "application/json")
+            .body(body);
+        let retry = request.try_clone();
+        let limits = self.config.spend_usage_limits;
+        // Only reads, so a timed-out or failed attempt is retried once, unlike resolve.
+        let body = match (self.execute(request, limits, &mut |_| Ok(())).await, retry) {
+            (
+                Err(
+                    ResolutionError::Timeout
+                    | ResolutionError::Transport
+                    | ResolutionError::Unavailable,
+                ),
+                Some(retry),
+            ) => self.execute(retry, limits, &mut |_| Ok(())).await,
+            (result, _) => result,
+        }?;
+        serde_json::from_slice::<Usage>(&body)
+            .ok()
+            .map(|usage| usage.spent_usd)
+            .filter(|usd| usd.is_finite() && *usd >= 0.0)
+            .ok_or(ResolutionError::InvalidResponse)
     }
 
     async fn resolve_at(

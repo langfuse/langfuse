@@ -1,10 +1,11 @@
 /* eslint-disable @repo/no-style-props */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
+import type { PresetSelectionActions } from "./home-preset-registry";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
 import { useDashboardCardTabs } from "@/src/features/dashboard/hooks/useDashboardCardTabs";
 import { type DataPoint } from "@/src/features/widgets/chart-library/chart-props";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { WidgetChartCard } from "@/src/features/widgets/components/WidgetChartCard";
 import { isChartDataEmpty } from "@/src/features/widgets/chart-library/isChartDataEmpty";
@@ -18,6 +19,7 @@ const MAX_BARS = 20;
 
 export const UserConsumptionCard = ({
   actions,
+  actionsForSelection,
   className,
   projectId,
   globalFilterState,
@@ -28,6 +30,7 @@ export const UserConsumptionCard = ({
   schedulerId,
 }: {
   actions?: DataCardActions;
+  actionsForSelection?: PresetSelectionActions;
   className?: string;
   projectId: string;
   globalFilterState: FilterState;
@@ -37,8 +40,7 @@ export const UserConsumptionCard = ({
   metricsVersion: ViewVersion;
   schedulerId?: string;
 }) => {
-  const userCostQuery: QueryType = {
-    view: "observations",
+  const userCostQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "userId" }],
     metrics: [
       { measure: "totalCost", aggregation: "sum" },
@@ -61,7 +63,7 @@ export const UserConsumptionCard = ({
       type: "HORIZONTAL_BAR",
       row_limit: MAX_BARS,
     },
-  };
+  });
 
   const user = useScheduledDashboardExecuteQuery(
     {
@@ -83,28 +85,21 @@ export const UserConsumptionCard = ({
   const isV2 = metricsVersion === "v2";
   const countField = isV2 ? "uniq_traceId" : "count_count";
 
-  const traceViewBase = traceViewQuery({ metricsVersion, globalFilterState });
-  const traceMetric = traceViewBase.metrics[0] ?? {
-    aggregation: "count",
-    measure: "count",
-  };
-  const traceCountQuery: QueryType = {
-    ...traceViewBase,
-    dimensions: [{ field: "userId" }],
-    timeDimension: null,
-    fromTimestamp: fromTimestamp.toISOString(),
-    toTimestamp: toTimestamp.toISOString(),
-    orderBy: [
-      {
-        field: `${traceMetric.aggregation}_${traceMetric.measure}`,
-        direction: "desc",
+  const traceCountQuery = traceViewQuery({
+    metricsVersion,
+    globalFilterState,
+    query: {
+      dimensions: [{ field: "userId" }],
+      timeDimension: null,
+      fromTimestamp: fromTimestamp.toISOString(),
+      toTimestamp: toTimestamp.toISOString(),
+      orderBy: [{ field: countField, direction: "desc" }],
+      chartConfig: {
+        type: "HORIZONTAL_BAR",
+        row_limit: MAX_BARS,
       },
-    ],
-    chartConfig: {
-      type: "HORIZONTAL_BAR",
-      row_limit: MAX_BARS,
     },
-  };
+  });
 
   const traces = useScheduledDashboardExecuteQuery(
     {
@@ -189,7 +184,7 @@ export const UserConsumptionCard = ({
     <div className={cn(className, "h-full")}>
       <WidgetChartCard
         chartType="HORIZONTAL_BAR"
-        actions={actions}
+        actions={actionsForSelection?.({ activeTab: tabs.value }) ?? actions}
         title="User consumption"
         tabs={tabs}
         content={(() => {

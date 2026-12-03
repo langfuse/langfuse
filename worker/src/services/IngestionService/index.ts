@@ -461,8 +461,11 @@ export class IngestionService {
       experiment_item_expected_output: eventData.experimentItemExpectedOutput,
       experiment_item_metadata_names:
         eventData.experimentItemMetadataNames ?? [],
-      experiment_item_metadata_values:
-        eventData.experimentItemMetadataValues ?? [],
+      // Evaluation reads these values from this record, so a null is the
+      // empty string ClickHouse stores for it.
+      experiment_item_metadata_values: (
+        eventData.experimentItemMetadataValues ?? []
+      ).map((value) => value ?? ""),
 
       // System timestamps
       created_at: now,

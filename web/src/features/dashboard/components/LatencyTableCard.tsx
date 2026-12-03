@@ -12,7 +12,13 @@ import {
 import { formatIntervalSeconds } from "@/src/utils/dates";
 
 import { cn } from "@/src/utils/tailwind";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import {
+  dashboardQuery,
+  type QueryType,
+  type SharedQueryParts,
+  type TypedQuery,
+  type ViewVersion,
+} from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 
@@ -46,13 +52,29 @@ const LATENCY_TABLE_KINDS: Record<
       fromTimestamp,
       toTimestamp,
       metricsVersion,
-    ) => ({
+    ) => {
+      // The percentile columns, window and order both versions share
+      const latencyPercentiles = {
+        metrics: [
+          { measure: "latency", aggregation: "p50" },
+          { measure: "latency", aggregation: "p90" },
+          { measure: "latency", aggregation: "p95" },
+          { measure: "latency", aggregation: "p99" },
+        ],
+        timeDimension: null,
+        fromTimestamp: fromTimestamp.toISOString(),
+        toTimestamp: toTimestamp.toISOString(),
+        orderBy: [{ field: "p95_latency", direction: "desc" }],
+        chartConfig: { type: "table", row_limit: 20 },
+      } satisfies SharedQueryParts<
+        TypedQuery<"traces", "v1">,
+        TypedQuery<"observations", "v2">
+      >;
       // v2 reads each trace's latency from its root observation instead of
       // grouping every event in the window by trace. A trace whose only root
       // is the synthetic trace span (no end time) has no root latency.
-      ...(metricsVersion === "v2"
-        ? {
-            view: "observations",
+      return metricsVersion === "v2"
+        ? dashboardQuery("v2", "observations", {
             dimensions: [{ field: "traceName" }],
             filters: [
               ...mapLegacyUiTableFilterToView(
@@ -66,82 +88,82 @@ const LATENCY_TABLE_KINDS: Record<
                 type: "boolean",
               },
             ],
-          }
-        : {
-            view: "traces",
+            ...latencyPercentiles,
+          })
+        : dashboardQuery("v1", "traces", {
             dimensions: [{ field: "name" }],
             filters: mapLegacyUiTableFilterToView("traces", globalFilterState),
-          }),
-      metrics: [
-        { measure: "latency", aggregation: "p50" },
-        { measure: "latency", aggregation: "p90" },
-        { measure: "latency", aggregation: "p95" },
-        { measure: "latency", aggregation: "p99" },
-      ],
-      timeDimension: null,
-      fromTimestamp: fromTimestamp.toISOString(),
-      toTimestamp: toTimestamp.toISOString(),
-      orderBy: [{ field: "p95_latency", direction: "desc" }],
-      chartConfig: { type: "table", row_limit: 20 },
-    }),
+            ...latencyPercentiles,
+          });
+    },
   },
   generations: {
     title: () => "Generation latency percentiles",
     nameHeader: "Generation Name",
     nameField: () => "name",
-    buildQuery: (globalFilterState, fromTimestamp, toTimestamp) => ({
-      view: "observations",
-      dimensions: [{ field: "name" }],
-      metrics: [
-        { measure: "latency", aggregation: "p50" },
-        { measure: "latency", aggregation: "p90" },
-        { measure: "latency", aggregation: "p95" },
-        { measure: "latency", aggregation: "p99" },
-      ],
-      filters: [
-        ...mapLegacyUiTableFilterToView("observations", globalFilterState),
-        {
-          column: "type",
-          operator: "any of",
-          value: getGenerationLikeTypes(),
-          type: "stringOptions",
-        },
-      ],
-      timeDimension: null,
-      fromTimestamp: fromTimestamp.toISOString(),
-      toTimestamp: toTimestamp.toISOString(),
-      orderBy: [{ field: "p95_latency", direction: "desc" }],
-      chartConfig: { type: "table", row_limit: 20 },
-    }),
+    buildQuery: (
+      globalFilterState,
+      fromTimestamp,
+      toTimestamp,
+      metricsVersion,
+    ) =>
+      dashboardQuery(metricsVersion, "observations", {
+        dimensions: [{ field: "name" }],
+        metrics: [
+          { measure: "latency", aggregation: "p50" },
+          { measure: "latency", aggregation: "p90" },
+          { measure: "latency", aggregation: "p95" },
+          { measure: "latency", aggregation: "p99" },
+        ],
+        filters: [
+          ...mapLegacyUiTableFilterToView("observations", globalFilterState),
+          {
+            column: "type",
+            operator: "any of",
+            value: getGenerationLikeTypes(),
+            type: "stringOptions",
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: fromTimestamp.toISOString(),
+        toTimestamp: toTimestamp.toISOString(),
+        orderBy: [{ field: "p95_latency", direction: "desc" }],
+        chartConfig: { type: "table", row_limit: 20 },
+      }),
   },
   observations: {
     title: () => "Observation latency percentiles",
     nameHeader: "Observation",
     nameField: () => "name",
-    buildQuery: (globalFilterState, fromTimestamp, toTimestamp) => ({
-      view: "observations",
-      dimensions: [{ field: "type" }, { field: "name" }],
-      metrics: [
-        { measure: "latency", aggregation: "p50" },
-        { measure: "latency", aggregation: "p90" },
-        { measure: "latency", aggregation: "p95" },
-        { measure: "latency", aggregation: "p99" },
-      ],
-      filters: [
-        ...mapLegacyUiTableFilterToView("observations", globalFilterState),
-        {
-          column: "type",
-          operator: "none of",
-          value: [ObservationType.GENERATION],
-          type: "stringOptions",
-        },
-      ],
-      timeDimension: null,
-      fromTimestamp: fromTimestamp.toISOString(),
-      toTimestamp: toTimestamp.toISOString(),
-      orderBy: [{ field: "p95_latency", direction: "desc" }],
-      chartConfig: { type: "table", row_limit: 20 },
-    }),
+    buildQuery: (
+      globalFilterState,
+      fromTimestamp,
+      toTimestamp,
+      metricsVersion,
+    ) =>
+      dashboardQuery(metricsVersion, "observations", {
+        dimensions: [{ field: "type" }, { field: "name" }],
+        metrics: [
+          { measure: "latency", aggregation: "p50" },
+          { measure: "latency", aggregation: "p90" },
+          { measure: "latency", aggregation: "p95" },
+          { measure: "latency", aggregation: "p99" },
+        ],
+        filters: [
+          ...mapLegacyUiTableFilterToView("observations", globalFilterState),
+          {
+            column: "type",
+            operator: "none of",
+            value: [ObservationType.GENERATION],
+            type: "stringOptions",
+          },
+        ],
+        timeDimension: null,
+        fromTimestamp: fromTimestamp.toISOString(),
+        toTimestamp: toTimestamp.toISOString(),
+        orderBy: [{ field: "p95_latency", direction: "desc" }],
+        chartConfig: { type: "table", row_limit: 20 },
+      }),
   },
 };
 

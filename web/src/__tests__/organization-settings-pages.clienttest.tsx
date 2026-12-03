@@ -186,6 +186,16 @@ describe("useOrganizationSettingsPages", () => {
     );
   });
 
+  it("shows Groups with groups:read even without the admin-api entitlement", () => {
+    grantScopesOf(Role.MEMBER);
+
+    expect(visibleSlugs()).toContain("groups");
+
+    vi.mocked(useHasEntitlement).mockImplementation(() => false);
+
+    expect(visibleSlugs()).toContain("groups");
+  });
+
   it("gates the v4 migration link on deployment availability", () => {
     vi.mocked(useHasOrganizationAccess).mockImplementation(
       ({ scope }) => scope === "organizationSettings:read",

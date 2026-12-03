@@ -13,7 +13,7 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Input } from "@/src/components/ui/input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
 import { LangfuseWordmark } from "@/src/components/design-system/LangfuseWordmark/LangfuseWordmark";
 import { signIn, useSession } from "next-auth/react";
 import { ArrowLeft } from "@langfuse/icons";

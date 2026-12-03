@@ -1,6 +1,11 @@
 import { DelayedError, Job } from "bullmq";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BatchExportStatus } from "@langfuse/shared";
+import {
+  BatchExportStatus,
+  InternalServerError,
+  InvalidRequestError,
+  ServiceUnavailableError,
+} from "@langfuse/shared";
 import {
   ClickHouseResourceError,
   QueueName,
@@ -123,6 +128,43 @@ describe("batchExportQueueProcessor", () => {
       "token-1",
     );
     expect(mocks.updateBatchExport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      new InternalServerError("Unexpected state in export pipeline"),
+      "An internal error occurred",
+    ],
+    [
+      new ServiceUnavailableError("getaddrinfo ENOTFOUND bucket.internal"),
+      "The export storage is temporarily unavailable.",
+    ],
+  ])("shows only a curated message for %s", async (error, expectedLog) => {
+    mocks.handleBatchExportJob.mockRejectedValue(error);
+
+    const thrown = await batchExportQueueProcessor(job).catch((e) => e);
+
+    expect(thrown).toBe(error);
+    expect(mocks.updateBatchExport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ log: expectedLog }),
+      }),
+    );
+  });
+
+  it("fails an invalid request without retry and shows its message", async () => {
+    mocks.handleBatchExportJob.mockRejectedValue(
+      new InvalidRequestError("Export filter is invalid"),
+    );
+
+    const thrown = await batchExportQueueProcessor(job).catch((e) => e);
+
+    expect(thrown.name).toBe("UnrecoverableError");
+    expect(mocks.updateBatchExport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ log: "Export filter is invalid" }),
+      }),
+    );
   });
 
   it("rethrows other errors so BullMQ retries them", async () => {
