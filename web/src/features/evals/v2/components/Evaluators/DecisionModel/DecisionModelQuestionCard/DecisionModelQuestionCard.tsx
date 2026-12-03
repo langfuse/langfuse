@@ -3,9 +3,9 @@ import { DecisionModelQuestionType } from "@langfuse/shared";
 import { Trash2 } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Button } from "@/src/components/ui/button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
-import { Input } from "@/src/components/ui/input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { CollapsibleCard } from "@/src/components/CollapsibleCard/CollapsibleCard";
 import { FieldRow } from "@/src/features/evals/v2/components/Evaluators/FieldRow/FieldRow";
 import { ChoiceOptionsEditor } from "@/src/features/evals/v2/components/Evaluators/DecisionModel/ChoiceOptionsEditor/ChoiceOptionsEditor";
@@ -128,19 +128,17 @@ export function DecisionModelQuestionCard({
       }
       actions={
         <span className="flex shrink-0 items-center pr-1">
-          <Button
+          <IconButton
             type="button"
             variant="ghost"
-            size="icon-xs"
-            className="hover:text-destructive"
+            size="xs"
+            icon={Trash2}
             disabled={!onRemove}
             onClick={onRemove ?? undefined}
-            title={
+            label={
               onRemove ? "Remove question" : "At least one question is required"
             }
-          >
-            <Trash2 size="sm" color="default" />
-          </Button>
+          />
         </span>
       }
     >
@@ -198,20 +196,19 @@ export function DecisionModelQuestionCard({
           }
         >
           <div className="flex flex-wrap items-center gap-3">
-            <Input
-              id={`${id}-score-name`}
-              aria-label="Score name"
-              value={question.scoreName}
-              onChange={(event) =>
-                onChange({ ...question, scoreName: event.target.value })
-              }
-              placeholder="e.g. refund_requested"
-              aria-invalid={Boolean(errors.scoreName)}
-              className={cn(
-                "max-w-xs font-mono",
-                errors.scoreName && "border-destructive",
-              )}
-            />
+            <div className="w-full max-w-xs font-mono">
+              <Input
+                id={`${id}-score-name`}
+                aria-label="Score name"
+                value={question.scoreName}
+                onChange={(event) =>
+                  onChange({ ...question, scoreName: event.target.value })
+                }
+                placeholder="e.g. refund_requested"
+                aria-invalid={Boolean(errors.scoreName)}
+                error={Boolean(errors.scoreName)}
+              />
+            </div>
             <span className="text-muted-foreground text-xs">
               {writesLine(question)}
             </span>
