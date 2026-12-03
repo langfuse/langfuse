@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { ControlledMultiSelectTagInput } from "@/src/components/design-system/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
 import {
   GATEWAY_SPEND_TABS,

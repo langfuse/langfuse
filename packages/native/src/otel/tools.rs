@@ -856,6 +856,33 @@ mod tests {
     }
 
     #[test]
+    fn keeps_a_call_whose_name_is_not_a_string() {
+        let marker = r#"{"omitted":true,"type":"text","chars":13}"#;
+        let output = json!({
+            "tool_calls": [
+                {
+                    "id": "a",
+                    "type": "function",
+                    "function": {"name": Value::parse(marker).unwrap(), "arguments": "{}"}
+                },
+                {"id": "b", "type": "function", "function": {"name": marker, "arguments": "{}"}},
+                {"id": "c", "name": 5, "arguments": {}},
+                {"id": "d", "name": 0, "arguments": {}},
+                // Without an id both names read as `[object Object]`, so the second is a duplicate.
+                {"name": {"x": 1}, "arguments": {}},
+                {"name": {"y": 2}, "arguments": {}},
+                {"id": "e", "name": "weather", "arguments": {}}
+            ]
+        });
+        let tools = normalize(None, Some(output), json!({})).tools;
+        assert_eq!(
+            tools.tool_call_names,
+            [marker, marker, "5", r#"{"x":1}"#, "weather"]
+        );
+        assert_eq!(tools.tool_calls.len(), 5);
+    }
+
+    #[test]
     fn drops_tool_columns_when_a_call_name_cannot_be_stringified() {
         let normalized = normalize(
             Some(json!({"tools": [{"name": "a"}]})),

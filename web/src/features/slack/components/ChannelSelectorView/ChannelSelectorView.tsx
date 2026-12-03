@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { RefreshCw, Hash, Lock } from "@langfuse/icons";
-import { ControlledSelectInput } from "@/src/components/design-system/ControlledSelectInput/ControlledSelectInput";
+import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { type SlackChannel } from "@langfuse/shared/src/server";

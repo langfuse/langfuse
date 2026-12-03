@@ -453,9 +453,11 @@ export class OtelIngestionProcessor {
                 const spanAttributes = this.extractSpanAttributes(span);
                 const traceId = this.parseId(span.traceId);
                 const spanId = this.parseId(span.spanId);
-                const parentSpanId = span?.parentSpanId
-                  ? this.parseId(span.parentSpanId)
-                  : null;
+                // An id that decodes to nothing, such as an empty byte array,
+                // means the span has no parent.
+                const parentSpanId =
+                  (span?.parentSpanId ? this.parseId(span.parentSpanId) : "") ||
+                  null;
                 const timestamps = OtelIngestionProcessor.resolveSpanTimestamps(
                   {
                     startTimeUnixNano: span.startTimeUnixNano,

@@ -3,7 +3,7 @@ import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { PopoverTrigger } from "@/src/components/ui/popover";
 import {
@@ -648,8 +648,8 @@ function TopicsProcessingSection({
                   title={rule.name}
                   className={
                     enabled
-                      ? "truncate text-sm font-medium"
-                      : "text-muted-foreground truncate text-sm font-medium"
+                      ? "truncate text-sm font-bold"
+                      : "text-muted-foreground truncate text-sm font-bold"
                   }
                 >
                   {rule.name}

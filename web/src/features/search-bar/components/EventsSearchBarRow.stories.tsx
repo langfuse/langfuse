@@ -140,6 +140,7 @@ function DeferredAiExample({
                 tableName="observations"
                 store={store}
                 commit={() => store.getState().draft}
+                hiddenFilters={[]}
                 observed={{}}
                 onApplyFilters={(filters) => {
                   applied(filters);

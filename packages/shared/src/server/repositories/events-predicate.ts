@@ -77,7 +77,8 @@ import {
 } from "./events-predicate-fields";
 import { scopedToEvents, type EventsExpressionBuilder } from "./events-selects";
 
-type Condition = Expression<SqlBool>;
+/** A boolean expression for a WHERE clause. */
+export type Condition = Expression<SqlBool>;
 
 /**
  * Combines values a host query's builder already built (`ops(a, "=", b)`,

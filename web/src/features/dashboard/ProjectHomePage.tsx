@@ -1,4 +1,4 @@
-import { FilterInput } from "@/src/features/filters/components/FilterInput/FilterInput";
+import { FilterInput } from "@/src/components/design-system/fields/FilterInput/FilterInput";
 import { isEqual } from "lodash";
 /* eslint-disable react/no-unstable-nested-components */
 import { useRouter } from "next/router";

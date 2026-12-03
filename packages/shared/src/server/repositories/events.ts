@@ -86,8 +86,9 @@ import {
   persistProjectHasTracesFlag,
   readProjectHasTracesFlag,
 } from "./traces";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { FilterList } from "../queries/clickhouse-sql/clickhouse-filter";
-import { metadataFilterIsEventsCoreSafe } from "../queries/clickhouse-sql/events-core-truncation";
+import { metadataFilterIsEventsCoreSafe } from "../clickhouse/eventsCoreTruncation";
 
 import {
   type FullEventsObservation,
@@ -97,35 +98,50 @@ import {
 } from "../queries/createGenerationsQuery";
 
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsObservationRowSelection,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   rowConditionClause,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   withoutPositionInTrace,
   type EventsObservationFilterGroups,
 } from "../queries/clickhouse-sql/events-observation-row-selection";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { extractTimeFilter } from "../queries/clickhouse-sql/filter-utils";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   orderByToClickhouseSql,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   orderByToEntries,
 } from "../queries/clickhouse-sql/orderby-factory";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   createPublicApiTracesColumnMapping,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   deriveFilters,
-} from "../queries/public-api-filter-builder";
+} from "../queries/clickhouse-sql/public-api-filter-builder";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   compilePublicApiObservationsFilter,
   type PublicApiObservationsFilter,
 } from "../queries/clickhouse-sql/events-public-api-observation-filter";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { DateTimeFilter } from "../queries/clickhouse-sql/clickhouse-filter";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   planScoreFilterPushdown,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   resolveScoreDataRequirement,
 } from "../queries/clickhouse-sql/score-filter-pushdown";
 import type { EventsTableFilterState, FilterState } from "../../types";
 import type { TracingSearchType } from "../../interfaces/search";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsTracesAggregation,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   eventsTracesScoresAggregation,
 } from "../queries/clickhouse-sql/query-fragments";
 import { eventsTableUiColumnDefinitions } from "../tableMappings/mapEventsTable";
@@ -142,15 +158,21 @@ import {
   type ObservationFieldGroupFull,
 } from "../../domain/observation-field-groups";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStreamRawText,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   ClickHouseResourceError,
   ClickHouseQueryAbortedError,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseWithProgress,
   isProgressRow,
   isRow,
@@ -176,6 +198,7 @@ import {
   eventsRowFieldSelects,
   eventsTraceName,
   observationByIdSelects,
+  observationIdentitySelects,
   sessionAggregationSelects,
   TRACE_AGGREGATION_FIELDS,
   traceAggregationSelects,
@@ -183,25 +206,36 @@ import {
   type SessionEventsMetricsRow,
 } from "./events-selects";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EventsQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   CTEQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EventsAggQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsFullTableSplitQuery,
   type QueryWithParams,
-  normalizeSessionCounts,
   type SessionEventsFields,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   OrderByEntry,
 } from "../queries/clickhouse-sql/event-query-builder";
+import { normalizeSessionCounts } from "../clickhouse/sessionCounts";
 import {
   eventsFieldSetKeys,
   pickObservationV2Fields,
 } from "./events-field-sets";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsFilterOptionColumnQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsFilterOptionsForColumnsQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsExactFilterOptionsForColumnsQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   buildEventsMetadataValuesQuery,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EVENTS_FILTER_OPTION_SAMPLE_ROWS,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   EVENTS_FILTER_OPTION_TOP_N,
   type EventFilterOptionRow,
   type EventFilterOptionColumn,
@@ -1269,24 +1303,59 @@ async function getObservationByIdFromEventsTableInternal({
   renderingProps?: RenderingProps;
   preferredClickhouseService?: PreferredClickhouseService;
 }) {
-  // Minute-resolution start_time matches the events_full primary key
-  // (project_id, toStartOfMinute(start_time), ...) so the lookup can prune.
-  // The lower bound subtracts the observation-to-trace skew interval because
-  // an observation may start slightly before its anchor (e.g. the parent
-  // trace).
-  const db = getClickhouseKysely();
   const needsFullTable =
     fetchWithInputOutput && renderingProps.truncated !== true;
 
-  const builder = (
-    needsFullTable
-      ? db.selectFrom("events as e")
-      : db.selectFrom("events_truncated as e")
+  const builder = observationByIdQuery(
+    needsFullTable ? "events" : "events_truncated",
+    { id, startTime, startTimeLowerBound, type, traceId },
   )
     .select(observationByIdSelects)
     .$if(fetchWithInputOutput, (qb) =>
       qb.select((eb) => observationIoSelects(eb, renderingProps.truncated)),
-    )
+    );
+
+  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
+
+  return await queryClickhouse<EventsObservationRecordReadType>({
+    query,
+    params,
+    tags: { projectId },
+    preferredClickhouseService,
+  });
+}
+
+/**
+ * The newest event with span id `id`, without a select list: `table` is
+ * `events_truncated` for a read that wants the cut copy, else logical `events`.
+ *
+ * `startTime` bounds the lookup to its minute, matching the events_full primary
+ * key (project_id, toStartOfMinute(start_time), ...) so it can prune.
+ * `startTimeLowerBound` subtracts the observation-to-trace skew interval: an
+ * observation may start slightly before its anchor (e.g. the parent trace).
+ */
+function observationByIdQuery(
+  table: "events" | "events_truncated",
+  {
+    id,
+    startTime,
+    startTimeLowerBound,
+    type,
+    traceId,
+  }: {
+    id: string;
+    startTime?: Date;
+    startTimeLowerBound?: Date;
+    type?: ObservationType;
+    traceId?: string;
+  },
+) {
+  const db = getClickhouseKysely();
+  return (
+    table === "events"
+      ? db.selectFrom("events as e")
+      : db.selectFrom("events_truncated as e")
+  )
     .where("span_id", "=", id)
     .$if(startTime != null, (qb) =>
       qb.where((eb) =>
@@ -1309,16 +1378,72 @@ async function getObservationByIdFromEventsTableInternal({
     .orderBy("start_time", "desc")
     .orderBy("event_ts", "desc")
     .limit(literal(1));
+}
+
+/** An observation's identity: enough to check it exists and find its trace. */
+type ObservationIdentity = Pick<
+  EventsObservation,
+  "id" | "traceId" | "type" | "startTime"
+>;
+
+/**
+ * One observation's {@link ObservationIdentity}, for callers that only check
+ * it exists or need its trace. Takes the lookup bounds of
+ * {@link getObservationByIdFromEventsTable}; throws `LangfuseNotFoundError`
+ * when no event matches.
+ */
+export const getObservationIdentityByIdFromEventsTable = async ({
+  id,
+  projectId,
+  startTime,
+  startTimeLowerBound,
+  traceId,
+  preferredClickhouseService,
+}: {
+  id: string;
+  projectId: string;
+  startTime?: Date;
+  startTimeLowerBound?: Date;
+  traceId?: string;
+  preferredClickhouseService?: PreferredClickhouseService;
+}): Promise<ObservationIdentity> => {
+  const builder = observationByIdQuery("events", {
+    id,
+    startTime,
+    startTimeLowerBound,
+    traceId,
+  }).select(observationIdentitySelects);
 
   const { sql: query, params } = compileClickhouseQuery(builder, projectId);
 
-  return await queryClickhouse<EventsObservationRecordReadType>({
+  const [record] = await queryClickhouse<
+    Pick<
+      EventsObservationRecordReadType,
+      "id" | "trace_id" | "type" | "start_time"
+    >
+  >({
     query,
     params,
     tags: { projectId },
-    preferredClickhouseService,
+    preferredClickhouseService: preferredClickhouseService ?? "EventsReadOnly",
   });
-}
+  if (!record) {
+    throw new LangfuseNotFoundError(`Observation with id ${id} not found`);
+  }
+
+  const observation = {
+    id: record.id,
+    traceId: record.trace_id ?? null,
+    type: record.type as ObservationType,
+    startTime: parseClickhouseUTCDateTimeFormat(record.start_time),
+  };
+  recordDistribution(
+    "langfuse.query_by_id_age",
+    new Date().getTime() - observation.startTime.getTime(),
+    { table: "events" },
+  );
+  return observation;
+};
 
 /** `input`/`output`, capped to the server-side char limit on a truncated read. */
 function observationIoSelects(

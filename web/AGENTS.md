@@ -99,7 +99,7 @@ Sentry instrumentation skill first and decide whether it should capture at all
   component that satisfies the use case. Prefer the design-system component
   and extend it when appropriate; use another component only when the design
   system has no suitable option.
-- **Before adding or modifying a chart, dashboard, or chart formatter, read `src/features/widgets/components/usePreparedWidgetChart.ts` and `src/components/design-system/charts/internal/VisualizationFrame/VisualizationFrame.tsx` first.** They define the data → preparer → visualiser contract: presentation decisions (formatting, colors, axis scale, overload) live in the preparer, not the chart components.
+- **Before adding or modifying a chart, dashboard, or chart formatter, read `src/features/widgets/components/usePreparedWidgetChart.ts` and the `VisualizationFrame` component first.** They define the data → preparer → visualiser contract: presentation decisions (formatting, colors, axis scale, overload) live in the preparer, not the chart components.
 - **When working on the search bar or any filtering UI/grammar, read
   `src/features/search-bar/README.md` first.** It owns the grammar ↔
   `FilterState` contract, the validate/lower parity invariants, and the

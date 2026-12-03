@@ -29,6 +29,9 @@ on:
         required: true
       IRONBANK_PASS:
         required: true
+
+permissions: {}
+
 jobs:
   ecs-deploy:
     runs-on: blacksmith-4vcpu-ubuntu-2404

@@ -1,5 +1,6 @@
 /* oxlint-disable no-param-reassign -- baseline before rule enablement */
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   clickhouseClient,
   convertDateToClickhouseDateTime,
 } from "../clickhouse/client";
@@ -7,8 +8,11 @@ import { buildClickHouseLogComment } from "../clickhouse/queryTags";
 import { OBSERVATIONS_TO_TRACE_INTERVAL_DAYS } from "../repositories/constants";
 import { env } from "../../env";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
 } from "../repositories/clickhouse";
 import type {
@@ -1060,6 +1064,8 @@ export async function countTopicTraceSummaries(
       ...embeddingConfig,
     },
     tags: { route: "topics-setup-progress", projectId },
+    // Polled by setup and backfill ticks; a slow read fails the tick instead of holding the worker.
+    clickhouseSettings: { max_execution_time: 10 },
   });
   return facets.map(({ facetId }) => {
     const row = rows.find((item) => item.facetId === facetId);

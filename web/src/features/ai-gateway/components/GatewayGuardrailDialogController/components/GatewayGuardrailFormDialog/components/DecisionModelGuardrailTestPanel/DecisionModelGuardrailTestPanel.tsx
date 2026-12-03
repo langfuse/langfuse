@@ -102,7 +102,7 @@ function DecisionModelTestResultsList({
 
   return (
     <div className="flex flex-col gap-2 pt-1">
-      <span className="text-muted-foreground text-xs font-medium">Results</span>
+      <span className="text-muted-foreground text-xs font-bold">Results</span>
       <ul className="border-border divide-border flex flex-col divide-y rounded-md border">
         {results.map((result) => (
           <li
@@ -111,7 +111,7 @@ function DecisionModelTestResultsList({
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span
-                className="text-foreground truncate font-medium"
+                className="text-foreground truncate font-bold"
                 title={result.question}
               >
                 {result.question}
