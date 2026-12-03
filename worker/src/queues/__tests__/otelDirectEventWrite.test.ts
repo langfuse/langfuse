@@ -1077,7 +1077,7 @@ describe("legacy conversion failure", () => {
     ["dual", true],
     ["events_only", false],
   ] as const)(
-    "in %s mode, a failed conversion fails the job: %s",
+    "in %s mode, a failed conversion still runs the direct write and fails the job: %s",
     async (writeMode, expectedToFail) => {
       const original = {
         LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
@@ -1102,6 +1102,10 @@ describe("legacy conversion failure", () => {
         OtelIngestionProcessor.prototype,
         "processToIngestionEvents",
       ).mockRejectedValue(conversionError);
+      const directConversion = vi.spyOn(
+        OtelIngestionProcessor.prototype,
+        "processToEvent",
+      );
 
       try {
         const run = otelIngestionQueueProcessorBuilder(false)(
@@ -1131,6 +1135,7 @@ describe("legacy conversion failure", () => {
         } else {
           await expect(run).resolves.toBeUndefined();
         }
+        expect(directConversion).toHaveBeenCalledOnce();
       } finally {
         Object.assign(env, original);
         vi.mocked(getS3EventStorageClient).mockReset();
