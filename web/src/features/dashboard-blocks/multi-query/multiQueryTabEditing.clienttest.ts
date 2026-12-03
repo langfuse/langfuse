@@ -4,6 +4,7 @@ import { createMultiQueryTab } from "./multiQueryModel";
 import {
   hideFormulaSourcesOnUnitClash,
   incompatibleTabUnits,
+  numberFormatForUnitFormulas,
 } from "./multiQueryTabEditing";
 
 const base = createMultiQueryTab();
@@ -66,4 +67,18 @@ describe("hideFormulaSourcesOnUnitClash", () => {
     );
     expect(hiddenIds(next)).toEqual([]);
   });
+});
+
+it("reads a percentage formula whose result has a unit as a number", () => {
+  const format = (expression: string) =>
+    numberFormatForUnitFormulas(
+      {
+        ...tab(expression),
+        formulas: [{ id: "f", label: "", expression, format: "percent" }],
+      },
+      "v4",
+    ).formulas?.[0]?.format;
+  expect(format("b.count / b.count")).toBe("percent");
+  expect(format("b.count /")).toBe("percent");
+  expect(format("a.cost / b.count")).toBe("number");
 });

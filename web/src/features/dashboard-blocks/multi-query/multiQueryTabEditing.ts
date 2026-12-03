@@ -75,3 +75,36 @@ export function hideFormulaSourcesOnUnitClash(
     ? hidden
     : after;
 }
+
+/**
+ * A percentage needs a result without a unit. A percentage formula edited into a result
+ * with a unit, such as a difference of counts or a cost ratio, is read as a number so it
+ * still previews and saves.
+ */
+export function numberFormatForUnitFormulas(
+  tab: MultiQueryTab,
+  readPath: ResolvedReadPath,
+): MultiQueryTab {
+  if (!tab.formulas?.some((formula) => formula.format === "percent"))
+    return tab;
+  const units = multiQueryTabUnits(
+    {
+      ...tab,
+      formulas: tab.formulas.map((formula) => ({
+        ...formula,
+        format: "number" as const,
+        hidden: false,
+      })),
+    },
+    readPath,
+  );
+  return {
+    ...tab,
+    formulas: tab.formulas.map((formula) => {
+      const unit = units.get(formula.id)?.[0];
+      return formula.format === "percent" && unit && unit !== "number"
+        ? { ...formula, format: "number" as const }
+        : formula;
+    }),
+  };
+}

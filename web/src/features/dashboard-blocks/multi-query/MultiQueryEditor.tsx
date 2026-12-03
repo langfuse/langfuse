@@ -22,7 +22,11 @@ import { ChartEditorDialog } from "./ChartEditorDialog";
 import { MultiQueryDisplayOptions } from "./MultiQueryDisplayOptions";
 import { MultiQueryRowLimit } from "./MultiQueryRowLimit";
 import { MultiQueryTabSources } from "./MultiQueryTabSources";
-import { incompatibleTabUnits, unitName } from "./multiQueryTabEditing";
+import {
+  incompatibleTabUnits,
+  numberFormatForUnitFormulas,
+  unitName,
+} from "./multiQueryTabEditing";
 import {
   useMultiQueryWidget,
   type MultiQueryWidgetContext,
@@ -75,10 +79,13 @@ export function MultiQueryEditor({
   const [submitError, setSubmitError] = useState("");
   const capture = usePostHogClientCapture();
   const active = singleChart(config);
+  // What is checked, previewed and saved. The inputs keep editing `active`.
+  const checked = numberFormatForUnitFormulas(active, readPath);
   const context = { projectId, dateRange, filterState, readPath };
   const activeFiltersComplete = !invalidFilters.size;
   const schema = multiQueryConfigSaveSchema.safeParse({
     ...config,
+    formulas: checked.formulas,
     title: config.title.trim() || "Untitled chart",
   });
   const formulaErrors = new Map<MultiQueryFormula, string>();
@@ -103,14 +110,17 @@ export function MultiQueryEditor({
   const incompleteFormulas = active.formulas?.some(
     (formula) => !formula.hidden && formulaErrors.has(formula),
   );
+  const invalidFormulaIds = new Set(
+    [...formulaErrors.keys()].map((formula) => formula.id),
+  );
   const previewTab = incompleteFormulas
     ? {
-        ...active,
-        formulas: active.formulas?.filter(
-          (formula) => !formulaErrors.has(formula),
+        ...checked,
+        formulas: checked.formulas?.filter(
+          (formula) => !invalidFormulaIds.has(formula.id),
         ),
       }
-    : active;
+    : checked;
   const runtime = useMultiQueryWidget(previewTab, context, true);
   const scopeNotes = runtime.plan?.warnings ?? [];
   const plotUnits = incompatibleTabUnits(previewTab, readPath);
@@ -143,6 +153,16 @@ export function MultiQueryEditor({
     runtime.result.status === "complete" &&
     plotUnits.length === 0 &&
     !savePending;
+  const pendingFilterQueries = active.queries.flatMap((query, index) =>
+    invalidFilters.has(query.id) ? [String.fromCharCode(65 + index)] : [],
+  );
+  const pendingFilterNoun =
+    pendingFilterQueries.length > 1 ? "queries" : "query";
+  const pendingFilterHint =
+    pendingFilterQueries.length > 0
+      ? `Apply or clear the filter in ${pendingFilterNoun} ${pendingFilterQueries.join(", ")} to save.`
+      : "Apply or clear the unfinished filter to save.";
+  const saveHint = activeFiltersComplete ? undefined : pendingFilterHint;
   const track = (action: string, count?: number) =>
     capture("dashboard:block_interaction", {
       blockKind: "multiQuery",
@@ -302,10 +322,16 @@ export function MultiQueryEditor({
       </div>
       <div className="flex shrink-0 items-center gap-2 border-t p-4">
         <div className="mr-auto min-w-0 text-xs">
-          {error && (
+          {error ? (
             <p className="text-destructive" role="alert">
               {error}
             </p>
+          ) : (
+            saveHint && (
+              <p className="text-muted-foreground" role="status">
+                {saveHint}
+              </p>
+            )
           )}
         </div>
         <Button
