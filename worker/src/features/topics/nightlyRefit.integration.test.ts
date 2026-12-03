@@ -210,10 +210,7 @@ describe("nightly Topics refits against storage", () => {
       ruleId: rule.id,
       config: { embeddingModel: "embed", dimensions: DIMENSIONS },
     });
-    const slot = nightlyRefitSlot(
-      projectId,
-      new Date(Date.now() + 86_400_000),
-    );
+    const slot = nightlyRefitSlot(projectId, new Date(Date.now() + 86_400_000));
     await prisma.topicClusteringRun.update({
       where: { id: refresh.id },
       data: { createdAt: new Date(slot.getTime() - 30 * 60_000) },
@@ -260,10 +257,7 @@ describe("nightly Topics refits against storage", () => {
         refresh: true,
       },
     });
-    const slot = nightlyRefitSlot(
-      projectId,
-      new Date(Date.now() + 86_400_000),
-    );
+    const slot = nightlyRefitSlot(projectId, new Date(Date.now() + 86_400_000));
     await prisma.topicClusteringRun.update({
       where: { id: open.id },
       data: {
