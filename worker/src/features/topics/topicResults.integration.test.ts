@@ -537,9 +537,29 @@ describe("current Topics results with several rules sharing a facet", () => {
     from: new Date("2026-10-01T00:00:00.000Z"),
     to: new Date("2026-10-08T00:00:00.000Z"),
   };
-  const [both, firstOnly] = [`t1-${randomUUID()}`, `t2-${randomUUID()}`];
+  const [both, firstOnly, resummarized, sampled] = [
+    `t1-${randomUUID()}`,
+    `t2-${randomUUID()}`,
+    `t3-${randomUUID()}`,
+    `t4-${randomUUID()}`,
+  ];
   let facetId = "";
   const runIds: string[] = [];
+  const ruleIds: string[] = [];
+  // A separate window where Support, Billing and a snapshot each own traces.
+  const isolationWindow = {
+    from: new Date("2026-10-20T00:00:00.000Z"),
+    to: new Date("2026-10-21T00:00:00.000Z"),
+  };
+  const [supportOnly, billingOnly, shared, billingAwaiting, snapshotOnly] = [
+    "support",
+    "billing",
+    "shared",
+    "awaiting",
+    "snapshot",
+  ].map((name) => `${name}-${randomUUID()}`);
+  const snapshotExecutionId = randomUUID();
+  const snapshotRunId = randomUUID();
 
   beforeAll(async () => {
     await prisma.organization.create({
@@ -573,6 +593,7 @@ describe("current Topics results with several rules sharing a facet", () => {
         },
       });
       runIds.push(run.id);
+      ruleIds.push(rule.id);
     }
     const summary = (traceId: string, day: number): TopicSummary => ({
       projectId,
@@ -629,16 +650,68 @@ describe("current Topics results with several rules sharing a facet", () => {
       summary(both, 6),
       summary(firstOnly, 5),
     ];
-    await writeTopicSummaries([bothSummary, firstOnlySummary]);
+    // Outside `window`: a snapshot re-summarized this trace after Support placed it online, without rule ids.
+    const resummarizedSummary: TopicSummary = {
+      ...summary(resummarized, 9),
+      triggerType: "snapshot",
+      executionId: randomUUID(),
+    };
+    // Support's fit sampled this trace although its summary names no rule.
+    const sampledSummary = summary(sampled, 9);
+    await writeTopicSummaries([
+      bothSummary,
+      firstOnlySummary,
+      resummarizedSummary,
+      sampledSummary,
+    ]);
     await writeTopicAssignments([
       assign(bothSummary, runIds[0], "topic-support"),
       assign(bothSummary, runIds[1], "topic-billing"),
       assign(firstOnlySummary, runIds[0], "topic-support"),
+      {
+        ...assign(resummarizedSummary, runIds[0], "topic-support"),
+        ruleId: ruleIds[0],
+        origin: "online",
+      },
+      {
+        ...assign(sampledSummary, runIds[0], "topic-support"),
+        ruleId: ruleIds[0],
+      },
       // Billing assigned an older summary of this trace: awaiting its map there.
       {
         ...assign(firstOnlySummary, runIds[1], "topic-billing"),
         summaryProcessedAt: "2026-10-05T01:00:00.000Z",
       },
+    ]);
+
+    const isolated = (traceId: string, rules: string[]): TopicSummary => ({
+      ...summary(traceId, 9),
+      unitStartTime: "2026-10-20T12:00:00.000Z",
+      createdAt: "2026-10-20T13:00:00.000Z",
+      ruleIds: rules,
+    });
+    const [support, billing, both2, awaiting] = [
+      isolated(supportOnly, [ruleIds[0]]),
+      isolated(billingOnly, [ruleIds[1]]),
+      isolated(shared, ruleIds),
+      isolated(billingAwaiting, [ruleIds[1]]),
+    ];
+    const snapshot: TopicSummary = {
+      ...isolated(snapshotOnly, []),
+      triggerType: "snapshot",
+      executionId: snapshotExecutionId,
+    };
+    await writeTopicSummaries([support, billing, both2, awaiting, snapshot]);
+    const owned = (source: TopicSummary, rule: number, topicId: string) => ({
+      ...assign(source, runIds[rule], topicId),
+      ruleId: ruleIds[rule],
+    });
+    await writeTopicAssignments([
+      owned(support, 0, "topic-support"),
+      owned(both2, 0, "topic-support"),
+      owned(billing, 1, "topic-billing"),
+      owned(both2, 1, "topic-billing"),
+      assign(snapshot, snapshotRunId, "topic-snapshot"),
     ]);
   });
 
@@ -683,6 +756,103 @@ describe("current Topics results with several rules sharing a facet", () => {
       cursor = page.next;
     } while (cursor && paged.length < 10);
     expect(paged).toEqual(rows(all));
+  });
+
+  it("keeps a live map's online trace after a snapshot re-summarizes it", async () => {
+    const result = await listCurrentTopicSummaries({
+      projectId,
+      window: {
+        from: new Date("2026-10-09T00:00:00.000Z"),
+        to: new Date("2026-10-10T00:00:00.000Z"),
+      },
+      facetIds: [facetId],
+      conditions: [],
+      orderBy: "timestamp.desc",
+      limit: 50,
+      publishedRunIds: [runIds[0]],
+      summaryScope: { ruleIds: [ruleIds[0]], executionIds: [] },
+      truncateSummaries: false,
+    });
+    expect(result.rows.map((row) => row.traceId)).toContain(resummarized);
+  });
+
+  it("counts summaries assigned to the rule's map although their rule_ids lack it", async () => {
+    // A fit-sampled summary and a snapshot re-summary of an online-assigned trace.
+    const [counts] = await getTopicResultCounts({
+      projectId,
+      window: {
+        from: new Date("2026-10-09T00:00:00.000Z"),
+        to: new Date("2026-10-10T00:00:00.000Z"),
+      },
+      facets: [{ facetId, version: 1, runId: runIds[0], ruleId: ruleIds[0] }],
+    });
+    expect(counts).toMatchObject({ total: 2, usable: 2 });
+  });
+
+  it("keeps each map's counts and summaries to the traces it owns", async () => {
+    const [supportCounts, billingCounts, snapshotCounts] =
+      await getTopicResultCounts({
+        projectId,
+        window: isolationWindow,
+        facets: [
+          { facetId, version: 1, runId: runIds[0], ruleId: ruleIds[0] },
+          { facetId, version: 1, runId: runIds[1], ruleId: ruleIds[1] },
+          {
+            facetId,
+            version: 1,
+            runId: snapshotRunId,
+            skipSummaryCounts: true,
+          },
+        ],
+      });
+    expect(supportCounts).toMatchObject({
+      total: 2,
+      usable: 2,
+      awaiting: 0,
+      assigned: 2,
+      topics: [{ topicId: "topic-support", count: 2 }],
+    });
+    // Billing's unassigned trace waits only in Billing's map.
+    expect(billingCounts).toMatchObject({
+      total: 3,
+      usable: 3,
+      awaiting: 1,
+      assigned: 2,
+      topics: [{ topicId: "topic-billing", count: 2 }],
+    });
+    expect(snapshotCounts).toMatchObject({
+      total: 0,
+      assigned: 1,
+      topics: [{ topicId: "topic-snapshot", count: 1 }],
+    });
+
+    const list = (
+      publishedRunIds: string[],
+      summaryScope: { ruleIds: string[]; executionIds: string[] },
+    ) =>
+      listCurrentTopicSummaries({
+        projectId,
+        window: isolationWindow,
+        facetIds: [facetId],
+        conditions: [],
+        orderBy: "timestamp.desc",
+        limit: 50,
+        publishedRunIds,
+        summaryScope,
+        truncateSummaries: false,
+      }).then((result) => result.rows.map((row) => row.traceId).sort());
+    expect(
+      await list([runIds[0]], { ruleIds: [ruleIds[0]], executionIds: [] }),
+    ).toEqual([shared, supportOnly].sort());
+    expect(
+      await list([runIds[1]], { ruleIds: [ruleIds[1]], executionIds: [] }),
+    ).toEqual([billingAwaiting, billingOnly, shared].sort());
+    expect(
+      await list([snapshotRunId], {
+        ruleIds: [],
+        executionIds: [snapshotExecutionId],
+      }),
+    ).toEqual([snapshotOnly]);
   });
 
   it("matches a summary's topic filter in any rule's map", async () => {

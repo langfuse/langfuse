@@ -76,7 +76,7 @@ const toInternalPlacement = (placement: PublicPlacement): InternalPlacement =>
         y_size: placement.height,
       };
 
-const toApiDashboard = (dashboard: DashboardDomain) =>
+export const toApiDashboard = (dashboard: DashboardDomain) =>
   DashboardSchema.parse({
     id: dashboard.id,
     createdAt: dashboard.createdAt,
@@ -118,8 +118,6 @@ async function assertPlacementReferences(params: {
         }
         return;
       }
-      // getWidget resolves project-owned and Langfuse-managed (projectId
-      // null) widgets; both are placeable, matching the UI.
       const widget = await DashboardService.getWidget(
         placement.widgetId,
         params.projectId,

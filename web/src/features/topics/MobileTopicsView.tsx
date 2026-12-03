@@ -2,7 +2,7 @@ import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   type Facet,
   type UseTopicTraces,

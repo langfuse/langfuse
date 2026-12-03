@@ -237,6 +237,41 @@ describe("/models API Endpoints", () => {
     expect(models.body.meta.totalPages).toBeGreaterThanOrEqual(2);
   });
 
+  it("GET /models pagination returns every model once when sort keys tie", async () => {
+    // Rows sharing modelName, unit and startDate tie on the sort keys.
+    const tiedName = `000-tie-${v4()}`;
+    const tiedIds = Array.from({ length: 30 }, () => v4());
+    await prisma.model.createMany({
+      data: tiedIds.map((id) => ({
+        id,
+        scope: "PROJECT" as const,
+        projectId,
+        modelName: tiedName,
+        matchPattern: `^${tiedName}$`,
+        unit: "TOKENS",
+      })),
+    });
+
+    const seen: string[] = [];
+    let passedTiedRows = false;
+    for (let page = 1; !passedTiedRows; page += 1) {
+      const models = await makeZodVerifiedAPICall(
+        GetModelsV1Response,
+        "GET",
+        `/api/public/models?page=${page}&limit=7`,
+        undefined,
+        auth,
+      );
+      for (const model of models.body.data) {
+        if (model.modelName === tiedName) seen.push(model.id);
+        else if (seen.length > 0) passedTiedRows = true;
+      }
+      if (page >= models.body.meta.totalPages) passedTiedRows = true;
+    }
+
+    expect(seen.sort()).toEqual([...tiedIds].sort());
+  });
+
   it("Create and get custom model", async () => {
     const customModel = await makeZodVerifiedAPICall(
       PostModelsV1Response,

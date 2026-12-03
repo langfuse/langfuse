@@ -105,7 +105,7 @@ export function GatewayGuardrailsChart({
   })();
 
   return (
-    <div className="ph-no-capture h-96 min-w-0">
+    <div className="ph-no-capture h-96 min-w-0 shrink-0">
       <WidgetChartCard
         title="Flagged requests"
         description="Select rows below to see their flagged requests."

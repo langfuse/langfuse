@@ -6,7 +6,7 @@ import {
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import { compactNumberFormatter, costFormatter } from "@/src/utils/numbers";
 
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { useScheduledDashboardExecuteQuery } from "@/src/features/dashboard/hooks/DashboardQuerySchedulerProvider";
 import { cn } from "@/src/utils/tailwind";
@@ -33,8 +33,7 @@ export const ModelCostTableCard = ({
   metricsVersion: ViewVersion;
   schedulerId?: string;
 }) => {
-  const modelCostQuery: QueryType = {
-    view: "observations",
+  const modelCostQuery = dashboardQuery(metricsVersion, "observations", {
     dimensions: [{ field: "providedModelName" }],
     metrics: [
       { measure: "totalCost", aggregation: "sum" },
@@ -54,7 +53,7 @@ export const ModelCostTableCard = ({
     toTimestamp: toTimestamp.toISOString(),
     orderBy: [{ field: "sum_totalCost", direction: "desc" }],
     chartConfig: { type: "table", row_limit: 20 },
-  };
+  });
 
   const metrics = useScheduledDashboardExecuteQuery(
     {

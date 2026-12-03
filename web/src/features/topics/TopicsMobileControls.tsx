@@ -1,4 +1,4 @@
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 
 /** Handheld question picker; handheld shows only the treemap, so there is no view choice. */
 export function TopicsMobileControls({

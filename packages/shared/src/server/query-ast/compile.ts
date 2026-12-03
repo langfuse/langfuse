@@ -23,7 +23,7 @@ import { DedupLoweringPlugin } from "./dedup";
 import { QueryCompileError } from "./errors";
 import { EventsTableRoutingPlugin } from "./eventsRouting";
 import { PARAM_NAME } from "./extensions";
-import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functions";
+import { FunctionAllowlistPlugin, assertAllowedCalls } from "./functionGuard";
 import { FinalTableNode, type ClickHouseSelectQueryNode } from "./nodes";
 import { selectRelations } from "./relations";
 import { SchemaReferencePlugin } from "./schemaReferences";

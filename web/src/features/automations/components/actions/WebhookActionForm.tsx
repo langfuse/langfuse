@@ -2,7 +2,7 @@
 import { Form } from "@/src/components/design-system/Form/Form";
 import { Button as DesignButton } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Button } from "@/src/components/ui/button";
 import {
   Card,

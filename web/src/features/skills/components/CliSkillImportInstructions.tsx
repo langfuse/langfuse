@@ -1,6 +1,6 @@
 import { useId, useState, type ChangeEvent } from "react";
 import { Accordion } from "@/src/components/design-system/Accordion/Accordion";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { CopyAgentPromptPanel } from "./CopyAgentPromptPanel";
 import { CliSetupAccordion } from "./CliSetupAccordion";

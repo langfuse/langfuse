@@ -187,7 +187,6 @@ import {
   chartSearchFieldReason,
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
-import type { CompareOp } from "@/src/features/search-bar/lib/ast";
 import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
 import {
   useFacetOptionsWithObservedMetadata,
@@ -902,6 +901,7 @@ export default function ObservationsEventsTable({
     store: searchBarStore,
     commit: searchBarCommit,
     applyFilters: searchBarApplyFilters,
+    hiddenFilters: searchBarHiddenFilters,
     resetDraft: resetSearchBarDraft,
   } = useEventsSearchBar({
     projectId,
@@ -2081,12 +2081,17 @@ export default function ObservationsEventsTable({
                       isV4={true}
                       store={searchBarStore}
                       commit={searchBarCommit}
+                      hiddenFilters={searchBarHiddenFilters}
                       observed={observedOptions}
                       erroredColumns={erroredColumns}
                       fieldReason={
                         chartActive
-                          ? (name: string, op?: CompareOp) =>
-                              chartSearchFieldReason(name, searchRegistry, op)
+                          ? (name, filter) =>
+                              chartSearchFieldReason(
+                                name,
+                                searchRegistry,
+                                filter,
+                              )
                           : undefined
                       }
                       freeTextReason={
@@ -2225,12 +2230,13 @@ export default function ObservationsEventsTable({
                     isV4={true}
                     store={searchBarStore}
                     commit={searchBarCommit}
+                    hiddenFilters={searchBarHiddenFilters}
                     observed={observedOptions}
                     erroredColumns={erroredColumns}
                     fieldReason={
                       chartActive
-                        ? (name: string, op?: CompareOp) =>
-                            chartSearchFieldReason(name, searchRegistry, op)
+                        ? (name, filter) =>
+                            chartSearchFieldReason(name, searchRegistry, filter)
                         : undefined
                     }
                     freeTextReason={

@@ -93,7 +93,6 @@ import {
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
   isForceV3ExperienceProject,
-  isTraceEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
 } from "@langfuse/shared/src/server";
@@ -875,6 +874,13 @@ export async function getAuthOptions(
           const loginAt = await getSessionLoginAt(token.email!);
           token.loginAt = loginAt.getTime();
         }
+        // The session callback serves the avatar from the database, so the
+        // token never needs it. Providers can supply the image as a base64
+        // data URL (Azure AD embeds the Microsoft Graph photo), which can grow
+        // the chunked session cookies past the request-header limits of
+        // proxies and WAFs in front of Langfuse, so they reject every request
+        // from that browser.
+        delete token.picture;
         return token;
       },
       async session({ session, token }): Promise<Session> {
@@ -1092,9 +1098,6 @@ export async function getAuthOptions(
                                 name: project.name,
                                 retentionDays: project.retentionDays,
                                 hasTraces: project.hasTraces,
-                                traceEvalsEnabled: isTraceEvalsProjectEnabled(
-                                  project.id,
-                                ),
                                 scoreEditsDisabled: shouldSkipScoresDedup(
                                   project.id,
                                 ),

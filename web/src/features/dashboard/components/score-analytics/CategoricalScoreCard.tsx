@@ -7,7 +7,7 @@ import {
 import React, { useMemo } from "react";
 import { DashboardCategoricalScoreAdapter } from "@/src/features/scores/adapters/index";
 import type { ScoreData } from "@/src/features/scores/types";
-import { type QueryType, type ViewVersion } from "@langfuse/shared/query";
+import { dashboardQuery, type ViewVersion } from "@langfuse/shared/query";
 import { mapLegacyUiTableFilterToView } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { type DatabaseRow } from "@/src/server/api/services/sqlInterface";
 import { useVerticalBarChart } from "@/src/features/widgets/chart-library/useVerticalBarChart";
@@ -30,44 +30,48 @@ export function CategoricalScoreCard(props: {
   metricsVersion: ViewVersion;
   schedulerId?: string;
 }) {
-  const scoresQuery: QueryType = {
-    view: "scores-categorical",
-    dimensions: [{ field: "name" }, { field: "stringValue" }],
-    metrics: [{ measure: "count", aggregation: "count" }],
-    filters: [
-      ...mapLegacyUiTableFilterToView(
-        "scores-categorical",
-        createTracesTimeFilter(props.globalFilterState, "scoreTimestamp"),
-      ),
-      {
-        column: "name",
-        operator: "=",
-        value: props.scoreData.name,
-        type: "string",
-      },
-      {
-        column: "source",
-        operator: "=",
-        value: props.scoreData.source,
-        type: "string",
-      },
-      {
-        column: "dataType",
-        operator: "=",
-        value: props.scoreData.dataType,
-        type: "string",
-      },
-    ],
-    timeDimension: props.agg
-      ? {
-          granularity:
-            dashboardDateRangeAggregationSettings[props.agg].dateTrunc ?? "day",
-        }
-      : null,
-    fromTimestamp: props.fromTimestamp.toISOString(),
-    toTimestamp: props.toTimestamp.toISOString(),
-    orderBy: null,
-  };
+  const scoresQuery = dashboardQuery(
+    props.metricsVersion,
+    "scores-categorical",
+    {
+      dimensions: [{ field: "name" }, { field: "stringValue" }],
+      metrics: [{ measure: "count", aggregation: "count" }],
+      filters: [
+        ...mapLegacyUiTableFilterToView(
+          "scores-categorical",
+          createTracesTimeFilter(props.globalFilterState, "scoreTimestamp"),
+        ),
+        {
+          column: "name",
+          operator: "=",
+          value: props.scoreData.name,
+          type: "string",
+        },
+        {
+          column: "source",
+          operator: "=",
+          value: props.scoreData.source,
+          type: "string",
+        },
+        {
+          column: "dataType",
+          operator: "=",
+          value: props.scoreData.dataType,
+          type: "string",
+        },
+      ],
+      timeDimension: props.agg
+        ? {
+            granularity:
+              dashboardDateRangeAggregationSettings[props.agg].dateTrunc ??
+              "day",
+          }
+        : null,
+      fromTimestamp: props.fromTimestamp.toISOString(),
+      toTimestamp: props.toTimestamp.toISOString(),
+      orderBy: null,
+    },
+  );
 
   const scores = useScheduledDashboardExecuteQuery(
     {

@@ -6,10 +6,10 @@ import {
 } from "../../tableDefinitions/tracesTable";
 import type { FilterCondition, FilterState } from "../../types";
 import type { EvalFilterDefinition } from "./filterFields";
-import { eventsEvalFilterColumns } from "./spanFilters";
+import { eventFilterDefinition } from "./spanFilters";
 import { experimentEvalFilterColumns } from "./experimentFilters";
 import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
-import { COMPATIBLE_FILTER_TYPES } from "../../server/queries/clickhouse-sql/filterTypeCompatibility";
+import { COMPATIBLE_FILTER_TYPES } from "../../server/clickhouse/filterTypeCompatibility";
 import {
   EvalTargetObject,
   TopicsTargetObject,
@@ -49,7 +49,7 @@ const getFilterDefinitionForTarget = (
     case TopicsTargetObject:
       return traceTranscriptFilterDefinition;
     case EvalTargetObject.EVENT:
-      return { columns: eventsEvalFilterColumns };
+      return eventFilterDefinition;
     case EvalTargetObject.EXPERIMENT:
       return { columns: experimentEvalFilterColumns };
   }

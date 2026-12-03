@@ -146,8 +146,8 @@ const projectRoutes: Route[] = [
   { route: "unstable/topic-facets/[facetId]", methods: ["GET"] },
   { route: "unstable/topic-summaries/index", methods: ["GET"] },
   { route: "unstable/topic-assignments/index", methods: ["GET"] },
-  { route: "unstable/topic-rules/index", methods: ["GET"] },
-  { route: "unstable/topic-rules/[ruleId]", methods: ["GET"] },
+  { route: "unstable/topic-maps/index", methods: ["GET"] },
+  { route: "unstable/topic-maps/[mapId]", methods: ["GET"] },
 ];
 
 // Org and misc routes call shadowAuth directly from the handler body.
@@ -181,6 +181,8 @@ const orgRoutes: Route[] = [
   { route: "scim/ServiceProviderConfig", methods: ["GET"] },
   { route: "scim/Users/index", methods: ["GET", "POST"] },
   { route: "scim/Users/[id]", methods: ["GET", "PUT", "PATCH", "DELETE"] },
+  { route: "scim/Groups/index", methods: ["GET", "POST"] },
+  { route: "scim/Groups/[id]", methods: ["GET", "PUT", "PATCH", "DELETE"] },
   { route: "integrations/blob-storage/index", methods: ["GET", "PUT"] },
   { route: "integrations/blob-storage/[id]", methods: ["GET", "DELETE"] },
   { route: "unstable/organizations/billable-units", methods: ["GET"] },

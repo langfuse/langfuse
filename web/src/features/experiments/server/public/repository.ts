@@ -1,10 +1,4 @@
 import {
-  DateTimeFilter,
-  deriveFilters,
-  EventsQueryBuilder,
-  FilterList,
-  ExperimentsAggregationQueryBuilder,
-  buildEventsFullTableSplitQuery,
   parseClickhouseUTCDateTimeFormat,
   publicApiExperimentItemColumnDefinitions,
   publicApiExperimentItemColumnMappings,
@@ -12,11 +6,26 @@ import {
   publicApiExperimentColumnDefinitions,
   publicApiExperimentColumnMappings,
   publicApiExperimentSimpleFilterMappings,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   queryScoreRecordsForExperimentItems,
   queryScoreRecordsForExperiments,
   type ScoreRecordReadType,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  deriveFilters,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EventsQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  ExperimentsAggregationQueryBuilder,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  buildEventsFullTableSplitQuery,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { type EventsTableFilterState } from "@langfuse/shared";
 
 type ExperimentSummaryRow = {

@@ -1,4 +1,4 @@
-import { CloudConfigSchema } from "@langfuse/shared";
+import { CloudConfigSchema, hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import type {
   ApiKeyScope,
   GatewayProvider,
@@ -12,6 +12,7 @@ import { OrganizationId } from "@langfuse/shared/rbac";
 import { authorize } from "@/src/features/rbac/authorize";
 import { getPoliciesForApiKey } from "@/src/features/auth/policy/contextResolver";
 import { getOrganizationPlanServerSide } from "@langfuse/shared/src/server";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { isGatewayEnabledForOrganization } from "@/src/features/ai-gateway/server/availability";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
@@ -38,6 +39,7 @@ import {
   GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES,
 } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
+import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -53,6 +55,7 @@ type GatewayApiKeyAuthenticatorConfig = {
 
 export class GatewayApiKeyAuthenticator {
   private readonly repository: GatewayResolveRepository;
+  private readonly spendLimits: GatewaySpendLimitRepository;
   private readonly guardrails: GatewayGuardrailService;
   private readonly cache: GatewayResolveCache;
   private readonly modelRoutingService = new GatewayModelRoutingService();
@@ -62,6 +65,7 @@ export class GatewayApiKeyAuthenticator {
     config: GatewayApiKeyAuthenticatorConfig = {},
   ) {
     this.repository = new GatewayResolveRepository(prisma);
+    this.spendLimits = new GatewaySpendLimitRepository(prisma);
     this.guardrails = new GatewayGuardrailService(prisma);
     this.cache = config.resolveCache ?? new GatewayResolveCache();
   }
@@ -120,7 +124,7 @@ export class GatewayApiKeyAuthenticator {
     };
   }
 
-  private async authenticateKey(params: {
+  async authenticateKey(params: {
     fastHashedSecretKey: string;
     apiFormat: GatewayApiFormat;
   }): Promise<CachedResolveContext> {
@@ -175,18 +179,38 @@ export class GatewayApiKeyAuthenticator {
     const cloudConfig = organization.cloudConfig
       ? CloudConfigSchema.safeParse(organization.cloudConfig).data
       : undefined;
+    const hasGroupsEntitlement = hasEntitlementBasedOnPlan({
+      plan: getOrganizationPlanServerSide(cloudConfig),
+      entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+    });
+    const userOwnSpendLimits = row.userId
+      ? (row.user?.gatewaySpendLimits ?? []).filter(
+          (limit) => limit.organizationId === organizationId,
+        )
+      : [];
     // Needs the key's organization and user, so it follows the key lookup, but
     // runs alongside the permission check rather than after it.
-    const [guardrails] = await Promise.all([
-      this.guardrails.resolveForKey({
-        organizationId,
-        apiKeyId: row.id,
-        userId: row.userId,
-      }),
-      // Any organization key may call the gateway when its roles grant
-      // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
-      assertCanInvokeGateway(this.prisma, row, organizationId),
-    ]);
+    const [guardrails, , { groupTotalLimits, winningGroupMemberDefault }] =
+      await Promise.all([
+        this.guardrails.resolveForKey({
+          organizationId,
+          apiKeyId: row.id,
+          userId: row.userId,
+        }),
+        // Any organization key may call the gateway when its roles grant
+        // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
+        assertCanInvokeGateway(this.prisma, row, organizationId),
+        row.userId && hasGroupsEntitlement
+          ? this.spendLimits.resolveGroupLimitsForUser({
+              organizationId,
+              userId: row.userId,
+              hasOwnUserLimit: userOwnSpendLimits.length > 0,
+            })
+          : Promise.resolve({
+              groupTotalLimits: [],
+              winningGroupMemberDefault: null,
+            }),
+      ]);
     const context: CachedResolveContext = {
       organizationId,
       apiKeyId: row.id,
@@ -198,9 +222,9 @@ export class GatewayApiKeyAuthenticator {
       keyAllowedModels: parseGatewayAllowedModels(
         row.gatewayAssociation?.allowedModels ?? null,
       ),
-      // The key's limits, then its owner's limits in the key's organization;
-      // either falls back to the organization's default when there are none.
-      // The organization's own limits apply to every key, whichever is reached first.
+      // Additive layers: key budget, user budget (explicit USER > winning
+      // GROUP_MEMBER_DEFAULT > USER_DEFAULT), all shared GROUP totals, and
+      // the organization budget. Whichever is reached first blocks the request.
       spendLimits: [
         ...toResolveSpendLimits({
           own: row.gatewaySpendLimits,
@@ -210,17 +234,19 @@ export class GatewayApiKeyAuthenticator {
             : [],
           scope: "API_KEY",
           subjectId: row.id,
+          subjectCreatedAt: row.createdAt,
         }),
         ...(row.userId
           ? toResolveSpendLimits({
-              own: (row.user?.gatewaySpendLimits ?? []).filter(
-                (limit) => limit.organizationId === organizationId,
-              ),
+              own: userOwnSpendLimits,
+              groupLimit: winningGroupMemberDefault,
               defaults: organization.gatewaySpendLimits,
               scope: "USER",
               subjectId: row.userId,
+              subjectCreatedAt: row.user?.createdAt ?? null,
             })
           : []),
+        ...groupTotalLimits.map((limit) => toResolveSpendLimit(limit, "group")),
         ...organization.gatewaySpendLimits
           .filter(
             (limit) => limit.scope === GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE,
@@ -286,22 +312,29 @@ type ResolvedSpendLimit = {
   limitUsd: Prisma.Decimal;
   alertThresholds: number[];
   countingStartedAt: Date;
+  activeSince?: Date;
 };
 
 /**
- * A key's or user's own limits, or else the organization's default for it.
- * The default is sent under an id naming the key or user, because the gateway
- * keys its counters by limit id and each of them must count separately.
+ * A key's or user's own limits, or else a winning group budget (for users), or
+ * else the organization's default for it. Inherited limits are sent under an id
+ * naming the key or user, because the gateway keys its counters by limit id and
+ * each of them must count separately.
  */
 function toResolveSpendLimits(params: {
   own: ResolvedSpendLimit[];
+  groupLimit?: ResolvedSpendLimit | null;
   defaults: ResolvedSpendLimit[];
   scope: keyof typeof GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES;
   subjectId: string;
+  subjectCreatedAt: Date | null;
 }): CachedResolveContext["spendLimits"] {
-  const fallback = params.defaults.find(
-    (limit) => limit.scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES[params.scope],
-  );
+  const fallback =
+    params.groupLimit ??
+    params.defaults.find(
+      (limit) =>
+        limit.scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES[params.scope],
+    );
   const limits =
     params.own.length > 0 || !fallback
       ? params.own
@@ -309,6 +342,11 @@ function toResolveSpendLimits(params: {
           {
             ...fallback,
             id: `${fallback.id}${GATEWAY_DEFAULT_SPEND_LIMIT_ID_SEPARATOR}${params.subjectId}`,
+            activeSince:
+              params.subjectCreatedAt &&
+              params.subjectCreatedAt > fallback.countingStartedAt
+                ? params.subjectCreatedAt
+                : undefined,
           },
         ];
   const scope = params.scope === "API_KEY" ? "api_key" : "user";
@@ -325,6 +363,7 @@ function toResolveSpendLimit(
     interval: limit.interval.toLowerCase() as Lowercase<typeof limit.interval>,
     limit_usd: limit.limitUsd.toNumber(),
     counting_started_at: limit.countingStartedAt.getTime(),
+    active_since: limit.activeSince?.getTime(),
     alert_thresholds: normalizeGatewaySpendBudgetAlertThresholds(
       limit.alertThresholds,
     ),
