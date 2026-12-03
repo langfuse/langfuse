@@ -46,8 +46,8 @@ export type MobileTopicsVisualization = "treemap" | "map";
 export function useMobileTopicsVisualization() {
   const { view, selectView } =
     usePersistedResultsView<MobileTopicsVisualization>(
-      "topicsMobileVisualization",
-      ["treemap", "map"],
+      "topicsMobileVisualization:v2",
+      ["map", "treemap"],
       "mobile",
     );
   return { view, onViewChange: selectView };
