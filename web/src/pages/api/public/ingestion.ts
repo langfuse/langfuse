@@ -414,7 +414,7 @@ export function filterBatchForEventsOnly(
   return { batchForProcessing, rejectedErrors };
 }
 
-/** authorizeIngestionBatch filters out unauthorized events from the batch; every event targets the same project, so each distinct action is authorized once. */
+/** authorizeIngestionBatch filters out the events whose write the context does not allow on the project. */
 function authorizeIngestionBatch(
   batch: unknown[],
   ctx: AuthorizationContext,
@@ -422,13 +422,12 @@ function authorizeIngestionBatch(
 ): IngestionBatchFilter {
   const batchForProcessing: unknown[] = [];
   const rejectedErrors: IngestionEventRejection[] = [];
-  const allowed = new Map<IngestionAction, boolean>();
   for (const event of batch) {
-    const action = ingestionActionForEventType(eventTypeOf(event));
-    if (!allowed.has(action)) {
-      allowed.set(action, isIngestionActionAllowed(ctx, action, projectId));
-    }
-    if (!allowed.get(action)) {
+    const type = eventTypeOf(event);
+    const success =
+      shouldSkipAuthz(type) ||
+      hasAccess({ ctx, action: ingestionActionForEventType(type), projectId });
+    if (!success) {
       rejectedErrors.push({
         id: idOf(event),
         status: 401,
@@ -442,19 +441,13 @@ function authorizeIngestionBatch(
   return { batchForProcessing, rejectedErrors };
 }
 
-/** isIngestionActionAllowed checks an event's action against the context; SDK logs skip authz. */
-function isIngestionActionAllowed(
-  ctx: AuthorizationContext,
-  action: IngestionAction,
-  projectId: string,
-): boolean {
-  if (action === __dangerouslySkipAuthz) return true;
-  return hasAccess({ ctx, action, projectId });
+/** shouldSkipAuthz reports whether an event type writes nothing that needs authorizing. */
+function shouldSkipAuthz(type: string | null): boolean {
+  return type === eventTypes.SDK_LOG;
 }
 
-/** ingestionActionForEventType maps an event type to the project action its write asserts; SDK logs skip authz. */
-function ingestionActionForEventType(type: string | null): IngestionAction {
-  if (type === eventTypes.SDK_LOG) return __dangerouslySkipAuthz;
+/** ingestionActionForEventType maps an event type to the project action its write asserts. */
+function ingestionActionForEventType(type: string | null): ProjectAction {
   if (type === eventTypes.SCORE_CREATE) return "scores:save";
   return "traces:create";
 }
@@ -497,6 +490,3 @@ type IngestionBatchFilter = {
   batchForProcessing: unknown[];
   rejectedErrors: IngestionEventRejection[];
 };
-
-/** IngestionAction is the project action an ingestion event's write asserts, or the SDK-log skip. */
-type IngestionAction = ProjectAction | typeof __dangerouslySkipAuthz;
