@@ -1,6 +1,6 @@
 import type { FilterState } from "@langfuse/shared";
 
-import { BadgeShell } from "@/src/components/design-system/Badge/Badge";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import { CustomTooltip } from "@/src/components/design-system/CustomTooltip/CustomTooltip";
 import { FilterSummary } from "@/src/features/filters/components/FilterSummary";
 
@@ -26,15 +26,14 @@ export function HiddenFiltersHint({ filters }: { filters: FilterState }) {
       }
     >
       {({ getTriggerProps }) => (
-        <span
+        <Badge
           {...getTriggerProps()}
           tabIndex={0}
-          className="ring-offset-background focus-visible:ring-ring inline-flex cursor-help rounded-sm focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
-        >
-          <BadgeShell color="filled" size="md">
-            {label}
-          </BadgeShell>
-        </span>
+          text={label}
+          color="filled"
+          size="md"
+          interactive
+        />
       )}
     </CustomTooltip>
   );
