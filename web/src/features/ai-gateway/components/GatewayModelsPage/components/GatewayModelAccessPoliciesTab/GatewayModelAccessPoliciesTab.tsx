@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { useStore } from "zustand";
 
 import { Banner } from "@/src/components/design-system/Banner/Banner";
@@ -11,9 +10,9 @@ import {
 import { GatewayTargetsSelectionBar } from "@/src/features/ai-gateway/components/GatewayTargetsSelectionBar/GatewayTargetsSelectionBar";
 import { GatewayModelAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesTable/GatewayModelAccessPoliciesTable";
 import { useGatewayModelAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayModelAccessPoliciesTableState";
+import { useGatewayOrgTableMultiSelect } from "@/src/features/ai-gateway/hooks/useGatewayOrgTableMultiSelect";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
-import { TableSelectionManager } from "@/src/features/table/components/TableSelectionManager";
 import {
   api,
   reportNonTrpcError,
@@ -48,15 +47,6 @@ export function GatewayModelAccessPoliciesTab({
       reportTrpcErrorWithoutToast(error, "ai-gateway-model-access-policies"),
   });
 
-  const { selectActionColumn } =
-    TableSelectionManager<GatewayModelAccessPolicyRow>({
-      projectId: "",
-      tableName: "gateway-model-access-policies",
-      setSelectedRows: selectionStore.getState().actions.setRowSelection,
-      setSelectAll: selectionStore.getState().actions.setSelectAll,
-      selectionStore,
-    });
-
   const rows = policies.data?.policies;
   const totalCount = policies.data?.totalCount ?? null;
   const defaultPolicyId = policies.data?.defaultPolicyId ?? null;
@@ -65,22 +55,14 @@ export function GatewayModelAccessPoliciesTab({
     policies.data !== undefined &&
     defaultPolicyId === null;
 
-  const canShowSelectAllBanner =
-    table.pagination.state.pageIndex === 0 &&
-    totalCount !== null &&
-    totalCount > table.pagination.state.pageSize &&
-    (rows?.length ?? 0) > 0;
-  const showSelectAllBanner = useStore(selectionStore, (s) => {
-    if (!canShowSelectAllBanner || !rows) return false;
-    return rows.every((row) => Boolean(s.rowSelection[row.id]));
-  });
-  const selectAll = useStore(selectionStore, (s) =>
-    canShowSelectAllBanner ? s.selectAll : false,
-  );
-  const bannerRowIds = useMemo(
-    () => (showSelectAllBanner && rows ? rows.map((r) => r.id) : []),
-    [showSelectAllBanner, rows],
-  );
+  const { selectColumn, multiSelect } =
+    useGatewayOrgTableMultiSelect<GatewayModelAccessPolicyRow>({
+      tableName: "gateway-model-access-policies",
+      rows,
+      totalCount,
+      pagination: table.pagination.state,
+      selectionStore,
+    });
 
   const handleRowClick = (row: GatewayModelAccessPolicyRow) =>
     table.toggleRow(row.id);
@@ -142,18 +124,8 @@ export function GatewayModelAccessPoliciesTab({
                 <div className="min-h-0 flex-1">
                   <GatewayModelAccessPoliciesTable
                     data={toTableData(policies, rows)}
-                    selectColumn={selectActionColumn}
-                    multiSelect={{
-                      selectAll,
-                      setSelectAll:
-                        selectionStore.getState().actions.setSelectAll,
-                      selectedRowIds: bannerRowIds,
-                      setRowSelection:
-                        selectionStore.getState().actions.setRowSelection,
-                      pageSize: table.pagination.state.pageSize,
-                      pageIndex: table.pagination.state.pageIndex,
-                      totalCount,
-                    }}
+                    selectColumn={selectColumn}
+                    multiSelect={multiSelect}
                     search={table.search}
                     pagination={{
                       mode: "offset",

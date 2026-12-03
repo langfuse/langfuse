@@ -1,9 +1,10 @@
-import { Pencil, Trash } from "@langfuse/icons";
+import { Pencil, Trash2 } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
 import { SkeletonText } from "@/src/components/design-system/SkeletonText/SkeletonText";
 import type { AsyncTableData } from "@/src/components/design-system/table/Table";
+import { createBadgeListTableColumn } from "@/src/components/design-system/table/columns/createBadgeListTableColumn";
 import { createTableColumn } from "@/src/components/design-system/table/columns/utils/createTableColumn";
 import {
   TableCard,
@@ -22,6 +23,11 @@ export type GatewayModelAccessPoliciesTableProps = {
   onRowClick?: (row: GatewayModelAccessPolicyRow) => void;
   onEditPolicy: (policy: GatewayModelAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayModelAccessPolicyRow) => void;
+};
+
+type PolicyModelBadge = {
+  key: string;
+  value: string;
 };
 
 const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
@@ -53,21 +59,46 @@ const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
   },
 );
 
-const modelsColumn = createTableColumn<GatewayModelAccessPolicyRow, string[]>({
-  accessorFn: (row) => row.allowedModels,
+function toPolicyModelBadges(
+  row: GatewayModelAccessPolicyRow,
+): PolicyModelBadge[] {
+  const { allowedModels: patterns, onlyPricedModels } = row;
+  if (patterns.length === 0) {
+    return [{ key: "none", value: "No models" }];
+  }
+  if (patterns.length === 1 && patterns[0] === "*") {
+    return [
+      {
+        key: "all",
+        value: onlyPricedModels ? "All priced models" : "All models",
+      },
+    ];
+  }
+  return [
+    ...patterns.map((pattern) => ({
+      key: `pattern:${pattern}`,
+      value: pattern === "*" ? "All models" : pattern,
+    })),
+    ...(onlyPricedModels ? [{ key: "priced-only", value: "Priced only" }] : []),
+  ];
+}
+
+const modelsColumn = createBadgeListTableColumn<
+  GatewayModelAccessPolicyRow,
+  PolicyModelBadge
+>({
+  accessorFn: toPolicyModelBadges,
   id: "models",
   header: "Models",
   size: 340,
   minSize: 200,
   sensitive: true,
   enableResizing: false,
-  loadingCell: <SkeletonText length={20} />,
-  renderCell: (patterns, { row }) => (
-    <PolicyModelsCell
-      patterns={patterns ?? []}
-      onlyPricedModels={row.original.onlyPricedModels}
-    />
-  ),
+  getBadge: (item) => ({
+    key: item.key,
+    value: item.value,
+    variant: "secondary",
+  }),
 });
 
 const appliesToColumn =
@@ -87,11 +118,12 @@ export function GatewayModelAccessPoliciesTable({
   onDeletePolicy,
 }: GatewayModelAccessPoliciesTableProps) {
   const isFiltered = search.value.trim().length > 0;
+
   const sizedSelectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow> = {
     ...selectColumn,
-    size: 32,
-    minSize: 32,
-    maxSize: 32,
+    size: 40,
+    minSize: 40,
+    maxSize: 40,
     enableResizing: false,
   };
 
@@ -107,7 +139,7 @@ export function GatewayModelAccessPoliciesTable({
       id: "delete",
       type: "item" as const,
       title: "Delete policy",
-      icon: Trash,
+      icon: Trash2,
       variant: "destructive" as const,
       onClick: () => onDeletePolicy(row),
     },
@@ -137,48 +169,5 @@ export function GatewayModelAccessPoliciesTable({
           : "No access policies configured. Callers cannot access any models until you add a policy."
       }
     />
-  );
-}
-
-function PolicyModelsCell({
-  patterns,
-  onlyPricedModels,
-}: {
-  patterns: readonly string[];
-  onlyPricedModels: boolean;
-}) {
-  if (patterns.length === 0) {
-    return <span className="text-muted-foreground">No models</span>;
-  }
-  if (patterns.length === 1 && patterns[0] === "*") {
-    return (
-      <span className="text-muted-foreground">
-        {onlyPricedModels ? "All priced models" : "All models"}
-      </span>
-    );
-  }
-  const [first, second, ...rest] = patterns;
-  const formatPatternBadge = (pattern: string) =>
-    pattern === "*" ? "All models" : pattern;
-  return (
-    <span className="ph-no-capture flex min-w-0 items-center gap-1">
-      {first !== undefined ? (
-        <Badge color="filled" size="md" text={formatPatternBadge(first)} />
-      ) : null}
-      {second !== undefined ? (
-        <Badge color="filled" size="md" text={formatPatternBadge(second)} />
-      ) : null}
-      {rest.length > 0 ? (
-        <Badge
-          color="filled"
-          size="md"
-          text={`+${rest.length}`}
-          title={rest.map(formatPatternBadge).join(", ")}
-        />
-      ) : null}
-      {onlyPricedModels ? (
-        <Badge color="outline" size="md" text="Priced only" />
-      ) : null}
-    </span>
   );
 }
