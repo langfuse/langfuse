@@ -1,4 +1,5 @@
 import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { INVALID_WIDGET_MESSAGE } from "./components/InvalidWidgetCard";
 import { SavedWidgetEditor } from "./components/SavedWidgetEditor";
 import { useRouter } from "next/router";
@@ -23,6 +24,7 @@ export default function EditWidgetPage() {
     dashboardId?: string;
   };
   const authoringEnabled = useCanAuthorDashboardWidgets(projectId);
+  const canEdit = useHasProjectAccess({ projectId, scope: "dashboards:CUD" });
 
   // Fetch the widget details
   const utils = api.useUtils();
@@ -132,7 +134,11 @@ export default function EditWidgetPage() {
       </Page>
     );
 
-  if (widgetData && isResolved && (authoringEnabled || widgetData.definition))
+  if (
+    widgetData &&
+    isResolved &&
+    ((authoringEnabled && canEdit) || widgetData.definition)
+  )
     return (
       <SavedWidgetEditor
         projectId={projectId}
