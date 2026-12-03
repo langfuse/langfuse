@@ -5068,6 +5068,87 @@ LIMIT 1",
 ]
 `;
 
+exports[`golden: events point-reads & existence family > getObservationIdentityByIdFromEventsTable base 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-span",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.type AS type,
+    e.start_time AS start_time
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (span_id = {param2:String})
+ORDER BY
+    start_time DESC,
+    event_ts DESC
+LIMIT 1",
+  },
+]
+`;
+
+exports[`golden: events point-reads & existence family > getObservationIdentityByIdFromEventsTable startTime 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-span",
+      "param3": "2026-01-01 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.type AS type,
+    e.start_time AS start_time
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (span_id = {param2:String})
+    AND (toStartOfMinute(start_time) = toStartOfMinute({param3:DateTime64(6)}))
+ORDER BY
+    start_time DESC,
+    event_ts DESC
+LIMIT 1",
+  },
+]
+`;
+
+exports[`golden: events point-reads & existence family > getObservationIdentityByIdFromEventsTable traceId+startTimeLowerBound 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "golden-span",
+      "param3": "2025-11-29 00:00:00.000",
+      "param4": "golden-trace",
+    },
+    "route": "unknown",
+    "sql": "SELECT
+    e.span_id AS id,
+    e.trace_id AS trace_id,
+    e.type AS type,
+    e.start_time AS start_time
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (span_id = {param2:String})
+    AND (start_time >= {param3:DateTime64(6)})
+    AND (trace_id = {param4:String})
+ORDER BY
+    start_time DESC,
+    event_ts DESC
+LIMIT 1",
+  },
+]
+`;
+
 exports[`golden: events point-reads & existence family > getObservationsTraceIdsFromEventsTable 1`] = `
 [
   {

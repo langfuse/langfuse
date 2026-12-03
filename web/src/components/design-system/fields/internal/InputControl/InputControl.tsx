@@ -27,7 +27,7 @@ const inputSlotVariants = cva(
 );
 
 const inputControlVariants = cva(
-  "bg-background ring-offset-background placeholder:text-muted-foreground focus-visible:ring-ring disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "bg-background placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       height: {
@@ -36,20 +36,20 @@ const inputControlVariants = cva(
       },
       focusTarget: {
         self: null,
-        within:
-          "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+        within: null,
       },
       focused: {
-        true: "ring-ring ring-2 ring-offset-2",
+        true: null,
         false: null,
       },
       segmented: {
-        true: "flex min-w-0 items-center overflow-hidden focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2",
+        true: "flex min-w-0 items-center overflow-hidden",
         false: null,
       },
       error: {
-        true: "border-destructive focus-visible:ring-destructive/40 focus-visible:ring-offset-0 [&_svg]:text-destructive",
-        false: "border-input",
+        true: "border-destructive focus-visible:ring-destructive/40 focus-visible:ring-3 [&_svg]:text-destructive",
+        false:
+          "border-input focus-visible:border-foreground/40 focus-visible:ring-foreground/10 focus-visible:ring-3",
       },
       disabled: {
         true: "bg-muted/50 cursor-not-allowed opacity-50",
@@ -64,20 +64,35 @@ const inputControlVariants = cva(
     compoundVariants: [
       {
         segmented: true,
-        error: true,
+        error: false,
         className:
-          "focus-within:ring-destructive/40 focus-within:ring-offset-0",
+          "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
+      },
+      {
+        segmented: true,
+        error: true,
+        className: "focus-within:ring-destructive/40 focus-within:ring-3",
+      },
+      {
+        focusTarget: "within",
+        error: false,
+        className:
+          "focus-within:border-foreground/40 focus-within:ring-foreground/10 focus-within:ring-3",
       },
       {
         focusTarget: "within",
         error: true,
-        className:
-          "focus-within:ring-destructive/40 focus-within:ring-offset-0",
+        className: "focus-within:ring-destructive/40 focus-within:ring-3",
+      },
+      {
+        focused: true,
+        error: false,
+        className: "border-foreground/40 ring-foreground/10 ring-3",
       },
       {
         focused: true,
         error: true,
-        className: "ring-destructive/40 ring-offset-0",
+        className: "ring-destructive/40 ring-3",
       },
     ],
   },

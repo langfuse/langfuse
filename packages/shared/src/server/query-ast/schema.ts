@@ -462,12 +462,50 @@ export const LOGICAL_EVENTS_TABLES: ReadonlySet<string> = new Set([
   "events_truncated",
 ] satisfies ReadonlyArray<keyof typeof TABLE_REGISTRY>);
 
-/** Derived Kysely row types, without the physical events tables. */
+type RowOfTable<T extends keyof typeof TABLE_REGISTRY> = RowOf<
+  (typeof TABLE_REGISTRY)[T]["columns"]
+>;
+
+// Named interfaces so type errors print `EventsRow` instead of every column.
+/** Row of the logical `events` and `events_truncated` relations. */
+export interface EventsRow extends RowOfTable<"events"> {}
+export interface TracesRow extends RowOfTable<"traces"> {}
+export interface ObservationsRow extends RowOfTable<"observations"> {}
+export interface ScoresRow extends RowOfTable<"scores"> {}
+export interface TopicsRow extends RowOfTable<"topics"> {}
+export interface TopicFacetSummariesRow extends RowOfTable<"topic_facet_summaries"> {}
+export interface TopicAssignmentsRow extends RowOfTable<"topic_assignments"> {}
+export interface BillableEventsRow extends RowOfTable<"billable_events"> {}
+
+type DatabaseTable = Exclude<
+  keyof typeof TABLE_REGISTRY,
+  "events_core" | "events_full"
+>;
+
+/** Kysely row types, without the physical events tables. */
 export type ClickHouseDatabase = {
-  [
-    T in Exclude<keyof typeof TABLE_REGISTRY, "events_core" | "events_full">
-  ]: RowOf<(typeof TABLE_REGISTRY)[T]["columns"]>;
+  traces: TracesRow;
+  observations: ObservationsRow;
+  events: EventsRow;
+  events_truncated: EventsRow;
+  scores: ScoresRow;
+  topics: TopicsRow;
+  topic_facet_summaries: TopicFacetSummariesRow;
+  topic_assignments: TopicAssignmentsRow;
+  billable_events: BillableEventsRow;
 };
+
+// Fails to compile when `ClickHouseDatabase` misses a registry table, names
+// one the registry lacks, or its row type drifts from the registry columns.
+type RegistryDatabase = { [T in DatabaseTable]: RowOfTable<T> };
+type AssertTrue<T extends true> = T;
+type Extends<A, B> = [A] extends [B] ? true : false;
+type _DatabaseCoversRegistry = AssertTrue<
+  Extends<ClickHouseDatabase, RegistryDatabase>
+>;
+type _RegistryCoversDatabase = AssertTrue<
+  Extends<RegistryDatabase, ClickHouseDatabase>
+>;
 
 /**
  * Declared ClickHouse type per column, per physical registry table. A
@@ -601,6 +639,9 @@ export const DEDUP_SPECS: Record<string, DedupSpec> = lookupTable(
     spec.dedup ? [[name, spec.dedup]] : [],
   ),
 );
+
+/** The last second a `DateTime` holds: 2106-02-07 06:28:15 UTC. */
+export const DATETIME_MAX_SECONDS = 2 ** 32 - 1;
 
 /**
  * ClickHouse bind type for a JS value compared against this column. Wider than

@@ -1,15 +1,11 @@
 import { z } from "zod";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
-import {
-  langfuseDashboardCatalog,
-  curatedDashboardWidgets,
-} from "@langfuse/shared/dashboards";
+import { langfuseDashboardCatalog } from "@langfuse/shared/dashboards";
 import { LANGFUSE_HOME_DASHBOARD } from "@langfuse/shared";
 import {
   logger,
   WidgetDomainSchema,
   DashboardDomainSchema,
-  projectedWidget,
 } from "@langfuse/shared/src/server";
 
 /**
@@ -62,22 +58,6 @@ export const upsertLangfuseDashboards = async (force = false) => {
     logger.debug(`Starting upsert of Langfuse dashboards (force = ${force})`);
 
     const parsed = FileSchema.parse(langfuseDashboardCatalog);
-    const richWidgets = curatedDashboardWidgets.map(
-      ({ id, definition, createdAt, updatedAt }) => {
-        return RawWidgetSchema.parse({
-          ...projectedWidget(definition),
-          id,
-          definition,
-          createdAt,
-          updatedAt,
-          projectId: null,
-          createdBy: null,
-          updatedBy: null,
-          owner: "LANGFUSE",
-        });
-      },
-    );
-
     // The curated Home dashboard lives in @langfuse/shared (the web app falls
     // back to the same constant when this row does not exist yet). Its
     // placements are presets, so it brings no widgets of its own.
@@ -89,7 +69,7 @@ export const upsertLangfuseDashboards = async (force = false) => {
       owner: "LANGFUSE",
     });
 
-    await upsertWidgets([...parsed.widgets, ...richWidgets], force);
+    await upsertWidgets(parsed.widgets, force);
     await upsertDashboards([...parsed.dashboards, homeDashboard], force);
 
     logger.info(

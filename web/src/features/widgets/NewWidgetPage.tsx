@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { useCanAuthorDashboardWidgets } from "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets";
+import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { SavedWidgetEditor } from "./components/SavedWidgetEditor";
 import { useRouter } from "next/router";
 import Page from "@/src/components/layouts/Page";
@@ -25,9 +26,15 @@ import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingF
 export default function NewWidgetPage() {
   const route = useReadyRouteParams(["projectId"]);
   const router = useRouter();
-  const authoringEnabled = useCanAuthorDashboardWidgets();
+  const authoringEnabled = useCanAuthorDashboardWidgets(
+    route.ready ? route.params.projectId : undefined,
+  );
+  const canEdit = useHasProjectAccess({
+    projectId: route.ready ? route.params.projectId : undefined,
+    scope: "dashboards:CUD",
+  });
   if (!route.ready) return <RouteParamsPendingFallback />;
-  if (authoringEnabled)
+  if (authoringEnabled && canEdit)
     return (
       <SavedWidgetEditor
         projectId={route.params.projectId}

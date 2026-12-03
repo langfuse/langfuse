@@ -136,7 +136,7 @@ const illustrations: Record<string, ReactNode> = {
         textAnchor="end"
         x="36"
         y="27"
-        className="fill-current font-sans font-medium"
+        className="fill-current font-sans font-bold"
         fontSize="19"
         letterSpacing="-0.01em"
       >
@@ -165,7 +165,7 @@ const illustrations: Record<string, ReactNode> = {
       textAnchor="middle"
       x="30"
       y="27"
-      className="fill-current font-sans font-medium"
+      className="fill-current font-sans font-bold"
       fontSize="19"
       letterSpacing="-0.01em"
     >

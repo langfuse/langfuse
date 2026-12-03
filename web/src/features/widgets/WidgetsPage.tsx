@@ -12,8 +12,8 @@ import {
 
 export default function WidgetsPage() {
   const router = useRouter();
-  const authoring = useCanAuthorDashboardWidgets();
   const { projectId } = router.query as { projectId: string };
+  const authoring = useCanAuthorDashboardWidgets(projectId);
   const hasCUDAccess = useHasProjectAccess({
     projectId,
     scope: "dashboards:CUD",

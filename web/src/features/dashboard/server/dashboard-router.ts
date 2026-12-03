@@ -45,6 +45,7 @@ import {
   throwIfNoProjectAccess,
 } from "@/src/features/rbac/utils/checkProjectAccess";
 import { canAuthorDashboardBlocks } from "@/src/features/feature-flags/utils";
+import { curatedDashboardWidgets } from "@langfuse/shared/dashboards";
 
 // Define the dashboard list input schema
 const ListDashboardsInput = z.object({
@@ -541,7 +542,7 @@ export const dashboardRouter = createTRPCRouter({
 
       return resolveCuratedDashboard(
         dashboard,
-        canAuthorDashboardBlocks(ctx.session),
+        canAuthorDashboardBlocks(ctx.session, input.projectId),
         ctx.session.user.v4BetaEnabled === true,
       );
     }),
@@ -555,7 +556,7 @@ export const dashboardRouter = createTRPCRouter({
         scope: "dashboards:read",
       });
       const enabled =
-        canAuthorDashboardBlocks(ctx.session) &&
+        canAuthorDashboardBlocks(ctx.session, input.projectId) &&
         hasProjectAccess({
           session: ctx.session,
           projectId: input.projectId,
@@ -637,9 +638,33 @@ export const dashboardRouter = createTRPCRouter({
         source &&
         (await resolveCuratedDashboard(
           source,
-          canAuthorDashboardBlocks(ctx.session),
+          canAuthorDashboardBlocks(ctx.session, input.projectId),
           ctx.session.user.v4BetaEnabled === true,
         ));
+      if (
+        input.definition &&
+        !canAuthorDashboardBlocks(ctx.session, input.projectId)
+      ) {
+        const sourceWidgetIds = new Set(
+          viewedSource?.definition.widgets.flatMap((placement) =>
+            placement.type === "widget" ? [placement.widgetId] : [],
+          ),
+        );
+        const addsManagedWidget = input.definition.widgets.some(
+          (placement) =>
+            placement.type === "widget" &&
+            !sourceWidgetIds.has(placement.widgetId) &&
+            curatedDashboardWidgets.some(
+              (widget) => widget.id === placement.widgetId,
+            ),
+        );
+        if (addsManagedWidget)
+          throw new TRPCError({
+            code: "FORBIDDEN",
+            message:
+              "Enable the New dashboards feature preview to edit this widget.",
+          });
+      }
       return DashboardService.cloneDashboard({
         ...input,
         definition: input.definition ?? viewedSource?.definition,
@@ -683,7 +708,7 @@ export const dashboardRouter = createTRPCRouter({
         dashboard: dashboard
           ? await resolveCuratedDashboard(
               dashboard,
-              canAuthorDashboardBlocks(ctx.session),
+              canAuthorDashboardBlocks(ctx.session, input.projectId),
               ctx.session.user.v4BetaEnabled === true,
             )
           : null,

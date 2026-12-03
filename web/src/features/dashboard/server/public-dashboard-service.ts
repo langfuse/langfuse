@@ -8,7 +8,6 @@ import {
   LangfuseConflictError,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
-import { prisma } from "@langfuse/shared/src/db";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   DashboardSchema,
@@ -119,13 +118,10 @@ async function assertPlacementReferences(params: {
         }
         return;
       }
-      const widget = await prisma.dashboardWidget.findFirst({
-        where: {
-          id: placement.widgetId,
-          OR: [{ projectId: params.projectId }, { projectId: null }],
-        },
-        select: { id: true },
-      });
+      const widget = await DashboardService.getWidget(
+        placement.widgetId,
+        params.projectId,
+      );
       if (!widget) {
         throw new LangfuseNotFoundError(
           `Dashboard widget ${placement.widgetId} not found`,

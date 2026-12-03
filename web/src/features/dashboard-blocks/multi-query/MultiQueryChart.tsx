@@ -103,10 +103,7 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
                   const missing = [...target.notApplicable.values()];
                   return (
                     <div key={source.id}>
-                      <Link
-                        className="font-medium underline"
-                        href={target.href}
-                      >
+                      <Link className="font-bold underline" href={target.href}>
                         {source.label}
                       </Link>
                       {missing.length > 0 && (

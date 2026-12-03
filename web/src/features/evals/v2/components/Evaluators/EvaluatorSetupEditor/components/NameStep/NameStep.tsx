@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 
 import { AIAssistedInput } from "@/src/components/ui/AIAssistedInput";
 import { Label } from "@/src/components/ui/label";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 
 export function NameStep({
@@ -40,18 +40,17 @@ export function NameStep({
     >
       <div className="grid grid-cols-1 gap-4 pt-2 md:grid-cols-2">
         <div className="space-y-2">
-          <Label
-            htmlFor="evaluator-name"
-            className="text-muted-foreground flex items-center gap-1.5"
-          >
-            Name
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="evaluator-name" className="text-muted-foreground">
+              Name
+            </Label>
             {variant === "default" ? (
-              <InfoTooltip label="About evaluator names">
-                The evaluator name is also used as the score name for the scores
-                it produces.
-              </InfoTooltip>
+              <InfoHint
+                label="About evaluator names"
+                content="The evaluator name is also used as the score name for the scores it produces."
+              />
             ) : null}
-          </Label>
+          </div>
           <AIAssistedInput
             id="evaluator-name"
             value={name}

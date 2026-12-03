@@ -80,8 +80,7 @@ export const isFeaturePreviewAvailable = (
   flag: FeaturePreviewFlag,
   context: FeaturePreviewAvailabilityContext,
 ) => {
-  // The customer preview follows the internal design and compatibility review.
-  if (flag === "dashboardWidgets") return false;
+  if (flag === "dashboardWidgets") return true;
 
   if (
     flag === "sessionViewV2" ||

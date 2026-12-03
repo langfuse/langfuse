@@ -48,7 +48,7 @@ function ChartTypeRow({
           className={`${tileClassName} flex-col items-center gap-1.5 rounded-lg p-2 text-center`}
         >
           <WidgetTypeIllustration type={option.illustration} />
-          <span className="text-xs font-medium">{option.name}</span>
+          <span className="text-xs font-bold">{option.name}</span>
         </button>
       ))}
     </div>
@@ -77,9 +77,7 @@ function OptionList({
         >
           {art && <WidgetTypeIllustration type={option.illustration} />}
           <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
-            <span className="font-medium md:w-72 md:shrink-0">
-              {option.name}
-            </span>
+            <span className="font-bold md:w-72 md:shrink-0">{option.name}</span>
             {option.description && (
               <span
                 className="text-muted-foreground truncate text-xs"
@@ -153,7 +151,7 @@ function AddWidgetContent({
       <div className="flex flex-col gap-3">
         {composer}
         <section>
-          <h3 className="text-muted-foreground mb-2 text-xs font-medium">
+          <h3 className="text-muted-foreground mb-2 text-xs font-bold">
             Start from scratch
           </h3>
           <ChartTypeRow options={chartTypes} onSelect={onSelectChartType} />

@@ -46,15 +46,13 @@ export const isInternalViewEnabled = (session: Session | null | undefined) =>
   }) && session?.user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false;
 
 export const hasDashboardWidgetAccess = (
-  user: { email?: string | null; featureFlags: Flags } | null | undefined,
+  user: { featureFlags: Flags } | null | undefined,
+  isExperimentalFeaturesEnabled = false,
 ) =>
-  (hasInternalEmailDomain(user?.email) &&
-    user?.featureFlags[INTERNAL_FEATURE_FLAG] !== false) ||
-  (isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: true }) &&
-    user?.featureFlags.dashboardWidgets === true);
-
-export const canAuthorDashboardBlocks = (session: Session | null | undefined) =>
-  hasDashboardWidgetAccess(session?.user);
+  !!user &&
+  isFeaturePreviewAvailable("dashboardWidgets", { v4BetaEnabled: true }) &&
+  (isExperimentalFeaturesEnabled ||
+    user.featureFlags.dashboardWidgets === true);
 
 export const parseFlags = (
   dbFlags: string[],
@@ -154,4 +152,15 @@ export const getContextualFeatureFlags = (
       : undefined;
 
   return organization?.featureFlags ?? user.featureFlags;
+};
+
+export const canAuthorDashboardBlocks = (
+  session: Session | null | undefined,
+  projectId?: string,
+) => {
+  const featureFlags = getContextualFeatureFlags(session?.user, { projectId });
+  return hasDashboardWidgetAccess(
+    featureFlags ? { featureFlags } : undefined,
+    session?.environment.enableExperimentalFeatures === true,
+  );
 };

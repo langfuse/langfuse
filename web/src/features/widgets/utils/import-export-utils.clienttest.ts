@@ -22,7 +22,7 @@ describe("widget import access", () => {
       },
     };
     expect(getWidgetImportAccessError([classic, rich], false)).toBe(
-      "Widget authoring is available to employees in Internal view",
+      "Enable the New dashboards feature preview to edit this widget.",
     );
     expect(getWidgetImportAccessError([rich], false)).toBeDefined();
     expect(getWidgetImportAccessError([classic], false)).toBeUndefined();

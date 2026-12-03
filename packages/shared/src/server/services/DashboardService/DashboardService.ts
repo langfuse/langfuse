@@ -1,5 +1,6 @@
 import type { DashboardWidget } from "@prisma/client";
 import { saveWidgetDefinition } from "./widget-definition-storage";
+import { getCuratedWidget } from "./curated-dashboard";
 import { prisma, Prisma } from "../../../db";
 import { isPrismaRecordNotFoundError } from "../../prismaErrors";
 import { escapeSqlLikePattern } from "../../utils/sqlLike";
@@ -283,6 +284,36 @@ export class DashboardService {
           },
           select: { name: true },
         });
+        const copiedWidgets = new Map<string, string>();
+        for (const placement of cloneDefinition.data.widgets) {
+          if (placement.type !== "widget") continue;
+          const managed = getCuratedWidget(placement.widgetId);
+          if (!managed) continue;
+          let widgetId = copiedWidgets.get(managed.id);
+          if (!widgetId) {
+            const copy = await tx.dashboardWidget.create({
+              data: {
+                name: managed.name,
+                description: managed.description,
+                view: managed.view,
+                dimensions: managed.dimensions,
+                metrics: managed.metrics,
+                filters: managed.filters,
+                chartType: managed.chartType,
+                chartConfig: managed.chartConfig,
+                definition: managed.definition ?? Prisma.DbNull,
+                minVersion: managed.minVersion,
+                revision: 1,
+                projectId,
+                createdBy: userId,
+                updatedBy: userId,
+              },
+            });
+            widgetId = copy.id;
+            copiedWidgets.set(managed.id, widgetId);
+          }
+          placement.widgetId = widgetId;
+        }
         const clone = await tx.dashboard.create({
           data: {
             name: nextCloneName(
@@ -527,6 +558,8 @@ export class DashboardService {
     widgetId: string,
     projectId: string,
   ): Promise<WidgetReadDomain | null> {
+    const curated = getCuratedWidget(widgetId);
+    if (curated) return curated;
     const widget = await prisma.dashboardWidget.findFirst({
       where: {
         id: widgetId,
@@ -677,33 +710,27 @@ export class DashboardService {
     const { sourceWidgetId, projectId, dashboardId, placementId, userId } =
       props;
 
-    const sourceWidget = await prisma.dashboardWidget.findFirst({
-      where: {
-        id: sourceWidgetId,
-        projectId: null,
-      },
-    });
+    const sourceWidget = await this.getWidget(sourceWidgetId, projectId);
 
-    if (!sourceWidget) {
+    if (!sourceWidget || sourceWidget.owner !== "LANGFUSE") {
       throw new LangfuseNotFoundError(
         `Source widget ${sourceWidgetId} not found`,
       );
     }
     if (sourceWidget.definition && !props.canAuthorDashboardBlocks) {
       throw new ForbiddenError(
-        "Widget authoring requires an employee account in Internal view.",
+        "Enable the New dashboards feature preview to edit this widget.",
       );
     }
-    const sourceWidgetDomain = readWidget(sourceWidget);
-    if (sourceWidgetDomain.invalid)
+    if (sourceWidget.invalid)
       throw new LangfuseConflictError(
         "This widget cannot be copied by this version of Langfuse.",
       );
     const minVersion = resolveDashboardWidgetMinVersion(
-      toWidgetQueryShape(sourceWidgetDomain),
-      sourceWidgetDomain.minVersion,
+      toWidgetQueryShape(sourceWidget),
+      sourceWidget.minVersion,
     );
-    validateDashboardWidgetQuery(sourceWidgetDomain, minVersion);
+    validateDashboardWidgetQuery(sourceWidget, minVersion);
     // Duplicate widget and update dashboard definition atomically
     return prisma.$transaction(async (tx) => {
       // 1. create duplicate in project scope

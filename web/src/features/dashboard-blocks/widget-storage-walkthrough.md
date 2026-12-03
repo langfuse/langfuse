@@ -356,7 +356,7 @@ Unknown or malformed saved definitions are returned with `invalid: true` and the
 
 ## Revisions protect the widget being edited
 
-A new user-authored rich widget starts at revision 1. Upgrading a classic widget at revision 0 also produces revision 1. This is a save-service convention, not a universal rule that every rich row must start at 1: newly published managed catalog rows can begin at the database default of 0.
+A new user-authored rich widget starts at revision 1. Upgrading a classic widget at revision 0 also produces revision 1. Managed chart and Markdown widgets resolve from the code catalog without database rows; their publication timestamp identifies the revision for an in-flight edit. Cloning creates independent project-owned widgets at revision 1.
 
 An update supplies the revision the editor loaded. This is the internal save-service input, not a public REST PATCH body:
 
@@ -513,7 +513,7 @@ Each `widgetId` now points at an ordinary chart widget row using schema version 
 
 The conversion service checks that the original preset placement still matches. A stale placement rejects the conversion instead of partially inserting charts. Preset conversion and the schema version of a saved widget are separate concerns.
 
-Managed dashboard rows have `projectId: null`. Eligible authors see the new curated layout, with chart and Markdown widget placements; other readers keep the original curated layout until rollout. Editing managed content follows a clone-first flow into project-owned content. The new curated layout is selected only when its referenced widgets are available.
+The existing managed dashboard registry rows have `projectId: null`; they preserve dashboard metadata and the Home-dashboard foreign key. Eligible authors see layouts and chart/Markdown definitions resolved directly from the code catalog. Other readers keep the original curated layout until rollout. The worker does not publish new managed widget rows. Cloning snapshots those definitions into project-owned widgets and rewrites their placement references in the same transaction. Editing managed content follows that clone-first flow. Saved project copies remain independent of future catalog updates, and old copies that still reference catalog IDs remain readable.
 
 ## What REST, MCP, and Halo see
 

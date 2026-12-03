@@ -27,6 +27,13 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
     orgId: setup.orgId,
     role: "ADMIN",
   });
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      email: `${userId}@example.com`,
+      featureFlags: ["dashboardWidgets"],
+    },
+  });
   cleanup.push({ orgId: setup.orgId, userId });
   const halo = await createInAppAgentMcpContext({
     ...setup,
@@ -150,17 +157,30 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
     role: "ADMIN",
   });
 
+  await prisma.organization.update({
+    where: { id: setup.orgId },
+    data: { featureFlagOrgDefaults: ["dashboardWidgets"] },
+  });
   await prisma.user.update({
     where: { id: userId },
-    data: { featureFlags: ["feature-preview:internalFeatures:disabled"] },
+    data: { featureFlags: [] },
+  });
+  expect(await getEnabledTool("saveDashboardWidget", approved)).toBeDefined();
+  await prisma.user.update({
+    where: { id: userId },
+    data: { featureFlags: ["feature-preview:dashboardWidgets:disabled"] },
   });
   expect(await getEnabledTool("saveDashboardWidget", approved)).toBeUndefined();
   await expect(tool.handler({ definition }, approved)).rejects.toThrow(
     /not enabled/i,
   );
+  await prisma.organization.update({
+    where: { id: setup.orgId },
+    data: { featureFlagOrgDefaults: [] },
+  });
   await prisma.user.update({
     where: { id: userId },
-    data: { featureFlags: [], email: `${userId}@example.com` },
+    data: { featureFlags: [], email: `${userId}@langfuse.com` },
   });
   expect(await getEnabledTool("saveDashboardWidget", approved)).toBeUndefined();
 });

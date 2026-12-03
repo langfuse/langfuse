@@ -249,41 +249,56 @@ describe("parseFlags", () => {
   });
 });
 
-it("enables dashboard authoring only for employees in Internal view", () => {
-  for (const email of ["author@langfuse.com", "author@CLICKHOUSE.COM"]) {
-    for (const obsoletePreferences of [
-      [],
-      ["dashboardBlockAuthoring"],
-      ["feature-preview:dashboardBlockAuthoring:disabled"],
-    ]) {
-      const session = createSession({
-        user: {
-          email,
-          featureFlags: parseFlags(obsoletePreferences, {
-            v4BetaEnabled: false,
-          }),
-        },
-      });
-      expect(canAuthorDashboardBlocks(session)).toBe(true);
-      session.user!.featureFlags.internalFeatures = false;
-      expect(canAuthorDashboardBlocks(session)).toBe(false);
-    }
-  }
-  for (const email of [
-    "author@example.com",
-    "author@langfuse.com.example.com",
-    "author@sub.langfuse.com",
-  ]) {
+it.each(["author@example.com", "author@langfuse.com", "author@clickhouse.com"])(
+  "requires a dashboard preview grant regardless of %s's email or Internal view",
+  (email) => {
     const session = createSession({
-      user: {
-        email,
-        featureFlags: parseFlags(["dashboardBlockAuthoring"], {
-          v4BetaEnabled: true,
-        }),
-      },
-      environment: { enableExperimentalFeatures: true },
+      user: { email, featureFlags: parseFlags([], { v4BetaEnabled: false }) },
     });
     expect(canAuthorDashboardBlocks(session)).toBe(false);
-  }
-  expect(canAuthorDashboardBlocks(null)).toBe(false);
+    session.user.featureFlags.dashboardWidgets = true;
+    session.user.featureFlags.internalFeatures = false;
+    expect(canAuthorDashboardBlocks(session)).toBe(true);
+    session.user.featureFlags.dashboardWidgets = false;
+    expect(canAuthorDashboardBlocks(session)).toBe(false);
+    session.environment.enableExperimentalFeatures = true;
+    expect(canAuthorDashboardBlocks(session)).toBe(true);
+    expect(canAuthorDashboardBlocks(null)).toBe(false);
+  },
+);
+
+it("scopes dashboard preview defaults to the active organization and honors personal opt-out", () => {
+  const context = { v4BetaEnabled: false };
+  const personal = parseFlags([], context);
+  const session = createSession({
+    user: { email: "author@example.com", featureFlags: personal },
+    organizations: [
+      {
+        id: "org-a",
+        role: "OWNER",
+        featureFlags: parseFlagsWithOrganizationDefaults(
+          [],
+          ["dashboardWidgets"],
+          context,
+        ),
+        projects: [{ id: "project-a" }],
+      },
+      {
+        id: "org-b",
+        role: "OWNER",
+        featureFlags: personal,
+        projects: [{ id: "project-b" }],
+      },
+    ],
+  });
+  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(true);
+  expect(canAuthorDashboardBlocks(session, "project-b")).toBe(false);
+  expect(canAuthorDashboardBlocks(session)).toBe(false);
+  session.user.organizations[0].featureFlags =
+    parseFlagsWithOrganizationDefaults(
+      [getFeaturePreviewOptOutFlag("dashboardWidgets")],
+      ["dashboardWidgets"],
+      context,
+    );
+  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(false);
 });

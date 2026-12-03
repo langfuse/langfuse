@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { utils, type Layout } from "react-grid-layout";
 import {
   contentSizedGridLayout,
+  dashboardGridCompactType,
   persistedGridLayout,
 } from "./dashboardGridContentHeight";
 import { type DashboardPlacement } from "./components/DashboardGrid";
@@ -36,6 +38,55 @@ const placements: DashboardPlacement[] = [
 ];
 
 describe("content-sized Markdown grid rows", () => {
+  it("keeps neighboring widgets in place when the drag engine snaps a stationary pointer", () => {
+    const original = contentSizedGridLayout(
+      placements,
+      { text: 98 },
+      64.3125,
+      12,
+    );
+    let layout: Layout[] = original.map((item) => ({ ...item }));
+    const engine = utils as unknown as {
+      compact(
+        layout: Layout[],
+        compactType: "vertical" | null,
+        cols: number,
+      ): Layout[];
+      moveElement(
+        layout: Layout[],
+        item: Layout,
+        x: number,
+        y: number,
+        userAction: boolean,
+        preventCollision: boolean,
+        compactType: "vertical" | null,
+        cols: number,
+        allowOverlap: boolean,
+      ): Layout[];
+    };
+    const pointerY = Math.round(layout[2]!.y);
+    for (let tick = 0; tick < 10; tick++) {
+      const dragged = layout.find((item) => item.i === "right")!;
+      layout = engine.compact(
+        engine.moveElement(
+          layout,
+          dragged,
+          6,
+          pointerY,
+          true,
+          false,
+          dashboardGridCompactType,
+          12,
+          false,
+        ),
+        dashboardGridCompactType,
+        12,
+      );
+    }
+    expect(layout.map(({ i, x, y, w, h }) => ({ i, x, y, w, h }))).toEqual(
+      original,
+    );
+  });
   it("reflows charts to the exact content height and preserves integer placements after layout edits", () => {
     for (const contentHeight of [93, 363]) {
       const layout = contentSizedGridLayout(

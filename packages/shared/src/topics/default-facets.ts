@@ -1,8 +1,29 @@
-export const DEFAULT_TOPIC_FACETS = [
+export type BuiltInTopicFacetVersion = {
+  version: number;
+  prompt: string;
+  /** Categories and clustering settings, for versions that define them. */
+  outputDefinition?: Record<string, unknown>;
+  /** Why to update to this version, as the update notice lists it. */
+  changes: string[];
+};
+
+export type BuiltInTopicFacet = {
+  name: string;
+  description: string;
+  /** Oldest first. Projects store built-in facet versions under these numbers, so a version means the same prompt everywhere. */
+  versions: BuiltInTopicFacetVersion[];
+};
+
+/** Built-in facet versions; projects keep theirs until a user applies an update. Ship changes as a new version. */
+export const BUILT_IN_TOPIC_FACETS: BuiltInTopicFacet[] = [
   {
     name: "Intent",
     description: "What the run was asked to do.",
-    prompt: `Describe what the user, or the calling application, wanted from this run as a whole.
+    versions: [
+      {
+        version: 1,
+        changes: [],
+        prompt: `Describe what the user, or the calling application, wanted from this run as a whole.
 
 Format: an imperative verb phrase stating the goal, such as "Find…", "Fix…", "Summarize…".
 
@@ -22,11 +43,17 @@ Examples:
 - Classify an inbound support email by product area and urgency.
 - Fix a failing nightly data import and draft a welcome email for new customers.
 - Chat about plans for the weekend.`,
+      },
+    ],
   },
   {
     name: "Sentiment",
     description: "How the end user felt about the responses they got.",
-    prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
+    versions: [
+      {
+        version: 1,
+        changes: [],
+        prompt: `Describe how the end user felt about the responses they got, from an assistant, agent or application, and how they expressed it. Do not describe what the conversation was about.
 
 Format: "<Label>: user <expression> <target>." with Label one of Negative, Positive, Mixed, Neutral.
 
@@ -52,11 +79,17 @@ Examples:
 - Positive: user approved the result.
 - Mixed: user praised the result but corrected a wrong answer.
 - Neutral: user gave a procedural request.`,
+      },
+    ],
   },
   {
     name: "Outcome",
     description: "Where the run ended and whether that is confirmed.",
-    prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
+    versions: [
+      {
+        version: 1,
+        changes: [],
+        prompt: `Describe where this run ended: what was delivered or done, and whether the transcript confirms it.
 
 Format: "<State>: <the concrete result>", where State is one of:
 - Not supported: the main request needs something the assistant, its tools or the application cannot do, and the run shows it, including a correct "no" to a "can I …?" question and a run that only offers a workaround.
@@ -89,11 +122,17 @@ Examples:
 - Not completed: stopped after the payments tool failed, without answering the user.
 - Not supported: explained that the requested export format is not available and offered no workaround.
 - Not supported: answered that filtering by a custom field is not possible and offered to build a broader filter instead.`,
+      },
+    ],
   },
   {
     name: "Issues",
     description: "The main problem in how the run was handled.",
-    prompt: `Describe the problem that did the most damage to the result of this run: the mistake that made the final answer or action wrong, unsupported, or missing.
+    versions: [
+      {
+        version: 1,
+        changes: [],
+        prompt: `Describe the problem that did the most damage to the result of this run: the mistake that made the final answer or action wrong, unsupported, or missing.
 
 Format: one sentence shaped "<what went wrong> in <kind of step>, so <consequence>", for example "Answered from memory instead of using the lookup result in the final answer, so the reported value is unsupported."
 - What went wrong: name the mechanism in generic words, such as answered without support, invented data, misread a tool result, used the wrong tool, passed a wrong argument, skipped a required step, stopped before finishing, ignored an instruction, broke the required format, or claimed an action that did not happen.
@@ -119,5 +158,47 @@ Examples:
 - Answered a different quantity than requested in the final answer, so the result is wrong.
 - Claimed an edit that did not happen in the final answer, so the reported change is wrong.
 - Stopped after repeated failures in a tool call without a fallback, so the result is missing.`,
+      },
+    ],
   },
 ];
+
+export const latestBuiltInTopicFacetVersion = (facet: BuiltInTopicFacet) =>
+  facet.versions[facet.versions.length - 1];
+
+/** The newest version of each built-in facet, as new projects get it. */
+export const DEFAULT_TOPIC_FACETS = BUILT_IN_TOPIC_FACETS.map((facet) => ({
+  name: facet.name,
+  description: facet.description,
+  prompt: latestBuiltInTopicFacetVersion(facet).prompt,
+}));
+
+export type TopicFacetUpdate = {
+  facetId: string;
+  name: string;
+  /** Built-in facet versions are numbered like the catalog, so this is the catalog version. */
+  currentVersion: number;
+  latestVersion: number;
+  /** Changes of every version after the current one, oldest first. */
+  changes: string[];
+};
+
+/** The pending update of a project's built-in facet; null when it runs the newest version or is no catalog facet. */
+export function resolveBuiltInTopicFacetUpdate(
+  facet: { id: string; name: string; version: number },
+  catalog: BuiltInTopicFacet[] = BUILT_IN_TOPIC_FACETS,
+): TopicFacetUpdate | null {
+  const entry = catalog.find(({ name }) => name === facet.name);
+  if (!entry) return null;
+  const latest = latestBuiltInTopicFacetVersion(entry);
+  if (facet.version >= latest.version) return null;
+  return {
+    facetId: facet.id,
+    name: facet.name,
+    currentVersion: facet.version,
+    latestVersion: latest.version,
+    changes: entry.versions
+      .filter(({ version }) => version > facet.version)
+      .flatMap(({ changes }) => changes),
+  };
+}

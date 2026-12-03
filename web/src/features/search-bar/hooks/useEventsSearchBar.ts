@@ -169,6 +169,8 @@ export function useEventsSearchBar({
   store: SearchBarStore;
   commit: SearchCommit;
   applyFilters: (filters: FilterState) => void;
+  /** Applied filters the bar cannot show; the row lists them in a hint. */
+  hiddenFilters: FilterState;
   resetDraft: (state: {
     filters: FilterState;
     searchQuery: string | null;
@@ -333,15 +335,12 @@ export function useEventsSearchBar({
   const searchTypeRef = useRef(searchType);
   searchTypeRef.current = searchType;
 
-  /**
-   * Preserve hidden filters, plus any `extraHidden`, unless the same target,
-   * column, and key is edited.
-   */
+  /** Preserve hidden filters unless the same target, column, and key is edited. */
   const mergeWithSkipped = useCallback(
-    (filters: FilterState, extraHidden: FilterState = []): FilterState =>
+    (filters: FilterState): FilterState =>
       mergeSkippedFilters(
         filters,
-        [...new Set([...skippedFiltersRef.current, ...extraHidden])],
+        skippedFiltersRef.current,
         appliedStateRef.current.filters,
         registryRef.current,
       ),
@@ -396,12 +395,7 @@ export function useEventsSearchBar({
     (filters: FilterState) => {
       const { setFilterState, setSearchQuery, setSearchType } =
         applyRef.current;
-      // The AI filter contract has no numeric metadata comparison, so the
-      // result never carries one: keep them like hidden filters.
-      const committedFilters = mergeWithSkipped(
-        filters,
-        numericMetadataFilters(appliedStateRef.current.filters, registry),
-      );
+      const committedFilters = mergeWithSkipped(filters);
       beginCommit({
         filters: committedFilters,
         query: null,
@@ -547,19 +541,13 @@ export function useEventsSearchBar({
     ],
   );
 
-  return { store, commit, applyFilters, resetDraft };
-}
-
-/** The numeric metadata comparisons in `filters`; none when the registry has no numeric metadata. */
-function numericMetadataFilters(
-  filters: FilterState,
-  registry: FieldRegistry,
-): FilterState {
-  if (!registry.numericMetadata) return [];
-  return filters.filter(
-    (f) =>
-      f.type === "numberObject" && registry.columnIdOf(f.column) === "metadata",
-  );
+  return {
+    store,
+    commit,
+    applyFilters,
+    hiddenFilters: derived.skippedFilters,
+    resetDraft,
+  };
 }
 
 /**

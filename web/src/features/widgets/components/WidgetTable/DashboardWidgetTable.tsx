@@ -101,7 +101,7 @@ export function DashboardWidgetTable({
   onDownload: (widget: WidgetTableRow) => void;
   onDuplicate: (widget: WidgetTableRow) => void;
 }) {
-  const authoring = useCanAuthorDashboardWidgets();
+  const authoring = useCanAuthorDashboardWidgets(projectId);
   const columns = useMemo<LangfuseColumnDef<WidgetTableRow>[]>(
     () => [
       createLinkTableColumn<WidgetTableRow>({
@@ -228,7 +228,7 @@ export function DashboardWidgetTable({
           if (row.definition && !authoring)
             return {
               reason:
-                "Widget authoring is available to employees in Internal view",
+                "Enable the New dashboards feature preview to edit this widget.",
             };
           return undefined;
         })(),

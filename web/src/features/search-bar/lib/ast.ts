@@ -10,7 +10,8 @@
 export type Span = { from: number; to: number };
 
 // Filter operators: '=' is the per-field default (any-of / contains),
-// 'exact' is the explicit `key:=v` string/number equality. The text-match ops
+// 'exact' is the explicit `key:=v` string/number equality; a single bare
+// metadata value (`metadata.k:v`) also parses as 'exact'. The text-match ops
 // are surfaced as positional `*` globs — '~' contains (`*v*`), '^' starts-with
 // (`v*`), '$' ends-with (`*v`) — plus the comparisons. (The op names stay
 // `~`/`^`/`$` internally; only the typed/serialized syntax is glob.)
@@ -46,6 +47,10 @@ export type FilterNode = {
   /** How grouped values combine: `key:(a OR b)` any-of (default) vs
    *  `key:(a AND b)` all-of — the arrayOptions "all of" operator. */
   valueOp?: "or" | "and";
+  /** The value was typed in double quotes. Set only on metadata equality
+   *  where the view compares numbers (`metadata.k:="2"`): there a quoted
+   *  value matches as text, an unquoted number literal as a number. */
+  quoted?: boolean;
   span?: Span;
   /** When the node was the sole content of a paren group: span incl. parens. */
   parenSpan?: Span;
@@ -71,7 +76,8 @@ function spanWithin(a: Span, b: Span): boolean {
   return a.from >= b.from && a.to <= b.to;
 }
 
-/** Semantic equality — ignores spans, parens, rawKey/quoted presentation. */
+/** Semantic equality — ignores spans, parens, rawKey and a text node's
+ *  quotes. A filter's `quoted` counts: it decides text vs number matching. */
 export function astEquals(a: ASTNode | null, b: ASTNode | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.kind !== b.kind) return false;
@@ -84,6 +90,7 @@ export function astEquals(a: ASTNode | null, b: ASTNode | null): boolean {
         a.target?.value === o.target?.value &&
         a.op === o.op &&
         (a.valueOp ?? "or") === (o.valueOp ?? "or") &&
+        (a.quoted ?? false) === (o.quoted ?? false) &&
         a.values.length === o.values.length &&
         a.values.every((v, i) => v === o.values[i])
       );

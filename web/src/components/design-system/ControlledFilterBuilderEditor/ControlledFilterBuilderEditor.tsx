@@ -11,6 +11,7 @@ import {
   singleFilter,
   type ColumnDefinition,
   type FilterState,
+  type SingleValueOption,
 } from "@langfuse/shared";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -19,7 +20,12 @@ import { defaultFilter } from "cmdk";
 import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 
-type Option = { value: string; label: string; secondaryLabel?: string };
+type Option = {
+  value: string;
+  label: string;
+  secondaryLabel?: string;
+  count?: number;
+};
 
 function matchingOptions(options: Option[], search: string) {
   const query = search.trim();
@@ -79,7 +85,7 @@ export type FilterPickerState =
 export type FilterBuilderColumn = ColumnDefinition & {
   /** Enables key and value suggestions for stringObject columns. */
   valueSuggestionsByKey?: Readonly<
-    Record<string, readonly { value: string; displayValue?: string }[]>
+    Record<string, readonly SingleValueOption[]>
   >;
   hiddenUnlessSelected?: boolean;
   optionsLoading?: boolean;
@@ -667,9 +673,10 @@ function FilterValueFields({
       ).map((value) => ({ value, label: value }));
     }
     if (column?.type === "arrayOptions" || column?.type === "stringOptions") {
-      return column.options.map(({ value, displayValue }) => ({
+      return column.options.map(({ value, displayValue, count }) => ({
         value,
         label: displayValue ?? value,
+        count,
       }));
     }
     return undefined;
@@ -720,9 +727,10 @@ function FilterValueFields({
                 aria-label="Value"
                 placeholder="Value"
                 {...searchableOptions(
-                  valueSuggestions.map(({ value, displayValue }) => ({
+                  valueSuggestions.map(({ value, displayValue, count }) => ({
                     value,
                     label: displayValue ?? value,
+                    count,
                     secondaryLabel:
                       column?.id === "evaluatorId" && displayValue
                         ? value
