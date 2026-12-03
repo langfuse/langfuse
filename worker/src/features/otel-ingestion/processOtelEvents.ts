@@ -25,6 +25,7 @@ import {
 } from "../otel-media/processOtelMedia";
 import type { IngestionService } from "../../services/IngestionService";
 import { isEventsDispatchEnabled } from "../eventsDispatch/config";
+import { dropEventOrRethrow } from "./eventRecordFailure";
 
 type ProcessOtelEventsParams = {
   processor: OtelIngestionProcessor;
@@ -148,24 +149,32 @@ export async function processOtelEvents({
     ? createEvalSchedulerDeps(projectId, rules, evalWrites())
     : null;
 
-  await Promise.all(
-    // Process each event independently
+  // Step 1: Create every enriched event record (required for both evals and
+  // writes) before any is used, so a batch that fails on an unavailable
+  // dependency is retried without having scheduled or written part of it.
+  const eventRecords = await Promise.all(
     eventInputs.map(async (eventInput) => {
-      // Step 1: Create enriched event record (required for both evals and writes)
-      let eventRecord;
       try {
-        eventRecord = withoutUnstorableTimestamps(
+        return withoutUnstorableTimestamps(
           await ingestionService.createEventRecord(eventInput, fileKey),
         );
       } catch (error) {
-        traceException(error);
-        logger.error(
-          `Failed to create event record for project ${eventInput.projectId} and observation ${eventInput.spanId}`,
-          { error, fileKey },
-        );
-
-        return;
+        dropEventOrRethrow(error, {
+          implementation: "ts",
+          projectId: eventInput.projectId,
+          observationId: eventInput.spanId,
+          fileKey,
+        });
+        return null;
       }
+    }),
+  );
+
+  await Promise.all(
+    // Process each event independently
+    eventInputs.map(async (eventInput, index) => {
+      const eventRecord = eventRecords[index];
+      if (!eventRecord) return;
 
       // Step 2: Keep transcript matches even if observation scheduling fails.
       const traceActivity = isTraceDispatchSampled(
