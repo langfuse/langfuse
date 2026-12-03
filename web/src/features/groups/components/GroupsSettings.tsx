@@ -81,13 +81,14 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
   });
 
   const header = (
-    <Header
-      title="Groups"
-      help={{
-        description:
-          "Groups are synced from your identity provider through SCIM or created here. Synced groups are locked: manage their name, members and deletion in your identity provider. A group's organization role adds to the roles its members already have and never lowers them. Project roles for groups are set in each project's settings.",
-      }}
-    />
+    <>
+      <Header title="Groups" />
+      <p className="text-muted-foreground mb-4 text-sm">
+        {
+          "Groups are synced from your identity provider through SCIM or created here. Synced groups are locked. You can manage and sync their members in your identity provider."
+        }
+      </p>
+    </>
   );
 
   if (!hasEntitlement) {
@@ -95,7 +96,8 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
       <div>
         {header}
         <Banner title="Not available">
-          SCIM provisioning is not available on your plan.
+          Groups are not available on your plan. Please upgrade to access this
+          feature.
         </Banner>
       </div>
     );
