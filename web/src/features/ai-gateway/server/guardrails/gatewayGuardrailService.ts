@@ -147,7 +147,6 @@ export class GatewayGuardrailService {
     organizationId: string;
     apiKeyId: string;
     userId: string | null;
-    includeGroups?: boolean;
   }): Promise<GatewayCachedGuardrails> {
     const guardrails = await this.repository.findAssigned(params);
     const connectionIds = [

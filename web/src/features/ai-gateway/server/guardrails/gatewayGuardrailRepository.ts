@@ -81,9 +81,7 @@ export class GatewayGuardrailRepository {
     organizationId: string;
     apiKeyId: string;
     userId: string | null;
-    includeGroups?: boolean;
   }) {
-    const includeGroups = params.includeGroups ?? true;
     return this.prisma.gatewayGuardrail.findMany({
       where: {
         organizationId: params.organizationId,
@@ -95,24 +93,20 @@ export class GatewayGuardrailRepository {
               ...(params.userId
                 ? [
                     { userId: params.userId },
-                    ...(includeGroups
-                      ? [
-                          {
-                            scope: "GROUP" as const,
-                            group: {
+                    {
+                      scope: "GROUP" as const,
+                      group: {
+                        orgId: params.organizationId,
+                        members: {
+                          some: {
+                            organizationMembership: {
                               orgId: params.organizationId,
-                              members: {
-                                some: {
-                                  organizationMembership: {
-                                    orgId: params.organizationId,
-                                    userId: params.userId,
-                                  },
-                                },
-                              },
+                              userId: params.userId,
                             },
                           },
-                        ]
-                      : []),
+                        },
+                      },
+                    },
                   ]
                 : []),
             ],

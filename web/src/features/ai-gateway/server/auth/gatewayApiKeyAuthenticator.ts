@@ -196,7 +196,6 @@ export class GatewayApiKeyAuthenticator {
           organizationId,
           apiKeyId: row.id,
           userId: row.userId,
-          includeGroups: hasGroupsEntitlement,
         }),
         // Any organization key may call the gateway when its roles grant
         // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
