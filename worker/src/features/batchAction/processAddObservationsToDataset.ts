@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { logger, traceException } from "@langfuse/shared/src/server";
+import { logger } from "@langfuse/shared/src/server";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
 import { createManyDatasetItems } from "@langfuse/shared/src/server";
 import {
@@ -45,9 +45,6 @@ type MappedChunk = {
   mappingFailedCount: number;
   mappingErrors: string[];
 };
-
-/** Another attempt of the same job advanced the cursor first. */
-class ProgressConflictError extends Error {}
 
 function formatMappingErrors(
   observationId: string,
@@ -182,7 +179,7 @@ export async function processAddObservationsToDataset(params: {
     // Only moves the cursor on from where this attempt last left it, so two
     // attempts running at once cannot both commit the same chunk.
     const commitProgress = async (
-      client: Prisma.TransactionClient,
+      tx: Prisma.TransactionClient,
       result: ChunkResult,
     ) => {
       const next = {
@@ -190,7 +187,7 @@ export async function processAddObservationsToDataset(params: {
         failedCount: failedCount + result.failed,
         errors: [...errors, ...result.errors].slice(0, MAX_ERROR_LOG_LINES),
       };
-      const { count } = await client.batchAction.updateMany({
+      const { count } = await tx.batchAction.updateMany({
         where: {
           ...where,
           cursor: { equals: cursor ?? Prisma.DbNull },
@@ -204,37 +201,20 @@ export async function processAddObservationsToDataset(params: {
         },
       });
       if (count !== 1) {
-        throw new ProgressConflictError(
+        throw new Error(
           `Batch action ${batchActionId} progressed in another attempt`,
         );
       }
       return next;
     };
 
-    let progress: Awaited<ReturnType<typeof commitProgress>>;
-    try {
-      progress = await prisma.$transaction(
-        async (tx) =>
-          commitProgress(tx, await insertChunk({ projectId, chunk, tx })),
-        { timeout: CHUNK_TRANSACTION_TIMEOUT_MS },
-      );
-    } catch (error) {
-      if (error instanceof ProgressConflictError) throw error;
-
-      // The transaction rolled back, so none of the chunk's items exist.
-      logger.error("Failed to create dataset items in chunk", error);
-      traceException(error);
-      progress = await commitProgress(prisma, {
-        processed: 0,
-        failed: chunk.items.length + chunk.mappingFailedCount,
-        errors: [
-          ...chunk.mappingErrors,
-          `Failed to create chunk: ${error instanceof Error ? error.message : "Unknown error"}`,
-        ],
-      });
-    }
-
-    ({ processedCount, failedCount, errors } = progress);
+    // A failed write rolls the whole chunk back and throws, so the job's
+    // retry writes this chunk again instead of skipping it.
+    ({ processedCount, failedCount, errors } = await prisma.$transaction(
+      async (tx) =>
+        commitProgress(tx, await insertChunk({ projectId, chunk, tx })),
+      { timeout: CHUNK_TRANSACTION_TIMEOUT_MS },
+    ));
     cursor = nextCursor;
   }
 

@@ -1389,7 +1389,7 @@ maybeDescribe("events table batch actions", () => {
     expect(updatedBatchAction?.processedCount).toBe(1);
   });
 
-  it("should not add observations to the dataset again when a failed attempt is retried", async () => {
+  it("should resume a failed add-to-dataset attempt without skipping or repeating observations", async () => {
     const { projectId } = await createOrgProjectAndApiKey();
 
     const traceId = uuidv4();
@@ -1448,27 +1448,27 @@ maybeDescribe("events table batch actions", () => {
       },
     };
 
-    // The first attempt fails after its items are written, as a failed final
-    // status write would.
-    const update = prisma.batchAction.update.bind(prisma.batchAction);
-    let failedOnce = false;
-    const updateSpy = vi
-      .spyOn(prisma.batchAction, "update")
-      .mockImplementation(((args: Parameters<typeof update>[0]) => {
-        if (args.data.finishedAt && !failedOnce) {
-          failedOnce = true;
-          throw new Error("Simulated status write failure");
+    // The first attempt writes the first chunk, then the second chunk's write
+    // fails, as a deadlock or a dropped connection would.
+    const transaction = prisma.$transaction.bind(prisma);
+    let transactionCalls = 0;
+    const transactionSpy = vi
+      .spyOn(prisma, "$transaction")
+      .mockImplementation(((...args: Parameters<typeof transaction>) => {
+        transactionCalls++;
+        if (transactionCalls === 2) {
+          throw new Error("Simulated chunk write failure");
         }
-        return update(args);
+        return (transaction as (...a: typeof args) => unknown)(...args);
       }) as never);
 
     try {
       await expect(handleBatchActionJob(job)).rejects.toThrow(
-        "Simulated status write failure",
+        "Simulated chunk write failure",
       );
       await handleBatchActionJob(job);
     } finally {
-      updateSpy.mockRestore();
+      transactionSpy.mockRestore();
     }
 
     const datasetItems = await prisma.datasetItem.findMany({
