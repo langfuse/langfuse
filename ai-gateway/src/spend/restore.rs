@@ -1,6 +1,8 @@
 //! Restores total counters that expired while their limit was idle, from the spend
 //! Web reads from what Langfuse recorded. Requests that miss the same counter at
-//! once share one restore, so an idle limit coming back costs Web one call.
+//! once share one restore, so an idle limit coming back costs Web one call. A
+//! restore runs on its own task, so it still sets the counter when the requests
+//! waiting for it give up first.
 use std::{
     collections::HashMap,
     future::Future,
@@ -18,7 +20,7 @@ use crate::resolution::{ApiFormat, ControlPlaneClient, SpendLimit};
 /// Who asks Web for a limit's recorded spend: the request's gateway key, so Web
 /// answers only for limits that apply to it.
 pub(super) struct RestoreCaller<'a> {
-    pub control_plane: Option<&'a ControlPlaneClient>,
+    pub control_plane: Option<&'a Arc<ControlPlaneClient>>,
     pub gateway_key: &'a str,
     pub api_format: ApiFormat,
     pub request_id: &'a str,
@@ -35,30 +37,43 @@ impl Restores {
     /// request set it first, and returns the counter's value.
     pub(super) async fn restore(
         &self,
-        store: &RedisCounters,
+        store: &Arc<RedisCounters>,
         caller: &RestoreCaller<'_>,
         limit: &SpendLimit,
         counter: &Counter,
     ) -> Result<f64, Unavailable> {
+        let control_plane = caller.control_plane.ok_or(Unavailable)?;
+        let restore = {
+            let store = Arc::clone(store);
+            let control_plane = Arc::clone(control_plane);
+            let gateway_key = caller.gateway_key.to_owned();
+            let api_format = caller.api_format;
+            let request_id = caller.request_id.to_owned();
+            let limit_id = limit.id.clone();
+            let counting_started_at = limit.counting_started_at;
+            let key = counter.key.clone();
+            async move {
+                let spent = control_plane
+                    .spend_limit_usage(
+                        &gateway_key,
+                        api_format,
+                        &limit_id,
+                        counting_started_at,
+                        &request_id,
+                    )
+                    .await
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, limit_id, "spend counter restore failed");
+                    })
+                    .ok()?;
+                store
+                    .restore(&key, spent, TOTAL_IDLE_EXPIRY_SECONDS)
+                    .await
+                    .ok()
+            }
+        };
         self.share(&counter.key, || async {
-            let spent = caller
-                .control_plane?
-                .spend_limit_usage(
-                    caller.gateway_key,
-                    caller.api_format,
-                    &limit.id,
-                    limit.counting_started_at,
-                    caller.request_id,
-                )
-                .await
-                .inspect_err(|error| {
-                    tracing::warn!(%error, limit_id = limit.id, "spend counter restore failed");
-                })
-                .ok()?;
-            store
-                .restore(&counter.key, spent, TOTAL_IDLE_EXPIRY_SECONDS)
-                .await
-                .ok()
+            tokio::spawn(restore).await.ok().flatten()
         })
         .await
         .ok_or(Unavailable)

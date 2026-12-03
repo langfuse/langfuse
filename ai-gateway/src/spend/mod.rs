@@ -144,7 +144,7 @@ impl SpendLimits {
         let now = DateTime::<Utc>::from(SystemTime::now());
         let organization_id = context.attribution().organization_id().as_str();
         let caller = RestoreCaller {
-            control_plane: self.control_plane.as_deref(),
+            control_plane: self.control_plane.as_ref(),
             gateway_key,
             api_format: context.connection().api_format(),
             request_id,
@@ -192,7 +192,7 @@ impl SpendLimits {
 /// thresholds were already reported, read in one round trip. A total counter that
 /// expired while its limit was idle is restored first.
 async fn current_usage<'a>(
-    store: &RedisCounters,
+    store: &Arc<RedisCounters>,
     restores: &Restores,
     caller: &RestoreCaller<'_>,
     limits: &'a [SpendLimit],

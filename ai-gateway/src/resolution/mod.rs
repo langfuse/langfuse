@@ -69,6 +69,7 @@ pub struct ControlPlaneConfig {
     service_key: SecretString,
     resolve_limits: ControlPlaneLimits,
     models_limits: ControlPlaneLimits,
+    spend_usage_limits: ControlPlaneLimits,
 }
 
 impl ControlPlaneConfig {
@@ -132,6 +133,12 @@ impl ControlPlaneConfig {
             models_limits: ControlPlaneLimits {
                 timeout: Duration::from_secs(30),
                 max_response_bytes: 10 * 1024 * 1024,
+            },
+            // Sums every gateway event since a total limit started counting, which
+            // takes longer than resolving; it runs about once per idle limit.
+            spend_usage_limits: ControlPlaneLimits {
+                timeout: Duration::from_secs(30),
+                max_response_bytes: 1024,
             },
         })
     }
@@ -323,7 +330,7 @@ impl ControlPlaneClient {
             .header(CONTENT_TYPE, "application/json")
             .body(body);
         let body = self
-            .execute_retrying_once(request, self.config.resolve_limits)
+            .execute_retrying_once(request, self.config.spend_usage_limits)
             .await?;
         serde_json::from_slice::<Usage>(&body)
             .ok()
