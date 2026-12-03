@@ -77,11 +77,11 @@ function OptionList({
           type="button"
           disabled={option.disabled}
           onClick={() => onSelect(option.id)}
-          className={`${tileClassName} items-center gap-3 px-3 py-2 text-left`}
+          className={`${tileClassName} items-center gap-3 py-2 pr-3 pl-1.5 text-left`}
         >
           <WidgetTypeIllustration type={option.illustration} />
           <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
-            <span className="font-bold md:w-72 md:shrink-0">{option.name}</span>
+            <span className="md:w-72 md:shrink-0">{option.name}</span>
             {option.description && (
               <span
                 className="text-muted-foreground truncate"
