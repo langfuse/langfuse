@@ -8794,17 +8794,24 @@ paths:
       security: *ref_0
   /api/public/unstable/topic-facets:
     get:
-      description: |-
+      description: >-
         Unstable: Topics is in public beta. The shape may change without notice.
 
+
         List the project's Topics facets. Only active facets (included in a
-        live map, or all facets if the project has no live maps) are returned
-        unless `active` is passed or `filter` contains an `active` condition.
+
+        live map) are returned unless `active` is passed or `filter` contains an
+        `active` condition.
+
 
         Top-level query parameters (`name`, `active`) are ANDed with `filter`.
+
         `filter` is a JSON array of filter conditions combined with AND.
+
         String matching is case-insensitive. Columns: `id` (stringOptions),
+
         `name` (string, stringOptions), `description` (string), `isBuiltIn`
+
         (boolean), `active` (boolean).
       operationId: unstable_topics_listFacets
       tags:
@@ -9234,9 +9241,9 @@ paths:
         window) or each snapshot's fixed window when querying snapshots.
         Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
         the listed traces at their own start time within the last 93 days.
-        When duplicate-named maps span multiple distinct windows without
-        explicit timestamps, top-level `window` is `null` (up to 5 distinct
-        windows; more returns 400 `invalid_query` with candidate `mapId`s).
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
@@ -9450,9 +9457,9 @@ paths:
         window) or each snapshot's fixed window when querying snapshots.
         Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
         the listed traces at their own start time within the last 93 days.
-        When duplicate-named maps span multiple distinct windows without
-        explicit timestamps, top-level `window` is `null` (up to 5 distinct
-        windows; more returns 400 `invalid_query` with candidate `mapId`s).
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
@@ -18025,10 +18032,7 @@ components:
       properties:
         window:
           $ref: '#/components/schemas/unstableTopicWindow'
-          nullable: true
-          description: >-
-            Shared window of the query, or null when matched maps span distinct
-            windows.
+          description: Window the query read.
         data:
           type: array
           items:
@@ -18036,6 +18040,7 @@ components:
         meta:
           $ref: '#/components/schemas/unstableTopicResultListMeta'
       required:
+        - window
         - data
         - meta
     unstableTopicAssignmentStatus:
@@ -18078,21 +18083,15 @@ components:
           type: integer
         mapId:
           type: string
-          nullable: true
           description: >-
             Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that
-            produced this assignment. Null for legacy projects with no live
-            maps.
+            produced this assignment.
         mapKind:
           $ref: '#/components/schemas/unstableTopicMapKind'
-          nullable: true
-          description: >-
-            Kind of the map (`live` or `snapshot`). Null for legacy projects
-            with no live maps.
+          description: Kind of the map (`live` or `snapshot`).
         mapName:
           type: string
-          nullable: true
-          description: Name of the map. Null for legacy projects with no live maps.
+          description: Name of the map.
         clusteringRunId:
           type: string
           nullable: true
@@ -18112,6 +18111,9 @@ components:
         - facetId
         - facetName
         - facetVersion
+        - mapId
+        - mapKind
+        - mapName
         - status
         - createdAt
     unstableTopicAssignmentList:
@@ -18120,10 +18122,7 @@ components:
       properties:
         window:
           $ref: '#/components/schemas/unstableTopicWindow'
-          nullable: true
-          description: >-
-            Shared window of the query, or null when matched maps span distinct
-            windows.
+          description: Window the query read.
         data:
           type: array
           items:
@@ -18131,6 +18130,7 @@ components:
         meta:
           $ref: '#/components/schemas/unstableTopicResultListMeta'
       required:
+        - window
         - data
         - meta
     unstableTopicsOrderBy:
@@ -18155,9 +18155,7 @@ components:
           type: boolean
         active:
           type: boolean
-          description: >-
-            Whether a live map runs the facet. True for all facets if the
-            project has no live maps.
+          description: Whether a live map runs the facet.
         liveMapIds:
           type: array
           items:
@@ -18236,20 +18234,13 @@ components:
           $ref: '#/components/schemas/unstableTopicFacetRef'
         mapId:
           type: string
-          nullable: true
-          description: >-
-            Prefixed id of the map (`live_<id>` or `snapshot_<id>`). Null for
-            legacy projects with no live maps.
+          description: Prefixed id of the map (`live_<id>` or `snapshot_<id>`).
         mapKind:
           $ref: '#/components/schemas/unstableTopicMapKind'
-          nullable: true
-          description: >-
-            Kind of the map (`live` or `snapshot`). Null for legacy projects
-            with no live maps.
+          description: Kind of the map (`live` or `snapshot`).
         mapName:
           type: string
-          nullable: true
-          description: Name of the map. Null for legacy projects with no live maps.
+          description: Name of the map.
         clusteringRunId:
           type: string
           description: Id of the serving clustering run that contains this topic.
@@ -18264,6 +18255,9 @@ components:
         - name
         - description
         - facet
+        - mapId
+        - mapKind
+        - mapName
         - clusteringRunId
         - traceCount
     unstableTopicWithStatus:
@@ -18315,13 +18309,10 @@ components:
           $ref: '#/components/schemas/unstableTopicFacetRef'
         mapId:
           type: string
-          nullable: true
         mapKind:
           $ref: '#/components/schemas/unstableTopicMapKind'
-          nullable: true
         mapName:
           type: string
-          nullable: true
         clusteringRunId:
           type: string
           nullable: true
@@ -18331,6 +18322,9 @@ components:
           $ref: '#/components/schemas/unstableTopicStatusCounts'
       required:
         - facet
+        - mapId
+        - mapKind
+        - mapName
         - window
         - counts
     unstableTopicList:

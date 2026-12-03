@@ -13,8 +13,6 @@ import {
   type TopicAssignmentRow,
   type TopicResultCondition,
   type TopicResultCursor,
-  type TopicResultSummaryScope,
-  type TopicResultWindowScope,
 } from "@langfuse/shared/src/server";
 import {
   TOPICS_MAX_TIME_RANGE_MS,
@@ -49,9 +47,6 @@ const DEFAULT_WINDOW_MS = 7 * 86_400_000;
 const MAX_WINDOW_MS = 30 * 86_400_000;
 const LIVE_MAP_PREFIX = "live_";
 const SNAPSHOT_MAP_PREFIX = "snapshot_";
-// Cap distinct per-map time windows on duplicate-named result queries so ClickHouse
-// candidate selection stays bounded; callers with more can pass `mapId` or timestamps.
-const MAX_DISTINCT_MAP_WINDOWS = 5;
 
 const toLiveMapId = (ruleId: string) => `${LIVE_MAP_PREFIX}${ruleId}`;
 const toSnapshotMapId = (executionId: string) =>
@@ -202,10 +197,7 @@ function resolveWindow(
 const windowKey = (window: TopicTimeRange) =>
   `${window.from.getTime()}:${window.to.getTime()}`;
 
-/**
- * A facet is active when a live map uses it, or always without any live maps
- * (legacy manual runs).
- */
+/** A facet is active when a live map uses it. */
 async function loadRuleScope(projectId: string) {
   const rules = await listTopicRules(projectId);
   const ruleIdsFor = (facetId: string) =>
@@ -213,8 +205,7 @@ async function loadRuleScope(projectId: string) {
   return {
     rules,
     ruleIdsFor,
-    isActive: (facetId: string) =>
-      rules.length === 0 || ruleIdsFor(facetId).length > 0,
+    isActive: (facetId: string) => ruleIdsFor(facetId).length > 0,
   };
 }
 
@@ -614,14 +605,10 @@ async function resolveMapTargets(params: {
   projectId: string;
   rules: TopicRule[];
   filter: FilterState;
-}): Promise<{
-  explicit: boolean;
-  targets: ResolvedMapTarget[];
-}> {
+}): Promise<ResolvedMapTarget[]> {
   const mapFilter = params.filter.filter((condition) =>
     MAP_FILTER_COLUMNS.has(condition.column),
   );
-  const explicit = mapFilter.length > 0;
   const liveTargets: ResolvedMapTarget[] = params.rules.map((rule) => ({
     mapId: toLiveMapId(rule.id),
     mapKind: "live",
@@ -629,9 +616,7 @@ async function resolveMapTargets(params: {
     rawId: rule.id,
     rule,
   }));
-  if (!explicit) {
-    return { explicit: false, targets: liveTargets };
-  }
+  if (mapFilter.length === 0) return liveTargets;
   // Named snapshots load by id: the listing holds only the newest 200.
   let namedSnapshotIds: string[] | undefined;
   for (const condition of mapFilter)
@@ -655,19 +640,19 @@ async function resolveMapTargets(params: {
           execution,
         }))
     : [];
-  const allTargets = [...liveTargets, ...snapshotTargets];
-  return {
-    explicit: true,
-    targets: applyFilter(allTargets, mapFilter, mapTargetColumns),
-  };
+  return applyFilter(
+    [...liveTargets, ...snapshotTargets],
+    mapFilter,
+    mapTargetColumns,
+  );
 }
 
 type TopicFacetEntryMeta = {
   facet: { id: string; name: string; version: number };
-  mapId: string | null;
-  mapKind: TopicMapKind | null;
-  mapName: string | null;
-  rawId: string | null;
+  mapId: string;
+  mapKind: TopicMapKind;
+  mapName: string;
+  rawId: string;
   window: TopicTimeRange;
   isDefaultSnapshotWindow: boolean;
   runId: string | null;
@@ -676,9 +661,9 @@ type TopicFacetEntryMeta = {
 
 const facetSummaryColumns: FilterColumns<{
   facet: { id: string; name: string };
-  mapId: string | null;
-  mapKind: TopicMapKind | null;
-  mapName: string | null;
+  mapId: string;
+  mapKind: TopicMapKind;
+  mapName: string;
 }> = {
   facetId: { types: ["stringOptions"], value: (row) => row.facet.id },
   facetName: {
@@ -706,41 +691,6 @@ const facetRef = (facet: TopicFacet) => ({
   name: facet.name,
   version: facet.versions[0]?.version ?? 0,
 });
-
-/** Projects without live maps read every active facet's current run. */
-async function legacyTopicEntries(
-  projectId: string,
-  facets: TopicFacet[],
-  scope: RuleScope,
-  facetFilter: FilterState,
-  window: TopicTimeRange,
-): Promise<TopicFacetEntryMeta[]> {
-  const matched = applyFilter(
-    facets
-      .filter(({ id }) => scope.isActive(id))
-      .map((facet) => ({ facet, mapId: null, mapKind: null, mapName: null })),
-    facetFilter,
-    facetSummaryColumns,
-  );
-  const currentRows = await getCurrentTopicMapRows(
-    projectId,
-    matched.map(({ facet }) => facet.id),
-  );
-  const runByFacet = new Map(
-    currentRows.map(({ run }) => [run.facetId, run.id]),
-  );
-  return matched.map(({ facet }) => ({
-    facet: facetRef(facet),
-    mapId: null,
-    mapKind: null,
-    mapName: null,
-    rawId: null,
-    window,
-    isDefaultSnapshotWindow: false,
-    runId: runByFacet.get(facet.id) ?? null,
-    snapshotProgress: null,
-  }));
-}
 
 async function liveTopicEntries(
   projectId: string,
@@ -997,7 +947,7 @@ async function loadPublicTopics(params: TopicsRequest) {
     loadRuleScope(params.projectId),
   ]);
   const facetById = new Map(facets.map((facet) => [facet.id, facet]));
-  const { explicit, targets } = await resolveMapTargets({
+  const targets = await resolveMapTargets({
     projectId: params.projectId,
     rules: scope.rules,
     filter: params.filter,
@@ -1006,9 +956,8 @@ async function loadPublicTopics(params: TopicsRequest) {
     ({ column }) => column === "facetId" || column === "facetName",
   );
   const liveTargets = targets.filter(isLiveTarget);
-  const legacy = !explicit && scope.rules.length === 0;
   const liveWindow =
-    liveTargets.length > 0 || legacy
+    liveTargets.length > 0
       ? resolveWindow(params.fromTimestamp, params.toTimestamp)
       : null;
   // The cap applies to the caller's range; a single bound only clips snapshots.
@@ -1017,23 +966,15 @@ async function loadPublicTopics(params: TopicsRequest) {
       ? resolveWindow(params.fromTimestamp, params.toTimestamp)
       : null;
 
-  let entries: TopicFacetEntryMeta[] = [];
-  if (liveWindow)
-    entries = legacy
-      ? await legacyTopicEntries(
-          params.projectId,
-          facets,
-          scope,
-          facetFilter,
-          liveWindow,
-        )
-      : await liveTopicEntries(
-          params.projectId,
-          liveTargets,
-          facetById,
-          facetFilter,
-          liveWindow,
-        );
+  let entries = liveWindow
+    ? await liveTopicEntries(
+        params.projectId,
+        liveTargets,
+        facetById,
+        facetFilter,
+        liveWindow,
+      )
+    : [];
   entries.push(
     ...snapshotTopicEntries(
       targets.filter(isSnapshotTarget),
@@ -1231,24 +1172,19 @@ function checkValues<T extends string>(
 }
 
 type RunMapInfo = {
-  mapId: string | null;
-  mapKind: TopicMapKind | null;
-  mapName: string | null;
+  mapId: string;
+  mapKind: TopicMapKind;
+  mapName: string;
 };
 
 type ResolvedResultScope = {
-  explicit: boolean;
   targets: ResolvedMapTarget[];
-  /** All facet IDs belonging to the matched maps (or active facets for legacy 0-rule projects). */
+  /** All facet IDs belonging to the matched maps. */
   candidateFacetIds: string[];
   /** Serving run IDs across the matched maps, restricted to selected facets. */
   runIdsByFacet: Map<string, string[]>;
   /** Metadata for enriching assignment rows by their clusteringRunId. */
   mapInfoByRunId: Map<string, RunMapInfo>;
-  /** Per-target serving run IDs (used to build per-window scopes when windows differ). */
-  runsByTargetKey: Map<string, string[]>;
-  /** True when the project has no live rules and no explicit map filter was passed. */
-  legacyNoRules: boolean;
 };
 
 async function resolveResultScope(params: {
@@ -1257,7 +1193,7 @@ async function resolveResultScope(params: {
   scope: RuleScope;
   filter: FilterState;
 }): Promise<ResolvedResultScope> {
-  const { explicit, targets } = await resolveMapTargets({
+  const targets = await resolveMapTargets({
     projectId: params.projectId,
     rules: params.scope.rules,
     filter: params.filter,
@@ -1265,50 +1201,13 @@ async function resolveResultScope(params: {
 
   const runIdsByFacet = new Map<string, string[]>();
   const mapInfoByRunId = new Map<string, RunMapInfo>();
-  const runsByTargetKey = new Map<string, string[]>();
 
-  const recordRun = (
-    facetId: string,
-    runId: string,
-    info: RunMapInfo,
-    targetKey?: string,
-  ) => {
+  const recordRun = (facetId: string, runId: string, info: RunMapInfo) => {
     const existing = runIdsByFacet.get(facetId) ?? [];
     if (!existing.includes(runId)) existing.push(runId);
     runIdsByFacet.set(facetId, existing);
     mapInfoByRunId.set(runId, info);
-    if (targetKey) {
-      const targetRuns = runsByTargetKey.get(targetKey) ?? [];
-      if (!targetRuns.includes(runId)) targetRuns.push(runId);
-      runsByTargetKey.set(targetKey, targetRuns);
-    }
   };
-
-  if (!explicit && params.scope.rules.length === 0) {
-    const activeFacetIds = params.facets
-      .filter(({ id }) => params.scope.isActive(id))
-      .map(({ id }) => id);
-    const currentRows = await getCurrentTopicMapRows(
-      params.projectId,
-      activeFacetIds,
-    );
-    for (const row of currentRows) {
-      recordRun(row.run.facetId, row.run.id, {
-        mapId: null,
-        mapKind: null,
-        mapName: null,
-      });
-    }
-    return {
-      explicit: false,
-      targets: [],
-      candidateFacetIds: activeFacetIds,
-      runIdsByFacet,
-      mapInfoByRunId,
-      runsByTargetKey,
-      legacyNoRules: true,
-    };
-  }
 
   const facetIdSet = new Set<string>();
   const liveTargets = targets.filter(isLiveTarget);
@@ -1330,16 +1229,11 @@ async function resolveResultScope(params: {
       if (!row.ruleId) continue;
       const target = liveTargetByRawId.get(row.ruleId);
       if (!target || !target.rule.facetIds.includes(row.run.facetId)) continue;
-      recordRun(
-        row.run.facetId,
-        row.run.id,
-        {
-          mapId: target.mapId,
-          mapKind: target.mapKind,
-          mapName: target.mapName,
-        },
-        target.mapId,
-      );
+      recordRun(row.run.facetId, row.run.id, {
+        mapId: target.mapId,
+        mapKind: target.mapKind,
+        mapName: target.mapName,
+      });
     }
   }
 
@@ -1349,27 +1243,19 @@ async function resolveResultScope(params: {
     }
     for (const progress of target.execution.facets) {
       if (!progress.runId) continue;
-      recordRun(
-        progress.facetId,
-        progress.runId,
-        {
-          mapId: target.mapId,
-          mapKind: target.mapKind,
-          mapName: target.mapName,
-        },
-        target.mapId,
-      );
+      recordRun(progress.facetId, progress.runId, {
+        mapId: target.mapId,
+        mapKind: target.mapKind,
+        mapName: target.mapName,
+      });
     }
   }
 
   return {
-    explicit,
     targets,
     candidateFacetIds: [...facetIdSet],
     runIdsByFacet,
     mapInfoByRunId,
-    runsByTargetKey,
-    legacyNoRules: false,
   };
 }
 
@@ -1563,228 +1449,74 @@ function clampWindowToPlan(window: TopicTimeRange, plan: Plan | null) {
 }
 
 /**
- * Resolves the effective window (or per-window scopes when duplicate-named
- * maps span distinct fixed windows).
- * - Explicit `fromTimestamp`/`toTimestamp`: single window (max 30d).
- * - `traceId` lookup without timestamps: trace's own source time within 93d.
- * - Matched maps with 1 shared window (e.g. live maps or 1 snapshot): single window.
- * - Matched maps with 2..5 distinct windows: `windowScopes` + `window: null`.
- * - Matched maps with >5 distinct windows: 400 `ambiguous_map_name`.
+ * The read window: explicit timestamps (at most 30 days); for a `traceId` lookup,
+ * the traces' own time within 93 days; otherwise the matched maps' window (the
+ * default for live maps, a snapshot's own range). Maps with different windows
+ * need a `mapId` or timestamps.
  */
-async function resolveResultWindows(params: {
+async function resolveResultWindow(params: {
   projectId: string;
   plan: Plan | null;
   fromTimestamp?: Date;
   toTimestamp?: Date;
   filter: FilterState;
-  resultScope: ResolvedResultScope;
+  targets: ResolvedMapTarget[];
   selectedFacetIds: string[];
-}): Promise<{
-  window: TopicTimeRange | null;
-  queryWindow: TopicTimeRange;
-  windowScopes?: TopicResultWindowScope[];
-  publishedRunIds: string[];
-  summaryScope?: TopicResultSummaryScope;
-  empty?: boolean;
-}> {
-  const selectedFacetSet = new Set(params.selectedFacetIds);
-  const filterRunsToFacets = (runIds: string[]) => {
-    const allowed = new Set(
-      params.selectedFacetIds.flatMap(
-        (facetId) => params.resultScope.runIdsByFacet.get(facetId) ?? [],
-      ),
+}): Promise<TopicTimeRange> {
+  if (params.fromTimestamp || params.toTimestamp)
+    return clampWindowToPlan(
+      resolveWindow(params.fromTimestamp, params.toTimestamp),
+      params.plan,
     );
-    return runIds.filter((id) => allowed.has(id));
-  };
-  const allPublishedRunIds = [
-    ...new Set(
-      params.selectedFacetIds.flatMap(
-        (facetId) => params.resultScope.runIdsByFacet.get(facetId) ?? [],
-      ),
-    ),
-  ];
+  const defaultWindow = clampWindowToPlan(resolveWindow(), params.plan);
 
-  const liveRuleIds = params.resultScope.targets
-    .filter(isLiveTarget)
-    .map((target) => target.rawId);
-  const snapshotExecutionIds = params.resultScope.targets
-    .filter(isSnapshotTarget)
-    .map((target) => target.rawId);
-
-  // Scope even a single live map: snapshots also write summaries of its facets.
-  const needsSummaryScope =
-    params.resultScope.explicit || !params.resultScope.legacyNoRules;
-  const summaryScope: TopicResultSummaryScope | undefined = needsSummaryScope
-    ? {
-        ruleIds: liveRuleIds,
-        executionIds: snapshotExecutionIds,
-      }
-    : undefined;
-
-  // Explicit timestamps or traceId lookup always uses one resolved window.
   const traceIds = params.filter.find(
     (condition) =>
       condition.column === "traceId" &&
       condition.type === "stringOptions" &&
       condition.operator === "any of",
   )?.value;
-  const hasTraceIdLookup =
-    !params.fromTimestamp &&
-    !params.toTimestamp &&
-    Array.isArray(traceIds) &&
-    traceIds.length > 0;
-
-  if (params.fromTimestamp || params.toTimestamp) {
-    const requested = resolveWindow(
-      params.fromTimestamp,
-      params.toTimestamp,
-      MAX_WINDOW_MS,
-    );
-    const clamped = clampWindowToPlan(requested, params.plan);
-    return {
-      window: clamped,
-      queryWindow: clamped,
-      publishedRunIds: allPublishedRunIds,
-      summaryScope,
-      empty: clamped.from >= clamped.to,
-    };
-  }
-
-  const defaultLiveWindow = clampWindowToPlan(
-    resolveWindow(undefined, undefined, MAX_WINDOW_MS),
-    params.plan,
-  );
-
-  if (hasTraceIdLookup) {
+  if (Array.isArray(traceIds) && traceIds.length > 0) {
     const floor93d = clampWindowToPlan(
       {
-        from: new Date(
-          defaultLiveWindow.to.getTime() - TOPICS_MAX_TIME_RANGE_MS,
-        ),
-        to: defaultLiveWindow.to,
+        from: new Date(defaultWindow.to.getTime() - TOPICS_MAX_TIME_RANGE_MS),
+        to: defaultWindow.to,
       },
       params.plan,
     );
-    const traceRange = await getTopicTraceUnitTimeRange(
-      params.projectId,
-      traceIds.map(String),
-      floor93d,
+    return (
+      (await getTopicTraceUnitTimeRange(
+        params.projectId,
+        traceIds.map(String),
+        floor93d,
+      )) ?? defaultWindow
     );
-    const resolved = traceRange ?? defaultLiveWindow;
-    return {
-      window: resolved,
-      queryWindow: resolved,
-      publishedRunIds: allPublishedRunIds,
-      summaryScope,
-      empty: resolved.from >= resolved.to,
-    };
   }
 
-  if (params.resultScope.targets.length === 0) {
-    return {
-      window: defaultLiveWindow,
-      queryWindow: defaultLiveWindow,
-      publishedRunIds: allPublishedRunIds,
-      summaryScope,
-      empty: defaultLiveWindow.from >= defaultLiveWindow.to,
-    };
+  const selected = new Set(params.selectedFacetIds);
+  const windows = new Map<string, TopicTimeRange>();
+  for (const target of params.targets) {
+    const facetIds = isLiveTarget(target)
+      ? target.rule.facetIds
+      : target.execution.input.facets.map(({ facetId }) => facetId);
+    if (!facetIds.some((id) => selected.has(id))) continue;
+    const window = isLiveTarget(target)
+      ? defaultWindow
+      : clampWindowToPlan(target.execution.input.timeRange, params.plan);
+    // A snapshot entirely before the plan's data access reads nothing.
+    if (window.from < window.to) windows.set(windowKey(window), window);
   }
-
-  // Group matched maps by their effective default window.
-  const groups = new Map<
-    string,
-    {
-      window: TopicTimeRange;
-      runIds: Set<string>;
-      ruleIds: Set<string>;
-      executionIds: Set<string>;
-    }
-  >();
-
-  for (const target of params.resultScope.targets) {
-    const hasRelevantFacet =
-      target.mapKind === "live"
-        ? target.rule.facetIds.some((id) => selectedFacetSet.has(id))
-        : target.execution.input.facets.some(({ facetId }) =>
-            selectedFacetSet.has(facetId),
-          );
-    if (!hasRelevantFacet) continue;
-    const targetWindow =
-      target.mapKind === "live"
-        ? defaultLiveWindow
-        : clampWindowToPlan(target.execution.input.timeRange, params.plan);
-    const key = windowKey(targetWindow);
-    const group = groups.get(key) ?? {
-      window: targetWindow,
-      runIds: new Set<string>(),
-      ruleIds: new Set<string>(),
-      executionIds: new Set<string>(),
-    };
-    const targetRuns = filterRunsToFacets(
-      params.resultScope.runsByTargetKey.get(target.mapId) ?? [],
-    );
-    for (const runId of targetRuns) group.runIds.add(runId);
-    if (target.mapKind === "live") group.ruleIds.add(target.rawId);
-    else group.executionIds.add(target.rawId);
-    groups.set(key, group);
-  }
-
-  if (groups.size > MAX_DISTINCT_MAP_WINDOWS) {
+  if (windows.size > 1)
     throw createStructuredPublicApiError({
       httpCode: 400,
       code: "invalid_query",
-      message: `Matched maps span ${groups.size} distinct time windows (max ${MAX_DISTINCT_MAP_WINDOWS}). Narrow the query with mapId or explicit fromTimestamp/toTimestamp.`,
+      message: `The matched maps cover ${windows.size} different time windows. Pass one mapId, or fromTimestamp and toTimestamp.`,
       details: {
-        column: "mapName",
-        allowedValues: params.resultScope.targets.map((target) => target.mapId),
+        column: "mapId",
+        allowedValues: params.targets.map((target) => target.mapId),
       },
     });
-  }
-
-  const validGroups = [...groups.values()].filter(
-    (group) => group.window.from < group.window.to,
-  );
-  if (validGroups.length === 0) {
-    return {
-      window: defaultLiveWindow,
-      queryWindow: defaultLiveWindow,
-      publishedRunIds: allPublishedRunIds,
-      summaryScope,
-      empty: true,
-    };
-  }
-
-  if (validGroups.length === 1) {
-    const only = validGroups[0];
-    return {
-      window: only.window,
-      queryWindow: only.window,
-      publishedRunIds: allPublishedRunIds,
-      summaryScope,
-    };
-  }
-
-  const boundingWindow: TopicTimeRange = {
-    from: new Date(
-      Math.min(...validGroups.map((group) => group.window.from.getTime())),
-    ),
-    to: new Date(
-      Math.max(...validGroups.map((group) => group.window.to.getTime())),
-    ),
-  };
-
-  return {
-    window: null,
-    queryWindow: boundingWindow,
-    windowScopes: validGroups.map((group) => ({
-      window: group.window,
-      runIds: [...group.runIds],
-      ruleIds: [...group.ruleIds],
-      executionIds: [...group.executionIds],
-    })),
-    publishedRunIds: allPublishedRunIds,
-    summaryScope,
-  };
+  return [...windows.values()][0] ?? defaultWindow;
 }
 
 async function prepareResultList(
@@ -1848,57 +1580,47 @@ async function prepareResultList(
     resultScope,
   });
 
-  if (!query) {
-    const fallbackWindow =
-      params.fromTimestamp || params.toTimestamp
-        ? clampWindowToPlan(
-            resolveWindow(
-              params.fromTimestamp,
-              params.toTimestamp,
-              MAX_WINDOW_MS,
-            ),
-            params.plan,
-          )
-        : clampWindowToPlan(
-            resolveWindow(undefined, undefined, MAX_WINDOW_MS),
-            params.plan,
-          );
-    return {
-      facets: new Map(facets.map((facet) => [facet.id, facet])),
-      resultScope,
-      window: fallbackWindow as TopicTimeRange | null,
-      readerInput: null,
-    };
-  }
-
-  const resolvedWindows = await resolveResultWindows({
+  const window = await resolveResultWindow({
     projectId: params.projectId,
     plan: params.plan,
     fromTimestamp: params.fromTimestamp,
     toTimestamp: params.toTimestamp,
     filter: combinedFilter,
-    resultScope,
-    selectedFacetIds: query.facetIds,
+    targets: resultScope.targets,
+    selectedFacetIds: query?.facetIds ?? [],
   });
+  const facetsById = new Map(facets.map((facet) => [facet.id, facet]));
+  if (!query || window.from >= window.to)
+    return { facets: facetsById, resultScope, window, readerInput: null };
 
+  const targets = resultScope.targets;
   return {
-    facets: new Map(facets.map((facet) => [facet.id, facet])),
+    facets: facetsById,
     resultScope,
-    window: resolvedWindows.window,
-    readerInput: resolvedWindows.empty
-      ? null
-      : {
-          projectId: params.projectId,
-          window: resolvedWindows.queryWindow,
-          facetIds: query.facetIds,
-          conditions: query.conditions,
-          orderBy: params.orderBy,
-          limit: params.limit,
-          cursor: params.cursor,
-          publishedRunIds: resolvedWindows.publishedRunIds,
-          summaryScope: resolvedWindows.summaryScope,
-          windowScopes: resolvedWindows.windowScopes,
-        },
+    window,
+    readerInput: {
+      projectId: params.projectId,
+      window,
+      facetIds: query.facetIds,
+      conditions: query.conditions,
+      orderBy: params.orderBy,
+      limit: params.limit,
+      cursor: params.cursor,
+      publishedRunIds: [
+        ...new Set(
+          query.facetIds.flatMap(
+            (facetId) => resultScope.runIdsByFacet.get(facetId) ?? [],
+          ),
+        ),
+      ],
+      // Scope even a single live map: snapshots also write summaries of its facets.
+      summaryScope: {
+        ruleIds: targets.filter(isLiveTarget).map(({ rawId }) => rawId),
+        executionIds: targets
+          .filter(isSnapshotTarget)
+          .map(({ rawId }) => rawId),
+      },
+    },
   };
 }
 
@@ -1983,24 +1705,20 @@ export async function listPublicTopicAssignments(
     limit: readerInput.limit,
     cursor: readerInput.cursor,
     publishedRunIds: readerInput.publishedRunIds,
-    windowScopes: readerInput.windowScopes,
   });
   const names = await topicNamesForAssignments(params.projectId, result.rows);
   return {
     window,
     data: result.rows.map((row) => {
-      const mapInfo = row.runId
-        ? resultScope.mapInfoByRunId.get(row.runId)
-        : undefined;
+      // Rows come only from the matched maps' runs.
+      const mapInfo = resultScope.mapInfoByRunId.get(row.runId ?? "")!;
       return {
         traceId: row.traceId,
         timestamp: row.timestamp,
         facetId: row.facetId,
         facetName: facets.get(row.facetId)?.name ?? "",
         facetVersion: row.facetVersion,
-        mapId: mapInfo?.mapId ?? null,
-        mapKind: mapInfo?.mapKind ?? null,
-        mapName: mapInfo?.mapName ?? null,
+        ...mapInfo,
         clusteringRunId: row.runId,
         status: row.status,
         topic:

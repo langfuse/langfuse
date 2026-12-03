@@ -373,20 +373,17 @@ describe("unstable Topics public API", () => {
     ).rejects.toThrow(LangfuseNotFoundError);
   });
 
-  it("treats every facet as active when the project has no live maps", async () => {
+  it("lists no active facets or topics when the project has no live maps", async () => {
     mocks.listTopicRules.mockResolvedValue([]);
     mocks.getCurrentTopicMapRows.mockResolvedValue([
-      { ruleId: null, run: issuesRun },
+      { ruleId: null, run: runRow(issuesRun) },
     ]);
     const facets = await listPublicTopicFacets({
       projectId,
       page: 1,
       limit: 50,
     });
-    expect(facets.data.map(({ id, active }) => [id, active])).toEqual([
-      ["issues", true],
-      ["custom", true],
-    ]);
+    expect(facets.data).toEqual([]);
     const topics = await listPublicTopics({
       projectId,
       ...window,
@@ -394,16 +391,7 @@ describe("unstable Topics public API", () => {
       page: 1,
       limit: 50,
     });
-    expect(topics.facets.map(({ facet }) => facet.id)).toEqual([
-      "issues",
-      "custom",
-    ]);
-    expect(topics.data.map(({ stableId, mapId }) => [stableId, mapId])).toEqual(
-      [
-        ["timeouts", null],
-        ["refunds", null],
-      ],
-    );
+    expect(topics).toMatchObject({ facets: [], data: [] });
   });
 
   it("rejects unknown filter columns with the allowed columns", async () => {
@@ -1012,7 +1000,7 @@ describe("unstable Topics public API", () => {
       );
     });
 
-    it("passes windowScopes for duplicate-named snapshots spanning distinct windows and rejects >5 windows", async () => {
+    it("requires a mapId or timestamps when matched maps cover different windows", async () => {
       const snaps = Array.from({ length: 2 }, (_, idx) =>
         makeSnapshot(`exec-${idx + 1}`, "Weekly review", {
           from: new Date(`2026-09-0${idx + 1}T00:00:00Z`),
@@ -1021,67 +1009,37 @@ describe("unstable Topics public API", () => {
         }),
       );
       mocks.listTopicAnalysisExecutions.mockResolvedValue(snaps);
-
-      const res = await listPublicTopicAssignments({
-        projectId,
-        plan: null,
-        mapName: "Weekly review",
-        orderBy: "timestamp.desc",
-        limit: 10,
-      });
-      expect(res.window).toBeNull();
-      expect(readers.listCurrentTopicAssignments).toHaveBeenCalledWith(
-        expect.objectContaining({
-          publishedRunIds: ["snap-run-1", "snap-run-2"],
-          windowScopes: [
-            {
-              window: snaps[0].input.timeRange,
-              runIds: ["snap-run-1"],
-              ruleIds: [],
-              executionIds: ["exec-1"],
-            },
-            {
-              window: snaps[1].input.timeRange,
-              runIds: ["snap-run-2"],
-              ruleIds: [],
-              executionIds: ["exec-2"],
-            },
-          ],
-        }),
-      );
-
-      // More than 5 distinct windows returns 400 invalid_query with candidate mapIds.
-      const tooManySnaps = Array.from({ length: 6 }, (_, idx) =>
-        makeSnapshot(`exec-${idx + 1}`, "Weekly review", {
-          from: new Date(`2026-09-0${idx + 1}T00:00:00Z`),
-          to: new Date(`2026-09-0${idx + 2}T00:00:00Z`),
-          runId: `snap-run-${idx + 1}`,
-        }),
-      );
-      mocks.listTopicAnalysisExecutions.mockResolvedValue(tooManySnaps);
-      await expect(
+      const list = (bounds: { fromTimestamp?: Date; toTimestamp?: Date }) =>
         listPublicTopicAssignments({
           projectId,
           plan: null,
           mapName: "Weekly review",
           orderBy: "timestamp.desc",
           limit: 10,
-        }),
-      ).rejects.toMatchObject({
+          ...bounds,
+        });
+
+      await expect(list({})).rejects.toMatchObject({
         httpCode: 400,
         code: "invalid_query",
         details: {
-          column: "mapName",
-          allowedValues: [
-            "snapshot_exec-1",
-            "snapshot_exec-2",
-            "snapshot_exec-3",
-            "snapshot_exec-4",
-            "snapshot_exec-5",
-            "snapshot_exec-6",
-          ],
+          column: "mapId",
+          allowedValues: ["snapshot_exec-1", "snapshot_exec-2"],
         },
       });
+      const bounded = {
+        from: new Date("2026-09-01T00:00:00Z"),
+        to: new Date("2026-09-03T00:00:00Z"),
+      };
+      await expect(
+        list({ fromTimestamp: bounded.from, toTimestamp: bounded.to }),
+      ).resolves.toMatchObject({ window: bounded });
+      expect(readers.listCurrentTopicAssignments).toHaveBeenCalledWith(
+        expect.objectContaining({
+          window: bounded,
+          publishedRunIds: ["snap-run-1", "snap-run-2"],
+        }),
+      );
     });
 
     it("translates map, topic, and facet filters and passes summaryScope on summaries", async () => {

@@ -68,13 +68,6 @@ export type TopicResultSummaryScope = {
   executionIds?: string[];
 };
 
-export type TopicResultWindowScope = {
-  window: TopicTimeRange;
-  runIds: string[];
-  ruleIds?: string[];
-  executionIds?: string[];
-};
-
 export type TopicSummaryRow = {
   /** Set with `includeAssignment`; `status` is the summary state when it is not complete. */
   assignment?: {
@@ -306,12 +299,6 @@ type ListInput = {
   /** Optional map ownership scope for summary reads (live rules or snapshots). */
   summaryScope?: TopicResultSummaryScope;
   /**
-   * Optional per-map time windows (e.g. duplicate-named snapshots spanning
-   * distinct fixed ranges). When set, candidate selection scans only each
-   * scope's window rather than one merged range.
-   */
-  windowScopes?: TopicResultWindowScope[];
-  /**
    * Trace-level ClickHouse predicates (e.g. cross-facet topic semi-joins) pushed
    * into candidate selection so selective filters fill the first page directly.
    */
@@ -398,18 +385,6 @@ function summaryProvenanceSql(
   return clauses.length > 0 ? `(${clauses.join(" OR ")})` : "0 = 1";
 }
 
-function scopeWindowTimeSql(window: TopicTimeRange, params: SqlParams) {
-  const from = params.add(
-    "DateTime64(3)",
-    convertDateToClickhouseDateTime(window.from),
-  );
-  const to = params.add(
-    "DateTime64(3)",
-    convertDateToClickhouseDateTime(window.to),
-  );
-  return `unit_start_time >= ${from} AND unit_start_time < ${to}`;
-}
-
 /**
  * Picks candidates from the table that can satisfy the filter: assignments
  * when the filter needs an assignment (or rows are assignments), otherwise
@@ -481,26 +456,11 @@ function candidateQuery(
       if (sql) conditions.push(sql);
     }
   }
-  const hasWindowScopes =
-    input.windowScopes !== undefined && input.windowScopes.length > 0;
   if (fromAssignments) {
-    if (hasWindowScopes) {
-      const branches = input.windowScopes!.flatMap((scope) =>
-        scope.runIds.length > 0
-          ? [
-              `(${scopeWindowTimeSql(scope.window, params)} AND clustering_run_id IN ${params.add("Array(String)", scope.runIds)})`,
-            ]
-          : [],
-      );
-      conditions.push(
-        branches.length > 0 ? `(${branches.join(" OR ")})` : "0 = 1",
-      );
-    } else {
-      conditions.push(unitTimeFilterSql);
-      conditions.push(
-        `clustering_run_id IN ${params.add("Array(String)", publishedRunIds)}`,
-      );
-    }
+    conditions.push(unitTimeFilterSql);
+    conditions.push(
+      `clustering_run_id IN ${params.add("Array(String)", publishedRunIds)}`,
+    );
     if (topicIdIn)
       conditions.push(
         `topic_stable_id IN ${params.add("Array(String)", topicIdIn.match.values)}`,
@@ -513,29 +473,16 @@ function candidateQuery(
           : "topic_stable_id = ''",
       );
   } else {
-    conditions.push("unit_type = 'trace'");
-    if (hasWindowScopes) {
-      const branches = input.windowScopes!.map((scope) => {
-        const timeSql = scopeWindowTimeSql(scope.window, params);
-        const provenance =
-          scope.ruleIds || scope.executionIds
-            ? ` AND ${summaryProvenanceSql(scope, scope.runIds, timeSql, params)}`
-            : "";
-        return `(${timeSql}${provenance})`;
-      });
-      conditions.push(`(${branches.join(" OR ")})`);
-    } else {
-      conditions.push(unitTimeFilterSql);
-      if (input.summaryScope)
-        conditions.push(
-          summaryProvenanceSql(
-            input.summaryScope,
-            publishedRunIds,
-            unitTimeFilterSql,
-            params,
-          ),
-        );
-    }
+    conditions.push("unit_type = 'trace'", unitTimeFilterSql);
+    if (input.summaryScope)
+      conditions.push(
+        summaryProvenanceSql(
+          input.summaryScope,
+          publishedRunIds,
+          unitTimeFilterSql,
+          params,
+        ),
+      );
     // Every assignment status needs a complete summary.
     if (statuses && !byTraceIds)
       conditions.push("processing_state = 'complete'");
@@ -586,8 +533,6 @@ async function listCurrentRows<T extends CandidateRow>(
   },
 ): Promise<{ rows: T[]; next?: TopicResultCursor }> {
   if (input.facetIds.length === 0) return { rows: [] };
-  if (input.windowScopes && input.windowScopes.length === 0)
-    return { rows: [] };
   const batchSize =
     input.scan?.batchSize ?? Math.min(1000, Math.max(200, input.limit * 4));
   const hasCandidateTraceFilters =
@@ -599,9 +544,7 @@ async function listCurrentRows<T extends CandidateRow>(
       : MAX_CANDIDATE_BATCHES);
   const publishedRunIds =
     input.publishedRunIds ??
-    (input.windowScopes
-      ? [...new Set(input.windowScopes.flatMap((scope) => scope.runIds))]
-      : await getPublishedTopicRunIds(input.projectId, input.facetIds));
+    (await getPublishedTopicRunIds(input.projectId, input.facetIds));
   if (input.kind === "assignments" && publishedRunIds.length === 0)
     return { rows: [] };
   const baseParams = {

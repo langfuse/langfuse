@@ -91,9 +91,9 @@ const TopicSchema = z
     name: z.string(),
     description: z.string(),
     facet: FacetRefSchema,
-    mapId: z.string().nullable(),
-    mapKind: z.enum(TOPIC_MAP_KINDS).nullable(),
-    mapName: z.string().nullable(),
+    mapId: z.string(),
+    mapKind: z.enum(TOPIC_MAP_KINDS),
+    mapName: z.string(),
     clusteringRunId: z.string(),
     traceCount: z.number().int(),
   })
@@ -172,9 +172,9 @@ export const GetUnstableTopicsResponse = z
     facets: z.array(
       z
         .object({
-          mapId: z.string().nullable(),
-          mapKind: z.enum(TOPIC_MAP_KINDS).nullable(),
-          mapName: z.string().nullable(),
+          mapId: z.string(),
+          mapKind: z.enum(TOPIC_MAP_KINDS),
+          mapName: z.string(),
           window: WindowSchema,
           facet: FacetRefSchema,
           clusteringRunId: z.string().nullable(),
@@ -253,7 +253,7 @@ export const GetUnstableTopicSummariesQuery = resultListQuery.extend({
 });
 export const GetUnstableTopicSummariesResponse = z
   .object({
-    window: WindowSchema.nullable(),
+    window: WindowSchema,
     data: z.array(
       z
         .object({
@@ -280,7 +280,7 @@ export const GetUnstableTopicAssignmentsQuery = resultListQuery.extend({
 });
 export const GetUnstableTopicAssignmentsResponse = z
   .object({
-    window: WindowSchema.nullable(),
+    window: WindowSchema,
     data: z.array(
       z
         .object({
@@ -289,9 +289,9 @@ export const GetUnstableTopicAssignmentsResponse = z
           facetId: z.string(),
           facetName: z.string(),
           facetVersion: z.number().int(),
-          mapId: z.string().nullable(),
-          mapKind: z.enum(TOPIC_MAP_KINDS).nullable(),
-          mapName: z.string().nullable(),
+          mapId: z.string(),
+          mapKind: z.enum(TOPIC_MAP_KINDS),
+          mapName: z.string(),
           clusteringRunId: z.string().nullable(),
           status: z.enum(["assigned", "outlier"]),
           topic: z

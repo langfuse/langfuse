@@ -79,8 +79,7 @@ service:
         Unstable: Topics is in public beta. The shape may change without notice.
 
         List the project's Topics facets. Only active facets (included in a
-        live map, or all facets if the project has no live maps) are returned
-        unless `active` is passed or `filter` contains an `active` condition.
+        live map) are returned unless `active` is passed or `filter` contains an `active` condition.
 
         Top-level query parameters (`name`, `active`) are ANDed with `filter`.
         `filter` is a JSON array of filter conditions combined with AND.
@@ -258,9 +257,9 @@ service:
         window) or each snapshot's fixed window when querying snapshots.
         Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
         the listed traces at their own start time within the last 93 days.
-        When duplicate-named maps span multiple distinct windows without
-        explicit timestamps, top-level `window` is `null` (up to 5 distinct
-        windows; more returns 400 `invalid_query` with candidate `mapId`s).
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
@@ -355,9 +354,9 @@ service:
         window) or each snapshot's fixed window when querying snapshots.
         Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
         the listed traces at their own start time within the last 93 days.
-        When duplicate-named maps span multiple distinct windows without
-        explicit timestamps, top-level `window` is `null` (up to 5 distinct
-        windows; more returns 400 `invalid_query` with candidate `mapId`s).
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s.
 
         Each request scans a bounded number of candidate rows. A page shorter
         than `limit` (even an empty one) with a `meta.cursor` does not
@@ -536,8 +535,8 @@ types:
   TopicSummaryList:
     properties:
       window:
-        type: optional<TopicWindow>
-        docs: Shared window of the query, or null when matched maps span distinct windows.
+        type: TopicWindow
+        docs: Window the query read.
       data: list<TopicSummary>
       meta: TopicResultListMeta
   TopicAssignmentStatus:
@@ -565,14 +564,14 @@ types:
       facetName: string
       facetVersion: integer
       mapId:
-        type: optional<string>
-        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that produced this assignment. Null for legacy projects with no live maps.
+        type: string
+        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that produced this assignment.
       mapKind:
-        type: optional<TopicMapKind>
-        docs: Kind of the map (`live` or `snapshot`). Null for legacy projects with no live maps.
+        type: TopicMapKind
+        docs: Kind of the map (`live` or `snapshot`).
       mapName:
-        type: optional<string>
-        docs: Name of the map. Null for legacy projects with no live maps.
+        type: string
+        docs: Name of the map.
       clusteringRunId:
         type: optional<string>
         docs: Id of the clustering run that assigned the trace.
@@ -584,8 +583,8 @@ types:
   TopicAssignmentList:
     properties:
       window:
-        type: optional<TopicWindow>
-        docs: Shared window of the query, or null when matched maps span distinct windows.
+        type: TopicWindow
+        docs: Window the query read.
       data: list<TopicAssignment>
       meta: TopicResultListMeta
   TopicsOrderBy:
@@ -606,7 +605,7 @@ types:
       isBuiltIn: boolean
       active:
         type: boolean
-        docs: Whether a live map runs the facet. True for all facets if the project has no live maps.
+        docs: Whether a live map runs the facet.
       liveMapIds:
         type: list<string>
         docs: Prefixed ids (`live_<id>`) of the live maps that include this facet.
@@ -641,14 +640,14 @@ types:
       description: string
       facet: TopicFacetRef
       mapId:
-        type: optional<string>
-        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`). Null for legacy projects with no live maps.
+        type: string
+        docs: Prefixed id of the map (`live_<id>` or `snapshot_<id>`).
       mapKind:
-        type: optional<TopicMapKind>
-        docs: Kind of the map (`live` or `snapshot`). Null for legacy projects with no live maps.
+        type: TopicMapKind
+        docs: Kind of the map (`live` or `snapshot`).
       mapName:
-        type: optional<string>
-        docs: Name of the map. Null for legacy projects with no live maps.
+        type: string
+        docs: Name of the map.
       clusteringRunId:
         type: string
         docs: Id of the serving clustering run that contains this topic.
@@ -675,9 +674,9 @@ types:
   TopicFacetCounts:
     properties:
       facet: TopicFacetRef
-      mapId: optional<string>
-      mapKind: optional<TopicMapKind>
-      mapName: optional<string>
+      mapId: string
+      mapKind: TopicMapKind
+      mapName: string
       clusteringRunId: optional<string>
       window: TopicWindow
       counts: TopicStatusCounts
