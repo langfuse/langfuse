@@ -27,6 +27,10 @@ export type GatewaySpendLimitEmailScope =
       email: string;
     }
   | {
+      type: "GROUP";
+      name: string;
+    }
+  | {
       type: "ORGANIZATION";
     };
 
@@ -213,8 +217,9 @@ function SubjectIntro({
   }
   return (
     <>
-      {subject.label} <strong>{subject.name}</strong> ({subject.identifier}) in
-      the <strong>{orgName}</strong> organization
+      {subject.label} <strong>{subject.name}</strong>
+      {subject.identifier ? ` (${subject.identifier})` : ""} in the{" "}
+      <strong>{orgName}</strong> organization
     </>
   );
 }
@@ -339,6 +344,17 @@ function describeScope(
         identifier: scope.email,
         requests: "Requests with this user's gateway keys",
         ownerReason: "this budget applies to you",
+        linkLabel: "View gateway budgets",
+        includeOrgInSubject: true,
+      };
+    case "GROUP":
+      return {
+        noun: "gateway group",
+        label: "The group",
+        name: scope.name,
+        identifier: "",
+        requests: "Requests from members of this group",
+        ownerReason: "you are an owner of this organization",
         linkLabel: "View gateway budgets",
         includeOrgInSubject: true,
       };

@@ -35,6 +35,7 @@ const config: OxlintConfig = {
         "src/in-app-agent/index.ts",
         "src/topics/index.ts",
         "src/server/topics/index.ts",
+        "src/server/queries/clickhouse-sql/index.ts",
       ],
       rules: { "@repo/no-internal-barrel-files": "off" },
     },
@@ -62,6 +63,18 @@ const config: OxlintConfig = {
       files: ["**/*.test.ts"],
       rules: {
         "no-restricted-imports": ["error", { patterns: [nextAuthValueImport] }],
+      },
+    },
+    {
+      // Flags new uses of the legacy ClickHouse builders and raw SQL entry points.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-restricted-clickhouse-imports": "error",
       },
     },
   ],

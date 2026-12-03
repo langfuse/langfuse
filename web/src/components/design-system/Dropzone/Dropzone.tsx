@@ -33,14 +33,14 @@ export type DropzoneProps = {
 };
 
 const dropzoneVariants = cva(
-  "ring-offset-background focus-visible:ring-ring relative inline-flex h-auto w-full flex-col items-center justify-center overflow-hidden rounded-md text-sm whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "relative inline-flex h-auto w-full flex-col items-center justify-center overflow-hidden rounded-md text-sm whitespace-nowrap transition-colors focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
         compact:
-          "border-none bg-background p-0 text-left hover:bg-accent hover:text-accent-foreground",
+          "ring-offset-background focus-visible:ring-ring border-none bg-background p-0 text-left hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-offset-2",
         panel:
-          "border-border-contrast bg-secondary/50 border border-dashed p-8 hover:bg-accent hover:text-accent-foreground",
+          "border-border-contrast bg-secondary/50 focus-visible:border-foreground/40 focus-visible:ring-foreground/10 border border-dashed p-8 hover:bg-accent hover:text-accent-foreground focus-visible:ring-3",
       },
       isDragActive: {
         true: "ring-ring ring-1 outline-hidden",

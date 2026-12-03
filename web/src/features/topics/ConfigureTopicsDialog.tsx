@@ -648,8 +648,8 @@ function TopicsProcessingSection({
                   title={rule.name}
                   className={
                     enabled
-                      ? "truncate text-sm font-medium"
-                      : "text-muted-foreground truncate text-sm font-medium"
+                      ? "truncate text-sm font-bold"
+                      : "text-muted-foreground truncate text-sm font-bold"
                   }
                 >
                   {rule.name}

@@ -1100,6 +1100,12 @@ describe("OTEL to ObservationForEval Schema Validation", () => {
                     value: { stringValue: '{"expected": "result"}' },
                   },
                   {
+                    key: "langfuse.experiment.item.metadata",
+                    value: {
+                      stringValue: '{"cohort": null, "split": "train"}',
+                    },
+                  },
+                  {
                     key: "langfuse.observation.input",
                     value: { stringValue: '{"test": "input"}' },
                   },
@@ -1134,6 +1140,11 @@ describe("OTEL to ObservationForEval Schema Validation", () => {
       expect(obs.experiment_item_expected_output).toBe(
         '{"expected": "result"}',
       );
+      // A null value is handed over as the empty string ClickHouse stores.
+      expect(obs.experiment_item_metadata).toEqual({
+        cohort: "",
+        split: "train",
+      });
     });
   });
 

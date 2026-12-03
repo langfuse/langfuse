@@ -4,6 +4,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { prisma, Prisma } from "@langfuse/shared/src/db";
 import { makeAPICall } from "@/src/__tests__/test-utils";
 import { v4 as uuidv4, v4 } from "uuid";
+import waitForExpect from "wait-for-expect";
 import {
   type Prompt,
   PromptType,
@@ -572,16 +573,17 @@ describe("/api/public/prompts API Endpoint", () => {
 
     expect(response.status).toBe(207);
 
-    // Delay to allow for async processing
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    // Ingestion is asynchronous: the worker writes the generation to
+    // ClickHouse after the API has already answered.
+    await waitForExpect(async () => {
+      const dbGeneration = await getObservationById({
+        id: generationId,
+        projectId,
+      });
 
-    const dbGeneration = await getObservationById({
-      id: generationId,
-      projectId,
-    });
-
-    expect(dbGeneration?.id).toBe(generationId);
-    expect(dbGeneration?.promptId).toBe(promptId);
+      expect(dbGeneration?.id).toBe(generationId);
+      expect(dbGeneration?.promptId).toBe(promptId);
+    }, 15_000);
   });
 
   it("should fail if prompt version is missing", async () => {

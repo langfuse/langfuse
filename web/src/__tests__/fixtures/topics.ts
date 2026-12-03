@@ -21,16 +21,17 @@ export async function topicsProject() {
     description: "Private facet",
     prompt: "Summarize the trace.",
   });
+  const rule = await saveTopicRule({
+    projectId: project.projectId,
+    filter: [],
+    facetIds: [facet.id],
+  });
   const run = await createTopicRun({
     projectId: project.projectId,
     facetId: facet.id,
     facetVersion: 1,
     config: {},
-  });
-  const rule = await saveTopicRule({
-    projectId: project.projectId,
-    filter: [],
-    facetIds: [facet.id],
+    ruleId: rule.id,
   });
   const topicId = randomUUID();
   const topicVersionId = randomUUID();

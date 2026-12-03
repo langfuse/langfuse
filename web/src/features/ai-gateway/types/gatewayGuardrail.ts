@@ -36,6 +36,48 @@ function escapeRegexLiteral(literal: string) {
   return literal.replace(REGEX_META_CHARS, "\\$&");
 }
 
+function getSimpleCaseClass(
+  char: string,
+): { chars: string; folded: string } | null {
+  // Greek sigma has two lowercase forms (σ medial, ς final); fold all three together.
+  if (char === "Σ" || char === "σ" || char === "ς") {
+    return { chars: "Σσς", folded: "σ" };
+  }
+  const lower = char.toLowerCase();
+  const upper = char.toUpperCase();
+  // Require a round-tripping 1-to-1 pair containing `char` so compiled classes
+  // and dedup agree (excludes ß/SS, İ/i\u0307, ı, ẞ, and titlecase ǅ/ǈ/ǋ/ǲ).
+  if (
+    lower !== upper &&
+    (char === lower || char === upper) &&
+    [...lower].length === 1 &&
+    [...upper].length === 1 &&
+    lower.toUpperCase() === upper &&
+    upper.toLowerCase() === lower
+  ) {
+    return { chars: `${upper}${lower}`, folded: lower };
+  }
+  return null;
+}
+
+function escapeContainsWordCaseInsensitive(literal: string) {
+  let out = "";
+  for (const char of literal) {
+    const group = getSimpleCaseClass(char);
+    out += group ? `[${group.chars}]` : escapeRegexLiteral(char);
+  }
+  return out;
+}
+
+export function foldContainsWord(value: string) {
+  let out = "";
+  for (const char of value) {
+    const group = getSimpleCaseClass(char);
+    out += group ? group.folded : char;
+  }
+  return out;
+}
+
 function escapeAsciiCaseInsensitive(literal: string) {
   let out = "";
   for (const char of literal) {
@@ -363,10 +405,15 @@ export const GatewayGuardrailPresetSchema = z.enum(
 );
 
 /** Printable ASCII without whitespace (0x21-0x7E). */
-export const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
+const PRINTABLE_ASCII_NO_WHITESPACE_REGEX = /^[\x21-\x7E]+$/;
 
-/** Printable ASCII including spaces (0x20-0x7E). */
-export const PRINTABLE_ASCII_TEXT_REGEX = /^[\x20-\x7E]+$/;
+const INVALID_CONTAINS_WORD_CHAR_REGEX = /[\p{Cc}\p{Cs}]/u;
+const CONTAINS_WORD_INVALID_CHAR_MESSAGE =
+  "Entries cannot contain control characters or invalid Unicode characters";
+
+function isValidContainsWord(value: string) {
+  return !INVALID_CONTAINS_WORD_CHAR_REGEX.test(value);
+}
 
 const EXTERNAL_GUARDRAIL_API_KEY_MAX_LENGTH = 8192;
 
@@ -613,14 +660,16 @@ export const GatewayGuardrailSecretPrefixesSchema = z
 const GatewayGuardrailContainsWordSchema = z
   .string()
   .trim()
-  .min(1, "Word entries cannot be empty")
-  .max(
-    GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
-    `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
-  )
-  .refine(
-    (value) => PRINTABLE_ASCII_TEXT_REGEX.test(value),
-    "Only ASCII characters are supported in word lists",
+  .transform((value) => value.normalize("NFC"))
+  .pipe(
+    z
+      .string()
+      .min(1, "Word entries cannot be empty")
+      .max(
+        GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH,
+        `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`,
+      )
+      .refine(isValidContainsWord, CONTAINS_WORD_INVALID_CHAR_MESSAGE),
   );
 
 export const GatewayGuardrailContainsListSchema = z
@@ -792,6 +841,7 @@ const GatewayGuardrailAssignmentInputSchema = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("ORGANIZATION") }),
   z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
   z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
+  z.object({ scope: z.literal("GROUP"), groupId: z.string().min(1) }),
 ]);
 
 export type GatewayGuardrailAssignmentInput = z.infer<
@@ -805,7 +855,7 @@ export const GatewayGuardrailAssignmentsInputSchema = z
     (assignments) =>
       assignments.length === 1 ||
       assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
-    "Everyone cannot be combined with specific users or API keys",
+    "Everyone cannot be combined with specific groups, users, or API keys",
   );
 
 /**
@@ -842,19 +892,19 @@ function compileSecretPrefixPattern(prefix: string): string {
 }
 
 /**
- * Compiles a "contains" word list into one escaped, ASCII case-insensitive,
- * whole-word alternation bounded by explicit non-word characters.
+ * Compiles a "contains" word list into one escaped alternation with simple
+ * Unicode case folding and ASCII word boundaries.
  */
 function compileContainsPattern(words: readonly string[]): string | null {
   const deduped = deduplicateContainsWords(words);
   if (deduped.length === 0) return null;
   // Longest first so phrases win over shorter prefixes in leftmost-first engines.
   const sorted = [...deduped].sort((a, b) => b.length - a.length);
-  const alternatives = sorted.map(escapeAsciiCaseInsensitive);
+  const alternatives = sorted.map(escapeContainsWordCaseInsensitive);
   return `(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:${alternatives.join("|")}))(?:$|[^A-Za-z0-9_])`;
 }
 
-/** Parses newline-separated words/phrases and deduplicates case-insensitively. */
+/** Parses newline-separated words/phrases and deduplicates using compiled case folding. */
 export function parseContainsWordsText(text: string): string[] {
   return deduplicateContainsWords(text.split(/\r?\n/));
 }
@@ -886,8 +936,8 @@ export function validateContainsWordsText(text: string): string | null {
     if (word.length > GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH) {
       return `Each entry must be at most ${GATEWAY_GUARDRAIL_MAX_CONTAINS_WORD_LENGTH} characters`;
     }
-    if (!PRINTABLE_ASCII_TEXT_REGEX.test(word)) {
-      return "Only ASCII characters are supported in word lists";
+    if (!isValidContainsWord(word)) {
+      return CONTAINS_WORD_INVALID_CHAR_MESSAGE;
     }
   }
   return null;
@@ -897,17 +947,17 @@ export function deduplicateContainsWords(words: readonly string[]): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
   for (const raw of words) {
-    const trimmed = raw.trim();
-    if (!trimmed) continue;
-    const key = trimmed.toLowerCase();
+    const normalized = raw.trim().normalize("NFC");
+    if (!normalized) continue;
+    const key = foldContainsWord(normalized);
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push(trimmed);
+    result.push(normalized);
   }
   return result;
 }
 
-/** Expands a stored guardrail config into the ASCII regex patterns sent to `ai-gateway`. */
+/** Expands a stored guardrail config into the regex patterns sent to `ai-gateway`. */
 export function compileGuardrailConfigPatterns(config: {
   presets?: readonly string[];
   secretPrefixes?: readonly string[];
@@ -928,7 +978,7 @@ export function compileGuardrailConfigPatterns(config: {
     }
   }
   const validContains = (config.containsWords ?? []).filter((word) =>
-    PRINTABLE_ASCII_TEXT_REGEX.test(word.trim()),
+    isValidContainsWord(word.trim()),
   );
   const containsPattern = compileContainsPattern(validContains);
   if (containsPattern) patterns.push(containsPattern);

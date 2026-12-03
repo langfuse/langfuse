@@ -5,6 +5,7 @@ import {
   Pencil,
   Trash2,
   User,
+  Users,
 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -77,7 +78,7 @@ const guardrailColumn = createTableColumn<
         {getGuardrailBadge(row.original)}
       </span>
       <span
-        className="text-foreground truncate text-sm font-medium"
+        className="text-foreground truncate text-sm font-bold"
         title={row.original.name}
       >
         {row.original.name}
@@ -124,6 +125,13 @@ const appliesToColumn = createBadgeListTableColumn<
           key: assignment.id,
           value: assignment.label,
           icon: Globe,
+          variant: "secondary",
+        };
+      case "GROUP":
+        return {
+          key: assignment.id,
+          value: assignment.label ?? "Group",
+          icon: Users,
           variant: "secondary",
         };
       case "USER":

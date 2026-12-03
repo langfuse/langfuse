@@ -111,8 +111,53 @@ describe("createSandboxToolCallFileAccumulator", () => {
           null,
           2,
         ),
+        mtimeMs: createdAt.getTime(),
       },
     ]);
+  });
+
+  it("gives files strictly increasing mtimes in call order", () => {
+    // Results flushed in one insert share a Postgres `now()` timestamp.
+    const createdAt = new Date("2026-08-05T00:00:00.000Z");
+    const events = ["tool-call-1", "tool-call-2"].flatMap((toolCallId) => [
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_START,
+          toolCallId,
+          toolCallName: "langfuse_getHealth",
+        },
+      },
+      {
+        createdAt,
+        runId: "run-1",
+        event: {
+          type: EventType.TOOL_CALL_RESULT,
+          messageId: `result-${toolCallId}`,
+          toolCallId,
+          content: '{"status":"ok"}',
+        },
+      },
+    ]);
+    const accumulator = createSandboxToolCallFileAccumulator(events);
+
+    accumulator.processToolCall({
+      toolCallId: "tool-call-3",
+      toolName: "langfuse_getHealth",
+      request: {},
+      response: { status: "ok" },
+      error: null,
+      createdAt,
+    });
+
+    expect(accumulator.getFiles().map((file) => file.mtimeMs)).toEqual([
+      createdAt.getTime(),
+      createdAt.getTime() + 1,
+      expect.any(Number),
+    ]);
+    const [, second, third] = accumulator.getFiles();
+    expect(third!.mtimeMs).toBeGreaterThan(second!.mtimeMs);
   });
 });
 
