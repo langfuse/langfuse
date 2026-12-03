@@ -39,7 +39,7 @@ export function DashboardMarkdown({
         {content.trim() ? (
           <MarkdownView
             markdown={content}
-            className="[&_:is(h1,h2,h3,h4,h5,h6)]:text-foreground p-0"
+            className="[&_:is(h1,h2,h3,h4,h5,h6)]:text-foreground [&>div]:text-muted-foreground p-0"
           />
         ) : (
           <p className="text-muted-foreground text-sm">No content.</p>
