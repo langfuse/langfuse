@@ -196,7 +196,7 @@ export function MultiQueryEditor({
             onInvalidChange={changeInvalid}
             track={track}
           />
-          <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-2">
             <button
               type="button"
               aria-expanded={displayOpen}

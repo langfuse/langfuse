@@ -1,4 +1,10 @@
-import { CopyPlusIcon, TrashIcon, EllipsisVertical } from "@langfuse/icons";
+import {
+  CopyPlusIcon,
+  EllipsisVertical,
+  EyeIcon,
+  EyeOff,
+  TrashIcon,
+} from "@langfuse/icons";
 import {
   getViewDeclaration,
   getValidAggregationsForMeasureType,
@@ -147,6 +153,10 @@ export function MultiQuerySourceEditor({
     });
     track("multi_query_grouping_changed", dimensions.length);
   };
+  const toggleHidden = () => {
+    onChange({ ...source, hidden: !source.hidden || undefined });
+    track("multi_query_series_visibility_changed");
+  };
   const letter = String.fromCharCode(65 + index);
   const color = seriesColor(index);
   const menuItems = [
@@ -181,11 +191,8 @@ export function MultiQuerySourceEditor({
           type="button"
           aria-pressed={!source.hidden}
           aria-label={`${source.hidden ? "Show" : "Hide"} query ${letter}`}
-          onClick={() => {
-            onChange({ ...source, hidden: !source.hidden || undefined });
-            track("multi_query_series_visibility_changed");
-          }}
-          className="focus-visible:ring-ring flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border font-mono text-xs font-bold focus-visible:ring-2 focus-visible:outline-hidden"
+          onClick={toggleHidden}
+          className="focus-visible:ring-ring flex size-6 shrink-0 cursor-pointer items-center justify-center rounded border font-mono text-xs font-normal focus-visible:ring-2 focus-visible:outline-hidden"
           style={
             source.hidden
               ? { borderColor: color, color }
@@ -206,6 +213,16 @@ export function MultiQuerySourceEditor({
             onChange={(label) => onChange({ ...source, label })}
           />
         </div>
+        <IconButton
+          label={
+            source.hidden
+              ? `Show query ${letter} on chart`
+              : `Hide query ${letter} from chart`
+          }
+          icon={source.hidden ? EyeOff : EyeIcon}
+          size="sm"
+          onClick={toggleHidden}
+        />
         {menuItems.length > 0 ? (
           <DropdownMenu ariaLabel={`Query ${letter} actions`} items={menuItems}>
             {({ getTriggerProps }) => (
@@ -219,7 +236,7 @@ export function MultiQuerySourceEditor({
           </DropdownMenu>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-3 pl-8">
+      <div className="flex min-w-0 flex-col gap-2 pl-8">
         <EditorFieldRow label="From">
           <div className="w-50 min-w-0">
             <SelectInput

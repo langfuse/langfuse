@@ -16,7 +16,7 @@ export function MultiQueryDisplayOptions({
   const display = (next: Partial<MultiQueryTab["display"]>) =>
     onChange({ ...tab, display: { ...tab.display, ...next } });
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-2">
       <EditorFieldRow label="Row limit">
         <div className="w-16 shrink-0">
           <Input
