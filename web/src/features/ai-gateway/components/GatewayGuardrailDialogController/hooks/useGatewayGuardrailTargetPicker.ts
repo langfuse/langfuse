@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
-import { KeyRound, User, Users } from "@langfuse/icons";
+import { KeyRound, Lock, User, Users } from "@langfuse/icons";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import type { GatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
@@ -19,9 +19,9 @@ import { api } from "@/src/utils/api";
 const LOCKED_GROUPS_OPTION: AsyncAutocompleteOption = {
   value: "__groups_enterprise_locked__",
   label: "Groups",
-  secondaryLabel: "Enterprise plan",
+  secondaryLabel: "Team & Enterprise",
   title: GATEWAY_GROUPS_ENTITLEMENT_REASON,
-  icon: Users,
+  icon: Lock,
   disabled: true,
 };
 

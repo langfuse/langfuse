@@ -1,3 +1,5 @@
+import { Lock } from "@langfuse/icons";
+
 import type { PageTabsProps } from "@/src/components/layouts/PageTabs";
 import {
   GATEWAY_SPEND_TABS,
@@ -25,6 +27,7 @@ export function buildGatewayBudgetsTabs(
         disabled: hasGroupsEntitlement
           ? undefined
           : { disabledReason: GATEWAY_GROUPS_ENTITLEMENT_REASON },
+        icon: hasGroupsEntitlement ? undefined : Lock,
       },
       {
         value: "apiKeys",
