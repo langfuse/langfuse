@@ -253,6 +253,7 @@ describe("project API keys trpc", () => {
             "OWNER",
             "AI_GATEWAY",
             "AI_GATEWAY_INFERENCE",
+            "SCIM",
             "invalid",
           ];
           if (migration !== "enforce" || enabled === "false")

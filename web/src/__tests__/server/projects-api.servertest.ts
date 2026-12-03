@@ -131,6 +131,7 @@ describe("REST API key creation schemas", () => {
         "LEGACY_ORGANIZATION_API_KEY",
         "AI_GATEWAY",
         "AI_GATEWAY_INFERENCE",
+        "SCIM",
         "OWNER",
         "",
         "INVALID",
@@ -148,6 +149,7 @@ describe("REST API key creation schemas", () => {
         "SCORES_INGEST",
         "AI_GATEWAY_INFERENCE",
         "APPLICATION",
+        "SCIM",
       ],
       invalidRoles: [
         "INGEST",
@@ -1214,6 +1216,7 @@ describe("Projects API", () => {
         label: "gateway inference role",
         body: { role: "AI_GATEWAY_INFERENCE" },
       },
+      { label: "SCIM role", body: { role: "SCIM" } },
       { label: "role array", body: { role: [] } },
     ])("rejects $label without creating a key", async ({ body }) => {
       const before = await prisma.apiKey.count({ where: { projectId } });

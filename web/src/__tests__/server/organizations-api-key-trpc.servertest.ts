@@ -13,6 +13,7 @@ import {
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
+import { authorize } from "@/src/features/rbac/authorize";
 import { getRolesForPrincipal } from "@/src/features/rbac/getRolesForPrincipal";
 import { env } from "@/src/env.mjs";
 import { randomUUID } from "crypto";
@@ -752,6 +753,42 @@ describe("organization API keys trpc", () => {
       },
     );
 
+    it("creates a SCIM key that can change users and groups only", async () => {
+      Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
+      const orgId = `org-${randomUUID()}`;
+      await prisma.organization.create({
+        data: { id: orgId, name: "Scoped" },
+      });
+
+      const key = await ownerCallerForOrg(orgId).organizationApiKeys.create({
+        orgId,
+        name: "SCIM provisioning",
+        role: "SCIM",
+      });
+      const roles = await getRolesForPrincipal(prisma, ApiKeyId(key.id));
+      const actions = roles
+        .flatMap((role) => role.policies)
+        .flatMap((policy) => policy.actions);
+
+      expect(actions).toEqual([
+        "organizationMembers:read",
+        "organizationMembers:CUD",
+        "groups:read",
+        "groups:CUD",
+      ]);
+
+      const org = OrganizationId(orgId);
+      const ctx = { policies: [roles.flatMap((role) => role.policies)] };
+      expect(authorize(ctx, org, "organizationMembers:CUD", org).success).toBe(
+        true,
+      );
+      expect(authorize(ctx, org, "groups:read", org).success).toBe(true);
+      expect(authorize(ctx, org, "organization:update", org).success).toBe(
+        false,
+      );
+      expect(authorize(ctx, org, "projects:create", org).success).toBe(false);
+    });
+
     it("rejects an AI_GATEWAY_INFERENCE key without a name", async () => {
       Object.assign(env, { API_KEY_ORG_ROLES_ENABLE: "true" });
       const orgId = `org-${randomUUID()}`;
@@ -832,6 +869,7 @@ describe("organization API keys trpc", () => {
               "APPLICATION",
               "SCORES_INGEST",
               "AI_GATEWAY_INFERENCE",
+              "SCIM",
             );
           for (const role of rejectedRoles) {
             await expect(
