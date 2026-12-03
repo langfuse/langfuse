@@ -5,6 +5,7 @@ import {
   describe,
   expect,
   it,
+  vi,
   type TestContext,
 } from "vitest";
 import waitForExpect from "wait-for-expect";
@@ -23,7 +24,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { handleEventPropagationJob } from "../features/eventPropagation/handleEventPropagationJob";
 import { runExperimentBackfill } from "../features/eventPropagation/handleExperimentBackfill";
-import { TableName } from "../services/ClickhouseWriter";
+import { env } from "../env";
+import { ClickhouseWriter, TableName } from "../services/ClickhouseWriter";
 import { initializeEventByteAccounting } from "../services/ClickhouseWriter/eventByteAccounting";
 import { skipUnlessClickhouseTablesExist } from "./helpers/clickhouseTables";
 
@@ -43,6 +45,11 @@ async function skipUnlessEventPropagationTablesExist(
     [TableName.ObservationsBatchStaging, TableName.EventsFull],
     "event propagation ClickHouse tables are not enabled",
   );
+}
+
+// Old enough for the backfill throttle to let a run start.
+function backfillEligibleCreatedAt(): number {
+  return Date.now() - env.LANGFUSE_EXPERIMENT_BACKFILL_THROTTLE_MS - 60_000;
 }
 
 function formatClickHouseDateTime(date: Date): string {
@@ -229,6 +236,7 @@ describe("runExperimentBackfill", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     if (!redis) return;
     await redis.del(EXPERIMENT_BACKFILL_LOCK_KEY);
     if (previousCursor === null) {
@@ -250,8 +258,10 @@ describe("runExperimentBackfill", () => {
     const rootObservationId = randomUUID();
     const siblingObservationId = randomUUID();
     const datasetRunId = randomUUID();
-    // Older than the backfill throttle, younger than the missing-root grace period.
-    const driCreatedAt = Date.now() - 10 * 60 * 1000;
+    const driCreatedAt = backfillEligibleCreatedAt();
+    expect(Date.now() - driCreatedAt).toBeLessThan(
+      env.LANGFUSE_EXPERIMENT_BACKFILL_MISSING_ROOT_GRACE_MS,
+    );
     const observation = (id: string) =>
       createObservation({
         id,
@@ -324,5 +334,111 @@ describe("runExperimentBackfill", () => {
       ]),
     );
     expect(rows).toHaveLength(3);
+  }, 30_000);
+
+  it("drops only the trace ClickHouse rejects and moves the cursor on", async (ctx) => {
+    await skipUnlessClickhouseTablesExist(
+      ctx,
+      [TableName.EventsFull, TableName.DatasetRunItems],
+      "experiment backfill ClickHouse tables are not enabled",
+    );
+
+    const projectId = randomUUID();
+    const goodTraceId = randomUUID();
+    const rejectedTraceId = randomUUID();
+    const datasetRunId = randomUUID();
+    const driCreatedAt = backfillEligibleCreatedAt();
+    const timestamps = {
+      created_at: driCreatedAt,
+      updated_at: driCreatedAt,
+      event_ts: driCreatedAt,
+    };
+    const traceIds = [goodTraceId, rejectedTraceId];
+    const rootObservationIds = new Map(
+      traceIds.map((traceId) => [traceId, randomUUID()]),
+    );
+
+    await createTracesCh(
+      traceIds.map((traceId) =>
+        createTrace({
+          id: traceId,
+          project_id: projectId,
+          timestamp: driCreatedAt,
+          ...timestamps,
+        }),
+      ),
+    );
+    await createObservationsCh(
+      traceIds.map((traceId) =>
+        createObservation({
+          id: rootObservationIds.get(traceId),
+          trace_id: traceId,
+          project_id: projectId,
+          parent_observation_id: null,
+          start_time: driCreatedAt,
+          end_time: driCreatedAt + 1_000,
+          ...timestamps,
+        }),
+      ),
+    );
+    await createDatasetRunItemsCh(
+      traceIds.map((traceId) =>
+        createDatasetRunItem({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: rootObservationIds.get(traceId),
+          dataset_run_id: datasetRunId,
+          dataset_run_created_at: driCreatedAt,
+          ...timestamps,
+        }),
+      ),
+    );
+    await redis!.set(
+      EXPERIMENT_BACKFILL_CURSOR_KEY,
+      new Date(driCreatedAt - 60_000).toISOString(),
+    );
+
+    const insertNow = ClickhouseWriter.prototype.insertNow;
+    vi.spyOn(ClickhouseWriter.prototype, "insertNow").mockImplementation(
+      function (this: ClickhouseWriter, tableName, records) {
+        if (records.some((record) => record.trace_id === rejectedTraceId)) {
+          return Promise.reject(
+            Object.assign(new Error("Cannot parse input"), {
+              code: "27",
+              type: "CANNOT_PARSE_INPUT_ASSERTION_FAILED",
+            }),
+          );
+        }
+        return insertNow.call(this, tableName, records);
+      },
+    );
+
+    await runExperimentBackfill();
+
+    const cursor = await redis!.get(EXPERIMENT_BACKFILL_CURSOR_KEY);
+    expect(new Date(cursor!).getTime()).toBeGreaterThanOrEqual(driCreatedAt);
+
+    const rows = await queryClickhouse<{
+      trace_id: string;
+      span_id: string;
+      experiment_id: string;
+    }>({
+      query: `
+        SELECT trace_id, span_id, experiment_id
+        FROM events_full FINAL
+        WHERE project_id = {projectId: String}
+      `,
+      params: { projectId },
+    });
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        {
+          trace_id: goodTraceId,
+          span_id: rootObservationIds.get(goodTraceId),
+          experiment_id: datasetRunId,
+        },
+      ]),
+    );
+    expect(rows.map((row) => row.trace_id)).not.toContain(rejectedTraceId);
   }, 30_000);
 });
