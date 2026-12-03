@@ -251,6 +251,9 @@ export class GatewayProviderService {
     let connection;
     try {
       connection = await this.prisma.$transaction(async (tx) => {
+        const existingConnectionCount = await tx.gatewayAiConnection.count({
+          where: { organizationId: params.organizationId },
+        });
         const created = await this.repository.createConnection(
           {
             organizationId: params.organizationId,
@@ -270,9 +273,10 @@ export class GatewayProviderService {
         );
         await new GatewayModelAccessPolicyService(
           this.prisma,
-        ).ensureConnectionUsableInDefault(tx, {
+        ).ensureDefaultPolicyForNewConnection(tx, {
           organizationId: params.organizationId,
           connectionName: created.name,
+          existingConnectionCount,
           userId: params.session.user.id,
         });
         return created;
@@ -629,11 +633,10 @@ export class GatewayProviderService {
     await this.prisma.$transaction((tx) =>
       new GatewayModelAccessPolicyService(
         this.prisma,
-      ).ensureModelUsableInDefault(tx, {
+      ).ensureModelUsableInOrgPolicies(tx, {
         organizationId: params.organizationId,
         connectionName: existing.name,
         model: params.model,
-        userId: params.session.user.id,
       }),
     );
     await invalidateGatewayResolveCacheForOrganization(params.organizationId);

@@ -9,7 +9,6 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayModelAccessPolicyDialogController/GatewayModelAccessPolicyDialogController";
 import { GatewayModelAccessPoliciesSelectionBar } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesSelectionBar/GatewayModelAccessPoliciesSelectionBar";
 import { GatewayModelAccessPoliciesTable } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayModelAccessPoliciesTab/components/GatewayModelAccessPoliciesTable/GatewayModelAccessPoliciesTable";
-import { GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { useGatewayModelAccessPoliciesTableState } from "@/src/features/ai-gateway/hooks/useGatewayModelAccessPoliciesTableState";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
@@ -47,11 +46,6 @@ export function GatewayModelAccessPoliciesTab({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-model-access-policies"),
   });
-  const resetDefaultMutation =
-    api.aiGateway.modelAccessPolicies.updateDefault.useMutation({
-      onError: (error) =>
-        reportTrpcErrorWithoutToast(error, "ai-gateway-model-access-policies"),
-    });
 
   const { selectActionColumn } =
     TableSelectionManager<GatewayModelAccessPolicyRow>({
@@ -62,43 +56,28 @@ export function GatewayModelAccessPoliciesTab({
       selectionStore,
     });
 
-  const customRows = policies.data?.policies;
+  const rows = policies.data?.policies;
   const totalCount = policies.data?.totalCount ?? null;
-  const defaultPolicy = policies.data?.defaultPolicy;
-  const searchNeedle = table.search.value.trim().toLowerCase();
-  const showDefaultRow =
-    table.pagination.state.pageIndex === 0 &&
-    (searchNeedle.length === 0 || "default".includes(searchNeedle));
-
-  const tableRows = useMemo(() => {
-    if (!customRows) return undefined;
-    return showDefaultRow && defaultPolicy
-      ? [defaultPolicy, ...customRows]
-      : customRows;
-  }, [customRows, defaultPolicy, showDefaultRow]);
 
   const canShowSelectAllBanner =
     table.pagination.state.pageIndex === 0 &&
     totalCount !== null &&
     totalCount > table.pagination.state.pageSize &&
-    (customRows?.length ?? 0) > 0;
+    (rows?.length ?? 0) > 0;
   const showSelectAllBanner = useStore(selectionStore, (s) => {
-    if (!canShowSelectAllBanner || !customRows) return false;
-    return customRows.every((row) => Boolean(s.rowSelection[row.id]));
+    if (!canShowSelectAllBanner || !rows) return false;
+    return rows.every((row) => Boolean(s.rowSelection[row.id]));
   });
   const selectAll = useStore(selectionStore, (s) =>
     canShowSelectAllBanner ? s.selectAll : false,
   );
   const bannerRowIds = useMemo(
-    () =>
-      showSelectAllBanner && customRows ? customRows.map((r) => r.id) : [],
-    [showSelectAllBanner, customRows],
+    () => (showSelectAllBanner && rows ? rows.map((r) => r.id) : []),
+    [showSelectAllBanner, rows],
   );
 
-  const handleRowClick = (row: GatewayModelAccessPolicyRow) => {
-    if (row.isDefault) return;
+  const handleRowClick = (row: GatewayModelAccessPolicyRow) =>
     table.toggleRow(row.id);
-  };
 
   return (
     <GatewayModelAccessPolicyDialogController organizationId={organizationId}>
@@ -129,13 +108,6 @@ export function GatewayModelAccessPoliciesTab({
         >
           {({ openDialog: openDeleteDialog }) => {
             const handleEditPolicy = (row: GatewayModelAccessPolicyRow) => {
-              if (row.isDefault) {
-                openDialog({
-                  mode: "editDefault",
-                  initialPatterns: row.allowedModels,
-                });
-                return;
-              }
               openDialog({ mode: "edit", policy: row });
             };
 
@@ -143,32 +115,17 @@ export function GatewayModelAccessPoliciesTab({
               openDeleteDialog({
                 target: { type: "ids", ids: [row.id] },
                 title: `Delete "${row.name}"?`,
-                text: "Callers assigned to this policy will lose the models it granted unless another policy allows them.",
+                text: "Callers covered only by this policy will lose access to the models it granted unless another policy applies to them.",
                 clearAfterDelete: Boolean(
                   selectionStore.getState().rowSelection[row.id],
                 ),
               });
             };
 
-            const handleResetDefault = async () => {
-              try {
-                await resetDefaultMutation.mutateAsync({
-                  orgId: organizationId,
-                  allowedModels: [
-                    ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
-                  ],
-                });
-              } catch (error) {
-                reportNonTrpcError(error, "ai-gateway-model-access-policies");
-              } finally {
-                await invalidatePolicies();
-              }
-            };
-
             return (
               <>
                 <GatewayModelAccessPoliciesTable
-                  data={toTableData(policies, tableRows)}
+                  data={toTableData(policies, rows)}
                   selectColumn={selectActionColumn}
                   multiSelect={{
                     selectAll,
@@ -190,10 +147,9 @@ export function GatewayModelAccessPoliciesTab({
                   onRowClick={handleRowClick}
                   onEditPolicy={handleEditPolicy}
                   onDeletePolicy={handleDeletePolicy}
-                  onResetDefault={handleResetDefault}
                 />
                 <ConnectedPoliciesSelectionBar
-                  customRows={customRows ?? []}
+                  rows={rows ?? []}
                   totalCount={totalCount}
                   selectionStore={selectionStore}
                   matching={table.matching}
@@ -212,7 +168,7 @@ export function GatewayModelAccessPoliciesTab({
 }
 
 function ConnectedPoliciesSelectionBar({
-  customRows,
+  rows,
   totalCount,
   selectionStore,
   matching,
@@ -221,7 +177,7 @@ function ConnectedPoliciesSelectionBar({
   onOpenDialog,
   onOpenDeleteDialog,
 }: {
-  customRows: GatewayModelAccessPolicyRow[];
+  rows: GatewayModelAccessPolicyRow[];
   totalCount: number | null;
   selectionStore: ReturnType<
     typeof useGatewayModelAccessPoliciesTableState
@@ -234,9 +190,8 @@ function ConnectedPoliciesSelectionBar({
 }) {
   const rowSelection = useStore(selectionStore, (s) => s.rowSelection);
   const selectAll = useStore(selectionStore, (s) => s.selectAll);
-  const customRowIds = new Set(customRows.map((row) => row.id));
   const selectedIds = Object.keys(rowSelection).filter(
-    (id) => rowSelection[id] && customRowIds.has(id),
+    (id) => rowSelection[id],
   );
   const selectedCount =
     selectAll && totalCount !== null ? totalCount : selectedIds.length;
@@ -245,9 +200,7 @@ function ConnectedPoliciesSelectionBar({
     : { type: "ids", ids: selectedIds };
 
   const handleSetAppliesTo = () => {
-    const selectedRows = customRows.filter((row) =>
-      selectedIds.includes(row.id),
-    );
+    const selectedRows = rows.filter((row) => selectedIds.includes(row.id));
     onOpenDialog({
       mode: "bulkTargets",
       target,
@@ -268,7 +221,7 @@ function ConnectedPoliciesSelectionBar({
     onOpenDeleteDialog({
       target,
       title: `Delete ${label}?`,
-      text: "Callers assigned to these policies will lose the models they granted unless another policy allows them.",
+      text: "Callers covered only by these policies will lose access to the models they granted unless another policy applies to them.",
       clearAfterDelete: true,
     });
   };

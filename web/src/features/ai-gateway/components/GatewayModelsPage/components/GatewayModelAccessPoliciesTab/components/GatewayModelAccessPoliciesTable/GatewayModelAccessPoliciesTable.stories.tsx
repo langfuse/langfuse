@@ -13,10 +13,8 @@ const selectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow> = {
 };
 
 const defaultUnrestrictedRow: GatewayModelAccessPolicyRow = {
-  id: "default",
+  id: "pol-default",
   name: "Default",
-  isDefault: true,
-  isCustomized: false,
   allowedModels: ["*"],
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
@@ -26,20 +24,7 @@ const defaultUnrestrictedRow: GatewayModelAccessPolicyRow = {
 const defaultRestrictedRow: GatewayModelAccessPolicyRow = {
   id: "pol-default",
   name: "Default",
-  isDefault: true,
-  isCustomized: true,
   allowedModels: ["*", "-openai-prod:o3*", "-anthropic-prod:claude-opus-*"],
-  assignments: [
-    { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
-  ],
-};
-
-const defaultAllowListRow: GatewayModelAccessPolicyRow = {
-  id: "pol-default",
-  name: "Default",
-  isDefault: true,
-  isCustomized: true,
-  allowedModels: [],
   assignments: [
     { id: "default-org", scope: "ORGANIZATION", label: "Everyone" },
   ],
@@ -48,8 +33,6 @@ const defaultAllowListRow: GatewayModelAccessPolicyRow = {
 const frontierRow: GatewayModelAccessPolicyRow = {
   id: "pol-frontier",
   name: "Frontier models",
-  isDefault: false,
-  isCustomized: true,
   allowedModels: ["openai-prod:o3*", "anthropic-prod:claude-opus-*"],
   assignments: [
     { id: "a-1", scope: "GROUP", groupId: "grp-1", label: "Engineering" },
@@ -72,15 +55,13 @@ const frontierRow: GatewayModelAccessPolicyRow = {
 const unassignedRow: GatewayModelAccessPolicyRow = {
   id: "pol-unassigned",
   name: "Legacy team models",
-  isDefault: false,
-  isCustomized: true,
   allowedModels: ["openai-prod:gpt-4o-mini"],
   assignments: [],
 };
 
 const basePagination = {
   mode: "offset" as const,
-  totalCount: 2,
+  totalCount: 3,
   state: { pageIndex: 0, pageSize: 20 },
   onChange: fn(),
 };
@@ -99,11 +80,10 @@ export const Default = meta.story({
     data: { status: "success", data: [defaultUnrestrictedRow] },
     selectColumn,
     search: baseSearch,
-    pagination: { ...basePagination, totalCount: 0 },
+    pagination: { ...basePagination, totalCount: 1 },
     onRowClick: fn(),
     onEditPolicy: fn(),
     onDeletePolicy: fn(),
-    onResetDefault: fn(),
   },
 });
 
@@ -119,20 +99,18 @@ export const WithCustomPolicies = meta.story({
     onRowClick: fn(),
     onEditPolicy: fn(),
     onDeletePolicy: fn(),
-    onResetDefault: fn(),
   },
 });
 
-export const AllowListMode = meta.story({
+export const Empty = meta.story({
   args: {
-    data: { status: "success", data: [defaultAllowListRow, frontierRow] },
+    data: { status: "success", data: [] },
     selectColumn,
     search: baseSearch,
-    pagination: { ...basePagination, totalCount: 1 },
+    pagination: { ...basePagination, totalCount: 0 },
     onRowClick: fn(),
     onEditPolicy: fn(),
     onDeletePolicy: fn(),
-    onResetDefault: fn(),
   },
 });
 
@@ -145,6 +123,5 @@ export const Loading = meta.story({
     onRowClick: fn(),
     onEditPolicy: fn(),
     onDeletePolicy: fn(),
-    onResetDefault: fn(),
   },
 });

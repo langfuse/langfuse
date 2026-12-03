@@ -21,17 +21,14 @@ export type GatewayGuardrailTargetsInputProps = {
   value: AsyncAutocompleteOption[];
   onChange: (value: AsyncAutocompleteOption[]) => void;
   picker: GatewayGuardrailTargetPicker;
-  /** When false, omits the "Everyone" (`ORGANIZATION`) option. Defaults to true. */
-  allowEveryone?: boolean;
   error?: boolean;
   disabled?: boolean;
 };
 
 /**
  * Target selector for gateway guardrails and model access policies: Everyone
- * (`ORGANIZATION`, when `allowEveryone` is true), or specific groups, users,
- * and gateway API keys. Selecting Everyone clears individual targets and vice
- * versa.
+ * (`ORGANIZATION`), or specific groups, users, and gateway API keys. Selecting
+ * Everyone clears individual targets and vice versa.
  */
 export function GatewayGuardrailTargetsInput({
   id,
@@ -39,19 +36,17 @@ export function GatewayGuardrailTargetsInput({
   value,
   onChange,
   picker,
-  allowEveryone = true,
   error,
   disabled,
 }: GatewayGuardrailTargetsInputProps) {
   const options = useMemo(() => {
-    if (!allowEveryone) return picker.options;
     const trimmed = picker.search.trim().toLowerCase();
     const includeEveryone =
       trimmed.length === 0 || "everyone".includes(trimmed);
     return includeEveryone
       ? [EVERYONE_TARGET_OPTION, ...picker.options]
       : picker.options;
-  }, [allowEveryone, picker.options, picker.search]);
+  }, [picker.options, picker.search]);
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
     picker.onSearchChange("");
@@ -59,10 +54,9 @@ export function GatewayGuardrailTargetsInput({
   };
 
   const supportsGroups = picker.supportsGroups ?? true;
-  const emptyPlaceholder = getEmptyTargetsPlaceholder(
-    allowEveryone,
-    supportsGroups,
-  );
+  const emptyPlaceholder = supportsGroups
+    ? "Select Everyone, groups, users, or API keys"
+    : "Select Everyone, users, or API keys";
   const addPlaceholder = supportsGroups
     ? "Add groups, users, or API keys"
     : "Add users or API keys";
@@ -91,18 +85,4 @@ export function GatewayGuardrailTargetsInput({
       disabled={disabled}
     />
   );
-}
-
-function getEmptyTargetsPlaceholder(
-  allowEveryone: boolean,
-  supportsGroups: boolean,
-) {
-  if (allowEveryone) {
-    return supportsGroups
-      ? "Select Everyone, groups, users, or API keys"
-      : "Select Everyone, users, or API keys";
-  }
-  return supportsGroups
-    ? "Select groups, users, or API keys"
-    : "Select users or API keys";
 }

@@ -11,7 +11,6 @@ import {
 } from "@/src/features/ai-gateway/server/gatewayAccess";
 import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 import {
-  GatewayDefaultModelAccessPolicyPatternsSchema,
   GatewayModelAccessPolicyAssignmentsInputSchema,
   GatewayModelAccessPolicyPatternsSchema,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
@@ -80,12 +79,10 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
     )
     .query(async ({ input, ctx }) => {
       requireGatewayRead({ session: ctx.session, orgId: input.orgId });
-      return new GatewayModelAccessPolicyService(ctx.prisma).listMatchingCustom(
-        {
-          organizationId: input.orgId,
-          searchQuery: input.searchQuery || undefined,
-        },
-      );
+      return new GatewayModelAccessPolicyService(ctx.prisma).listMatching({
+        organizationId: input.orgId,
+        searchQuery: input.searchQuery || undefined,
+      });
     }),
 
   getEffectiveForViewer: protectedOrganizationProcedure
@@ -124,21 +121,6 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
         connectionId: input.connectionId,
         unpricedModels: input.unpricedModels,
         disable: input.disable,
-        session: ctx.session,
-      });
-    }),
-
-  updateDefault: protectedOrganizationProcedure
-    .input(
-      organizationInput.extend({
-        allowedModels: GatewayDefaultModelAccessPolicyPatternsSchema,
-      }),
-    )
-    .mutation(async ({ input, ctx }) => {
-      requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });
-      return new GatewayModelAccessPolicyService(ctx.prisma).updateDefault({
-        organizationId: input.orgId,
-        allowedModels: input.allowedModels,
         session: ctx.session,
       });
     }),

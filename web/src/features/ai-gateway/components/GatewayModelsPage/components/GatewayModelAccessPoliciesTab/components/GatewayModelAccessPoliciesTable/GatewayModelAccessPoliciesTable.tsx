@@ -1,12 +1,4 @@
-import {
-  Globe,
-  KeyRound,
-  Pencil,
-  RotateCcw,
-  Trash,
-  User,
-  Users,
-} from "@langfuse/icons";
+import { Globe, KeyRound, Pencil, Trash, User, Users } from "@langfuse/icons";
 
 import { Badge } from "@/src/components/design-system/Badge/Badge";
 import type { PaginationBarProps } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -34,7 +26,6 @@ export type GatewayModelAccessPoliciesTableProps = {
   onRowClick?: (row: GatewayModelAccessPolicyRow) => void;
   onEditPolicy: (policy: GatewayModelAccessPolicyRow) => void;
   onDeletePolicy: (policy: GatewayModelAccessPolicyRow) => void;
-  onResetDefault: (policy: GatewayModelAccessPolicyRow) => void;
 };
 
 const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
@@ -47,14 +38,9 @@ const policyNameColumn = createTableColumn<GatewayModelAccessPolicyRow, string>(
     enableResizing: false,
     loadingCell: <SkeletonText length={16} />,
     renderCell: (_name, { row }) => (
-      <div className="ph-no-capture flex min-w-0 items-center gap-2">
-        <span className="truncate" title={row.original.name}>
-          {row.original.name}
-        </span>
-        {row.original.isDefault ? (
-          <Badge text="Default" color="filled" size="sm" />
-        ) : null}
-      </div>
+      <span className="ph-no-capture block truncate" title={row.original.name}>
+        {row.original.name}
+      </span>
     ),
   },
 );
@@ -139,69 +125,39 @@ export function GatewayModelAccessPoliciesTable({
   onRowClick,
   onEditPolicy,
   onDeletePolicy,
-  onResetDefault,
 }: GatewayModelAccessPoliciesTableProps) {
-  const safeSelectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow> = {
+  const isFiltered = search.value.trim().length > 0;
+  const sizedSelectColumn: LangfuseColumnDef<GatewayModelAccessPolicyRow> = {
     ...selectColumn,
     size: 32,
     minSize: 32,
     maxSize: 32,
     enableResizing: false,
-    cell: (ctx) => {
-      if (ctx.row.original.isDefault) return null;
-      return typeof selectColumn.cell === "function"
-        ? selectColumn.cell(ctx)
-        : null;
-    },
   };
 
-  const getRowActions = (row: GatewayModelAccessPolicyRow) => {
-    if (row.isDefault) {
-      return [
-        {
-          id: "edit",
-          type: "item" as const,
-          title: "Edit default access",
-          icon: Pencil,
-          onClick: () => onEditPolicy(row),
-        },
-        ...(row.isCustomized
-          ? [
-              {
-                id: "reset",
-                type: "item" as const,
-                title: "Reset to all enabled models",
-                icon: RotateCcw,
-                onClick: () => onResetDefault(row),
-              },
-            ]
-          : []),
-      ];
-    }
-    return [
-      {
-        id: "edit",
-        type: "item" as const,
-        title: "Edit policy",
-        icon: Pencil,
-        onClick: () => onEditPolicy(row),
-      },
-      {
-        id: "delete",
-        type: "item" as const,
-        title: "Delete policy",
-        icon: Trash,
-        variant: "destructive" as const,
-        onClick: () => onDeletePolicy(row),
-      },
-    ];
-  };
+  const getRowActions = (row: GatewayModelAccessPolicyRow) => [
+    {
+      id: "edit",
+      type: "item" as const,
+      title: "Edit policy",
+      icon: Pencil,
+      onClick: () => onEditPolicy(row),
+    },
+    {
+      id: "delete",
+      type: "item" as const,
+      title: "Delete policy",
+      icon: Trash,
+      variant: "destructive" as const,
+      onClick: () => onDeletePolicy(row),
+    },
+  ];
 
   return (
     <TableCard
       tableName="gateway-model-access-policies"
       columns={[
-        safeSelectColumn,
+        sizedSelectColumn,
         policyNameColumn,
         modelsColumn,
         appliesToColumn,
@@ -215,7 +171,11 @@ export function GatewayModelAccessPoliciesTable({
       }}
       pagination={pagination}
       multiSelect={multiSelect}
-      noResultsMessage="No access policies match your search."
+      noResultsMessage={
+        isFiltered
+          ? "No access policies match your search."
+          : "No access policies configured. Callers cannot access any models until you add a policy."
+      }
     />
   );
 }
@@ -225,7 +185,7 @@ function PolicyModelsCell({ patterns }: { patterns: readonly string[] }) {
     return <span className="text-muted-foreground">No models</span>;
   }
   if (patterns.length === 1 && patterns[0] === "*") {
-    return <span className="text-muted-foreground">All enabled models</span>;
+    return <span className="text-muted-foreground">All models</span>;
   }
   const [first, second, ...rest] = patterns;
   return (

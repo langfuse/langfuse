@@ -36,21 +36,15 @@ const hasIncludePattern = (patterns: readonly string[]) =>
 export const GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE =
   "Add at least one include pattern (for example `*`) when excluding models";
 
-/** Patterns for a custom policy: must grant at least one include pattern. */
+/** Patterns for a model access policy: must include at least one include pattern. */
 export const GatewayModelAccessPolicyPatternsSchema = normalizedPatternsSchema
   .refine((patterns) => patterns.length > 0, "Add at least one model pattern")
   .refine(hasIncludePattern, GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE);
 
-/** Patterns for the built-in Default policy: empty grants no models (allow-list mode). */
-export const GatewayDefaultModelAccessPolicyPatternsSchema =
-  normalizedPatternsSchema.refine(
-    (patterns) => patterns.length === 0 || hasIncludePattern(patterns),
-    GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
-  );
-
 const GatewayModelAccessPolicyAssignmentInputSchema = z.discriminatedUnion(
   "scope",
   [
+    z.object({ scope: z.literal("ORGANIZATION") }),
     z.object({ scope: z.literal("GROUP"), groupId: z.string().min(1) }),
     z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
     z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
@@ -67,6 +61,12 @@ export const GatewayModelAccessPolicyAssignmentsInputSchema = z
   .max(
     GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
     `Select at most ${GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS} targets`,
+  )
+  .refine(
+    (assignments) =>
+      assignments.length === 1 ||
+      assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
+    "Everyone cannot be combined with specific groups, users, or API keys",
   );
 
 export type GatewayModelAccessPolicyAssignment =
@@ -94,9 +94,6 @@ export type GatewayModelAccessPolicyAssignment =
 export type GatewayModelAccessPolicyRow = {
   id: string;
   name: string;
-  isDefault: boolean;
-  /** False for the virtual built-in Default row before it has been customized. */
-  isCustomized: boolean;
   allowedModels: string[];
   assignments: GatewayModelAccessPolicyAssignment[];
 };

@@ -8,7 +8,6 @@ const POLICY_SELECT = {
   id: true,
   organizationId: true,
   name: true,
-  isDefault: true,
   allowedModels: true,
   createdBy: true,
   createdAt: true,
@@ -60,9 +59,8 @@ export class GatewayModelAccessPolicyRepository {
   ) {}
 
   /**
-   * Loads the organization's persisted Default policy (if any) plus every
-   * custom policy assigned to the caller via ORGANIZATION, API_KEY, USER, or
-   * GROUP membership. One query on `/resolve` cache miss.
+   * Loads every policy assigned to the caller via ORGANIZATION ("Everyone"),
+   * API_KEY, USER, or GROUP membership in one query.
    */
   findAssigned(params: {
     organizationId: string;
@@ -72,52 +70,42 @@ export class GatewayModelAccessPolicyRepository {
     return this.prisma.gatewayModelAccessPolicy.findMany({
       where: {
         organizationId: params.organizationId,
-        OR: [
-          { isDefault: true },
-          {
-            assignments: {
-              some: {
-                OR: [
-                  { scope: "ORGANIZATION" },
-                  ...(params.apiKeyId ? [{ apiKeyId: params.apiKeyId }] : []),
-                  ...(params.userId
-                    ? [
-                        { userId: params.userId },
-                        {
-                          scope: "GROUP" as const,
-                          group: {
-                            orgId: params.organizationId,
-                            members: {
-                              some: {
-                                organizationMembership: {
-                                  orgId: params.organizationId,
-                                  userId: params.userId,
-                                },
-                              },
+        assignments: {
+          some: {
+            OR: [
+              { scope: "ORGANIZATION" },
+              ...(params.apiKeyId ? [{ apiKeyId: params.apiKeyId }] : []),
+              ...(params.userId
+                ? [
+                    { userId: params.userId },
+                    {
+                      scope: "GROUP" as const,
+                      group: {
+                        orgId: params.organizationId,
+                        members: {
+                          some: {
+                            organizationMembership: {
+                              orgId: params.organizationId,
+                              userId: params.userId,
                             },
                           },
                         },
-                      ]
-                    : []),
-                ],
-              },
-            },
+                      },
+                    },
+                  ]
+                : []),
+            ],
           },
-        ],
+        },
       },
-      orderBy: [{ isDefault: "desc" }, { name: "asc" }, { id: "asc" }],
+      orderBy: [{ name: "asc" }, { id: "asc" }],
       select: {
         id: true,
-        isDefault: true,
         allowedModels: true,
+        assignments: {
+          select: { scope: true },
+        },
       },
-    });
-  }
-
-  findDefault(organizationId: string) {
-    return this.prisma.gatewayModelAccessPolicy.findFirst({
-      where: { organizationId, isDefault: true },
-      select: POLICY_SELECT,
     });
   }
 
@@ -127,11 +115,11 @@ export class GatewayModelAccessPolicyRepository {
       select: {
         id: true,
         name: true,
-        isDefault: true,
         allowedModels: true,
+        assignments: { select: { scope: true } },
         _count: { select: { assignments: true } },
       },
-      orderBy: [{ isDefault: "desc" }, { id: "asc" }],
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
   }
 
@@ -149,123 +137,74 @@ export class GatewayModelAccessPolicyRepository {
     page: number;
     limit: number;
   }) {
-    const customWhere = toCustomPolicyWhere(params);
+    const where = toPolicyWhere(params);
     const hasSearch = Boolean(params.searchQuery);
-    const [defaultPolicy, rows, totalCount, customCount] = await Promise.all([
-      this.findDefault(params.organizationId),
+    const [rows, totalCount, organizationCount] = await Promise.all([
       this.prisma.gatewayModelAccessPolicy.findMany({
-        where: customWhere,
+        where,
         select: POLICY_SELECT,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         skip: params.page * params.limit,
         take: params.limit,
       }),
-      this.prisma.gatewayModelAccessPolicy.count({ where: customWhere }),
+      this.prisma.gatewayModelAccessPolicy.count({ where }),
       hasSearch
-        ? this.countCustomByOrganization(params.organizationId)
+        ? this.countByOrganization(params.organizationId)
         : Promise.resolve(null),
     ]);
     return {
-      defaultPolicy,
       rows,
       totalCount,
-      customCount: customCount ?? totalCount,
+      organizationCount: organizationCount ?? totalCount,
     };
   }
 
-  countCustomByOrganization(organizationId: string) {
+  countByOrganization(organizationId: string) {
     return this.prisma.gatewayModelAccessPolicy.count({
-      where: { organizationId, isDefault: false },
+      where: { organizationId },
     });
   }
 
-  listMatchingCustom(params: { organizationId: string; searchQuery?: string }) {
+  listMatching(params: { organizationId: string; searchQuery?: string }) {
     return this.prisma.gatewayModelAccessPolicy.findMany({
-      where: toCustomPolicyWhere(params),
+      where: toPolicyWhere(params),
       select: { id: true, name: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
   }
 
-  findCustomById(params: { organizationId: string; id: string }) {
+  findById(params: { organizationId: string; id: string }) {
     return this.prisma.gatewayModelAccessPolicy.findFirst({
       where: {
         organizationId: params.organizationId,
         id: params.id,
-        isDefault: false,
       },
       select: POLICY_SELECT,
     });
   }
 
-  findCustomByIds(params: { organizationId: string; ids: string[] }) {
+  findByIds(params: { organizationId: string; ids: string[] }) {
     if (params.ids.length === 0) return Promise.resolve([]);
     return this.prisma.gatewayModelAccessPolicy.findMany({
       where: {
         organizationId: params.organizationId,
         id: { in: params.ids },
-        isDefault: false,
       },
       select: POLICY_SELECT,
     });
   }
 
-  upsertDefault(params: {
-    organizationId: string;
-    name: string;
-    allowedModels: string[];
-    createdBy: string;
-  }) {
-    return this.prisma.gatewayModelAccessPolicy
-      .findFirst({
-        where: { organizationId: params.organizationId, isDefault: true },
-        select: { id: true },
-      })
-      .then((existing) => {
-        if (existing) {
-          return this.prisma.gatewayModelAccessPolicy.update({
-            where: { id: existing.id },
-            data: { allowedModels: params.allowedModels },
-            select: POLICY_SELECT,
-          });
-        }
-        return this.prisma.gatewayModelAccessPolicy.create({
-          data: {
-            organizationId: params.organizationId,
-            name: params.name,
-            isDefault: true,
-            allowedModels: params.allowedModels,
-            createdBy: params.createdBy,
-            assignments: {
-              create: {
-                organizationId: params.organizationId,
-                scope: "ORGANIZATION",
-              },
-            },
-          },
-          select: POLICY_SELECT,
-        });
-      });
-  }
-
-  deleteDefault(organizationId: string) {
-    return this.prisma.gatewayModelAccessPolicy.deleteMany({
-      where: { organizationId, isDefault: true },
-    });
-  }
-
-  createCustom(params: {
+  create(params: {
     organizationId: string;
     name: string;
     allowedModels: string[];
     assignments: GatewayModelAccessPolicyAssignmentInput[];
-    createdBy: string;
+    createdBy: string | null;
   }) {
     return this.prisma.gatewayModelAccessPolicy.create({
       data: {
         organizationId: params.organizationId,
         name: params.name,
-        isDefault: false,
         allowedModels: params.allowedModels,
         createdBy: params.createdBy,
         assignments: {
@@ -278,7 +217,7 @@ export class GatewayModelAccessPolicyRepository {
     });
   }
 
-  async updateCustom(params: {
+  async update(params: {
     organizationId: string;
     id: string;
     name: string;
@@ -303,7 +242,7 @@ export class GatewayModelAccessPolicyRepository {
     });
   }
 
-  async replaceAssignmentsForCustomIds(params: {
+  async replaceAssignmentsForIds(params: {
     organizationId: string;
     ids: string[];
     assignments: GatewayModelAccessPolicyAssignmentInput[];
@@ -323,19 +262,18 @@ export class GatewayModelAccessPolicyRepository {
         })),
       ),
     });
-    return this.findCustomByIds({
+    return this.findByIds({
       organizationId: params.organizationId,
       ids: params.ids,
     });
   }
 
-  deleteManyCustom(params: { organizationId: string; ids: string[] }) {
+  deleteMany(params: { organizationId: string; ids: string[] }) {
     if (params.ids.length === 0) return Promise.resolve({ count: 0 });
     return this.prisma.gatewayModelAccessPolicy.deleteMany({
       where: {
         organizationId: params.organizationId,
         id: { in: params.ids },
-        isDefault: false,
       },
     });
   }
@@ -421,13 +359,12 @@ export class GatewayModelAccessPolicyRepository {
   }
 }
 
-function toCustomPolicyWhere(params: {
+function toPolicyWhere(params: {
   organizationId: string;
   searchQuery?: string;
 }): Prisma.GatewayModelAccessPolicyWhereInput {
   return {
     organizationId: params.organizationId,
-    isDefault: false,
     ...(params.searchQuery
       ? {
           name: {
@@ -444,6 +381,8 @@ function toAssignmentCreateData(
   assignment: GatewayModelAccessPolicyAssignmentInput,
 ) {
   switch (assignment.scope) {
+    case "ORGANIZATION":
+      return { organizationId, scope: "ORGANIZATION" as const };
     case "API_KEY":
       return {
         organizationId,

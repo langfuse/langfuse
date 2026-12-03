@@ -330,6 +330,7 @@ describe("AI gateway provider registry", () => {
     const prisma = {
       gatewayAiConnection: {
         findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
         create: vi.fn().mockImplementation(async ({ data }) => {
           createdRows.push(data);
           return {
@@ -351,7 +352,8 @@ describe("AI gateway provider registry", () => {
         }),
       },
       gatewayModelAccessPolicy: {
-        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn().mockResolvedValue({ id: "pol-default" }),
       },
       auditLog: {
         create: vi.fn().mockResolvedValue({

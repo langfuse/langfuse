@@ -16,7 +16,6 @@ import {
 } from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
-  GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
@@ -44,13 +43,7 @@ const formSchema = z.object({
     .string()
     .trim()
     .min(1, "Policies need a name")
-    .max(GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH)
-    .refine(
-      (name) =>
-        name.toLowerCase() !==
-        GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME.toLowerCase(),
-      'The name "Default" is reserved for the built-in default policy',
-    ),
+    .max(GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH),
   allowedModels: z
     .array(
       z
@@ -145,8 +138,9 @@ export function GatewayModelAccessPolicyFormDialog({
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
           <p className="text-muted-foreground text-sm">
-            Replaces the Default policy for assigned targets. If a caller
-            matches multiple policies, their allowed models are combined.
+            Policies targeting a group, user, or API key replace any Everyone
+            policy. If a caller matches multiple policies, their allowed models
+            are combined.
           </p>
 
           <FormField control={form.control} name="name" label="Name">
@@ -201,7 +195,6 @@ export function GatewayModelAccessPolicyFormDialog({
                 value={value}
                 onChange={onChange}
                 picker={targetPicker}
-                allowEveryone={false}
                 error={Boolean(error)}
               />
             )}

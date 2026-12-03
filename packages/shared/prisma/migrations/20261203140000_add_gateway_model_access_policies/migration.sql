@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS "gateway_model_access_policies" (
     "id" TEXT NOT NULL,
     "organization_id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "is_default" BOOLEAN NOT NULL DEFAULT false,
     "allowed_models" JSONB NOT NULL DEFAULT '[]',
     "created_by" TEXT,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -28,10 +27,6 @@ CREATE INDEX IF NOT EXISTS "gateway_model_access_policies_organization_id_idx"
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policies_organization_id_name_key"
     ON "gateway_model_access_policies"("organization_id", "name");
-
-CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policies_organization_default_key"
-    ON "gateway_model_access_policies"("organization_id")
-    WHERE "is_default" = true;
 
 CREATE TABLE IF NOT EXISTS "gateway_model_access_policy_assignments" (
     "id" TEXT NOT NULL,
@@ -95,46 +90,51 @@ CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_group
     ON "gateway_model_access_policy_assignments"("policy_id", "group_id")
     WHERE "group_id" IS NOT NULL;
 
--- Backfill existing connection-level model allowlists into each organization's
--- Default policy so model access policies are the single source of truth.
--- Include every connection regardless of status so re-enabling a disabled or
--- errored connection later preserves its allowlist.
-WITH orgs_with_allowlists AS (
-    SELECT DISTINCT "organization_id"
+-- Backfill a normal "Default" (Everyone) policy for every existing gateway
+-- organization: `["*"]` when all connections had unrestricted allowed_models,
+-- or the union of `<connection>:*` and `<connection>:<model>` across all
+-- connections (regardless of status) when any connection had an allowlist.
+WITH org_gateway_summary AS (
+    SELECT
+        "organization_id",
+        bool_or("allowed_models" IS NOT NULL) AS has_allowlist
     FROM "gateway_ai_connections"
-    WHERE "allowed_models" IS NOT NULL
+    GROUP BY "organization_id"
 ),
 org_default_patterns AS (
     SELECT
         o."organization_id",
-        COALESCE(
-            jsonb_agg(DISTINCT p.pattern ORDER BY p.pattern) FILTER (WHERE p.pattern IS NOT NULL),
-            '[]'::jsonb
-        ) AS "allowed_models"
-    FROM orgs_with_allowlists o
-    LEFT JOIN "gateway_ai_connections" c
-        ON c."organization_id" = o."organization_id"
-    LEFT JOIN LATERAL (
-        SELECT c."name" || ':*' AS pattern
-        WHERE c."allowed_models" IS NULL
-        UNION ALL
-        SELECT c."name" || ':' || elem AS pattern
-        FROM jsonb_array_elements_text(
-            CASE
-                WHEN jsonb_typeof(c."allowed_models") = 'array' THEN c."allowed_models"
-                ELSE '[]'::jsonb
-            END
-        ) AS elem
-        WHERE c."allowed_models" IS NOT NULL
-    ) p ON true
-    GROUP BY o."organization_id"
+        CASE
+            WHEN NOT o.has_allowlist THEN '["*"]'::jsonb
+            ELSE COALESCE(
+                (
+                    SELECT jsonb_agg(DISTINCT p.pattern ORDER BY p.pattern)
+                    FROM "gateway_ai_connections" c
+                    CROSS JOIN LATERAL (
+                        SELECT c."name" || ':*' AS pattern
+                        WHERE c."allowed_models" IS NULL
+                        UNION ALL
+                        SELECT c."name" || ':' || elem AS pattern
+                        FROM jsonb_array_elements_text(
+                            CASE
+                                WHEN jsonb_typeof(c."allowed_models") = 'array' THEN c."allowed_models"
+                                ELSE '[]'::jsonb
+                            END
+                        ) AS elem
+                        WHERE c."allowed_models" IS NOT NULL
+                    ) p
+                    WHERE c."organization_id" = o."organization_id"
+                ),
+                '[]'::jsonb
+            )
+        END AS "allowed_models"
+    FROM org_gateway_summary o
 )
-INSERT INTO "gateway_model_access_policies" ("id", "organization_id", "name", "is_default", "allowed_models")
+INSERT INTO "gateway_model_access_policies" ("id", "organization_id", "name", "allowed_models")
 SELECT
     'pol_default_' || "organization_id",
     "organization_id",
     'Default',
-    true,
     "allowed_models"
 FROM org_default_patterns
 ON CONFLICT ("organization_id", "name") DO NOTHING;
@@ -146,7 +146,7 @@ SELECT
     p."organization_id",
     'ORGANIZATION'::"GatewayModelAccessAssignmentScope"
 FROM "gateway_model_access_policies" p
-WHERE p."is_default" = true
+WHERE p."id" = 'pol_default_' || p."organization_id"
   AND NOT EXISTS (
       SELECT 1
       FROM "gateway_model_access_policy_assignments" a

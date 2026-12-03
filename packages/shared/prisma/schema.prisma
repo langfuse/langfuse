@@ -620,14 +620,13 @@ enum GatewayModelAccessAssignmentScope {
 }
 
 // A named set of allowed model patterns (glob `*` and `-` excludes) that grants
-// callers access to connection-enabled models. At most one `isDefault` policy
-// exists per organization (partial unique index in the migration).
+// callers access to models. Policies assigned to a group, user, or API key
+// replace any ORGANIZATION ("Everyone") policy for that caller.
 model GatewayModelAccessPolicy {
   id             String                               @id @default(cuid())
   organizationId String                               @map("organization_id")
   organization   Organization                         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   name           String
-  isDefault      Boolean                              @default(false) @map("is_default")
   // Model patterns granted by this policy; `[]` grants no models.
   allowedModels  Json                                 @default("[]") @map("allowed_models") @db.JsonB
   createdBy      String?                              @map("created_by")

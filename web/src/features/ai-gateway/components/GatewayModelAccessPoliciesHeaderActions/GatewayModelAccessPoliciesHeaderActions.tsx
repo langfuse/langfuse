@@ -15,9 +15,9 @@ export function GatewayModelAccessPoliciesHeaderActions({
   organizationId,
 }: GatewayModelAccessPoliciesHeaderActionsProps) {
   const { policies } = useGatewayModelAccessPoliciesTableState(organizationId);
-  const customCount = policies.data?.customCount ?? 0;
+  const organizationCount = policies.data?.organizationCount ?? 0;
   const isAtLimit =
-    customCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION;
+    organizationCount >= GATEWAY_MODEL_ACCESS_POLICY_MAX_PER_ORGANIZATION;
 
   if (isAtLimit) {
     return (

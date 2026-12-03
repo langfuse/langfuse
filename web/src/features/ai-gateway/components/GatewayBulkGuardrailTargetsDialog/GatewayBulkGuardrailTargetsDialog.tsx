@@ -30,7 +30,6 @@ export type GatewayBulkGuardrailTargetsDialogProps = {
   selectedCount: number;
   initialTargets: AsyncAutocompleteOption[];
   targetPicker: GatewayGuardrailTargetPicker;
-  allowEveryone?: boolean;
   subjectSingular?: string;
   subjectPlural?: string;
   isSubmitting: boolean;
@@ -42,7 +41,6 @@ export function GatewayBulkGuardrailTargetsDialog({
   selectedCount,
   initialTargets,
   targetPicker,
-  allowEveryone = true,
   subjectSingular = "guardrail",
   subjectPlural = "guardrails",
   isSubmitting,
@@ -98,7 +96,6 @@ export function GatewayBulkGuardrailTargetsDialog({
                 value={value}
                 onChange={onChange}
                 picker={targetPicker}
-                allowEveryone={allowEveryone}
                 error={Boolean(error)}
               />
             )}
