@@ -374,24 +374,28 @@ export function lowerFieldCondition<B>(
  * A `stringObject` condition on one key of a `Map(String, String)` column
  * `map`, as `FilterList` renders it on a map: the key must be present
  * (`mapContains(map, k)`, else the lookup reads `''`), then `map[k]` is
- * compared; `is not set` is `not (mapContains(map, k))`. Throws
- * `InvalidRequestError` for an empty `contains` / `starts with` / `ends with`
- * value, and `QueryCompileError` for `matches` (a map has no text index)
- * and for any other condition type.
+ * compared; `is not set` is `not (mapContains(map, k))`. A `numberObject`
+ * condition compares `toFloat64OrNull(map[k])`, so a value that does not
+ * parse matches nothing. Throws `InvalidRequestError` for an empty
+ * `contains` / `starts with` / `ends with` value, and `QueryCompileError`
+ * for `matches` (a map has no text index) and for any other condition type.
  */
 function lowerMapMetadataCondition(
   map: Expression<Record<string, string>>,
   condition: PredicateCondition,
 ): Condition[] {
   const keyed = checkMetadataKeyCondition(condition);
-  if (keyed.type !== "stringObject" || keyed.op === FTS_MATCH_OPERATOR) {
+  const hasKey = mapContains(map, ops.val(keyed.field.key));
+  const entry = mapValue(map, keyed.field.key);
+  if (keyed.type === "numberObject") {
+    return numericEntryConditions(hasKey, entry, keyed.op, keyed.value);
+  }
+  if (keyed.op === FTS_MATCH_OPERATOR) {
     throw new QueryCompileError(
       `'${keyed.type}' '${keyed.op}' conditions on a metadata map are not lowered.`,
     );
   }
-  const { field, op, value: search } = keyed;
-  const hasKey = mapContains(map, ops.val(field.key));
-  const entry = mapValue(map, field.key);
+  const { op, value: search } = keyed;
   const bound = ops.val(search);
   switch (op) {
     case "=":
@@ -690,6 +694,8 @@ function checkMetadataKeyCondition(
  * A value that does not parse (NULL) matches neither the comparison nor its
  * `not`. `'inf'` and `'1e400'` parse to `inf` and compare as infinity;
  * `'nan'` parses to `nan`, which no comparison matches but `not` does.
+ * Reads events_core, whose metadata values are cut at 200 code points, so a
+ * longer value parses from its cut. This is an accepted approximation.
  */
 function lowerNumericMetadata(
   eb: EventsExpressionBuilder,
@@ -698,9 +704,22 @@ function lowerNumericMetadata(
   const names = eb.ref("e.metadata_names");
   const key = eb.val(field.key);
   const entry = firstMetadataValue(names, eb.ref("e.metadata_values"), key);
+  return numericEntryConditions(has(names, key), entry, op, value);
+}
+
+/**
+ * `presence AND toFloat64OrNull(entry) <op> value`, the numeric comparison of
+ * one metadata entry guarded by the presence of its key.
+ */
+function numericEntryConditions(
+  presence: Condition,
+  entry: Expression<string>,
+  op: ConditionOf<"numberObject">["op"],
+  value: number,
+): Condition[] {
   return [
-    has(names, key),
-    eb(toFloat64OrNull(entry), op, typedValue<number>(value, "Float64")),
+    presence,
+    ops(toFloat64OrNull(entry), op, typedValue<number>(value, "Float64")),
   ];
 }
 

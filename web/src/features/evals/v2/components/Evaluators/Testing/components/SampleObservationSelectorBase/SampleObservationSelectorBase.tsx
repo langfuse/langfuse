@@ -305,9 +305,15 @@ export function SampleObservationSelectorBase(
     activeRegistry,
     datasetOptions,
     mapObservedOptions,
+    targetObject,
   });
-  const { searchRegistry, observed, builderColumns, queryOnlyColumnIds } =
-    options;
+  const {
+    searchRegistry,
+    observed,
+    builderColumns,
+    builderOperators,
+    queryOnlyColumnIds,
+  } = options;
   const reusableRuleFilters = useReusableRuleFilterPresets(
     projectId,
     searchRegistry,
@@ -650,6 +656,7 @@ export function SampleObservationSelectorBase(
             tableName={tableName}
             store={search.store}
             commit={search.commit}
+            hiddenFilters={search.hiddenFilters}
             observed={observed}
             erroredColumns={options.erroredColumns}
             registry={searchRegistry}
@@ -667,6 +674,7 @@ export function SampleObservationSelectorBase(
             filterState={filterState}
             onChange={setFilters}
             queryOnlyColumnIds={queryOnlyColumnIds}
+            operators={builderOperators}
           />
         )}
         {showTraceDetail && (

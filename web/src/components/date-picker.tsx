@@ -324,13 +324,20 @@ export function TimeRangePicker({
   };
 
   return (
-    <div className={cn("my-3", className)}>
+    <div
+      className={cn(
+        // The root hugs the trigger and draws its focus halo: callers turn the
+        // root into a scroll box, which would clip a halo on the button.
+        "has-focus-visible:ring-foreground/10 my-3 w-fit rounded-md has-focus-visible:ring-3",
+        className,
+      )}
+    >
       <Popover open={isOpen} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <Button
             variant="outline"
             className={cn(
-              "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal",
+              "hover:bg-accent hover:text-accent-foreground w-fit justify-start text-left font-normal focus-visible:ring-0",
               !timeRange && "text-muted-foreground",
               // Let the trigger shrink below content so the label truncates in
               // a tight header instead of widening the row.

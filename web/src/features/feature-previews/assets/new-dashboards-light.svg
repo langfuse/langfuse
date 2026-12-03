@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="650" height="340" viewBox="0 0 650 340" fill="none" role="img" aria-labelledby="title desc">
+<title id="title">Build charts with multiple queries and formulas</title>
+<desc id="desc">Two query cards, A and B, and an A plus B formula alongside a chart with the two source lines and their combined result.</desc>
+<rect width="650" height="340" fill="#F8FAFC"/>
+<rect x="26" y="24" width="598" height="292" rx="12" fill="#FFFFFF" stroke="#E2E8F0"/>
+<path d="M26 66H624M286 66V316" stroke="#E2E8F0"/>
+<rect x="44" y="41" width="113" height="8" rx="4" fill="#CBD5E1"/>
+<rect x="165" y="41" width="47" height="8" rx="4" fill="#E2E8F0"/>
+<circle cx="596" cy="45" r="3" fill="#CBD5E1"/>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">
+<rect x="44" y="84" width="224" height="62" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+<rect x="56" y="96" width="23" height="23" rx="5" fill="#F0EDFD"/>
+<text x="67.5" y="112" text-anchor="middle" fill="#7568D9">A</text>
+<rect x="90" y="100" width="91" height="6" rx="3" fill="#CBD5E1"/>
+<rect x="90" y="113" width="53" height="5" rx="2.5" fill="#E2E8F0"/>
+<rect x="56" y="129" width="71" height="5" rx="2.5" fill="#7568D9" opacity=".55"/>
+<rect x="137" y="129" width="55" height="5" rx="2.5" fill="#E2E8F0"/>
+<rect x="44" y="158" width="224" height="62" rx="7" fill="#F8FAFC" stroke="#E2E8F0"/>
+<rect x="56" y="170" width="23" height="23" rx="5" fill="#FFF4E5"/>
+<text x="67.5" y="186" text-anchor="middle" fill="#D97706">B</text>
+<rect x="90" y="174" width="91" height="6" rx="3" fill="#CBD5E1"/>
+<rect x="90" y="187" width="53" height="5" rx="2.5" fill="#E2E8F0"/>
+<rect x="56" y="203" width="71" height="5" rx="2.5" fill="#D97706" opacity=".55"/>
+<rect x="137" y="203" width="55" height="5" rx="2.5" fill="#E2E8F0"/>
+<rect x="44" y="240" width="224" height="50" rx="7" fill="#E7F5F2" stroke="#0D9488" stroke-opacity=".5"/>
+<text x="59" y="270" fill="#0D9488">ƒ</text>
+<rect x="84" y="253" width="23" height="24" rx="4" fill="#F0EDFD"/>
+<text x="95.5" y="270" text-anchor="middle" fill="#7568D9">A</text>
+<text x="121" y="270" text-anchor="middle" fill="#475569">+</text>
+<rect x="135" y="253" width="23" height="24" rx="4" fill="#FFF4E5"/>
+<text x="146.5" y="270" text-anchor="middle" fill="#D97706">B</text>
+<path d="M224 265H250M245 260L250 265L245 270" stroke="#0D9488" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="308" y="86" width="76" height="6" rx="3" fill="#CBD5E1"/>
+<g stroke="#E2E8F0" stroke-width="1">
+<path d="M312 124H602M312 169H602M312 214H602" opacity=".55"/>
+<path d="M312 259H602"/>
+</g>
+<polyline points="314,222.00 361,195.36 408,207.20 455,183.52 502,190.92 549,174.64 596,183.52" stroke="#7568D9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="596" cy="183.52" r="3" fill="#7568D9"/>
+<polyline points="314,232.36 361,223.48 408,229.40 455,216.08 502,222.00 549,213.12 596,199.80" stroke="#D97706" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="596" cy="199.80" r="3" fill="#D97706"/>
+<polyline points="314,195.36 361,159.84 408,177.60 455,140.60 502,153.92 549,128.76 596,124.32" stroke="#0D9488" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="596" cy="124.32" r="3" fill="#0D9488"/>
+<rect x="363" y="282" width="7" height="7" rx="2" fill="#7568D9"/><text x="377" y="290" font-size="10" fill="#475569">A</text>
+<rect x="425" y="282" width="7" height="7" rx="2" fill="#D97706"/><text x="439" y="290" font-size="10" fill="#475569">B</text>
+<rect x="487" y="282" width="7" height="7" rx="2" fill="#0D9488"/><text x="501" y="290" font-size="10" fill="#475569">A + B</text>
+</g>
+</svg>

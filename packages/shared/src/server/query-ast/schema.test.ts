@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { EVENTS_CORE_TRUNCATION_LIMIT } from "../queries/clickhouse-sql/events-core-truncation";
+import { EVENTS_CORE_TRUNCATION_LIMIT } from "../clickhouse/eventsCoreTruncation";
 import {
   COLUMN_DATA_TYPES,
   EVENTS_CORE_TRUNCATIONS,

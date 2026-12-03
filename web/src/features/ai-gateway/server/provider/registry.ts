@@ -80,12 +80,16 @@ export const GatewayResolveSpendLimitsSchema = z.array(
     .object({
       id: z.string(),
       // Resolve returns only the limits that apply to the request. A gateway
-      // older than `organization` rejects it, so deploy the gateway first.
-      scope: z.enum(["api_key", "user", "organization"]),
+      // older than `group` or `organization` rejects it, so deploy the gateway first.
+      scope: z.enum(["api_key", "user", "group", "organization"]),
       interval: z.enum(["daily", "weekly", "monthly", "total"]),
       limit_usd: z.number(),
       // Unix milliseconds; part of the gateway's usage counter key.
       counting_started_at: z.number().int().nonnegative(),
+      // Unix milliseconds; set on a default limit when its key or user is younger
+      // than the default. No spend can predate it, so the gateway skips restoring
+      // a counter that is missing because it was never written.
+      active_since: z.number().int().nonnegative().optional(),
       // Usage percentages that trigger email alerts, in ascending order.
       alert_thresholds: z.array(z.number().int().min(1).max(100)),
     })

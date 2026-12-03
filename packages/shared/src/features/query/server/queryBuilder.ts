@@ -1,5 +1,5 @@
 import { type z } from "zod";
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import {
   type QueryType,
   type ViewDeclarationType,
@@ -9,10 +9,10 @@ import {
   SCORES_LISTABLE_COUNT_VIEW,
 } from "../types";
 
-import { billableUnitsView, getViewDeclaration } from "../dataModel";
+import { getViewDeclaration } from "../dataModel";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { env } from "../../../env";
-import { buildBillableUnits } from "./billableUnitsQuery";
+import { billableUnitsAstView } from "./billableUnitsQuery";
 import { scoresAstView } from "./scoresQuery";
 import { eventsObservationsAstView } from "./eventsObservationsQuery";
 import { eventsTracesAstView } from "./eventsTracesQuery";
@@ -21,11 +21,11 @@ import { astViewsByDeclaration, type BuildContext } from "./astViewQuery";
 
 /**
  * The builder of each declaration that compiles through the query AST,
- * except the billable-units view, which `QueryBuilder.build` builds on its
- * own; `QueryBuilder.build` assembles every other one as SQL text.
+ * keyed by declaration; a declaration missing here is built as SQL text.
  * @internal
  */
 export const AST_VIEWS = astViewsByDeclaration([
+  billableUnitsAstView,
   eventsObservationsAstView,
   eventsTracesAstView,
   scoresAstView,
@@ -72,11 +72,11 @@ export class QueryBuilder {
 
   /**
    * The ClickHouse SQL and parameters of `query` for `projectId`. The
-   * billable-units view ({@link buildBillableUnits}) and the declarations in
-   * {@link AST_VIEWS} compile through the query AST; every other view and
-   * version is assembled as SQL text ({@link buildSqlText}).
+   * declarations in {@link AST_VIEWS} compile through the query AST; every
+   * other v1 view is assembled as SQL text ({@link buildSqlText}).
    *
-   * Errors: `InvalidRequestError` for a query the schema or the view rejects.
+   * Errors: `InvalidRequestError` for a query the schema or the view rejects;
+   * `QueryCompileError` for a v2 declaration missing from {@link AST_VIEWS}.
    */
   public async build(
     query: QueryType,
@@ -90,14 +90,6 @@ export class QueryBuilder {
       );
     }
     const view = this.getViewDeclaration(query.view);
-    if (view === billableUnitsView) {
-      return buildBillableUnits(
-        query,
-        projectId,
-        this.version,
-        this.chartConfig,
-      );
-    }
     const astView = AST_VIEWS.get(view);
     if (astView) {
       return astView(

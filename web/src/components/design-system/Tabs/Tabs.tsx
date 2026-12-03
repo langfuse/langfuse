@@ -13,7 +13,11 @@ import { SelectInput } from "@/src/components/design-system/fields/SelectInput/S
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 import { getVisibleRowItemIndices } from "@/src/utils/getVisibleRowItemIndices";
 import { cn } from "@/src/utils/tailwind";
-import { FeatureReleaseStatus } from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
+import {
+  FeatureReleaseStatus,
+  RELEASE_STATUSES,
+  type FeatureReleaseStatusName,
+} from "@/src/components/design-system/FeatureReleaseStatus/FeatureReleaseStatus";
 
 type TabsVariant = "inset" | "underline";
 type TabsInsetSize = "sm" | "md";
@@ -308,8 +312,8 @@ type TabsTriggerProps = {
   /** With a reason, hovering the disabled tab explains why it can't be selected. */
   disabled?: boolean | { disabledReason: string };
   icon?: IconComponent;
-  /** Marks an internal-only feature with the Internal badge, in the row and in the overflow menu. */
-  internal?: boolean;
+  /** Marks the feature's release stage (Internal, Beta, …) with its badge, in the row and in the overflow menu. */
+  releaseStatus?: FeatureReleaseStatusName;
 } & (
   | {
       /** Preferred for plain-text trigger content. */
@@ -349,8 +353,16 @@ type TabsTriggerProps = {
 function TabsTrigger(props: TabsTriggerProps) {
   // Outside a Tabs.List, fall back to the underline look instead of crashing.
   const list = React.use(TabsListContext) ?? { look: "underline" as const };
-  const { children, count, disabled, icon, internal, label, title, tooltip } =
-    props;
+  const {
+    children,
+    count,
+    disabled,
+    icon,
+    label,
+    releaseStatus,
+    title,
+    tooltip,
+  } = props;
   const className = cn(
     tabsTriggerVariants({ look: list.look, size: list.size }),
   );
@@ -359,7 +371,7 @@ function TabsTrigger(props: TabsTriggerProps) {
   const content = (
     <TabsTriggerContent
       icon={icon}
-      internal={internal}
+      releaseStatus={releaseStatus}
       label={label}
       count={count}
       tooltip={disabledReason ? undefined : tooltip}
@@ -419,12 +431,12 @@ function TabsTriggerContent({
   children,
   count,
   icon: Icon,
-  internal,
   label,
+  releaseStatus,
   tooltip,
 }: Pick<
   TabsTriggerProps,
-  "children" | "count" | "icon" | "internal" | "label" | "tooltip"
+  "children" | "count" | "icon" | "label" | "releaseStatus" | "tooltip"
 >) {
   return (
     <>
@@ -435,9 +447,9 @@ function TabsTriggerContent({
         <TabsTriggerLabel label={label} count={count} tooltip={tooltip} />
       )}
       {/* In a tight row the badge gives way before the label. */}
-      {internal ? (
+      {releaseStatus ? (
         <span className="flex min-w-0 shrink-100 overflow-hidden">
-          <TabsInternalBadge />
+          <FeatureReleaseStatus status={releaseStatus} />
         </span>
       ) : null}
     </>
@@ -483,10 +495,6 @@ function TabsTriggerLabel({
 function labelText(label: string | undefined, count: number | undefined) {
   if (label === undefined || count === undefined) return label;
   return `${label} ${count}`;
-}
-
-function TabsInternalBadge() {
-  return <FeatureReleaseStatus status="internal" />;
 }
 
 /** The underline list with `overflow="menu"`; only direct `Tabs.Trigger` children take part. */
@@ -544,8 +552,8 @@ function TabsOverflowList({
                 props.title ??
                 props.value,
               icon: props.icon,
-              badges: props.internal
-                ? [{ text: "Internal", color: "amber" as const }]
+              badges: props.releaseStatus
+                ? [RELEASE_STATUSES[props.releaseStatus]]
                 : undefined,
               ...(props.disabled
                 ? {
@@ -578,7 +586,7 @@ function TabsOverflowList({
               <span key={trigger.props.value} className={replicaClassName}>
                 <TabsTriggerContent
                   icon={trigger.props.icon}
-                  internal={trigger.props.internal}
+                  releaseStatus={trigger.props.releaseStatus}
                   label={trigger.props.label}
                   count={trigger.props.count}
                 >
@@ -604,8 +612,10 @@ function TabsOverflowList({
                 <DropdownMenu
                   ariaLabel={overflowTriggerLabel}
                   items={hiddenTriggers.map((trigger) => ({
-                    badge: trigger.props.internal ? (
-                      <TabsInternalBadge />
+                    badge: trigger.props.releaseStatus ? (
+                      <FeatureReleaseStatus
+                        status={trigger.props.releaseStatus}
+                      />
                     ) : undefined,
                     disabled: trigger.props.disabled
                       ? {
