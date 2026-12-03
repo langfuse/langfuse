@@ -16,6 +16,10 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import {
+  apiKeyDeletionAuditSnapshot,
+  apiKeyDeletionAuditInclude,
+} from "@/src/features/public-api/server/apiKeyDeletionAuditSnapshot";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -172,6 +176,7 @@ export const projectApiKeysRouter = createTRPCRouter({
           projectId: input.projectId,
           scope: "PROJECT",
         },
+        include: apiKeyDeletionAuditInclude,
       });
 
       if (!apiKey) {
@@ -185,6 +190,7 @@ export const projectApiKeysRouter = createTRPCRouter({
         resourceType: "apiKey",
         resourceId: input.id,
         action: "delete",
+        before: apiKeyDeletionAuditSnapshot(apiKey),
       });
 
       return await new ApiAuthService(ctx.prisma, redis).deleteApiKey(

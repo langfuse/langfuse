@@ -2,6 +2,10 @@ import { type NextApiRequest, type NextApiResponse } from "next";
 import { prisma } from "@langfuse/shared/src/db";
 import { logger, redis } from "@langfuse/shared/src/server";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  apiKeyDeletionAuditInclude,
+  apiKeyDeletionAuditSnapshot,
+} from "@/src/features/public-api/server/apiKeyDeletionAuditSnapshot";
 import { z } from "zod";
 import { orgBoundApiKeyScopes } from "@langfuse/shared/src/server/auth/apiKeys";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
@@ -34,6 +38,7 @@ export async function handleDeleteApiKey(
       scope: { in: orgBoundApiKeyScopes },
       isInAppAgentKey: false,
     },
+    include: apiKeyDeletionAuditInclude,
   });
 
   if (!apiKey) {
@@ -59,6 +64,7 @@ export async function handleDeleteApiKey(
     orgId: organizationId,
     orgRole: "ADMIN",
     apiKeyId: "ADMIN_KEY",
+    before: apiKeyDeletionAuditSnapshot(apiKey),
   });
 
   logger.info(

@@ -383,5 +383,36 @@ describe("project API keys trpc", () => {
         prisma.apiKey.findUniqueOrThrow({ where: { id: inAppAgentKey.id } }),
       ).resolves.toBeDefined();
     });
+
+    it("records the deleted key's identifiers, role and expiry in the audit log", async () => {
+      const { caller, projectId, orgId } = await createProjectCaller();
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      const key = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: ProjectId(projectId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId("user-1"),
+        expiresAt,
+      });
+      const { fastHashedSecretKey } = await prisma.apiKey.findUniqueOrThrow({
+        where: { id: key.id },
+      });
+
+      await expect(
+        caller.projectApiKeys.delete({ projectId, id: key.id }),
+      ).resolves.toBe(true);
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { resourceType: "apiKey", resourceId: key.id, action: "delete" },
+      });
+      expect(audit.after).toBeNull();
+      expect(JSON.parse(audit.before!)).toEqual({
+        id: key.id,
+        publicKey: key.publicKey,
+        fastHashedSecretKey,
+        role: "VIEWER",
+        expiresAt: expiresAt.toISOString(),
+      });
+    });
   });
 });

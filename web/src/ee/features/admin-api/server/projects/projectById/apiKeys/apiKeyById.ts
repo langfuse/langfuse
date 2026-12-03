@@ -3,6 +3,10 @@ import { prisma } from "@langfuse/shared/src/db";
 import { logger, redis } from "@langfuse/shared/src/server";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  apiKeyDeletionAuditInclude,
+  apiKeyDeletionAuditSnapshot,
+} from "@/src/features/public-api/server/apiKeyDeletionAuditSnapshot";
 import { z } from "zod";
 
 export const validateQueryParams = (
@@ -35,6 +39,7 @@ export async function handleDeleteApiKey(
       scope: "PROJECT",
       isInAppAgentKey: false,
     },
+    include: apiKeyDeletionAuditInclude,
   });
 
   if (!apiKey) {
@@ -59,6 +64,7 @@ export async function handleDeleteApiKey(
     projectId: projectId,
     orgRole: "ADMIN",
     apiKeyId: authenticatingApiKeyId,
+    before: apiKeyDeletionAuditSnapshot(apiKey),
   });
 
   logger.info(

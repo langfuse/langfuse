@@ -16,6 +16,10 @@ import {
 } from "@langfuse/shared/src/server/auth/apiKeys";
 import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import {
+  apiKeyDeletionAuditSnapshot,
+  apiKeyDeletionAuditInclude,
+} from "@/src/features/public-api/server/apiKeyDeletionAuditSnapshot";
 import { excludeGatewayApiKeys } from "@/src/features/ai-gateway/server/apiKey/excludeGatewayApiKeys";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
 import {
@@ -218,6 +222,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
           orgId: input.orgId,
           scope: { in: orgBoundApiKeyScopes },
         },
+        include: apiKeyDeletionAuditInclude,
       });
 
       if (!apiKey) {
@@ -231,6 +236,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
         resourceType: "apiKey",
         resourceId: input.id,
         action: "delete",
+        before: apiKeyDeletionAuditSnapshot(apiKey),
       });
 
       const deleted = await new ApiAuthService(ctx.prisma, redis).deleteApiKey(
