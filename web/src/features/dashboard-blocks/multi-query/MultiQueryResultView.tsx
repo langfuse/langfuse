@@ -231,7 +231,7 @@ export function MultiQueryResultView({
   })();
   return (
     <div
-      className="ph-no-capture flex min-h-0 flex-1 flex-col"
+      className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
       aria-label={config.label}
     >
       {result.failures.length > 0 && result.status !== "error" ? (
@@ -265,7 +265,7 @@ export function MultiQueryResultView({
           ))}
         </details>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4">
         {content ? (
           <VisualizationFrame content={content} />
         ) : (
@@ -279,28 +279,32 @@ export function MultiQueryResultView({
         )}
       </div>
       {!content && config.display.chartType === "NUMBER" && (
-        <p className="text-muted-foreground shrink-0 px-4 pb-2 text-center text-sm">
+        <p className="text-muted-foreground shrink-0 px-4 text-center text-sm">
           {visibleSeries[0]?.label}
         </p>
       )}
       {canToggle && (
-        <SeriesLegend
-          series={result.series}
-          hidden={hidden}
-          onToggle={(id) => {
-            runtime.toggleSeries(id);
-            captureView("multi_query_legend_toggled");
-          }}
-        />
+        <div className="shrink-0 px-4 pt-4">
+          <SeriesLegend
+            series={result.series}
+            hidden={hidden}
+            onToggle={(id) => {
+              runtime.toggleSeries(id);
+              captureView("multi_query_legend_toggled");
+            }}
+          />
+        </div>
       )}
       {showTable && tableCount > page.pageSize ? (
-        <PaginationBar
-          mode="offset"
-          totalCount={tableCount}
-          state={{ ...page, pageIndex }}
-          onChange={setPage}
-          pageSizeOptions={[25, 50, 100]}
-        />
+        <div className="shrink-0 px-4 pt-4">
+          <PaginationBar
+            mode="offset"
+            totalCount={tableCount}
+            state={{ ...page, pageIndex }}
+            onChange={setPage}
+            pageSizeOptions={[25, 50, 100]}
+          />
+        </div>
       ) : null}
     </div>
   );

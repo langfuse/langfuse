@@ -128,89 +128,91 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
     >
       {({ openDialog }) => (
         <section
-          className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col gap-2 rounded-lg border p-4"
+          className="ph-no-capture bg-background group relative flex h-full min-h-0 flex-col rounded-lg border"
           aria-label={config.title}
         >
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <h3
-              className="min-w-0 truncate text-base font-bold"
-              title={config.title}
-            >
-              {config.title}
-            </h3>
-            <DataCardActionBar
-              placement="inline"
-              noCapture
-              actions={{
-                ...actions,
-                menu: [
-                  ...(actions?.menu ?? []),
-                  {
-                    id: "result-data",
-                    type: "item",
-                    title: "View result data",
-                    icon: TableIcon,
-                    onClick: () => {
-                      openDialog("data");
-                      capture("dashboard:block_interaction", {
-                        blockKind: "multiQuery",
-                        action: "view_result_data",
-                        isV4: runtime.isV4,
-                      });
+          <div className="flex shrink-0 flex-col p-4">
+            <div className="flex h-5 min-w-0 items-center justify-between gap-2">
+              <h3
+                className="min-w-0 truncate text-base leading-5 font-bold tracking-tight"
+                title={config.title}
+              >
+                {config.title}
+              </h3>
+              <DataCardActionBar
+                placement="inline"
+                noCapture
+                actions={{
+                  ...actions,
+                  menu: [
+                    ...(actions?.menu ?? []),
+                    {
+                      id: "result-data",
+                      type: "item",
+                      title: "View result data",
+                      icon: TableIcon,
+                      onClick: () => {
+                        openDialog("data");
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "view_result_data",
+                          isV4: runtime.isV4,
+                        });
+                      },
                     },
-                  },
-                  {
-                    id: "source-records",
-                    type: "item",
-                    title: "Explore source records",
-                    icon: ListIcon,
-                    onClick: () => {
-                      openDialog("sources");
-                      capture("dashboard:block_interaction", {
-                        blockKind: "multiQuery",
-                        action: "explore_source_records",
-                        isV4: runtime.isV4,
-                      });
+                    {
+                      id: "source-records",
+                      type: "item",
+                      title: "Explore source records",
+                      icon: ListIcon,
+                      onClick: () => {
+                        openDialog("sources");
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "explore_source_records",
+                          isV4: runtime.isV4,
+                        });
+                      },
                     },
-                  },
-                  {
-                    id: "csv",
-                    type: "item",
-                    title: "Download as CSV",
-                    icon: DownloadIcon,
-                    disabled: runtime.result.pending
-                      ? { reason: "Chart data is still loading" }
-                      : undefined,
-                    onClick: () => {
-                      downloadChartDataCsv(
-                        runtime.result.values.map((row) => ({
-                          Time: row.time ?? "",
-                          Series: row.queryLabel,
-                          Metric: row.metricLabel,
-                          Breakdown: JSON.stringify(row.dimensions),
-                          Bin: row.bin ?? "",
-                          Value: row.value,
-                          Unit: row.unit ?? "",
-                          Evaluations: row.evaluationCount ?? "",
-                        })),
-                        config.title,
-                      );
-                      capture("dashboard:block_interaction", {
-                        blockKind: "multiQuery",
-                        action: "download_csv",
-                        isV4: runtime.isV4,
-                      });
+                    {
+                      id: "csv",
+                      type: "item",
+                      title: "Download as CSV",
+                      icon: DownloadIcon,
+                      disabled: runtime.result.pending
+                        ? { reason: "Chart data is still loading" }
+                        : undefined,
+                      onClick: () => {
+                        downloadChartDataCsv(
+                          runtime.result.values.map((row) => ({
+                            Time: row.time ?? "",
+                            Series: row.queryLabel,
+                            Metric: row.metricLabel,
+                            Breakdown: JSON.stringify(row.dimensions),
+                            Bin: row.bin ?? "",
+                            Value: row.value,
+                            Unit: row.unit ?? "",
+                            Evaluations: row.evaluationCount ?? "",
+                          })),
+                          config.title,
+                        );
+                        capture("dashboard:block_interaction", {
+                          blockKind: "multiQuery",
+                          action: "download_csv",
+                          isV4: runtime.isV4,
+                        });
+                      },
                     },
-                  },
-                ],
-              }}
-            />
+                  ],
+                }}
+              />
+            </div>
+            {config.description ? (
+              <p className="text-muted-foreground line-clamp-2 text-sm">
+                {config.description}
+              </p>
+            ) : null}
           </div>
-          {config.description ? (
-            <p className="text-muted-foreground line-clamp-2 text-sm">
-              {config.description}
-            </p>
-          ) : null}
           {plot}
         </section>
       )}
