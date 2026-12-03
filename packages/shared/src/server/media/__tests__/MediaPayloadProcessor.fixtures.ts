@@ -3,7 +3,8 @@
 // those through JavaScript objects would erase the input that needs testing.
 export const MEDIA_ID = "test-media-id";
 
-export const PNG_BYTES = Buffer.from("test-image");
+// At least 16 bytes: a shorter image payload is a placeholder and stays inline.
+export const PNG_BYTES = Buffer.from("test-image-content");
 export const PNG_BASE64 = PNG_BYTES.toString("base64");
 export const DATA_URI = `data:image/png;base64,${PNG_BASE64}`;
 
