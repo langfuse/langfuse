@@ -1,5 +1,5 @@
-/* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
-import { pipeline, Transform } from "stream";
+/* eslint-disable @typescript-eslint/no-use-before-define */
+import { pipeline, type Readable, Transform } from "stream";
 import {
   BATCH_EXPORT_ABANDONED_AFTER_MS,
   BATCH_EXPORT_HEARTBEAT_INTERVAL_MS,
@@ -7,7 +7,9 @@ import {
   BatchExportQuerySchema,
   BatchExportStatus,
   BatchExportTableName,
+  type BatchExportQueryType,
   exportOptions,
+  type FilterCondition,
   LangfuseNotFoundError,
 } from "@langfuse/shared";
 import { type BatchExport, prisma } from "@langfuse/shared/src/db";
@@ -57,6 +59,46 @@ const isClickhouseFormattedExport = (
     env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS,
     projectId,
   );
+
+/**
+ * The export's read stream: file bytes when ClickHouse formats the file,
+ * otherwise rows for the JS format transform.
+ */
+const getExportReadStream = async ({
+  readProps,
+  fileFormat,
+  clickhouseFormatted,
+}: {
+  readProps: BatchExportQueryType & {
+    projectId: string;
+    cutoffCreatedAt: Date;
+    filter: FilterCondition[];
+  };
+  fileFormat: BatchExportFileFormat;
+  clickhouseFormatted: boolean;
+}): Promise<Readable> => {
+  if (clickhouseFormatted) {
+    return getEventsExportFileStream({ ...readProps, fileFormat });
+  }
+
+  switch (readProps.tableName) {
+    case BatchExportTableName.Observations:
+      return getObservationStream({
+        ...readProps,
+        fileFormat,
+        preferredClickhouseService: BATCH_EXPORT_CLICKHOUSE_SERVICE,
+      });
+    case BatchExportTableName.Traces:
+      return getTraceStream(readProps);
+    case BatchExportTableName.Events:
+      return getEventsStream(readProps);
+    default:
+      return getDatabaseReadStreamPaginated({
+        ...readProps,
+        preferredClickhouseService: BATCH_EXPORT_CLICKHOUSE_SERVICE,
+      });
+  }
+};
 
 /**
  * Checks whether `target` produced `error`, telling a read/transform failure
@@ -252,22 +294,11 @@ const runExport = async ({
     filter: processedFilter,
   };
 
-  const dbReadStream = clickhouseFormatted
-    ? await getEventsExportFileStream({ ...readProps, fileFormat })
-    : parsedQuery.data.tableName === BatchExportTableName.Observations
-      ? await getObservationStream({
-          ...readProps,
-          fileFormat,
-          preferredClickhouseService: BATCH_EXPORT_CLICKHOUSE_SERVICE,
-        })
-      : parsedQuery.data.tableName === BatchExportTableName.Traces
-        ? await getTraceStream(readProps)
-        : parsedQuery.data.tableName === BatchExportTableName.Events
-          ? await getEventsStream(readProps)
-          : await getDatabaseReadStreamPaginated({
-              ...readProps,
-              preferredClickhouseService: BATCH_EXPORT_CLICKHOUSE_SERVICE,
-            });
+  const dbReadStream = await getExportReadStream({
+    readProps,
+    fileFormat,
+    clickhouseFormatted,
+  });
 
   // The read/transform pipeline is piped into the buffered uploader below. A
   // mid-stream failure here (e.g. a ClickHouse query timeout) surfaces inside

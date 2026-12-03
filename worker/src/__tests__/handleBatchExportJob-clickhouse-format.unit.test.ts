@@ -1,4 +1,4 @@
-import { Readable } from "stream";
+import { Readable, Transform } from "stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BatchExportFileFormat,
@@ -113,56 +113,63 @@ beforeEach(() => {
 });
 
 describe("ClickHouse-formatted batch export selection", () => {
-  const stop = new Error("stop after stream selection");
+  /** Rows a JS read stream yields; the mocked CSV transform writes their `source`. */
+  const rowStream = (source: string) => Readable.from([{ source }]);
 
   beforeEach(() => {
-    mocks.getEventsStream.mockRejectedValue(stop);
-    mocks.getEventsExportFileStream.mockRejectedValue(stop);
-    mocks.getTraceStream.mockRejectedValue(stop);
+    mocks.getEventsStream.mockImplementation(async () =>
+      rowStream("js-events"),
+    );
+    mocks.getTraceStream.mockImplementation(async () => rowStream("js-traces"));
+    mocks.getEventsExportFileStream.mockImplementation(async () =>
+      Readable.from([Buffer.from("clickhouse-events\n")], {
+        objectMode: false,
+      }),
+    );
+    mocks.csvTransform.mockImplementation(
+      () =>
+        new Transform({
+          writableObjectMode: true,
+          transform(row: { source: string }, _, callback) {
+            callback(null, `${row.source}\n`);
+          },
+        }),
+    );
+    collectUpload();
   });
 
   it.each([
-    ["lists the project", [PROJECT_ID]],
-    ['is "*"', ["*"]],
-  ])(
-    "uses the ClickHouse file stream for events when the flag %s",
-    async (_, projectIds) => {
-      mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS =
-        projectIds;
-      seedQueuedExport(BatchExportTableName.Events);
-
-      await expect(runExport()).rejects.toBe(stop);
-
-      expect(mocks.getEventsExportFileStream).toHaveBeenCalledWith(
-        expect.objectContaining({
-          projectId: PROJECT_ID,
-          fileFormat: BatchExportFileFormat.CSV,
-        }),
-      );
-      expect(mocks.getEventsStream).not.toHaveBeenCalled();
+    {
+      name: "events of a listed project use the ClickHouse file",
+      projectIds: [PROJECT_ID],
+      tableName: BatchExportTableName.Events,
+      uploaded: "clickhouse-events\n",
     },
-  );
+    {
+      name: 'events with the flag "*" use the ClickHouse file',
+      projectIds: ["*"],
+      tableName: BatchExportTableName.Events,
+      uploaded: "clickhouse-events\n",
+    },
+    {
+      name: "events of an unlisted project use the JS format",
+      projectIds: ["other-project"],
+      tableName: BatchExportTableName.Events,
+      uploaded: "js-events\n",
+    },
+    {
+      name: 'traces with the flag "*" use the JS format',
+      projectIds: ["*"],
+      tableName: BatchExportTableName.Traces,
+      uploaded: "js-traces\n",
+    },
+  ])("$name", async ({ projectIds, tableName, uploaded }) => {
+    mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS = projectIds;
+    seedQueuedExport(tableName);
 
-  it("keeps the JS stream for events of an unlisted project", async () => {
-    mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS = [
-      "other-project",
-    ];
-    seedQueuedExport(BatchExportTableName.Events);
+    await runExport();
 
-    await expect(runExport()).rejects.toBe(stop);
-
-    expect(mocks.getEventsStream).toHaveBeenCalled();
-    expect(mocks.getEventsExportFileStream).not.toHaveBeenCalled();
-  });
-
-  it("keeps the JS stream for other tables of a listed project", async () => {
-    mocks.env.LANGFUSE_BATCH_EXPORT_CLICKHOUSE_FORMAT_PROJECT_IDS = ["*"];
-    seedQueuedExport(BatchExportTableName.Traces);
-
-    await expect(runExport()).rejects.toBe(stop);
-
-    expect(mocks.getTraceStream).toHaveBeenCalled();
-    expect(mocks.getEventsExportFileStream).not.toHaveBeenCalled();
+    await expect(uploadedContent()).resolves.toBe(uploaded);
   });
 });
 
@@ -189,6 +196,12 @@ describe("ClickHouse-formatted batch export upload", () => {
     await runExport();
 
     await expect(uploadedContent()).resolves.toBe(file);
+    expect(mocks.getEventsExportFileStream).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        fileFormat: BatchExportFileFormat.CSV,
+      }),
+    );
     expect(mocks.csvTransform).not.toHaveBeenCalled();
     expect(mocks.updateBatchExport).toHaveBeenLastCalledWith(
       expect.objectContaining({
