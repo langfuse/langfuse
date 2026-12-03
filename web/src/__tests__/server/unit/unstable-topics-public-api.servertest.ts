@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   getTopicRule: vi.fn(),
   listTopicAnalysisExecutions: vi.fn(),
   listTopicAnalysisHeaders: vi.fn(),
-  readTopicExecutionSummary: vi.fn(),
+  readTopicExecution: vi.fn(),
   getCurrentTopicMapRows: vi.fn(),
   getTopicRuns: vi.fn(),
   getTopicRunRows: vi.fn(),
@@ -198,7 +198,7 @@ describe("unstable Topics public API", () => {
         }),
       ),
     );
-    mocks.readTopicExecutionSummary.mockResolvedValue(null);
+    mocks.readTopicExecution.mockResolvedValue(null);
     mocks.getTopicRuns.mockImplementation(async (_, ids: string[]) =>
       [oldRun, issuesRun].filter((run) => ids.includes(run.id)),
     );
@@ -249,7 +249,7 @@ describe("unstable Topics public API", () => {
       async (_, ids?: string[]) =>
         !ids || ids.includes(snap.id) ? [snap] : [],
     );
-    mocks.readTopicExecutionSummary.mockImplementation(async (_, id: string) =>
+    mocks.readTopicExecution.mockImplementation(async (_, id: string) =>
       id === "exec-1" ? snap : null,
     );
 

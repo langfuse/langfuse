@@ -2,12 +2,14 @@ import {
   EvalTargetObject,
   EvalTemplateTypeEnum,
   findUnreadableVariables,
+  TopicsTargetObject,
   validateEvaluatorFiltersForTarget,
   type FilterState,
 } from "@langfuse/shared";
 import isEqual from "lodash/isEqual";
 import { createStore } from "zustand/vanilla";
 
+import { TRACE_EVAL_HIDDEN_FILTER_COLUMNS } from "@/src/features/evals/v2/constants/traceEvalHiddenFilterColumns";
 import type {
   RuleDraft,
   RuleSetupStore,
@@ -25,9 +27,13 @@ function filtersAcceptedBy(
       ({ index }) => index,
     ),
   );
-  return rejected.size === 0
-    ? filter
-    : filter.filter((_, index) => !rejected.has(index));
+  const dropped = (condition: FilterState[number], index: number) =>
+    rejected.has(index) ||
+    (targetObject === TopicsTargetObject &&
+      TRACE_EVAL_HIDDEN_FILTER_COLUMNS.has(condition.column));
+  return filter.some(dropped)
+    ? filter.filter((condition, index) => !dropped(condition, index))
+    : filter;
 }
 
 export function createRuleSetupStore(

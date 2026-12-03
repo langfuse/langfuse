@@ -16,9 +16,8 @@ import {
 } from "@langfuse/shared/src/server";
 import {
   TOPICS_MAX_TIME_RANGE_MS,
-  type TopicAnalysisConfig,
   type TopicDefinition,
-  type TopicExecutionSummary,
+  type TopicExecution,
   type TopicFacet,
   type TopicRule,
   type TopicRun,
@@ -35,7 +34,7 @@ import {
   listTopicAnalysisHeaders,
   listTopicFacets,
   listTopicRules,
-  readTopicExecutionSummary,
+  readTopicExecution,
 } from "@langfuse/shared/topics/server";
 import { clampToDataAccessDays } from "@/src/features/entitlements/server/hasEntitlementLimit";
 import { createStructuredPublicApiError } from "@/src/features/public-api/types/structuredPublicApiError";
@@ -73,17 +72,6 @@ export function parseTopicMapId(
     return { kind: "snapshot", rawId: mapId.slice(SNAPSHOT_MAP_PREFIX.length) };
   return null;
 }
-
-type AnalysisExecution = TopicExecutionSummary & {
-  input: Extract<TopicExecutionSummary["input"], { operation: "update" }> & {
-    analysis: TopicAnalysisConfig;
-  };
-};
-
-const isAnalysisExecution = (
-  execution: TopicExecutionSummary,
-): execution is AnalysisExecution =>
-  execution.input.operation === "update" && Boolean(execution.input.analysis);
 
 type FilterType = FilterState[number]["type"];
 type FilterColumns<T> = Record<
@@ -259,7 +247,7 @@ type PublicTopicMap = {
 async function hydrateTopicMaps(params: {
   projectId: string;
   rules: TopicRule[];
-  executions: AnalysisExecution[];
+  executions: TopicExecution[];
 }): Promise<PublicTopicMap[]> {
   if (params.rules.length === 0 && params.executions.length === 0) return [];
   const allLiveFacetIds = [
@@ -442,7 +430,7 @@ export async function listPublicTopicMaps(params: {
     data: await hydrateTopicMaps({
       projectId: params.projectId,
       rules: page.data.flatMap(({ rule }) => (rule ? [rule] : [])),
-      executions: executions.filter(isAnalysisExecution),
+      executions,
     }),
   };
 }
@@ -463,12 +451,8 @@ export async function getPublicTopicMap(params: {
     });
     return map;
   }
-  const execution = await readTopicExecutionSummary(
-    params.projectId,
-    parsed.rawId,
-  );
-  if (!execution || !isAnalysisExecution(execution))
-    throw new LangfuseNotFoundError("Topic map not found.");
+  const execution = await readTopicExecution(params.projectId, parsed.rawId);
+  if (!execution) throw new LangfuseNotFoundError("Topic map not found.");
   const [map] = await hydrateTopicMaps({
     projectId: params.projectId,
     rules: [],
@@ -562,7 +546,7 @@ type ResolvedMapTarget =
       mapKind: "snapshot";
       mapName: string;
       rawId: string;
-      execution: AnalysisExecution;
+      execution: TopicExecution;
     };
 
 type LiveTarget = Extract<ResolvedMapTarget, { mapKind: "live" }>;
@@ -673,15 +657,13 @@ async function resolveMapTargets(params: {
           params.projectId,
           await matchingSnapshotIds(params.projectId, mapFilter),
         )
-      )
-        .filter(isAnalysisExecution)
-        .map((execution) => ({
-          mapId: toSnapshotMapId(execution.id),
-          mapKind: "snapshot",
-          mapName: execution.input.analysis.label,
-          rawId: execution.id,
-          execution,
-        }))
+      ).map((execution) => ({
+        mapId: toSnapshotMapId(execution.id),
+        mapKind: "snapshot",
+        mapName: execution.input.analysis.label,
+        rawId: execution.id,
+        execution,
+      }))
     : [];
   return applyFilter(
     [...liveTargets, ...snapshotTargets],
@@ -699,7 +681,7 @@ type TopicFacetEntryMeta = {
   window: TopicTimeRange;
   coversSnapshot: boolean;
   runId: string | null;
-  snapshotProgress: TopicExecutionSummary["facets"][number] | null;
+  snapshotProgress: TopicExecution["facets"][number] | null;
 };
 
 const facetSummaryColumns: FilterColumns<{
