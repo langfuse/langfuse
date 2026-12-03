@@ -10,7 +10,6 @@ const meta = preview.meta({
 export const All = meta.story({
   args: {
     value: "all",
-    availableCount: 12,
     onChange: fn(),
   },
 });
@@ -18,15 +17,6 @@ export const All = meta.story({
 export const Available = meta.story({
   args: {
     value: "available",
-    availableCount: 12,
-    onChange: fn(),
-  },
-});
-
-export const NoneAvailable = meta.story({
-  args: {
-    value: "all",
-    availableCount: 0,
     onChange: fn(),
   },
 });

@@ -122,9 +122,6 @@ export function GatewayConnectionModelsReadOnlyTable({
     })),
     selectedApiFormats,
   );
-  const availableCount = apiFormatFilter.models.filter(
-    (model) => model.enabled,
-  ).length;
   const accessFilteredModels =
     accessFilter === "available"
       ? apiFormatFilter.models.filter((model) => model.enabled)
@@ -197,7 +194,6 @@ export function GatewayConnectionModelsReadOnlyTable({
       content: (
         <GatewayModelAccessFilter
           value={accessFilter}
-          availableCount={availableCount}
           onChange={handleAccessFilterChange}
         />
       ),

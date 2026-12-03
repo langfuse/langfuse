@@ -369,10 +369,6 @@ export const GatewayConnectionModelsTable = memo(
         : apiFormatFilter.models;
     const availableSet =
       availableModels instanceof Set ? availableModels : null;
-    const availableCount = availableSet
-      ? apiFormatFilter.models.filter((model) => availableSet.has(model.id))
-          .length
-      : 0;
     const accessFilteredModels =
       accessFilter === "available" && availableSet
         ? priceFilteredModels.filter((model) => availableSet.has(model.id))
@@ -457,7 +453,6 @@ export const GatewayConnectionModelsTable = memo(
               content: (
                 <GatewayModelAccessFilter
                   value={accessFilter}
-                  availableCount={availableCount}
                   onChange={handleAccessFilterChange}
                 />
               ),
