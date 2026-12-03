@@ -546,6 +546,20 @@ describe("current Topics results with several rules sharing a facet", () => {
   let facetId = "";
   const runIds: string[] = [];
   const ruleIds: string[] = [];
+  // A separate window where Support, Billing and a snapshot each own traces.
+  const isolationWindow = {
+    from: new Date("2026-10-20T00:00:00.000Z"),
+    to: new Date("2026-10-21T00:00:00.000Z"),
+  };
+  const [supportOnly, billingOnly, shared, billingAwaiting, snapshotOnly] = [
+    "support",
+    "billing",
+    "shared",
+    "awaiting",
+    "snapshot",
+  ].map((name) => `${name}-${randomUUID()}`);
+  const snapshotExecutionId = randomUUID();
+  const snapshotRunId = randomUUID();
 
   beforeAll(async () => {
     await prisma.organization.create({
@@ -669,6 +683,36 @@ describe("current Topics results with several rules sharing a facet", () => {
         summaryProcessedAt: "2026-10-05T01:00:00.000Z",
       },
     ]);
+
+    const isolated = (traceId: string, rules: string[]): TopicSummary => ({
+      ...summary(traceId, 9),
+      unitStartTime: "2026-10-20T12:00:00.000Z",
+      createdAt: "2026-10-20T13:00:00.000Z",
+      ruleIds: rules,
+    });
+    const [support, billing, both2, awaiting] = [
+      isolated(supportOnly, [ruleIds[0]]),
+      isolated(billingOnly, [ruleIds[1]]),
+      isolated(shared, ruleIds),
+      isolated(billingAwaiting, [ruleIds[1]]),
+    ];
+    const snapshot: TopicSummary = {
+      ...isolated(snapshotOnly, []),
+      triggerType: "snapshot",
+      executionId: snapshotExecutionId,
+    };
+    await writeTopicSummaries([support, billing, both2, awaiting, snapshot]);
+    const owned = (source: TopicSummary, rule: number, topicId: string) => ({
+      ...assign(source, runIds[rule], topicId),
+      ruleId: ruleIds[rule],
+    });
+    await writeTopicAssignments([
+      owned(support, 0, "topic-support"),
+      owned(both2, 0, "topic-support"),
+      owned(billing, 1, "topic-billing"),
+      owned(both2, 1, "topic-billing"),
+      assign(snapshot, snapshotRunId, "topic-snapshot"),
+    ]);
   });
 
   afterAll(async () => {
@@ -743,6 +787,72 @@ describe("current Topics results with several rules sharing a facet", () => {
       facets: [{ facetId, version: 1, runId: runIds[0], ruleId: ruleIds[0] }],
     });
     expect(counts).toMatchObject({ total: 2, usable: 2 });
+  });
+
+  it("keeps each map's counts and summaries to the traces it owns", async () => {
+    const [supportCounts, billingCounts, snapshotCounts] =
+      await getTopicResultCounts({
+        projectId,
+        window: isolationWindow,
+        facets: [
+          { facetId, version: 1, runId: runIds[0], ruleId: ruleIds[0] },
+          { facetId, version: 1, runId: runIds[1], ruleId: ruleIds[1] },
+          {
+            facetId,
+            version: 1,
+            runId: snapshotRunId,
+            skipSummaryCounts: true,
+          },
+        ],
+      });
+    expect(supportCounts).toMatchObject({
+      total: 2,
+      usable: 2,
+      awaiting: 0,
+      assigned: 2,
+      topics: [{ topicId: "topic-support", count: 2 }],
+    });
+    // Billing's unassigned trace waits only in Billing's map.
+    expect(billingCounts).toMatchObject({
+      total: 3,
+      usable: 3,
+      awaiting: 1,
+      assigned: 2,
+      topics: [{ topicId: "topic-billing", count: 2 }],
+    });
+    expect(snapshotCounts).toMatchObject({
+      total: 0,
+      assigned: 1,
+      topics: [{ topicId: "topic-snapshot", count: 1 }],
+    });
+
+    const list = (
+      publishedRunIds: string[],
+      summaryScope: { ruleIds: string[]; executionIds: string[] },
+    ) =>
+      listCurrentTopicSummaries({
+        projectId,
+        window: isolationWindow,
+        facetIds: [facetId],
+        conditions: [],
+        orderBy: "timestamp.desc",
+        limit: 50,
+        publishedRunIds,
+        summaryScope,
+        truncateSummaries: false,
+      }).then((result) => result.rows.map((row) => row.traceId).sort());
+    expect(
+      await list([runIds[0]], { ruleIds: [ruleIds[0]], executionIds: [] }),
+    ).toEqual([shared, supportOnly].sort());
+    expect(
+      await list([runIds[1]], { ruleIds: [ruleIds[1]], executionIds: [] }),
+    ).toEqual([billingAwaiting, billingOnly, shared].sort());
+    expect(
+      await list([snapshotRunId], {
+        ruleIds: [],
+        executionIds: [snapshotExecutionId],
+      }),
+    ).toEqual([snapshotOnly]);
   });
 
   it("matches a summary's topic filter in any rule's map", async () => {
