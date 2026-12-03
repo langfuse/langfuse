@@ -135,7 +135,7 @@ function ListCard({
           expanded ? "bg-muted" : "bg-background",
         )}
       >
-        <Icon size="base" aria-hidden />
+        <Icon size="base" color="default" aria-hidden />
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span>{title}</span>
