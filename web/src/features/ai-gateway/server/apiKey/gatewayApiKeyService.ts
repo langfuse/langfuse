@@ -1,26 +1,21 @@
 import {
   ForbiddenError,
-  InternalServerError,
   LangfuseConflictError,
   LangfuseNotFoundError,
   type OrderByState,
 } from "@langfuse/shared";
 import { Prisma, type PrismaClient } from "@langfuse/shared/src/db";
-import {
-  createApiKey,
-  deleteApiKeyFromDb,
-  orgBoundApiKeyScopes,
-} from "@langfuse/shared/src/server/auth/apiKeys";
 import { getGatewayApiKeysLastUsedAtFromEvents } from "@langfuse/shared/src/server";
+import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
   OrganizationId,
   type OrganizationScope,
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
-import type { Cluster, Redis } from "ioredis";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import type { GatewayMetadata } from "@/src/features/ai-gateway/server/provider/registry";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 import { invalidateGatewayResolveCacheForApiKey } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -37,10 +32,7 @@ export class GatewayApiKeyService {
   private readonly repository: GatewayApiKeyRepository;
   private readonly configRepository: GatewayConfigRepository;
 
-  constructor(
-    private readonly prisma: PrismaClient,
-    private readonly redis?: Redis | Cluster | null,
-  ) {
+  constructor(private readonly prisma: PrismaClient) {
     this.repository = new GatewayApiKeyRepository(prisma);
     this.configRepository = new GatewayConfigRepository(prisma);
   }
@@ -211,41 +203,13 @@ export class GatewayApiKeyService {
     if (!association) {
       throw new LangfuseNotFoundError("Gateway key not found");
     }
-    // Read the hash before the row is gone; it is the resolve cache key.
-    const revoked = await this.prisma.apiKey.findFirst({
-      where: {
-        id: params.apiKeyId,
-        orgId: params.organizationId,
-        scope: { in: orgBoundApiKeyScopes },
-      },
-      select: { fastHashedSecretKey: true, scope: true },
-    });
-    if (!revoked) {
+    const [deleted] = await deleteApiKeys(
+      { ...params.session, prisma: this.prisma },
+      { apiKeyId: params.apiKeyId, orgId: params.organizationId },
+    );
+    if (!deleted) {
       throw new LangfuseNotFoundError("Gateway API key not found");
     }
-    const deleted = await deleteApiKeyFromDb({
-      prisma: this.prisma,
-      id: params.apiKeyId,
-      entityId: params.organizationId,
-      scope: revoked.scope,
-      redis: this.redis,
-    });
-    if (!deleted) {
-      throw new InternalServerError("Failed to revoke gateway key");
-    }
-    if (revoked.fastHashedSecretKey) {
-      await invalidateGatewayResolveCacheForApiKey(revoked.fastHashedSecretKey);
-    }
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "apiKey",
-        resourceId: params.apiKeyId,
-        action: "delete",
-        before: association,
-      },
-      this.prisma,
-    );
   }
 }
 

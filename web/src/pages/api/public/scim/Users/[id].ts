@@ -6,12 +6,9 @@ import {
   deleteOrgMembership,
   updateOrgMembership,
 } from "@langfuse/shared/memberships";
-import {
-  deleteUserBoundApiKeys,
-  evictRevokedApiKeys,
-} from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
 import { Prisma, prisma, type User, type Role } from "@langfuse/shared/src/db";
 import { logger, withSerializableRetry } from "@langfuse/shared/src/server";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import {
   isBaseError,
@@ -283,14 +280,13 @@ async function deprovisionOrReject(
         from: membership.role,
       });
       await deleteOrgMembership(tx, { orgId, userId });
-      const revokedKeys = await deleteUserBoundApiKeys(tx, { userId, orgId });
+      await deleteApiKeys({ ...ctx, prisma: tx }, { userId, orgId });
       await deleteSessionViewsWithoutProjectAccess(tx, { userId, orgId });
-      return { result: "deleted" as const, membership, revokedKeys };
+      return { result: "deleted" as const, membership };
     });
 
     // Only audit and sync when a membership was actually removed.
     if (outcome.result === "deleted") {
-      await evictRevokedApiKeys(outcome.revokedKeys, { apiKeyId });
       await auditLog({
         resourceType: "orgMembership",
         resourceId: outcome.membership.id,

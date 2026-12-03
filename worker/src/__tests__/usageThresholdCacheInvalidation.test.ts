@@ -8,6 +8,7 @@ import {
   createShaHash,
   createAuthzContextCacheKey,
   AUTHZ_CONTEXT_CACHE_PATTERN,
+  safeMultiDel,
 } from "@langfuse/shared/src/server";
 import { processThresholds } from "../ee/usageThresholds/thresholdProcessing";
 import { bulkUpdateOrganizations } from "../ee/usageThresholds/bulkUpdates";
@@ -71,10 +72,7 @@ describe("Usage Threshold Cache Invalidation", () => {
 
     // Clear Redis cache
     if (redis) {
-      const keys = await redis.keys(AUTHZ_CONTEXT_CACHE_PATTERN);
-      if (keys.length > 0) {
-        await redis.del(keys);
-      }
+      await safeMultiDel(redis, await redis.keys(AUTHZ_CONTEXT_CACHE_PATTERN));
     }
   });
 
@@ -92,10 +90,7 @@ describe("Usage Threshold Cache Invalidation", () => {
 
     // Clear Redis cache
     if (redis) {
-      const keys = await redis.keys(AUTHZ_CONTEXT_CACHE_PATTERN);
-      if (keys.length > 0) {
-        await redis.del(keys);
-      }
+      await safeMultiDel(redis, await redis.keys(AUTHZ_CONTEXT_CACHE_PATTERN));
     }
   });
 

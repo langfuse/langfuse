@@ -7,6 +7,7 @@ import {
   DefaultEvalModelService,
   ProjectDeleteQueue,
   QueueJobs,
+  withTransaction,
 } from "@langfuse/shared/src/server";
 import { deleteProjectMemberships } from "@langfuse/shared/memberships";
 import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
@@ -22,12 +23,15 @@ import {
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
 import type { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
 type DeleteProjectParams = {
   organizationId: string;
   projectId: string;
   actor: AuditLogActor;
+  /** The authenticated caller, whom the project's revoked api keys are audited as. */
+  context: Parameters<typeof deleteApiKeys>[0];
   /** Whether the actor holds `gateway:manage`, required to delete the gateway's ingestion project. */
   canManageGateway: boolean;
 };
@@ -52,8 +56,6 @@ export class ProjectService {
    * Callers must check `project:delete`.
    */
   async delete(params: DeleteProjectParams) {
-    // API keys need to be deleted from cache. Otherwise, they will still be valid.
-    await this.apiAuthService.invalidateCachedProjectApiKeys(params.projectId);
     const project = await this.softDeleteAndUnlinkGateway(params);
     await auditLog({
       ...params.actor,
@@ -153,7 +155,8 @@ export class ProjectService {
   }
 
   private async softDeleteAndUnlinkGateway(params: DeleteProjectParams) {
-    const { project, clearedGateway } = await this.prisma.$transaction(
+    const { project, clearedGateway } = await withTransaction(
+      this.prisma,
       async (tx) => {
         const clearedGateway = await new GatewayConfigService(
           tx,
@@ -165,9 +168,10 @@ export class ProjectService {
             "Deleting the AI Gateway ingestion project requires the gateway:manage permission.",
           );
         }
-        await tx.apiKey.deleteMany({
-          where: { projectId: params.projectId, scope: "PROJECT" },
-        });
+        await deleteApiKeys(
+          { ...params.context, prisma: tx },
+          { projectId: params.projectId },
+        );
         const project = await tx.project.update({
           where: { id: params.projectId, orgId: params.organizationId },
           data: { deletedAt: new Date() },

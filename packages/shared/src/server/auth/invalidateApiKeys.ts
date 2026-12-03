@@ -6,13 +6,22 @@ import type { Cluster, Redis } from "ioredis";
 
 import { type ApiKey, type Prisma } from "../../db";
 import {
+  apiKeyCacheInvalidated,
   AUTHZ_CONTEXT_CACHE_PATTERN,
   createAuthzContextCacheKey,
+  createGatewayResolveContextCacheKey,
 } from "./apiKeyCache";
 import { createShaHash } from "./apiKeys";
+import { gatewayApiFormats } from "../../features/ai-gateway/constants";
+
+/** invalidatedApiKeyMarkerTtlSeconds outlasts any in-flight request that read a key before it was invalidated */
+const invalidatedApiKeyMarkerTtlSeconds = 5;
+
+/** inTransactionMarkerTtlSeconds also outlasts the transaction a role change invalidates in, which commits after the marker is written */
+const inTransactionMarkerTtlSeconds = 30;
 
 /** cacheKeysForRows lists every cached credential presentation of the keys. */
-function cacheKeysForRows(apiKeys: ApiKey[]): string[] {
+function cacheKeysForRows(apiKeys: CachedApiKeyIdentity[]): string[] {
   const salt = env.SALT;
   const keys: string[] = [];
   for (const key of apiKeys) {
@@ -28,22 +37,69 @@ function cacheKeysForRows(apiKeys: ApiKey[]): string[] {
   return keys;
 }
 
-/** invalidateCachedApiKeys removes every cached credential presentation. */
+/** invalidateCachedApiKeys marks every cached credential and gateway resolve entry of the keys invalidated */
 export async function invalidateCachedApiKeys(
-  apiKeys: ApiKey[],
-  identifier: string,
+  apiKeys: CachedApiKeyIdentity[],
   redisClient: Redis | Cluster | null = redis,
+  markerTtlSeconds = invalidatedApiKeyMarkerTtlSeconds,
 ) {
-  const keysToDelete = cacheKeysForRows(apiKeys);
-  if (keysToDelete.length === 0) {
+  const keysToInvalidate = [
+    ...cacheKeysForRows(apiKeys),
+    ...gatewayResolveCacheKeysForRows(apiKeys),
+  ];
+  if (keysToInvalidate.length === 0) {
     logger.info("No valid keys to invalidate");
     return;
   }
+  if (!redisClient) return;
 
-  if (redisClient) {
-    logger.info(`Invalidating API keys in redis for ${identifier}`);
-    await safeMultiDel(redisClient, keysToDelete);
+  const identifier = apiKeys.map(({ publicKey }) => publicKey).join(", ");
+  logger.info(`Invalidating API keys in redis for ${identifier}`);
+  const marker = JSON.stringify(apiKeyCacheInvalidated);
+  // each key may sit in a different cluster slot, so the writes stay separate
+  const results = await Promise.allSettled(
+    keysToInvalidate.map((key) =>
+      redisClient.set(key, marker, "EX", markerTtlSeconds),
+    ),
+  );
+  const failure = results.find((result) => result.status === "rejected");
+  if (!failure) return;
+
+  logger.error(
+    `Failed to mark API keys invalidated in redis for ${identifier}`,
+    {
+      error: failure.reason,
+    },
+  );
+  // a full Redis refuses SET but still accepts DEL
+  const unmarkedKeys = keysToInvalidate.filter(
+    (_, index) => results[index].status === "rejected",
+  );
+  try {
+    await safeMultiDel(redisClient, unmarkedKeys);
+    // DEL frees memory, so the marker may fit now
+    await Promise.allSettled(
+      unmarkedKeys.map((key) =>
+        redisClient.set(key, marker, "EX", markerTtlSeconds),
+      ),
+    );
+  } catch (error) {
+    logger.error(`Failed to invalidate API keys in redis for ${identifier}`, {
+      error,
+    });
   }
+}
+
+/** gatewayResolveCacheKeysForRows lists each key's gateway resolve cache entry for every API format */
+function gatewayResolveCacheKeysForRows(
+  apiKeys: CachedApiKeyIdentity[],
+): string[] {
+  return apiKeys.flatMap(({ fastHashedSecretKey }) => {
+    if (!fastHashedSecretKey) return [];
+    return gatewayApiFormats.map((apiFormat) =>
+      createGatewayResolveContextCacheKey(apiFormat, fastHashedSecretKey),
+    );
+  });
 }
 
 /** invalidateCachedUserApiKeys removes the cached credentials of the users' USER keys in orgId, whose policies include the users' roles. */
@@ -58,8 +114,8 @@ export async function invalidateCachedUserApiKeys(
   });
   await invalidateCachedApiKeys(
     apiKeys,
-    `users ${userIds.join(", ")}`,
     redisClient,
+    inTransactionMarkerTtlSeconds,
   );
 }
 
@@ -165,3 +221,6 @@ export async function invalidateAllCachedApiKeys(
 
   return keysToDelete.length;
 }
+
+/** CachedApiKeyIdentity is the part of an api key its cache entries are keyed by */
+type CachedApiKeyIdentity = Pick<ApiKey, "fastHashedSecretKey" | "publicKey">;

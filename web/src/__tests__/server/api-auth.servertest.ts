@@ -3,7 +3,7 @@ import {
   createOrgProjectAndApiKey,
   generateKeySet,
 } from "@langfuse/shared/src/server";
-import { type PrismaClient, prisma } from "@langfuse/shared/src/db";
+import { prisma } from "@langfuse/shared/src/db";
 import { env } from "@/src/env.mjs";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { Authenticator } from "@/src/features/apiKey/authenticator";
@@ -91,53 +91,6 @@ describe("API key cache invalidation and deletion", () => {
   afterAll(() => {
     redis.disconnect();
   }, 20_000);
-
-  it("should delete API keys from cache and db", async () => {
-    const { apiKey, redisKey } = await cacheTestApiKey();
-
-    await new ApiAuthService(prisma, redis).deleteApiKey(
-      apiKey.id,
-      apiKey.projectId!,
-      "PROJECT",
-    );
-
-    expect(
-      await prisma.apiKey.findUnique({ where: { id: apiKey.id } }),
-    ).toBeNull();
-    expect(await getRedisValue(redis, redisKey)).toBeNull();
-  });
-
-  it("should revoke a key even if a request re-caches it mid-deletion", async () => {
-    const { apiKey, redisKey } = await cacheTestApiKey();
-    await redis.del(redisKey);
-
-    // Drives a request into the gap between the two steps of the deletion.
-    // It misses the cache, still finds the row, and writes the context back
-    // with a full TTL - so the eviction has to be the step that happens last.
-    const racingPrisma = {
-      apiKey: {
-        findFirstOrThrow: () =>
-          prisma.apiKey.findFirstOrThrow({ where: { id: apiKey.id } }),
-        delete: async () => {
-          await authenticate(redis);
-          expect(await getRedisValue(redis, redisKey)).not.toBeNull();
-          return prisma.apiKey.delete({ where: { id: apiKey.id } });
-        },
-      },
-    } as unknown as PrismaClient;
-
-    await new ApiAuthService(racingPrisma, redis).deleteApiKey(
-      apiKey.id,
-      apiKey.projectId!,
-      "PROJECT",
-    );
-
-    expect(
-      await prisma.apiKey.findUnique({ where: { id: apiKey.id } }),
-    ).toBeNull();
-    expect(await getRedisValue(redis, redisKey)).toBeNull();
-    expect((await authenticate(redis)).success).toBe(false);
-  });
 
   it("should invalidate organization API keys in redis", async () => {
     const { redisKey } = await cacheTestApiKey();

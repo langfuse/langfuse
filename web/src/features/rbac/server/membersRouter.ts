@@ -23,6 +23,7 @@ import {
   getUserProjectRolesCount,
   escapeSqlLikePattern,
   invalidateCachedUserApiKeys,
+  withTransaction,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 import { getSfdcService } from "@/src/ee/features/sfdc-sync/server/sfdcService";
@@ -35,11 +36,8 @@ import { allMembersRoutes } from "@/src/features/rbac/server/allMembersRoutes";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
-import {
-  deleteUserBoundApiKeys,
-  evictRevokedApiKeys,
-} from "@/src/features/ai-gateway/server/apiKey/userBoundApiKeys";
 import {
   deleteOrgMembership,
   deleteProjectMembership,
@@ -149,40 +147,37 @@ export const membersRouter = createTRPCRouter({
           message: "You do not have access to delete organization members",
         });
 
-      const { deleted, revokedKeys } = await ctx.prisma.$transaction(
-        async (tx) => {
-          await assertValidOrgOwnershipChange({
-            tx,
+      const deleted = await withTransaction(ctx.prisma, async (tx) => {
+        await assertValidOrgOwnershipChange({
+          tx,
+          session: ctx.session,
+          orgId: input.orgId,
+          from: await lockOrgMembershipRole(tx, orgMembership.id),
+        });
+        const deleted = await deleteOrgMembership(tx, {
+          orgId: input.orgId,
+          userId: orgMembership.userId,
+        });
+        await deleteApiKeys(
+          { ...ctx.session, prisma: tx },
+          { userId: orgMembership.userId, orgId: input.orgId },
+        );
+        await deleteSessionViewsWithoutProjectAccess(tx, {
+          userId: orgMembership.userId,
+          orgId: input.orgId,
+        });
+        await auditLog(
+          {
             session: ctx.session,
-            orgId: input.orgId,
-            from: await lockOrgMembershipRole(tx, orgMembership.id),
-          });
-          const deleted = await deleteOrgMembership(tx, {
-            orgId: input.orgId,
-            userId: orgMembership.userId,
-          });
-          const revokedKeys = await deleteUserBoundApiKeys(tx, {
-            userId: orgMembership.userId,
-            orgId: input.orgId,
-          });
-          await deleteSessionViewsWithoutProjectAccess(tx, {
-            userId: orgMembership.userId,
-            orgId: input.orgId,
-          });
-          await auditLog(
-            {
-              session: ctx.session,
-              resourceType: "orgMembership",
-              resourceId: orgMembership.id,
-              action: "delete",
-              before: orgMembership,
-            },
-            tx,
-          );
-          return { deleted, revokedKeys };
-        },
-      );
-      await evictRevokedApiKeys(revokedKeys, { session: ctx.session });
+            resourceType: "orgMembership",
+            resourceId: orgMembership.id,
+            action: "delete",
+            before: orgMembership,
+          },
+          tx,
+        );
+        return deleted;
+      });
 
       // SFDC: remove the org-member bridge.
       await getSfdcService()?.removeUser({

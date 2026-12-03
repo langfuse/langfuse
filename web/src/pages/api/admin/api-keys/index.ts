@@ -5,8 +5,11 @@ import {
   invalidateAllCachedApiKeys,
   logger,
   redis,
+  withTransaction,
 } from "@langfuse/shared/src/server";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { adminContext } from "@/src/features/auth/policy/contextResolver";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
 /* 
 This API route is used by Langfuse Cloud to delete API keys for a project.
@@ -32,6 +35,9 @@ const ApiKeyAction = z.discriminatedUnion("action", [
   InvalidateApiKeySchema,
   InvalidateAllApiKeysSchema,
 ]);
+
+/** deleteProjectApiKeysTimeoutMs bounds the transaction that deletes and audits every key of the requested projects */
+const deleteProjectApiKeysTimeoutMs = 30_000;
 
 export default async function handler(
   req: NextApiRequest,
@@ -64,30 +70,7 @@ export default async function handler(
         `trying to remove API keys for projects ${body.data.projectIds.join(", ")}`,
       );
 
-      // delete the API keys in the database first
-      const apiKeysToBeDeleted = await prisma.apiKey.findMany({
-        where: {
-          projectId: {
-            in: body.data.projectIds,
-          },
-          scope: "PROJECT",
-        },
-      });
-
-      await prisma.apiKey.deleteMany({
-        where: {
-          projectId: {
-            in: body.data.projectIds,
-          },
-          scope: "PROJECT",
-        },
-      });
-
-      // then delete from the cache
-      await new ApiAuthService(prisma, redis).invalidateCachedApiKeys(
-        apiKeysToBeDeleted,
-        `projects ${body.data.projectIds.join(", ")}`,
-      );
+      await deleteProjectApiKeys(body.data.projectIds);
 
       logger.info(
         `Removed API keys for projects ${body.data.projectIds.join(", ")}`,
@@ -108,7 +91,6 @@ export default async function handler(
       // then delete from the cache
       await new ApiAuthService(prisma, redis).invalidateCachedApiKeys(
         apiKeysToBeInvalidated,
-        `projects ${body.data.projectIds.join(", ")}`,
       );
 
       logger.info(
@@ -131,4 +113,17 @@ export default async function handler(
     logger.error("failed to remove API keys", e);
     res.status(500).json({ error: e });
   }
+}
+
+/** deleteProjectApiKeys deletes every key of the projects and records one audit entry per key */
+async function deleteProjectApiKeys(projectIds: string[]) {
+  await withTransaction(
+    prisma,
+    async (tx) => {
+      for (const projectId of projectIds) {
+        await deleteApiKeys({ ...adminContext(), prisma: tx }, { projectId });
+      }
+    },
+    { timeout: deleteProjectApiKeysTimeoutMs },
+  );
 }
