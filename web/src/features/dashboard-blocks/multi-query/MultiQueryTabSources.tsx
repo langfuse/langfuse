@@ -7,7 +7,10 @@ import { Button } from "@/src/components/design-system/Button/Button";
 import { MultiQuerySourceEditor } from "./MultiQuerySourceEditor";
 import { MultiQueryFormulaEditor } from "./MultiQueryFormulaEditor";
 import { createMultiQueryTab } from "./multiQueryModel";
-import { nextEditorId } from "./multiQueryTabEditing";
+import {
+  hideFormulaSourcesOnUnitClash,
+  nextEditorId,
+} from "./multiQueryTabEditing";
 import { type MultiQueryWidgetContext } from "./useMultiQueryWidget";
 
 export function MultiQueryTabSources({
@@ -108,12 +111,20 @@ export function MultiQueryTabSources({
           formula={formula}
           validationMessage={formulaErrors.get(formula)}
           track={track}
-          onChange={(next) =>
-            onChange({
+          onChange={(next) => {
+            const changed = {
               ...tab,
               formulas: formulas.map((f) => (f.id === formula.id ? next : f)),
-            })
-          }
+            };
+            onChange(
+              hideFormulaSourcesOnUnitClash(
+                tab,
+                changed,
+                formula.id,
+                context.readPath,
+              ),
+            );
+          }}
           onRemove={() => {
             onChange({
               ...tab,

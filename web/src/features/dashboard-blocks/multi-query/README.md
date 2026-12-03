@@ -10,7 +10,7 @@ Each new series has one aggregate and at most one user-selected breakdown. Add a
 
 Choose **Add formula** and type a series name to find its metrics. Pick with the mouse or arrow keys and **Enter**. For example, enter `Observations with key / All observations` to chart coverage. A formula's number shows two decimals at most. The input suggests operators and accepts numbers and parentheses. Series shortcuts such as `A / B` also work. Multi-metric series include the metric name, such as `Support · Total cost`.
 
-Unnamed formulas use their expression as the legend label. Renaming a source updates its displayed name without changing stable metric references. Explicit formula names stay as entered. Incomplete formulas remain editable while other series continue to plot. Missing values and zero denominators produce gaps, not fabricated zeros.
+Unnamed formulas use their expression as the legend label. Renaming a source updates its displayed name without changing stable metric references. Explicit formula names stay as entered. Incomplete formulas remain editable while other series continue to plot. Missing values and zero denominators produce gaps, not fabricated zeros. When a formula starts using queries whose units differ, those queries are hidden so the formula draws; show them again with the eye.
 
 `MultiQueryEditor` owns one chart draft. `MultiQueryChart` and the editor share `useMultiQueryWidget` and the result renderer. `SeriesLegend` toggles plotted series and reveals the full list on hover, focus or tap. Reader selections do not change saved settings or formula inputs.
 
