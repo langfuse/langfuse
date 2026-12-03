@@ -278,6 +278,14 @@ const EnvSchema = z.object({
     .number()
     .positive()
     .default(1),
+  // The worker schedules nightly Topics refits from it; web shows the daily time.
+  // 04:00 UTC is early morning in Europe and late evening in the Americas.
+  LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(23)
+    .default(4),
   LANGFUSE_CODE_EVAL_EXECUTION_QUEUE_SHARD_COUNT: z.coerce
     .number()
     .positive()
