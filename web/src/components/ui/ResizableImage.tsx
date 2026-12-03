@@ -66,6 +66,7 @@ export const ResizableImage = ({
   shouldValidateImageSource = true,
   fitContent = false,
   compactWidth,
+  onLoad,
 }: {
   src: string;
   alt?: string;
@@ -73,6 +74,7 @@ export const ResizableImage = ({
   shouldValidateImageSource?: boolean;
   fitContent?: boolean;
   compactWidth?: string;
+  onLoad?: () => void;
 }) => {
   const safeSrc = getSafeImageUrl(src);
   const [isZoomedIn, setIsZoomedIn] = useState(true);
@@ -145,6 +147,7 @@ export const ResizableImage = ({
                     "h-auto max-h-52 w-auto max-w-full",
                   !fitContent && !isZoomedIn && "h-full w-full object-contain",
                 )}
+                onLoad={onLoad}
                 onError={() => {
                   // An image failing to load is an <img> error Event (a
                   // SyntheticEvent), not an Error, and is expected: rendered

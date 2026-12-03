@@ -181,9 +181,6 @@ export const mediaRouter = createTRPCRouter({
         return [];
       }
 
-      const mediaStorageClient = getMediaStorageServiceClient(
-        media[0].bucket_name,
-      );
       const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
       const urlExpiry = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
@@ -191,7 +188,7 @@ export const mediaRouter = createTRPCRouter({
       return await Promise.all(
         media.map<Promise<MediaReturnType>>(async (m) => {
           const url = await getMediaDownloadUrl({
-            storageService: mediaStorageClient,
+            storageService: getMediaStorageServiceClient(m.bucket_name),
             bucketPath: m.bucket_path,
             contentType: m.content_type,
             ttlSeconds,

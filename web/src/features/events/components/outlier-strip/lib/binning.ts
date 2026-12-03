@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 import { format } from "date-fns";
+import { type MeasureName } from "@langfuse/shared/query";
 import {
   compactNumberFormatter,
   latencyFormatter,
@@ -136,7 +137,7 @@ export type OutlierStripMetricDef = {
   /** First entry is the default. */
   aggregations: readonly AggregationDef[];
   /** The executeQuery measure name on the v2 observations view. */
-  measure: string;
+  measure: MeasureName<"observations", "v2">;
   /** Raw result value → plotted unit (e.g. latency ms → s). */
   fromRaw: (raw: number) => number;
   format: (value: number) => string;
@@ -251,7 +252,7 @@ export const outlierStripResultColumn = (
  * registered aggregation option is fetched in the one shared scan.
  */
 export const outlierStripQueryMetrics = (): {
-  measure: string;
+  measure: MeasureName<"observations", "v2">;
   aggregation: AggregationDef["queryAggregation"];
 }[] =>
   Object.values(OUTLIER_STRIP_METRICS).flatMap((def) =>

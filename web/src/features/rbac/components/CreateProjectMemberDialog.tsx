@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Plus } from "@langfuse/icons";
 import { type Role } from "@langfuse/shared";
-import { type SubmitEvent, useId, useState } from "react";
+import { type SubmitEvent, useId, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import * as z from "zod";
 
@@ -165,6 +165,7 @@ export function CreateProjectMemberDialog({
   onDone,
 }: CreateProjectMemberDialogProps) {
   const formId = useId();
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
   const listProblemId = useId();
   const [draft, setDraft] = useState("");
   const [isProjectRoleShown, setIsProjectRoleShown] = useState(false);
@@ -313,6 +314,7 @@ export function CreateProjectMemberDialog({
       ]}
       hideCloseButton={isDone}
       title="Invite your team"
+      initialFocusRef={emailInputRef}
       description={`Anyone new gets an email with a link to join ${project?.name ?? organizationName}.`}
       // The description names the organization or project, which is customer data.
       noCapture
@@ -392,7 +394,10 @@ export function CreateProjectMemberDialog({
             >
               {(field) => (
                 <EmailTagInput
-                  ref={field.ref}
+                  ref={(input) => {
+                    emailInputRef.current = input;
+                    field.ref(input);
+                  }}
                   id={field.id}
                   value={field.value}
                   onChange={handleEmailsChange}
@@ -415,7 +420,6 @@ export function CreateProjectMemberDialog({
                   aria-describedby={[field.inputDescribedById, listProblemId]
                     .filter(Boolean)
                     .join(" ")}
-                  autoFocus
                   // A send replaces the list with its failures, so edits made meanwhile would be lost.
                   readOnly={isPending}
                 />

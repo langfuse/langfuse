@@ -3,10 +3,10 @@
  * `score_categories`, `score_booleans` and their `trace_` variants) to Kysely
  * conditions over the score aggregates an events row selection joins: `s`,
  * the observation scores, and `ts`, the trace scores
- * ({@link ScoreAggregatesExpressionBuilder}). Rejects a condition on any other
- * field with `QueryCompileError` (the caller sorts score fields apart), and a
- * condition type the field does not take with `InvalidRequestError`. Every
- * score field takes `null`.
+ * ({@link ScoreAggregatesExpressionBuilder}). Rejects with `QueryCompileError`
+ * a condition on any other field (the caller sorts score fields apart) and one
+ * that reads an aggregate the query does not join; with `InvalidRequestError`
+ * a condition type the field does not take. Every score field takes `null`.
  *
  * The observation-score fields are level-agnostic: a condition on one matches
  * a score at observation (`s`) or trace (`ts`) level, so a trace-level score,
@@ -33,30 +33,37 @@ import {
   typedValue,
 } from "../query-ast/extensions";
 import type { Condition } from "./events-predicate";
+import {
+  type ScoreArrays,
+  scoreBooleanEntryParam,
+  scoreCategoryEntriesParam,
+} from "./events-score-aggregates";
 
-/**
- * The columns a score aggregate CTE exposes to the WHERE: `scores_avg`, one
- * `(name, avg_value, data_type, string_value)` tuple per numeric or boolean
- * score; `score_categories`, `'<name>:<value>'` per categorical or text
- * score; `score_booleans`, {@link encodeBooleanScoreEntry} per boolean score.
- */
-type ScoreAggregateColumns = {
-  scores_avg: [string, number, string, string | null][];
-  score_categories: string[];
-  score_booleans: string[];
-};
-
-/**
- * The expression builder of a query that joins the observation score
- * aggregate as `s` and the trace score aggregate as `ts`, both with
- * {@link ScoreAggregateColumns}: the builder of `events as e left join
- * scores_agg as s … left join trace_scores_agg as ts …` fits, one without `ts`
- * does not. It checks these aliases and columns, not the rest of the query.
- */
-export type ScoreAggregatesExpressionBuilder = ExpressionBuilder<
-  { s: ScoreAggregateColumns; ts: ScoreAggregateColumns },
-  "s" | "ts"
+/** The aggregate columns a condition reads, as the aggregates type them. */
+type ScoreAggregateColumns = Pick<
+  ScoreArrays,
+  "scores_avg" | "score_categories" | "score_booleans"
 >;
+
+/**
+ * The expression builder of a query that joins the score aggregates `R`
+ * (observation aggregate `s`, trace aggregate `ts`), each with
+ * {@link ScoreAggregateColumns}:
+ *
+ * - default (`"s" | "ts"`): fits `events as e left join scores_agg as s …
+ *   left join trace_scores_agg as ts …`;
+ * - `<"ts">`: also fits a query that joins only `ts`; one without `ts` fits
+ *   neither;
+ * - `<"s">`: fits a query that joins only `s`, but only a `null` condition on
+ *   an observation-score field lowers on it; every other condition reads `ts`
+ *   too and throws.
+ *
+ * It checks the aliases and their column names, not the column types; the
+ * aggregates' return types check those.
+ */
+export type ScoreAggregatesExpressionBuilder<
+  R extends ScoreRelation = ScoreRelation,
+> = ExpressionBuilder<{ [K in R]: ScoreAggregateColumns }, R>;
 
 /** Combines values the query's builder built; reads no relation itself. */
 const ops = expressionBuilder<Record<string, never>, never>();
@@ -105,42 +112,84 @@ const SCORE_FIELDS: Record<string, ScoreField> = {
 const NUMBER_BIND_TYPE = "Decimal128(12)";
 
 /**
- * Encodes one boolean-score entry the way the `score_booleans` aggregate
- * stores it (`concat(name, ':', lowerUTF8(string_value))`). The SQL filters
- * and `InMemoryFilterService` build lookup targets through it, so the filter
- * paths and the producer cannot drift apart.
+ * Lowers `condition`, a score condition of the events source, over the score
+ * aggregates `joined` (`R`, the aliases `eb`'s query joins).
+ *
+ * - `joined`: `["s", "ts"]` for the batch export, `["ts"]` for a query
+ *   joining trace scores only.
+ * - An observation-score condition is the union of the condition on `s` and
+ *   on `ts`:
+ *   - OR for an existence check (numeric operators, `any of`, boolean `=`);
+ *   - AND for an exclusion (`none of`, boolean `<>`): a score must be missing
+ *     at both levels (De Morgan), not at one.
+ *
+ * Errors:
+ * - `QueryCompileError`: a field that is not a score field.
+ * - `QueryCompileError`: a condition reading an aggregate missing from
+ *   `joined`: any observation-score condition on a query that joins only
+ *   `ts`; any but a `null` one on a query that joins only `s`.
+ * - `InvalidRequestError`: a condition type or operator the field does not
+ *   take.
+ * - Type error at `eb`: a `joined` alias the query lacks; Kysely reports it
+ *   deep in its builder types.
  */
-export const encodeBooleanScoreEntry = (key: string, value: boolean): string =>
-  `${key}:${value ? "true" : "false"}`;
-
-/**
- * `condition`, a score condition of the events source, over `s` and `ts`.
- * An observation-score condition is the union of the condition on `s` and on
- * `ts`: OR for an existence check (numeric operators, `any of`, boolean `=`),
- * AND for an exclusion (`none of`, boolean `<>`), since a score must be
- * missing at both levels (De Morgan), not at one.
- */
-export const lowerEventsScoreCondition = (
-  eb: ScoreAggregatesExpressionBuilder,
+export const lowerEventsScoreCondition = <R extends ScoreRelation>(
+  eb: ScoreAggregatesExpressionBuilder<NoInfer<R>>,
   condition: PredicateCondition,
+  joined: ReadonlyArray<R>,
 ): Condition => {
   const { field, column, relations } = scoreFieldOf(condition);
   if (condition.type === "null") {
-    return lowerNullOn(eb, relations[0], column, condition.op);
+    // A null condition reads its field's own level only.
+    const [relation] = joinedRelationsOf(
+      condition,
+      relations.slice(0, 1),
+      joined,
+    );
+    return lowerNullOn(eb, relation, column, condition.op);
   }
   const scoreCondition = scoreConditionOf(field, condition);
-  if (relations.length === 1) {
-    return lowerOn(eb, relations[0], scoreCondition);
+  const levels = joinedRelationsOf(condition, relations, joined);
+  if (levels.length === 1) {
+    return lowerOn(eb, levels[0], scoreCondition);
   }
   const exclusion =
     (scoreCondition.type === "categoryOptions" &&
       scoreCondition.op === "none of") ||
     (scoreCondition.type === "booleanObject" && scoreCondition.op === "<>");
-  const levels = relations.map((relation) =>
+  const conditions = levels.map((relation) =>
     ops.parens(lowerOn(eb, relation, scoreCondition)),
   );
-  return exclusion ? ops.and(levels) : ops.or(levels);
+  return exclusion ? ops.and(conditions) : ops.or(conditions);
 };
+
+/**
+ * `relations`, the score aggregates `condition` reads, narrowed to `joined`.
+ * Throws `QueryCompileError` for one missing from `joined` (a caller bug: the
+ * caller joins what its filters read).
+ */
+function joinedRelationsOf<R extends ScoreRelation>(
+  condition: PredicateCondition,
+  relations: ReadonlyArray<ScoreRelation>,
+  joined: ReadonlyArray<R>,
+): R[] {
+  return relations.map((relation) => {
+    if (!isJoined(joined, relation)) {
+      throw new QueryCompileError(
+        `'${condition.field.id}' reads the score aggregate '${relation}', which the query does not join.`,
+      );
+    }
+    return relation;
+  });
+}
+
+/** Whether `relation` is one of `joined`, narrowing it to their type. */
+function isJoined<R extends ScoreRelation>(
+  joined: ReadonlyArray<R>,
+  relation: ScoreRelation,
+): relation is R {
+  return joined.some((alias) => alias === relation);
+}
 
 /**
  * The score field `condition` names, with its {@link SCORE_FIELDS} entry.
@@ -198,11 +247,12 @@ function acceptedConditionsOf(field: PredicateSourceField): string {
  * `relation`. The left-joined score arrays are `[]`, never NULL, so `is null`
  * excludes every row and `is not null` is a no-op. Rendered as the events
  * list renders it, on the field's own aggregate only; becomes `empty` /
- * `notEmpty` once the events list compiles through this lowering too.
+ * `notEmpty` once the events list compiles through this lowering too. `R`:
+ * the joined aggregates, as in {@link lowerEventsScoreCondition}.
  */
-function lowerNullOn(
-  eb: ScoreAggregatesExpressionBuilder,
-  relation: ScoreRelation,
+function lowerNullOn<R extends ScoreRelation>(
+  eb: ScoreAggregatesExpressionBuilder<R>,
+  relation: R,
   column: keyof ScoreAggregateColumns,
   op: Extract<PredicateCondition, { type: "null" }>["op"],
 ): Condition {
@@ -213,10 +263,10 @@ function lowerNullOn(
   );
 }
 
-/** `condition` on the score aggregate `relation`. */
-function lowerOn(
-  eb: ScoreAggregatesExpressionBuilder,
-  relation: ScoreRelation,
+/** `condition` on the score aggregate `relation`, one of the joined `R`. */
+function lowerOn<R extends ScoreRelation>(
+  eb: ScoreAggregatesExpressionBuilder<R>,
+  relation: R,
   condition: ScoreCondition,
 ): Condition {
   switch (condition.type) {
@@ -247,20 +297,14 @@ function lowerOn(
     case "categoryOptions": {
       const matches = hasAny(
         eb.ref(`${relation}.score_categories`),
-        typedValue(
-          condition.value.map((value) => `${condition.field.key}:${value}`),
-          "Array(String)",
-        ),
+        scoreCategoryEntriesParam(condition.field.key, condition.value),
       );
       return condition.op === "none of" ? ops.not(matches) : matches;
     }
     case "booleanObject": {
       const matches = has(
         eb.ref(`${relation}.score_booleans`),
-        typedValue(
-          encodeBooleanScoreEntry(condition.field.key, condition.value),
-          "String",
-        ),
+        scoreBooleanEntryParam(condition.field.key, condition.value),
       );
       return condition.op === "<>" ? ops.not(matches) : matches;
     }
