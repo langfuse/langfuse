@@ -197,7 +197,9 @@ async function resolveAppResourceContext(
   };
 
   const { projectId, traceId, observationId } = payload;
-  if (!traceId || !observationId) return fallback;
+  // Trace-level scores have a traceId and no observationId. Still resolve
+  // service.name from the trace root instead of leaving it unknown.
+  if (!traceId) return fallback;
 
   try {
     type ObsRow = {
@@ -256,17 +258,30 @@ async function resolveAppResourceContext(
       }
     };
 
-    let current = await loadOne(observationId);
-    if (!current) return fallback;
-
-    const seen = new Set<string>();
-    while (current.id && !seen.has(current.id)) {
-      seen.add(current.id);
-      const parentId = current.parentObservationId;
-      if (!parentId) break;
-      const parent = await loadOne(parentId);
-      if (!parent) break;
-      current = parent;
+    let current: ObsRow | null = null;
+    if (observationId) {
+      current = await loadOne(observationId);
+      if (!current) return fallback;
+      const seen = new Set<string>();
+      while (current.id && !seen.has(current.id)) {
+        seen.add(current.id);
+        const parentId = current.parentObservationId;
+        if (!parentId) break;
+        const parent = await loadOne(parentId);
+        if (!parent) break;
+        current = parent;
+      }
+    } else {
+      const rows = byId ? [...byId.values()] : [];
+      current =
+        rows.find((row) => !row.parentObservationId) ??
+        rows.find(
+          (row) =>
+            !row.parentObservationId || !byId?.has(row.parentObservationId),
+        ) ??
+        rows[0] ??
+        null;
+      if (!current) return fallback;
     }
 
     // List rows never carry metadata. Read it from the root observation only.
@@ -1179,7 +1194,10 @@ export async function exportScoreOtlpEnrichment(
     try {
       const direct = await exportDirectOtlp(cfgWithTraces, enriched, appCtx);
       await markOk(payload.projectId);
-      return { costEmitted: allowCost || direct.costAccepted };
+      // Only a post that actually carried langfuse_cost_usd claims the run.
+      // allowCost means the caller offered it; a missing amount or an empty
+      // hub tree leaves it for a later score.
+      return { costEmitted: direct.costAccepted };
     } catch (directErr) {
       // Logs (or an earlier signal) already handed the collector the run cost.
       // Bridging or the next score would record that USD amount again.
@@ -1193,7 +1211,11 @@ export async function exportScoreOtlpEnrichment(
       const bridged = await exportViaBridge(enriched, cfgWithTraces);
       if (bridged) {
         await markOk(payload.projectId);
-        return { costEmitted: allowCost };
+        const bridgeCarriedCost =
+          allowCost &&
+          hasCostUsd(enriched.costUsd) &&
+          Boolean(cfg.signalLogs || signalTraces);
+        return { costEmitted: bridgeCarriedCost };
       }
       throw directErr;
     }
