@@ -300,7 +300,7 @@ const recordTraceDeleteBatchActionFailure = async (opts: {
       state: failTraceDeleteBatchActionState(currentState, {
         failureCount,
         finishedAt: new Date(),
-        log: `Trace delete batch action failed after ${failureCount} consecutive failures: ${errorMessage}. Delete the traces again to remove the ones that remain.`,
+        log: `Trace delete batch action failed after ${failureCount} consecutive failures. Delete the traces again to remove the ones that remain. Last error: ${errorMessage}`,
       }),
     });
     return;
