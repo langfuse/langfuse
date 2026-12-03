@@ -144,7 +144,9 @@ const DATE_WRAPPER_FNS = new Set([
 // compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
 // → `t:["b",2]` bind as two placeholders. A `Map` or plain object keys on its
 // entries in order, as the client sends it: `{ k: "a" }` and `{ k: "b" }` bind
-// as two placeholders.
+// as two placeholders. Sorting the entries would merge distinct values:
+// ClickHouse compares maps in entry order, so
+// `map('a', '1', 'b', '2') != map('b', '2', 'a', '1')`.
 function canonicalParamValue(value: unknown): string {
   if (value instanceof TypedParam) {
     return `typed:${canonicalParamValue(value.value)}`;
