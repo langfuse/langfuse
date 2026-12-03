@@ -34,7 +34,7 @@ function Tile({
     <button
       type="button"
       onClick={onClick}
-      className={`${optionClassName} flex h-13 items-center gap-2.5 px-3 font-medium`}
+      className={`${optionClassName} flex h-13 items-center gap-2.5 px-3 font-bold`}
     >
       <span className="bg-muted text-foreground-secondary flex size-7 shrink-0 items-center justify-center rounded-md">
         <Icon aria-hidden />
@@ -81,7 +81,7 @@ function OptionGrid({
             />
           </span>
           <span className="flex flex-col">
-            <span className="font-medium">{option.name}</span>
+            <span className="font-bold">{option.name}</span>
             <span className="text-muted-foreground line-clamp-2 min-h-9 text-xs">
               {option.description}
             </span>

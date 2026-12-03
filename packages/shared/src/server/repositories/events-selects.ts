@@ -555,6 +555,11 @@ export const observationByIdSelects = eventsRowFieldSelects(
   OBSERVATION_BY_ID_FIELDS,
 );
 
+/** One observation's identity: `id`, `trace_id`, `type`, `start_time`. */
+export const observationIdentitySelects = eventsRowFieldSelects(
+  orderedFieldKeys(["id", "traceId", "type", "startTime"]),
+);
+
 /**
  * Row-level event fields, keyed like the legacy builder's field sets. Select
  * them in `eventsFieldSetKeys` order: clustered reads align result blocks by

@@ -125,8 +125,23 @@ describe("widget filter search registry", () => {
         },
       ];
       const retainedText = filterStateToQueryText(retained, {}, registry);
-      expect(retainedText.skippedFilters).toEqual(retained);
-      expect(retainedText.skippedFilters[0]).toBe(retained[0]);
+      if (view === "observations" && version === "v2") {
+        expect(retainedText.skippedFilters).toEqual([]);
+        const numericResult = planCommit(
+          retainedText.text,
+          undefined,
+          registry,
+        );
+        expect(numericResult.status).toBe("committed");
+        if (numericResult.status === "committed")
+          expect(
+            partitionWidgetUiTableFiltersToView(view, numericResult.filters)
+              .mappedFilters,
+          ).toEqual(retained);
+      } else {
+        expect(retainedText.skippedFilters).toEqual(retained);
+        expect(retainedText.skippedFilters[0]).toBe(retained[0]);
+      }
       expect(planCommit("refund policy", undefined, registry).status).toBe(
         "invalid",
       );

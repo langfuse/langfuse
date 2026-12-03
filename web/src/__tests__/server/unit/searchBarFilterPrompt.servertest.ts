@@ -168,6 +168,14 @@ describe("buildFilterSystemPrompt", () => {
     expect(prompt).toContain(SCORE_COLUMNS.trace.boolean);
   });
 
+  it("documents numeric metadata filters only where metadata is numeric", () => {
+    const shape = '{"type":"numberObject","column":"metadata"';
+    expect(prompt).toContain(shape);
+    expect(
+      buildFilterSystemPrompt("2026-06-15T00:00:00.000Z", RULE_FIELD_REGISTRY),
+    ).not.toContain(shape);
+  });
+
   it("contains the refine RULES, but never the injected VALUES", () => {
     // The refinement rules ("KEEP every existing filter...", the worked
     // example) are instructions on HOW to use current filters, not the

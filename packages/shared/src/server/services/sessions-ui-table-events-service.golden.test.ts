@@ -2,6 +2,8 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { type FilterState } from "../../types";
+
 import {
   capturedQueries,
   clickhouseFormatAvailable,
@@ -40,6 +42,57 @@ describeWithClickhouse("golden: sessions simple aggregates family", () => {
       projectId: "golden-project",
       sessionId: "golden-session",
       filter: [],
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it.each([
+    {
+      name: "filter=traceName",
+      filter: [
+        {
+          type: "string",
+          column: "traceName",
+          operator: "=",
+          value: "golden-trace",
+        },
+      ],
+    },
+    {
+      name: "filter=observation",
+      filter: [
+        { type: "string", column: "name", operator: "=", value: "golden-obs" },
+        { type: "string", column: "level", operator: "=", value: "ERROR" },
+      ],
+    },
+  ] satisfies { name: string; filter: FilterState }[])(
+    "getSessionTracesFromEvents $name",
+    async ({ filter }) => {
+      await getSessionTracesFromEvents({
+        projectId: "golden-project",
+        sessionId: "golden-session",
+        filter,
+      });
+      expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+    },
+  );
+
+  it("getSessionTracesFromEvents limit=5", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [],
+      limit: 5,
+    });
+    expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
+  });
+
+  it("getSessionTracesFromEvents traceIds=[a,b]", async () => {
+    await getSessionTracesFromEvents({
+      projectId: "golden-project",
+      sessionId: "golden-session",
+      filter: [],
+      traceIds: ["golden-trace-a", "golden-trace-b"],
     });
     expect(normalizeCapturedQueries(capturedQueries)).toMatchSnapshot();
   });

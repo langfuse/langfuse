@@ -239,7 +239,7 @@ export function MultiQueryResultView({
           role="alert"
           className="bg-light-yellow shrink-0 px-4 py-2 text-xs"
         >
-          <p className="font-medium">
+          <p className="font-bold">
             Partial result · {result.failures.length} series failed
           </p>
           {result.failures.map((failure) => (

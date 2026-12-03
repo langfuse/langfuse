@@ -176,7 +176,7 @@ export function ChartTypePicker({
                 type={option.value}
                 className="h-10 w-16 [--color-primary:hsl(var(--chart-1))] [--primary:var(--chart-1)]"
               />
-              <span className="flex min-h-8 items-center justify-center text-xs leading-4 font-medium whitespace-normal">
+              <span className="flex min-h-8 items-center justify-center text-xs leading-4 font-bold whitespace-normal">
                 {option.label}
               </span>
               {value === option.value ? (

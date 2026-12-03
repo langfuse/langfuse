@@ -19,6 +19,13 @@ import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 export const selectTriggerClassName =
   "border-input bg-background placeholder:text-muted-foreground data-[placeholder]:text-muted-foreground disabled:bg-muted/50 flex h-8 w-full items-center justify-between gap-1 rounded-md border px-3 py-2 text-sm focus:border-foreground/40 focus:ring-foreground/10 focus:ring-3 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50";
 
+/**
+ * `selectTriggerClassName` with the hover fill of an outline button, for a
+ * plain `button` that opens a popover. Not for `Button`: its inset ring stays
+ * on keyboard focus.
+ */
+export const selectTriggerButtonClassName = `${selectTriggerClassName} hover:bg-accent hover:text-accent-foreground whitespace-nowrap transition-colors`;
+
 const Select = SelectPrimitive.Root;
 
 const SelectGroup = SelectPrimitive.Group;
