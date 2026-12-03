@@ -62,6 +62,7 @@ const EnvSchema = z.object({
     .default("development"),
   NEXTAUTH_URL: z.url().optional(),
   // Internal trace evals beta control; not a supported self-hosting configuration.
+  // Not read: trace evals run on every Langfuse Cloud project.
   LANGFUSE_TRACE_EVALS_ENABLED_PROJECT_IDS: z
     .string()
     .default("")

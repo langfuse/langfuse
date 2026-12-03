@@ -63,6 +63,7 @@ vi.mock(
 vi.mock("@/src/features/evals/v2/stores/createRuleSetupStore", () => ({
   buildSelectedSampleObject: () => null,
   createRuleSetupStore: () => createStore(() => ({ assignments: [] })),
+  findUnreadableAssignments: () => [],
 }));
 vi.mock("./EvaluatorMappingStep", () => ({
   EvaluatorMappingStep: () => <div />,

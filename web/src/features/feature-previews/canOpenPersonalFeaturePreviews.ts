@@ -17,7 +17,6 @@ export function canOpenPersonalFeaturePreviews({
       })) ||
     isLangfuseCloud ||
     session?.user?.v4BetaEnabled === true ||
-    isInternalViewEnabled(session) ||
-    session?.user?.featureFlags.traceTranscriptEvals === true
+    isInternalViewEnabled(session)
   );
 }

@@ -47,6 +47,7 @@
 # RBAC and entitlements
 /packages/shared/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
 /web/src/features/rbac/ @marksalpeter @jordibosch20 @Steffen911
+/web/src/features/rbac/components/
 /web/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/features/entitlements/ @marksalpeter @jordibosch20 @Steffen911
 /packages/shared/src/server/entitlements/ @marksalpeter @jordibosch20 @Steffen911
