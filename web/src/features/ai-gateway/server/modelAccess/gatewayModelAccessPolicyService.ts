@@ -117,7 +117,11 @@ export class GatewayModelAccessPolicyService {
       params.organizationId,
     );
 
-    if (params.existingConnectionCount === 0 && policies.length === 0) {
+    if (
+      params.existingConnectionCount === 0 &&
+      !policies.some(isOrgWidePolicy) &&
+      !policies.some((p) => p.name === GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME)
+    ) {
       await repo.create({
         organizationId: params.organizationId,
         name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
