@@ -45,6 +45,9 @@ import {
   deleteDatasetItemForApi,
 } from "@/src/features/datasets/server/publicDatasetService";
 
+// The worker's audit log relay copies the rows these tests stage into
+// `audit_logs` too, under the same ids. The ReplacingMergeTree collapses
+// those copies only when it merges parts, so queries read with FINAL.
 const queryAuditLogs = async (
   query: string,
   query_params: Record<string, string>,
@@ -179,7 +182,7 @@ describe("audit log staging", () => {
     });
 
     const stored = await queryAuditLogs(
-      "SELECT * EXCEPT inserted_at FROM audit_logs WHERE org_id = {orgId: String}",
+      "SELECT * EXCEPT inserted_at FROM audit_logs FINAL WHERE org_id = {orgId: String}",
       { orgId },
     );
     const byId = (a: Record<string, unknown>, b: Record<string, unknown>) =>
@@ -189,7 +192,7 @@ describe("audit log staging", () => {
     );
 
     const accessedTrace = await queryAuditLogs(
-      "SELECT id FROM audit_logs WHERE org_id = {orgId: String} AND has(resource_refs, {ref: String})",
+      "SELECT id FROM audit_logs FINAL WHERE org_id = {orgId: String} AND has(resource_refs, {ref: String})",
       { orgId, ref: traceRef },
     );
     expect(accessedTrace).toEqual([{ id: ids[1] }]);
@@ -369,7 +372,7 @@ describe("audit log staging", () => {
         format: "JSONEachRow",
       });
       const found = await queryAuditLogs(
-        "SELECT id FROM audit_logs WHERE org_id = {orgId: String} AND project_id = {projectId: String} AND has(resource_refs, {ref: String})",
+        "SELECT id FROM audit_logs FINAL WHERE org_id = {orgId: String} AND project_id = {projectId: String} AND has(resource_refs, {ref: String})",
         {
           orgId,
           projectId,
@@ -541,7 +544,7 @@ describe("audit log staging", () => {
       });
       expect(
         await queryAuditLogs(
-          "SELECT support_access FROM audit_logs WHERE org_id = {orgId: String}",
+          "SELECT support_access FROM audit_logs FINAL WHERE org_id = {orgId: String}",
           { orgId },
         ),
       ).toEqual([{ support_access: true }]);
