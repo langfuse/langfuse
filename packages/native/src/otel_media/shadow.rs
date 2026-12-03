@@ -2,7 +2,7 @@
 
 use jiter::Jiter;
 
-use super::data_uri::{find_data_uri_candidates, line_continues_base64};
+use super::data_uri::find_data_uri_candidates;
 use super::encoding::is_base64_character;
 use super::json::validate_json;
 use super::payload::{MediaEncoding, MediaSource};
@@ -143,7 +143,18 @@ fn continues_base64(uri: &str, after_line_break: &[u8]) -> bool {
     if escapes > 0 && next_line.get(escapes) != Some(&b'"') {
         return true;
     }
-    line_continues_base64(uri, next_line)
+    if !uri.ends_with('=') {
+        // With no terminal padding, even a short final line can supply more media bytes.
+        return next_line
+            .first()
+            .is_some_and(|&byte| is_base64_character(byte));
+    }
+    // A long base64-looking line stays ambiguous even after terminal padding.
+    next_line.first_chunk::<20>().is_some_and(|prefix| {
+        prefix
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
+    })
 }
 
 /// Skip whitespace, written literally or as a JSON escape.
@@ -192,8 +203,8 @@ mod tests {
 
     #[test]
     fn accepts_repeated_media_before_newlines_only_when_exact() {
-        let ts = r#"{"messages":[{"content":"hello"},{"content":"see data:image/png;base64,Kio=\ncaption see data:image/png;base64,Kio=\ncaption"}]}"#;
-        let rust = r#"{"messages":[{"content":"hello"},{"content":"see @@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@\ncaption see @@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@\ncaption"}]}"#;
+        let ts = r#"{"messages":[{"content":"hello"},{"content":"see data:image/png;base64,KioqKioqKioqKioqKioqKg==\ncaption see data:image/png;base64,KioqKioqKioqKioqKioqKg==\ncaption"}]}"#;
+        let rust = r#"{"messages":[{"content":"hello"},{"content":"see @@@langfuseMedia:type=image/png|id=vfi-Mj_Z8oLZbO3u4ycsiY|source=base64_data_uri@@@\ncaption see @@@langfuseMedia:type=image/png|id=vfi-Mj_Z8oLZbO3u4ycsiY|source=base64_data_uri@@@\ncaption"}]}"#;
 
         assert_eq!(mismatch_rule(ts, rust), Some(INLINE_MEDIA));
         assert_eq!(mismatch_rule(ts, ts), None);
@@ -202,9 +213,9 @@ mod tests {
 
     #[test]
     fn verifies_quoted_media_across_message_fields_against_the_entire_row() {
-        let uri = "data:image/png;base64,Kip="; // Same two bytes as canonical Kio=.
+        let uri = "data:image/png;base64,KioqKioqKioqKioqKioqKh=="; // Same bytes as the canonical Kg==.
         let reference =
-            "@@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@";
+            "@@@langfuseMedia:type=image/png|id=vfi-Mj_Z8oLZbO3u4ycsiY|source=base64_data_uri@@@";
         let ts = serde_json::json!({"messages":[
             {"content": format!("image=\"{uri}\"")},
             {"attachments":[{"items":[uri]}]}
@@ -214,20 +225,20 @@ mod tests {
 
         assert_eq!(mismatch_rule(&ts, &rust), Some(INLINE_MEDIA));
         assert_eq!(
-            mismatch_rule(&ts.replace("Kip=", "Kio="), &rust),
+            mismatch_rule(&ts.replace("Kh==", "Kg=="), &rust),
             Some(INLINE_MEDIA)
         );
         assert_eq!(mismatch_rule(&ts, &rust.replace("items", "parts")), None);
         assert_eq!(
-            mismatch_rule(&ts, &rust.replacen("id=mD", "id=xx", 1)),
+            mismatch_rule(&ts, &rust.replacen("id=vf", "id=xx", 1)),
             None
         );
     }
 
     #[test]
     fn does_not_explain_short_wrapped_base64_as_a_truncated_reference() {
-        let ts = r#"{"messages":[{"content":"see data:image/png;base64,QUJD\nREVG"}]}"#;
-        let rust = r#"{"messages":[{"content":"see @@@langfuseMedia:type=image/png|id=tdQEXD9Gb6kf4sxqvnkjKh|source=base64_data_uri@@@\nREVG"}]}"#;
+        let ts = r#"{"messages":[{"content":"see data:image/png;base64,QUJDQUJDQUJDQUJDQUJDQUJD\nREVG"}]}"#;
+        let rust = r#"{"messages":[{"content":"see @@@langfuseMedia:type=image/png|id=3Vx8O2ngn37jSc5VK1QH_l|source=base64_data_uri@@@\nREVG"}]}"#;
 
         for tail in [
             "REVG",
@@ -248,9 +259,9 @@ mod tests {
 
     #[test]
     fn explains_inline_media_in_any_shape_only_when_the_reference_derives_from_it() {
-        let uri = "data:image/png;base64,Kio=";
+        let uri = "data:image/png;base64,KioqKioqKioqKioqKioqKg==";
         let reference =
-            "@@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@";
+            "@@@langfuseMedia:type=image/png|id=vfi-Mj_Z8oLZbO3u4ycsiY|source=base64_data_uri@@@";
         let arguments = serde_json::json!({"image": uri, "note": "x"}).to_string();
         for ts in [
             // A root array, with the URI in quoted text.
@@ -267,7 +278,7 @@ mod tests {
             let rust = ts.replace(uri, reference);
             assert_eq!(mismatch_rule(&ts, &rust), Some(INLINE_MEDIA), "{ts}");
             for changed in [
-                rust.replace("id=mD", "id=xx"),
+                rust.replace("id=vf", "id=xx"),
                 rust.replace("type=image/png", "type=image/jpeg"),
                 rust.replace(reference, &format!("{reference} ")),
                 format!("{rust} "),
@@ -277,28 +288,31 @@ mod tests {
             // Rust referenced only the first half of the media body.
             let truncated = ts.replace(
                 uri,
-                "@@@langfuseMedia:type=image/png|id=tdQEXD9Gb6kf4sxqvnkjKh|source=base64_data_uri@@@REVG",
+                "@@@langfuseMedia:type=image/png|id=3Vx8O2ngn37jSc5VK1QH_l|source=base64_data_uri@@@REVG",
             );
-            let whole = ts.replace(uri, "data:image/png;base64,QUJDREVG");
+            let whole = ts.replace(uri, "data:image/png;base64,QUJDQUJDQUJDQUJDQUJDQUJDREVG");
             assert_eq!(mismatch_rule(&whole, &truncated), None, "{truncated}");
         }
     }
 
     #[test]
     fn explains_one_replaced_uri_only_at_a_media_boundary() {
-        let replaced = "data:image/png;base64,Kio=";
-        let kept = "data:image/png;base64,QUJD";
+        let replaced = "data:image/png;base64,KioqKioqKioqKioqKioqKg==";
+        let kept = "data:image/png;base64,QUJDQUJDQUJDQUJDQUJDQUJD";
         let ts =
             serde_json::json!([{"text": format!("a \"{replaced}\" b \"{kept}\"")}]).to_string();
         let reference =
-            "@@@langfuseMedia:type=image/png|id=mDmHAz8OEXAR5THcM62bsV|source=base64_data_uri@@@";
+            "@@@langfuseMedia:type=image/png|id=vfi-Mj_Z8oLZbO3u4ycsiY|source=base64_data_uri@@@";
 
         assert_eq!(
             mismatch_rule(&ts, &ts.replace(replaced, reference)),
             Some(INLINE_MEDIA)
         );
         // A header of any length the ingestion parser accepts.
-        let long = format!("data:image/png;name={};base64,Kio=", "a".repeat(600));
+        let long = format!(
+            "data:image/png;name={};base64,KioqKioqKioqKioqKioqKg==",
+            "a".repeat(600)
+        );
         let (_, long_reference) = super::inline_data_uri(long.as_bytes()).expect("a data URI");
         assert_eq!(
             mismatch_rule(

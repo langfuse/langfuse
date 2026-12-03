@@ -27,6 +27,7 @@ export type MediaInvalidReason =
 
 export type MediaIgnoredReason =
   | "implausible_data_uri_prefix"
+  | "placeholder_image"
   | "unsupported_content_type";
 
 export type MediaPayloadCandidate = {
@@ -372,6 +373,13 @@ function findDataUris(value: string): DataUriOccurrence[] {
         status: "invalid",
         reason: "invalid_base64_length",
       });
+    } else if (isPlaceholderImage(contentType, base64Data)) {
+      occurrences.push({
+        start,
+        end,
+        status: "ignored",
+        reason: "placeholder_image",
+      });
     } else {
       occurrences.push({
         start,
@@ -393,9 +401,22 @@ function findDataUris(value: string): DataUriOccurrence[] {
 }
 
 /**
+ * Whether `base64Data` is too short to be an image: a few bytes labelled as one
+ * are a placeholder or an example, not an attachment. Other types can be that short.
+ */
+function isPlaceholderImage(contentType: string, base64Data: string): boolean {
+  const smallestImageBytes = 16;
+  return (
+    contentType.startsWith("image/") &&
+    Math.floor((base64Data.replace(/=+$/, "").length * 3) / 4) <
+      smallestImageBytes
+  );
+}
+
+/**
  * Whether the base64 that ends at `end` wraps onto the next line: its line ends
  * there, and the next line starts with a long base64 run or a shorter one that
- * ends in padding. A line break counts whether it is a character or still
+ * padding completes. A line break counts whether it is a character or still
  * written as a JSON escape.
  */
 function wrapsOntoNextLine(value: string, end: number): boolean {
@@ -428,7 +449,16 @@ function wrapsOntoNextLine(value: string, end: number): boolean {
   ) {
     run += 1;
   }
-  return run === longRun || (run > 0 && value.charCodeAt(cursor + run) === 61);
+  if (run === longRun) return true;
+  // A shorter run is the last line when padding completes its final base64 group.
+  let padding = 0;
+  while (value.charCodeAt(cursor + run + padding) === 61) padding += 1;
+  return (
+    run > 0 &&
+    (padding === 1 || padding === 2) &&
+    (run + padding) % 4 === 0 &&
+    !isBase64Character(value.charCodeAt(cursor + run + padding))
+  );
 }
 
 /**

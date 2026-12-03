@@ -17,11 +17,12 @@
 //!   Sibling fields identify the body and MIME type (see `provider_shapes` for raw
 //!   JSON and `normalized_shapes` for normalized values).
 //!
+//! A Data URI stays inline when its base64 wraps onto the next line, since the line
+//! is only part of the attachment, and when it labels fewer than 16 bytes as an image.
+//!
 //! Both forms can also occur in JSON stored inside strings, within `scanner`'s
 //! embedded-JSON nesting limit. Beyond that limit, only unambiguous Data URI text
-//! is extracted. A Data URI found only by decoding such a string, one the TypeScript
-//! path keeps inline, is extracted when it certainly ends where it appears to and,
-//! for an image, holds more than a few bytes.
+//! is extracted.
 //!
 //! Early extraction inspects the payload locations selected by `rules`. Arbitrary
 //! base64-looking strings outside recognized provider objects stay inline, as do

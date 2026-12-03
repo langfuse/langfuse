@@ -287,7 +287,7 @@ function intAttribute(key: string, value: number) {
 function buildResourceSpans(
   options: { separateTraces?: boolean } = {},
 ): ResourceSpan[] {
-  const imageDataUri = `data:image/png;base64,${Buffer.from("small-image").toString("base64")}`;
+  const imageDataUri = `data:image/png;base64,${Buffer.from("small-image-data").toString("base64")}`;
   const commonAttributes = [
     stringAttribute("langfuse.observation.type", "generation"),
     stringAttribute("langfuse.observation.model.name", "gpt-4o-mini"),
@@ -3214,7 +3214,7 @@ describe(
               observationId: FIRST_SPAN_ID,
               field: "input",
               contentType: "image/png",
-              contentBase64: Buffer.from("small-image").toString("base64"),
+              contentBase64: Buffer.from("small-image-data").toString("base64"),
               origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
             }),
             expect.objectContaining({
@@ -3223,7 +3223,7 @@ describe(
               observationId: undefined,
               field: "input",
               contentType: "image/png",
-              contentBase64: Buffer.from("small-image").toString("base64"),
+              contentBase64: Buffer.from("small-image-data").toString("base64"),
               origin: MediaAssociationOrigin.INGESTION_MEDIA_EXTRACTION,
             }),
             expect.objectContaining({

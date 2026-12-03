@@ -131,12 +131,41 @@ describe("transformMediaPayload", () => {
       expect(processCandidate).not.toHaveBeenCalled();
 
       // A caption on the next line does not continue the media.
-      const captioned = `see data:image/png;base64,${firstLine}${rest}${lineBreak}the end`;
-      expect((await transformMediaPayload(captioned, params)).value).toBe(
-        `see ${MEDIA_REFERENCE}${lineBreak}the end`,
-      );
+      for (const caption of ["the end", "width=100"]) {
+        const captioned = `see data:image/png;base64,${firstLine}${rest}${lineBreak}${caption}`;
+        expect((await transformMediaPayload(captioned, params)).value).toBe(
+          `see ${MEDIA_REFERENCE}${lineBreak}${caption}`,
+        );
+      }
     },
   );
+
+  it("keeps an image data URI under 16 bytes inline", async () => {
+    const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+    const onIgnoredCandidate = vi.fn();
+    const params = {
+      processCandidate,
+      onInvalidCandidate: vi.fn(),
+      onIgnoredCandidate,
+      onDetectionPath: vi.fn(),
+    };
+    const placeholder = `see data:image/png;base64,${Buffer.alloc(15).toString("base64")} end`;
+
+    expect((await transformMediaPayload(placeholder, params)).value).toBe(
+      placeholder,
+    );
+    expect(processCandidate).not.toHaveBeenCalled();
+    expect(onIgnoredCandidate).toHaveBeenCalledWith(
+      "data_uri",
+      "placeholder_image",
+    );
+
+    // The size floor applies to images only.
+    expect(
+      (await transformMediaPayload("data:text/plain;base64,aGk", params)).value,
+    ).toBe(MEDIA_REFERENCE);
+    expect(processCandidate).toHaveBeenCalledOnce();
+  });
 
   it.each([true, false])(
     "processes inline media between references (upload succeeds: %s)",

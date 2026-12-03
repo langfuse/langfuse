@@ -364,7 +364,7 @@ mod tests {
             "type": "base64",
             "media_type": "image/png",
             "data": BASE64.encode(b"provider"),
-            "sibling": data_uri(b"sibling"),
+            "sibling": data_uri(b"a sibling data uri"),
         });
         let mut registry = Vec::new();
 
@@ -377,7 +377,10 @@ mod tests {
             .as_str()
             .unwrap()
             .starts_with(super::super::rules::MEDIA_REFERENCE_PREFIX));
-        assert_eq!(value["sibling"], Value::from(data_uri(b"sibling")));
+        assert_eq!(
+            value["sibling"],
+            Value::from(data_uri(b"a sibling data uri"))
+        );
     }
 
     #[test]
@@ -408,7 +411,7 @@ mod tests {
 
     #[test]
     fn repeated_media_keeps_distinct_occurrences_across_raw_and_embedded_strings() {
-        let uri = data_uri(b"same content");
+        let uri = data_uri(b"the same content");
         let escaped = uri.replacen("data:", r"\u0064ata:", 1);
         let mut value = json!([
             format!("{uri} {uri}"),
@@ -427,7 +430,7 @@ mod tests {
     fn extracts_small_inline_media_between_existing_references() {
         let first = "@@@langfuseMedia:type=image/png|id=first|source=bytes@@@";
         let last = "@@@langfuseMedia:type=image/png|id=last|source=bytes@@@";
-        let uri = data_uri(b"tiny");
+        let uri = data_uri(b"tiny inline image");
         let escaped = uri.replacen("data:", r"\u0064ata:", 1);
         for (source, inline) in [
             (format!("{first} caption {uri} {last}"), uri),
@@ -440,7 +443,7 @@ mod tests {
             let mut registry = Vec::new();
             extract_normalized_media(&mut value, &mut registry).unwrap();
             assert_eq!(registry.len(), 1);
-            assert_eq!(registry[0].decode().unwrap(), b"tiny");
+            assert_eq!(registry[0].decode().unwrap(), b"tiny inline image");
             assert_eq!(
                 value.as_str().unwrap(),
                 source.replace(&inline, &registry[0].reference()),
@@ -472,17 +475,19 @@ mod tests {
 
     #[test]
     fn surrogate_text_survives_media_replacement() {
-        let mut text = Value::parse(r#""\ud800 data:image/png;base64,aGk= \udfff""#).unwrap();
+        let mut text =
+            Value::parse(r#""\ud800 data:image/png;base64,YSAxNi1ieXRlIHNhbXBsZQ== \udfff""#)
+                .unwrap();
         let mut registry = Vec::new();
         extract_normalized_media(&mut text, &mut registry).unwrap();
         assert_eq!(registry.len(), 1);
-        assert_eq!(registry[0].decode().unwrap(), b"hi");
+        assert_eq!(registry[0].decode().unwrap(), b"a 16-byte sample");
         assert_eq!(
             text.to_json_string(),
             format!(r#""\ud800 {} \udfff""#, registry[0].reference())
         );
 
-        let source = r#""data:image/png;name=\ud800;base64,aGk=""#;
+        let source = r#""data:image/png;name=\ud800;base64,YSAxNi1ieXRlIHNhbXBsZQ==""#;
         let mut text = Value::parse(source).unwrap();
         registry.clear();
         extract_normalized_media(&mut text, &mut registry).unwrap();
@@ -521,8 +526,8 @@ mod tests {
             EarlyMediaError::RandomnessUnavailable,
             EarlyMediaError::InvalidEditPlan { entry: 0 },
         ] {
-            let original = r#"{"image":"data:image/png;base64,aGk=","type":"file","mediaType":"image/png","data":"b2s="}"#;
-            let uri = "data:image/png;base64,aGk=";
+            let original = r#"{"image":"data:image/png;base64,YSAxNi1ieXRlIHNhbXBsZQ==","type":"file","mediaType":"image/png","data":"b2s="}"#;
+            let uri = "data:image/png;base64,YSAxNi1ieXRlIHNhbXBsZQ==";
             let mut value = json!([uri, original, uri]);
             let mut registry = Vec::new();
             let recorder = CapturingRecorder::default();
@@ -558,14 +563,14 @@ mod tests {
         // with a second URI, as a document and under one and two further JSON string layers.
         for header in [r"name=\u00e9", r"name=\\path", r"name=\ud800"] {
             for (sibling, bodies) in [
-                ("", vec![b"hi".as_slice()]),
+                ("", vec![b"a 16-byte sample".as_slice()]),
                 (
-                    r#", "other":"data:image/png;base64,b2s= ""#,
-                    vec![b"hi".as_slice(), b"ok"],
+                    r#", "other":"data:image/png;base64,YW5vdGhlciAxNiBieXRlcw== ""#,
+                    vec![b"a 16-byte sample".as_slice(), b"another 16 bytes"],
                 ),
             ] {
                 let mut source = format!(
-                    r#"{{"value":"\ud800 data:image/png;{header};base64,aGk= "{sibling}}}"#
+                    r#"{{"value":"\ud800 data:image/png;{header};base64,YSAxNi1ieXRlIHNhbXBsZQ== "{sibling}}}"#
                 );
                 for _ in 0..3 {
                     rows.push((source.clone(), bodies.clone()));
@@ -573,7 +578,7 @@ mod tests {
                 }
             }
         }
-        let small_uri = data_uri(b"tiny");
+        let small_uri = data_uri(b"tiny inline image");
         let small_provider = BASE64.encode(b"small-provider");
         rows.extend([
             // Media below the early size cutoff, as a Data URI and in a provider object.
@@ -581,22 +586,22 @@ mod tests {
                 format!(
                     r#"{{"uri":"{small_uri}","provider":{{"type":"file","mediaType":"image/png","data":"{small_provider}"}}}}"#
                 ),
-                vec![b"tiny".as_slice(), b"small-provider"],
+                vec![b"tiny inline image".as_slice(), b"small-provider"],
             ),
             // The string holding the URI cannot be decoded as part of the embedded document.
             (
-                r#"{"value":"\ud800 data:image/png;base64,aGk="}"#.to_owned(),
-                vec![b"hi".as_slice()],
+                r#"{"value":"\ud800 data:image/png;base64,YSAxNi1ieXRlIHNhbXBsZQ=="}"#.to_owned(),
+                vec![b"a 16-byte sample".as_slice()],
             ),
             // The `data:` marker is spelled with a Unicode escape.
             (
-                r#"{"image":"\u0064ata:image/png;base64,aGk="}"#.to_owned(),
-                vec![b"hi".as_slice()],
+                r#"{"image":"\u0064ata:image/png;base64,YSAxNi1ieXRlIHNhbXBsZQ=="}"#.to_owned(),
+                vec![b"a 16-byte sample".as_slice()],
             ),
             // Text that looks like JSON but is not valid JSON.
             (
-                r#"{"broken":data:image/png;base64,aGk=}"#.to_owned(),
-                vec![b"hi".as_slice()],
+                r#"{"broken":data:image/png;base64,YSAxNi1ieXRlIHNhbXBsZQ==}"#.to_owned(),
+                vec![b"a 16-byte sample".as_slice()],
             ),
         ]);
 
@@ -643,7 +648,7 @@ mod tests {
 
     #[test]
     fn uses_data_uri_metadata_inside_provider_values() {
-        let data_uri = data_uri(b"provider-uri");
+        let data_uri = data_uri(b"provider data uri");
         let mut value = json!({
             "type": "file",
             "mediaType": "image/jpeg",
@@ -721,61 +726,45 @@ mod tests {
     }
 
     #[test]
-    fn keeps_an_image_literal_that_cannot_be_an_image_inline_where_typescript_does() {
+    fn keeps_an_image_of_a_few_bytes_inline() {
         let literal = "data:image/png;base64,aGk";
         let quoted = format!(r#"set src to "{literal}" in the example"#);
         let document = |content: &str| serde_json::json!({ "content": content }).to_string();
-        for text in [
-            // As written, an escaped quote follows the literal.
-            document(&quoted),
-            // The letter of an escaped line break precedes it.
-            document(&format!("example:\n{literal}")),
-            // It is a whole value of a document that another document holds in a string.
-            document(&document(literal)),
+        for original in [
+            // In a plain string.
+            Value::from(quoted.clone()),
+            // In a document held in a string: a quoted example, and a whole value.
+            Value::from(document(&quoted)),
+            Value::from(document(literal)),
+            // Nested in an object value.
+            json!({ "messages": [{ "content": literal }] }),
         ] {
-            let mut value = Value::from(text.clone());
+            let mut value = original.clone();
             let mut registry = Vec::new();
             extract_normalized_media(&mut value, &mut registry).expect("extract media");
-            assert_eq!(registry.len(), 0, "{text}");
-            assert_eq!(value.as_str().unwrap(), text);
+            assert_eq!(registry.len(), 0, "{}", original.to_json_string());
+            assert_eq!(value, original);
         }
 
-        // Long enough to be an image, whatever its bytes.
+        // Sixteen bytes are enough for an image, and other types can be shorter.
         let png = data_uri(&[7; 16]);
-        for (text, uri, body) in [
-            (
-                document(&quoted.replace(literal, &png)),
-                png.as_str(),
-                vec![7; 16],
-            ),
-            // Not an image.
-            (
-                document(&quoted.replace("image/png", "text/plain")),
-                "data:text/plain;base64,aGk",
-                b"hi".to_vec(),
-            ),
-            // TypeScript replaces the literal where it reads the string as written,
-            (document(literal), literal, b"hi".to_vec()),
-            // and where a provider media shape makes it parse the document.
-            (
-                serde_json::json!([
-                    {"type": "base64", "media_type": "image/png", "data": PNG},
-                    {"type": "text", "text": quoted},
-                ])
-                .to_string(),
-                literal,
-                b"hi".to_vec(),
-            ),
-        ] {
-            let mut value = Value::from(text.clone());
-            let mut registry = Vec::new();
-            extract_normalized_media(&mut value, &mut registry).expect("extract media");
-            let bodies = registry
-                .iter()
-                .map(|media| media.decode().unwrap())
-                .collect::<Vec<_>>();
-            assert!(bodies.contains(&body), "{text}");
-            assert!(!value.as_str().unwrap().contains(uri), "{text}");
+        let plain = "data:text/plain;base64,aGk";
+        for (uri, body) in [(png.as_str(), vec![7; 16]), (plain, b"hi".to_vec())] {
+            for text in [
+                quoted.replace(literal, uri),
+                document(&quoted.replace(literal, uri)),
+                document(uri),
+            ] {
+                let mut value = Value::from(text.clone());
+                let mut registry = Vec::new();
+                extract_normalized_media(&mut value, &mut registry).expect("extract media");
+                assert_eq!(registry.len(), 1, "{text}");
+                assert_eq!(registry[0].decode().unwrap(), body, "{text}");
+                assert_eq!(
+                    value.as_str().unwrap(),
+                    text.replace(uri, &registry[0].reference())
+                );
+            }
         }
     }
 

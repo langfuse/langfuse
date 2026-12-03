@@ -86,7 +86,11 @@ pub(super) fn parse_data_uri(value: &str, mut start: usize) -> Option<ParsedData
         valid = false;
     }
     let encoded = &value[data_start..end];
-    let valid = (valid && !encoded.is_empty() && encoded.len() % 4 != 1).then_some(content_type);
+    let valid = (valid
+        && !encoded.is_empty()
+        && encoded.len() % 4 != 1
+        && !is_placeholder_image(content_type, encoded))
+    .then_some(content_type);
     Some(ParsedDataUri { start, end, valid })
 }
 
@@ -113,44 +117,17 @@ pub(super) fn find_data_uri_candidates(value: &str) -> Vec<(Range<usize>, &str)>
     candidates
 }
 
-/// Whether a Data URI whose line ends right after it has certainly ended there.
-/// Base64 can wrap across lines, so `after` may hold more of the same attachment.
-/// Spaces and tabs may trail the URI before the line break.
-pub(super) fn ends_before(uri: &str, after: &str) -> bool {
-    let after = after.trim_start_matches([' ', '\t']).as_bytes();
-    !matches!(after.first(), Some(b'\n' | b'\r'))
-        || !line_continues_base64(uri, after.trim_ascii_start())
-}
-
-/// Whether `next_line` can continue the base64 of `uri`, which ended at a line break.
-pub(super) fn line_continues_base64(uri: &str, next_line: &[u8]) -> bool {
-    if !uri.ends_with('=') {
-        // With no terminal padding, even a short final line can supply more media bytes.
-        return next_line
-            .first()
-            .is_some_and(|&byte| is_base64_character(byte));
-    }
-    // A long base64-looking line stays ambiguous even after terminal padding.
-    next_line.first_chunk::<20>().is_some_and(|prefix| {
-        prefix
-            .iter()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
-    })
-}
-
-/// Whether the payload of `uri` is long enough to be an image. A few bytes labelled
-/// as an image are a placeholder or an example; other types can be that short.
-pub(super) fn can_hold_file(content_type: &str, uri: &str) -> bool {
+/// Whether `encoded` is too short to be an image: a few bytes labelled as one are a
+/// placeholder or an example, not an attachment. Other types can be that short.
+fn is_placeholder_image(content_type: &str, encoded: &str) -> bool {
     const SMALLEST_IMAGE_BYTES: usize = 16;
-    !content_type.starts_with("image/")
-        || uri.split_once(BASE64_MARKER).is_some_and(|(_, payload)| {
-            payload.trim_end_matches('=').len() * 3 / 4 >= SMALLEST_IMAGE_BYTES
-        })
+    content_type.starts_with("image/")
+        && encoded.trim_end_matches('=').len() * 3 / 4 < SMALLEST_IMAGE_BYTES
 }
 
 /// Whether the base64 of a Data URI wraps onto the next line, given the text `after`
 /// it: the URI's line ends there, and the next line starts with a long base64 run or
-/// a shorter one that ends in padding. Such a URI is one line of a larger attachment.
+/// a shorter one that padding completes. Such a URI is one line of a larger attachment.
 /// A line break counts whether it is a character or still written as a JSON escape.
 pub(super) fn wraps_onto_next_line(after: &[u8]) -> bool {
     const LONG_RUN: usize = 20;
@@ -177,7 +154,20 @@ pub(super) fn wraps_onto_next_line(after: &[u8]) -> bool {
         .take(LONG_RUN)
         .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/'))
         .count();
-    run == LONG_RUN || (run > 0 && next_line.get(run) == Some(&b'='))
+    if run == LONG_RUN {
+        return true;
+    }
+    // A shorter run is the last line when padding completes its final base64 group.
+    let padding = next_line[run..]
+        .iter()
+        .take_while(|&&byte| byte == b'=')
+        .count();
+    run > 0
+        && matches!(padding, 1 | 2)
+        && (run + padding) % 4 == 0
+        && !next_line
+            .get(run + padding)
+            .is_some_and(|&byte| is_base64_character(byte))
 }
 
 /// The letter and length of a JSON whitespace escape (`\n`, `\r` or `\t`) that starts
