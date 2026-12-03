@@ -39,6 +39,7 @@ const permissionsColumn = createTextTableColumn<
       "What the key is allowed to do. Permissions are set when the key is created.",
     href: "https://langfuse.com/docs/administration/rbac#api-key-permissions",
   },
+  size: 140,
   enableResizing: false,
   mapValue: (role) => (role ? apiKeyRoleDisplay(role).name : undefined),
   tooltip: ({ row }) => apiKeyRoleDisplay(row.original.role).description,
@@ -189,7 +190,6 @@ type ApiKeySettingsTableProps = Pick<
   onDelete: (apiKey: ApiKeySettingsTableRow) => void;
   search: { value: string; onChange: (value: string) => void };
   gatewayKeyFilter?: GatewayKeyFilter;
-  /** Shows each key's permissions; on where they can be chosen when creating a key. */
   showPermissions: boolean;
 };
 
