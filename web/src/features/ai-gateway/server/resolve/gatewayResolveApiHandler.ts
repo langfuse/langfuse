@@ -14,7 +14,6 @@ import {
 import { GatewayResolveError, GatewayResolveService } from "./resolveService";
 
 export async function gatewayResolveApiHandler({
-  req,
   res,
   fastHashedSecretKey,
   apiFormat,
@@ -37,20 +36,7 @@ export async function gatewayResolveApiHandler({
     // rate-limit rejection still wins, since `resolve` awaits pricing later.
     const pricing = service.findPricing(context);
     await enforceGatewayRateLimits({ context, requestBytes });
-    const capabilitiesHeader = req.headers["langfuse-gateway-capabilities"];
-    const capabilities = Array.isArray(capabilitiesHeader)
-      ? capabilitiesHeader.join(",")
-      : (capabilitiesHeader ?? "");
-    const supportsGroupSpendLimits = capabilities
-      .split(",")
-      .map((capability) => capability.trim())
-      .includes("group-spend-limits");
-    const result = await service.resolve({
-      context,
-      apiFormat,
-      pricing,
-      supportsGroupSpendLimits,
-    });
+    const result = await service.resolve({ context, apiFormat, pricing });
     return res.status(200).json(GatewayResolveResponseSchema.parse(result));
   } catch (error) {
     if (error instanceof GatewayRateLimitError) {
