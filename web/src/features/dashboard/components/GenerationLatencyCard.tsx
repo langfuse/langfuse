@@ -1,4 +1,3 @@
-/* eslint-disable @repo/no-style-props */
 import { type FilterState, getGenerationLikeTypes } from "@langfuse/shared";
 import {
   extractTimeSeriesData,
@@ -21,7 +20,7 @@ import { useMemo } from "react";
 
 export const GenerationLatencyCard = ({
   actions,
-  className,
+  fillHeight,
   projectId,
   globalFilterState,
   agg,
@@ -34,7 +33,8 @@ export const GenerationLatencyCard = ({
   sync,
 }: {
   actions?: DataCardActions;
-  className?: string;
+  /** When false (content-height presets), the card grows with content; otherwise it fills the grid cell. */
+  fillHeight?: boolean;
   projectId: string;
   globalFilterState: FilterState;
   agg: DashboardDateRangeAggregationOption;
@@ -158,7 +158,7 @@ export const GenerationLatencyCard = ({
   );
 
   return (
-    <div className={className}>
+    <div className={fillHeight ? "h-full" : "min-h-full"}>
       <WidgetChartCard
         chartType="LINE_TIME_SERIES"
         actions={actions}

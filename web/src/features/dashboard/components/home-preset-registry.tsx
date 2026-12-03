@@ -195,7 +195,7 @@ const HOME_PRESETS: Record<
   "home-generation-latency": (ctx) => (
     <GenerationLatencyCard
       actions={ctx.actions}
-      className={ctx.className}
+      fillHeight={ctx.className === "h-full"}
       projectId={ctx.projectId}
       agg={ctx.agg}
       globalFilterState={ctx.globalFilterState}
