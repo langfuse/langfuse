@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -68,6 +69,7 @@ it("offers no retired gecko models for Google connections", () => {
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
@@ -77,6 +79,51 @@ it("offers no retired gecko models for Google connections", () => {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers only embedding models a connection can serve, and the saved one under its own connection", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    baseURL: string | null,
+    customModels: string[] = [],
+  ) => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  });
+  const openAIDefaults = [
+    "text-embedding-3-small",
+    "text-embedding-3-large",
+    "text-embedding-ada-002",
+  ];
+  const groups = topicProviderGroups(
+    [
+      connection("OpenAI", "openai", null),
+      connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+      connection("DeepSeek", "openai", "https://api.deepseek.com/v1", [
+        "deepseek-chat",
+      ]),
+      connection("Lookalike", "openai", "https://api.openai.com.example/v1"),
+      connection("Azure", "azure", "https://acme.openai.azure.com/openai", [
+        "acme-vectors",
+      ]),
+      connection("Anthropic", "anthropic", null, ["claude-custom"]),
+      connection("TypeSafe", "typesafe", null, ["typesafe-custom"]),
+      connection("Amazon Bedrock", "bedrock", null),
+    ],
+    "embedding",
+    { provider: "DeepSeek", model: "text-embedding-3-small" },
+  );
+  expect(groups).toEqual([
+    ["OpenAI", openAIDefaults],
+    ["OpenAI EU", openAIDefaults],
+    ["DeepSeek", ["text-embedding-3-small", "deepseek-chat"]],
+    ["Azure", ["acme-vectors"]],
+  ]);
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {
