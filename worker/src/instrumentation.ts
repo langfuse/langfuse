@@ -105,3 +105,5 @@ const sdk = new NodeSDK({
 });
 
 sdk.start();
+
+export const shutdownInstrumentation = () => sdk.shutdown();
