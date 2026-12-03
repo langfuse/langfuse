@@ -61,6 +61,11 @@ vi.mock(
   }),
 );
 
+vi.mock("../../features/evaluation/evalService", () => ({
+  createEvalJobs: vi.fn(),
+  evaluate: vi.fn(),
+}));
+
 // Mock logger and span
 vi.mock("@langfuse/shared/src/server", async () => {
   const getQueueInstance = vi.fn().mockReturnValue({
@@ -225,6 +230,7 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
           observationS3Path,
         },
         executionType: "LLM_AS_JUDGE",
+        isRetry: false,
       });
     });
 
@@ -746,6 +752,9 @@ describe("llmAsJudgeExecutionQueueProcessor", () => {
       expect(mockSpan.setAttribute).toHaveBeenCalledWith(
         "messaging.bullmq.job.input.retryBaggage.attempt",
         3,
+      );
+      expect(processEval).toHaveBeenCalledWith(
+        expect.objectContaining({ isRetry: true }),
       );
     });
 

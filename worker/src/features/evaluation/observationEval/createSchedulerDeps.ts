@@ -18,37 +18,23 @@ import { type ObservationEvalSchedulerDeps } from "./types";
 export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDeps {
   return {
     upsertJobExecution: async (params) => {
-      const {
-        id,
-        projectId,
-        jobConfigurationId,
-        jobInputTraceId,
-        jobInputObservationId,
-        jobTemplateId,
-        status,
-      } = params;
-
-      const jobExecution = await prisma.jobExecution.upsert({
-        where: {
-          id,
-          projectId,
-        },
-        create: {
-          id,
-          projectId,
-          jobConfigurationId,
-          jobInputTraceId,
-          jobInputObservationId,
-          jobTemplateId,
-          status,
+      const { id, projectId } = params;
+      const { count } = await prisma.jobExecution.createMany({
+        data: {
+          ...params,
+          status: "PENDING",
           startTime: new Date(),
         },
-        update: {
-          status,
-        },
+        skipDuplicates: true,
       });
+      if (count > 0) return { id };
 
-      return { id: jobExecution.id };
+      // An earlier delivery may have persisted the execution before enqueue failed.
+      const existing = await prisma.jobExecution.findUnique({
+        where: { id, projectId },
+        select: { status: true },
+      });
+      return existing?.status === "PENDING" ? { id } : null;
     },
 
     uploadObservationToS3: async (params) => {
@@ -71,6 +57,7 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
 
     enqueueEvalJob: async (params) => {
       const shardingKey = `${params.projectId}-${params.jobExecutionId}`;
+      const options = { delay: params.delay, jobId: params.jobExecutionId };
       const payload = {
         type: "observation" as const,
         projectId: params.projectId,
@@ -105,7 +92,7 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
             timestamp: new Date(),
             payload,
           },
-          { delay: params.delay },
+          options,
         );
         return;
       }
@@ -130,7 +117,7 @@ export function createObservationEvalSchedulerDeps(): ObservationEvalSchedulerDe
           timestamp: new Date(),
           payload,
         },
-        { delay: params.delay },
+        options,
       );
     },
   };

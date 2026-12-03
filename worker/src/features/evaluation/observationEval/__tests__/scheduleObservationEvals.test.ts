@@ -11,7 +11,6 @@ import {
   EvalTargetObject,
   EvalTemplateType,
   JobConfigState,
-  JobExecutionStatus,
 } from "@langfuse/shared";
 import { createW3CTraceId } from "../../../utils/utilities";
 
@@ -462,7 +461,6 @@ describe("scheduleObservationEvals", () => {
         jobInputTraceId: "trace-456",
         jobInputObservationId: "obs-123",
         jobTemplateId: config.evalTemplateId,
-        status: JobExecutionStatus.PENDING,
       });
     });
 
@@ -496,6 +494,21 @@ describe("scheduleObservationEvals", () => {
         delay: 0,
         evalTemplateType: EvalTemplateType.LLM_AS_JUDGE,
       });
+    });
+
+    it("skips enqueueing an execution that persistence reports as ineligible", async () => {
+      const schedulerDeps = createMockSchedulerDeps();
+      vi.mocked(schedulerDeps.upsertJobExecution).mockResolvedValue(null);
+      const observation = createMockObservation();
+
+      await scheduleObservationEvals({
+        observation,
+        loadSnapshot: () => observation,
+        configs: [createMockConfig()],
+        schedulerDeps,
+      });
+
+      expect(schedulerDeps.enqueueEvalJob).not.toHaveBeenCalled();
     });
 
     it("should propagate assignment failures after all assignments settle", async () => {

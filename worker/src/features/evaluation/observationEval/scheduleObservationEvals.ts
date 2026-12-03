@@ -1,7 +1,6 @@
 import {
   type ObservationVariableMapping,
   EvalTemplateType,
-  JobExecutionStatus,
   type FilterState,
   type EvalExecutionMode,
   type ObservationEvalFilterFields,
@@ -276,8 +275,7 @@ async function processMatchingConfig(
   }
   const jobExecutionId = createW3CTraceId(JSON.stringify(jobIdentity));
 
-  // Create job execution
-  await schedulerDeps.upsertJobExecution({
+  const execution = await schedulerDeps.upsertJobExecution({
     id: jobExecutionId,
     projectId: observation.project_id,
     jobConfigurationId: matchingConfig.id,
@@ -287,8 +285,8 @@ async function processMatchingConfig(
     // resolve the definition at pickup, and record the version that actually
     // ran in the execution metadata instead.
     jobTemplateId: assignment.evalTemplateId,
-    status: JobExecutionStatus.PENDING,
   });
+  if (!execution) return;
 
   // Enqueue eval job. The evaluator identity travels with the payload so the
   // executor never has to re-derive it from ids the legacy backfill reuses.

@@ -193,7 +193,8 @@ describe("processEval", () => {
     JobExecutionStatus.CANCELLED,
     JobExecutionStatus.ERROR,
     JobExecutionStatus.COMPLETED,
-  ])("skips an already terminal %s execution", async (status) => {
+    JobExecutionStatus.DELAYED,
+  ])("skips a %s observation execution on initial delivery", async (status) => {
     (prisma.jobExecution.findFirst as Mock).mockResolvedValue(
       createMockJobExecution({
         id: jobExecutionId,
@@ -944,11 +945,11 @@ describe("processEval", () => {
   });
 
   describe("successful execution", () => {
-    it("should call runLLMAsJudgeEvaluation with correct parameters", async () => {
+    it("passes the delayed retry to runLLMAsJudgeEvaluation", async () => {
       const job = createMockJobExecution({
         id: jobExecutionId,
         projectId,
-        status: JobExecutionStatus.PENDING,
+        status: JobExecutionStatus.DELAYED,
         jobConfigurationId: "config-123",
         jobInputTraceId: "trace-abc",
         jobInputObservationId: "obs-xyz",
@@ -988,6 +989,7 @@ describe("processEval", () => {
       await processEval({
         event: baseEvent,
         executionType: EvalTemplateType.LLM_AS_JUDGE,
+        isRetry: true,
         deps,
       });
 
