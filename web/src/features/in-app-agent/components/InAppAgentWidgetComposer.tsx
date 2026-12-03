@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type SyntheticEvent, useState } from "react";
 import { SendHorizontal, Sparkles } from "@langfuse/icons";
 
-import { Button } from "@/src/components/ui/button";
+import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Textarea } from "@/src/components/ui/textarea";
 import type { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 
@@ -65,35 +65,34 @@ export function InAppAgentWidgetComposer({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex items-end gap-2">
-      <span className="flex h-8 shrink-0 items-center gap-2 font-bold">
-        <Sparkles size="base" aria-hidden />
-        Ask Halo
+    <form
+      onSubmit={handleSubmit}
+      className="bg-card border-border-contrast focus-within:border-foreground/40 focus-within:ring-foreground/10 flex items-end gap-2 rounded-xl border py-1.5 pr-1.5 pl-3 shadow-md focus-within:ring-3"
+    >
+      <span className="text-muted-foreground flex h-8 shrink-0 items-center self-start">
+        <Sparkles size="base" color="inherit" aria-hidden />
       </span>
       <Textarea
         aria-label="Describe the widget you want"
         autoComplete="off"
         maxLength={2000}
         rows={1}
-        placeholder="Describe a chart, e.g. p95 latency by model over the last 7 days"
+        placeholder="Ask Halo for a chart, e.g. p95 latency by model over the last 7 days"
         value={request}
         onChange={(event) => {
           setRequest(event.target.value);
           resizeTextarea(event.currentTarget);
         }}
         onKeyDown={handleKeyDown}
-        className="max-h-40 min-h-8 resize-none px-2 py-1 leading-5"
+        className="max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-0 py-1.5 leading-5 focus-visible:ring-0"
       />
-      <Button
+      <IconButton
         type="submit"
-        size="icon"
-        className="h-8 w-8 shrink-0 rounded-md border"
-        variant="outline"
-        aria-label="Add with Langfuse Halo"
+        variant="plain"
+        icon={SendHorizontal}
+        label="Add with Langfuse Halo"
         disabled={!request.trim()}
-      >
-        <SendHorizontal size="base" color="default" />
-      </Button>
+      />
     </form>
   );
 }
