@@ -12,10 +12,7 @@ import {
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
-import {
-  searchGatewayGroups,
-  searchGatewayUsers,
-} from "@/src/features/ai-gateway/server/gatewayEntitySearch";
+import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
 import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 const GUARDRAIL_SELECT = {
@@ -404,11 +401,12 @@ export class GatewayGuardrailRepository {
     includeGroups?: boolean;
     limit: number;
   }) {
+    const team = new GatewayTeamRepository(this.prisma);
     const [groups, users, apiKeys] = await Promise.all([
       params.includeGroups === false
         ? Promise.resolve([])
-        : searchGatewayGroups(this.prisma, params),
-      searchGatewayUsers(this.prisma, params),
+        : team.searchGroups(params),
+      team.searchUsers(params),
       this.prisma.apiKey.findMany({
         where: {
           ...gatewayApiKeyWhere({ organizationId: params.organizationId }),

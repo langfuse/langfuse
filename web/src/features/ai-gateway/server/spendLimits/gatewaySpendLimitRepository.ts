@@ -16,10 +16,7 @@ import {
   gatewayApiKeySearch,
   gatewayApiKeyWhere,
 } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
-import {
-  searchGatewayGroups,
-  searchGatewayUsers,
-} from "@/src/features/ai-gateway/server/gatewayEntitySearch";
+import { GatewayTeamRepository } from "@/src/features/ai-gateway/server/team/gatewayTeamRepository";
 import { GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES } from "./gatewayDefaultSpendLimits";
 import type { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "./gatewayOrganizationSpendLimitScope";
 import { GATEWAY_SPEND_LIMIT_DTO_SELECT } from "./gatewaySpendLimitDto";
@@ -442,8 +439,9 @@ export class GatewaySpendLimitRepository {
     searchQuery?: string;
     limit: number;
   }) {
+    const team = new GatewayTeamRepository(this.prisma);
     if (params.kind === "groups") {
-      const groups = await searchGatewayGroups(this.prisma, params);
+      const groups = await team.searchGroups(params);
       return groups.map((group) => ({
         value: group.id,
         label: group.name,
@@ -451,7 +449,7 @@ export class GatewaySpendLimitRepository {
       }));
     }
 
-    const users = await searchGatewayUsers(this.prisma, params);
+    const users = await team.searchUsers(params);
     return users.map((user) => ({
       value: user.id,
       label: user.name || (user.email ?? user.id),
