@@ -11,6 +11,7 @@ export function InlineNameField({
   size = "sm",
   maxLength = 200,
   emptyFallback,
+  placeholderIsName = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -20,6 +21,8 @@ export function InlineNameField({
   maxLength?: number;
   /** Restored on blur when the field is left empty. */
   emptyFallback?: string;
+  /** The placeholder is the default name, so it reads like one. */
+  placeholderIsName?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -34,7 +37,7 @@ export function InlineNameField({
         onBlur={() => {
           if (emptyFallback && !value.trim()) onChange(emptyFallback);
         }}
-        className={`placeholder:text-muted-foreground hover:bg-muted focus:bg-muted -mx-1 field-sizing-content max-w-full min-w-8 rounded-sm border-0 bg-transparent px-1 py-0.5 font-bold shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
+        className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} hover:bg-muted focus:bg-muted -mx-1 field-sizing-content max-w-full min-w-8 rounded-sm border-0 bg-transparent px-1 py-0.5 font-bold shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
       <span className="flex opacity-0 group-focus-within/name:opacity-100 group-hover/name:opacity-100">
         <IconButton

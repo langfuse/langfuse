@@ -32,7 +32,8 @@ export function MultiQueryFormulaEditor({
         >
           <InlineNameField
             label="Formula name"
-            placeholder="Formula name"
+            placeholder="Formula"
+            placeholderIsName
             value={formula.label}
             onChange={(label) => onChange({ ...formula, label })}
           />
