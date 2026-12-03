@@ -29,6 +29,7 @@ import { serialize } from "./langQ";
 import {
   isNumericMetadataLiteral,
   metadataNumberLiteral,
+  numericMetadataEquality,
 } from "./number-literal";
 import { quoteIfNeeded } from "./quoting";
 import { supportsFilterTarget, targetReference } from "./targeting";
@@ -497,9 +498,11 @@ function normalizeFilterValues(
   ) {
     op = "=";
   }
-  // A metadata comparison lowers its value to a number (`>2.0` reads back `>2`).
+  // A metadata comparison or unquoted numeric equality lowers its value to a
+  // number (`>2.0` reads back `>2`, `:2.0` reads back `:=2`).
   const values =
-    ref.type === "metadata" && op in INVERTED_COMPARISON
+    ref.type === "metadata" &&
+    (op in INVERTED_COMPARISON || numericMetadataEquality(ref, f) !== null)
       ? f.values.map(normalizeNumberString)
       : normalizeValuesFor(ref, f.values, scoreTypes);
   return { ...f, op, values };
