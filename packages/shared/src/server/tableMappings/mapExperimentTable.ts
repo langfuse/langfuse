@@ -2,7 +2,7 @@ import type {
   ColumnDefinition,
   UiColumnMappings,
 } from "../../tableDefinitions/types";
-import type { ApiColumnMapping } from "../queries/public-api-filter-builder";
+import type { ApiColumnMapping } from "../queries/clickhouse-sql/public-api-filter-builder";
 
 /**
  * Pre-aggregation column mappings for experiments.

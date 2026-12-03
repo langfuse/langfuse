@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import { startCase } from "lodash";
 import { type ComponentProps } from "react";
-import { useFilterEditorSession } from "@/src/features/filters/hooks/useFilterEditorSession";
+import { useFilterEditorSession } from "@/src/hooks/useFilterEditorSession";
 
 import {
   type ColumnDefinition,
@@ -19,7 +19,7 @@ import {
   mapViewFilterToUiTableFilter,
   partitionWidgetUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
-import { ControlledFilterBuilderEditor } from "@/src/features/filters/components/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
+import { ControlledFilterBuilderEditor } from "@/src/components/design-system/ControlledFilterBuilderEditor/ControlledFilterBuilderEditor";
 import { normalizeSingleValueOptions } from "@/src/features/filters/lib/filter-transform";
 import { sortOptionValues } from "@/src/features/filters/lib/option-sort";
 import { type GetMetricsFilterColumnsParams } from "@/src/features/metrics/metricsFilterColumns";

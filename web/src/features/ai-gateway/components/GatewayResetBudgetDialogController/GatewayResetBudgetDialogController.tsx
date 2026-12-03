@@ -16,8 +16,10 @@ export type GatewayResetBudgetTarget = {
   scope: ResetBudgetScope;
   subjectId: string;
   name: string;
-  /** True when the subject currently inherits the organization's default budget rather than having its own. */
+  /** True when the subject currently inherits a group or organization default budget rather than having its own. */
   isDefault: boolean;
+  /** Non-null when a user currently inherits a group's per-member budget. */
+  groupName?: string | null;
 };
 
 type GatewayResetBudgetDialogControllerProps = {
@@ -31,6 +33,8 @@ type GatewayResetBudgetDialogControllerProps = {
 const titles: Record<ResetBudgetScope, string> = {
   API_KEY: "Reset key budget?",
   USER: "Reset user budget?",
+  GROUP: "Reset group budget?",
+  GROUP_MEMBER_DEFAULT: "Reset member default budget?",
 };
 
 /** Confirms and resets the current period's spend for one gateway key or user budget. */
@@ -115,8 +119,17 @@ function getResetTitle(target: GatewayResetBudgetTarget) {
 }
 
 function getResetDescription(target: GatewayResetBudgetTarget) {
+  if (target.scope === "GROUP") {
+    return `Resets ${target.name}'s shared group spend to $0 for this period. The group's budget limit stays unchanged.`;
+  }
+  if (target.scope === "GROUP_MEMBER_DEFAULT") {
+    return `Resets spend to $0 for this period for all members of ${target.name} using this group's member default budget. The limit stays unchanged.`;
+  }
   if (target.scope === "USER") {
     if (target.isDefault) {
+      if (target.groupName) {
+        return `Resets ${target.name}'s spend to $0 for this period. This creates a custom budget at ${target.groupName}'s current budget limit, so future group budget changes won't apply to them.`;
+      }
       return `Resets ${target.name}'s spend to $0 for this period. This creates a custom budget at the current default limit, so future default changes won't apply to them.`;
     }
     return `Resets ${target.name}'s spend to $0 for this period. Their budget limit stays unchanged.`;

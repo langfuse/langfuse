@@ -5,7 +5,6 @@ import { DropdownIndicator } from "@/src/components/design-system/DropdownIndica
 
 import { cn } from "@/src/utils/tailwind";
 import { Tag } from "@/src/components/design-system/Tag/Tag";
-import { Button } from "@/src/components/ui/button";
 import {
   InputCommand,
   InputCommandGroup,
@@ -19,6 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/src/components/ui/popover";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import { Separator } from "@/src/components/ui/separator";
 import { type FilterOption } from "@langfuse/shared";
 import { useState, useMemo, useCallback } from "react";
@@ -169,12 +169,13 @@ export function MultiSelect({
   return (
     <Popover onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
-        <Button
-          variant="outline"
+        <button
+          type="button"
           className={cn(
+            selectTriggerButtonClassName,
             // min-w-0 + overflow-hidden: the trigger must never grow past its
             // container — wide selected values truncate instead.
-            "border-input ring-offset-background placeholder:text-muted-foreground focus:ring-ring flex h-8 w-full min-w-0 items-center justify-between gap-x-2 overflow-hidden rounded-md border px-3 py-2 text-sm focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+            "min-w-0 gap-x-2 overflow-hidden",
             className,
           )}
           disabled={disabled}
@@ -203,7 +204,7 @@ export function MultiSelect({
               )}
             </>
           )}
-        </Button>
+        </button>
       </PopoverTrigger>
       <PopoverContent className="ph-no-capture w-[200px] p-0" align="center">
         <InputCommand shouldFilter={false}>

@@ -64,7 +64,7 @@ export function CouponRedemptionForm({
       <div className="ph-no-capture flex flex-col gap-3 text-sm">
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
           <dt className="text-muted-foreground">Organization</dt>
-          <dd className="font-medium">{orgName}</dd>
+          <dd className="font-bold">{orgName}</dd>
           <dt className="text-muted-foreground">Langfuse organization ID</dt>
           <dd>{orgId}</dd>
           <dt className="text-muted-foreground">ClickHouse organization ID</dt>

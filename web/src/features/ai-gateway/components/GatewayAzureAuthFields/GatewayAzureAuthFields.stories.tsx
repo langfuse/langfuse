@@ -1,7 +1,7 @@
 import { fn } from "storybook/test";
 
 import preview from "@/.storybook/preview";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { GatewayAzureAuthFields } from "./GatewayAzureAuthFields";
 
 const meta = preview.meta({ component: GatewayAzureAuthFields });

@@ -3,7 +3,7 @@ import { Lock } from "@langfuse/icons";
 
 import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
-import { Input } from "@/src/components/design-system/Input/Input";
+import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
 import { RoleAuthSetupInstructions } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupInstructions";
 import { RoleAuthSetupSection } from "@/src/ee/features/storage-role-auth/components/RoleAuthSetupSection";

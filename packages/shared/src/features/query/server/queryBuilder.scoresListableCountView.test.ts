@@ -9,11 +9,11 @@ import {
   type QueryType,
 } from "../types";
 import { QueryBuilder } from "./queryBuilder";
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 
 // QueryBuilder.build checks the OTEL FINAL optimization before filter lowering.
 // Mock it so this stays unit-level and does not need ClickHouse.
-vi.mock("../../../server/queries/clickhouse-sql/query-options", () => ({
+vi.mock("../../../server/clickhouse/queryOptions", () => ({
   shouldSkipObservationsFinal: vi.fn().mockResolvedValue(false),
   shouldSkipScoresDedup: vi.fn().mockReturnValue(false),
 }));

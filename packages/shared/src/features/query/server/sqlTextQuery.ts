@@ -1,22 +1,26 @@
 /**
- * The SQL-text path of the dashboard query builder ({@link buildSqlText}):
- * every view and version that does not compile through the query AST is
- * assembled here as ClickHouse SQL text from the `sql` strings and
- * `@@AGGn@@` templates of `dataModel.ts`, with its filters lowered through
- * `FilterList`: joins, WHERE, the inner, outer and single-level selects,
- * WITH FILL, ORDER BY and LIMIT. The steps it shares with the AST views are
- * in `viewQuerySteps.ts`; `QueryBuilder` dispatches the views here.
+ * The SQL-text path of the dashboard query builder ({@link buildSqlText}).
+ *
+ * - Input: every v1 view not in `AST_VIEWS`; v2 views throw.
+ * - Source: the `sql` strings and `@@AGGn@@` templates of `dataModel.ts`,
+ *   filters lowered through `FilterList`.
+ * - Output: joins, WHERE, the inner, outer and single-level selects, WITH
+ *   FILL, ORDER BY and LIMIT as ClickHouse SQL text.
+ * - Shared steps with the AST views live in `viewQuerySteps.ts`;
+ *   `QueryBuilder` dispatches here.
  */
 import { type z } from "zod";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../../../server/queries/clickhouse-sql/query-options";
+} from "../../../server/clickhouse/queryOptions";
 import {
-  bindUtcDateTimeParam,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
   type Filter,
 } from "../../../server/queries/clickhouse-sql/clickhouse-filter";
+import { bindUtcDateTimeParam } from "../../../server/clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../../../server/queries/clickhouse-sql/factory";
 import {
   type QueryType,
@@ -26,6 +30,7 @@ import {
   query as queryModel,
 } from "../types";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
+import { QueryCompileError } from "../../../server/query-ast/errors";
 import { NULL_IF_EMPTY_RE } from "./nullIfEmptyFilter";
 import {
   type AppliedDimensionType,
@@ -104,8 +109,9 @@ function mapFilters(
   filters: z.infer<typeof queryModel>["filters"],
   view: ViewDeclarationType,
 ): Filter[] {
-  // Validate all filters before processing
-  validateFilters(filters, view);
+  // The SQL-text path has no numeric metadata lowering, so numeric metadata
+  // filters are rejected here; the AST views lower them.
+  validateFilters(filters, view, { numericMetadata: false });
 
   const actualTableName = baseTableName(view);
 
@@ -867,6 +873,11 @@ function buildOrderByClause(
  *
  * `version` and `chartConfig` (histogram bins, row limit) are the
  * `QueryBuilder`'s.
+ *
+ * Throws `QueryCompileError` for any v2 view. v2 views compile only through
+ * the query AST (`AST_VIEWS`): the `sql` strings of the v2 declarations are
+ * not a query of their own, since v2 trace attributes need the per-trace
+ * aggregation only the AST views build.
  */
 export async function buildSqlText(
   query: QueryType,
@@ -876,7 +887,7 @@ export async function buildSqlText(
   version: ViewVersion,
   chartConfig: { bins?: number; row_limit?: number } | undefined,
 ): Promise<{ query: string; parameters: Record<string, unknown> }> {
-  // Initialize parameters object
+  assertSqlTextVersion(version, declaredView);
   const parameters: Record<string, unknown> = {};
 
   // Check if we should skip FINAL modifier for observations (OTEL optimization)
@@ -1067,4 +1078,16 @@ export async function buildSqlText(
     query: sql,
     parameters,
   };
+}
+
+/** v2 views compile only through the query AST; none has SQL text to build. */
+function assertSqlTextVersion(
+  version: ViewVersion,
+  declaredView: ViewDeclarationType,
+): void {
+  if (version === "v2") {
+    throw new QueryCompileError(
+      `v2 view "${declaredView.name}" has no AST view (AST_VIEWS); v2 never builds SQL text.`,
+    );
+  }
 }

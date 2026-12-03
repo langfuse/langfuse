@@ -4,7 +4,7 @@
 import { useWatch } from "react-hook-form";
 import { Info, SquareArrowOutUpRight } from "@langfuse/icons";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   FormControl,
   FormDescription,

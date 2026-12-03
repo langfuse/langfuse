@@ -8,6 +8,7 @@ import {
   CreateViewNode,
   DefaultQueryCompiler,
   FunctionNode,
+  GroupByNode,
   IdentifierNode,
   InsertQueryNode,
   OperatorNode,
@@ -36,18 +37,20 @@ import { TupleParam } from "@clickhouse/client";
 
 import {
   ArrayJoinNode,
+  GroupingSetsNode,
   PLAIN_IDENTIFIER,
   TypedParam,
   asCustomNode,
   compileCustomNode,
   isRawReference,
   type ClickHouseSelectQueryNode,
+  type GroupingSetsForm,
   type LimitByNode,
   type WithFillNode,
 } from "./nodes";
 import { QueryCompileError, UnscopedRelationError } from "./errors";
 import { selectRelations } from "./relations";
-import { TABLE_BIND_TYPES, lookupTable } from "./schema";
+import { DATETIME_MAX_SECONDS, TABLE_BIND_TYPES, lookupTable } from "./schema";
 import { assertTenancyStamped } from "./tenancy";
 import { cteName } from "./ctes";
 
@@ -58,6 +61,39 @@ const ARRAY_JOIN_SQL: Record<ArrayJoinNode["variant"], string> = {
 };
 
 const TUPLE_INDEX = /^[1-9][0-9]*$/;
+
+/** The misplaced-{@link GroupingSetsNode} error per form, naming its helper. */
+const GROUPING_SETS_PLACEMENT_ERRORS: Record<GroupingSetsForm, string> = {
+  sets: "GROUPING SETS compiles only as the one item of a GROUP BY: write .groupBy((eb) => [groupingSets([...])]) and put every key into a set.",
+  rollup:
+    "ROLLUP compiles only as the one item of a GROUP BY: write .groupBy((eb) => [rollup([...])]) and put every key into it.",
+  cube: "CUBE compiles only as the one item of a GROUP BY: write .groupBy((eb) => [cube([...])]) and put every key into it.",
+};
+
+/**
+ * A {@link GroupingSetsNode} compiles only as the one item of a GROUP BY.
+ * `ancestors` is the compiler's node stack, innermost last, read before the
+ * GroupingSetsNode itself is pushed:
+ * - `at(-1)` is the GroupByItemNode wrapping it;
+ * - `at(-2)` must be a GroupByNode with one item. Chained `.groupBy()` calls
+ *   merge into that one GroupByNode, so they count as more items.
+ *
+ * Anywhere else it is not ClickHouse SQL, and the error names the node's form
+ * and its helper:
+ * - in a select list, WHERE, HAVING or ORDER BY;
+ * - inside a set of its own;
+ * - beside a plain key (`group by a, grouping sets ((b))`, `group by a, rollup(b)`).
+ */
+function assertGroupingSetsPlacement(
+  node: GroupingSetsNode,
+  ancestors: ReadonlyArray<OperationNode>,
+): void {
+  const groupBy = ancestors.at(-2);
+  if (groupBy && GroupByNode.is(groupBy) && groupBy.items.length === 1) {
+    return;
+  }
+  throw new QueryCompileError(GROUPING_SETS_PLACEMENT_ERRORS[node.form]);
+}
 
 /**
  * Operators ClickHouse parses as operators. Kysely also builds others that
@@ -120,20 +156,58 @@ function canonicalParamValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
   }
+  // A Map(...) bind, e.g. `metadata = { k: "a" }`.
+  if (value !== null && typeof value === "object") {
+    return `o:${JSON.stringify(value)}`;
+  }
   return `${typeof value}:${String(value)}`;
 }
+
+// `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
+// `DateTime64`.
+const DATETIME_BIND = /^DateTime\(/;
+const DATETIME_ARRAY_BIND = /^Array\((DateTime\(.*\))\)$/;
 
 // A Date binds as the `YYYY-MM-DD hh:mm:ss.sss` UTC wall-clock string that
 // ingestion writes (`toClickhouseDateTime`). ClickHouse parses both in the
 // column's timezone (the server's unless the type names one), so binds line
 // up with stored rows on any server timezone.
-// The string form also covers instants before 1970.
-function serializeParamValue(value: unknown): unknown {
+// The string form also covers instants before 1970. A `DateTime` bind takes
+// `YYYY-MM-DD hh:mm:ss`: ClickHouse rejects the milliseconds there. Each
+// element of an `Array(DateTime(…))` bind follows the same rule.
+function serializeParamValue(value: unknown, type: string): unknown {
   if (value instanceof TypedParam) return value.value;
+  const element = DATETIME_ARRAY_BIND.exec(type)?.[1];
+  if (Array.isArray(value) && element) {
+    return value.map((item) => serializeParamValue(item, element));
+  }
   if (value instanceof Date) {
-    return value.toISOString().replace("T", " ").replace("Z", "");
+    const utc = value.toISOString().replace("T", " ").replace("Z", "");
+    if (!DATETIME_BIND.test(type)) return utc;
+    assertDateTimeSeconds(value, type);
+    return utc.slice(0, 19);
   }
   return value;
+}
+
+/**
+ * Throws `QueryCompileError` unless `date` is a whole second in the
+ * `DateTime` range (1970-01-01 00:00:00 to 2106-02-07 06:28:15 UTC). The
+ * caller rounds or clamps a bound, since only it knows which rows the
+ * comparison should keep.
+ */
+function assertDateTimeSeconds(date: Date, type: string): void {
+  const seconds = date.getTime() / 1000;
+  if (
+    Number.isInteger(seconds) &&
+    seconds >= 0 &&
+    seconds <= DATETIME_MAX_SECONDS
+  ) {
+    return;
+  }
+  throw new QueryCompileError(
+    `${date.toISOString()} does not fit ${type}: bind a whole second from ${new Date(0).toISOString()} to ${new Date(DATETIME_MAX_SECONDS * 1000).toISOString()}; round or clamp the bound first.`,
+  );
 }
 
 function inferClickHouseType(value: unknown): string {
@@ -325,6 +399,9 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     self.visitNode = (node: OperationNode) => {
       const custom = asCustomNode(node);
       if (!custom) return parentVisit(node);
+      if (GroupingSetsNode.is(custom)) {
+        assertGroupingSetsPlacement(custom, self.nodeStack);
+      }
       self.nodeStack.push(node);
       compileCustomNode(
         custom,
@@ -1170,6 +1247,8 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     // still coerces it to the compared column's type — so the widening cases we
     // emit are safe. Pass `type` explicitly where exact width or precision
     // matters (e.g. a Decimal column, where inferred Float64 could round).
+    // Throws `QueryCompileError` for a `Date` a `DateTime` bind can't hold
+    // (`assertDateTimeSeconds`).
     assertNoNestedTypedParam(value);
     const inferred = resolveBindType(value, type);
     const key = `${inferred}:${canonicalParamValue(value)}`;
@@ -1180,7 +1259,7 @@ export class ClickHouseQueryCompiler extends DefaultQueryCompiler {
     this.addParameter(value);
     const name = `${this.paramPrefix}${this.intern.size + 1}`;
     this.intern.set(key, name);
-    this.namedParameters[name] = serializeParamValue(value);
+    this.namedParameters[name] = serializeParamValue(value, inferred);
     return `{${name}:${inferred}}`;
   }
 }

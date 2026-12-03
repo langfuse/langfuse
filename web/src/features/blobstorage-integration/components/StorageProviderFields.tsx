@@ -8,8 +8,8 @@ import {
   FormMessage,
 } from "@/src/components/ui/form";
 import { Input } from "@/src/components/ui/input";
-import { PasswordInput } from "@/src/components/design-system/PasswordInput/PasswordInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { PasswordInput } from "@/src/components/design-system/fields/PasswordInput/PasswordInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Switch } from "@/src/components/design-system/Switch/Switch";
 import {
   BlobStorageIntegrationType,

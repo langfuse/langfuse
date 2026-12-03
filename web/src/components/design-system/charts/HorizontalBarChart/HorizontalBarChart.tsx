@@ -3,15 +3,15 @@
 import { scaleLinear } from "d3-scale";
 import { truncateWithSuffix } from "@langfuse/shared";
 
-import { ChartContainer } from "@/src/components/design-system/internal/charts/ChartContainer";
+import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import {
   CHART_TRANSITION_DURATION,
   INACTIVE_CHART_COLOR_STRENGTH,
 } from "@/src/components/design-system/charts/constants";
-import type { BarChartDatum } from "@/src/components/design-system/internal/charts/BarChartCore";
-import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/internal/charts/CartesianLayout";
-import { ChartTooltip } from "@/src/components/design-system/internal/charts/ChartTooltip";
-import { estimateChartLabelWidth } from "@/src/components/design-system/internal/charts/fns/estimateChartLabelWidth";
+import type { BarChartDatum } from "@/src/components/design-system/charts/internal/BarChartCore";
+import { CARTESIAN_CHART_INSETS } from "@/src/components/design-system/charts/internal/CartesianLayout";
+import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
+import { estimateChartLabelWidth } from "@/src/components/design-system/charts/internal/fns/estimateChartLabelWidth";
 import { useScrollGradients } from "@/src/hooks/useScrollGradients";
 import { cn } from "@/src/utils/tailwind";
 
@@ -219,7 +219,7 @@ export function HorizontalBarChart({
                       color: hasDistinctColors
                         ? (datum.color ?? color)
                         : undefined,
-                      hint: "Click or press Enter to copy label",
+                      hint: "Click to copy label",
                       copyLabel: datum.label,
                     };
                     const {

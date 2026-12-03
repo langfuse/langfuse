@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import type { FilterState } from "@langfuse/shared";
 import { MAX_TIME_SERIES_BREAKDOWN_VALUES } from "@langfuse/shared/query";
 
 import { GatewayAnalyticsWidgetCard } from "@/src/features/ai-gateway/components/GatewayAnalyticsPage/components/GatewayAnalyticsWidgetCard/GatewayAnalyticsWidgetCard";
@@ -17,11 +18,12 @@ import type { GatewaySpendSelection } from "@/src/features/ai-gateway/components
 
 type GatewaySpendChartProps = {
   fetchQuery: GatewayAnalyticsFetchQuery;
+  groupFetchQuery: GatewayAnalyticsFetchQuery;
   timeRange: { from: Date; to: Date };
   interval: GatewaySpendInterval;
   onIntervalChange: (interval: GatewaySpendInterval) => void;
   tab: GatewaySpendTab;
-  /** A few selected keys or users are broken down one series each. */
+  /** A few selected keys, users, or groups are broken down one series each. */
   selection: GatewaySpendSelection;
   /** What the filter shows: the selected rows, or one tag for all matching ones. */
   tags: { value: string; label: string }[];
@@ -34,13 +36,24 @@ const SPEND_WIDGET = {
   description: "Select rows below to see their spend.",
 };
 
+const ALL_USER_SPEND_FILTERS: FilterState = [
+  {
+    column: "aiGatewayKeyOwnerUserId",
+    operator: "is not null",
+    value: "",
+    type: "null",
+  },
+];
+
 const filterLabels = {
   users: "Selected users",
+  groups: "Selected groups",
   apiKeys: "Selected keys",
 } as const satisfies Record<GatewaySpendTab, string>;
 
 export function GatewaySpendChart({
   fetchQuery,
+  groupFetchQuery,
   timeRange,
   interval,
   onIntervalChange,
@@ -49,25 +62,48 @@ export function GatewaySpendChart({
   tags,
   onRemoveTag,
 }: GatewaySpendChartProps) {
-  const { widget, filters, labels } = useMemo(() => {
+  const { widget, filters, labels, useGroupQuery } = useMemo(() => {
     if (selection.status === "none") {
-      return { widget: SPEND_WIDGET, filters: [], labels: undefined };
+      return {
+        widget: SPEND_WIDGET,
+        filters: [],
+        labels: undefined,
+        useGroupQuery: false,
+      };
     }
     const subjects = selection.status === "selected" ? selection.subjects : [];
+    const exceedsBreakdownCap =
+      subjects.length > MAX_TIME_SERIES_BREAKDOWN_VALUES;
+    // Beyond 10 groups, fall back to combined user-attributed gateway spend via
+    // executeAnalyticsQuery so group queries stay strictly bounded.
+    if (tab === "groups" && exceedsBreakdownCap) {
+      return {
+        widget: SPEND_WIDGET,
+        filters: ALL_USER_SPEND_FILTERS,
+        labels: undefined,
+        useGroupQuery: false,
+      };
+    }
     const filters = toGatewaySpendFilters(
       tab,
       subjects.map(({ value }) => value),
     );
-    // Beyond this many series the query layer refuses a breakdown, so show their total.
+    // Beyond this many series, show their combined total.
     if (
+      selection.status !== "selected" ||
       subjects.length === 0 ||
-      subjects.length > MAX_TIME_SERIES_BREAKDOWN_VALUES
+      exceedsBreakdownCap
     ) {
-      return { widget: SPEND_WIDGET, filters, labels: undefined };
+      return {
+        widget: SPEND_WIDGET,
+        filters,
+        labels: undefined,
+        useGroupQuery: tab === "groups",
+      };
     }
     const column = GATEWAY_SPEND_TABS[tab].column;
     return {
-      // One series per selected key or user, named like its row.
+      // One series per selected key, user, or group, named like its row.
       widget: {
         ...SPEND_WIDGET,
         id: `${SPEND_WIDGET.id}-by-${tab}`,
@@ -75,8 +111,11 @@ export function GatewaySpendChart({
       },
       filters,
       labels: new Map(subjects.map(({ value, label }) => [value, label])),
+      useGroupQuery: tab === "groups",
     };
   }, [selection, tab]);
+
+  const activeFetchQuery = useGroupQuery ? groupFetchQuery : fetchQuery;
 
   const handleIntervalChange = (value: string) => {
     const option = GATEWAY_SPEND_INTERVALS.find(
@@ -87,7 +126,7 @@ export function GatewaySpendChart({
 
   return (
     <GatewayAnalyticsWidgetCard
-      fetchQuery={fetchQuery}
+      fetchQuery={activeFetchQuery}
       widget={widget}
       timeRange={timeRange}
       filters={filters}
@@ -97,7 +136,8 @@ export function GatewaySpendChart({
       displayError={
         selection.status === "error"
           ? {
-              message: "The selected keys or users could not be loaded.",
+              message:
+                "The selected keys, users, or groups could not be loaded.",
               onRetry: selection.onRetry,
             }
           : undefined

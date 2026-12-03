@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { DropdownIndicator } from "@/src/components/design-system/DropdownIndicator/DropdownIndicator";
-import { SelectDropdown } from "@/src/components/design-system/SelectDropdown/SelectDropdown";
+// eslint-disable-next-line boundaries/dependencies -- Existing standalone select trigger.
+import { SelectDropdown } from "@/src/components/design-system/fields/internal/SelectDropdown/SelectDropdown";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import { cn } from "@/src/utils/tailwind";
 

@@ -12,9 +12,9 @@ import {
   Table,
   type TableProps,
 } from "@/src/components/design-system/table/Table";
-import { MultiSelectInput } from "@/src/components/design-system/MultiSelectInput/MultiSelectInput";
-import { SearchInput } from "@/src/components/design-system/SearchInput/SearchInput";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { MultiSelectInput } from "@/src/components/design-system/fields/MultiSelectInput/MultiSelectInput";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { TableCardContainer } from "@/src/components/layouts/TableCardContainer";
 import { DataTableColumnVisibilityFilter } from "@/src/components/table/DataTableColumnVisibilityFilter";
 import { DataTableSelectAllBanner } from "@/src/components/table/data-table-multi-select-actions/DataTableSelectAllBanner";
@@ -35,6 +35,7 @@ export type TableCardToolbarAction = ActionButtonProps extends infer TAction
     ? Omit<TAction, "children" | "size"> & {
         id: string;
         label: string;
+        trailingIcon?: ReactNode;
         size?: Exclude<NonNullable<ActionButtonProps["size"]>, "icon">;
         dropdown?: Omit<ComponentProps<typeof DropdownMenu>, "children">;
       }
@@ -226,25 +227,36 @@ export function TableCard<TData extends object>({
                 )}
               </DropdownMenu>
             )}
-            {toolbarActions?.map(({ id, label, dropdown, ...action }) => {
-              if (dropdown) {
-                return (
-                  <DropdownMenu key={id} {...dropdown}>
-                    {({ getTriggerProps }) => (
-                      <ActionButton {...action} {...getTriggerProps()}>
-                        {label}
-                      </ActionButton>
-                    )}
-                  </DropdownMenu>
+            {toolbarActions?.map(
+              ({ id, label, trailingIcon, dropdown, ...action }) => {
+                const content = trailingIcon ? (
+                  <span className="inline-flex items-center gap-1">
+                    {label}
+                    {trailingIcon}
+                  </span>
+                ) : (
+                  label
                 );
-              }
 
-              return (
-                <ActionButton key={id} {...action}>
-                  {label}
-                </ActionButton>
-              );
-            })}
+                if (dropdown) {
+                  return (
+                    <DropdownMenu key={id} {...dropdown}>
+                      {({ getTriggerProps }) => (
+                        <ActionButton {...action} {...getTriggerProps()}>
+                          {content}
+                        </ActionButton>
+                      )}
+                    </DropdownMenu>
+                  );
+                }
+
+                return (
+                  <ActionButton key={id} {...action}>
+                    {content}
+                  </ActionButton>
+                );
+              },
+            )}
           </div>
         </div>
       )}

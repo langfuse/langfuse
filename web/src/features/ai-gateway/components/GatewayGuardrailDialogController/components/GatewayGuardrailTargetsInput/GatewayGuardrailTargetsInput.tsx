@@ -12,6 +12,7 @@ export type GatewayGuardrailTargetPicker = {
   search: string;
   onSearchChange: (value: string) => void;
   isLoading: boolean;
+  supportsGroups?: boolean;
 };
 
 export type GatewayGuardrailTargetsInputProps = {
@@ -52,6 +53,17 @@ export function GatewayGuardrailTargetsInput({
     onChange(toggleGuardrailTargetOption(value, option));
   };
 
+  const supportsGroups = picker.supportsGroups ?? true;
+  const emptyPlaceholder = supportsGroups
+    ? "Select Everyone, groups, users, or API keys"
+    : "Select Everyone, users, or API keys";
+  const addPlaceholder = supportsGroups
+    ? "Add groups, users, or API keys"
+    : "Add users or API keys";
+  const emptyMessage = supportsGroups
+    ? "No matching groups, users, or gateway keys."
+    : "No matching users or gateway keys.";
+
   return (
     <AsyncAutocompleteInput
       id={id}
@@ -66,12 +78,8 @@ export function GatewayGuardrailTargetsInput({
         onValueChange: picker.onSearchChange,
       }}
       loading={picker.isLoading ? { message: "Loading…" } : undefined}
-      placeholder={
-        value.length === 0
-          ? "Select Everyone, users, or API keys"
-          : "Add users or API keys"
-      }
-      emptyMessage="No matching users or gateway keys."
+      placeholder={value.length === 0 ? emptyPlaceholder : addPlaceholder}
+      emptyMessage={emptyMessage}
       clearLabel="Clear targets"
       error={error}
       disabled={disabled}

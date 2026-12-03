@@ -1,7 +1,7 @@
 import { withOpenOverlay } from "@/.storybook/decorators/withOpenOverlay";
 import { useState } from "react";
 import { expect, fn, within } from "storybook/test";
-import { KeyRound, User } from "@langfuse/icons";
+import { KeyRound, User, Users } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
@@ -15,6 +15,12 @@ import {
 } from "./GatewayGuardrailFormDialog";
 
 const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
+  {
+    value: "group:1",
+    label: "Engineering",
+    secondaryLabel: "12 members",
+    icon: Users,
+  },
   {
     value: "user:1",
     label: "Priya Raman",
@@ -217,8 +223,8 @@ export const CreateCustomRegex = meta.story({
       targets: [EVERYONE_TARGET_OPTION],
     },
     initialTestText: customRegexTemplate.sampleTestText,
-    customRegexPreview: {
-      pattern: String.raw`\bORD-\d{6}\b`,
+    regexPreview: {
+      configKey: JSON.stringify({ customRegex: String.raw`\bORD-\d{6}\b` }),
       text: customRegexTemplate.sampleTestText,
       isFetching: false,
       result: { valid: true, matches: [{ start: 6, end: 16 }] },

@@ -1274,6 +1274,7 @@ export const scoresListableCountViewV2: ViewDeclarationType =
  */
 export const billableUnitsView: ViewDeclarationType = {
   name: "billable_units",
+  hasMetadata: false,
   description:
     "Billable units (traces, observations, scores and topic facet summaries) by ingestion time, from the append-only billing ledger. Deleting data does not lower them.",
   dimensions: {
@@ -1880,6 +1881,10 @@ export function getViewDeclaration(
 
   return versionViews[viewName as keyof typeof versionViews];
 }
+
+/** viewHasMetadata reports whether the view has a keyed `metadata` map to filter on. */
+export const viewHasMetadata = (view: ViewDeclarationType): boolean =>
+  view.hasMetadata !== false;
 
 /** isNumericMetadataFilter reports whether the filter compares metadata values as numbers. */
 export const isNumericMetadataFilter = (filter: {
