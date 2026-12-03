@@ -257,9 +257,9 @@ describe("sandbox runtime docker container", () => {
       const commandBytesMarker = `"commandBytes":${Buffer.byteLength(sensitiveCommand, "utf8")}`;
       const stdoutBytesMarker = `"stdoutBytes":${Buffer.byteLength("customer-stdout-must-not-be-logged", "utf8")}`;
       const stderrBytesMarker = `"stderrBytes":${Buffer.byteLength("customer-stderr-must-not-be-logged", "utf8")}`;
-      // bash.processComplete logs the same byte counts one line earlier.
-      // The extra closing brace is only on bash.complete, where the counts sit inside result.
-      const bashCompleteMarker = `${stderrBytesMarker}}`;
+      // bash.processComplete ends on stderrBytes with one closing brace.
+      // bash.complete nests those counts in result, so that line ends with two.
+      const bashCompleteMarker = `${stderrBytesMarker}}}`;
       // stdout is flushed to the Docker log after the HTTP response returns.
       const logs = await waitForContainerLogs(container!, [
         contentBytesMarker,
