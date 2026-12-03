@@ -268,7 +268,7 @@ export function MultiQueryEditor({
           </div>
           {plotUnits.length > 1 && (
             <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 text-center">
-              <p className="text-sm font-bold">
+              <p className="text-base font-bold">
                 These queries use different units
               </p>
               <p className="text-muted-foreground text-xs">
