@@ -75,6 +75,16 @@ describe("agent setup instructions", () => {
     }
   });
 
+  it("leaves the replace-the-placeholder hint to AgentSetupSteps", () => {
+    for (const instructions of buildAgentSetupInstructions(context)) {
+      for (const step of instructions.steps) {
+        expect(`${step.title} ${step.description ?? ""}`).not.toContain(
+          GATEWAY_KEY_PLACEHOLDER,
+        );
+      }
+    }
+  });
+
   it("keeps shell lines that carry the key out of shell history", () => {
     for (const instructions of buildAgentSetupInstructions(context)) {
       for (const step of instructions.steps) {
