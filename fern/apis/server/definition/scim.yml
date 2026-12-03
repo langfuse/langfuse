@@ -120,7 +120,7 @@ service:
                 Organization role to apply. Only the first entry is used. One of
                 OWNER, ADMIN, MEMBER, VIEWER, NONE, AI_GATEWAY.
               type: optional<list<string>>
-      response: ScimUserSummary
+      response: ScimUser
 
     patchUser:
       docs: >-
@@ -320,6 +320,10 @@ types:
       schemas: list<string>
       id: string
       userName: string
+      displayName: optional<string>
+      active:
+        docs: Always true for a returned organization member, false only in the response to a request that deactivated the user
+        type: boolean
       name: ScimName
       emails: list<ScimEmail>
       meta: UserMeta
@@ -339,14 +343,6 @@ types:
       primary: boolean
       value: string
       type: string
-
-  ScimUserSummary:
-    docs: User returned by a PUT request, without name and emails
-    properties:
-      schemas: list<string>
-      id: string
-      userName: string
-      meta: UserMeta
 
   ScimPatchRequest:
     properties:

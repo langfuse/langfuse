@@ -57,6 +57,9 @@ const ScimUserSchema = z.object({
   schemas: z.array(z.string()),
   id: z.string(),
   userName: z.string(),
+  displayName: z.string().optional(),
+  // Entra reads a missing `active` as false and then never deprovisions.
+  active: z.boolean(),
   name: z
     .object({
       formatted: z.string().nullable(),
@@ -771,6 +774,8 @@ describe("SCIM API", () => {
         expect(response.status).toBe(200);
         expect(response.body.id).toBe(testUserId);
         expect(response.body.name!.formatted).toBe("Test User");
+        expect(response.body.active).toBe(true);
+        expect(response.body.displayName).toBe("Test User");
       });
 
       it("should return 404 when user does not exist", async () => {

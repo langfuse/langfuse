@@ -14,7 +14,7 @@ import { writeScimError } from "@/src/features/public-api/server/writeError";
 import {
   readScimUser,
   requireCreateRole,
-  SCIM_USER_SCHEMA,
+  toScimUser,
 } from "@/src/features/scim/server/user";
 export default async function handler(
   req: NextApiRequest,
@@ -111,26 +111,7 @@ export default async function handler(
       });
 
       // Transform to SCIM format
-      const scimUsers = userMapping
-        .map((userMap) => userMap.user)
-        .map((user) => ({
-          schemas: [SCIM_USER_SCHEMA],
-          id: user.id,
-          userName: user.email,
-          name: {
-            formatted: user.name,
-          },
-          emails: [
-            {
-              primary: true,
-              value: user.email,
-              type: "work",
-            },
-          ],
-          meta: {
-            resourceType: "User",
-          },
-        }));
+      const scimUsers = userMapping.map((userMap) => toScimUser(userMap.user));
 
       return res.status(200).json({
         schemas: ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
@@ -271,26 +252,7 @@ export default async function handler(
       });
 
       // Return SCIM formatted user
-      return res.status(201).json({
-        schemas: [SCIM_USER_SCHEMA],
-        id: user.id,
-        userName: user.email,
-        name: {
-          formatted: user.name,
-        },
-        emails: [
-          {
-            primary: true,
-            value: user.email,
-            type: "work",
-          },
-        ],
-        meta: {
-          resourceType: "User",
-          created: user.createdAt?.toISOString(),
-          lastModified: user.updatedAt?.toISOString(),
-        },
-      });
+      return res.status(201).json(toScimUser(user));
     } catch (error) {
       logger.error("[SCIM] Failed to create user", error);
       if (isBaseError(error)) {

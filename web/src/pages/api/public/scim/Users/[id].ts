@@ -31,6 +31,7 @@ import {
   readScimUser,
   readUserPatch,
   SCIM_USER_SCHEMA,
+  toScimUser,
 } from "@/src/features/scim/server/user";
 
 async function renameUser(user: User, name: string | undefined) {
@@ -475,26 +476,7 @@ async function handleGet(
 
   // Transform to SCIM format
   // With NextJS 15, we can't return NextApiResponse objects anymore
-  res.status(200).json({
-    schemas: [SCIM_USER_SCHEMA],
-    id: user.id,
-    userName: user.email,
-    name: {
-      formatted: user.name,
-    },
-    emails: [
-      {
-        primary: true,
-        value: user.email,
-        type: "work",
-      },
-    ],
-    meta: {
-      resourceType: "User",
-      created: user.createdAt?.toISOString(),
-      lastModified: user.updatedAt?.toISOString(),
-    },
-  });
+  res.status(200).json(toScimUser(user));
 }
 
 // PATCH - Provision, deprovision, or change the organization role
@@ -631,18 +613,9 @@ async function handlePut(
     );
   }
 
-  // Return SCIM formatted user (abbreviated)
+  // Return SCIM formatted user
   // With NextJS 15, we can't return NextApiResponse objects anymore
-  res.status(200).json({
-    schemas: [SCIM_USER_SCHEMA],
-    id: current.id,
-    userName: current.email,
-    meta: {
-      resourceType: "User",
-      created: current.createdAt?.toISOString(),
-      lastModified: current.updatedAt?.toISOString(),
-    },
-  });
+  res.status(200).json(toScimUser(current, effectiveActive !== false));
 }
 
 // DELETE - Remove user from organization

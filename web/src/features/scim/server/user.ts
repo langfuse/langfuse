@@ -7,6 +7,37 @@ import {
 
 export const SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
 
+// SCIM User resource returned by every Users endpoint. IdPs (Entra) diff it
+// against their own state: a missing `active` reads as false, so Entra treats
+// the user as already deprovisioned and never sends `active: false`. Only org
+// members are ever returned, so `active` is true unless the request itself
+// just deprovisioned the user.
+export function toScimUser(
+  user: {
+    id: string;
+    email: string | null;
+    name: string | null;
+    createdAt?: Date | null;
+    updatedAt?: Date | null;
+  },
+  active = true,
+) {
+  return {
+    schemas: [SCIM_USER_SCHEMA],
+    id: user.id,
+    userName: user.email,
+    displayName: user.name ?? undefined,
+    name: { formatted: user.name },
+    emails: [{ primary: true, value: user.email, type: "work" }],
+    active,
+    meta: {
+      resourceType: "User",
+      created: user.createdAt?.toISOString(),
+      lastModified: user.updatedAt?.toISOString(),
+    },
+  };
+}
+
 const ScimRole = z.enum([
   "OWNER",
   "ADMIN",

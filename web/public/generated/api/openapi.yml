@@ -6145,7 +6145,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ScimUserSummary'
+                $ref: '#/components/schemas/ScimUser'
         '400':
           description: ''
           content:
@@ -15795,6 +15795,14 @@ components:
           type: string
         userName:
           type: string
+        displayName:
+          type: string
+          nullable: true
+        active:
+          type: boolean
+          description: >-
+            Always true for a returned organization member, false only in the
+            response to a request that deactivated the user
         name:
           $ref: '#/components/schemas/ScimName'
         emails:
@@ -15807,6 +15815,7 @@ components:
         - schemas
         - id
         - userName
+        - active
         - name
         - emails
         - meta
@@ -15845,26 +15854,6 @@ components:
         - primary
         - value
         - type
-    ScimUserSummary:
-      title: ScimUserSummary
-      type: object
-      description: User returned by a PUT request, without name and emails
-      properties:
-        schemas:
-          type: array
-          items:
-            type: string
-        id:
-          type: string
-        userName:
-          type: string
-        meta:
-          $ref: '#/components/schemas/UserMeta'
-      required:
-        - schemas
-        - id
-        - userName
-        - meta
     ScimPatchRequest:
       title: ScimPatchRequest
       type: object
