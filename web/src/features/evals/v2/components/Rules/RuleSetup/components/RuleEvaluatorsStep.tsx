@@ -1,4 +1,3 @@
-/* eslint-disable no-nested-ternary */
 import {
   isTraceTranscriptEvalType,
   TopicsTargetObject,
@@ -115,27 +114,30 @@ export function RuleEvaluatorsStep({
     (total, estimate) => total + (estimate.estimatedCostUsd ?? 0),
     0,
   );
-  const total =
-    hasAssignments && !isTraceTranscript ? (
-      <div className="w-48 border-t pt-2 text-right text-sm">
-        {availableEstimates.length > 0 ? (
-          <div>
-            <div className="flex items-center justify-end gap-1.5">
-              <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
-                ≈ {usdFormatter(totalCostUsd, 2, 2)}
-              </p>
-              <InfoHint
-                label="About total estimated LLM costs"
-                content="Sum of the available weekly LLM cost estimates for attached evaluators."
-              />
-            </div>
-            <p className="text-muted-foreground text-xs whitespace-nowrap">
-              estimated LLM costs / week
+  const total = hasAssignments && !isTraceTranscript && (
+    <div className="w-48 border-t pt-2 text-right text-sm">
+      {availableEstimates.length > 0 && (
+        <div>
+          <div className="flex items-center justify-end gap-1.5">
+            <p className="font-mono leading-none font-bold whitespace-nowrap tabular-nums">
+              ≈ {usdFormatter(totalCostUsd, 2, 2)}
             </p>
+            <InfoHint
+              label="About total estimated LLM costs"
+              content="Sum of the available weekly LLM cost estimates for attached evaluators."
+            />
           </div>
-        ) : costEstimate.status === "estimating" ? (
+          <p className="text-muted-foreground text-xs whitespace-nowrap">
+            estimated LLM costs / week
+          </p>
+        </div>
+      )}
+      {availableEstimates.length === 0 &&
+        costEstimate.status === "estimating" && (
           <div className="bg-skeleton ml-auto h-5 w-28 rounded-md" />
-        ) : (
+        )}
+      {availableEstimates.length === 0 &&
+        costEstimate.status !== "estimating" && (
           <div>
             <p className="font-mono font-bold">Unavailable</p>
             <p className="text-muted-foreground text-xs whitespace-nowrap">
@@ -143,8 +145,8 @@ export function RuleEvaluatorsStep({
             </p>
           </div>
         )}
-      </div>
-    ) : null;
+    </div>
+  );
 
   return (
     <Stepper

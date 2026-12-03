@@ -13,12 +13,14 @@ import { type z } from "zod";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../../../server/queries/clickhouse-sql/query-options";
+} from "../../../server/clickhouse/queryOptions";
 import {
-  bindUtcDateTimeParam,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
   type Filter,
 } from "../../../server/queries/clickhouse-sql/clickhouse-filter";
+import { bindUtcDateTimeParam } from "../../../server/clickhouse/client";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../../../server/queries/clickhouse-sql/factory";
 import {
   type QueryType,
@@ -107,8 +109,9 @@ function mapFilters(
   filters: z.infer<typeof queryModel>["filters"],
   view: ViewDeclarationType,
 ): Filter[] {
-  // Validate all filters before processing
-  validateFilters(filters, view);
+  // The SQL-text path has no numeric metadata lowering, so numeric metadata
+  // filters are rejected here; the AST views lower them.
+  validateFilters(filters, view, { numericMetadata: false });
 
   const actualTableName = baseTableName(view);
 

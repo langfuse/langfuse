@@ -2,6 +2,8 @@ import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import type { Mock } from "vitest";
 import { useRouter } from "next/router";
+import { SessionProvider } from "next-auth/react";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 const sessionView = vi.hoisted(() => ({
   isV4: false,
@@ -11,6 +13,11 @@ const sessionView = vi.hoisted(() => ({
 vi.mock("@/src/features/feature-flags/hooks/useIsFeatureEnabled", () => ({
   default: () => sessionView.unifiedEnabled,
 }));
+
+vi.mock(
+  "@/src/features/feature-flags/hooks/useCanAuthorDashboardWidgets",
+  () => ({ useCanAuthorDashboardWidgets: () => false }),
+);
 
 vi.mock(
   "@/src/features/sessions/ConnectedSessionDetailPage/ConnectedSessionDetailPage",
@@ -134,6 +141,19 @@ function mockRouterQuery(query: Record<string, string | string[] | undefined>) {
   });
 }
 
+function renderNewWidgetRoute() {
+  const session = createSession({
+    organizations: [
+      { id: "org-1", role: "MEMBER", projects: [{ id: "p1", role: "ADMIN" }] },
+    ],
+  });
+  return render(
+    <SessionProvider session={session}>
+      <NewWidgetRoute />
+    </SessionProvider>,
+  );
+}
+
 describe("detail page deep-link route params", () => {
   beforeEach(() => {
     sessionView.isV4 = false;
@@ -239,19 +259,19 @@ describe("detail page deep-link route params", () => {
 
   test("new widget does not mount the form while router.query is empty", () => {
     mockRouterQuery({});
-    render(<NewWidgetRoute />);
+    renderNewWidgetRoute();
     expect(screen.queryByTestId("widget-form")).toBeNull();
   });
 
   test("new widget mounts the form once projectId is a string", () => {
     mockRouterQuery({ projectId: "p1" });
-    render(<NewWidgetRoute />);
+    renderNewWidgetRoute();
     expect(screen.getByTestId("widget-form")).toHaveTextContent("p1");
   });
 
   test("new widget does not mount the form when projectId is a duplicate query array", () => {
     mockRouterQuery({ projectId: ["p1", "p1"] });
-    render(<NewWidgetRoute />);
+    renderNewWidgetRoute();
     expect(screen.queryByTestId("widget-form")).toBeNull();
   });
 });

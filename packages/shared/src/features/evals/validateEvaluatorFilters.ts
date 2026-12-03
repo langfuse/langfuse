@@ -9,7 +9,7 @@ import type { EvalFilterDefinition } from "./filterFields";
 import { eventFilterDefinition } from "./spanFilters";
 import { experimentEvalFilterColumns } from "./experimentFilters";
 import { traceTranscriptFilterDefinition } from "./traceTranscriptFilters";
-import { COMPATIBLE_FILTER_TYPES } from "../../server/queries/clickhouse-sql/filterTypeCompatibility";
+import { COMPATIBLE_FILTER_TYPES } from "../../server/clickhouse/filterTypeCompatibility";
 import {
   EvalTargetObject,
   TopicsTargetObject,

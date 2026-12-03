@@ -13,6 +13,7 @@
 
 ## High-Signal Entry Points
 
+- Managed dashboards: `src/scripts/upsertLangfuseDashboards.ts` registers the classic catalog and Home dashboard row. New curated chart/Markdown definitions are resolved directly from code by the shared DashboardService; the worker does not persist them. Project-owned copies are created on clone or edit.
 - Worker registration/lifecycle: `src/queues/workerManager.ts`
 - Queue processors: `src/queues/*`
 - Feature processors: `src/features/*`

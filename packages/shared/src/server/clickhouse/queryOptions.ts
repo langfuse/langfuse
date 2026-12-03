@@ -1,6 +1,6 @@
-import { isProjectOtelUser } from "../../redis/otelProjectTracking";
-import { recordIncrement } from "../../";
-import { env } from "../../../env";
+import { isProjectOtelUser } from "../redis/otelProjectTracking";
+import { recordIncrement } from "..";
+import { env } from "../../env";
 
 /**
  * Determines whether the FINAL modifier should be skipped for observations queries.
