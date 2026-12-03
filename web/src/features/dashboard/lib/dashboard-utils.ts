@@ -48,6 +48,36 @@ type TraceCountQueryParts = Omit<
 };
 
 /**
+ * The view, filters and metric of a "traces count" query, without its
+ * dimensions or window. `groupedByName` drops, on v2, events without a trace
+ * name.
+ */
+export function traceCountSpec(params: {
+  metricsVersion: ViewVersion | undefined;
+  globalFilterState: FilterState;
+  groupedByName?: boolean;
+}) {
+  if (params.metricsVersion === "v2") {
+    return {
+      view: "observations" as const,
+      filters: [
+        ...mapLegacyUiTableFilterToView(
+          "observations",
+          params.globalFilterState,
+        ),
+        ...(params.groupedByName ? [TRACE_NAME_NOT_NULL_FILTER] : []),
+      ],
+      metrics: [{ measure: "traceId" as const, aggregation: "uniq" as const }],
+    };
+  }
+  return {
+    view: "traces" as const,
+    filters: mapLegacyUiTableFilterToView("traces", params.globalFilterState),
+    metrics: [{ measure: "count" as const, aggregation: "count" as const }],
+  };
+}
+
+/**
  * Returns a "traces count" query over `query`'s dimensions and window.
  * v1: queries traces view with count/count metric.
  * v2: queries observations view with traceId/uniq metric (uniq(trace_id)).
@@ -60,19 +90,16 @@ export function traceViewQuery(params: {
   groupedByName?: boolean;
   query: TraceCountQueryParts;
 }): TypedQuery<"observations", "v2"> | TypedQuery<"traces", "v1"> {
-  if (params.metricsVersion === "v2") {
-    const filters = [
-      ...mapLegacyUiTableFilterToView("observations", params.globalFilterState),
-      ...(params.groupedByName ? [TRACE_NAME_NOT_NULL_FILTER] : []),
-    ];
+  const spec = traceCountSpec(params);
+  if (spec.view === "observations") {
     return dashboardQuery("v2", "observations", {
       ...params.query,
       dimensions: [
         ...(params.groupedByName ? [{ field: "traceName" as const }] : []),
         ...params.query.dimensions,
       ],
-      filters,
-      metrics: [{ measure: "traceId", aggregation: "uniq" }],
+      filters: spec.filters,
+      metrics: spec.metrics,
     });
   }
   return dashboardQuery("v1", "traces", {
@@ -81,7 +108,7 @@ export function traceViewQuery(params: {
       ...(params.groupedByName ? [{ field: "name" as const }] : []),
       ...params.query.dimensions,
     ],
-    filters: mapLegacyUiTableFilterToView("traces", params.globalFilterState),
-    metrics: [{ measure: "count", aggregation: "count" }],
+    filters: spec.filters,
+    metrics: spec.metrics,
   });
 }
