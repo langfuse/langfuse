@@ -55,7 +55,7 @@ export type EnforceAuthParams = {
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
-export type ApiAction = Action | typeof __dangerouslySkipAuthz;
+type ApiAction = Action | typeof __dangerouslySkipAuthz;
 
 /** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
 type AccessResult = Success & {
