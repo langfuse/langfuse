@@ -430,8 +430,11 @@ function getHeaderBasicAuthProjectId(req: NextApiRequest): string | undefined {
 }
 
 /** isApiKey reports whether a Basic auth username is a key rather than a project id, so a secret is never echoed back as one. */
-const isApiKey = (username: string) =>
-  username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix);
+function isApiKey(username: string): boolean {
+  return (
+    username.startsWith(publicKeyPrefix) || username.startsWith(secretKeyPrefix)
+  );
+}
 
 /** getUrlProjectId returns the target project from the URL param. */
 function getUrlProjectId(req: NextApiRequest): string | undefined {
