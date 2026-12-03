@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { Pencil } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 
-/** A name shown as text that edits in place. On hover it gets a fill and the pencil shows; the pencil focuses it. */
+/** A name shown as text that edits in place. On hover it gets a fill and the pencil darkens; the pencil focuses it. */
 export function InlineNameField({
   value,
   onChange,
@@ -39,7 +39,7 @@ export function InlineNameField({
         }}
         className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} group-hover/name:bg-accent focus:bg-accent -mx-1 field-sizing-content max-w-full min-w-8 cursor-text rounded-sm border-0 bg-transparent px-1 py-0.5 font-bold shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
-      <span className="[&_button]:group-hover/name:text-foreground flex opacity-0 group-focus-within/name:opacity-100 group-hover/name:opacity-100 pointer-coarse:opacity-100">
+      <span className="[&_button]:group-hover/name:text-foreground flex">
         <IconButton
           label={`Rename: ${label}`}
           icon={Pencil}
