@@ -148,6 +148,15 @@ describe("Topics MCP tools access", () => {
       ["listTopics", { mapId }, snapshot.topicId],
       ["listTopicSummaries", { mapId }, snapshot.traceId],
       ["listTopicAssignments", { mapId }, snapshot.traceId],
+      ["listTopicMaps", { name: "Private snapshot" }, mapId],
+      ["listTopics", { mapName: "Private snapshot" }, snapshot.topicId],
+      ["listTopicSummaries", { mapName: "Private snapshot" }, snapshot.traceId],
+      [
+        "listTopicAssignments",
+        { mapName: "Private snapshot" },
+        snapshot.traceId,
+      ],
+      ["listTopics", { mapId: mapId.toUpperCase() }, snapshot.topicId],
     ];
 
     // Positive control: the owner's key reads each id through the same tool.

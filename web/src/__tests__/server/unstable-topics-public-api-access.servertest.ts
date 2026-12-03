@@ -143,6 +143,41 @@ describe("unstable Topics public API access", () => {
         traceId,
         200,
       ],
+      [
+        "topic-maps name",
+        mapsHandler,
+        { name: "private snapshot" },
+        mapId,
+        200,
+      ],
+      [
+        "topics name",
+        topicsHandler,
+        { mapName: "Private snapshot" },
+        topicId,
+        200,
+      ],
+      [
+        "summaries name",
+        summariesHandler,
+        { mapName: "Private snapshot" },
+        traceId,
+        200,
+      ],
+      [
+        "assignments name",
+        assignmentsHandler,
+        { mapName: "Private snapshot" },
+        traceId,
+        200,
+      ],
+      [
+        "topics mapId case",
+        topicsHandler,
+        { mapId: mapId.toUpperCase() },
+        topicId,
+        200,
+      ],
     ];
     for (const [route, handler, query, id, foreignStatus] of reads) {
       const owned = await get(handler, ownerAuth, query);
