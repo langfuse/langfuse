@@ -84,9 +84,10 @@ function readRoles(value: unknown): unknown[] {
   );
 }
 
+// The first role counts only when every entry is a valid role.
 export function readRole(roles: unknown[]): Role | undefined {
-  const parsed = ScimRole.safeParse(roles[0]);
-  return parsed.success ? parsed.data : undefined;
+  const parsed = z.array(ScimRole).safeParse(roles);
+  return parsed.success ? parsed.data[0] : undefined;
 }
 
 export function readScimUser(body: unknown) {
@@ -107,13 +108,13 @@ export function readScimUser(body: unknown) {
 
 export function requireCreateRole(roles: unknown[]): Role {
   if (roles.length === 0) return "NONE";
-  const parsed = z.array(ScimRole).safeParse(roles);
-  if (!parsed.success) {
+  const role = readRole(roles);
+  if (!role) {
     throw new InvalidRequestError(
       `Invalid roles provided: ${JSON.stringify(roles)}, must be one of ${ScimRole.options.join(", ")}`,
     );
   }
-  return parsed.data[0];
+  return role;
 }
 
 const CORE_USER_PREFIX = "urn:ietf:params:scim:schemas:core:2.0:user:";

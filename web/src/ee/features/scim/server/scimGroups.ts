@@ -353,6 +353,8 @@ async function replaceScimGroup(
 }
 
 const MEMBER_FILTER_PATH = /^members\[\s*value\s+eq\s+"([^"]+)"\s*\]$/i;
+// RFC 7644 §3.10: attributes may be prefixed with their schema URN.
+const GROUP_PATH_PREFIX = /^urn:ietf:params:scim:schemas:core:2\.0:group:/i;
 
 async function patchScimGroup(
   actor: ScimActor,
@@ -401,7 +403,8 @@ async function applyPatchChange(
   groupId: string,
   { op, path, value, pathless }: ScimPatchChange,
 ) {
-  const filteredMember = path.match(MEMBER_FILTER_PATH);
+  const attribute = path.replace(GROUP_PATH_PREFIX, "");
+  const filteredMember = attribute.match(MEMBER_FILTER_PATH);
   if (filteredMember) {
     if (op !== "remove") {
       throw new ScimError(
@@ -413,7 +416,7 @@ async function applyPatchChange(
     await removeGroupMembers(tx, { groupId, userIds: [filteredMember[1]] });
     return;
   }
-  switch (path.toLowerCase()) {
+  switch (attribute.toLowerCase()) {
     case "members":
       switch (op) {
         case "add":
@@ -451,7 +454,10 @@ async function applyPatchChange(
     case "externalid":
       await tx.group.update({
         where: { id: groupId, orgId },
-        data: { externalId: op === "remove" ? null : readExternalId(value) },
+        data: {
+          externalId:
+            op === "remove" ? null : readExternalId(requireValue(value)),
+        },
       });
       return;
     default:

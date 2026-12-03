@@ -401,9 +401,12 @@ export default async function handler(
     });
     if (!user) return userNotFound(res);
 
-    const body = parseJsonBody(req.body);
-    const patch = req.method === "PATCH" ? readUserPatch(body) : undefined;
-    const resource = req.method === "PUT" ? readScimUser(body) : undefined;
+    const patch =
+      req.method === "PATCH"
+        ? readUserPatch(parseJsonBody(req.body))
+        : undefined;
+    const resource =
+      req.method === "PUT" ? readScimUser(parseJsonBody(req.body)) : undefined;
     if (resource && !resource.schemas.includes(SCIM_USER_SCHEMA)) {
       throw new InvalidRequestError(
         `Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,

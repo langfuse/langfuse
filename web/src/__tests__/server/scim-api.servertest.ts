@@ -1727,7 +1727,7 @@ describe("SCIM API", () => {
             displayName: null,
             name: "Ada",
             active: "False",
-            roles: "ADMIN",
+            roles: ["ADMIN", "Engineering"],
           },
           auth(),
         );
@@ -1929,7 +1929,7 @@ describe("SCIM API", () => {
         const deleted = await makeAPICall(
           "DELETE",
           `/api/public/scim/Users/${id}`,
-          undefined,
+          "not json",
           auth(),
         );
         expect(deleted.status).toBe(204);

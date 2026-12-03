@@ -484,8 +484,29 @@ describe("SCIM Groups API", () => {
       expect(res.body.externalId).toBeUndefined();
     });
 
+    it("accepts schema-qualified paths", async () => {
+      const created = await createGroup({ displayName: uniqueName("patch") });
+      const displayName = uniqueName("renamed");
+      const res = await patchGroup(created.body.id, [
+        {
+          op: "replace",
+          path: "urn:ietf:params:scim:schemas:core:2.0:Group:displayName",
+          value: displayName,
+        },
+        {
+          op: "add",
+          path: "urn:ietf:params:scim:schemas:core:2.0:Group:members",
+          value: [{ value: alice }],
+        },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.displayName).toBe(displayName);
+      expect(memberIds(res.body)).toEqual([alice]);
+    });
+
     it.each([
       [{ op: "replace", path: "members" }],
+      [{ op: "replace", path: "externalId" }],
       [{ op: "replace", value: { displayName: null } }],
       [{ op: "replace", path: "externalId", value: 5 }],
     ])("rejects %j and keeps the group", async (operation) => {
