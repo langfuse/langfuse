@@ -45,8 +45,6 @@ describe("prepareEvaluatorGallery", () => {
       "topic-decision-model",
       "conversation-signals",
       "agent-execution-quality",
-      "out-of-scope-request",
-      "quality-criterion",
     ]);
     const conversationSection = gallery.sections.find(
       ({ key }) => key === "conversation",

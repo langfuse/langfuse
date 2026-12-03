@@ -241,7 +241,7 @@ User message: {{input}}`,
     {
       key: "out-of-scope-request",
       name: "Detect Out-of-Scope Request",
-      categories: ["conversation", "recommended"],
+      categories: ["conversation"],
       icon: "shield",
       description:
         "Checks whether the user's request is clearly outside the assistant's defined role or supported scope.",
@@ -1161,7 +1161,7 @@ Assistant output: {{assistant_output}}`,
     {
       key: "quality-criterion",
       name: "Judge on One Quality Criterion",
-      categories: ["quality", "recommended"],
+      categories: ["quality"],
       icon: "scale",
       description: "Checks whether output follows a defined quality criterion.",
       maintainer: "langfuse",

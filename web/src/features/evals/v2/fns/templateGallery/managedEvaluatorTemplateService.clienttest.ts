@@ -17,8 +17,6 @@ describe("managedEvaluatorTemplateService", () => {
     ]);
     expect(recommendedTemplates.templates.map(({ key }) => key)).toEqual([
       "conversation-signals",
-      "out-of-scope-request",
-      "quality-criterion",
       "topic-classifier",
       "topic-decision-model",
       "agent-execution-quality",

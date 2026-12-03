@@ -11,8 +11,6 @@ const RECOMMENDED_TEMPLATE_ORDER = [
   "topic-classifier",
   "conversation-signals",
   "agent-execution-quality",
-  "out-of-scope-request",
-  "quality-criterion",
 ] as const;
 
 const RECOMMENDED_TEMPLATE_REPLACEMENTS: Record<string, string> = {
