@@ -18,7 +18,7 @@ type AddWidgetOption = {
 type AddWidgetTab = "home-cards" | "project";
 
 const tileClassName =
-  "hover:bg-accent/50 focus-visible:ring-ring flex rounded-lg focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+  "hover:bg-accent/50 focus-visible:ring-ring flex focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:*:opacity-50";
 
 function matching(options: AddWidgetOption[] | undefined, query: string) {
   const needle = query.trim().toLowerCase();
@@ -45,7 +45,7 @@ function ChartTypeRow({
           key={option.id}
           type="button"
           onClick={() => onSelect(option.id)}
-          className={`${tileClassName} flex-col items-center gap-1.5 p-2 text-center`}
+          className={`${tileClassName} flex-col items-center gap-1.5 rounded-lg p-2 text-center`}
         >
           <WidgetTypeIllustration type={option.illustration} />
           <span className="text-xs font-medium">{option.name}</span>
@@ -55,6 +55,7 @@ function ChartTypeRow({
   );
 }
 
+/** One row per option, split by hairlines: name, then description in its own column. */
 function OptionList({
   options,
   art = false,
@@ -64,22 +65,26 @@ function OptionList({
   art?: boolean;
   onSelect: (id: string) => void;
 }) {
-  const spacing = art ? "items-center gap-3 p-2 pr-3" : "px-3 py-2";
   return (
-    <div className="grid grid-cols-2 content-start gap-2">
+    <div className="grid content-start divide-y">
       {options.map((option) => (
         <button
           key={option.id}
           type="button"
           disabled={option.disabled}
           onClick={() => onSelect(option.id)}
-          className={`${tileClassName} border text-left ${spacing}`}
+          className={`${tileClassName} items-center gap-3 px-3 py-2 text-left`}
         >
           {art && <WidgetTypeIllustration type={option.illustration} />}
-          <span className="flex min-w-0 flex-col">
-            <span className="font-medium">{option.name}</span>
+          <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
+            <span className="font-medium md:w-72 md:shrink-0">
+              {option.name}
+            </span>
             {option.description && (
-              <span className="text-muted-foreground line-clamp-2 text-xs">
+              <span
+                className="text-muted-foreground truncate text-xs"
+                title={option.description}
+              >
                 {option.description}
               </span>
             )}
