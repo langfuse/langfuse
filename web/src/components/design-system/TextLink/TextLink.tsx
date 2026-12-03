@@ -22,18 +22,9 @@ export function TextLink({
     onClick(event);
   };
 
-  const className =
-    "text-link hover:text-link-hover inline-block max-w-full text-xs leading-normal font-bold";
-  if (path === undefined)
-    return (
-      <button type="button" className={className} onClick={onClick}>
-        {value}
-      </button>
-    );
-
   return (
     <Link
-      className={className}
+      className="text-link hover:text-link-hover inline-block max-w-full text-xs leading-normal font-bold"
       href={path}
       title={title ?? value}
       prefetch={false}
@@ -63,11 +54,10 @@ export type TextLinkIconProps =
   | { icon?: never; trailingIcon?: IconComponent };
 
 type TextLinkProps = {
+  path: string;
   value: string;
+  onClick?: (event: React.MouseEvent) => void;
   title?: string;
   /** Opens in a new tab. */
   external?: boolean;
-  /** Without a destination the link is a button that runs `onClick` in place. */
-  path?: string;
-  onClick?: (event: React.MouseEvent) => void;
 } & TextLinkIconProps;

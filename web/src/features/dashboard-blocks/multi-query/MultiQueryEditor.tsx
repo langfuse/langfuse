@@ -8,7 +8,6 @@ import {
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
 import { ChevronDown, ChevronRight } from "@langfuse/icons";
-import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -265,8 +264,13 @@ export function MultiQueryEditor({
               </p>
               <p className="text-muted-foreground text-xs">
                 {plotUnits.map(unitName).join(" · ")}. Choose{" "}
-                <TextLink value="Table" onClick={chooseTable} /> to see the
-                values together, or give each unit its own widget.
+                <Button
+                  variant="text"
+                  size="sm"
+                  text="Table"
+                  onClick={chooseTable}
+                />{" "}
+                to see the values together, or give each unit its own widget.
               </p>
             </div>
           )}
