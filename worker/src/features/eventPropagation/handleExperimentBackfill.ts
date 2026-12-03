@@ -6,6 +6,7 @@ import {
   convertDateToClickhouseDateTime,
   toClickhouseDateTime,
   flattenJsonToPathArrays,
+  parseClickhouseUTCDateTimeFormat,
   recordGauge,
   UNKNOWN_INGESTION_SDK_VALUE,
   type EventRecordInsertType,
@@ -660,22 +661,47 @@ export function convertEnrichedSpansToEventRecords(
 }
 
 /**
- * Write enriched spans to the events_full table via the ClickhouseWriter
- * queue (buffered; flushed by the writer's interval).
+ * Write enriched spans to the events_full table and wait until ClickHouse has
+ * acknowledged them, so the cursor never moves past rows that are not durable.
  */
-function writeEnrichedSpans(spans: EnrichedSpan[]): void {
+async function insertEnrichedSpans(spans: EnrichedSpan[]): Promise<void> {
   if (spans.length === 0) {
     return;
   }
 
-  const clickhouseWriter = ClickhouseWriter.getInstance();
-  for (const record of convertEnrichedSpansToEventRecords(spans)) {
-    clickhouseWriter.addToQueue(TableName.EventsFull, record);
-  }
+  await ClickhouseWriter.getInstance().insertNow(
+    TableName.EventsFull,
+    convertEnrichedSpansToEventRecords(spans),
+  );
 
   logger.info(
     `[EXPERIMENT BACKFILL] Wrote ${spans.length} enriched spans to events_full table`,
   );
+}
+
+/**
+ * Group dataset run items by trace, in the order of each trace's first item.
+ * The input is ordered by created_at, so every group and the sequence of
+ * groups stay ordered by created_at.
+ */
+function groupDatasetRunItemsByTrace(
+  datasetRunItems: DatasetRunItem[],
+): DatasetRunItem[][] {
+  const groups = new Map<string, DatasetRunItem[]>();
+  for (const dri of datasetRunItems) {
+    const key = projectScopedKey(dri.project_id, dri.trace_id);
+    const group = groups.get(key);
+    if (group) {
+      group.push(dri);
+    } else {
+      groups.set(key, [dri]);
+    }
+  }
+  return [...groups.values()];
+}
+
+function createdAtMs(dri: DatasetRunItem): number {
+  return parseClickhouseUTCDateTimeFormat(dri.created_at).getTime();
 }
 
 /**
@@ -917,13 +943,22 @@ async function processExperimentBackfill(
     return;
   }
 
-  // Step 2: Process in chunks
+  // Step 2: Process in chunks of whole traces. The query above skips traces
+  // that already have a row in events_core, so a trace must be written in one
+  // insert: a trace split across chunks could be left half-written for good.
   const chunkSize = env.LANGFUSE_DATASET_RUN_BACKFILL_CHUNK_SIZE;
-  const chunks = chunk(datasetRunItems, chunkSize);
+  const chunks = chunk(
+    groupDatasetRunItemsByTrace(datasetRunItems),
+    chunkSize,
+  ).map((traceGroups) => traceGroups.flat());
 
   logger.info(
-    `[EXPERIMENT BACKFILL] Processing ${datasetRunItems.length} items in ${chunks.length} chunks of ${chunkSize}`,
+    `[EXPERIMENT BACKFILL] Processing ${datasetRunItems.length} items in ${chunks.length} chunks of up to ${chunkSize} traces`,
   );
+
+  // Oldest created_at of an item in a trace deferred for a missing root span.
+  // The cursor stays before it so that a later run picks the trace up again.
+  let oldestDeferredMs = Infinity;
 
   for (let i = 0; i < chunks.length; i++) {
     const driChunk = chunks[i];
@@ -973,11 +1008,44 @@ async function processExperimentBackfill(
       );
     }
 
+    // A run item can be created before its root span is queryable. Write
+    // nothing of such a trace while the item is recent: any written span would
+    // put the trace into events_core and exclude it from later runs.
+    const deferredTraceKeys = new Set<string>();
+    for (const dri of driChunk) {
+      const rootSpanId = dri.observation_id || `t-${dri.trace_id}`;
+      const rootSpanMissing = !spanMap.has(
+        spanScopedKey(dri.project_id, dri.trace_id, rootSpanId),
+      );
+      const withinGracePeriod =
+        Date.now() - createdAtMs(dri) <
+        env.LANGFUSE_EXPERIMENT_BACKFILL_MISSING_ROOT_GRACE_MS;
+      if (rootSpanMissing && withinGracePeriod) {
+        logger.info(
+          `[EXPERIMENT BACKFILL] Root span ${rootSpanId} not found yet for DRI ${dri.id}, deferring trace ${dri.trace_id}`,
+        );
+        deferredTraceKeys.add(projectScopedKey(dri.project_id, dri.trace_id));
+      }
+    }
+    for (const dri of driChunk) {
+      if (
+        deferredTraceKeys.has(projectScopedKey(dri.project_id, dri.trace_id))
+      ) {
+        oldestDeferredMs = Math.min(oldestDeferredMs, createdAtMs(dri));
+      }
+    }
+
     // Process each dataset run item
     const allEnrichedSpans: EnrichedSpan[] = [];
     const processedSpanIds = new Set<string>();
 
     for (const dri of driChunk) {
+      if (
+        deferredTraceKeys.has(projectScopedKey(dri.project_id, dri.trace_id))
+      ) {
+        continue;
+      }
+
       // Find the root span (either observation or trace)
       const rootSpanId = dri.observation_id || `t-${dri.trace_id}`;
       const rootSpanKey = spanScopedKey(
@@ -989,7 +1057,7 @@ async function processExperimentBackfill(
 
       if (!rootSpan) {
         logger.warn(
-          `[EXPERIMENT BACKFILL] Root span ${rootSpanId} not found for DRI ${dri.id}, skipping`,
+          `[EXPERIMENT BACKFILL] Root span ${rootSpanId} not found for DRI ${dri.id} within ${env.LANGFUSE_EXPERIMENT_BACKFILL_MISSING_ROOT_GRACE_MS} ms, skipping`,
         );
         continue;
       }
@@ -1028,7 +1096,8 @@ async function processExperimentBackfill(
       if (
         !processedSpanIds.has(
           spanScopedKey(span.project_id, span.trace_id, span.span_id),
-        )
+        ) &&
+        !deferredTraceKeys.has(projectScopedKey(span.project_id, span.trace_id))
       ) {
         const traceProperties = tracePropertiesMap.get(
           projectScopedKey(span.project_id, span.trace_id),
@@ -1039,17 +1108,19 @@ async function processExperimentBackfill(
       }
     }
 
-    // Write enriched spans to events_full table
-    if (allEnrichedSpans.length > 0) {
-      writeEnrichedSpans(allEnrichedSpans);
-    }
+    await insertEnrichedSpans(allEnrichedSpans);
 
-    // Advance cursor after each successful chunk (items are ASC ordered by created_at)
-    const lastItemInChunk = driChunk[driChunk.length - 1];
-    const chunkCursor =
-      i === chunks.length - 1
-        ? upperBound // Final chunk: advance past the entire window
-        : new Date(lastItemInChunk.created_at);
+    // Every item older than the next chunk's first item and the oldest
+    // deferred item is now durably written. Later chunks hold only traces
+    // whose first item is at least as new as the next chunk's first item.
+    const nextChunk = chunks[i + 1];
+    const oldestPendingMs = Math.min(
+      nextChunk ? createdAtMs(nextChunk[0]) : Infinity,
+      oldestDeferredMs,
+    );
+    const chunkCursor = Number.isFinite(oldestPendingMs)
+      ? new Date(oldestPendingMs - 1)
+      : upperBound;
     await updateBackfillTimestamp(chunkCursor);
   }
 

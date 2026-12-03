@@ -10,7 +10,10 @@ import {
 import waitForExpect from "wait-for-expect";
 import {
   clickhouseClient,
+  createDatasetRunItem,
+  createDatasetRunItemsCh,
   createObservation,
+  createObservationsCh,
   createOrgProjectAndApiKey,
   createTrace,
   createTracesCh,
@@ -19,12 +22,16 @@ import {
   toClickhouseDateTime,
 } from "@langfuse/shared/src/server";
 import { handleEventPropagationJob } from "../features/eventPropagation/handleEventPropagationJob";
+import { runExperimentBackfill } from "../features/eventPropagation/handleExperimentBackfill";
 import { TableName } from "../services/ClickhouseWriter";
 import { initializeEventByteAccounting } from "../services/ClickhouseWriter/eventByteAccounting";
 import { skipUnlessClickhouseTablesExist } from "./helpers/clickhouseTables";
 
 const LAST_PROCESSED_PARTITION_KEY =
   "langfuse:event-propagation:last-processed-partition";
+const EXPERIMENT_BACKFILL_CURSOR_KEY =
+  "langfuse:event-propagation:experiment-backfill:last-run";
+const EXPERIMENT_BACKFILL_LOCK_KEY = "langfuse:experiment-backfill:lock";
 
 let previousLastProcessedPartition: string | null = null;
 
@@ -210,4 +217,112 @@ describe("handleEventPropagationJob", () => {
       ]);
     }, 5_000);
   }, 15_000);
+});
+
+describe("runExperimentBackfill", () => {
+  let previousCursor: string | null = null;
+
+  beforeEach(async () => {
+    if (!redis) throw new Error("Redis not initialized");
+    previousCursor = await redis.get(EXPERIMENT_BACKFILL_CURSOR_KEY);
+    await redis.del(EXPERIMENT_BACKFILL_LOCK_KEY);
+  });
+
+  afterEach(async () => {
+    if (!redis) return;
+    await redis.del(EXPERIMENT_BACKFILL_LOCK_KEY);
+    if (previousCursor === null) {
+      await redis.del(EXPERIMENT_BACKFILL_CURSOR_KEY);
+    } else {
+      await redis.set(EXPERIMENT_BACKFILL_CURSOR_KEY, previousCursor);
+    }
+  });
+
+  it("links a dataset run item whose root span arrives after the first run", async (ctx) => {
+    await skipUnlessClickhouseTablesExist(
+      ctx,
+      [TableName.EventsFull, TableName.DatasetRunItems],
+      "experiment backfill ClickHouse tables are not enabled",
+    );
+
+    const projectId = randomUUID();
+    const traceId = randomUUID();
+    const rootObservationId = randomUUID();
+    const siblingObservationId = randomUUID();
+    const datasetRunId = randomUUID();
+    // Older than the backfill throttle, younger than the missing-root grace period.
+    const driCreatedAt = Date.now() - 10 * 60 * 1000;
+    const observation = (id: string) =>
+      createObservation({
+        id,
+        trace_id: traceId,
+        project_id: projectId,
+        parent_observation_id: null,
+        start_time: driCreatedAt,
+        end_time: driCreatedAt + 1_000,
+        created_at: driCreatedAt,
+        updated_at: driCreatedAt,
+        event_ts: driCreatedAt,
+      });
+
+    await createTracesCh([
+      createTrace({
+        id: traceId,
+        project_id: projectId,
+        timestamp: driCreatedAt,
+        created_at: driCreatedAt,
+        updated_at: driCreatedAt,
+        event_ts: driCreatedAt,
+      }),
+    ]);
+    await createObservationsCh([observation(siblingObservationId)]);
+    await createDatasetRunItemsCh([
+      createDatasetRunItem({
+        project_id: projectId,
+        trace_id: traceId,
+        observation_id: rootObservationId,
+        dataset_run_id: datasetRunId,
+        created_at: driCreatedAt,
+        updated_at: driCreatedAt,
+        event_ts: driCreatedAt,
+        dataset_run_created_at: driCreatedAt,
+      }),
+    ]);
+    await redis!.set(
+      EXPERIMENT_BACKFILL_CURSOR_KEY,
+      new Date(driCreatedAt - 60_000).toISOString(),
+    );
+
+    await runExperimentBackfill();
+
+    const heldCursor = await redis!.get(EXPERIMENT_BACKFILL_CURSOR_KEY);
+    expect(new Date(heldCursor!).getTime()).toBeLessThan(driCreatedAt);
+
+    await createObservationsCh([observation(rootObservationId)]);
+    await redis!.del(EXPERIMENT_BACKFILL_LOCK_KEY);
+
+    await runExperimentBackfill();
+
+    const rows = await queryClickhouse<{
+      span_id: string;
+      experiment_id: string;
+    }>({
+      query: `
+        SELECT span_id, experiment_id
+        FROM events_full FINAL
+        WHERE project_id = {projectId: String}
+          AND trace_id = {traceId: String}
+        ORDER BY span_id
+      `,
+      params: { projectId, traceId },
+    });
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { span_id: rootObservationId, experiment_id: datasetRunId },
+        { span_id: siblingObservationId, experiment_id: "" },
+        { span_id: `t-${traceId}`, experiment_id: "" },
+      ]),
+    );
+    expect(rows).toHaveLength(3);
+  }, 30_000);
 });
