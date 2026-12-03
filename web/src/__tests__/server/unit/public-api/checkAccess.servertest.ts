@@ -9,12 +9,8 @@ import {
 } from "@langfuse/shared/rbac";
 import { type Prisma } from "@langfuse/shared/src/db";
 
-import {
-  __dangerouslySkipAuthz,
-  authorizeResource,
-  type ApiAction,
-} from "@/src/features/public-api/server/enforceAuth";
 import { authorizeProtectedLabelMutation } from "@/src/features/prompts/server/utils/authorizeProtectedLabelMutation";
+import { checkAccess } from "@/src/features/rbac/utils/checkAccess";
 import { type Policy } from "@/src/features/rbac/types";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 
@@ -70,46 +66,37 @@ const adminContext = (): AuthorizationContext => ({
 });
 
 const params = (
-  action: ApiAction,
+  action: ProjectAction,
   ctx: AuthorizationContext | undefined,
   projectId = PRJ,
-) => ({ ctx, action, resource: { projectId } });
+) => ({ ctx, action, projectId });
 
-describe("authorizeResource", () => {
+describe("checkAccess", () => {
   it("denies when the context lacks the item's action", () => {
     expect(
-      authorizeResource(params("prompts:CUD", authContext([allowPrompts]))),
+      checkAccess(params("prompts:CUD", authContext([allowPrompts]))),
     ).toMatchObject({ success: false, error: expect.any(ForbiddenError) });
   });
 
   it("allows when the context holds the item's action", () => {
     expect(
-      authorizeResource(params("prompts:read", authContext([allowPrompts]))),
+      checkAccess(params("prompts:read", authContext([allowPrompts]))),
     ).toEqual({ success: true });
   });
 
   it("denies a project none of the principal's organizations owns, even under a project wildcard, while an admin still passes", () => {
     expect(
-      authorizeResource(
+      checkAccess(
         params("prompts:read", authContext([allowPrompts]), OTHER_PRJ),
       ),
     ).toMatchObject({ success: false, error: expect.any(ForbiddenError) });
     expect(
-      authorizeResource(params("prompts:read", adminContext(), OTHER_PRJ)),
+      checkAccess(params("prompts:read", adminContext(), OTHER_PRJ)),
     ).toEqual({ success: true });
   });
 
-  it("passes an ungated item, with or without context", () => {
-    expect(
-      authorizeResource(params(__dangerouslySkipAuthz, authContext([]))),
-    ).toEqual({ success: true });
-    expect(
-      authorizeResource(params(__dangerouslySkipAuthz, undefined)),
-    ).toEqual({ success: true });
-  });
-
-  it("denies a gated item without context", () => {
-    expect(authorizeResource(params("prompts:CUD", undefined))).toMatchObject({
+  it("denies without context", () => {
+    expect(checkAccess(params("prompts:CUD", undefined))).toMatchObject({
       success: false,
       error: expect.any(UnauthorizedError),
     });

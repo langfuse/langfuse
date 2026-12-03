@@ -1,6 +1,6 @@
 import { withMiddlewares } from "@/src/features/public-api/server/withMiddlewares";
 import { createAuthedProjectAPIRoute } from "@/src/features/public-api/server/createAuthedProjectAPIRoute";
-import { authorizeResource } from "@/src/features/public-api/server/enforceAuth";
+import { assertAccess } from "@/src/features/rbac/utils/checkAccess";
 import { LlmConnectionService } from "@/src/features/llm-api-key/server/llmConnectionService";
 import {
   GetLlmConnectionsV1Query,
@@ -55,12 +55,11 @@ export default withMiddlewares({
         organizationId: auth.scope.orgId,
       };
       if (await service.exists({ owner, provider: body.provider })) {
-        const decision = authorizeResource({
+        assertAccess({
           ctx,
           action: "llmApiKeys:update",
-          resource: { projectId: auth.scope.projectId },
+          projectId: auth.scope.projectId,
         });
-        if (!decision.success) throw decision.error;
       }
 
       const result = await service.upsert({

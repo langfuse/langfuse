@@ -2,7 +2,7 @@ import { ForbiddenError, hasProjectAccessByRole } from "@langfuse/shared";
 import { type Prisma, type Role } from "@langfuse/shared/src/db";
 
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
-import { authorizeResource } from "@/src/features/public-api/server/enforceAuth";
+import { assertAccess } from "@/src/features/rbac/utils/checkAccess";
 import { checkHasProtectedLabels } from "./checkHasProtectedLabels";
 
 export type ApiKeyProjectContext = {
@@ -124,12 +124,11 @@ export async function authorizeProtectedLabelMutation(params: {
     return;
   }
 
-  const decision = authorizeResource({
+  assertAccess({
     ctx: params.ctx,
     action: "promptProtectedLabels:CUD",
-    resource: { projectId: params.context.projectId },
+    projectId: params.context.projectId,
   });
-  if (!decision.success) throw decision.error;
   await assertInAppAgentMayMutateProtectedLabels({
     prisma: params.prisma,
     context: params.context,

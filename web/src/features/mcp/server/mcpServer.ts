@@ -19,7 +19,8 @@ import {
   type ClientCapabilities,
 } from "@modelcontextprotocol/server";
 import { isProductFeedbackAvailable } from "@/src/features/feedback/server/FeedbackService";
-import { authorizeResource } from "@/src/features/public-api/server/enforceAuth";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
+import { checkAccess } from "@/src/features/rbac/utils/checkAccess";
 import { formatErrorForUser } from "../core/error-formatting";
 import type { ServerContext } from "../types";
 import type { ToolDefinition } from "../core/define-tool";
@@ -211,10 +212,11 @@ function assertToolAuthorized(
   definition: ToolDefinition,
   context: ServerContext,
 ): void {
-  const decision = authorizeResource({
+  if (definition.action === __dangerouslySkipAuthz) return;
+  const decision = checkAccess({
     ctx: context.auth,
     action: definition.action,
-    resource: { projectId: context.projectId },
+    projectId: context.projectId,
   });
   if (!decision.success) {
     const { code, message } = formatErrorForUser(decision.error);

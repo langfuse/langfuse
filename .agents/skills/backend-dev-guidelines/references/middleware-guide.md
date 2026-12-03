@@ -489,15 +489,10 @@ if (!auth.success) {
 const { scope, ctx } = auth;
 ```
 
-Most project routes get this from `createAuthedProjectAPIRoute`, which takes the route's `action` in its config. Check per-item actions inside a handler with `authorizeResource`, which derives the tenant from the principal:
+Most project routes get this from `createAuthedProjectAPIRoute`, which takes the route's `action` in its config. Check per-item actions inside a handler with the `checkAccess` helpers from `web/src/features/rbac/utils/checkAccess.ts`, which derive the tenant from the principal. `assertAccess` throws the 401 or 403, `hasAccess` returns a boolean, and `checkAccess` returns the decision:
 
 ```typescript
-const decision = authorizeResource({
-  ctx,
-  action: "promptProtectedLabels:CUD",
-  resource: { projectId },
-});
-if (!decision.success) throw decision.error;
+assertAccess({ ctx, action: "promptProtectedLabels:CUD", projectId });
 ```
 
 **Admin API key authentication** (self-hosted only) is handled by the same pipeline when a route passes `isAdminApiKeyAuthAllowed: true`. The request sends `Authorization: Bearer <ADMIN_API_KEY>` and selects the project with the `x-langfuse-project-id` header; it is never available on Langfuse Cloud.

@@ -8,10 +8,7 @@ import {
 
 import { __test } from "@/src/features/mcp/server/mcpServer";
 import type { ToolDefinition } from "@/src/features/mcp/core/define-tool";
-import {
-  __dangerouslySkipAuthz,
-  type ApiAction,
-} from "@/src/features/public-api/server/enforceAuth";
+import { __dangerouslySkipAuthz } from "@/src/features/public-api/server/enforceAuth";
 
 import type { ServerContext } from "@/src/features/mcp/types";
 import { type Policy } from "@/src/features/rbac/types";
@@ -66,7 +63,7 @@ const serverContext = (auth: AuthorizationContext): ServerContext => ({
   auth,
 });
 
-const tool = (action: ApiAction): ToolDefinition => ({
+const tool = (action: ToolDefinition["action"]): ToolDefinition => ({
   name: "someTool",
   description: "",
   action,

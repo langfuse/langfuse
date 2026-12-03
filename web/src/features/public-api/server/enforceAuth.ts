@@ -30,12 +30,10 @@ import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessSc
 import {
   forbiddenError,
   notFoundError,
-  unauthorizedError,
   type AuthorizationContext,
   type Decision,
   type ErrorResult,
   type Principal,
-  type Resource,
   type Success,
 } from "@/src/features/auth/policy/types";
 
@@ -54,13 +52,6 @@ export type EnforceAuthParams = {
   action: ApiAction;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
-};
-
-/** AuthorizeResourceParams is the per-item action and the resource it targets, checked against the request's context. */
-export type AuthorizeResourceParams = {
-  ctx: AuthorizationContext | undefined;
-  action: ApiAction;
-  resource: Resource;
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
@@ -115,39 +106,6 @@ export async function enforceAuth({
         return infrastructureError(`Unexpected principal on the public api`);
     }
   });
-}
-
-/** authorizeResource authorizes a per-item action on a project or org resource, deriving the tenant from the principal's organizations and denying a project none of them owns; a request without a policy context (gateway-token auth) is unauthorized. */
-export function authorizeResource({
-  ctx,
-  action,
-  resource,
-}: AuthorizeResourceParams): Decision | ErrorResult<UnauthorizedError> {
-  if (action === __dangerouslySkipAuthz) return { success: true };
-  if (!ctx) return unauthorizedError("Missing authz context");
-  const tenant = tenantFor(ctx.principal, resource);
-  if (!tenant) return forbiddenError();
-  return authorize(ctx, tenant, action, toResourceId(resource));
-}
-
-/** tenantFor is the resource's tenant: an org resource is its own tenant, a project belongs to the principal's org that owns it, and an admin acts in the wildcard tenant. */
-function tenantFor(
-  principal: Principal,
-  resource: Resource,
-): TenantId | undefined {
-  if ("orgId" in resource) return OrganizationId(resource.orgId);
-  if (principal.kind === "admin") return OrganizationId("*");
-  const org = principal.organizations.find((o) =>
-    o.projectIds.includes(resource.projectId),
-  );
-  return org ? OrganizationId(org.orgId) : undefined;
-}
-
-/** toResourceId tags a per-item resource for the PDP. */
-function toResourceId(resource: Resource): ResourceId {
-  return "projectId" in resource
-    ? ProjectId(resource.projectId)
-    : OrganizationId(resource.orgId);
 }
 
 /** enforceAdminAuthz resolves, authorizes, and scopes a self-host admin-key request against its target project; the authenticator admits admin keys only on opted-in, non-Cloud routes. */
