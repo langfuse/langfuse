@@ -32,16 +32,6 @@ enum Connection {
 }
 
 impl Connection {
-    async fn query<T: redis::FromRedisValue>(
-        &mut self,
-        command: &redis::Cmd,
-    ) -> redis::RedisResult<T> {
-        match self {
-            Self::Single(connection) => command.query_async(connection).await,
-            Self::Cluster(connection) => command.query_async(connection).await,
-        }
-    }
-
     async fn query_pipeline<T: redis::FromRedisValue>(
         &mut self,
         pipeline: &redis::Pipeline,
@@ -225,19 +215,30 @@ impl RedisCounters {
         })
     }
 
-    /// Each key's number, or `None` while it is unset.
+    /// Each key's number, or `None` while it is unset. Idle-expiring counters read
+    /// start their expiry over, so one cannot expire while a request admitted
+    /// against it is still running and then be recreated from zero by its cost.
     pub(crate) async fn read<K: redis::ToRedisArgs>(
         &self,
         keys: impl IntoIterator<Item = K>,
+        counters: impl IntoIterator<Item = &Counter>,
     ) -> Result<Vec<Option<f64>>, Unavailable> {
-        let mut command = redis::cmd("MGET");
+        let mut pipeline = redis::pipe();
+        pipeline.cmd("MGET");
         for key in keys {
-            command.arg(key);
+            pipeline.arg(key);
         }
-        self.run("read", move |mut connection| async move {
-            connection.query(&command).await
-        })
-        .await
+        for Counter { key, expiry } in counters {
+            if let Expiry::Idle(seconds) = *expiry {
+                pipeline.cmd("EXPIRE").arg(key).arg(seconds).ignore();
+            }
+        }
+        let (values,) = self
+            .run("read", move |mut connection| async move {
+                connection.query_pipeline(&pipeline).await
+            })
+            .await?;
+        Ok(values)
     }
 
     /// Adds `usd` to each counter and returns their new totals. An idle expiry starts

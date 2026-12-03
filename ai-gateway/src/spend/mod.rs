@@ -225,7 +225,9 @@ async fn current_usage<'a>(
                 .flat_map(|entries| entries.iter().map(|(_, flag)| flag.clone())),
         )
         .collect();
-    let mut values = store.read(keys).await?;
+    let mut values = store
+        .read(keys, windows.iter().map(|window| &window.counter))
+        .await?;
     let mut flags = values.split_off(windows.len()).into_iter();
     let values = futures_util::future::try_join_all(limits.iter().zip(&windows).zip(values).map(
         |((limit, window), counted)| async move {
