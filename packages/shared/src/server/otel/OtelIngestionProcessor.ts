@@ -3663,12 +3663,11 @@ export class OtelIngestionProcessor {
    */
   private static readCompletionStartTime(value: unknown): string | null {
     // Older SDKs JSON-encode the timestamp: "\"2025-10-01T08:45:26.112648Z\""
-    if (typeof value === "string") {
+    if (typeof value === "string" && value.startsWith('"')) {
       try {
-        const parsed: unknown = JSON.parse(value);
-        if (typeof parsed === "string") return readDateString(parsed);
+        return readDateString(JSON.parse(value));
       } catch {
-        // Not JSON: the value is the date string itself.
+        return null;
       }
     }
     return readDateString(value);
