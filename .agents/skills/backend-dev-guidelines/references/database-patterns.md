@@ -17,15 +17,15 @@ Complete guide to database access patterns in Langfuse using PostgreSQL (Prisma 
 
 Langfuse uses a **dual database architecture**:
 
-| Database       | Technology        | Purpose                                                       | Access Pattern                         |
-| -------------- | ----------------- | ------------------------------------------------------------- | -------------------------------------- |
-| **PostgreSQL** | Prisma ORM        | Transactional data, relational data, CRUD operations          | Type-safe ORM with migrations          |
-| **ClickHouse** | Direct SQL client | Analytics data, high-volume traces/observations, aggregations | Raw SQL queries with streaming support |
-| **Redis**      | ioredis           | Queues (BullMQ), caching, rate limiting                       | Direct client access                   |
+| Database       | Technology        | Purpose                                                       | Access Pattern                            |
+| -------------- | ----------------- | ------------------------------------------------------------- | ----------------------------------------- |
+| **PostgreSQL** | Prisma ORM        | Transactional data, relational data, CRUD operations          | Type-safe ORM with migrations             |
+| **ClickHouse** | Direct SQL client | Analytics data, high-volume traces/observations, aggregations | Query AST compiled to SQL; legacy raw SQL |
+| **Redis**      | ioredis           | Queues (BullMQ), caching, rate limiting                       | Direct client access                      |
 
 **Key Principle**: Use PostgreSQL for transactional data and relationships. Use ClickHouse for high-volume analytics and time-series data.
 
-**⚠️ Important**: All queries must filter by `project_id` (or `projectId`) to ensure proper data isolation between tenants. This is essential for the multi-tenant architecture.
+**⚠️ Important**: All queries must filter by `project_id` (or `projectId`) to ensure proper data isolation between tenants. This is essential for the multi-tenant architecture. Query-AST reads get this filter from `compileClickhouseQuery`; raw SQL and Prisma queries write it themselves.
 
 ---
 
@@ -182,19 +182,90 @@ const traces = await prisma.trace.findMany({
 
 ## ClickHouse with Direct Client
 
+### New reads: the query AST
+
+Write a new ClickHouse read as a function in a shared repository
+(`packages/shared/src/server/repositories/*`), built with the query AST and
+compiled with `compileClickhouseQuery`. Web and worker call that function;
+they do not build or run ClickHouse SQL themselves.
+
+The `@repo/no-restricted-clickhouse-imports` rule enforces this. In `web/src`,
+`worker/src` and `packages/shared/src` it flags:
+
+- the legacy query builders (`queries/clickhouse-sql/*`): use the query AST;
+- the executor (`queryClickhouse*`, `commandClickhouse`, `clickhouseClient`,
+  `ClickHouseClientManager`) outside the executor layer, shared repositories
+  included.
+
+The AST compiles to SQL and still runs through `queryClickhouse`, so a new AST
+read needs one disable on that import. Give it the reason
+`runs query-AST output` and have a human reviewer approve it. A new raw-SQL
+read needs explicit human approval too, and is the exception.
+
+```typescript
+// packages/shared/src/server/repositories/<feature>.ts
+import { compileClickhouseQuery } from "../query-ast/compile";
+import { getClickhouseKysely } from "../query-ast/dialect";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs query-AST output
+import { queryClickhouse } from "./clickhouse";
+
+export const getObservationNames = async (props: {
+  projectId: string;
+  fromTimestamp?: Date;
+}) => {
+  const query = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select("e.name as name")
+    .distinct()
+    .$if(props.fromTimestamp != null, (qb) =>
+      qb.where("e.start_time", ">=", props.fromTimestamp!),
+    );
+
+  // Injects `project_id = {projectId}` into every tenanted relation.
+  const { sql, params } = compileClickhouseQuery(query, props.projectId);
+
+  return queryClickhouse<{ name: string }>({
+    query: sql,
+    params,
+    tags: {
+      projectId: props.projectId,
+      route: "observations.getObservationNames",
+    },
+    preferredClickhouseService: "EventsReadOnly",
+  });
+};
+```
+
+- Never write a `project_id` filter yourself; the compile step adds it.
+- A query reads one project. A multi-project read stays on raw SQL.
+- Read events through the logical `events` relation; the compiler routes it
+  to `events_core` or `events_full`.
+- The AST compiles selects only. Inserts and commands keep `upsertClickhouse`
+  and `commandClickhouse` below.
+- Template: `packages/shared/src/server/repositories/environments.ts`.
+  Full rules: the "Using it" section of
+  `packages/shared/src/server/query-ast/README.md`.
+
+### Legacy raw SQL
+
+The rest of this section documents the raw-SQL layer that most existing reads
+still use. Do not copy it for a new read.
+
 ### Import Pattern
 
 ```typescript
-import { queryClickhouse } from "@langfuse/shared/src/server/repositories/clickhouse";
-import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";
+// web and worker
+import { queryClickhouse, clickhouseClient } from "@langfuse/shared/src/server";
 ```
+
+Inside `packages/shared`, import relatively (`./clickhouse` from a repository).
 
 ### ClickHouse Client Singleton
 
 ClickHouse uses a singleton client manager that reuses connections:
 
 ```typescript
-import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse/client";
+import { clickhouseClient } from "@langfuse/shared/src/server";
 
 // Get client (automatically reuses existing connection)
 const client = clickhouseClient();
@@ -212,7 +283,7 @@ ClickHouse queries use **raw SQL** with parameterized queries. Parameters use `{
 **Simple query:**
 
 ```typescript
-import { queryClickhouse } from "@langfuse/shared/src/server/repositories/clickhouse";
+import { queryClickhouse } from "@langfuse/shared/src/server";
 
 // ✅ GOOD: Always filter by project_id
 const rows = await queryClickhouse<{ id: string; name: string }>({
@@ -242,7 +313,7 @@ const rows = await queryClickhouse<{ id: string; name: string }>({
 **Streaming query (for large result sets):**
 
 ```typescript
-import { queryClickhouseStream } from "@langfuse/shared/src/server/repositories/clickhouse";
+import { queryClickhouseStream } from "@langfuse/shared/src/server";
 
 // Stream results to avoid loading all rows in memory
 for await (const row of queryClickhouseStream<ObservationRecordReadType>({
@@ -262,7 +333,7 @@ for await (const row of queryClickhouseStream<ObservationRecordReadType>({
 **Upsert (insert) operation:**
 
 ```typescript
-import { upsertClickhouse } from "@langfuse/shared/src/server/repositories/clickhouse";
+import { upsertClickhouse } from "@langfuse/shared/src/server";
 
 await upsertClickhouse({
   table: "traces",
@@ -289,7 +360,7 @@ await upsertClickhouse({
 **DDL/Administrative commands:**
 
 ```typescript
-import { commandClickhouse } from "@langfuse/shared/src/server/repositories/clickhouse";
+import { commandClickhouse } from "@langfuse/shared/src/server";
 
 // Create table, alter schema, etc.
 await commandClickhouse({
@@ -314,7 +385,7 @@ await commandClickhouse({
 **Date handling:**
 
 ```typescript
-import { convertDateToClickhouseDateTime } from "@langfuse/shared/src/server/clickhouse/client";
+import { convertDateToClickhouseDateTime } from "@langfuse/shared/src/server";
 
 const params = {
   startTime: convertDateToClickhouseDateTime(new Date()),
@@ -434,7 +505,7 @@ ClickHouse queries automatically retry on network errors (socket hang up). Custo
 import {
   queryClickhouse,
   ClickHouseResourceError,
-} from "@langfuse/shared/src/server/repositories/clickhouse";
+} from "@langfuse/shared/src/server";
 
 try {
   const rows = await queryClickhouse({ query, params });
@@ -643,7 +714,7 @@ try {
 import {
   queryClickhouse,
   ClickHouseResourceError,
-} from "@langfuse/shared/src/server/repositories/clickhouse";
+} from "@langfuse/shared/src/server";
 
 try {
   const rows = await queryClickhouse({ query, params });
