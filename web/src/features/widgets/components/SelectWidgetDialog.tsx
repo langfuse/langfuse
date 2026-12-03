@@ -299,7 +299,7 @@ export function SelectWidgetDialog({
           const widget = projectWidgets.find((item) => item.id === id);
           if (widget) selectWidget(widget as WidgetItem);
         }}
-        onTabChange={(tab) =>
+        onOpenList={(tab) =>
           capture("dashboard:add_widget_tab_switch", { tab })
         }
       />
