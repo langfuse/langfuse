@@ -16,7 +16,7 @@ export function EnvironmentSelect({
   const selectAllLabel = allSelected ? "Deselect All" : "Select All";
 
   return (
-    <div className="w-full max-w-80 min-w-0">
+    <div className="w-fit max-w-[min(100%,20rem)] min-w-0">
       <MultiSelectTagInput
         noCapture
         aria-label="Environment"
