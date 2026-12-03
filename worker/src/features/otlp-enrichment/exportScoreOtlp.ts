@@ -1007,6 +1007,34 @@ function runCostOnTraces(
   );
 }
 
+/**
+ * Metrics and traces run after logs. Any failure here, including a thrown
+ * post (network, redirect, URL check), must keep costAccepted. A bare throw
+ * makes the bridge and the next score send langfuse_cost_usd again.
+ */
+async function postLaterSignal(
+  label: string,
+  costAccepted: boolean,
+  send: () => Promise<{ ok: boolean; status: number; text: string }>,
+): Promise<void> {
+  let result: { ok: boolean; status: number; text: string };
+  try {
+    result = await send();
+  } catch (e) {
+    if (e instanceof OtlpPartialExportError) throw e;
+    throw new OtlpPartialExportError(
+      e instanceof Error ? e.message : `${label} failed`,
+      costAccepted,
+    );
+  }
+  if (!result.ok) {
+    throw new OtlpPartialExportError(
+      `${label} HTTP ${result.status}: ${result.text.slice(0, 200)}`,
+      costAccepted,
+    );
+  }
+}
+
 async function exportDirectOtlp(
   cfg: IntegrationRow,
   payload: OtlpEnrichmentScorePayload,
@@ -1049,18 +1077,9 @@ async function exportDirectOtlp(
             wrapResourceMetricsJson(1, resolved.resourceAttrs),
           )
         : encodeEvalCountMetricProto(1, resolved.resourceAttrs);
-    const result = await postOtlp(
-      metricsUrl(cfg.otlpEndpoint),
-      protocol,
-      headers,
-      body,
+    await postLaterSignal("OTLP metrics", costAccepted, () =>
+      postOtlp(metricsUrl(cfg.otlpEndpoint), protocol, headers, body),
     );
-    if (!result.ok) {
-      throw new OtlpPartialExportError(
-        `OTLP metrics HTTP ${result.status}: ${result.text.slice(0, 200)}`,
-        costAccepted,
-      );
-    }
   }
 
   // Hub mode: re-export observation tree for evaluated traceId as /v1/traces.
@@ -1081,18 +1100,9 @@ async function exportDirectOtlp(
               wrapResourceSpansJson(tree.spans, tree.resourceAttrs),
             )
           : encodeResourceSpansProto(tree.spans, tree.resourceAttrs);
-      const result = await postOtlp(
-        tracesUrl(cfg.otlpEndpoint),
-        protocol,
-        headers,
-        body,
+      await postLaterSignal("OTLP traces", costAccepted, () =>
+        postOtlp(tracesUrl(cfg.otlpEndpoint), protocol, headers, body),
       );
-      if (!result.ok) {
-        throw new OtlpPartialExportError(
-          `OTLP traces HTTP ${result.status}: ${result.text.slice(0, 200)}`,
-          costAccepted,
-        );
-      }
       if (runCostOnTraces(cfg, payload)) costAccepted = true;
     } else {
       logger.debug(
