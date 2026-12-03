@@ -5,6 +5,10 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronLeft, X, type IconComponent } from "@langfuse/icons";
 import * as React from "react";
+import {
+  DialogExitContext,
+  useDialogCloseAutoFocus,
+} from "@/src/context/DialogExitContext/DialogExitContext";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
@@ -72,6 +76,7 @@ type DialogProps = {
   description?: string;
   /** A muted note at the start of the footer, beside the buttons. */
   footerHint?: string;
+  onCloseAutoFocus?: (event: Event) => void;
 } & (
   | { children?: React.ReactNode; text?: never }
   | { children?: never; text: string }
@@ -96,6 +101,7 @@ function DialogRoot({
   icon: Icon,
   description,
   footerHint,
+  onCloseAutoFocus,
 }: DialogProps) {
   const container = useLayerContainer("modal");
   const [popoverContainer, setPopoverContainer] =
@@ -116,6 +122,9 @@ function DialogRoot({
     !hideCloseButton && !hasActions && closeLabel !== undefined;
   const actionButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
+  // Radix runs close autofocus after the content unmounts, so this also signals that exit is complete.
+  const handleCloseAutoFocus = useDialogCloseAutoFocus(onCloseAutoFocus);
+
   return (
     <DialogPrimitive.Portal container={container}>
       <DialogPrimitive.Overlay
@@ -126,6 +135,7 @@ function DialogRoot({
         onClick={(event) => event.stopPropagation()}
       />
       <DialogPrimitive.Content
+        onCloseAutoFocus={handleCloseAutoFocus}
         // Without a description, Radix would warn about the missing one.
         {...(description === undefined && { "aria-describedby": undefined })}
         className={cn(
@@ -188,126 +198,128 @@ function DialogRoot({
             event.preventDefault();
         }}
       >
-        <div className="isolate flex min-h-0 flex-1 flex-col overflow-hidden">
-          <header className="bg-modal flex shrink-0 items-center gap-3 rounded-t-lg p-4">
-            {Icon && (
-              <span
-                className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md"
-                aria-hidden="true"
-              >
-                <Icon size="base" color="muted" aria-hidden="true" />
-              </span>
-            )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex w-full items-center justify-between gap-4 text-left">
-                <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  {back ? (
-                    <button
-                      type="button"
-                      aria-label={back.label ?? "Back"}
-                      onClick={back.onClick}
-                      className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -ml-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+        <DialogExitContext.Provider value={null}>
+          <div className="isolate flex min-h-0 flex-1 flex-col overflow-hidden">
+            <header className="bg-modal flex shrink-0 items-center gap-3 rounded-t-lg p-4">
+              {Icon && (
+                <span
+                  className="bg-muted flex size-9 shrink-0 items-center justify-center rounded-md"
+                  aria-hidden="true"
+                >
+                  <Icon size="base" color="muted" aria-hidden="true" />
+                </span>
+              )}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex w-full items-center justify-between gap-4 text-left">
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    {back ? (
+                      <button
+                        type="button"
+                        aria-label={back.label ?? "Back"}
+                        onClick={back.onClick}
+                        className="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring -ml-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden"
+                      >
+                        <ChevronLeft size="base" aria-hidden />
+                      </button>
+                    ) : null}
+                    <DialogPrimitive.Title className="min-w-0 flex-1 text-xl leading-none font-bold tracking-tight">
+                      {title}
+                    </DialogPrimitive.Title>
+                  </div>
+                  {requireExplicitClose ? null : (
+                    <DialogPrimitive.Close
+                      className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:bg-accent z-20 -mt-2 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
+                      tabIndex={-1}
                     >
-                      <ChevronLeft size="base" aria-hidden />
-                    </button>
-                  ) : null}
-                  <DialogPrimitive.Title className="min-w-0 flex-1 text-xl leading-none font-bold tracking-tight">
-                    {title}
-                  </DialogPrimitive.Title>
+                      <X size="base" />
+                      <span className="sr-only">Close</span>
+                    </DialogPrimitive.Close>
+                  )}
                 </div>
-                {requireExplicitClose ? null : (
-                  <DialogPrimitive.Close
-                    className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground hover:bg-accent z-20 -mt-2 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none"
-                    tabIndex={-1}
+                {description !== undefined && (
+                  <DialogPrimitive.Description
+                    className="text-muted-foreground truncate text-sm"
+                    title={description}
                   >
-                    <X size="base" />
-                    <span className="sr-only">Close</span>
-                  </DialogPrimitive.Close>
+                    {description}
+                  </DialogPrimitive.Description>
                 )}
               </div>
-              {description !== undefined && (
-                <DialogPrimitive.Description
-                  className="text-muted-foreground truncate text-sm"
-                  title={description}
-                >
-                  {description}
-                </DialogPrimitive.Description>
-              )}
-            </div>
-          </header>
-          <PopoverLayerProvider container={popoverContainer}>
-            {text !== undefined ? <DialogBody>{text}</DialogBody> : children}
-          </PopoverLayerProvider>
-          {hasActions || isCloseOnly ? (
-            <DialogFooter hint={footerHint}>
-              {hideCloseButton ? null : (
-                <DialogPrimitive.Close asChild>
-                  {isCloseOnly ? (
-                    <Button
-                      ref={attachCloseOnlyButton}
-                      variant="primary"
-                      text={closeLabel}
-                    />
-                  ) : (
-                    <Button
-                      ref={closeButtonRef}
-                      variant="secondary"
-                      text={closeLabel ?? "Cancel"}
-                      disabled={actions?.some((action) => action.loading)}
-                    />
-                  )}
-                </DialogPrimitive.Close>
-              )}
-              {actions?.map(
-                (
-                  {
-                    icon: Icon,
-                    label,
-                    variant,
-                    disabledReason,
-                    ...buttonProps
+            </header>
+            <PopoverLayerProvider container={popoverContainer}>
+              {text !== undefined ? <DialogBody>{text}</DialogBody> : children}
+            </PopoverLayerProvider>
+            {hasActions || isCloseOnly ? (
+              <DialogFooter hint={footerHint}>
+                {hideCloseButton ? null : (
+                  <DialogPrimitive.Close asChild>
+                    {isCloseOnly ? (
+                      <Button
+                        ref={attachCloseOnlyButton}
+                        variant="primary"
+                        text={closeLabel}
+                      />
+                    ) : (
+                      <Button
+                        ref={closeButtonRef}
+                        variant="secondary"
+                        text={closeLabel ?? "Cancel"}
+                        disabled={actions?.some((action) => action.loading)}
+                      />
+                    )}
+                  </DialogPrimitive.Close>
+                )}
+                {actions?.map(
+                  (
+                    {
+                      icon: Icon,
+                      label,
+                      variant,
+                      disabledReason,
+                      ...buttonProps
+                    },
+                    index,
+                  ) => {
+                    const button = (
+                      <Button
+                        key={label}
+                        icon={Icon}
+                        ref={(element) => {
+                          actionButtonRefs.current[index] = element;
+                        }}
+                        text={label}
+                        {...buttonProps}
+                        shouldFill={Boolean(
+                          buttonProps.disabled && disabledReason,
+                        )}
+                        variant={
+                          variant === undefined || variant === "default"
+                            ? "primary"
+                            : variant
+                        }
+                      />
+                    );
+                    if (!buttonProps.disabled || !disabledReason) return button;
+                    return (
+                      <DisabledActionTooltip
+                        key={label}
+                        label={disabledReason}
+                        shouldFill
+                      >
+                        {button}
+                      </DisabledActionTooltip>
+                    );
                   },
-                  index,
-                ) => {
-                  const button = (
-                    <Button
-                      key={label}
-                      icon={Icon}
-                      ref={(element) => {
-                        actionButtonRefs.current[index] = element;
-                      }}
-                      text={label}
-                      {...buttonProps}
-                      shouldFill={Boolean(
-                        buttonProps.disabled && disabledReason,
-                      )}
-                      variant={
-                        variant === undefined || variant === "default"
-                          ? "primary"
-                          : variant
-                      }
-                    />
-                  );
-                  if (!buttonProps.disabled || !disabledReason) return button;
-                  return (
-                    <DisabledActionTooltip
-                      key={label}
-                      label={disabledReason}
-                      shouldFill
-                    >
-                      {button}
-                    </DisabledActionTooltip>
-                  );
-                },
-              )}
-            </DialogFooter>
-          ) : null}
-        </div>
-        <div
-          className="isolate"
-          data-layer="popover"
-          ref={setPopoverContainer}
-        />
+                )}
+              </DialogFooter>
+            ) : null}
+          </div>
+          <div
+            className="isolate"
+            data-layer="popover"
+            ref={setPopoverContainer}
+          />
+        </DialogExitContext.Provider>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );
@@ -356,6 +368,8 @@ function DialogFooter({
   );
 }
 
-const Dialog = Object.assign(DialogRoot, { Body: DialogBody });
+const Dialog = Object.assign(DialogRoot, {
+  Body: DialogBody,
+});
 
 export { Dialog };

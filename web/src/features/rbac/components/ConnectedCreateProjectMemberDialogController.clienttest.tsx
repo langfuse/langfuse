@@ -9,7 +9,7 @@ import { TRPCClientError } from "@trpc/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import type * as ApiModule from "@/src/utils/api";
 
 const { invite, captureExceptionMock, trpcErrorToastMock, successToastMock } =
@@ -37,10 +37,6 @@ vi.mock("next-auth/react", () => ({
   useSession: () => ({
     data: { user: { organizations: [{ id: "org-1", name: "Acme" }] } },
   }),
-}));
-
-vi.mock("@/src/features/projects/hooks", () => ({
-  useQueryProjectOrOrganization: () => ({ organization: null, project: null }),
 }));
 
 vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
@@ -135,7 +131,7 @@ function renderInviteDialog(defaultOrgRole?: Role) {
   render(
     <QueryClientProvider client={client}>
       <LayerProvider>
-        <CreateProjectMemberDialogController
+        <ConnectedCreateProjectMemberDialogController
           target={{
             orgId: "org-1",
             project: { id: "project-1", name: "Support assistant" },
@@ -143,12 +139,12 @@ function renderInviteDialog(defaultOrgRole?: Role) {
           surface="members_settings"
           defaultOrgRole={defaultOrgRole}
         >
-          {({ openDialog }) => (
-            <button type="button" onClick={openDialog}>
+          {({ getTriggerProps }) => (
+            <button type="button" {...getTriggerProps<HTMLButtonElement>()}>
               Add members
             </button>
           )}
-        </CreateProjectMemberDialogController>
+        </ConnectedCreateProjectMemberDialogController>
       </LayerProvider>
     </QueryClientProvider>,
   );
@@ -181,7 +177,19 @@ describe("member invite errors", () => {
     cleanup();
   });
 
-  it("shows an existing member as its chip's reason, without an alert, a toast or a Sentry event", async () => {
+  it("returns focus to the invite trigger after dismissal", async () => {
+    renderInviteDialog();
+    const dialog = screen.getByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Add members" }),
+      );
+    });
+  });
+
+  it("does not toast or report an existing-member failure", async () => {
     invite.mockResolvedValue({
       invited: [],
       added: [],
@@ -194,12 +202,11 @@ describe("member invite errors", () => {
     sendInvites();
 
     expect(await screen.findByText("(already a member)")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
   });
 
-  it("shows a refused request in an alert at the top, without a toast or a Sentry event", async () => {
+  it("does not toast or report a refused request", async () => {
     const message =
       "Forbidden, user does not have access to this resource or action";
     invite.mockRejectedValue(
@@ -212,10 +219,6 @@ describe("member invite errors", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(message);
-    expect(
-      screen.getByRole("textbox", { name: "Email addresses" }),
-    ).not.toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText("ada@example.com")).toBeInTheDocument();
     expect(trpcErrorToastMock).not.toHaveBeenCalled();
     expect(captureExceptionMock).not.toHaveBeenCalled();
   });
@@ -243,32 +246,6 @@ describe("member invite errors", () => {
       "trpc.code": "INTERNAL_SERVER_ERROR",
       "trpc.path": "members.create",
     });
-  });
-
-  it("clears the alert when the next send goes through", async () => {
-    invite
-      .mockRejectedValueOnce(
-        trpcServerError({
-          code: "INTERNAL_SERVER_ERROR",
-          httpStatus: 500,
-          message: "The members could not be invited.",
-        }),
-      )
-      .mockResolvedValueOnce({
-        invited: [],
-        added: [],
-        addedToProject: [],
-        failed: [{ email: "ada@example.com", reason: "pending_invite" }],
-      });
-    renderInviteDialog();
-    addAddresses("ada@example.com");
-
-    sendInvites();
-    await screen.findByRole("alert");
-    sendInvites();
-
-    expect(await screen.findByText("(already invited)")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 

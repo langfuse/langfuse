@@ -118,6 +118,7 @@ function getSubmitLabel({
 type CreateProjectMemberDialogProps = {
   project: { id: string; name: string } | undefined;
   organizationName: string;
+  onCloseAutoFocus?: (event: Event) => void;
   hasOnlySingleProjectAccess: boolean;
   hasProjectRoleEntitlement: boolean;
   canManageOrgOwnership: boolean;
@@ -150,6 +151,7 @@ type CreateProjectMemberDialogProps = {
 export function CreateProjectMemberDialog({
   project,
   organizationName,
+  onCloseAutoFocus,
   hasOnlySingleProjectAccess,
   hasProjectRoleEntitlement,
   canManageOrgOwnership,
@@ -292,6 +294,7 @@ export function CreateProjectMemberDialog({
 
   return (
     <Dialog
+      onCloseAutoFocus={onCloseAutoFocus}
       actions={[
         isDone
           ? { label: "Done", type: "button", onClick: onDone }

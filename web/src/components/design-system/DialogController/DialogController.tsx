@@ -2,6 +2,9 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as React from "react";
+import { DialogExitContext } from "@/src/context/DialogExitContext/DialogExitContext";
+
+const EXIT_FALLBACK_MS = 500;
 
 type DialogControllerProps<State = void> = {
   initialState?: () => State | undefined;
@@ -27,19 +30,30 @@ function DialogController<State = void>({
   renderDialog,
 }: DialogControllerProps<State>) {
   const [controllerState, setControllerState] = React.useState<
-    | { status: "uninitialized" }
+    | { status: "uninitialized"; openDialogInstanceId: number }
     | {
         status: "initialized";
         isOpen: boolean;
         state: State;
-        openCount: number;
+        openDialogInstanceId: number;
       }
   >(() => {
     const state = initialState?.();
     return state === undefined
-      ? { status: "uninitialized" }
-      : { status: "initialized", isOpen: true, state, openCount: 0 };
+      ? { status: "uninitialized", openDialogInstanceId: -1 }
+      : { status: "initialized", isOpen: true, state, openDialogInstanceId: 0 };
   });
+
+  const instanceId = controllerState.openDialogInstanceId;
+  const isClosing =
+    controllerState.status === "initialized" && !controllerState.isOpen;
+  const closingInstanceId = React.useRef<number | null>(null);
+  React.useLayoutEffect(() => {
+    closingInstanceId.current = isClosing ? instanceId : null;
+    return () => {
+      closingInstanceId.current = null;
+    };
+  }, [instanceId, isClosing]);
 
   const closeDialog = () => {
     if (onBeforeClose?.() === false) return false;
@@ -47,12 +61,34 @@ function DialogController<State = void>({
     setControllerState((currentState) =>
       currentState.status === "initialized" &&
       controllerState.status === "initialized" &&
-      currentState.openCount === controllerState.openCount
+      currentState.openDialogInstanceId === controllerState.openDialogInstanceId
         ? { ...currentState, isOpen: false }
         : currentState,
     );
     return true;
   };
+
+  const finishExit = React.useCallback(() => {
+    setControllerState((currentState) =>
+      currentState.status === "initialized" &&
+      !currentState.isOpen &&
+      currentState.openDialogInstanceId === instanceId
+        ? {
+            status: "uninitialized",
+            openDialogInstanceId: currentState.openDialogInstanceId,
+          }
+        : currentState,
+    );
+  }, [instanceId]);
+
+  React.useEffect(() => {
+    if (!isClosing) return;
+
+    // Independent dialog roots don't report exit through our context.
+    // Allow time for the standard exit animation before clearing the payload.
+    const timeout = setTimeout(finishExit, EXIT_FALLBACK_MS);
+    return () => clearTimeout(timeout);
+  }, [finishExit, isClosing]);
 
   return (
     <DialogPrimitive.Root
@@ -70,22 +106,25 @@ function DialogController<State = void>({
             status: "initialized",
             isOpen: true,
             state: args[0] as State,
-            openCount:
-              currentState.status === "initialized"
-                ? currentState.openCount + 1
-                : 0,
+            openDialogInstanceId: currentState.openDialogInstanceId + 1,
           })),
       })}
       {controllerState.status === "initialized" ? (
         // Keep the closed content mounted for Radix's exit animation, but
         // start a fresh content instance whenever the dialog opens again.
-        <React.Fragment key={controllerState.openCount}>
+        <DialogExitContext.Provider
+          key={controllerState.openDialogInstanceId}
+          value={{
+            isClosing: () => closingInstanceId.current === instanceId,
+            finishExit,
+          }}
+        >
           {renderDialog({
             state: controllerState.state,
             isOpen: controllerState.isOpen,
             closeDialog,
           })}
-        </React.Fragment>
+        </DialogExitContext.Provider>
       ) : null}
     </DialogPrimitive.Root>
   );
