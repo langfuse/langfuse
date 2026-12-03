@@ -498,4 +498,56 @@ describe("ClickHouse migration preparation", () => {
       expect(renderedSql).not.toMatch(/\{CLICKHOUSE_[A-Z_]+/);
     }
   });
+
+  it("syncs metadata ALTERs and never replaces views or tables atomically", () => {
+    // Unclustered installs can still run replicated tables (ClickHouse Cloud),
+    // so both modes need the literal setting. Migrations before 0062 shipped
+    // without it and stay byte-stable.
+    const alterSyncRequiredFromVersion = 62;
+    const violations: string[] = [];
+
+    for (const mode of ["clustered", "unclustered"] as const) {
+      const result = spawnSync(
+        "node",
+        [
+          join(scriptsDirectory, "prepare-migrations.mjs"),
+          "render",
+          migrationSourceDirectory,
+          mode,
+          "default",
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const renderedDirectory = result.stdout.trim();
+      temporaryDirectories.push(renderedDirectory);
+
+      for (const file of readdirSync(renderedDirectory).sort()) {
+        if (!file.endsWith(".sql")) continue;
+        const sql = readFileSync(join(renderedDirectory, file), "utf8").replace(
+          /--[^\n]*/g,
+          "",
+        );
+        // The atomic swap uses renameat2, which NFS-backed volumes such as
+        // EFS reject. Redefine a view with DROP VIEW IF EXISTS + CREATE VIEW.
+        if (/CREATE\s+OR\s+REPLACE\s+(VIEW|TABLE)|EXCHANGE\s+TABLES/i.test(sql)) {
+          violations.push(`${mode} ${file}: atomic replace`);
+        }
+        if (Number(file.slice(0, 4)) < alterSyncRequiredFromVersion) continue;
+        for (const statement of sql.split(";")) {
+          if (
+            /^\s*ALTER\s+TABLE\b/i.test(statement) &&
+            /\b(ADD|MODIFY|DROP|RENAME|COMMENT)\s+COLUMN\b|\bADD\s+INDEX\b/i.test(
+              statement,
+            ) &&
+            !/\balter_sync\s*=\s*2\b/i.test(statement)
+          ) {
+            violations.push(`${mode} ${file}: missing alter_sync = 2`);
+          }
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
 });
