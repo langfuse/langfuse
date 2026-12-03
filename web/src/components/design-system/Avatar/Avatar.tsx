@@ -10,9 +10,9 @@ import { cn } from "@/src/utils/tailwind";
 const avatarVariants = cva("relative flex shrink-0 overflow-hidden", {
   variants: {
     size: {
-      sm: "h-6 w-6 text-xs",
-      md: "h-7 w-7 text-sm",
-      lg: "h-8 w-8 text-sm",
+      sm: "h-6 w-6 text-2xs",
+      md: "h-7 w-7 text-xs",
+      lg: "h-8 w-8 text-xs",
     },
     shape: {
       circle: "rounded-full",
@@ -107,7 +107,7 @@ const Avatar = React.forwardRef<
             ) : null}
             <AvatarPrimitive.Fallback
               className={cn(
-                "flex h-full w-full items-center justify-center rounded-[inherit]",
+                "flex h-full w-full items-center justify-center rounded-[inherit] font-mono leading-none",
                 tone === "tinted"
                   ? tintedFallbackClass(normalizedDisplayName)
                   : "bg-foreground/5 dark:bg-foreground/10",
