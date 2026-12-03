@@ -24,7 +24,7 @@ type AddWidgetOption = {
 type AddWidgetList = "home-cards" | "project";
 
 const tileClassName =
-  "hover:bg-accent/50 focus-visible:ring-ring flex focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:*:opacity-50";
+  "hover:bg-accent focus-visible:ring-ring flex focus-visible:ring-2 focus-visible:outline-hidden focus-visible:ring-inset disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:*:opacity-50";
 
 function matching(options: AddWidgetOption[] | undefined, query: string) {
   const needle = query.trim().toLowerCase();
@@ -54,7 +54,7 @@ function ChartTypeRow({
           className={`${tileClassName} flex-col items-center gap-1.5 rounded-lg p-2 text-center`}
         >
           <WidgetTypeIllustration type={option.illustration} />
-          <span className="text-xs font-bold">{option.name}</span>
+          <span className="text-xs">{option.name}</span>
         </button>
       ))}
     </div>
