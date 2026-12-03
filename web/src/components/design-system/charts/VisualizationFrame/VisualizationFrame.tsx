@@ -14,7 +14,6 @@ import { PieChart } from "../PieChart/PieChart";
 import { HistogramChart } from "../HistogramChart/HistogramChart";
 import { ValueChart } from "../ValueChart/ValueChart";
 import { assertUnreachable } from "@/src/utils/types";
-import { AlertCircle } from "@langfuse/icons";
 import { Button } from "../../Button/Button";
 import { Spinner } from "../../Spinner/Spinner";
 import { CartesianChart } from "../internal/CartesianChart";
@@ -118,9 +117,9 @@ function ChartStatusState({
     return undefined;
   })();
   const descriptionClassName = (() => {
-    if (isTight) return "line-clamp-3 text-[11px] leading-4";
-    if (layout === "compact") return "line-clamp-4 text-xs leading-4";
-    return "text-xs leading-5";
+    if (isTight) return "line-clamp-3 text-xs";
+    if (layout === "compact") return "line-clamp-4 text-xs";
+    return "text-sm";
   })();
 
   return (
@@ -130,18 +129,10 @@ function ChartStatusState({
     >
       <div className="m-auto w-full max-w-sm px-4 py-4 text-center">
         <div className="flex flex-col items-center gap-2">
-          {content.type === "confirmation" && (
-            <AlertCircle size="base" aria-hidden />
-          )}
           <div className="flex flex-col gap-1">
             <p
               className={
-                content.type === "empty"
-                  ? "text-base"
-                  : cn(
-                      "text-foreground font-bold",
-                      isTight ? "text-xs" : "text-sm",
-                    )
+                isTight || layout === "compact" ? "text-sm" : "text-base"
               }
             >
               {title}
@@ -157,7 +148,7 @@ function ChartStatusState({
               href={content.href}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-xs leading-5 underline underline-offset-2"
+              className="text-sm underline underline-offset-2"
             >
               Read docs
             </a>
