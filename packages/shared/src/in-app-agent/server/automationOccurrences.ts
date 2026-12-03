@@ -34,8 +34,8 @@ export async function recordHaloAutomationOccurrences(
   });
   if (advanced.count === 0) return false;
 
-  const rows = [];
-  const unavailableThrough =
+  const pendingRuns = [];
+  const startWindowExpiredThrough =
     through.getTime() - HALO_AUTOMATION_START_WINDOW_MS;
   const schedule = parseAutomationTriggers(
     automation.triggers,
@@ -49,11 +49,11 @@ export async function recordHaloAutomationOccurrences(
     const { scheduledAt } = occurrence;
     const reason = (() => {
       if (!scheduledAt) return "DAYLIGHT_SAVING_TIME";
-      if (scheduledAt.getTime() <= unavailableThrough)
+      if (scheduledAt.getTime() <= startWindowExpiredThrough)
         return "SCHEDULER_UNAVAILABLE";
       return null;
     })();
-    rows.push({
+    pendingRuns.push({
       ...occurrence,
       automationId: automation.id,
       occurrenceKey:
@@ -66,16 +66,19 @@ export async function recordHaloAutomationOccurrences(
       reason,
       finishedAt: reason ? through : null,
     });
-    if (rows.length === 500) {
+    if (pendingRuns.length === 500) {
       await tx.haloAutomationRun.createMany({
-        data: rows,
+        data: pendingRuns,
         skipDuplicates: true,
       });
-      rows.length = 0;
+      pendingRuns.length = 0;
     }
   }
-  if (rows.length > 0) {
-    await tx.haloAutomationRun.createMany({ data: rows, skipDuplicates: true });
+  if (pendingRuns.length > 0) {
+    await tx.haloAutomationRun.createMany({
+      data: pendingRuns,
+      skipDuplicates: true,
+    });
   }
   return true;
 }

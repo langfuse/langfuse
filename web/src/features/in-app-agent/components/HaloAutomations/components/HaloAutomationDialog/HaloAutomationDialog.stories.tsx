@@ -1,6 +1,6 @@
 import { type ComponentProps } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
-import preview from "../../../../../../../../../.storybook/preview";
+import preview from "../../../../../../../.storybook/preview";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 import { HaloAutomationDialog } from "./HaloAutomationDialog";

@@ -1,8 +1,10 @@
 import { type ComponentProps } from "react";
 import { fn } from "storybook/test";
 import preview from "../../../../../../../.storybook/preview";
-import { type HaloAutomation } from "../../types";
-import { HaloAutomationTable } from "./HaloAutomationTable";
+import {
+  HaloAutomationTable,
+  type HaloAutomation,
+} from "./HaloAutomationTable";
 
 const date = new Date("2026-12-01T09:00:00Z");
 const active: HaloAutomation = {

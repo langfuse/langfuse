@@ -1,40 +1,12 @@
-import { useRouter } from "next/router";
-import Link from "next/link";
-import { ConnectedHaloAutomationDetail } from "./components/ConnectedHaloAutomationDetail/ConnectedHaloAutomationDetail";
-import { ConnectedHaloAutomationDialog } from "./components/ConnectedHaloAutomationDialog/ConnectedHaloAutomationDialog";
+import { ConnectedHaloAutomationDialog } from "../HaloAutomationDialog/ConnectedHaloAutomationDialog";
 import Header from "@/src/components/layouts/header";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { api } from "@/src/utils/api";
-import { HaloAutomationTable } from "./components/HaloAutomationTable/HaloAutomationTable";
-import { useHaloAutomationList } from "./useHaloAutomationList";
+import { HaloAutomationTable } from "../HaloAutomationTable/HaloAutomationTable";
+import { useHaloAutomationList } from "../../hooks/useHaloAutomationList";
 
-export function ConnectedHaloAutomations({ projectId }: { projectId: string }) {
-  const { query } = useRouter();
-  const overviewHref = `/project/${projectId}/settings/halo-automations`;
-  const automationId = query.automationId;
-
-  if (typeof automationId === "string" && automationId) {
-    return (
-      <div className="space-y-4">
-        <Link href={overviewHref} className="text-sm underline">
-          Back to Halo Automations
-        </Link>
-        <ConnectedHaloAutomationDetail
-          key={automationId}
-          projectId={projectId}
-          automationId={automationId}
-        />
-      </div>
-    );
-  }
-
-  return (
-    <HaloAutomationOverview projectId={projectId} overviewHref={overviewHref} />
-  );
-}
-
-function HaloAutomationOverview({
+export function ConnectedHaloAutomationOverview({
   projectId,
   overviewHref,
 }: {

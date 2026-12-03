@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { useHaloAutomationHistory } from "../../useHaloAutomationHistory";
-import { ConnectedHaloTranscript } from "./components/ConnectedHaloTranscript/ConnectedHaloTranscript";
+import { useHaloAutomationHistory } from "../../hooks/useHaloAutomationHistory";
+import { ConnectedHaloTranscript } from "./components/HaloTranscript/ConnectedHaloTranscript";
 
 import { HaloRunTable } from "./components/HaloRunTable/HaloRunTable";
 

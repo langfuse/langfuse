@@ -1,4 +1,4 @@
-import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/ConnectedHaloAutomations/ConnectedHaloAutomations";
+import { ConnectedHaloAutomations } from "@/src/features/in-app-agent/components/HaloAutomations/ConnectedHaloAutomations";
 /* eslint-disable @typescript-eslint/no-use-before-define */
 import Header from "@/src/components/layouts/header";
 import { ApiKeyList } from "@/src/features/public-api/components/ApiKeyList";
@@ -55,6 +55,7 @@ import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-fl
 type ProjectSettingsPageEntry = {
   title: string;
   slug: string;
+  isInternalFeature?: boolean;
   show?: boolean | (() => boolean);
   cmdKKeywords?: string[];
 } & ({ content: React.ReactNode } | { href: string });
@@ -321,6 +322,7 @@ const getProjectSettingsPages = ({
   {
     title: "Halo Automations",
     slug: "halo-automations",
+    isInternalFeature: true,
     content: (
       <ConnectedHaloAutomations key={project.id} projectId={project.id} />
     ),

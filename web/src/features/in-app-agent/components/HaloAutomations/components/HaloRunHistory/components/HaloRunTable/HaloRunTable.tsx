@@ -5,8 +5,12 @@ import {
   Table,
   type AsyncTableData,
 } from "@/src/components/design-system/table/Table";
-import { type HaloAutomationRun } from "../../../../types";
+import { type RouterOutputs } from "@/src/utils/api";
+
 import { HaloRunStatus } from "../../../HaloRunStatus/HaloRunStatus";
+
+type HaloAutomationRun =
+  RouterOutputs["inAppAgent"]["automations"]["history"]["runs"][number];
 
 function runHistoryColumns(
   onViewTranscript: (runId: string) => void,

@@ -80,22 +80,21 @@ export async function claimHaloAutomationRun(
 
   const now = new Date();
   if (run.scheduledAt) {
-    if (run.automation.pausedAt) return null;
-    if (
-      run.scheduledAt.getTime() + HALO_AUTOMATION_START_WINDOW_MS <=
-      now.getTime()
-    ) {
+    const startWindowClosesAt =
+      run.scheduledAt.getTime() + HALO_AUTOMATION_START_WINDOW_MS;
+    if (run.automation.pausedAt || startWindowClosesAt <= now.getTime()) {
       return null;
     }
-    const reason = await haloAutomationCapacity(
+    // Manual runs already hold a slot through their RESERVED status.
+    const capacityConflict = await haloAutomationCapacity(
       tx,
       projectId,
       run.automationId,
     );
-    if (reason) {
+    if (capacityConflict) {
       await tx.haloAutomationRun.update({
         where: { id: runId },
-        data: { reason },
+        data: { reason: capacityConflict },
       });
       return null;
     }
@@ -215,7 +214,7 @@ export async function reconcileHaloAutomationRuns(
   now: Date,
 ) {
   await lockHaloAutomationProject(tx, projectId);
-  const expired = await tx.haloAutomationRun.findMany({
+  const runsWithExpiredLeases = await tx.haloAutomationRun.findMany({
     where: {
       automation: { projectId },
       status: "RUNNING",
@@ -228,7 +227,8 @@ export async function reconcileHaloAutomationRuns(
       leaseExpiresAt: true,
     },
   });
-  for (const run of expired) {
+  for (const run of runsWithExpiredLeases) {
+    // Renewals are capped at the deadline. An earlier expiry means the worker stopped renewing.
     const timedOut =
       run.startedAt !== null &&
       run.effectiveDurationSeconds !== null &&
@@ -244,7 +244,7 @@ export async function reconcileHaloAutomationRuns(
     });
   }
 
-  const expiredScheduled = {
+  const expiredScheduledRuns = {
     automation: { projectId },
     status: "QUEUED",
     scheduledAt: {
@@ -252,7 +252,7 @@ export async function reconcileHaloAutomationRuns(
     },
   };
   await tx.haloAutomationRun.updateMany({
-    where: { ...expiredScheduled, reason: null, dispatchedAt: null },
+    where: { ...expiredScheduledRuns, reason: null, dispatchedAt: null },
     data: {
       status: "SKIPPED",
       reason: "SCHEDULER_UNAVAILABLE",
@@ -260,11 +260,15 @@ export async function reconcileHaloAutomationRuns(
     },
   });
   await tx.haloAutomationRun.updateMany({
-    where: { ...expiredScheduled, reason: null, dispatchedAt: { not: null } },
+    where: {
+      ...expiredScheduledRuns,
+      reason: null,
+      dispatchedAt: { not: null },
+    },
     data: { status: "SKIPPED", reason: "NO_WORKER_AVAILABLE", finishedAt: now },
   });
   await tx.haloAutomationRun.updateMany({
-    where: expiredScheduled,
+    where: expiredScheduledRuns,
     data: { status: "SKIPPED", finishedAt: now },
   });
 }

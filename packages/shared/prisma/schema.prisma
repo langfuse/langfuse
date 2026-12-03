@@ -624,6 +624,7 @@ model HaloAutomation {
   instruction        String
   triggers           String[]
   timeZone           String              @map("time_zone")
+  // Project scopes allowed for auto-approved MCP tools, subject to the creator's current permissions.
   capabilities       String[]
   maxDurationSeconds Int                 @map("max_duration_seconds")
   evaluatedThrough   DateTime            @map("evaluated_through")
@@ -648,6 +649,7 @@ model HaloAutomationRun {
   scheduledAt              DateTime?      @map("scheduled_at")
   triggeredByUserId        String?        @map("triggered_by_user_id")
   instruction              String
+  // Snapshot of the automation's scopes at run creation; permissions are checked at runtime.
   capabilities             String[]
   requestedDurationSeconds Int            @map("requested_duration_seconds")
   effectiveDurationSeconds Int?           @map("effective_duration_seconds")

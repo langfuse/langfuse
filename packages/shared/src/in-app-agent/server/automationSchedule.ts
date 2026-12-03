@@ -268,12 +268,13 @@ export function* automationOccurrences(
   after: Date,
   through: Date,
 ) {
+  const afterMs = after.getTime();
+  const throughMs = through.getTime();
+  // Local calendar minutes are encoded as UTC timestamps for date arithmetic.
   const start =
-    Math.floor(localMinute(schedule.formatter, after.getTime()) / DAY) * DAY -
-    DAY;
+    Math.floor(localMinute(schedule.formatter, afterMs) / DAY) * DAY - DAY;
   const end =
-    Math.floor(localMinute(schedule.formatter, through.getTime()) / DAY) * DAY +
-    DAY;
+    Math.floor(localMinute(schedule.formatter, throughMs) / DAY) * DAY + DAY;
   for (let day = start; day <= end; day += DAY) {
     const times = schedule.timesOnDay(new Date(day));
     if (times.length === 0) continue;
@@ -293,6 +294,7 @@ export function* automationOccurrences(
     for (const time of times) {
       const local = day + time * MINUTE;
       const candidates = scheduledInstants(local);
+      // During a fall-back overlap, run only at the first matching instant.
       const scheduledAt = candidates.length
         ? new Date(Math.min(...candidates))
         : null;
@@ -308,8 +310,8 @@ export function* automationOccurrences(
       }
       if (
         observedAt !== undefined &&
-        observedAt > after.getTime() &&
-        observedAt <= through.getTime()
+        observedAt > afterMs &&
+        observedAt <= throughMs
       ) {
         yield {
           intendedLocalTime: new Date(local).toISOString().slice(0, 16),

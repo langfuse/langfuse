@@ -3,8 +3,9 @@ CREATE TABLE "halo_automations" (
     "id" TEXT NOT NULL,
     "project_id" TEXT NOT NULL,
     "creator_id" TEXT,
+    "name" TEXT NOT NULL,
     "instruction" TEXT NOT NULL,
-    "cron" TEXT NOT NULL,
+    "triggers" TEXT[] NOT NULL,
     "time_zone" TEXT NOT NULL,
     "capabilities" TEXT[],
     "max_duration_seconds" INTEGER NOT NULL,
@@ -43,10 +44,11 @@ CREATE TABLE "halo_automation_runs" (
     CONSTRAINT "halo_automation_runs_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX "halo_automation_runs_mcp_api_key_id_key" ON "halo_automation_runs"("mcp_api_key_id");
-
 -- CreateIndex
 CREATE INDEX "halo_automations_project_id_creator_id_deleted_at_idx" ON "halo_automations"("project_id", "creator_id", "deleted_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "halo_automation_runs_mcp_api_key_id_key" ON "halo_automation_runs"("mcp_api_key_id");
 
 -- CreateIndex
 CREATE INDEX "halo_automation_runs_automation_id_created_at_id_idx" ON "halo_automation_runs"("automation_id", "created_at", "id");

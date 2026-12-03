@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { api } from "@/src/utils/api";
-import { type HaloAutomation } from "../../types";
+import { api, type RouterOutputs } from "@/src/utils/api";
 import { type ComponentProps, type ReactNode } from "react";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
 
-import { HaloAutomationDialog } from "./components/HaloAutomationDialog/HaloAutomationDialog";
+import { HaloAutomationDialog } from "./HaloAutomationDialog";
 
 export function ConnectedHaloAutomationDialog({
   projectId,
@@ -38,7 +37,7 @@ function HaloAutomationDialogContent({
 }: {
   projectId: string;
   automation?: Pick<
-    HaloAutomation,
+    RouterOutputs["inAppAgent"]["automations"]["list"][number],
     "id" | "triggers" | "timeZone" | "instruction" | "name"
   >;
   onClose: () => void;

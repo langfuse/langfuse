@@ -1,9 +1,9 @@
-import { ConnectedHaloAutomationDialog } from "../ConnectedHaloAutomationDialog/ConnectedHaloAutomationDialog";
-import { describeSchedule } from "../../describeSchedule";
+import { ConnectedHaloAutomationDialog } from "../HaloAutomationDialog/ConnectedHaloAutomationDialog";
+import { describeSchedule } from "../../fns/describeSchedule";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { api } from "@/src/utils/api";
-import { ConnectedHaloRunHistory } from "../ConnectedHaloRunHistory/ConnectedHaloRunHistory";
+import { ConnectedHaloRunHistory } from "../HaloRunHistory/ConnectedHaloRunHistory";
 
 export function ConnectedHaloAutomationDetail({
   projectId,

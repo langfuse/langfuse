@@ -621,10 +621,11 @@ export function createHaloAutomationToolPolicy(
   const allowed = new Set(
     [...IN_APP_AGENT_LANGFUSE_MCP_TOOL_NAMES].filter((toolName) => {
       const policy = IN_APP_AGENT_LANGFUSE_MCP_TOOL_POLICIES[toolName];
+      const { scope } = policy.availability;
       return (
         policy.approval === "auto" &&
-        capabilities.includes(policy.availability.scope) &&
-        hasProjectAccessByRole({ role, scope: policy.availability.scope })
+        capabilities.includes(scope) &&
+        hasProjectAccessByRole({ role, scope })
       );
     }),
   );

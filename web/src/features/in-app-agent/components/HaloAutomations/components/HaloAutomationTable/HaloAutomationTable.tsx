@@ -5,11 +5,13 @@ import {
   TableCard,
   type TableCardProps,
 } from "@/src/components/TableCard/TableCard";
-import { type RouterInputs } from "@/src/utils/api";
+import { type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { HaloRunStatus } from "../HaloRunStatus/HaloRunStatus";
-import { type HaloAutomation } from "../../types";
 
-import { describeSchedule } from "../../describeSchedule";
+import { describeSchedule } from "../../fns/describeSchedule";
+
+export type HaloAutomation =
+  RouterOutputs["inAppAgent"]["automations"]["list"][number];
 
 const buildColumns = (
   getDetailHref: HaloAutomationTableProps["getDetailHref"],
