@@ -1025,6 +1025,17 @@ export async function runLLMAsJudgeEvaluation({
         `Executing LLM-as-judge evaluation for job ${jobExecutionId} in project ${projectId}`,
       );
 
+      if (
+        extractedVariables.length > 0 &&
+        extractedVariables.every(({ value }) => value == null)
+      ) {
+        span.setAttribute("eval.execution.outcome", "null_variables");
+        throw new UnrecoverableEvalFailureError(
+          "All mapped variables are null. Check that the variable mapping selects fields that contain data.",
+          EvalFailureReason.NullVariables,
+        );
+      }
+
       // Parse and validate output definition
       span.setAttribute("eval.execution.stage", "validate_template");
       const parsedOutputDefinition =
