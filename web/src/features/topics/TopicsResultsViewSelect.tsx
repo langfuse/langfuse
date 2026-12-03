@@ -33,7 +33,7 @@ export function TopicsResultsViewSelect({
 
 export function useTopicsResultsView() {
   const { view, selectView } = usePersistedResultsView(
-    "topicsResultsView:v2",
+    "topicsResultsView",
     TOPICS_RESULTS_VIEWS.map((option) => option.value),
   );
   return [view, selectView] as const;
@@ -46,7 +46,7 @@ export type MobileTopicsVisualization = "treemap" | "map";
 export function useMobileTopicsVisualization() {
   const { view, selectView } =
     usePersistedResultsView<MobileTopicsVisualization>(
-      "topicsMobileVisualization:v2",
+      "topicsMobileVisualization",
       ["map", "treemap"],
       "mobile",
     );
