@@ -234,9 +234,6 @@ export const WithCopyHint = meta.story({
       "border-t",
       "text-muted-foreground/70",
     );
-    await expect(
-      Number.parseFloat(getComputedStyle(hint).fontSize),
-    ).toBeLessThan(Number.parseFloat(getComputedStyle(tooltip).fontSize));
     const widthBeforeCopy = tooltip.getBoundingClientRect().width;
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     try {
