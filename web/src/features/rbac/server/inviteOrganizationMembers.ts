@@ -59,6 +59,7 @@ export async function inviteOrganizationMembers({
         ctx,
         target,
         input: { ...roles, email },
+        source: "members",
         sendInvitationEmail: async (email) => {
           invitationEmails.push(email);
         },
