@@ -12,14 +12,12 @@ import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
-  allProjectActions,
   OrganizationId,
   ProjectId,
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
 import type { AuthorizedServerContext } from "@/src/features/mcp/types";
-import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 import type { RegisteredTool } from "@/src/features/mcp/server/tools";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { mockAuthContext } from "@/src/__tests__/server/mcp-auth-fixtures";
@@ -208,52 +206,6 @@ export function mockServerContext(
         projectId: overrides?.projectId ?? "test-project-id",
         actions: [],
       }),
-  };
-}
-
-/**
- * Creates a mock policy context for a legacy project API key, allowed every
- * project action on its project.
- */
-export function mockAuthorizationContext(params: {
-  projectId: string;
-  orgId: string;
-  apiKeyId: string;
-  publicKey: string;
-}): AuthorizationContext {
-  return {
-    principal: {
-      kind: "apiKey",
-      apiKeyId: params.apiKeyId,
-      userId: null,
-      isInAppAgentKey: false,
-      publicKey: params.publicKey,
-      scope: "PROJECT",
-      presentation: "privateKey",
-      organizations: [
-        {
-          orgId: params.orgId,
-          projectIds: [params.projectId],
-          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
-          plan: "oss",
-          rateLimitOverrides: [],
-          isIngestionSuspended: false,
-        },
-      ],
-      boundResource: { orgId: params.orgId, projectId: params.projectId },
-    },
-    policies: [
-      [
-        {
-          id: "system/LEGACY_PROJECT_API_KEY:project",
-          tenantId: OrganizationId(params.orgId),
-          roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
-          effect: "ALLOW",
-          actions: allProjectActions,
-          resources: [ProjectId(params.projectId)],
-        },
-      ],
-    ],
   };
 }
 
