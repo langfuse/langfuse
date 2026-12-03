@@ -482,7 +482,7 @@ function DataTableContent({
     <div className="flex min-h-0 flex-1 flex-col">
       <div
         ref={containerRef}
-        className="scrollbar-visible min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
+        className="scrollbar-subtle min-h-0 flex-1 overflow-x-auto overflow-y-hidden"
       >
         {/* Keep the vertical fade off the horizontal scrollbar. */}
         <div className="scroll-fade-b h-full w-max min-w-full overflow-x-hidden overflow-y-auto">

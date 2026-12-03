@@ -34,7 +34,7 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
 
 function SidebarPanelBody({ children }: { children: ReactNode }) {
   return (
-    <div className="scroll-fade-y scrollbar-visible flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+    <div className="scroll-fade-y scrollbar-subtle flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
       {children}
     </div>
   );

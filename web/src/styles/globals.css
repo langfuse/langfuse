@@ -1159,6 +1159,29 @@
   }
 }
 
+/* `scrollbar-visible`, quieter: a 6px thumb in the border colour, for app
+   chrome and small tiles where the default thumb competes with the content. */
+@utility scrollbar-subtle {
+  @apply scrollbar-visible;
+
+  &::-webkit-scrollbar {
+    width: calc(var(--spacing) * 1.5);
+    height: calc(var(--spacing) * 1.5);
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: hsl(var(--border));
+  }
+
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.4);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+}
+
 /* Tailwind's `sr-only` verbatim, plus `top: 0; left: 0`. Without them the box
    sits at its static position, and since it is absolute, its containing block
    is the nearest positioned ancestor — usually far outside the scroll container
