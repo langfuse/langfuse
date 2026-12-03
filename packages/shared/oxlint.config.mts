@@ -8,6 +8,18 @@ const nextAuthValueImport = {
     "next-auth is a devDependency of @langfuse/shared, so `pnpm deploy --prod` leaves it out of the worker image. Use `import type`; a value import crashes the worker at startup.",
 };
 
+const eslintJs = {
+  name: "eslint-js",
+  specifier: "@repo/oxlint-config/eslint-rules",
+};
+
+const gatewaySpendKeyspace = {
+  selector:
+    "Literal[value=/^gateway-spend:/], TemplateElement[value.raw=/^gateway-spend:/]",
+  message:
+    "The gateway-spend: Redis keyspace belongs to the Rust AI gateway. Read spend from ClickHouse.",
+};
+
 const config: OxlintConfig = {
   ...baseConfig,
   overrides: [
@@ -75,6 +87,28 @@ const config: OxlintConfig = {
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {
         "@repo/no-restricted-clickhouse-imports": "error",
+      },
+    },
+    {
+      files: ["src/**/*.ts"],
+      jsPlugins: [eslintJs],
+      rules: {
+        "eslint-js/no-restricted-syntax": ["error", gatewaySpendKeyspace],
+      },
+    },
+    {
+      files: ["scripts/seeder/scenarios/**/*.ts"],
+      jsPlugins: [eslintJs],
+      rules: {
+        "eslint-js/no-restricted-syntax": [
+          "error",
+          {
+            selector:
+              "MemberExpression[object.name='Math'][property.name='random']",
+            message:
+              "Scenarios must replay identically for a --seed: draw randomness from the scenario's Rng.",
+          },
+        ],
       },
     },
   ],
