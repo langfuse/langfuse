@@ -63,6 +63,14 @@ const spendLimitAlertBodySchema = z
       ),
   })
   .strict();
+const spendLimitUsageBodySchema = z
+  .object({
+    apiFormat: GatewayApiFormatSchema,
+    limitId: z.string().min(1),
+    // Unix milliseconds, as resolve returned it.
+    countingStartedAt: z.number().int().nonnegative(),
+  })
+  .strict();
 const modelsQuerySchema = z
   .object({ api_format: GatewayApiFormatSchema })
   .strict();
@@ -88,6 +96,11 @@ type GatewayResolveHandler = (
 type GatewaySpendLimitAlertHandler = (
   params: GatewayControlPlaneHandlerParams &
     z.infer<typeof spendLimitAlertBodySchema>,
+) => Promise<unknown>;
+
+type GatewaySpendLimitUsageHandler = (
+  params: GatewayControlPlaneHandlerParams &
+    z.infer<typeof spendLimitUsageBodySchema>,
 ) => Promise<unknown>;
 
 type GatewayModelsHandler = (
@@ -176,6 +189,15 @@ export function withGatewaySpendLimitAlertSignatureVerification(
   return withGatewayControlPlaneAuth(
     ({ body, ...params }) => handler({ ...params, ...body }),
     spendLimitAlertBodySchema,
+  );
+}
+
+export function withGatewaySpendLimitUsageSignatureVerification(
+  handler: GatewaySpendLimitUsageHandler,
+) {
+  return withGatewayControlPlaneAuth(
+    ({ body, ...params }) => handler({ ...params, ...body }),
+    spendLimitUsageBodySchema,
   );
 }
 
