@@ -3,6 +3,7 @@ import {
   APP_SHELL_CHROME_ROW_CLASS,
   APP_SHELL_CHROME_ROW_TEST_ID,
 } from "@/src/components/layouts/app-shell-chrome";
+import { useSidebarSurface } from "@/src/features/app-shell/contexts/SidebarSurfaceProvider";
 import { cn } from "@/src/utils/tailwind";
 
 function SidebarPanelRoot({ children }: { children: ReactNode }) {
@@ -33,8 +34,16 @@ function SidebarPanelSection({ children }: { children: ReactNode }) {
 }
 
 function SidebarPanelBody({ children }: { children: ReactNode }) {
+  const isCollapsed = useSidebarSurface() === "collapsed";
+
   return (
-    <div className="scroll-fade-y scrollbar-subtle flex min-h-0 flex-1 flex-col overflow-y-auto pb-2">
+    <div
+      className={cn(
+        "scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2",
+        // The icon rail has no width to give a scrollbar.
+        !isCollapsed && "scrollbar-subtle",
+      )}
+    >
       {children}
     </div>
   );
