@@ -100,6 +100,40 @@ export async function completeEvalExecution({
     `Persisted ${scoreWritePayloads.length} score(s) for job ${jobExecutionId}`,
   );
 
+  // OTLP Exporter: logs/metrics, and hub-mode traces only when signalTraces is on.
+  // Fire-and-forget so eval latency is not blocked by the collector.
+  // Prefer cost from eval metadata; the exporter falls back to ClickHouse
+  // when exportCost is on and metadata omits totalCost/costUsd.
+  // comment → langfuse_eval_comment (empty string when null).
+  const costFromMeta = (() => {
+    const raw =
+      result.metadata?.totalCost ??
+      result.metadata?.costUsd ??
+      result.metadata?.total_cost;
+    if (raw == null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  })();
+  void Promise.allSettled(
+    scoreWritePayloads.map(async ({ scoreId, event }) => {
+      const { exportScoreOtlpEnrichment } = await import(
+        "../otlp-enrichment/exportScoreOtlp.js"
+      );
+      await exportScoreOtlpEnrichment({
+        projectId,
+        scoreId,
+        name: String(event.body.name ?? "score"),
+        value: event.body.value as number | string,
+        comment: event.body.comment,
+        source: String(event.body.source ?? "EVAL"),
+        traceId: event.body.traceId ?? traceId,
+        observationId: event.body.observationId ?? observationId,
+        environment,
+        costUsd: costFromMeta,
+      });
+    }),
+  ).catch((e) => logger.warn("otlp-exporter hook failed", e));
+
   await deps.updateJobExecution({
     id: jobExecutionId,
     projectId,

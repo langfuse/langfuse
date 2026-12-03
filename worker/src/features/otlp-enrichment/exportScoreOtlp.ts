@@ -1,0 +1,1149 @@
+/**
+ * After eval score persistence, export scores and optional cost as OTLP
+ * logs and/or metrics to the project's collector.
+ *
+ * Hub mode: when cfg.signalTraces, also re-export the Langfuse observation
+ * tree for payload.traceId as OTLP /v1/traces, with eval score/comment/cost
+ * attributes. Leave signalTraces off when the collector already receives the
+ * application's traces, or the same backend shows duplicate waterfalls.
+ *
+ * Priority:
+ * 1. Direct OTLP HTTP (json or protobuf) → cfg.otlpEndpoint
+ * 2. Optional bridge OTLP_ENRICHMENT_BRIDGE_URL → POST /v1/score
+ *
+ * Log/metric contract:
+ * - event.name=langfuse.eval + langfuse_eval_* (incl. langfuse_eval_comment)
+ * - event.name=langfuse.cost + langfuse_cost_usd
+ * - resource service.name = app that emitted the GenAI trace (not langfuse-worker)
+ * - correlation via trace.id + span.id (OTEL root span id when 16 hex)
+ */
+import { prisma } from "@langfuse/shared/src/db";
+import { decrypt } from "@langfuse/shared/encryption";
+import {
+  getLatencyAndTotalCostForObservationsByTraces,
+  getObservationById,
+  getObservationsForTrace,
+  logger,
+} from "@langfuse/shared/src/server";
+import { env } from "../../env";
+import {
+  buildEvalScoreLogAttrs,
+  normalizeOtlpProtocol,
+  OTLP_EXPORTER_SCOPE,
+  otlpContentType,
+  resolveOtlpExporterEnabledFromEnv,
+  willExportMetrics,
+  willExportTraces,
+} from "./otlpExportContract";
+
+/** Fallback when observation metadata has no resourceAttributes.service.name. */
+const SERVICE_UNKNOWN = "unknown";
+
+export type OtlpEnrichmentScorePayload = {
+  projectId: string;
+  scoreId: string;
+  name: string;
+  value: number | string;
+  comment?: string | null;
+  source?: string;
+  traceId?: string | null;
+  observationId?: string | null;
+  environment?: string;
+  /** Optional USD cost correlated with the observation (exportCost). */
+  costUsd?: number | null;
+};
+
+function toFiniteNumber(value: unknown): number | null {
+  if (value == null) return null;
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    "toNumber" in value &&
+    typeof (value as { toNumber: unknown }).toNumber === "function"
+  ) {
+    try {
+      const n = (value as { toNumber: () => number }).toNumber();
+      return Number.isFinite(n) ? n : null;
+    } catch {
+      return null;
+    }
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function hasCostUsd(costUsd: number | null | undefined): costUsd is number {
+  return typeof costUsd === "number" && Number.isFinite(costUsd);
+}
+
+/**
+ * When exportCost is on but eval metadata omitted totalCost/costUsd,
+ * resolve USD from ClickHouse (observation first, else sum for the trace).
+ * Read-only cost lookup (traces re-export is gated separately by signalTraces).
+ */
+async function resolveCostUsdFromClickhouse(
+  payload: OtlpEnrichmentScorePayload,
+): Promise<number | null> {
+  const { projectId, observationId, traceId } = payload;
+  try {
+    if (observationId) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper covers observations + events tables
+        const observation = await getObservationById({
+          id: observationId,
+          projectId,
+          preferredClickhouseService: "ReadOnly",
+          ...(traceId ? { traceId } : {}),
+        });
+        if (observation) {
+          const fromTotal = toFiniteNumber(observation.totalCost);
+          if (fromTotal != null) return fromTotal;
+          const fromDetails = toFiniteNumber(
+            (observation as { costDetails?: Record<string, unknown> })
+              .costDetails?.total,
+          );
+          if (fromDetails != null) return fromDetails;
+        }
+      } catch (obsErr) {
+        // NotFound / transient: fall through to trace-level sum when possible.
+        logger.debug(
+          "otlp-enrichment: observation cost lookup miss; trying trace sum",
+          obsErr,
+        );
+      }
+    }
+
+    if (traceId) {
+      const rows = await getLatencyAndTotalCostForObservationsByTraces(
+        projectId,
+        [traceId],
+      );
+      const fromTrace = toFiniteNumber(rows[0]?.totalCost);
+      if (fromTrace != null) return fromTrace;
+    }
+  } catch (e) {
+    logger.warn(
+      "otlp-enrichment: ClickHouse cost lookup failed; exporting without cost",
+      e,
+    );
+  }
+  return null;
+}
+
+type IntegrationRow = NonNullable<
+  Awaited<ReturnType<typeof prisma.otlpEnrichmentIntegration.findUnique>>
+>;
+
+type LogSpec = {
+  body: string;
+  attrs: Array<[string, string | number]>;
+  traceId?: string | null;
+  spanId?: string | null;
+};
+
+type AppResourceContext = {
+  /** OTLP resource attrs — must match the app APM service for Logs tab. */
+  resourceAttrs: Array<[string, string]>;
+  /** Root span id (16 hex) = Elastic transaction.id when available. */
+  rootSpanId: string | null;
+};
+
+function isMasterEnabled(): boolean {
+  // Dual-read: LANGFUSE_OTLP_EXPORTER_ENABLED || LANGFUSE_OTLP_ENRICHMENT_ENABLED
+  return resolveOtlpExporterEnabledFromEnv({
+    LANGFUSE_OTLP_ENRICHMENT_ENABLED: env.LANGFUSE_OTLP_ENRICHMENT_ENABLED,
+    LANGFUSE_OTLP_EXPORTER_ENABLED: env.LANGFUSE_OTLP_EXPORTER_ENABLED,
+  });
+}
+
+function isOtelSpanId(id: string | null | undefined): id is string {
+  return typeof id === "string" && /^[0-9a-fA-F]{16}$/.test(id);
+}
+
+function metaString(
+  metadata: Record<string, unknown> | null | undefined,
+  key: string,
+): string | undefined {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const raw = metadata[key];
+  if (raw == null) return undefined;
+  const s = String(raw).trim();
+  return s.length > 0 ? s : undefined;
+}
+
+/**
+ * Resolve app service.name (+ env) and root span id from Langfuse observations.
+ */
+async function resolveAppResourceContext(
+  payload: OtlpEnrichmentScorePayload,
+): Promise<AppResourceContext> {
+  const fallbackEnv = payload.environment?.trim() || undefined;
+  const fallbackAttrs: Array<[string, string]> = [
+    ["service.name", SERVICE_UNKNOWN],
+  ];
+  if (fallbackEnv) {
+    fallbackAttrs.push(["deployment.environment", fallbackEnv]);
+  }
+  const fallback: AppResourceContext = {
+    resourceAttrs: fallbackAttrs,
+    rootSpanId: isOtelSpanId(payload.observationId)
+      ? payload.observationId
+      : null,
+  };
+
+  const { projectId, traceId, observationId } = payload;
+  if (!traceId || !observationId) return fallback;
+
+  try {
+    type ObsRow = {
+      id: string;
+      parentObservationId?: string | null;
+      metadata?: Record<string, unknown> | null;
+    };
+
+    let byId: Map<string, ObsRow> | null = null;
+
+    try {
+      const rows = (await getObservationsForTrace({
+        traceId,
+        projectId,
+        includeIO: true,
+        preferredClickhouseService: "ReadOnly",
+      })) as ObsRow[];
+      byId = new Map(
+        rows.filter((r) => r?.id).map((r) => [r.id, r] as const),
+      );
+    } catch (listErr) {
+      logger.debug(
+        "otlp-enrichment: getObservationsForTrace failed; walking parents",
+        listErr,
+      );
+    }
+
+    const loadOne = async (id: string): Promise<ObsRow | null> => {
+      if (byId?.has(id)) return byId.get(id) ?? null;
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- routing wrapper
+        const obs = await getObservationById({
+          id,
+          projectId,
+          preferredClickhouseService: "ReadOnly",
+          traceId,
+        });
+        if (!obs) return null;
+        const row: ObsRow = {
+          id: obs.id,
+          parentObservationId: obs.parentObservationId,
+          metadata: (obs.metadata ?? {}) as Record<string, unknown>,
+        };
+        byId?.set(id, row);
+        return row;
+      } catch {
+        return null;
+      }
+    };
+
+    let current = await loadOne(observationId);
+    if (!current) return fallback;
+
+    const seen = new Set<string>();
+    while (current.id && !seen.has(current.id)) {
+      seen.add(current.id);
+      const parentId = current.parentObservationId;
+      if (!parentId) break;
+      const parent = await loadOne(parentId);
+      if (!parent) break;
+      current = parent;
+    }
+
+    const serviceName =
+      metaString(
+        current.metadata,
+        "resourceAttributes.service.name",
+      ) ?? SERVICE_UNKNOWN;
+    const deploymentEnv =
+      metaString(
+        current.metadata,
+        "resourceAttributes.deployment.environment",
+      ) ?? fallbackEnv;
+
+    const resourceAttrs: Array<[string, string]> = [
+      ["service.name", serviceName],
+    ];
+    if (deploymentEnv) {
+      resourceAttrs.push(["deployment.environment", deploymentEnv]);
+    }
+
+    const rootSpanId = isOtelSpanId(current.id)
+      ? current.id
+      : isOtelSpanId(observationId)
+        ? observationId
+        : null;
+
+    if (serviceName === SERVICE_UNKNOWN) {
+      logger.warn(
+        "otlp-enrichment: no resourceAttributes.service.name on root observation; APM Logs tab will not show under app service",
+        { traceId, observationId, rootId: current.id },
+      );
+    }
+
+    return { resourceAttrs, rootSpanId };
+  } catch (e) {
+    logger.warn(
+      "otlp-enrichment: failed to resolve app service.name from trace",
+      e,
+    );
+    return fallback;
+  }
+}
+
+function matchesFilter(
+  value: string | undefined,
+  filter: string | null | undefined,
+) {
+  if (!filter?.trim()) return true;
+  return (value ?? "").toLowerCase().includes(filter.toLowerCase());
+}
+
+function nowUnixNano(): string {
+  return String(BigInt(Date.now()) * 1_000_000n);
+}
+
+function attrAny(key: string, value: string | number) {
+  return typeof value === "number"
+    ? { key, value: { doubleValue: value } }
+    : { key, value: { stringValue: value } };
+}
+
+function logsUrl(endpoint: string): string {
+  const base = endpoint.replace(/\/$/, "");
+  return base.endsWith("/v1/logs") ? base : `${base}/v1/logs`;
+}
+
+function metricsUrl(endpoint: string): string {
+  const base = endpoint.replace(/\/$/, "");
+  if (base.endsWith("/v1/metrics")) return base;
+  if (base.endsWith("/v1/logs")) {
+    return base.replace(/\/v1\/logs$/, "/v1/metrics");
+  }
+  return `${base}/v1/metrics`;
+}
+
+function tracesUrl(endpoint: string): string {
+  const base = endpoint.replace(/\/$/, "");
+  if (base.endsWith("/v1/traces")) return base;
+  if (base.endsWith("/v1/logs")) {
+    return base.replace(/\/v1\/logs$/, "/v1/traces");
+  }
+  if (base.endsWith("/v1/metrics")) {
+    return base.replace(/\/v1\/metrics$/, "/v1/traces");
+  }
+  return `${base}/v1/traces`;
+}
+
+type SpanSpec = {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string | null;
+  name: string;
+  startTimeUnixNano: string;
+  endTimeUnixNano: string;
+  attrs: Array<[string, string | number]>;
+};
+
+/** Preserve OTEL hex ids; otherwise hash to fixed-width hex for valid OTLP. */
+function toOtelHexId(id: string, byteLen: number): string {
+  const clean = id.replace(/[^0-9a-fA-F]/g, "");
+  if (clean.length === byteLen * 2) return clean.toLowerCase();
+  // FNV-1a 64-bit fold into byteLen bytes (deterministic, non-crypto).
+  let hash = 0xcbf29ce484222325n;
+  const bytes = Buffer.from(id, "utf8");
+  for (const b of bytes) {
+    hash ^= BigInt(b);
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  let out = "";
+  let n = hash;
+  for (let i = 0; i < 8; i++) {
+    out = (n & 0xffn).toString(16).padStart(2, "0") + out;
+    n >>= 8n;
+  }
+  // Extend/truncate to requested width.
+  while (out.length < byteLen * 2) out = out + out;
+  return out.slice(0, byteLen * 2);
+}
+
+function dateToUnixNano(value: Date | string | null | undefined): string {
+  const ms =
+    value instanceof Date
+      ? value.getTime()
+      : value
+        ? new Date(value).getTime()
+        : Date.now();
+  const safe = Number.isFinite(ms) ? ms : Date.now();
+  return String(BigInt(safe) * 1_000_000n);
+}
+
+function wrapResourceSpansJson(
+  spans: SpanSpec[],
+  resourceAttrs: Array<[string, string]>,
+) {
+  return {
+    resourceSpans: [
+      {
+        resource: {
+          attributes: resourceAttrs.map(([k, v]) => attrAny(k, v)),
+        },
+        scopeSpans: [
+          {
+            scope: { name: OTLP_EXPORTER_SCOPE },
+            spans: spans.map((s) => {
+              const span: Record<string, unknown> = {
+                traceId: s.traceId,
+                spanId: s.spanId,
+                name: s.name,
+                kind: 1,
+                startTimeUnixNano: s.startTimeUnixNano,
+                endTimeUnixNano: s.endTimeUnixNano,
+                attributes: s.attrs.map(([k, v]) => attrAny(k, v)),
+                status: { code: 1 },
+              };
+              if (s.parentSpanId) span.parentSpanId = s.parentSpanId;
+              return span;
+            }),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function encodeSpanProto(opts: SpanSpec): Buffer {
+  const attrs = Buffer.concat(
+    opts.attrs.map((a) => encodeDelimited(9, encodeAttr(a[0], a[1]))),
+  );
+  const status = encodeDelimited(
+    15,
+    Buffer.concat([encodeKey(3, 0), encodeVarint(1)]),
+  );
+  return Buffer.concat([
+    encodeHexId(1, opts.traceId),
+    encodeHexId(2, opts.spanId),
+    opts.parentSpanId ? encodeHexId(4, opts.parentSpanId) : Buffer.alloc(0),
+    encodeString(5, opts.name),
+    Buffer.concat([encodeKey(6, 0), encodeVarint(1)]),
+    encodeFixed64(7, BigInt(opts.startTimeUnixNano)),
+    encodeFixed64(8, BigInt(opts.endTimeUnixNano)),
+    attrs,
+    status,
+  ]);
+}
+
+function encodeResourceSpansProto(
+  spans: SpanSpec[],
+  resourceAttrs: Array<[string, string]>,
+): Buffer {
+  const resource = encodeDelimited(1, encodeAttrs(resourceAttrs));
+  const spanBytes = Buffer.concat(
+    spans.map((s) => encodeDelimited(2, encodeSpanProto(s))),
+  );
+  const scope = encodeDelimited(1, encodeString(1, OTLP_EXPORTER_SCOPE));
+  const scopeSpans = encodeDelimited(2, Buffer.concat([scope, spanBytes]));
+  return encodeDelimited(1, Buffer.concat([resource, scopeSpans]));
+}
+
+/**
+ * Build OTLP spans from Langfuse observations for hub-mode re-export.
+ * Preserves OTEL span/trace ids when available; enriches score-linked (or root)
+ * span with the same langfuse_eval_* attrs used on logs.
+ */
+async function buildObservationTreeSpans(
+  payload: OtlpEnrichmentScorePayload,
+  cfg: IntegrationRow,
+): Promise<{ spans: SpanSpec[]; resourceAttrs: Array<[string, string]> } | null> {
+  const traceIdRaw = payload.traceId;
+  if (!traceIdRaw) return null;
+
+  type ObsRow = {
+    id: string;
+    name?: string | null;
+    type?: string | null;
+    parentObservationId?: string | null;
+    startTime?: Date | string | null;
+    endTime?: Date | string | null;
+    metadata?: Record<string, unknown> | null;
+  };
+
+  let rows: ObsRow[] = [];
+  try {
+    rows = (await getObservationsForTrace({
+      traceId: traceIdRaw,
+      projectId: payload.projectId,
+      includeIO: false,
+      preferredClickhouseService: "ReadOnly",
+    })) as ObsRow[];
+  } catch (e) {
+    logger.warn(
+      "otlp-enrichment: getObservationsForTrace failed for hub traces",
+      e,
+    );
+    return null;
+  }
+  if (!rows.length) {
+    logger.debug("otlp-enrichment: no observations for hub traces", {
+      traceId: traceIdRaw,
+    });
+    return null;
+  }
+
+  const otelTraceId = toOtelHexId(traceIdRaw, 16);
+  const idMap = new Map<string, string>();
+  for (const row of rows) {
+    if (row?.id) idMap.set(row.id, toOtelHexId(row.id, 8));
+  }
+
+  // Enrich the score-linked observation span when present; else the root.
+  const linkedId = payload.observationId;
+  const root =
+    rows.find((r) => !r.parentObservationId) ??
+    rows.find((r) => r.id && !rows.some((o) => o.parentObservationId === r.id)) ??
+    rows[0];
+  const enrichTargetId =
+    linkedId && idMap.has(linkedId) ? linkedId : root?.id ?? null;
+
+  const evalAttrs: Array<[string, string | number]> = [];
+  if (cfg.exportScores) {
+    evalAttrs.push(
+      ...buildEvalScoreLogAttrs({
+        name: payload.name,
+        value: payload.value,
+        comment: payload.comment,
+        source: payload.source,
+        observationId: payload.observationId,
+      }),
+    );
+  }
+  if (cfg.exportCost && hasCostUsd(payload.costUsd)) {
+    if (!cfg.exportScores) {
+      evalAttrs.push(["event.name", "langfuse.cost"]);
+    }
+    evalAttrs.push(["langfuse_cost_usd", payload.costUsd]);
+  }
+
+  // Prefer service.name from observation metadata (same as logs path).
+  let serviceName = SERVICE_UNKNOWN;
+  let deploymentEnv = payload.environment?.trim() || undefined;
+  const metaSource =
+    (enrichTargetId && rows.find((r) => r.id === enrichTargetId)) || root;
+  if (metaSource?.metadata) {
+    serviceName =
+      metaString(metaSource.metadata, "resourceAttributes.service.name") ??
+      serviceName;
+    deploymentEnv =
+      metaString(
+        metaSource.metadata,
+        "resourceAttributes.deployment.environment",
+      ) ?? deploymentEnv;
+  }
+  const resourceAttrs: Array<[string, string]> = [
+    ["service.name", serviceName],
+  ];
+  if (deploymentEnv) {
+    resourceAttrs.push(["deployment.environment", deploymentEnv]);
+  }
+
+  const spans: SpanSpec[] = rows
+    .filter((r) => r?.id)
+    .map((r) => {
+      const spanId = idMap.get(r.id)!;
+      const parentRaw = r.parentObservationId;
+      const parentSpanId =
+        parentRaw && idMap.has(parentRaw) ? idMap.get(parentRaw)! : null;
+      const start = dateToUnixNano(r.startTime);
+      const end = dateToUnixNano(r.endTime ?? r.startTime);
+      const attrs: Array<[string, string | number]> = [
+        ["langfuse.observation.type", r.type ?? "SPAN"],
+      ];
+      if (r.id === enrichTargetId) {
+        attrs.push(...evalAttrs);
+      }
+      return {
+        traceId: otelTraceId,
+        spanId,
+        parentSpanId,
+        name: r.name?.trim() || r.type || "observation",
+        startTimeUnixNano: start,
+        endTimeUnixNano: end,
+        attrs,
+      };
+    });
+
+  return { spans, resourceAttrs };
+}
+
+function wrapResourceLogsJson(
+  logRecords: LogSpec[],
+  resourceAttrs: Array<[string, string]>,
+) {
+  return {
+    resourceLogs: [
+      {
+        resource: {
+          attributes: resourceAttrs.map(([k, v]) => attrAny(k, v)),
+        },
+        scopeLogs: [
+          {
+            scope: { name: OTLP_EXPORTER_SCOPE },
+            logRecords: logRecords.map((r) => {
+              const record: Record<string, unknown> = {
+                timeUnixNano: nowUnixNano(),
+                severityText: "INFO",
+                body: { stringValue: r.body },
+                attributes: r.attrs.map(([k, v]) => attrAny(k, v)),
+              };
+              if (r.traceId) record.traceId = r.traceId;
+              if (r.spanId) record.spanId = r.spanId;
+              return record;
+            }),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function wrapResourceMetricsJson(
+  count: number,
+  resourceAttrs: Array<[string, string]>,
+) {
+  return {
+    resourceMetrics: [
+      {
+        resource: {
+          attributes: resourceAttrs.map(([k, v]) => attrAny(k, v)),
+        },
+        scopeMetrics: [
+          {
+            scope: { name: OTLP_EXPORTER_SCOPE },
+            metrics: [
+              {
+                name: "langfuse.eval.count",
+                sum: {
+                  dataPoints: [
+                    {
+                      asDouble: count,
+                      timeUnixNano: nowUnixNano(),
+                      attributes: [attrAny("kind", "scores")],
+                    },
+                  ],
+                  aggregationTemporality: 2,
+                  isMonotonic: true,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/* ---- Minimal protobuf encoder (OTLP logs/metrics subset) ---- */
+
+function encodeVarint(value: number | bigint): Buffer {
+  let n = BigInt(value);
+  const out: number[] = [];
+  while (n >= 0x80n) {
+    out.push(Number(n & 0x7fn) | 0x80);
+    n >>= 7n;
+  }
+  out.push(Number(n));
+  return Buffer.from(out);
+}
+
+function encodeKey(field: number, wire: number): Buffer {
+  return encodeVarint((field << 3) | wire);
+}
+
+function encodeDelimited(field: number, payload: Buffer): Buffer {
+  return Buffer.concat([
+    encodeKey(field, 2),
+    encodeVarint(payload.length),
+    payload,
+  ]);
+}
+
+function encodeString(field: number, value: string): Buffer {
+  return encodeDelimited(field, Buffer.from(value, "utf8"));
+}
+
+function encodeDouble(field: number, value: number): Buffer {
+  const buf = Buffer.alloc(8);
+  buf.writeDoubleLE(value, 0);
+  return Buffer.concat([encodeKey(field, 1), buf]);
+}
+
+function encodeFixed64(field: number, value: bigint): Buffer {
+  const buf = Buffer.alloc(8);
+  buf.writeBigUInt64LE(value);
+  return Buffer.concat([encodeKey(field, 1), buf]);
+}
+
+function encodeBool(field: number, value: boolean): Buffer {
+  return Buffer.concat([encodeKey(field, 0), encodeVarint(value ? 1 : 0)]);
+}
+
+function encodeAttr(key: string, value: string | number): Buffer {
+  const keyPart = encodeString(1, key);
+  const anyPart =
+    typeof value === "number"
+      ? encodeDouble(4, value)
+      : encodeString(1, value);
+  return Buffer.concat([keyPart, encodeDelimited(2, anyPart)]);
+}
+
+function encodeAttrs(attrs: Array<[string, string | number]>): Buffer {
+  return Buffer.concat(
+    attrs.map((a) => encodeDelimited(1, encodeAttr(a[0], a[1]))),
+  );
+}
+
+function encodeHexId(field: number, hex: string | null | undefined): Buffer {
+  if (!hex) return Buffer.alloc(0);
+  const clean = hex.replace(/[^0-9a-fA-F]/g, "");
+  if (clean.length % 2 !== 0) return Buffer.alloc(0);
+  return encodeDelimited(field, Buffer.from(clean, "hex"));
+}
+
+/** OTLP LogRecord: time=1, severity_text=3, body=5, attributes=6, trace_id=9, span_id=10 */
+function encodeLogRecordProto(opts: LogSpec): Buffer {
+  const now = BigInt(Date.now()) * 1_000_000n;
+  const attrs = Buffer.concat(
+    opts.attrs.map((a) => encodeDelimited(6, encodeAttr(a[0], a[1]))),
+  );
+  return Buffer.concat([
+    encodeFixed64(1, now),
+    encodeString(3, "INFO"),
+    encodeDelimited(5, encodeString(1, opts.body)),
+    attrs,
+    encodeHexId(9, opts.traceId),
+    encodeHexId(10, opts.spanId),
+  ]);
+}
+
+function encodeResourceLogsProto(
+  logOpts: LogSpec[],
+  resourceAttrs: Array<[string, string]>,
+): Buffer {
+  // ExportLogsServiceRequest.resource_logs=1
+  //   ResourceLogs.resource=1, scope_logs=2
+  //   ScopeLogs.scope=1, log_records=2  ← must be field 2 (not 1).
+  // Bug history: encoding log_records as field 1 made collectors parse a
+  // LogRecord (starts with fixed64 time_unix_nano, wireType=1) as
+  // InstrumentationScope.name (string, wireType=2) →
+  // "proto: wrong wireType = 1 for field Name".
+  const resource = encodeDelimited(1, encodeAttrs(resourceAttrs));
+  const records = Buffer.concat(
+    logOpts.map((o) => encodeDelimited(2, encodeLogRecordProto(o))),
+  );
+  const scope = encodeDelimited(1, encodeString(1, OTLP_EXPORTER_SCOPE));
+  const scopeLogs = encodeDelimited(2, Buffer.concat([scope, records]));
+  return encodeDelimited(1, Buffer.concat([resource, scopeLogs]));
+}
+
+function encodeEvalCountMetricProto(
+  count: number,
+  resourceAttrs: Array<[string, string]>,
+): Buffer {
+  const now = BigInt(Date.now()) * 1_000_000n;
+  const dpAttrs = encodeDelimited(7, encodeAttr("kind", "scores"));
+  const dp = Buffer.concat([
+    dpAttrs,
+    encodeFixed64(3, now),
+    encodeDouble(4, count),
+  ]);
+  const sum = Buffer.concat([
+    encodeDelimited(1, dp),
+    Buffer.concat([encodeKey(2, 0), encodeVarint(2)]),
+    encodeBool(3, true),
+  ]);
+  const metric = Buffer.concat([
+    encodeString(1, "langfuse.eval.count"),
+    encodeDelimited(7, sum),
+  ]);
+  const scope = encodeDelimited(1, encodeString(1, OTLP_EXPORTER_SCOPE));
+  const scopeMetrics = encodeDelimited(
+    2,
+    Buffer.concat([scope, encodeDelimited(2, metric)]),
+  );
+  const resource = encodeDelimited(1, encodeAttrs(resourceAttrs));
+  return encodeDelimited(1, Buffer.concat([resource, scopeMetrics]));
+}
+
+async function decryptHeaders(
+  encryptedHeaders: string | null,
+): Promise<Record<string, string>> {
+  if (!encryptedHeaders) return {};
+  try {
+    const parsed = JSON.parse(decrypt(encryptedHeaders)) as Record<
+      string,
+      string
+    >;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    logger.warn("otlp-enrichment: failed to decrypt headers", e);
+    return {};
+  }
+}
+
+async function postOtlp(
+  url: string,
+  protocol: string,
+  headers: Record<string, string>,
+  body: Buffer | string,
+): Promise<{ ok: boolean; status: number; text: string }> {
+  // Must match the web test path (otlpContentType).
+  const contentType = otlpContentType(protocol);
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": contentType },
+    body: typeof body === "string" ? body : new Uint8Array(body),
+  });
+  const text = await res.text().catch(() => "");
+  return { ok: res.ok, status: res.status, text };
+}
+
+async function markOk(projectId: string) {
+  await prisma.otlpEnrichmentIntegration.update({
+    where: { projectId },
+    data: { lastExportAt: new Date(), lastError: null, lastErrorAt: null },
+  });
+}
+
+async function markError(projectId: string, message: string) {
+  try {
+    await prisma.otlpEnrichmentIntegration.update({
+      where: { projectId },
+      data: {
+        lastError: message.slice(0, 500),
+        lastErrorAt: new Date(),
+      },
+    });
+  } catch {
+    /* ignore status write failures */
+  }
+}
+
+function buildLogSpecs(
+  cfg: IntegrationRow,
+  payload: OtlpEnrichmentScorePayload,
+  rootSpanId: string | null,
+): LogSpec[] {
+  // Prefer the OTEL root span id when it is available.
+  const spanId =
+    rootSpanId ??
+    (isOtelSpanId(payload.observationId) ? payload.observationId : null);
+  const specs: LogSpec[] = [];
+  if (cfg.exportScores && cfg.signalLogs) {
+    specs.push({
+      body: `${payload.name}=${payload.value}`,
+      attrs: buildEvalScoreLogAttrs({
+        name: payload.name,
+        value: payload.value,
+        comment: payload.comment,
+        source: payload.source,
+        observationId: payload.observationId,
+      }),
+      traceId: payload.traceId,
+      spanId,
+    });
+  }
+  if (cfg.exportCost && cfg.signalLogs && hasCostUsd(payload.costUsd)) {
+    specs.push({
+      body: `cost usd=${payload.costUsd} eval=${payload.name}`,
+      attrs: [
+        ["event.name", "langfuse.cost"],
+        ["langfuse_cost_usd", payload.costUsd],
+        ["langfuse_eval_name", payload.name],
+        ["langfuse_eval_source", payload.source ?? "EVAL"],
+      ],
+      traceId: payload.traceId,
+      spanId,
+    });
+  }
+  return specs;
+}
+
+async function exportViaBridge(
+  payload: OtlpEnrichmentScorePayload,
+): Promise<boolean> {
+  const bridge = env.OTLP_ENRICHMENT_BRIDGE_URL?.replace(/\/$/, "");
+  if (!bridge) return false;
+  const subject =
+    payload.traceId && payload.observationId
+      ? {
+          kind: "observation",
+          traceId: payload.traceId,
+          id: payload.observationId,
+        }
+      : payload.traceId
+        ? { kind: "trace", traceId: payload.traceId }
+        : undefined;
+  const res = await fetch(`${bridge}/v1/score`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: payload.scoreId,
+      name: payload.name,
+      value: payload.value,
+      comment: payload.comment ?? "",
+      source: payload.source ?? "EVAL",
+      subject,
+      environment: payload.environment,
+      cost_usd: payload.costUsd ?? undefined,
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`bridge HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  return true;
+}
+
+async function exportDirectOtlp(
+  cfg: IntegrationRow,
+  payload: OtlpEnrichmentScorePayload,
+  appCtx?: AppResourceContext,
+): Promise<void> {
+  const headers = await decryptHeaders(cfg.encryptedHeaders);
+  const protocol = normalizeOtlpProtocol(cfg.protocol);
+  const resolved =
+    appCtx ??
+    (await resolveAppResourceContext(payload));
+  const logSpecs = buildLogSpecs(cfg, payload, resolved.rootSpanId);
+
+  // Gate: buildLogSpecs is empty when signalLogs is off (logs-only | all).
+  if (logSpecs.length > 0) {
+    const body =
+      protocol === "http/json"
+        ? JSON.stringify(
+            wrapResourceLogsJson(logSpecs, resolved.resourceAttrs),
+          )
+        : encodeResourceLogsProto(logSpecs, resolved.resourceAttrs);
+    const result = await postOtlp(
+      logsUrl(cfg.otlpEndpoint),
+      protocol,
+      headers,
+      body,
+    );
+    if (!result.ok) {
+      throw new Error(
+        `OTLP logs HTTP ${result.status}: ${result.text.slice(0, 200)}`,
+      );
+    }
+  }
+
+  if (willExportMetrics(cfg)) {
+    const body =
+      protocol === "http/json"
+        ? JSON.stringify(
+            wrapResourceMetricsJson(1, resolved.resourceAttrs),
+          )
+        : encodeEvalCountMetricProto(1, resolved.resourceAttrs);
+    const result = await postOtlp(
+      metricsUrl(cfg.otlpEndpoint),
+      protocol,
+      headers,
+      body,
+    );
+    if (!result.ok) {
+      throw new Error(
+        `OTLP metrics HTTP ${result.status}: ${result.text.slice(0, 200)}`,
+      );
+    }
+  }
+
+  // Hub mode: re-export observation tree for evaluated traceId as /v1/traces.
+  if (willExportTraces(cfg) && payload.traceId) {
+    const tree = await buildObservationTreeSpans(payload, cfg);
+    if (tree && tree.spans.length > 0) {
+      const body =
+        protocol === "http/json"
+          ? JSON.stringify(
+              wrapResourceSpansJson(tree.spans, tree.resourceAttrs),
+            )
+          : encodeResourceSpansProto(tree.spans, tree.resourceAttrs);
+      const result = await postOtlp(
+        tracesUrl(cfg.otlpEndpoint),
+        protocol,
+        headers,
+        body,
+      );
+      if (!result.ok) {
+        throw new Error(
+          `OTLP traces HTTP ${result.status}: ${result.text.slice(0, 200)}`,
+        );
+      }
+    } else {
+      logger.debug(
+        "otlp-enrichment: signalTraces on but no observation tree to export",
+        { traceId: payload.traceId, projectId: payload.projectId },
+      );
+    }
+  }
+}
+
+export async function exportScoreOtlpEnrichment(
+  payload: OtlpEnrichmentScorePayload,
+): Promise<void> {
+  if (!isMasterEnabled()) return;
+  try {
+    const cfg = await prisma.otlpEnrichmentIntegration.findUnique({
+      where: { projectId: payload.projectId },
+    });
+    if (!cfg?.enabled) return;
+    if (!cfg.exportScores && !cfg.exportCost) return;
+    const signalTraces = Boolean(
+      (cfg as { signalTraces?: boolean }).signalTraces,
+    );
+    if (!cfg.signalLogs && !cfg.signalMetrics && !signalTraces) return;
+    if (!matchesFilter(payload.name, cfg.filterEvalNames)) return;
+    if (!matchesFilter(payload.environment, cfg.filterEnvironment)) return;
+
+    let costUsd = hasCostUsd(payload.costUsd) ? payload.costUsd : null;
+    if (
+      cfg.exportCost &&
+      (cfg.signalLogs || signalTraces) &&
+      costUsd == null
+    ) {
+      costUsd = await resolveCostUsdFromClickhouse(payload);
+    }
+    const enriched: OtlpEnrichmentScorePayload = {
+      ...payload,
+      costUsd,
+    };
+
+    const cfgWithTraces = { ...cfg, signalTraces };
+    const willScore =
+      cfg.exportScores &&
+      (cfg.signalLogs || cfg.signalMetrics || signalTraces);
+    const willCost =
+      cfg.exportCost &&
+      (cfg.signalLogs || signalTraces) &&
+      hasCostUsd(enriched.costUsd);
+    if (!willScore && !willCost) return;
+
+    // Resolve once so logs + metrics share the same app service.name / root span.
+    const appCtx = await resolveAppResourceContext(enriched);
+
+    try {
+      await exportDirectOtlp(cfgWithTraces, enriched, appCtx);
+      await markOk(payload.projectId);
+      return;
+    } catch (directErr) {
+      logger.warn(
+        "otlp-enrichment: direct OTLP failed, trying bridge fallback",
+        directErr,
+      );
+      const bridged = await exportViaBridge(enriched);
+      if (bridged) {
+        await markOk(payload.projectId);
+        return;
+      }
+      throw directErr;
+    }
+  } catch (e) {
+    logger.error("otlp-enrichment export failed", e);
+    await markError(
+      payload.projectId,
+      e instanceof Error ? e.message : "export failed",
+    );
+  }
+}
+
+/** Send a one-shot test log/metric to the configured collector. */
+export async function testOtlpEnrichmentConnection(
+  projectId: string,
+): Promise<{ ok: boolean; message: string }> {
+  if (!isMasterEnabled()) {
+    return {
+      ok: false,
+      message:
+        "OTLP Exporter disabled (set LANGFUSE_OTLP_EXPORTER_ENABLED or LANGFUSE_OTLP_ENRICHMENT_ENABLED=true)",
+    };
+  }
+  const cfg = await prisma.otlpEnrichmentIntegration.findUnique({
+    where: { projectId },
+  });
+  if (!cfg) {
+    return { ok: false, message: "Save the integration before testing" };
+  }
+  try {
+    // Test probe: keep a stable non-app service.name so APM indexes a dedicated
+    // data stream; real evals resolve service.name from the GenAI trace.
+    await exportDirectOtlp(
+      cfg,
+      {
+        projectId,
+        scoreId: "otlp-enrichment-test",
+        name: "otlp_enrichment_test",
+        value: 1,
+        comment: "test connection",
+        source: "TEST",
+        traceId: "0".repeat(32),
+        observationId: "0".repeat(16),
+        costUsd: cfg.exportCost ? 0.001 : null,
+      },
+      {
+        resourceAttrs: [["service.name", "langfuse-otlp-enrichment"]],
+        rootSpanId: "0".repeat(16),
+      },
+    );
+    await markOk(projectId);
+    return { ok: true, message: "OK — direct OTLP to collector" };
+  } catch (e) {
+    const bridge = env.OTLP_ENRICHMENT_BRIDGE_URL?.replace(/\/$/, "");
+    if (!bridge) {
+      const msg = e instanceof Error ? e.message : "test failed";
+      await markError(projectId, msg);
+      return { ok: false, message: msg };
+    }
+    try {
+      const res = await fetch(`${bridge}/api/test`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: true,
+          otlp_endpoint: cfg.otlpEndpoint,
+          protocol: cfg.protocol,
+          export_scores: cfg.exportScores,
+          export_cost: cfg.exportCost,
+          signal_logs: cfg.signalLogs,
+          signal_metrics: cfg.signalMetrics,
+          signal_traces: Boolean(
+            (cfg as { signalTraces?: boolean }).signalTraces,
+          ),
+          headers_json: cfg.encryptedHeaders
+            ? decrypt(cfg.encryptedHeaders)
+            : "{}",
+        }),
+      });
+      const json = (await res.json()) as { ok?: boolean; message?: string };
+      if (json.ok) {
+        await markOk(projectId);
+        return { ok: true, message: json.message ?? "OK — via bridge" };
+      }
+      const msg = json.message ?? `bridge HTTP ${res.status}`;
+      await markError(projectId, msg);
+      return { ok: false, message: msg };
+    } catch (bridgeErr) {
+      const msg =
+        bridgeErr instanceof Error ? bridgeErr.message : "bridge test failed";
+      await markError(projectId, msg);
+      return { ok: false, message: msg };
+    }
+  }
+}
