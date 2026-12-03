@@ -13,6 +13,7 @@ import {
 } from "@langfuse/shared";
 import { getToolFailureMessage } from "@langfuse/shared/in-app-agent/server/toolErrors";
 import {
+  buildDashboardPath,
   buildDashboardsPath,
   buildDashboardWidgetPath,
   buildDatasetsPath,
@@ -258,6 +259,7 @@ export function getToolCallId(context: unknown) {
 
 const InAppAgentRedirectDestinationSchema = z.enum([
   "alerts",
+  "dashboard",
   "dashboardWidget",
   "dashboards",
   "datasets",
@@ -290,6 +292,22 @@ const InAppAgentTableTimeRangeStrictSchema = z.union([
     to: isoDateTime(),
   }),
 ]);
+
+const InAppAgentDashboardTimeRangeSchema = z
+  .object({ from: isoDateTime(), to: isoDateTime() })
+  .strict()
+  .refine(
+    ({ from, to }) => {
+      const fromTimestamp = Date.parse(from);
+      const toTimestamp = Date.parse(to);
+      return (
+        Number.isFinite(fromTimestamp) &&
+        Number.isFinite(toTimestamp) &&
+        fromTimestamp < toTimestamp
+      );
+    },
+    { message: "Provide a finite time range with from before to." },
+  );
 
 const InAppAgentTableTimeRangeSchema = z
   .object({
@@ -364,6 +382,13 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
   [
     InAppAgentRedirectBaseSchema.extend({ destination: z.literal("alerts") }),
     InAppAgentRedirectBaseSchema.extend({
+      destination: z.literal("dashboard"),
+      params: z.object({
+        dashboardId: z.string().min(1).max(200),
+        timeRange: InAppAgentDashboardTimeRangeSchema.optional(),
+      }),
+    }),
+    InAppAgentRedirectBaseSchema.extend({
       destination: z.literal("dashboardWidget"),
       params: z.object({ widgetId: z.string().min(1).max(200) }),
     }),
@@ -420,6 +445,7 @@ const InAppAgentRedirectToolInputStrictSchema = z.discriminatedUnion(
 );
 
 const InAppAgentRedirectParamsSchema = z.object({
+  dashboardId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(200).optional(),
   page: InAppAgentProjectSettingsPageSchema.optional(),
   sessionId: z.string().min(1).max(200).optional(),
@@ -462,7 +488,7 @@ export function createRedirectActionTool({
   return createTool({
     id: IN_APP_AGENT_REDIRECT_TOOL_NAME,
     description:
-      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none.",
+      "Propose a user-confirmed navigation action to a known Langfuse page. This does not navigate automatically. Always include params; pass {} when the destination takes none. For a created or edited dashboard, use destination dashboard with its dashboardId and carry the actual analyzed time range as timeRange {from, to} in UTC ISO timestamps (from before to). This changes the navigation range, not the saved dashboard.",
     inputSchema: InAppAgentRedirectToolInputSchema,
     execute: async (input) => {
       return getRedirectActionToolResult({
@@ -549,6 +575,14 @@ function getRedirectHref(
 ): string {
   if (input.destination === "alerts") {
     return buildMonitorsPath({ projectId });
+  }
+
+  if (input.destination === "dashboard") {
+    return buildDashboardPath({
+      projectId,
+      dashboardId: input.params.dashboardId,
+      timeRange: input.params.timeRange,
+    });
   }
 
   if (input.destination === "dashboardWidget") {

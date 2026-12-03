@@ -8,6 +8,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
+        plain:
+          "text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         ghost:
           "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
@@ -48,6 +50,7 @@ type IconButtonProps = NativeButtonProps & {
   size?: "xs" | "xsTouch" | "sm" | "md";
   variant?:
     | "ghost"
+    | "plain"
     | "outline"
     | "outlineDestructive"
     | "subtle"
@@ -56,6 +59,7 @@ type IconButtonProps = NativeButtonProps & {
 };
 
 const iconColors = {
+  plain: "inherit",
   ghost: "default",
   outline: "default",
   outlineDestructive: "destructive",
