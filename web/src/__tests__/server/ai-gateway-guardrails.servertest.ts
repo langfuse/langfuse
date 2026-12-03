@@ -734,22 +734,44 @@ describe("aiGateway guardrails tRPC", () => {
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
+    for (const badWord of ["bad\tword", "bad\uD800word"]) {
+      await expect(
+        ownerCaller.aiGateway.guardrails.create({
+          orgId,
+          type: "REGEX",
+          name: "Bad contains",
+          action: "BLOCK",
+          presets: [],
+          containsWords: [badWord],
+          assignments: [{ scope: "ORGANIZATION" }],
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        message: expect.stringMatching(/control characters/i),
+      });
+    }
+
+    const oversizedWords = Array.from(
+      { length: 350 },
+      (_, i) =>
+        `${String.fromCodePoint(0x0410 + (i % 32)).repeat(8)}${String(i).padStart(3, "0")}`,
+    );
     await expect(
       ownerCaller.aiGateway.guardrails.create({
         orgId,
         type: "REGEX",
-        name: "Bad contains",
+        name: "Oversized word list",
         action: "BLOCK",
         presets: [],
-        containsWords: ["Zürich"],
+        containsWords: oversizedWords,
         assignments: [{ scope: "ORGANIZATION" }],
       }),
     ).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: expect.stringMatching(/ASCII/i),
+      message: GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
     });
 
-    // Create secret guardrail with built-in preset + custom prefix, and a contains guardrail
+    // Create secret guardrail with built-in preset + custom prefix, and a multilingual contains guardrail
     const secretRule = await ownerCaller.aiGateway.guardrails.create({
       orgId,
       type: "REGEX",
@@ -765,11 +787,31 @@ describe("aiGateway guardrails tRPC", () => {
       name: "Blocked terms",
       action: "LOG",
       presets: [],
-      containsWords: ["Confidential", "internal only", "confidential"],
+      containsWords: [
+        "Confidential",
+        "internal only",
+        "confidential",
+        "Zu\u0308rich",
+        "zürich",
+        "Привет",
+        "ПРИВЕТ",
+        "ẞ",
+        "ß",
+        "기밀문서",
+      ],
       assignments: [{ scope: "ORGANIZATION" }],
     });
+    expect(containsRule.containsWords).toEqual([
+      "Confidential",
+      "internal only",
+      "Zürich",
+      "Привет",
+      "ẞ",
+      "ß",
+      "기밀문서",
+    ]);
 
-    // Resolve expands built-in presets, custom secret prefix, and whole-word ASCII case-insensitive alternation
+    // Resolve expands built-in presets, custom secret prefix, and Unicode simple case-folded alternation
     const resolved = await new GatewayGuardrailService(prisma).resolveForKey({
       organizationId: orgId,
       apiKeyId: keyId,
@@ -786,13 +828,40 @@ describe("aiGateway guardrails tRPC", () => {
     expect(
       resolvedSecret?.type === "regex" ? resolvedSecret.patterns[2] : "",
     ).toContain("acme_sk_");
-    expect(resolvedContains?.type).toBe("regex");
+    const containsPatterns =
+      resolvedContains?.type === "regex" ? resolvedContains.patterns : [];
+    expect(containsPatterns).toHaveLength(1);
+    expect(containsPatterns[0]).toContain("[Cc][Oo][Nn]");
+    expect(containsPatterns[0]).toContain("[Zz][Üü][Rr][Ii][Cc][Hh]");
+
+    // Unified previewRegex previews non-ASCII keyword lists and enforces 128 KiB rule limit
+    const previewSample =
+      "😀 zürich, Zürichsee, ПРИВЕТ, 기밀문서를 보내 주세요";
+    const containsPreview = await ownerCaller.aiGateway.guardrails.previewRegex(
+      {
+        orgId,
+        containsWords: ["Zu\u0308rich", "Привет", "기밀문서"],
+        text: previewSample,
+      },
+    );
+    expect(containsPreview.valid).toBe(true);
     expect(
-      resolvedContains?.type === "regex" ? resolvedContains.patterns : [],
-    ).toHaveLength(1);
-    expect(
-      resolvedContains?.type === "regex" ? resolvedContains.patterns[0] : "",
-    ).toContain("[Cc][Oo][Nn]");
+      containsPreview.matches.map(({ start, end }) =>
+        previewSample.slice(start, end),
+      ),
+    ).toEqual(["zürich", "ПРИВЕТ", "기밀문서"]);
+
+    const oversizedContainsPreview =
+      await ownerCaller.aiGateway.guardrails.previewRegex({
+        orgId,
+        containsWords: oversizedWords,
+        text: previewSample,
+      });
+    expect(oversizedContainsPreview).toMatchObject({
+      valid: false,
+      errorCode: "size_limit_exceeded",
+      error: GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+    });
 
     // Bulk set applies-to denied for non-admin
     await expect(
@@ -1515,7 +1584,7 @@ describe("aiGateway guardrails tRPC", () => {
     const sampleText = "😀 Order ORD-123456 and ORD-999999";
     const validPreview = await ownerCaller.aiGateway.guardrails.previewRegex({
       orgId,
-      pattern: String.raw`\bORD-\d{6}\b`,
+      customRegex: String.raw`\bORD-\d{6}\b`,
       text: sampleText,
     });
     expect(validPreview.valid).toBe(true);
@@ -1527,7 +1596,7 @@ describe("aiGateway guardrails tRPC", () => {
 
     const invalidPreview = await ownerCaller.aiGateway.guardrails.previewRegex({
       orgId,
-      pattern: String.raw`(?u:\w)+`,
+      customRegex: String.raw`(?u:\w)+`,
       text: sampleText,
     });
     expect(invalidPreview.valid).toBe(false);
@@ -1538,7 +1607,7 @@ describe("aiGateway guardrails tRPC", () => {
     const lookaroundPreview =
       await ownerCaller.aiGateway.guardrails.previewRegex({
         orgId,
-        pattern: String.raw`foo(?=bar)`,
+        customRegex: String.raw`foo(?=bar)`,
         text: sampleText,
       });
     expect(lookaroundPreview.valid).toBe(false);
@@ -1549,7 +1618,7 @@ describe("aiGateway guardrails tRPC", () => {
 
     const syntaxPreview = await ownerCaller.aiGateway.guardrails.previewRegex({
       orgId,
-      pattern: "(unclosed",
+      customRegex: "(unclosed",
       text: sampleText,
     });
     expect(syntaxPreview.valid).toBe(false);
@@ -1561,7 +1630,7 @@ describe("aiGateway guardrails tRPC", () => {
     const oversizedPreview =
       await ownerCaller.aiGateway.guardrails.previewRegex({
         orgId,
-        pattern: String.raw`\w{1,1500}`,
+        customRegex: String.raw`\w{1,1500}`,
         text: sampleText,
       });
     expect(oversizedPreview.valid).toBe(false);
@@ -1745,7 +1814,7 @@ describe("aiGateway guardrails tRPC", () => {
       () =>
         otherOwnerCaller.aiGateway.guardrails.previewRegex({
           orgId,
-          pattern: "foo",
+          customRegex: "foo",
           text: "foo",
         }),
       () =>
@@ -1802,7 +1871,7 @@ describe("aiGateway guardrails tRPC", () => {
       () =>
         memberCaller.aiGateway.guardrails.previewRegex({
           orgId,
-          pattern: "foo",
+          customRegex: "foo",
           text: "foo",
         }),
       () =>

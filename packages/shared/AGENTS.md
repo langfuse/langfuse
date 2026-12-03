@@ -72,6 +72,7 @@
   policy independent of in-memory representation. The callback always exchanges JSON;
   the optional transport supplies reusable JSON text or UTF-8 bytes and validates
   responses inside retries. Default callers retain JSON serialization.
+- Application-level encryption: `src/server/ee/encryption`. The LFE1 envelope (`envelope.ts`, pinned by `lfe1.vectors.json`, which other implementations must decrypt), key providers that only wrap data keys, the keyring over the `encryption_keys` table, and the write policy. Reads decrypt LFE1 values whatever the license or setting; writes are encrypted only where the policy says so, and fail closed when a key cannot be loaded.
 - Seeder and support scripts: `scripts/seeder/*`, `clickhouse/scripts/*`
 
 ## Export Entry Points
@@ -180,6 +181,7 @@
   `@langfuse/shared/src/server/ee/fips` (startup FIPS-mode enforcement; it
   loads only env and the license check, so it can run before anything
   connects),
+  `@langfuse/shared/src/server/ee/encryption/*` (application-level encryption; one subpath per module, `policy` loads only env and the license check),
   `@langfuse/shared/src/server/llm/llmText`, and
   `@langfuse/shared/src/utils/chatml`. The
   `@langfuse/shared/src/utils/normalized-io` parser is client-safe and is the

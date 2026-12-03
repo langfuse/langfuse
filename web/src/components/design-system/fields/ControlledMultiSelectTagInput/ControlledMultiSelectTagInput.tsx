@@ -18,6 +18,7 @@ export type MultiSelectTagOption<V> = {
   label: string;
   disabled?: boolean;
   secondaryLabel?: string;
+  count?: number;
   showSecondaryLabelInTag?: boolean;
   badges?: string[];
   description?: string;
@@ -177,6 +178,7 @@ export function ControlledMultiSelectTagInput<V extends string>({
           <InputDropdown.MultiSelectOptionContent
             label={option.label}
             secondaryLabel={option.secondaryLabel}
+            count={option.count}
             markerColor={option.color}
             title={option.description ?? visibleLabel}
             checked={isSelected}

@@ -1,7 +1,7 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable react/no-unstable-nested-components */
 import { useEffect, useState } from "react";
-import { ChevronLeft } from "@langfuse/icons";
+import { ChevronLeft, Sparkles } from "@langfuse/icons";
 import {
   keepPreviousData,
   useQuery,
@@ -32,6 +32,8 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { TopicFacetBackfillProgress } from "./TopicFacetBackfillProgress";
+import { useTopicFacetUpdates } from "./useTopicFacetUpdates";
 import { TopicsMobileControls } from "./TopicsMobileControls";
 import { resolveTopicFacetId } from "./topic-facet-selection";
 import { Spinner } from "@/src/components/layouts/Spinner";
@@ -40,6 +42,7 @@ import {
   TopicsResultsViewSelect,
   useTopicsResultsView,
 } from "./TopicsResultsViewSelect";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useTopicSettings } from "./useTopicSettings";
 import { ConfigureTopicsDialogController } from "./ConfigureTopicsDialogController";
@@ -305,6 +308,7 @@ function TopicsWorkspaceContent({
   const openFeedback = useOpenTopicsFeedback();
   const [resultsView, setResultsView] = useTopicsResultsView();
   const isHandheld = useIsHandheld();
+  const facetUpdates = useTopicFacetUpdates(projectId);
   const [showUnassigned, setShowUnassigned] = useSessionStorage(
     `topics-show-unassigned:${projectId}`,
     true,
@@ -662,6 +666,21 @@ function TopicsWorkspaceContent({
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
                 />
+                {facetUpdates.backfillStatus && (
+                  <TopicFacetBackfillProgress
+                    {...facetUpdates.backfillStatus}
+                    now={Date.now()}
+                  />
+                )}
+                {canWrite && facetUpdates.offerLabel && (
+                  <Button
+                    text={facetUpdates.offerLabel}
+                    icon={Sparkles}
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openSliceDialog({ kind: "facet-update" })}
+                  />
+                )}
               </span>
             )}
             {/* Handheld results pick their visualization from their own Visualize tab. */}

@@ -44,7 +44,7 @@ import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetup
 import { coverEvaluatorPromptVariables } from "@/src/features/evals/v2/fns/variableMapping/coverEvaluatorPromptVariables";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
 import { useDebounce } from "@/src/hooks/useDebounce";
-import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
+import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
 
 type RunEvaluationDialogProps = {
   projectId: string;
@@ -75,7 +75,7 @@ export function RunEvaluationDialog(props: RunEvaluationDialogProps) {
     sourceTable = SourceTable.EVENTS,
   } = props;
 
-  const capture = usePostHogClientCapture();
+  const capture = useEvalCapture();
   const [step, setStep] = useState<DialogStep>("select-evaluator");
   const [selectedEvaluators, setSelectedEvaluators] = useState<
     BatchEvaluator[]

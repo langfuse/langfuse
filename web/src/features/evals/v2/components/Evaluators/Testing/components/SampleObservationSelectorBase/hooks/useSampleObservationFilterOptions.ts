@@ -1,8 +1,10 @@
 import { useMemo } from "react";
 import {
-  eventsEvalFilterColumns,
+  TopicsTargetObject,
+  eventFilterDefinition,
   experimentEvalFilterColsWithOptions,
   observationEvalFilterColsWithOptions,
+  traceTranscriptFilterDefinition,
   type ColumnDefinition,
   type FilterState,
   type TimeFilter,
@@ -29,6 +31,7 @@ import {
   type DatasetFilterOption,
 } from "@/src/features/evals/v2/utils/datasetNameFilter";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
+import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 
 export type MapSampleObservedOptions = (
   observed: ObservedOptions | undefined,
@@ -53,6 +56,7 @@ type SampleObservationFilterOptionsProps = {
   datasetOptions: DatasetFilterOption[];
   mapObservedOptions: MapSampleObservedOptions;
   activeRegistry: FieldRegistry;
+  targetObject: RuleTargetObject;
 };
 
 export function useSampleObservationFilterOptions({
@@ -63,7 +67,13 @@ export function useSampleObservationFilterOptions({
   datasetOptions,
   mapObservedOptions,
   activeRegistry,
+  targetObject,
 }: SampleObservationFilterOptionsProps) {
+  // Trace rules reject any other column or operator on save.
+  const builderDefinition =
+    targetObject === TopicsTargetObject
+      ? traceTranscriptFilterDefinition
+      : eventFilterDefinition;
   const options = useEventsFilterOptions({
     projectId,
     startTimeFilter,
@@ -109,7 +119,7 @@ export function useSampleObservationFilterOptions({
         filterOptions,
         observationEvalFilterColsWithOptions(
           { ...filterOptions, tags: filterOptions.traceTags },
-          [...eventsEvalFilterColumns],
+          [...builderDefinition.columns],
         ),
       ),
     ).filter(
@@ -131,7 +141,7 @@ export function useSampleObservationFilterOptions({
     return supportsDatasetName
       ? [...columnsWithOptions, datasetColumn]
       : columnsWithOptions;
-  }, [datasetOptions, filterOptions, searchRegistry]);
+  }, [builderDefinition, datasetOptions, filterOptions, searchRegistry]);
 
   const queryOnlyColumnIds = useMemo(
     () =>
@@ -146,6 +156,7 @@ export function useSampleObservationFilterOptions({
     searchRegistry,
     observed,
     builderColumns,
+    builderOperators: builderDefinition.operators,
     queryOnlyColumnIds,
   };
 }
