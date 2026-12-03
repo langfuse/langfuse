@@ -6,7 +6,7 @@ import { getMediaId, logger } from "@langfuse/shared/src/server";
 export const SHADOW_VALUE_BYTES = 32 * 1024 * 1024;
 const reference =
   /^@@@langfuseMedia:type=text\/plain\|id=([A-Za-z0-9_-]{22})\|source=field_size_limit@@@$/;
-const bodies = new Map<string, Buffer | undefined>();
+const bodies = new Map<string, { body: Buffer; timer: NodeJS.Timeout }>();
 let retainedBytes = 0;
 type Field = {
   fileKey: string;
@@ -28,28 +28,37 @@ export function rememberOverflowBody(
   value: string | Buffer | null | undefined,
 ): void {
   if (!id || value == null) return;
-  const key = bodyKey(field, side, id);
-  if (bodies.has(key)) {
-    // A retry or duplicate span could have supplied different bytes under this ID.
-    // Keep the warning when the stored row cannot identify which upload won.
-    bodies.set(key, undefined);
-    return;
+  if (side === "rust") {
+    // Both rows point to the same attachment. Free this slot for a differing pair.
+    const tsKey = bodyKey(field, "ts", id);
+    const match = bodies.get(tsKey);
+    if (match) {
+      clearTimeout(match.timer);
+      bodies.delete(tsKey);
+      retainedBytes -= match.body.length;
+      return;
+    }
   }
-  if (bodies.size >= 64 || value.length > SHADOW_VALUE_BYTES / 2) return;
-  // Matching uploads cannot produce a row difference. Retain one copy per ID.
-  if (side === "rust" && bodies.has(bodyKey(field, "ts", id))) return;
+  const key = bodyKey(field, side, id);
+  if (
+    bodies.has(key) ||
+    bodies.size >= 64 ||
+    value.length > SHADOW_VALUE_BYTES / 2
+  )
+    return;
   const size = Buffer.byteLength(value);
   if (
     size > SHADOW_VALUE_BYTES / 2 ||
     retainedBytes + size > SHADOW_VALUE_BYTES
   )
     return;
-  bodies.set(key, typeof value === "string" ? Buffer.from(value) : value);
+  const body = typeof value === "string" ? Buffer.from(value) : value;
   retainedBytes += size;
-  setTimeout(() => {
+  const timer = setTimeout(() => {
     bodies.delete(key);
     retainedBytes -= size;
   }, 120_000).unref();
+  bodies.set(key, { body, timer });
 }
 
 export function overflowId(
@@ -64,7 +73,6 @@ export function overflowId(
 export async function storedValueMismatchRule(
   ts: string,
   rust: string,
-  bytesPerValue: number,
   row: Field,
 ): Promise<string | null> {
   const tsId = overflowId(ts);
@@ -72,18 +80,13 @@ export async function storedValueMismatchRule(
   if (!tsId || !rustId || row.column === "metadata_values")
     return shadowMismatchRule(ts, rust);
 
-  const left = bodies.get(bodyKey(row, "ts", tsId));
-  const right = bodies.get(bodyKey(row, "rust", rustId));
+  const left = bodies.get(bodyKey(row, "ts", tsId))?.body;
+  const right = bodies.get(bodyKey(row, "rust", rustId))?.body;
   const verified = (body: Buffer, id: string) =>
     isUtf8(body) &&
     getMediaId(createHash("sha256").update(body).digest("base64")) === id;
   const checked =
-    left &&
-    right &&
-    left.length <= bytesPerValue &&
-    right.length <= bytesPerValue &&
-    verified(left, tsId) &&
-    verified(right, rustId);
+    left && right && verified(left, tsId) && verified(right, rustId);
   const rule = checked
     ? await shadowMismatchRule(left.toString("utf8"), right.toString("utf8"))
     : null;

@@ -487,7 +487,7 @@ async function explainDifferences(files: StoredComparison[]) {
       if (ts === rust) continue;
       if (remainingChecks === 0) return [];
       remainingChecks--;
-      const rule = await storedValueMismatchRule(ts, rust, bytesPerValue, row);
+      const rule = await storedValueMismatchRule(ts, rust, row);
       if (!rule) return [];
       rules.push(rule);
     }
