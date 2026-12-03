@@ -205,7 +205,7 @@ export const UnicodeLabelTruncation = meta.story({
   args: { data: [{ label: "A🚀 long category", value: 10 }] },
   decorators: [
     (Story) => (
-      <div className="h-40 w-[124px]">
+      <div className="h-40 w-[62px]">
         <Story />
       </div>
     ),
