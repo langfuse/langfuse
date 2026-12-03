@@ -39,7 +39,7 @@ export function InlineNameField({
         }}
         className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} hover:bg-muted focus:bg-muted -mx-1 field-sizing-content max-w-full min-w-8 rounded-sm border-0 bg-transparent px-1 py-0.5 font-bold shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
-      <span className="flex opacity-0 group-focus-within/name:opacity-100 group-hover/name:opacity-100">
+      <span className="flex opacity-0 group-focus-within/name:opacity-100 group-hover/name:opacity-100 pointer-coarse:opacity-100">
         <IconButton
           label={`Rename: ${label}`}
           icon={Pencil}
