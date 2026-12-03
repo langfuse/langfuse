@@ -1,6 +1,7 @@
 import { type NextApiRequest, type NextApiResponse } from "next";
 import { type ZodType, type z } from "zod";
 import {
+  type ApiAccessLevel,
   type ApiAccessScopeWithOptionalApiKeyId,
   type AuthHeaderValidVerificationResult,
   traceException,
@@ -47,8 +48,7 @@ import {
   isLegacyIngestionScoreOnlyOrg,
   recordLegacyIngestionScoreOnlyRejection,
 } from "@/src/features/public-api/server/legacyIngestionScoreOnlyCutoff";
-import { type RouteAccessLevel } from "@/src/features/public-api/server/verifyProjectApiKeyAuth";
-import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
+import { enforceAuth } from "@/src/features/public-api/server/enforceAuth";
 import { type ProjectAction } from "@langfuse/shared/rbac";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
@@ -56,6 +56,9 @@ import {
   type AccessAuditMeta,
 } from "@/src/features/audit-logs/server/auditedQuery";
 import { recordPublicApiAccess } from "@/src/features/audit-logs/server/recordAccessEvent";
+
+/** RouteAccessLevel is the access level a project-scoped route's scope carries. */
+type RouteAccessLevel = Exclude<ApiAccessLevel, "organization">;
 
 /** The read a route performs, recorded as an audit access event. */
 type PublicApiAccessAudit<TResponse> = Omit<AccessAuditMeta, "idKey"> & {
@@ -137,12 +140,6 @@ export type AuthedProjectAPIRouteConfig<
   isAdminApiKeyAuthAllowed?: boolean;
   errorContract?: PublicApiErrorContract;
   /**
-   * Access levels accepted for this route. Defaults to ["project"] (Basic auth only).
-   * Set to ["project", "scores"] to also allow Bearer auth with a public key
-   * (which receives accessLevel "scores").
-   */
-  allowedAccessLevels?: RouteAccessLevel[];
-  /**
    * Whether in-app agent API keys can call this route without additional confirmation. Defaults to false.
    */
   allowInAppAgentKey?: boolean;
@@ -182,8 +179,7 @@ export type AuthedProjectAPIRouteConfig<
       scope: { projectId: string; accessLevel: RouteAccessLevel };
     };
     /**
-     * Policy context from the new auth pipeline. Present in shadow and
-     * enforce; absent in legacy and on gateway-token auth.
+     * Policy context from the auth pipeline. Absent on gateway-token auth.
      */
     ctx?: AuthorizationContext;
   }) => Promise<z.infer<TResponse>>;
@@ -269,11 +265,10 @@ export const createAuthedProjectAPIRoute = <
     if (gatewayAuth) {
       auth = gatewayAuth;
     } else {
-      const result = await shadowAuth({
+      const result = await enforceAuth({
         req,
         action: routeConfig.action,
         isAdminApiKeyAuthAllowed: routeConfig.isAdminApiKeyAuthAllowed || false,
-        allowedAccessLevels: routeConfig.allowedAccessLevels ?? ["project"],
         allowInAppAgentKey: routeConfig.allowInAppAgentKey === true,
       });
 

@@ -73,8 +73,8 @@ export interface ServerContext {
   /** In-app-agent-specific MCP authorization state. */
   inAppAgent?: InAppAgentContext;
 
-  /** Resolved policy-core context, present only once the new authz path resolves the connection (enforce). */
-  auth?: AuthorizationContext;
+  /** Resolved policy context that authorized the connection; each tool call is checked against it. */
+  auth: AuthorizationContext;
 }
 
 /** In-app agent MCP access is read-only unless a prior approval mints a mutating-tool allowlist. */

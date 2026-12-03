@@ -51,6 +51,29 @@ const context: ServerContext = {
   plan: "oss",
   rateLimitOverrides: [],
   accessAuditLogEnabled: false,
+  auth: {
+    principal: {
+      kind: "apiKey",
+      apiKeyId: "api-key-id",
+      userId: null,
+      isInAppAgentKey: false,
+      publicKey: "pk-lf-test",
+      scope: "PROJECT",
+      presentation: "privateKey",
+      organizations: [
+        {
+          orgId: "org-id",
+          projectIds: ["project-id"],
+          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
+          plan: "oss",
+          rateLimitOverrides: [],
+          isIngestionSuspended: false,
+        },
+      ],
+      boundResource: { orgId: "org-id", projectId: "project-id" },
+    },
+    policies: [],
+  },
 };
 
 describe("runMcpTool outcome telemetry", () => {

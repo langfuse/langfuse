@@ -16,7 +16,7 @@ export async function handleGetProjects(
   req: NextApiRequest,
   res: NextApiResponse,
   orgId: string,
-  ctx?: AuthorizationContext,
+  ctx: AuthorizationContext,
 ) {
   const projects = await prisma.project.findMany({
     where: {
@@ -45,8 +45,8 @@ export async function handleGetProjects(
   });
 }
 
-/** hasPermission tests whether ctx permits action on a project in the tenant, allowing all when ctx is absent. */
+/** hasPermission tests whether ctx permits action on a project in the tenant. */
 const hasPermission =
-  (ctx: AuthorizationContext | undefined, tenant: TenantId, action: Action) =>
+  (ctx: AuthorizationContext, tenant: TenantId, action: Action) =>
   (project: { id: string }) =>
-    !ctx || authorize(ctx, tenant, action, ProjectId(project.id)).success;
+    authorize(ctx, tenant, action, ProjectId(project.id)).success;

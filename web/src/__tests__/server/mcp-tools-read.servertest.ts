@@ -3964,114 +3964,103 @@ describe("MCP Read Tools", () => {
     });
 
     it("denies a key without scores:save and writes no scores or audit logs", async () => {
-      const mutableEnv = env as unknown as {
-        API_AUTH_MIGRATION: typeof env.API_AUTH_MIGRATION;
-      };
-      const originalAuthMode = mutableEnv.API_AUTH_MIGRATION;
-      // Shadow and legacy modes report denials without enforcing them.
-      mutableEnv.API_AUTH_MIGRATION = "enforce";
+      const setup = await createMcpTestSetup();
+      const { projectId, orgId } = setup;
+      const traceId = randomUUID();
+      const scoreIds = [randomUUID(), randomUUID()];
+
+      // VIEWER holds scores:read but not scores:save.
+      const keyCreator = await prisma.user.create({
+        data: { email: `mcp-batch-scores-viewer-${nanoid()}@example.com` },
+      });
+      const viewerKey = await createApiKey(prisma, {
+        tenant: OrganizationId(orgId),
+        scope: ProjectId(projectId),
+        role: SystemRoleId("VIEWER"),
+        createdBy: UserId(keyCreator.id),
+      });
+      const authenticated = await authenticator.authenticate({
+        headers: {
+          authorization: createBasicAuthHeader(
+            viewerKey.publicKey,
+            viewerKey.secretKey,
+          ),
+        },
+      });
+      if (!authenticated.success) throw authenticated.error;
+
+      const server = await createMcpServer({
+        ...setup.context,
+        apiKeyId: viewerKey.id,
+        publicKey: viewerKey.publicKey,
+        auth: authenticated.context,
+      });
+      const client = new Client({
+        name: "batch-create-scores-scope-test",
+        version: "1.0.0",
+      });
+      const [serverTransport, clientTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
 
       try {
-        const setup = await createMcpTestSetup();
-        const { projectId, orgId } = setup;
-        const traceId = randomUUID();
-        const scoreIds = [randomUUID(), randomUUID()];
-
-        // VIEWER holds scores:read but not scores:save.
-        const keyCreator = await prisma.user.create({
-          data: { email: `mcp-batch-scores-viewer-${nanoid()}@example.com` },
+        const read = await client.callTool({
+          name: listScoresTool.name,
+          arguments: { limit: 1 },
         });
-        const viewerKey = await createApiKey(prisma, {
-          tenant: OrganizationId(orgId),
-          scope: ProjectId(projectId),
-          role: SystemRoleId("VIEWER"),
-          createdBy: UserId(keyCreator.id),
-        });
-        const authenticated = await authenticator.authenticate({
-          headers: {
-            authorization: createBasicAuthHeader(
-              viewerKey.publicKey,
-              viewerKey.secretKey,
-            ),
-          },
-        });
-        if (!authenticated.success) throw authenticated.error;
+        expect(read.isError).not.toBe(true);
 
-        const server = await createMcpServer({
-          ...setup.context,
-          apiKeyId: viewerKey.id,
-          publicKey: viewerKey.publicKey,
-          auth: authenticated.context,
-        });
-        const client = new Client({
-          name: "batch-create-scores-scope-test",
-          version: "1.0.0",
-        });
-        const [serverTransport, clientTransport] =
-          InMemoryTransport.createLinkedPair();
-        await server.connect(serverTransport);
-        await client.connect(clientTransport);
-
-        try {
-          const read = await client.callTool({
-            name: listScoresTool.name,
-            arguments: { limit: 1 },
-          });
-          expect(read.isError).not.toBe(true);
-
-          await expect(
-            client.callTool({
-              name: batchCreateScoresTool.name,
-              arguments: {
-                scores: scoreIds.map((id, index) => ({
-                  id,
-                  traceId,
-                  name: `mcp-denied-batch-score-${index}`,
-                  value: index,
-                  dataType: "NUMERIC",
-                  environment: "default",
-                  source: "API",
-                })),
-              },
-            }),
-          ).rejects.toMatchObject({
-            code: ProtocolErrorCode.InvalidRequest,
-            message: expect.stringContaining(
-              'Access denied. The "scores:save" permission is required to access this resource.',
-            ),
-          });
-        } finally {
-          await client.close();
-          await server.close();
-        }
-
-        const eventBucket = process.env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET;
-        if (!eventBucket) {
-          throw new Error("LANGFUSE_S3_EVENT_UPLOAD_BUCKET must be set");
-        }
-        const storageClient = getS3EventStorageClient(eventBucket);
-        for (const scoreId of scoreIds) {
-          await expect(
-            storageClient.listFiles(
-              buildEventBucketPrefix({
-                projectId,
-                entityType: "score",
-                entityId: scoreId,
-              }),
-            ),
-          ).resolves.toEqual([]);
-          await expect(
-            getScoreById({ projectId, scoreId }),
-          ).resolves.toBeUndefined();
-        }
         await expect(
-          prisma.auditLog.count({
-            where: { projectId, resourceType: "score" },
+          client.callTool({
+            name: batchCreateScoresTool.name,
+            arguments: {
+              scores: scoreIds.map((id, index) => ({
+                id,
+                traceId,
+                name: `mcp-denied-batch-score-${index}`,
+                value: index,
+                dataType: "NUMERIC",
+                environment: "default",
+                source: "API",
+              })),
+            },
           }),
-        ).resolves.toBe(0);
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidRequest,
+          message: expect.stringContaining(
+            'Access denied. The "scores:save" permission is required to access this resource.',
+          ),
+        });
       } finally {
-        mutableEnv.API_AUTH_MIGRATION = originalAuthMode;
+        await client.close();
+        await server.close();
       }
+
+      const eventBucket = process.env.LANGFUSE_S3_EVENT_UPLOAD_BUCKET;
+      if (!eventBucket) {
+        throw new Error("LANGFUSE_S3_EVENT_UPLOAD_BUCKET must be set");
+      }
+      const storageClient = getS3EventStorageClient(eventBucket);
+      for (const scoreId of scoreIds) {
+        await expect(
+          storageClient.listFiles(
+            buildEventBucketPrefix({
+              projectId,
+              entityType: "score",
+              entityId: scoreId,
+            }),
+          ),
+        ).resolves.toEqual([]);
+        await expect(
+          getScoreById({ projectId, scoreId }),
+        ).resolves.toBeUndefined();
+      }
+      await expect(
+        prisma.auditLog.count({
+          where: { projectId, resourceType: "score" },
+        }),
+      ).resolves.toBe(0);
     });
   });
 

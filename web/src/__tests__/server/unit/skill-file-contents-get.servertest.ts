@@ -2,9 +2,9 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getFileContents, shadowAuth } = vi.hoisted(() => ({
+const { getFileContents, enforceAuth } = vi.hoisted(() => ({
   getFileContents: vi.fn(),
-  shadowAuth: vi.fn(),
+  enforceAuth: vi.fn(),
 }));
 
 vi.mock("@/src/features/skills/server/skill-service", () => ({
@@ -13,7 +13,10 @@ vi.mock("@/src/features/skills/server/skill-service", () => ({
   },
 }));
 
-vi.mock("@/src/features/public-api/server/shadowAuth", () => ({ shadowAuth }));
+vi.mock("@/src/features/public-api/server/enforceAuth", async () => ({
+  ...(await vi.importActual("@/src/features/public-api/server/enforceAuth")),
+  enforceAuth,
+}));
 
 vi.mock("@/src/features/public-api/server/RateLimitService", () => ({
   RateLimitService: {
@@ -57,7 +60,7 @@ describe("GET /api/public/skills/files/content", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    shadowAuth.mockResolvedValue({
+    enforceAuth.mockResolvedValue({
       success: true,
       scope: {
         projectId: "project-1",
@@ -81,7 +84,7 @@ describe("GET /api/public/skills/files/content", () => {
       projectId: "project-1",
       sha256Hashes: hashes,
     });
-    expect(shadowAuth).toHaveBeenCalledWith(
+    expect(enforceAuth).toHaveBeenCalledWith(
       expect.objectContaining({ action: "skills:read" }),
     );
   });

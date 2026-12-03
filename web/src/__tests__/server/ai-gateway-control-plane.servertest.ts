@@ -4372,60 +4372,6 @@ describe("AI gateway control plane", () => {
     ).toEqual([]);
   });
 
-  it.each(["legacy", "shadow"] as const)(
-    "keeps gateway API key creation admin-only when API_AUTH_MIGRATION is %s",
-    async (migration) => {
-      const originalMigration = env.API_AUTH_MIGRATION;
-      Object.assign(env, { API_AUTH_MIGRATION: migration });
-      try {
-        const owner = await prepare();
-        const member = await createCallerForOrganizationRole(
-          owner,
-          Role.MEMBER,
-        );
-
-        const admin = await createCallerForOrganizationRole(owner, Role.ADMIN);
-
-        await expect(
-          member.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Test key",
-            metadata: {},
-          }),
-        ).rejects.toMatchObject({ code: "FORBIDDEN" });
-        await expect(
-          owner.caller.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Test key",
-            metadata: {},
-          }),
-        ).resolves.toMatchObject({
-          secretKey: expect.stringMatching(/^sk-lf-/),
-        });
-        await expect(
-          admin.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Service key",
-            metadata: {},
-            issuedAs: "serviceAccount",
-          }),
-        ).rejects.toMatchObject({ code: "FORBIDDEN" });
-        await expect(
-          owner.caller.aiGateway.createApiKey({
-            orgId: owner.org.id,
-            name: "Service key",
-            metadata: {},
-            issuedAs: "serviceAccount",
-          }),
-        ).resolves.toMatchObject({
-          secretKey: expect.stringMatching(/^sk-lf-/),
-        });
-      } finally {
-        Object.assign(env, { API_AUTH_MIGRATION: originalMigration });
-      }
-    },
-  );
-
   it("rejects gateway API key expiration dates in the past", async () => {
     const { caller, org } = await prepare();
 
@@ -5908,8 +5854,7 @@ describe("AI gateway control plane", () => {
     lookup.mockRestore();
   });
 
-  it("enforces gateway:invoke regardless of API key role enforcement", async () => {
-    const originalMigration = env.API_AUTH_MIGRATION;
+  it("enforces gateway:invoke on the API key's roles", async () => {
     const originalCache = env.LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED;
     Object.assign(env, { LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: "false" });
     try {
@@ -5935,18 +5880,14 @@ describe("AI gateway control plane", () => {
         where: { apiKeyId: gatewayKey.id },
         data: { systemRole: "INGEST", roleId: "system/INGEST" },
       });
-      for (const migration of ["enforce", "legacy"] as const) {
-        Object.assign(env, { API_AUTH_MIGRATION: migration });
-        await expect(
-          authenticator.authenticateModelsRequest(request),
-        ).rejects.toMatchObject({
-          status: 403,
-          message: "API key is not allowed to invoke the gateway",
-        });
-      }
+      await expect(
+        authenticator.authenticateModelsRequest(request),
+      ).rejects.toMatchObject({
+        status: 403,
+        message: "API key is not allowed to invoke the gateway",
+      });
     } finally {
       Object.assign(env, {
-        API_AUTH_MIGRATION: originalMigration,
         LANGFUSE_AI_GATEWAY_CACHE_RESOLVE_ENABLED: originalCache,
       });
     }

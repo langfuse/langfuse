@@ -26,15 +26,17 @@ import {
 
 import { authorize } from "@/src/features/rbac/authorize";
 import { authenticator } from "@/src/features/apiKey/authenticator";
+import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 import {
   forbiddenError,
-  internalServerError,
   notFoundError,
+  unauthorizedError,
   type AuthorizationContext,
   type Decision,
   type ErrorResult,
   type Principal,
+  type Resource,
   type Success,
 } from "@/src/features/auth/policy/types";
 
@@ -70,9 +72,42 @@ export async function enforceAuth({
       case "apiKey":
         return enforceApiKeyAuthz(context, req, action, span);
       default:
-        return internalServerError(`Unexpected principal on the public api`);
+        return infrastructureError(`Unexpected principal on the public api`);
     }
   });
+}
+
+/** authorizeResource authorizes a per-item action on a project or org resource, deriving the tenant from the principal's organizations and denying a project none of them owns; a request without a policy context (gateway-token auth) is unauthorized. */
+export function authorizeResource({
+  ctx,
+  action,
+  resource,
+}: AuthorizeResourceParams): Decision | ErrorResult<UnauthorizedError> {
+  if (action === __dangerouslySkipAuthz) return { success: true };
+  if (!ctx) return unauthorizedError("Missing authz context");
+  const tenant = tenantFor(ctx.principal, resource);
+  if (!tenant) return forbiddenError();
+  return authorize(ctx, tenant, action, toResourceId(resource));
+}
+
+/** tenantFor is the resource's tenant: an org resource is its own tenant, a project belongs to the principal's org that owns it, and an admin acts in the wildcard tenant. */
+function tenantFor(
+  principal: Principal,
+  resource: Resource,
+): TenantId | undefined {
+  if ("orgId" in resource) return OrganizationId(resource.orgId);
+  if (principal.kind === "admin") return OrganizationId("*");
+  const org = principal.organizations.find((o) =>
+    o.projectIds.includes(resource.projectId),
+  );
+  return org ? OrganizationId(org.orgId) : undefined;
+}
+
+/** toResourceId tags a per-item resource for the PDP. */
+function toResourceId(resource: Resource): ResourceId {
+  return "projectId" in resource
+    ? ProjectId(resource.projectId)
+    : OrganizationId(resource.orgId);
 }
 
 /** enforceAdminAuthz resolves, authorizes, and scopes a self-host admin-key request against its target project; the authenticator admits admin keys only on opted-in, non-Cloud routes. */
@@ -109,7 +144,7 @@ function enforceApiKeyAuthz(
   span: Span,
 ): EnforceAuthResult {
   if (context.principal.kind !== "apiKey") {
-    return internalServerError(`Unexpected principal on the public api`);
+    return infrastructureError(`Unexpected principal on the public api`);
   }
   const { apiKeyId, publicKey } = context.principal;
   addUserToSpan({ apiKeyId, publicKey }, span);
@@ -157,7 +192,7 @@ function enforceProjectAuthz(
   }
 
   const orgId = getBoundOrgId(context);
-  if (!orgId) return internalServerError(`Missing bound org on api-key`);
+  if (!orgId) return infrastructureError(`Missing bound org on api-key`);
   addUserToSpan({ orgId }, span);
 
   const decision = authorizeAction(
@@ -218,15 +253,24 @@ function getProjectId(
 /** lookupProjectOrgId reads a project's org from the database, 404ing when the project is absent. */
 async function lookupProjectOrgId(
   projectId: string,
-): Promise<ResolvedOrg | ErrorResult<LangfuseNotFoundError>> {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId, deletedAt: null },
-    select: { orgId: true },
-  });
-  if (!project) {
-    return notFoundError("Project not found");
+): Promise<
+  | ResolvedOrg
+  | ErrorResult<
+      LangfuseNotFoundError | InternalServerError | ServiceUnavailableError
+    >
+> {
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId, deletedAt: null },
+      select: { orgId: true },
+    });
+    if (!project) {
+      return notFoundError("Project not found");
+    }
+    return { success: true, orgId: project.orgId };
+  } catch (error) {
+    return infrastructureError(`failed to load project ${projectId}`, error);
   }
-  return { success: true, orgId: project.orgId };
 }
 
 /** ownsProject reports whether the project belongs to one of the key's organizations. */
@@ -327,6 +371,13 @@ export type EnforceAuthParams = {
   action: ApiAction;
   allowInAppAgentKey?: boolean;
   isAdminApiKeyAuthAllowed?: boolean;
+};
+
+/** AuthorizeResourceParams is the per-item action and the resource it targets, checked against the request's context. */
+export type AuthorizeResourceParams = {
+  ctx: AuthorizationContext | undefined;
+  action: ApiAction;
+  resource: Resource;
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */

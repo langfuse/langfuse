@@ -11,12 +11,14 @@ import { createOrgMembership } from "@langfuse/shared/memberships";
 import { createOrgProjectAndApiKey } from "@langfuse/shared/src/server";
 import { createApiKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import {
+  allProjectActions,
   OrganizationId,
   ProjectId,
   SystemRoleId,
   UserId,
 } from "@langfuse/shared/rbac";
 import type { ServerContext } from "@/src/features/mcp/types";
+import type { AuthorizationContext } from "@/src/features/auth/policy/types";
 import type { RegisteredTool } from "@/src/features/mcp/server/tools";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 
@@ -164,16 +166,67 @@ export async function protectPromptLabel(params: {
 export function mockServerContext(
   overrides?: Partial<ServerContext>,
 ): ServerContext {
+  const projectId = overrides?.projectId ?? "test-project-id";
+  const orgId = overrides?.orgId ?? "test-org-id";
+  const apiKeyId = overrides?.apiKeyId ?? "test-api-key-id";
+  const publicKey = overrides?.publicKey ?? "pk-lf-test";
   return {
-    projectId: overrides?.projectId ?? "test-project-id",
-    orgId: overrides?.orgId ?? "test-org-id",
-    apiKeyId: overrides?.apiKeyId ?? "test-api-key-id",
+    projectId,
+    orgId,
+    apiKeyId,
     accessLevel: "project",
-    publicKey: overrides?.publicKey ?? "pk-lf-test",
+    publicKey,
     plan: overrides?.plan ?? "oss",
     rateLimitOverrides: overrides?.rateLimitOverrides ?? [],
     accessAuditLogEnabled: overrides?.accessAuditLogEnabled ?? false,
+    auth: mockAuthorizationContext({ projectId, orgId, apiKeyId, publicKey }),
     ...overrides,
+  };
+}
+
+/**
+ * Creates a mock policy context for a legacy project API key, allowed every
+ * project action on its project.
+ */
+export function mockAuthorizationContext(params: {
+  projectId: string;
+  orgId: string;
+  apiKeyId: string;
+  publicKey: string;
+}): AuthorizationContext {
+  return {
+    principal: {
+      kind: "apiKey",
+      apiKeyId: params.apiKeyId,
+      userId: null,
+      isInAppAgentKey: false,
+      publicKey: params.publicKey,
+      scope: "PROJECT",
+      presentation: "privateKey",
+      organizations: [
+        {
+          orgId: params.orgId,
+          projectIds: [params.projectId],
+          organizationCreatedAt: "2026-01-01T00:00:00.000Z",
+          plan: "oss",
+          rateLimitOverrides: [],
+          isIngestionSuspended: false,
+        },
+      ],
+      boundResource: { orgId: params.orgId, projectId: params.projectId },
+    },
+    policies: [
+      [
+        {
+          id: "system/LEGACY_PROJECT_API_KEY:project",
+          tenantId: OrganizationId(params.orgId),
+          roleId: SystemRoleId("LEGACY_PROJECT_API_KEY"),
+          effect: "ALLOW",
+          actions: allProjectActions,
+          resources: [ProjectId(params.projectId)],
+        },
+      ],
+    ],
   };
 }
 

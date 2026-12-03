@@ -11,7 +11,7 @@ import {
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { projectRetentionSchema } from "@/src/features/auth/lib/projectRetentionSchema";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { shadowAuthorize } from "@/src/features/public-api/server/shadowAuth";
+import { authorizeResource } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
 
 export async function handleUpdateProject(
@@ -117,14 +117,13 @@ export async function handleDeleteProject(
   res: NextApiResponse,
   projectId: string,
   scope: ApiAccessScope,
-  ctx?: AuthorizationContext,
+  ctx: AuthorizationContext,
 ) {
   try {
-    const gatewayManageDecision = shadowAuthorize({
+    const gatewayManageDecision = authorizeResource({
       ctx,
       action: "gateway:manage",
       resource: { orgId: scope.orgId },
-      legacyDecision: { success: true, scope },
     });
     await new ProjectService(prisma, new ApiAuthService(prisma, redis)).delete({
       organizationId: scope.orgId,
