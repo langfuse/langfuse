@@ -1841,7 +1841,7 @@ export default function ObservationsEventsTable({
 
   // One hidden-by-default column per metadata key observed on this project's
   // loaded rows (the key map the search bar suggests from) or shown by the
-  // stored visibility, plus one per top-level object those keys belong to.
+  // stored visibility.
   const metadataKeyColumns = getMetadataColumnKeys([
     ...Object.keys(observedMetadataPaths ?? {}),
     ...getShownMetadataKeys(storedColumnVisibility),
