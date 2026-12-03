@@ -1,5 +1,5 @@
-import type { ColumnDefinition } from "../../../tableDefinitions/types";
-import type { FilterCondition } from "../../../types";
+import type { ColumnDefinition } from "../../tableDefinitions/types";
+import type { FilterCondition } from "../../types";
 
 export type FilterColumnType = ColumnDefinition["type"];
 export type CompatibleFilterType = FilterCondition["type"];

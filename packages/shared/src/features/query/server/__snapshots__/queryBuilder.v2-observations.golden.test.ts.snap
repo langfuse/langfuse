@@ -1239,6 +1239,31 @@ ORDER BY count_count DESC",
 ]
 `;
 
+exports[`golden: executeQuery v2 observations > filters > build filter=metadata = 200-char value 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "region",
+      "param3": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(1) AS count_count
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND has(e.metadata_names, {param2:String})
+    AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64))
+    AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 observations > filters > build filter=metadata contains empty-value throws 1`] = `[InvalidRequestError: Empty value is not allowed for metadata 'contains' filters. Use the 'is set' / 'is not set' operators to filter on key presence.]`;
 
 exports[`golden: executeQuery v2 observations > filters > build filter=metadata core-safe = 1`] = `
@@ -1259,6 +1284,30 @@ WHERE (e.project_id = {param1:String})
     AND has(e.metadata_names, {param2:String})
     AND hasAllTokens(e.metadata_values, arraySlice(arrayDistinct(tokens({param3:String})), 1, 64))
     AND ((e.metadata_values[indexOf(e.metadata_names, {param2:String})]) = {param3:String})
+    AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery v2 observations > filters > build filter=metadata does not contain 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "region",
+      "param3": "eu",
+      "param4": "2026-01-01 00:00:00.000",
+      "param5": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(1) AS count_count
+FROM events_full AS e
+WHERE (e.project_id = {param1:String})
+    AND has(e.metadata_names, {param2:String})
+    AND (position(e.metadata_values[indexOf(e.metadata_names, {param2:String})], {param3:String}) = 0)
     AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
     AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
 ORDER BY count_count DESC",
@@ -1292,6 +1341,50 @@ ORDER BY count_count DESC",
 ]
 `;
 
+exports[`golden: executeQuery v2 observations > filters > build filter=metadata is not set 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "region",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(1) AS count_count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND (NOT (has(e.metadata_names, {param2:String})))
+    AND (e.start_time >= {param3:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param4:DateTime64(3, 'UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery v2 observations > filters > build filter=metadata is set 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "region",
+      "param3": "2026-01-01 00:00:00.000",
+      "param4": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(1) AS count_count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND has(e.metadata_names, {param2:String})
+    AND (e.start_time >= {param3:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param4:DateTime64(3, 'UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
 exports[`golden: executeQuery v2 observations > filters > build filter=metadata numberObject > 1`] = `
 [
   {
@@ -1311,6 +1404,32 @@ WHERE (e.project_id = {param1:String})
     AND (toFloat64OrNull(e.metadata_values[indexOf(e.metadata_names, {param2:String})]) > {param3:Float64})
     AND (e.start_time >= {param4:DateTime64(3, 'UTC')})
     AND (e.start_time <= {param5:DateTime64(3, 'UTC')})
+ORDER BY count_count DESC",
+  },
+]
+`;
+
+exports[`golden: executeQuery v2 observations > filters > build filter=metadata starts with 1`] = `
+[
+  {
+    "fn": "queryClickhouse",
+    "params": {
+      "param1": "golden-project",
+      "param2": "region",
+      "param3": "%eu%",
+      "param4": "eu",
+      "param5": "2026-01-01 00:00:00.000",
+      "param6": "2026-01-08 00:00:00.000",
+    },
+    "route": "unknown",
+    "sql": "SELECT count(1) AS count_count
+FROM events_core AS e
+WHERE (e.project_id = {param1:String})
+    AND has(e.metadata_names, {param2:String})
+    AND like(arrayStringConcat(e.metadata_values), {param3:String})
+    AND (startsWith(e.metadata_values[indexOf(e.metadata_names, {param2:String})], {param4:String}))
+    AND (e.start_time >= {param5:DateTime64(3, 'UTC')})
+    AND (e.start_time <= {param6:DateTime64(3, 'UTC')})
 ORDER BY count_count DESC",
   },
 ]

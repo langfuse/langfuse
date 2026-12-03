@@ -1,6 +1,6 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { z } from "zod";
 
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { queryClickhouse } from "@langfuse/shared/src/server";
 import {
   deleteModelDefinition,

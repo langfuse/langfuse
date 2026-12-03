@@ -23,6 +23,10 @@ import {
 import { GatewayApiKeysEmptyState } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeysEmptyState/GatewayApiKeysEmptyState";
 import { GatewayDefaultBudgetTag } from "@/src/features/ai-gateway/components/GatewayDefaultBudgetTag/GatewayDefaultBudgetTag";
 import { GatewaySpendBudgetBadge } from "@/src/features/ai-gateway/components/GatewaySpendBudgetBadge/GatewaySpendBudgetBadge";
+import {
+  GatewaySubjectFilterDropdown,
+  type GatewaySubjectFilterDropdownProps,
+} from "@/src/features/ai-gateway/components/GatewaySubjectFilterDropdown/GatewaySubjectFilterDropdown";
 import { GatewayApiKeyModelsCell } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeysTable/components/GatewayApiKeyModelsCell/GatewayApiKeyModelsCell";
 import { buildGatewayTracesHref } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayTracesHref";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
@@ -82,6 +86,8 @@ export function GatewayApiKeysTable({
   ingestionProjectId,
   pagination,
   search,
+  userFilter,
+  groupFilter,
   orderBy,
   setOrderBy,
 }: Pick<TableProps<GatewayApiKey>, "orderBy" | "setOrderBy"> & {
@@ -96,10 +102,15 @@ export function GatewayApiKeysTable({
   ingestionProjectId?: string | null;
   pagination: PaginationBarProps;
   search: { value: string; onChange: (value: string) => void };
+  userFilter?: GatewaySubjectFilterDropdownProps;
+  groupFilter?: GatewaySubjectFilterDropdownProps;
 }) {
-  const hasSearch = search.value.trim().length > 0;
+  const hasFilters =
+    search.value.trim().length > 0 ||
+    (userFilter?.value.length ?? 0) > 0 ||
+    (groupFilter?.value.length ?? 0) > 0;
   /** An out-of-range page is also empty; it keeps the table so its pagination can page back. */
-  const hasNoKeys = !hasSearch && pagination.totalCount === 0;
+  const hasNoKeys = !hasFilters && pagination.totalCount === 0;
   const columns: LangfuseColumnDef<GatewayApiKey>[] = [
     createDateTableColumn<GatewayApiKey>({
       accessorFn: (row) => row.apiKey.createdAt,
@@ -276,9 +287,35 @@ export function GatewayApiKeysTable({
           ? undefined
           : { ...search, placeholder: "Search by name or user" }
       }
+      filters={
+        hasNoKeys
+          ? undefined
+          : [
+              ...(userFilter
+                ? [
+                    {
+                      id: "users",
+                      type: "custom" as const,
+                      content: <GatewaySubjectFilterDropdown {...userFilter} />,
+                    },
+                  ]
+                : []),
+              ...(groupFilter
+                ? [
+                    {
+                      id: "groups",
+                      type: "custom" as const,
+                      content: (
+                        <GatewaySubjectFilterDropdown {...groupFilter} />
+                      ),
+                    },
+                  ]
+                : []),
+            ]
+      }
       noResultsMessage={
-        hasSearch
-          ? "No gateway keys match the current search."
+        hasFilters
+          ? "No gateway keys match the current filters."
           : "No gateway keys created."
       }
       emptyState={

@@ -9,6 +9,7 @@ import { ConnectedGatewayNotSetUpNotice } from "@/src/features/ai-gateway/compon
 import type { GatewaySpendInterval } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/constants/gatewaySpendIntervals";
 import { GatewayBudgetsTabContent } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsTabContent/GatewayBudgetsTabContent";
 import { useGatewayBudgetsTab } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayBudgetsTab";
+import { useGatewayGroupSpendFetchQuery } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useGatewayGroupSpendFetchQuery";
 import { GATEWAY_ANALYTICS_TIME_RANGE_PRESETS } from "@/src/features/ai-gateway/constants/gatewayAnalyticsTimeRangePresets";
 import { useGatewayExceededBudgetStatus } from "@/src/features/ai-gateway/hooks/useGatewayExceededBudgetStatus";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
@@ -34,6 +35,7 @@ export function GatewayBudgetsPage({
     useGatewaySettingsAccess(organizationId);
   const exceededBudget = useGatewayExceededBudgetStatus(organizationId);
   const fetchQuery = useGatewayAnalyticsFetchQuery(organizationId);
+  const groupFetchQuery = useGatewayGroupSpendFetchQuery(organizationId);
   const tab = useGatewayBudgetsTab(canManageGateway);
   const [spendInterval, setSpendInterval] =
     useState<GatewaySpendInterval>("day");
@@ -88,6 +90,7 @@ export function GatewayBudgetsPage({
             canQueryAnalytics
               ? {
                   fetchQuery,
+                  groupFetchQuery,
                   timeRange: absoluteTimeRange,
                   interval: spendInterval,
                   onIntervalChange: setSpendInterval,
