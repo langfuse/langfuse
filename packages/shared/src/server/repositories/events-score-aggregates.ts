@@ -36,14 +36,10 @@ import {
   SCORE_TO_TRACE_OBSERVATIONS_INTERVAL_HOURS,
 } from "./constants";
 
-// Brand key: `declare` gives it a type but no runtime value, and a
-// `unique symbol` type equals no other key, so no plain value carries it.
 declare const scoreEntryEncoding: unique symbol;
 
 /**
- * A `score_booleans` element, `'<name>:true|false'`. Branded: `string & {…}`
- * reads as a `string`, but a plain `string` lacks the brand key and is not
- * assignable to it. Only
+ * A `score_booleans` element, `'<name>:true|false'`. Only
  * {@link scoreBooleanEntry} (SQL) and {@link scoreBooleanEntryParam} (bind)
  * produce one, so a plain `concat(…)` in the producer does not type-check,
  * nor does a plain `typedValue<string>(…)` in a filter's `has`, `hasAny` or
@@ -58,8 +54,7 @@ export type ScoreBooleanEntry = string & {
 /**
  * A `score_categories` element, `'<name>:<value>'`, produced by
  * {@link scoreCategoryEntry} (SQL) and {@link scoreCategoryEntriesParam}
- * (bind) only; see {@link ScoreBooleanEntry}. The brand values differ, so
- * neither entry type is assignable to the other.
+ * (bind) only; see {@link ScoreBooleanEntry}.
  */
 export type ScoreCategoryEntry = string & {
   readonly [scoreEntryEncoding]: "category";
@@ -89,9 +84,7 @@ export type ScoreArrays = {
 
 /**
  * A `scores_agg` row ({@link observationScoresAggregate}): the arrays of one
- * observation's scores, keyed by `trace_id` and `observation_id`. `&` on
- * object types yields one object type with the properties of both: one row
- * holds the four array columns of {@link ScoreArrays} plus its keys.
+ * observation's scores, keyed by `trace_id` and `observation_id`.
  */
 type ObservationScoreAggregateRow = ScoreArrays & {
   trace_id: string | null;
@@ -137,9 +130,7 @@ type ScoreRowsBuilder = ExpressionBuilder<
 /**
  * `concat(name, ':', value)` as a {@link ScoreCategoryEntry}. NULL for a
  * NULL `value`; the aggregate only reads it where `notEmpty(string_value)`,
- * so its entries are never NULL. Kysely's `$castTo<T>()` only changes the
- * expression's static type to `T` (here also dropping `| null`); the SQL
- * stays the same.
+ * so its entries are never NULL.
  */
 const scoreCategoryEntry = (
   name: Expression<string>,

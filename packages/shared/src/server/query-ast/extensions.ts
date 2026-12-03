@@ -605,8 +605,6 @@ export function empty(array: Expression<unknown[]>): ChExpression<SqlBool> {
  * ClickHouse `has(array, element)`. `T` comes from `array` alone, so an
  * element of a wider type (a plain `string` against a branded entry array)
  * does not type-check; a nullable element does, as ClickHouse accepts it.
- * `NoInfer<T>` keeps TypeScript from inferring `T` from `element`, so a plain
- * `string` element cannot widen `T` to `string`.
  */
 export function has<T>(
   array: Expression<T[]>,
@@ -617,8 +615,7 @@ export function has<T>(
 
 /**
  * ClickHouse `hasAny(a, b)`: the arrays share an element. `T` comes from `a`
- * alone (`NoInfer`, as in {@link has}), so a branded array is checked only
- * as `a`.
+ * alone, as in {@link has}, so a branded array is checked only as `a`.
  */
 export function hasAny<T>(
   a: Expression<T[]>,
@@ -629,7 +626,7 @@ export function hasAny<T>(
 
 /**
  * ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`.
- * `T` comes from `set` alone (`NoInfer`, as in {@link has}).
+ * `T` comes from `set` alone, as in {@link has}.
  */
 export function hasAll<T>(
   set: Expression<T[]>,
