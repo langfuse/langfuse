@@ -41,7 +41,7 @@ function SidebarPanelBody({ children }: { children: ReactNode }) {
       className={cn(
         "scroll-fade-y flex min-h-0 flex-1 flex-col overflow-y-auto pb-2",
         // The icon rail has no width to give a scrollbar.
-        !isCollapsed && "scrollbar-subtle",
+        !isCollapsed && "scrollbar-visible",
       )}
     >
       {children}
