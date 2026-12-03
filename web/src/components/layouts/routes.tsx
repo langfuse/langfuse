@@ -201,6 +201,13 @@ export const ROUTES: Route[] = [
     section: RouteSection.Main,
   },
   {
+    title: "Notebooks",
+    href: "/project/[projectId]/notebooks",
+    icon: ClipboardPen,
+    projectRbacScopes: ["notebooks:read"],
+    section: RouteSection.Main,
+  },
+  {
     title: "Tracing",
     icon: ListTree,
     productModule: "tracing",
