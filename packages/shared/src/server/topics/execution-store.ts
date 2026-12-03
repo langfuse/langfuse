@@ -259,14 +259,17 @@ export async function listTopicExecutions(
   return batches.map(summaryResult);
 }
 
-/** One-off analysis executions, newest first; each rerun is its own execution. */
+/** One-off analysis executions, newest first; each rerun is its own execution. Without ids, the newest 200. */
 export async function listTopicAnalysisExecutions(
   projectId: string,
+  executionIds?: string[],
 ): Promise<TopicExecution[]> {
   topicIdSchema.parse(projectId);
+  if (executionIds?.length === 0) return [];
   const batches = await prisma.batchAction.findMany({
     where: {
       projectId,
+      ...(executionIds ? { id: { in: executionIds } } : {}),
       actionType: TOPICS_ACTION,
       config: {
         path: ["inputSettings", "analysis", "seed"],
@@ -274,9 +277,30 @@ export async function listTopicAnalysisExecutions(
       },
     },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: executionIds ? undefined : 200,
   });
   return batches.map(summaryResult);
+}
+
+/** Every one-off analysis's id, label and status, newest first; enough to filter and page analyses. */
+export async function listTopicAnalysisHeaders(
+  projectId: string,
+): Promise<{ id: string; label: string; status: TopicExecution["status"] }[]> {
+  topicIdSchema.parse(projectId);
+  const rows = await prisma.$queryRaw<
+    { id: string; status: string; label: string }[]
+  >`
+    SELECT id, status, config #>> '{inputSettings,analysis,label}' AS label
+    FROM batch_actions
+    WHERE project_id = ${projectId} AND action_type = ${TOPICS_ACTION}
+      AND jsonb_typeof(config #> '{inputSettings,analysis,seed}') = 'string'
+    ORDER BY created_at DESC`;
+  return rows.flatMap(({ id, status, label }) => {
+    const known = (Object.keys(statuses) as TopicExecution["status"][]).find(
+      (candidate) => statuses[candidate] === status,
+    );
+    return known ? [{ id, label, status: known }] : [];
+  });
 }
 
 export async function writeTopicExecution(
