@@ -743,7 +743,10 @@ export { WidgetListResponseSchema } from "./services/DashboardService/types";
 export { type DashboardDefinition } from "./services/DashboardService/types";
 export { type DashboardDomain } from "./services/DashboardService/types";
 export { type DashboardListResponse } from "./services/DashboardService/types";
-export { type WidgetDomain } from "./services/DashboardService/types";
+export {
+  type WidgetDomain,
+  type WidgetReadDomain,
+} from "./services/DashboardService/types";
 export { type CreateWidgetInput } from "./services/DashboardService/types";
 export { type WidgetListResponse } from "./services/DashboardService/types";
 export { TableViewService } from "./services/TableViewService/TableViewService";
@@ -885,3 +888,15 @@ export { AI_GATEWAY_COST_SOURCE_METADATA_KEY } from "./otel/OtelIngestionProcess
 export { AI_GATEWAY_KEY_ID_METADATA_KEY } from "./otel/OtelIngestionProcessor";
 export { aiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
 export { isAiGatewayIngestionApiKey } from "./otel/OtelIngestionProcessor";
+
+export {
+  SaveWidgetDefinitionInput,
+  projectedWidget,
+} from "./services/DashboardService/widget-definition-storage";
+
+export {
+  ConvertWidgetToChartsInput,
+  convertWidgetToCharts,
+} from "./services/DashboardService/chart-conversion";
+
+export { resolveCuratedDashboard } from "./services/DashboardService/curated-dashboard";

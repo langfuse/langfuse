@@ -280,6 +280,18 @@ const FILTERS: ReadonlyArray<[string, Filter]> = [
       value: "eu",
     },
   ],
+  // `mapContains(map, k)` and `toFloat64OrNull(map[k]) > v`: a non-numeric
+  // value matches nothing
+  [
+    "numberObject metadata >",
+    {
+      column: "metadata",
+      type: "numberObject",
+      key: "latency_ms",
+      operator: ">",
+      value: 200,
+    },
+  ],
   ...(
     [
       "does not contain",

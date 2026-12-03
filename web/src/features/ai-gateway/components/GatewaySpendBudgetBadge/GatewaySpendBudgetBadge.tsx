@@ -9,6 +9,7 @@ import { getGatewaySpendBudgetStatus } from "@/src/features/ai-gateway/fns/getGa
 const requestsBySubject = {
   key: "Requests with this key",
   user: "Requests with this user's keys",
+  group: "Requests from members of this group",
   organization: "Requests in this organization",
 } as const;
 

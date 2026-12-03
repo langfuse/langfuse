@@ -1625,11 +1625,20 @@ describe(
       ["2025-10-01\t08:45:26", localCompletionDate, null],
       ["2025-10-01\n08:45:26", localCompletionDate, null],
       ["2025-10-0108:45:26", null, null],
+      [
+        "2025-10-01 08:45:26.123456",
+        "2025-10-01 08:45:26.123456",
+        "2025-10-01 08:45:26.123456",
+      ],
+      // Epoch seconds are not a date string, also when JSON parsing turns them into a number.
+      ["1796280312", null, null],
     ] as const)(
       "persists completion date %s without losing sibling spans",
       async (value, expectedTs, expectedRust) => {
         const resourceSpans = buildFocusedResourceSpans({
           attributes: [
+            // Only a generation carries its completion time into the legacy tables.
+            stringAttribute("langfuse.observation.type", "generation"),
             stringAttribute(
               "langfuse.observation.completion_start_time",
               value,
@@ -1646,9 +1655,18 @@ describe(
           bytes: Buffer.from(JSON.stringify(resourceSpans)),
           projectId: `${PROJECT_ID}-completion-date`,
           fileKey: `${FILE_KEY}.completion-date`,
+          writeMode: "dual",
         });
         for (const result of Object.values(comparison)) {
           expect(result.storedRows).toHaveLength(2);
+          // The legacy tables keep both spans, and the same instant in milliseconds.
+          const legacyRows = new Map(
+            result.legacyRows?.observations?.map((row) => [row.id, row]),
+          );
+          expect(legacyRows.size).toBe(2);
+          expect(
+            legacyRows.get(FIRST_SPAN_ID)?.completion_start_time ?? null,
+          ).toBe(expectedTs?.slice(0, 23) ?? null);
           const rows = new Map(
             result.storedRows.map((row) => [row.span_id, row]),
           );
@@ -1673,6 +1691,28 @@ describe(
           earlyTs: withoutCompletionTime(comparison.earlyTs),
           earlyRust: withoutCompletionTime(comparison.earlyRust),
         });
+      },
+    );
+
+    it.each([
+      ["a date", { stringValue: "2026-04-24" }, "2026-04-24 00:00:00.000000"],
+      ["a number", { intValue: "2025" }, null],
+    ] as const)(
+      "reads an experiment item version only from a date string: %s",
+      async (_name, value, expected) => {
+        const comparison = await runOtelReplayComparison({
+          bytes: focusedReplayBytes({
+            attributes: [{ key: "langfuse.experiment.item.version", value }],
+          }),
+          projectId: `${PROJECT_ID}-item-version`,
+          fileKey: `${FILE_KEY}.item-version`,
+        });
+        expect(
+          comparison.originalTs.storedRows.map(
+            (row) => row.experiment_item_version,
+          ),
+        ).toEqual([expected]);
+        expectRawNativeParity(comparison);
       },
     );
 
