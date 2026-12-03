@@ -123,11 +123,15 @@ describe("transformMediaPayload", () => {
         onIgnoredCandidate: vi.fn(),
         onDetectionPath: vi.fn(),
       };
-      const wrapped = `see data:image/png;base64,${firstLine}${lineBreak}${rest} end`;
+      // The second break leaves a last line that is not a whole base64 group.
+      const png = firstLine + rest;
+      for (const split of [firstLine.length, png.length - 6]) {
+        const wrapped = `see data:image/png;base64,${png.slice(0, split)}${lineBreak}${png.slice(split)} end`;
 
-      expect((await transformMediaPayload(wrapped, params)).value).toBe(
-        wrapped,
-      );
+        expect((await transformMediaPayload(wrapped, params)).value).toBe(
+          wrapped,
+        );
+      }
       expect(processCandidate).not.toHaveBeenCalled();
 
       // A caption on the next line does not continue the media.

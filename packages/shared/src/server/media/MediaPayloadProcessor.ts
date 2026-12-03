@@ -351,7 +351,7 @@ function findDataUris(value: string): DataUriOccurrence[] {
         status: "invalid",
         reason: "invalid_base64",
       });
-    } else if (wrapsOntoNextLine(value, end)) {
+    } else if (wrapsOntoNextLine(value, base64Data, end)) {
       // One line of a larger attachment: replacing it would upload a cut-off file.
       occurrences.push({
         start,
@@ -419,7 +419,11 @@ function isPlaceholderImage(contentType: string, base64Data: string): boolean {
  * padding completes. A line break counts whether it is a character or still
  * written as a JSON escape.
  */
-function wrapsOntoNextLine(value: string, end: number): boolean {
+function wrapsOntoNextLine(
+  value: string,
+  base64Data: string,
+  end: number,
+): boolean {
   const longRun = 20;
   let cursor = end;
   while (value.charCodeAt(cursor) === 32 || value.charCodeAt(cursor) === 9) {
@@ -450,13 +454,15 @@ function wrapsOntoNextLine(value: string, end: number): boolean {
     run += 1;
   }
   if (run === longRun) return true;
-  // A shorter run is the last line when padding completes its final base64 group.
+  // A shorter run is the last line when its padding completes the final base64
+  // group, counted from the start of the payload.
   let padding = 0;
   while (value.charCodeAt(cursor + run + padding) === 61) padding += 1;
   return (
     run > 0 &&
     (padding === 1 || padding === 2) &&
-    (run + padding) % 4 === 0 &&
+    !base64Data.endsWith("=") &&
+    (base64Data.length + run + padding) % 4 === 0 &&
     !isBase64Character(value.charCodeAt(cursor + run + padding))
   );
 }

@@ -695,23 +695,27 @@ mod tests {
 
     #[test]
     fn keeps_media_wrapped_across_lines_inline() {
-        // The line break falls inside the image data chunk.
-        let (first_line, rest) = PNG.split_at(60);
-        // In a plain string, where the line break is a real character.
-        for line_break in ["\n", "\r\n", " \n", "\n\t"] {
-            let text = format!("see data:image/png;base64,{first_line}{line_break}{rest} end");
-            let mut value = Value::from(text.clone());
-            let mut registry = Vec::new();
-            extract_normalized_media(&mut value, &mut registry).expect("extract media");
-            assert_eq!(registry.len(), 0, "{line_break:?}");
-            assert_eq!(value.as_str().unwrap(), text);
-        }
-        // In a document held in a string, where it is an escape.
-        for line_break in ["\n", "\r\n", "\n  ", " \n", "\t\r\n"] {
-            let content = format!("see data:image/png;base64,{first_line}{line_break}{rest} end");
-            let (text, media) = extract_from_stringified_message(&content);
-            assert_eq!(media.len(), 0, "{line_break:?}");
-            assert_eq!(text, serde_json::json!({ "content": content }).to_string());
+        // The line break falls inside the image data chunk, or leaves a short last line
+        // that is not a whole number of base64 groups.
+        for split in [60, PNG.len() - 6] {
+            let (first_line, rest) = PNG.split_at(split);
+            // In a plain string, where the line break is a real character.
+            for line_break in ["\n", "\r\n", " \n", "\n\t"] {
+                let text = format!("see data:image/png;base64,{first_line}{line_break}{rest} end");
+                let mut value = Value::from(text.clone());
+                let mut registry = Vec::new();
+                extract_normalized_media(&mut value, &mut registry).expect("extract media");
+                assert_eq!(registry.len(), 0, "{split} {line_break:?}");
+                assert_eq!(value.as_str().unwrap(), text);
+            }
+            // In a document held in a string, where it is an escape.
+            for line_break in ["\n", "\r\n", "\n  ", " \n", "\t\r\n"] {
+                let content =
+                    format!("see data:image/png;base64,{first_line}{line_break}{rest} end");
+                let (text, media) = extract_from_stringified_message(&content);
+                assert_eq!(media.len(), 0, "{split} {line_break:?}");
+                assert_eq!(text, serde_json::json!({ "content": content }).to_string());
+            }
         }
 
         let (text, media) =

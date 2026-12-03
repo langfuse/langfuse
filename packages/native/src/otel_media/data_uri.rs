@@ -108,7 +108,11 @@ pub(super) fn find_data_uri_candidates(value: &str) -> Vec<(Range<usize>, &str)>
             continue;
         };
         if let Some(content_type) = candidate.valid {
-            if !wraps_onto_next_line(&value.as_bytes()[candidate.end..]) {
+            // The payload is what follows the last comma: base64 holds none.
+            let uri = &value[candidate.start..candidate.end];
+            let encoded = uri.rsplit(',').next().unwrap_or_default();
+            let after = &value.as_bytes()[candidate.end..];
+            if !wraps_onto_next_line(encoded.as_bytes(), after) {
                 candidates.push((candidate.start..candidate.end, content_type));
             }
         }
@@ -125,11 +129,12 @@ fn is_placeholder_image(content_type: &str, encoded: &str) -> bool {
         && encoded.trim_end_matches('=').len() * 3 / 4 < SMALLEST_IMAGE_BYTES
 }
 
-/// Whether the base64 of a Data URI wraps onto the next line, given the text `after`
-/// it: the URI's line ends there, and the next line starts with a long base64 run or
-/// a shorter one that padding completes. Such a URI is one line of a larger attachment.
-/// A line break counts whether it is a character or still written as a JSON escape.
-pub(super) fn wraps_onto_next_line(after: &[u8]) -> bool {
+/// Whether the base64 of a Data URI wraps onto the next line, given its `encoded`
+/// payload and the text `after` it: the URI's line ends there, and the next line
+/// starts with a long base64 run or a shorter one that padding completes. Such a URI
+/// is one line of a larger attachment. A line break counts whether it is a character
+/// or still written as a JSON escape.
+fn wraps_onto_next_line(encoded: &[u8], after: &[u8]) -> bool {
     const LONG_RUN: usize = 20;
     let line_end = after
         .iter()
@@ -157,14 +162,16 @@ pub(super) fn wraps_onto_next_line(after: &[u8]) -> bool {
     if run == LONG_RUN {
         return true;
     }
-    // A shorter run is the last line when padding completes its final base64 group.
+    // A shorter run is the last line when its padding completes the final base64
+    // group, counted from the start of the payload.
     let padding = next_line[run..]
         .iter()
         .take_while(|&&byte| byte == b'=')
         .count();
     run > 0
         && matches!(padding, 1 | 2)
-        && (run + padding) % 4 == 0
+        && !encoded.ends_with(b"=")
+        && (encoded.len() + run + padding).is_multiple_of(4)
         && !next_line
             .get(run + padding)
             .is_some_and(|&byte| is_base64_character(byte))
