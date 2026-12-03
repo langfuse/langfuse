@@ -59,21 +59,6 @@ export type SessionTraceFromEvents = {
   latencyMs: number | null;
 };
 
-/**
- * Trace aggregates the session trace list reads: no input, output or metadata,
- * so `events` routes to `events_core`. `project_id` is a GROUP BY key.
- */
-const SESSION_TRACE_LIST_FIELDS = [
-  "id",
-  "project_id",
-  "name",
-  "timestamp",
-  "environment",
-  "user_id",
-  "latency_milliseconds",
-  "observation_count",
-] as const;
-
 export const getSessionTracesFromEvents = async (props: {
   projectId: string;
   sessionId: string;
@@ -84,7 +69,20 @@ export const getSessionTracesFromEvents = async (props: {
   const { projectId, sessionId } = props;
   let builder = getClickhouseKysely()
     .selectFrom("events as e")
-    .select(traceAggregationSelects(SESSION_TRACE_LIST_FIELDS))
+    // No input, output or metadata, so `events` routes to `events_core`.
+    // `project_id` is a GROUP BY key.
+    .select(
+      traceAggregationSelects([
+        "id",
+        "project_id",
+        "name",
+        "timestamp",
+        "environment",
+        "user_id",
+        "latency_milliseconds",
+        "observation_count",
+      ]),
+    )
     .where("e.session_id", "=", sessionId)
     .groupBy(["trace_id", "project_id"])
     .orderBy("timestamp", "asc");
