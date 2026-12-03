@@ -72,7 +72,9 @@ import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisi
 import {
   compileGuardrailConfigPatterns,
   deduplicateContainsWords,
+  foldContainsWord,
   GATEWAY_GUARDRAIL_TYPE_CAPABILITIES,
+  GatewayGuardrailContainsListSchema,
   GatewayGuardrailCustomRegexSchema,
   GatewayGuardrailRedactionLabelSchema,
   GatewayRegexGuardrailConfigSchema,
@@ -400,12 +402,14 @@ export class GatewayGuardrailService {
   searchTargets(params: {
     organizationId: string;
     searchQuery?: string;
+    includeGroups?: boolean;
     limit: number;
   }) {
     return this.repository.searchTargets({
       organizationId: params.organizationId,
       memberRoles: GATEWAY_MEMBER_ROLES,
       searchQuery: params.searchQuery,
+      includeGroups: params.includeGroups ?? true,
       limit: params.limit,
     });
   }
@@ -465,39 +469,110 @@ export class GatewayGuardrailService {
     return { success: true as const };
   }
 
-  previewRegex(params: { pattern: string; text: string }) {
-    const parsed = GatewayGuardrailCustomRegexSchema.safeParse(params.pattern);
-    if (!parsed.success) {
+  previewRegex(params: {
+    presets?: readonly string[];
+    secretPrefixes?: readonly string[];
+    containsWords?: readonly string[];
+    customRegex?: string;
+    text: string;
+  }) {
+    if (params.customRegex !== undefined) {
+      const parsed = GatewayGuardrailCustomRegexSchema.safeParse(
+        params.customRegex,
+      );
+      if (!parsed.success) {
+        return {
+          valid: false,
+          error:
+            parsed.error.issues[0]?.message ??
+            "Enter a valid regular expression",
+          errorCode: undefined,
+          matches: [],
+          truncated: false,
+        };
+      }
+    }
+    let containsWords = params.containsWords;
+    if (containsWords && containsWords.length > 0) {
+      const parsed = GatewayGuardrailContainsListSchema.safeParse(
+        deduplicateContainsWords(containsWords),
+      );
+      if (!parsed.success) {
+        return {
+          valid: false,
+          error:
+            parsed.error.issues[0]?.message ?? "Enter valid words or phrases",
+          errorCode: undefined,
+          matches: [],
+          truncated: false,
+        };
+      }
+      containsWords = parsed.data;
+    }
+    const patterns = compileGuardrailConfigPatterns({
+      presets: params.presets ? [...new Set(params.presets)] : undefined,
+      secretPrefixes: params.secretPrefixes
+        ? [...new Set(params.secretPrefixes)]
+        : undefined,
+      containsWords,
+      customRegex: params.customRegex,
+    });
+    if (patterns.length === 0) {
       return {
-        valid: false,
-        error:
-          parsed.error.issues[0]?.message ?? "Enter a valid regular expression",
+        valid: true,
         errorCode: undefined,
         matches: [],
         truncated: false,
       };
     }
-    const result = previewRegexRule(
-      parsed.data,
-      params.text.slice(0, GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH),
+    const report = validateRegexRules(
+      patterns,
       GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
     );
-    if (!result.valid) {
+    if (!report.ok) {
+      const error =
+        report.rules.find((rule) => rule.error)?.error ?? report.set_error;
       return {
         valid: false,
-        error: result.error
-          ? formatRegexValidationError(result.error)
-          : "Enter a valid regular expression.",
-        errorCode: result.error?.code,
+        error: error
+          ? formatRegexValidationError(error)
+          : GATEWAY_GUARDRAIL_RULE_SIZE_LIMIT_ERROR_MESSAGE,
+        errorCode: error?.code,
         matches: [],
         truncated: false,
       };
     }
+    const boundedText = params.text.slice(
+      0,
+      GATEWAY_GUARDRAIL_PREVIEW_TEXT_MAX_LENGTH,
+    );
+    const matches: Array<{ start: number; end: number }> = [];
+    let truncated = false;
+    for (const pattern of patterns) {
+      const result = previewRegexRule(
+        pattern,
+        boundedText,
+        GATEWAY_GUARDRAIL_MAX_RULE_BYTES,
+      );
+      if (!result.valid) {
+        return {
+          valid: false,
+          error: result.error
+            ? formatRegexValidationError(result.error)
+            : "Enter a valid regular expression.",
+          errorCode: result.error?.code,
+          matches: [],
+          truncated: false,
+        };
+      }
+      matches.push(...result.matches);
+      if (result.truncated) truncated = true;
+    }
     return {
       valid: true,
       errorCode: undefined,
-      matches: result.matches,
-      truncated: result.truncated,
+      matches,
+      truncated,
     };
   }
 
@@ -747,10 +822,20 @@ export class GatewayGuardrailService {
           assignment.userId ? [assignment.userId] : [],
         ),
       );
+      const existingGroupIds = new Set(
+        existing.assignments.flatMap((assignment) =>
+          assignment.groupId ? [assignment.groupId] : [],
+        ),
+      );
       const assignments = await this.normalizeAndValidateAssignments(
         params.organizationId,
         params.assignments,
-        { existingApiKeyIds, existingUserIds, repository: repo },
+        {
+          existingApiKeyIds,
+          existingUserIds,
+          existingGroupIds,
+          repository: repo,
+        },
       );
 
       const resolvedScope = resolveSupportedGuardrailScope(
@@ -1025,6 +1110,7 @@ export class GatewayGuardrailService {
     existing?: {
       existingApiKeyIds: ReadonlySet<string>;
       existingUserIds: ReadonlySet<string>;
+      existingGroupIds: ReadonlySet<string>;
       repository?: GatewayGuardrailRepository;
     },
   ): Promise<GatewayGuardrailAssignmentInput[]> {
@@ -1037,7 +1123,7 @@ export class GatewayGuardrailService {
     );
     if (hasOrgScope && deduped.length > 1) {
       throw new InvalidRequestError(
-        "Everyone cannot be combined with specific users or API keys",
+        "Everyone cannot be combined with specific groups, users, or API keys",
       );
     }
     if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
@@ -1055,7 +1141,17 @@ export class GatewayGuardrailService {
         ? [assignment.userId]
         : [],
     );
-    if (apiKeyIds.length === 0 && userIds.length === 0) {
+    const groupIds = deduped.flatMap((assignment) =>
+      assignment.scope === "GROUP" &&
+      !existing?.existingGroupIds.has(assignment.groupId)
+        ? [assignment.groupId]
+        : [],
+    );
+    if (
+      apiKeyIds.length === 0 &&
+      userIds.length === 0 &&
+      groupIds.length === 0
+    ) {
       return deduped;
     }
     const repo = existing?.repository ?? this.repository;
@@ -1063,12 +1159,16 @@ export class GatewayGuardrailService {
       organizationId,
       apiKeyIds,
       userIds,
+      groupIds,
     });
     if (apiKeyIds.some((id) => !valid.apiKeyIds.has(id))) {
       throw new LangfuseNotFoundError("Selected gateway key not found");
     }
     if (userIds.some((id) => !valid.userIds.has(id))) {
       throw new LangfuseNotFoundError("Selected organization member not found");
+    }
+    if (groupIds.some((id) => !valid.groupIds.has(id))) {
+      throw new LangfuseNotFoundError("Selected group not found");
     }
     return deduped;
   }
@@ -1150,6 +1250,8 @@ function assignmentKey(assignment: GatewayGuardrailAssignmentInput): string {
       return `API_KEY:${assignment.apiKeyId}`;
     case "USER":
       return `USER:${assignment.userId}`;
+    case "GROUP":
+      return `GROUP:${assignment.groupId}`;
   }
 }
 
@@ -1220,8 +1322,12 @@ function isSameRegexRuleConfig(
     isSameStringSet(existing.presets, next.presets) &&
     isSameStringSet(existing.secretPrefixes, next.secretPrefixes ?? []) &&
     isSameStringSet(
-      existing.containsWords.map((word) => word.toLowerCase()),
-      (next.containsWords ?? []).map((word) => word.toLowerCase()),
+      existing.containsWords.map((word) =>
+        foldContainsWord(word.trim().normalize("NFC")),
+      ),
+      (next.containsWords ?? []).map((word) =>
+        foldContainsWord(word.trim().normalize("NFC")),
+      ),
     ) &&
     (existing.customRegex ?? undefined) === (next.customRegex ?? undefined)
   );
@@ -1460,6 +1566,22 @@ function toGuardrailDto(
               assignment.user?.name && assignment.user.email
                 ? assignment.user.email
                 : undefined,
+          };
+        }
+        case "GROUP": {
+          if (!viewer.canManageGateway) {
+            return {
+              id: assignment.id,
+              scope: "GROUP" as const,
+              groupId: null,
+              label: null,
+            };
+          }
+          return {
+            id: assignment.id,
+            scope: "GROUP" as const,
+            groupId: assignment.groupId!,
+            label: assignment.group?.displayName ?? assignment.groupId!,
           };
         }
         default:

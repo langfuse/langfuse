@@ -68,6 +68,9 @@ vi.mock("@/src/features/posthog-analytics/usePostHogClientCapture", () => ({
   usePostHogClientCapture: () => state.capture,
 }));
 
+vi.mock("./useTopicFacetUpdates", () => ({
+  useTopicFacetUpdates: () => ({ progress: null, offerLabel: null }),
+}));
 vi.mock("./useOpenTopicsFeedback", () => ({
   useOpenTopicsFeedback: () => vi.fn(),
 }));
@@ -520,7 +523,7 @@ it.each(["live map", "snapshot"])(
           },
         ],
       };
-      state.map = "analysis:snapshot";
+      state.map = "snapshot_snapshot";
     }
     renderTopicsPage();
     const trigger = screen.getByRole("button", { name: /Topic map:/ });

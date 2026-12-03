@@ -19,7 +19,7 @@ import {
   uniqCombined,
   uniqCombinedIf,
 } from "./extensions";
-import { FunctionAllowlistPlugin } from "./functions";
+import { FunctionAllowlistPlugin } from "./functionGuard";
 import { ParametricAggregateNode, asOperationNode } from "./nodes";
 import type { ClickHouseDatabase } from "./schema";
 
@@ -33,14 +33,20 @@ const check = (query: { toOperationNode(): unknown }) => () =>
 
 describe("function allowlist", () => {
   // Each reads a table, stalls the server, or leaks server state.
-  it.each(["joinGet", "dictGet", "file", "sleep", "currentUser", "getSetting"])(
-    "rejects %s",
+  // Typed and OrNull/OrDefault variants are not on the allowlist, but the
+  // denial has to name them so an allowlist addition cannot reach them.
+  // One name per denial branch: prefix, exact name, underscore-canonical, and
+  // the function form of IN.
+  it.each(["dictGetString", "user", "current_database", "in"])(
+    "denies %s",
     (fn) => {
       const query = db
         .selectFrom("traces as t")
         .select((eb) => eb.fn(fn, [eb.ref("t.id")]).as("x"));
       expect(check(query)).toThrow(QueryCompileError);
-      expect(check(query)).toThrow(`Function "${fn}" is not on the allowlist`);
+      expect(check(query)).toThrow(
+        `Function "${fn}" reads a table or server state`,
+      );
     },
   );
 
@@ -126,7 +132,7 @@ describe("function allowlist", () => {
       .selectFrom("traces as t")
       .select((eb) => eb.fn("joinGet", [eb.ref("t.id")]).as("x"));
     expect(() => compileClickhouseQuery(query, "proj-1")).toThrow(
-      'Function "joinGet" is not on the allowlist',
+      'Function "joinGet" reads a table or server state',
     );
   });
 

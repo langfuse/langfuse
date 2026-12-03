@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import { EvalTargetObject } from "@langfuse/shared";
 
 import { EVALUATOR_FIELD_REGISTRY } from "@/src/features/evals/v2/constants/evaluatorSearchRegistry";
 import { useSampleObservationFilterOptions } from "./useSampleObservationFilterOptions";
@@ -41,6 +42,7 @@ describe("useSampleObservationFilterOptions", () => {
         datasetOptions: [{ id: "dataset-id", name: "Support tickets" }],
         mapObservedOptions: (observed) => observed,
         activeRegistry: EVALUATOR_FIELD_REGISTRY,
+        targetObject: EvalTargetObject.EVENT,
       }),
     );
 

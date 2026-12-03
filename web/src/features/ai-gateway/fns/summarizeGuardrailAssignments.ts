@@ -7,6 +7,7 @@ export function summarizeGuardrailAssignments(
   >[],
 ) {
   let appliesToEveryone = false;
+  let targetedGroupCount = 0;
   let targetedUserCount = 0;
   let targetedApiKeyCount = 0;
 
@@ -14,6 +15,9 @@ export function summarizeGuardrailAssignments(
     switch (assignment.scope) {
       case "ORGANIZATION":
         appliesToEveryone = true;
+        break;
+      case "GROUP":
+        targetedGroupCount += 1;
         break;
       case "USER":
         targetedUserCount += 1;
@@ -30,6 +34,7 @@ export function summarizeGuardrailAssignments(
 
   return {
     appliesTo,
+    targetedGroupCount: appliesToEveryone ? 0 : targetedGroupCount,
     targetedUserCount: appliesToEveryone ? 0 : targetedUserCount,
     targetedApiKeyCount: appliesToEveryone ? 0 : targetedApiKeyCount,
   };

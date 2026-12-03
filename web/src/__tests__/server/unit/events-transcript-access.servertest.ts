@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRACE_TRANSCRIPT_MAX_CHARACTERS } from "@langfuse/shared/src/server";
 import type * as SharedServer from "@langfuse/shared/src/server";
 import type * as TopicsServer from "@langfuse/shared/topics/server";
 import { appRouter } from "@/src/server/api/root";
@@ -188,6 +189,95 @@ describe("events transcript access", () => {
       });
     },
   );
+
+  it("transcriptByTraceId checks TRACE_TRANSCRIPT_MAX_CHARACTERS only when requested and matches worker issue capping", async () => {
+    const startTime = new Date("2026-01-01T00:00:00.000Z");
+    const makeGeneration = (content: string) => ({
+      id: "generation-1",
+      traceId: "trace-id",
+      parentObservationId: null,
+      type: "GENERATION" as const,
+      name: "chat",
+      startTime,
+      endTime: startTime,
+      input: [{ role: "user", content: "Summarize" }],
+      output: [{ role: "assistant", content }],
+      metadata: {},
+    });
+
+    const caller = createCaller({
+      email: "user@example.com",
+      flags: ["traceTranscriptEvals"],
+      defaults: [],
+    });
+
+    const smallGeneration = makeGeneration("short answer");
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [smallGeneration] as never,
+      totalCount: 1,
+    });
+    const uncheckedResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+    });
+    expect(uncheckedResult.tooLarge).toBeUndefined();
+    expect(uncheckedResult.transcript).not.toBeNull();
+
+    const smallResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(smallResult.tooLarge).toBe(false);
+    expect(smallResult.transcript).not.toBeNull();
+
+    const oversizedGeneration = makeGeneration(
+      "x".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+    );
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [oversizedGeneration] as never,
+      totalCount: 1,
+    });
+    const oversizedResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(oversizedResult.tooLarge).toBe(true);
+    expect(oversizedResult.transcript).toBeNull();
+
+    // Worker truncates observation statusMessage to 1,000 chars in executionIssues
+    // and does not attach statusMessage onto transcript messages.
+    const longWarningTool = {
+      id: "tool-1",
+      traceId: "trace-id",
+      parentObservationId: null,
+      type: "TOOL" as const,
+      name: "search",
+      startTime,
+      endTime: startTime,
+      level: "WARNING" as const,
+      statusMessage: "w".repeat(TRACE_TRANSCRIPT_MAX_CHARACTERS + 1),
+      input: { query: "status" },
+      output: { ok: true },
+      metadata: {},
+    };
+    mocks.getObservationsForTraceFromEventsTable.mockResolvedValue({
+      observations: [smallGeneration, longWarningTool] as never,
+      totalCount: 2,
+    });
+    const toolWarningResult = await caller.events.transcriptByTraceId({
+      context: "other",
+      projectId: "listed-project-id",
+      traceId: "trace-id",
+      checkSizeLimit: true,
+    });
+    expect(toolWarningResult.tooLarge).toBe(false);
+    expect(toolWarningResult.transcript).not.toBeNull();
+  });
 
   it.each([
     {

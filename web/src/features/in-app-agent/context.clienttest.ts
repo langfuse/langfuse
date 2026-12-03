@@ -119,7 +119,7 @@ describe("getInAppAgentScreenContextDescription", () => {
     },
     {
       name: "topics page with a selected map and facet",
-      url: "/project/project-1/topics?map=rule%3Arule-1&topicFacet=facet-1",
+      url: "/project/project-1/topics?map=live_rule-1&topicFacet=facet-1",
       expected: { type: "topics" },
     },
     {

@@ -87,6 +87,18 @@ test("wasm32 preview returns UTF-16 match spans and typed validation errors", ()
     ["xxxy"],
   );
 
+  const bndText = "😀 zürich, foo,bar";
+  const bnd = preview(
+    String.raw`(?:^|[^A-Za-z0-9_])(?<__lf_match>(?:[Zz][Üü]rich|foo|bar))(?:$|[^A-Za-z0-9_])`,
+    bndText,
+    RULE_LIMIT_BYTES,
+  );
+  assert.equal(bnd.valid, true);
+  assert.deepEqual(
+    bnd.matches.map(({ start, end }) => bndText.slice(start, end)),
+    ["zürich", "foo", "bar"],
+  );
+
   const adversarial =
     Array.from({ length: 80 }, (_, i) => `.+X${i}`).join("|") + "|.";
   const bounded = preview(adversarial, "é".repeat(4000), RULE_LIMIT_BYTES);

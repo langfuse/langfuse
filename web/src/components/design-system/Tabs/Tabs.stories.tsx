@@ -69,7 +69,7 @@ function ResizableSlidingTabs() {
 
 const overflowTabs = [
   { value: "preview", label: "Preview" },
-  { value: "messages", label: "Messages", internal: true },
+  { value: "messages", label: "Messages", releaseStatus: "internal" as const },
   { value: "attributes", label: "Attributes" },
   { value: "scores", label: "Scores" },
   {
@@ -84,7 +84,7 @@ const overflowTriggers = overflowTabs.map((tab) => (
     key={tab.value}
     value={tab.value}
     label={tab.label}
-    internal={tab.internal}
+    releaseStatus={tab.releaseStatus}
     tooltip={tab.tooltip}
   />
 ));

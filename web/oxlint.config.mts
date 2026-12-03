@@ -42,6 +42,29 @@ const componentPrivacyPathPatterns = componentPrivacyRoots.map(
 const componentPrivacyMessage =
   "Component internals are private. Import that component's entry file, or move the shared code to the nearest common ancestor.";
 
+const designSystemInternalPolicies = globSync(
+  "src/components/design-system/**/internal/",
+  { cwd: import.meta.dirname },
+)
+  .sort()
+  .flatMap((directory) => {
+    const internalPath = directory.replace(/\/$/, "");
+    const ownerPath = internalPath.slice(0, -"/internal".length);
+    const to = { file: { path: `${internalPath}/**` } };
+
+    return [
+      {
+        disallow: { to },
+        message:
+          "Design-system internals are private to their owning folder. Move shared helpers to the nearest common internal folder.",
+      },
+      {
+        from: { file: { path: `${ownerPath}/**` } },
+        allow: { to },
+      },
+    ];
+  });
+
 const componentPrivacyPolicies = [
   {
     disallow: {
@@ -107,6 +130,7 @@ const componentPrivacyPolicies = [
       dependency: { relationship: { to: "parent" } },
     },
   },
+  ...designSystemInternalPolicies,
 ];
 
 export default defineConfig({
@@ -411,7 +435,8 @@ export default defineConfig({
       files: ["src/components/design-system/**/*.{ts,tsx}"],
       excludeFiles: [
         "src/components/design-system/internal/**",
-        "src/components/design-system/SearchInput/**",
+        "src/components/design-system/fields/internal/**",
+        "src/components/design-system/fields/SearchInput/**",
         "src/components/design-system/**/*.stories.{ts,tsx}",
         "src/components/design-system/**/*.clienttest.{ts,tsx}",
         "src/components/design-system/**/*.{test,spec}.{ts,tsx}",
@@ -432,29 +457,33 @@ export default defineConfig({
       excludeFiles: [
         "src/components/design-system/charts/**",
         "src/components/design-system/factories/**",
+        "src/components/design-system/fields/internal/**",
         "src/components/design-system/internal/**",
         "src/components/design-system/table/**",
         // Private fns sit one level under the component, not as their own PascalCase folder.
         "src/components/design-system/*/fns/*.{ts,tsx}",
+        "src/components/design-system/fields/*/fns/*.{ts,tsx}",
       ],
       jsPlugins: ["eslint-plugin-check-file"],
       rules: {
         "check-file/folder-match-with-fex": [
           "warn",
           {
-            "*.{ts,tsx}": "src/components/design-system/*/",
+            "*.{ts,tsx}": "src/components/design-system/{*,fields/*}/",
           },
         ],
         "check-file/folder-naming-convention": [
           "warn",
           {
-            "src/components/design-system/*/": "PASCAL_CASE",
+            "src/components/design-system/!(fields)/": "PASCAL_CASE",
+            "src/components/design-system/fields/*/": "PASCAL_CASE",
           },
         ],
         "check-file/filename-naming-convention": [
           "warn",
           {
             "src/components/design-system/*/*.{ts,tsx}": "<0>",
+            "src/components/design-system/fields/*/*.{ts,tsx}": "<0>",
           },
           {
             ignoreMiddleExtensions: true,
@@ -477,7 +506,10 @@ export default defineConfig({
       },
     },
     {
-      files: ["src/components/design-system/*/*.{ts,tsx}"],
+      files: [
+        "src/components/design-system/*/*.{ts,tsx}",
+        "src/components/design-system/fields/*/*.{ts,tsx}",
+      ],
       excludeFiles: [
         "src/components/design-system/**/*.stories.{ts,tsx}",
         "src/components/design-system/charts/**",
@@ -748,15 +780,15 @@ export default defineConfig({
       },
     },
     {
-      files: ["src/components/design-system/internal/charts/**/*.{ts,tsx}"],
+      files: ["src/components/design-system/charts/internal/**/*.{ts,tsx}"],
       jsPlugins: ["eslint-plugin-check-file"],
       rules: {
         "check-file/folder-naming-convention": [
           "warn",
           {
             "src/components/design-system/*/": "KEBAB_CASE",
-            "src/components/design-system/internal/*/": "KEBAB_CASE",
-            "src/components/design-system/internal/charts/!(fns)/":
+            "src/components/design-system/charts/*/": "KEBAB_CASE",
+            "src/components/design-system/charts/internal/!(fns)/":
               "PASCAL_CASE",
           },
         ],
@@ -858,6 +890,18 @@ export default defineConfig({
               "Use the notifications feature's typed toast helpers. Every toast must declare its static operation and errors/warnings must declare origin and category.",
           },
         ],
+      },
+    },
+    {
+      // Flags new uses of the legacy ClickHouse builders and raw SQL entry points.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-restricted-clickhouse-imports": "error",
       },
     },
   ],

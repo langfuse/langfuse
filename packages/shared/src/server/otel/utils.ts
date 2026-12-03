@@ -1,5 +1,12 @@
-export function isValidDateString(dateString: string): boolean {
-  return !isNaN(new Date(dateString).getTime());
+/**
+ * An attribute's value as the date string it holds, or null. Only text can be
+ * a date. A number is not, also as numeric text: `Date` would read it as
+ * milliseconds or as a year, so epoch seconds would land in January 1970.
+ */
+export function readDateString(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim() === "") return null;
+  if (!Number.isNaN(Number(value))) return null;
+  return Number.isNaN(new Date(value).getTime()) ? null : value;
 }
 
 /**

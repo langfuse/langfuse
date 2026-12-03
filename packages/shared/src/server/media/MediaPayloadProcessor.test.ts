@@ -109,6 +109,73 @@ describe("transformMediaPayload", () => {
     );
   });
 
+  it.each(["\n", "\r\n", " \n"])(
+    "keeps base64 wrapped onto the next line inline (line break %j)",
+    async (lineBreak) => {
+      const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+      // One transparent pixel, wrapped inside its image data.
+      const firstLine =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhf";
+      const rest = "DwAChwGA60e6kgAAAABJRU5ErkJggg==";
+      const params = {
+        processCandidate,
+        onInvalidCandidate: vi.fn(),
+        onIgnoredCandidate: vi.fn(),
+        onDetectionPath: vi.fn(),
+      };
+      // The second break leaves a last line that is not a whole base64 group.
+      const png = firstLine + rest;
+      for (const split of [firstLine.length, png.length - 6]) {
+        const wrapped = `see data:image/png;base64,${png.slice(0, split)}${lineBreak}${png.slice(split)} end`;
+
+        expect((await transformMediaPayload(wrapped, params)).value).toBe(
+          wrapped,
+        );
+      }
+      expect(processCandidate).not.toHaveBeenCalled();
+
+      // A caption on the next line does not continue the media, and neither
+      // does anything after base64 that ended in padding.
+      for (const caption of [
+        "the end",
+        "width=100",
+        "/home/user/projects/app/out.png",
+      ]) {
+        const captioned = `see data:image/png;base64,${firstLine}${rest}${lineBreak}${caption}`;
+        expect((await transformMediaPayload(captioned, params)).value).toBe(
+          `see ${MEDIA_REFERENCE}${lineBreak}${caption}`,
+        );
+      }
+    },
+  );
+
+  it("keeps an image data URI under 16 bytes inline", async () => {
+    const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+    const onIgnoredCandidate = vi.fn();
+    const params = {
+      processCandidate,
+      onInvalidCandidate: vi.fn(),
+      onIgnoredCandidate,
+      onDetectionPath: vi.fn(),
+    };
+    const placeholder = `see data:image/png;base64,${Buffer.alloc(15).toString("base64")} end`;
+
+    expect((await transformMediaPayload(placeholder, params)).value).toBe(
+      placeholder,
+    );
+    expect(processCandidate).not.toHaveBeenCalled();
+    expect(onIgnoredCandidate).toHaveBeenCalledWith(
+      "data_uri",
+      "placeholder_image",
+    );
+
+    // The size floor applies to images only.
+    expect(
+      (await transformMediaPayload("data:text/plain;base64,aGk", params)).value,
+    ).toBe(MEDIA_REFERENCE);
+    expect(processCandidate).toHaveBeenCalledOnce();
+  });
+
   it.each([true, false])(
     "processes inline media between references (upload succeeds: %s)",
     async (uploadSucceeds) => {

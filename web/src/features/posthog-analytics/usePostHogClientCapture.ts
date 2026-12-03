@@ -293,6 +293,8 @@ const events = {
     "save_to_prompt_version_button_click",
   ],
   dashboard: [
+    "block_interaction",
+    "widget_conversion",
     "view",
     "widget_saved",
     "clone_dashboard",

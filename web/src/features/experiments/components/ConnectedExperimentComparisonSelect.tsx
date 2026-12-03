@@ -1,5 +1,5 @@
 import { type ComponentProps, useCallback, useMemo, useState } from "react";
-import { type MultiSelectTagOption } from "@/src/components/design-system/AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
+import { type MultiSelectTagOption } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { ExperimentComparisonSelect } from "./ExperimentComparisonSelect";
 import { useExperimentSearch } from "@/src/features/experiments/hooks/useExperimentSearch";
 import { type ExperimentNameOption } from "@/src/features/experiments/hooks/useExperimentNames";

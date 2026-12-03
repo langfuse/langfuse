@@ -27,6 +27,7 @@ export type MediaInvalidReason =
 
 export type MediaIgnoredReason =
   | "implausible_data_uri_prefix"
+  | "placeholder_image"
   | "unsupported_content_type";
 
 export type MediaPayloadCandidate = {
@@ -350,6 +351,14 @@ function findDataUris(value: string): DataUriOccurrence[] {
         status: "invalid",
         reason: "invalid_base64",
       });
+    } else if (wrapsOntoNextLine(value, base64Data, end)) {
+      // One line of a larger attachment: replacing it would upload a cut-off file.
+      occurrences.push({
+        start,
+        end,
+        status: "invalid",
+        reason: "invalid_base64",
+      });
     } else if (!valid) {
       occurrences.push({
         start,
@@ -363,6 +372,13 @@ function findDataUris(value: string): DataUriOccurrence[] {
         end,
         status: "invalid",
         reason: "invalid_base64_length",
+      });
+    } else if (isPlaceholderImage(contentType, base64Data.length - padding)) {
+      occurrences.push({
+        start,
+        end,
+        status: "ignored",
+        reason: "placeholder_image",
       });
     } else {
       occurrences.push({
@@ -382,6 +398,92 @@ function findDataUris(value: string): DataUriOccurrence[] {
   }
 
   return occurrences;
+}
+
+/**
+ * Whether a payload of `unpaddedLength` base64 characters is too short to be an
+ * image: a few bytes labelled as one are a placeholder or an example, not an
+ * attachment. Other types can be that short.
+ */
+function isPlaceholderImage(
+  contentType: string,
+  unpaddedLength: number,
+): boolean {
+  const smallestImageBytes = 16;
+  return (
+    contentType.startsWith("image/") &&
+    Math.floor((unpaddedLength * 3) / 4) < smallestImageBytes
+  );
+}
+
+/**
+ * Whether the base64 that ends at `end` wraps onto the next line: its line ends
+ * there, and the next line starts with a long base64 run or a shorter one that
+ * padding completes. A line break counts whether it is a character or still
+ * written as a JSON escape. Padding ends base64, so a padded payload never wraps.
+ */
+function wrapsOntoNextLine(
+  value: string,
+  base64Data: string,
+  end: number,
+): boolean {
+  const longRun = 20;
+  if (base64Data.endsWith("=")) return false;
+  let cursor = end;
+  while (value.charCodeAt(cursor) === 32 || value.charCodeAt(cursor) === 9) {
+    cursor += 1;
+  }
+  const lineBreak = value.charCodeAt(cursor);
+  const escapedBreak = escapedWhitespace(value, cursor);
+  if (
+    lineBreak !== 10 &&
+    lineBreak !== 13 &&
+    escapedBreak?.letter !== 110 &&
+    escapedBreak?.letter !== 114
+  ) {
+    return false;
+  }
+  for (;;) {
+    while ([9, 10, 12, 13, 32].includes(value.charCodeAt(cursor))) cursor += 1;
+    const escaped = escapedWhitespace(value, cursor);
+    if (!escaped) break;
+    cursor += escaped.length;
+  }
+
+  let run = 0;
+  while (
+    run < longRun &&
+    isBase64Character(value.charCodeAt(cursor + run), false)
+  ) {
+    run += 1;
+  }
+  if (run === longRun) return true;
+  // A shorter run is the last line when its padding completes the final base64
+  // group, counted from the start of the payload.
+  let padding = 0;
+  while (value.charCodeAt(cursor + run + padding) === 61) padding += 1;
+  return (
+    run > 0 &&
+    (padding === 1 || padding === 2) &&
+    (base64Data.length + run + padding) % 4 === 0 &&
+    !isBase64Character(value.charCodeAt(cursor + run + padding))
+  );
+}
+
+/**
+ * The letter and length of a JSON whitespace escape (`\n`, `\r` or `\t`) at
+ * `start`. Each layer of JSON held in a string adds backslashes before the letter.
+ */
+function escapedWhitespace(
+  value: string,
+  start: number,
+): { letter: number; length: number } | undefined {
+  let backslashes = 0;
+  while (value.charCodeAt(start + backslashes) === 92) backslashes += 1;
+  const letter = value.charCodeAt(start + backslashes);
+  return backslashes > 0 && (letter === 110 || letter === 114 || letter === 116)
+    ? { letter, length: backslashes + 1 }
+    : undefined;
 }
 
 function getInvalidDataUriHeaderReason(

@@ -15,7 +15,7 @@ import type {
 
 import { createExternalMediaStorageService } from "@/src/ee/features/external-media-storage/server/service";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { InvalidRequestError } from "@langfuse/shared";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { getMediaDownloadUrl, logger } from "@langfuse/shared/src/server";
 
 export const mediaRouter = createTRPCRouter({
@@ -195,6 +195,9 @@ export const mediaRouter = createTRPCRouter({
             bucketPath: m.bucket_path,
             contentType: m.content_type,
             ttlSeconds,
+          }).catch((err: unknown) => {
+            if (err instanceof LangfuseNotFoundError) return null;
+            throw err;
           });
           return {
             mediaId: m.id,

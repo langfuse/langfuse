@@ -1,4 +1,4 @@
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, useId, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -6,7 +6,9 @@ import { z } from "zod";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
-import { AsyncMultiSelectTagInput } from "@/src/components/design-system/AsyncMultiSelectTagInput/AsyncMultiSelectTagInput";
+import { FormCompositeField } from "@/src/components/design-system/FormCompositeField/FormCompositeField";
+import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
+import { ControlledMultiSelectTagInput } from "@/src/components/design-system/fields/ControlledMultiSelectTagInput/ControlledMultiSelectTagInput";
 import { GatewaySpendBudgetField } from "@/src/features/ai-gateway/components/GatewaySpendBudgetField/GatewaySpendBudgetField";
 import {
   GATEWAY_SPEND_TABS,
@@ -32,7 +34,16 @@ const targetLabels = {
     description:
       "Applies a separate total budget to each user across all their keys.",
   },
+  groups: {
+    title: "Add group budgets",
+    field: "Groups",
+    placeholder: "Select groups",
+    description:
+      "Caps combined spend for each group, or sets a per-member default for members without a custom user budget.",
+  },
 } as const satisfies Record<GatewaySpendTab, Record<string, string>>;
+
+export type GroupBudgetScopeChoice = "GROUP" | "GROUP_MEMBER_DEFAULT";
 
 const gatewayAddBudgetFormSchema = z.object({
   targets: z
@@ -49,7 +60,7 @@ type GatewayAddBudgetFormValues = z.infer<typeof gatewayAddBudgetFormSchema>;
 
 type TargetPicker = {
   options: NonNullable<
-    ComponentProps<typeof AsyncMultiSelectTagInput<string>>["options"]
+    ComponentProps<typeof ControlledMultiSelectTagInput<string>>["options"]
   >;
   search: string;
   onSearchChange: (query: string) => void;
@@ -58,6 +69,11 @@ type TargetPicker = {
 
 type GatewayAddBudgetDialogProps = {
   targetType: GatewaySpendTab;
+  /** Selects shared group total vs per-member default when `targetType === "groups"`. */
+  groupScope?: {
+    value: GroupBudgetScopeChoice;
+    onChange: (scope: GroupBudgetScopeChoice) => void;
+  };
   targetPicker: TargetPicker;
   /** The keys or users the form starts with. */
   initialTargets: GatewayAddBudgetFormValues["targets"];
@@ -76,6 +92,7 @@ type GatewayAddBudgetDialogProps = {
 /** Adds the same budget to gateway keys, or to users, which caps all of their keys. */
 export function GatewayAddBudgetDialog({
   targetType,
+  groupScope,
   targetPicker,
   initialTargets,
   unavailableReason,
@@ -88,6 +105,7 @@ export function GatewayAddBudgetDialog({
   const targetsId = useId();
   const targetsDescriptionId = useId();
   const targetsErrorId = useId();
+  const [targetsOpen, setTargetsOpen] = useState(false);
   const form = useForm<GatewayAddBudgetFormValues>({
     resolver: zodResolver(gatewayAddBudgetFormSchema),
     defaultValues: {
@@ -97,6 +115,16 @@ export function GatewayAddBudgetDialog({
     mode: "onChange",
   });
   const labels = targetLabels[targetType];
+  const budgetFieldSubject =
+    targetType === "groups" && groupScope?.value === "GROUP_MEMBER_DEFAULT"
+      ? "groupMemberDefault"
+      : GATEWAY_SPEND_TABS[targetType].subject;
+
+  const handleGroupScopeChange = (next: string) => {
+    if (next === "GROUP" || next === "GROUP_MEMBER_DEFAULT") {
+      groupScope?.onChange(next);
+    }
+  };
 
   const handleValidSubmit = (values: GatewayAddBudgetFormValues) => {
     onSubmit({
@@ -127,6 +155,28 @@ export function GatewayAddBudgetDialog({
           actions={[]}
           onSubmit={form.handleSubmit(handleValidSubmit)}
         >
+          {targetType === "groups" && groupScope ? (
+            <FormCompositeField label="Budget type">
+              <Tabs
+                activationMode="manual"
+                value={groupScope.value}
+                onValueChange={handleGroupScopeChange}
+              >
+                <Tabs.List
+                  variant="inset"
+                  size="md"
+                  layout="full"
+                  aria-label="Group budget type"
+                >
+                  <Tabs.Trigger value="GROUP" label="Group total" />
+                  <Tabs.Trigger
+                    value="GROUP_MEMBER_DEFAULT"
+                    label="Member default"
+                  />
+                </Tabs.List>
+              </Tabs>
+            </FormCompositeField>
+          ) : null}
           <Controller
             control={form.control}
             name="targets"
@@ -156,7 +206,11 @@ export function GatewayAddBudgetDialog({
                     </p>
                   </div>
                   <div className="flex flex-col gap-1">
-                    <AsyncMultiSelectTagInput
+                    <ControlledMultiSelectTagInput
+                      openState={{
+                        open: targetsOpen,
+                        onOpenChange: setTargetsOpen,
+                      }}
                       id={targetsId}
                       value={field.value}
                       onValueChange={field.onChange}
@@ -192,7 +246,7 @@ export function GatewayAddBudgetDialog({
             }}
           />
           <GatewaySpendBudgetField.Inputs
-            subject={GATEWAY_SPEND_TABS[targetType].subject}
+            subject={budgetFieldSubject}
             control={form.control}
             disabledReason={unavailableReason}
             modelsHref={modelsHref}
