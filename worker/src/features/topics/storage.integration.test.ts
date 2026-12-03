@@ -29,7 +29,7 @@ import {
   saveTopicRule,
   saveTopicRuleAndModels,
   createTopicExecution,
-  readTopicExecutionSummary,
+  readTopicExecution,
   writeTopicExecution,
   createTopicRun,
   getPublishedTopicRun,
@@ -426,13 +426,13 @@ describe("Topics eval-backed configuration", () => {
     ]);
     expect(replay.id).toBe(first.id);
     expect(replay.facets[0]?.runId).toBe(first.facets[0]?.runId);
-    const progress = (await readTopicExecutionSummary(projectId, first.id))!;
+    const progress = (await readTopicExecution(projectId, first.id))!;
     await writeTopicExecution({
       ...progress,
       status: "running",
       phase: "clustering",
     });
-    expect(await readTopicExecutionSummary(projectId, first.id)).toMatchObject({
+    expect(await readTopicExecution(projectId, first.id)).toMatchObject({
       input,
       status: "running",
       phase: "clustering",

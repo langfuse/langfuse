@@ -12,7 +12,6 @@ import {
   TOPICS_SLICE_MAX_TRACES,
   type TopicExecution,
   type TopicExecutionInput,
-  type TopicManualRunInput,
 } from "@langfuse/shared/topics";
 
 const mocks = vi.hoisted(() => ({
@@ -20,7 +19,7 @@ const mocks = vi.hoisted(() => ({
   getTopicResultCounts: vi.fn(),
   listCurrentTopicSummaries: vi.fn(),
   createTopicExecution: vi.fn(),
-  readTopicExecutionSummary: vi.fn(),
+  readTopicExecution: vi.fn(),
   getTopicExecutionCosts: vi.fn(),
   getTopicRuleMapCosts: vi.fn(),
   getTopicExecutionNamingCosts: vi.fn(),
@@ -110,14 +109,23 @@ const timeRange = {
   from: new Date("2026-09-16T00:00:00Z"),
   to: new Date("2026-09-23T00:00:00Z"),
 };
-const input: TopicManualRunInput = {
+// A snapshot that summarizes traces before it groups them.
+const input: TopicExecutionInput = {
   projectId,
   requestId: "request-a",
-  operation: "process",
+  operation: "update",
   facets: selectedFacets,
   embeddingConfig: topicEmbeddingConfigSchema.parse({
     embeddingModel: "eu.cohere.embed-v4:0",
   }),
+  exploratory: false,
+  timeRange,
+  analysis: {
+    label: "Support",
+    filter: [],
+    seed: "seed",
+    summarize: { limit: 10, selection: "random" },
+  },
 };
 
 function caller(role: Role = "ADMIN") {
@@ -144,6 +152,7 @@ function execution(): TopicExecution & {
       embeddingConfig: topicEmbeddingConfigSchema.parse({}),
       exploratory: false,
       timeRange,
+      analysis: { label: "Weekly review", filter: [], seed: "seed" },
     },
     status: "completed",
     phase: "completed",
@@ -230,7 +239,7 @@ beforeEach(() => {
     version: facetVersion,
     projectId,
   });
-  mocks.readTopicExecutionSummary.mockResolvedValue(execution());
+  mocks.readTopicExecution.mockResolvedValue(execution());
   mocks.getTopicExecutionCosts.mockResolvedValue({});
   mocks.getLatestFacetSummaries.mockResolvedValue([summary]);
   mocks.hasStoredTopicSummaries.mockResolvedValue(false);
@@ -299,7 +308,7 @@ describe("Topics access without topics:read", () => {
     await expect(
       outside().retry({ projectId, executionId: "execution-a" }),
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
-    expect(mocks.readTopicExecutionSummary).not.toHaveBeenCalled();
+    expect(mocks.readTopicExecution).not.toHaveBeenCalled();
     expect(mocks.getTopicExecutionQueueState).not.toHaveBeenCalled();
     expect(mocks.enqueueTopicExecution).not.toHaveBeenCalled();
   });
@@ -645,29 +654,13 @@ describe("Topics published scatter map", () => {
 
 describe("Topics local execution access and publication", () => {
   it("does not retry terminal partial facets", async () => {
-    mocks.readTopicExecutionSummary.mockResolvedValue({
+    mocks.readTopicExecution.mockResolvedValue({
       ...execution(),
       status: "completed_with_errors",
     });
     await expect(
       caller().retry({ projectId, executionId: "execution-a" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(mocks.enqueueTopicExecution).not.toHaveBeenCalled();
-  });
-
-  it("refuses to resume a failed manual process run", async () => {
-    mocks.readTopicExecutionSummary.mockResolvedValue({
-      ...execution(),
-      status: "failed",
-      input,
-    });
-    await expect(
-      caller().retry({ projectId, executionId: "execution-a" }),
-    ).rejects.toMatchObject({
-      code: "BAD_REQUEST",
-      message:
-        "Manual runs can no longer be resumed. Start a snapshot instead.",
-    });
     expect(mocks.enqueueTopicExecution).not.toHaveBeenCalled();
   });
 
@@ -714,7 +707,7 @@ describe("Topics local execution access and publication", () => {
       projectId,
       ["priced", "snapshot", "zero", "historical"],
     );
-    mocks.readTopicExecutionSummary.mockResolvedValue(snapshot);
+    mocks.readTopicExecution.mockResolvedValue(snapshot);
     const request = { projectId, executionId: snapshot.id };
     expect(await api.execution(request)).toMatchObject({
       estimatedCost: 0.037,
@@ -783,7 +776,7 @@ describe("Topics local execution access and publication", () => {
   it("reconciles interrupted history and resumes published facets after their queue owner is gone", async () => {
     const interrupted = execution();
     interrupted.status = "running";
-    mocks.readTopicExecutionSummary.mockResolvedValue(interrupted);
+    mocks.readTopicExecution.mockResolvedValue(interrupted);
     mocks.listTopicExecutions.mockResolvedValue([interrupted]);
     mocks.getTopicExecutionQueueState.mockResolvedValue("failed");
     const request = { projectId, executionId: interrupted.id };
@@ -812,7 +805,7 @@ describe("Topics local execution access and publication", () => {
       seed: "topics-analysis",
       summarize: { limit: 500, selection: "random" },
     };
-    mocks.readTopicExecutionSummary.mockResolvedValue(failed);
+    mocks.readTopicExecution.mockResolvedValue(failed);
     mocks.getTopicExecutionQueueState.mockResolvedValue("missing");
     mocks.readTopicSnapshotSummarizing.mockResolvedValue({
       traceIds: null,
@@ -836,7 +829,7 @@ describe("Topics local execution access and publication", () => {
     interrupted.status = "failed";
     interrupted.error = "Previous worker stopped";
     interrupted.facets[0]!.outcome = "pending";
-    mocks.readTopicExecutionSummary.mockResolvedValue(interrupted);
+    mocks.readTopicExecution.mockResolvedValue(interrupted);
     mocks.getTopicExecutionQueueState.mockResolvedValue("waiting");
     expect(
       await caller().execution({ projectId, executionId: interrupted.id }),
@@ -852,7 +845,7 @@ describe("Topics local execution access and publication", () => {
       const owned = execution();
       owned.status = status;
       owned.facets[0]!.outcome = "pending";
-      mocks.readTopicExecutionSummary.mockResolvedValue(owned);
+      mocks.readTopicExecution.mockResolvedValue(owned);
       mocks.getTopicExecutionQueueState.mockResolvedValue("active");
       await expect(
         caller().retry({ projectId, executionId: owned.id }),
@@ -1355,7 +1348,7 @@ describe("Topics analyses", () => {
 
   it("serves an analysis from its own run and window, listing only its members", async () => {
     const base = execution();
-    mocks.readTopicExecutionSummary.mockResolvedValue({
+    mocks.readTopicExecution.mockResolvedValue({
       ...base,
       input: {
         ...base.input,
