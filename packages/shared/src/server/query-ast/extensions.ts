@@ -601,26 +601,36 @@ export function empty(array: Expression<unknown[]>): ChExpression<SqlBool> {
   return functionCall("empty", [array]);
 }
 
-/** ClickHouse `has(array, element)`. */
+/**
+ * ClickHouse `has(array, element)`. `T` comes from `array` alone, so an
+ * element of a wider type (a plain `string` against a branded entry array)
+ * does not type-check; a nullable element does, as ClickHouse accepts it.
+ */
 export function has<T>(
   array: Expression<T[]>,
-  element: Expression<T>,
+  element: Expression<NoInfer<T> | null>,
 ): ChExpression<SqlBool> {
   return functionCall("has", [array, element]);
 }
 
-/** ClickHouse `hasAny(a, b)`: the arrays share an element. */
+/**
+ * ClickHouse `hasAny(a, b)`: the arrays share an element. `T` comes from `a`
+ * alone, as in {@link has}, so a branded array is checked only as `a`.
+ */
 export function hasAny<T>(
   a: Expression<T[]>,
-  b: Expression<T[]>,
+  b: Expression<(NoInfer<T> | null)[]>,
 ): ChExpression<SqlBool> {
   return functionCall("hasAny", [a, b]);
 }
 
-/** ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`. */
+/**
+ * ClickHouse `hasAll(set, subset)`: every element of `subset` is in `set`.
+ * `T` comes from `set` alone, as in {@link has}.
+ */
 export function hasAll<T>(
   set: Expression<T[]>,
-  subset: Expression<T[]>,
+  subset: Expression<(NoInfer<T> | null)[]>,
 ): ChExpression<SqlBool> {
   return functionCall("hasAll", [set, subset]);
 }

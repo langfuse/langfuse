@@ -21,13 +21,14 @@ export function useAddGatewayBudgets(organizationId: string) {
   /** Resolves true once added; the error stays on `mutation` otherwise. */
   const addBudgets = async (params: {
     tab: GatewaySpendTab;
+    scope?: "GROUP" | "GROUP_MEMBER_DEFAULT";
     subjectIds: string[];
     spendLimit: GatewaySpendLimit;
   }) => {
     try {
       await mutation.mutateAsync({
         orgId: organizationId,
-        scope: GATEWAY_SPEND_TABS[params.tab].scope,
+        scope: params.scope ?? GATEWAY_SPEND_TABS[params.tab].scope,
         subjectIds: params.subjectIds,
         spendLimit: params.spendLimit,
       });

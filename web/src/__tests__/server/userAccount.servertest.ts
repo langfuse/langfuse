@@ -10,7 +10,10 @@ import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
-import { getFeaturePreviewOptOutFlag } from "@/src/features/feature-flags/utils";
+import {
+  canAuthorDashboardBlocks,
+  getFeaturePreviewOptOutFlag,
+} from "@/src/features/feature-flags/utils";
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 import { getSessionLoginAt } from "@/src/features/auth/lib/sessionExpiration";
 import { getAuthOptions } from "@/src/server/auth";
@@ -27,71 +30,57 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
     (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = originalCloudRegion;
   });
 
-  it.each([{ emailDomain: "example.com" }, { emailDomain: "langfuse.com" }])(
-    "rejects a trace evals toggle in external view without a grant ($emailDomain)",
-    async (options) => {
-      const { caller, userId } = await createCaller({
-        ...options,
-        featureFlags: [
-          "templateFlag",
-          getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
-        ],
+  it.each([
+    { emailDomain: "example.com", cloudRegion: undefined },
+    { emailDomain: "clickhouse.com", cloudRegion: "DEV" },
+  ])(
+    "persists dashboard opt-in independently of Internal view ($emailDomain)",
+    async ({ emailDomain, cloudRegion }) => {
+      const account = await createCaller({ emailDomain, featureFlags: [] });
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = cloudRegion;
+      const sessionCallback = await getSessionCallback();
+      const refreshed = async () => {
+        const session = await sessionCallback({
+          session: account.session,
+          token: {
+            sub: account.userId,
+            email: account.session.user!.email,
+            loginAt: Date.now(),
+          },
+        });
+        return {
+          session,
+          account: appRouter.createCaller({
+            ...createInnerTRPCContext({ session, headers: {} }),
+            prisma,
+          }).userAccount,
+        };
+      };
+      const fresh = await refreshed();
+      expect(canAuthorDashboardBlocks(fresh.session)).toBe(false);
+      await fresh.account.setFeaturePreviewEnabled({
+        flag: "dashboardWidgets",
+        enabled: true,
       });
-      await expect(
-        caller.userAccount.setFeaturePreviewEnabled({
-          flag: "traceTranscriptEvals",
-          enabled: true,
-        }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      const user = await prisma.user.findUniqueOrThrow({
-        where: { id: userId },
+      const enabled = await refreshed();
+      expect(canAuthorDashboardBlocks(enabled.session)).toBe(true);
+      await enabled.account.setViewMode({ mode: "EXTERNAL" });
+      const external = await refreshed();
+      expect(canAuthorDashboardBlocks(external.session)).toBe(true);
+      await external.account.setFeaturePreviewEnabled({
+        flag: "dashboardWidgets",
+        enabled: false,
       });
-      expect(user.featureFlags).toEqual([
-        "templateFlag",
+      expect(canAuthorDashboardBlocks((await refreshed()).session)).toBe(false);
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: account.userId } }))
+          .featureFlags,
+      ).toEqual([
         getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
+        getFeaturePreviewOptOutFlag("dashboardWidgets"),
       ]);
     },
   );
-
-  it("lets internal staff manage trace evals locally without changing other flags", async () => {
-    const { caller, userId } = await createCaller({
-      emailDomain: "clickhouse.com",
-    });
-    (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = undefined;
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "traceTranscriptEvals",
-      enabled: true,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual(["templateFlag", "traceTranscriptEvals"]);
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "traceTranscriptEvals",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).not.toContain("traceTranscriptEvals");
-  });
-
-  it("lets an external user turn off an existing trace evals grant", async () => {
-    const { caller, userId } = await createCaller({
-      featureFlags: ["templateFlag", "traceTranscriptEvals"],
-    });
-    await caller.userAccount.setFeaturePreviewEnabled({
-      flag: "traceTranscriptEvals",
-      enabled: false,
-    });
-    expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: userId } }))
-        .featureFlags,
-    ).toEqual([
-      "templateFlag",
-      getFeaturePreviewOptOutFlag("traceTranscriptEvals"),
-    ]);
-  });
 
   it("enables a preview, leaving other flags intact", async () => {
     const { caller, userId } = await createCaller({
@@ -397,7 +386,6 @@ async function createCaller({
         internalFeatures: !featureFlags.includes(
           getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
         ),
-        traceTranscriptEvals: featureFlags.includes("traceTranscriptEvals"),
         sessionViewV2: featureFlags.includes("sessionViewV2"),
         sessionViewV2Timeline: featureFlags.includes("sessionViewV2Timeline"),
         templateFlag: featureFlags.includes("templateFlag"),

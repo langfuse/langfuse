@@ -219,7 +219,7 @@ export function HorizontalBarChart({
                       color: hasDistinctColors
                         ? (datum.color ?? color)
                         : undefined,
-                      hint: "Click or press Enter to copy label",
+                      hint: "Click to copy label",
                       copyLabel: datum.label,
                     };
                     const {

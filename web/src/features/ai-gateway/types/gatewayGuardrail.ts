@@ -841,6 +841,7 @@ const GatewayGuardrailAssignmentInputSchema = z.discriminatedUnion("scope", [
   z.object({ scope: z.literal("ORGANIZATION") }),
   z.object({ scope: z.literal("API_KEY"), apiKeyId: z.string().min(1) }),
   z.object({ scope: z.literal("USER"), userId: z.string().min(1) }),
+  z.object({ scope: z.literal("GROUP"), groupId: z.string().min(1) }),
 ]);
 
 export type GatewayGuardrailAssignmentInput = z.infer<
@@ -854,7 +855,7 @@ export const GatewayGuardrailAssignmentsInputSchema = z
     (assignments) =>
       assignments.length === 1 ||
       assignments.every((assignment) => assignment.scope !== "ORGANIZATION"),
-    "Everyone cannot be combined with specific users or API keys",
+    "Everyone cannot be combined with specific groups, users, or API keys",
   );
 
 /**
