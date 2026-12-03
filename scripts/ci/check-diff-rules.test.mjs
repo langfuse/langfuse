@@ -6,6 +6,8 @@ import { findViolations, parseAddedLines } from "./check-diff-rules.mjs";
 const ticket = ["LFE", "1234"].join("-");
 const disable = ["eslint", "disable-next-line"].join("-");
 const skip = ["it", "skip"].join(".");
+const todo = ["test", "todo"].join(".");
+const trackerUrl = ["https://linear", "app/x/issue/1"].join(".");
 
 const ruleIds = (lines, approvals) =>
   findViolations(lines, approvals).map(({ rule }) => rule);
@@ -38,7 +40,7 @@ test("ticket ids are rejected outside .agents/skills", () => {
   assert.deepEqual(
     ruleIds([
       { path: "web/src/a.ts", line: 1, text: `// see ${ticket}` },
-      { path: "docs.md", line: 1, text: "https://linear.app/x/issue/1" },
+      { path: "docs.md", line: 1, text: trackerUrl },
       { path: ".agents/skills/x/SKILL.md", line: 1, text: `from ${ticket}` },
       { path: "web/src/b.ts", line: 1, text: "const LFE = 1; // LFE-ish" },
     ]),
@@ -50,7 +52,7 @@ test("unconditional skips are rejected in test files only", () => {
   assert.deepEqual(
     ruleIds([
       { path: "worker/src/a.test.ts", line: 1, text: `${skip}("x", () => {})` },
-      { path: "web/src/a.clienttest.ts", line: 1, text: 'test.todo("later")' },
+      { path: "web/src/a.clienttest.ts", line: 1, text: `${todo}("later")` },
       { path: "web/src/__tests__/b.ts", line: 1, text: '  // it("old", () => {' },
       { path: "web/src/c.test.ts", line: 1, text: 'it.skipIf(!env.CI)("x", f)' },
       { path: "web/src/c.test.ts", line: 2, text: `const maybe = ok ? it : ${skip};` },

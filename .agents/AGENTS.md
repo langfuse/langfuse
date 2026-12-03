@@ -30,7 +30,7 @@ Read `.agents/ARCHITECTURE_PRINCIPLES.md` before data-model work.
 - Run Node binaries through `pnpm`, never `./node_modules/.bin`. Quote paths
   in shell commands: Next.js route folders like `[projectId]` are globs in zsh.
 - Never hand-edit `generated/**`; change `fern/apis/**` and regenerate.
-- Ticket ids (`LFE-1234`) and tracker URLs stay out of commit messages and PR
+- Internal ticket ids and tracker URLs stay out of commit messages and PR
   bodies too; CI only checks diffs and PR titles. Branch names may carry them.
 - Code comments describe current behavior, not change or review history.
 
