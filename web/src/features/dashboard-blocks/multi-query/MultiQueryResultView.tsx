@@ -276,14 +276,6 @@ export function MultiQueryResultView({
           Loading the remaining queries…
         </p>
       ) : null}
-      {runtime.plan && runtime.plan.warnings.length > 0 ? (
-        <details className="text-muted-foreground shrink-0 px-4 py-1 text-xs">
-          <summary className="cursor-pointer">Filter scope</summary>
-          {runtime.plan.warnings.map((warning, index) => (
-            <p key={index}>{warning}</p>
-          ))}
-        </details>
-      ) : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4">
         {content ? (
           <VisualizationFrame content={content} />
