@@ -4,6 +4,7 @@ import {
   MAX_URL_FILTER_QUERY_LENGTH,
 } from "@langfuse/shared";
 import { TOPICS_MAX_TIME_RANGE_MS } from "@langfuse/shared/topics";
+import { APP_ROOT_OBSERVATION_FILTER } from "@/src/features/events/lib/appRootDefaultFilterPolicy";
 import { type RouterInputs, type RouterOutputs } from "@/src/utils/api";
 import { rangeToString } from "@/src/utils/date-range-utils";
 
@@ -66,17 +67,10 @@ export function orderedFacetTopics<T extends { id: string }>(facet: {
 
 export type TopicTracingTarget = { facet: Facet; filters: FilterState };
 
-const ROOT_OBSERVATION_FILTER = {
-  column: "isRootObservation",
-  type: "boolean",
-  operator: "=",
-  value: true,
-} as const satisfies FilterState[number];
-
 /**
  * Tracing link for the listed traces: their topic filters over the map's window,
- * scoped to root observations by default.
- * Null when there is no filter for them, on the legacy read path, or when the URL would be too long.
+ * scoped to root observations by default when the URL length budget allows.
+ * Null when there is no filter for them, on the legacy read path, or when the topic filter URL would be too long.
  */
 export function topicTracesHref(
   projectId: string,
@@ -90,13 +84,16 @@ export function topicTracesHref(
     target.facet.window.from.getTime(),
     to.getTime() - TOPICS_MAX_TIME_RANGE_MS + 1,
   );
-  const filters: FilterState = target.filters.some(
-    (entry) => entry.column === ROOT_OBSERVATION_FILTER.column,
-  )
-    ? target.filters
-    : [...target.filters, ROOT_OBSERVATION_FILTER];
-  const filter = encodeFiltersGeneric(filters);
-  if (filter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
+  const topicFilter = encodeFiltersGeneric(target.filters);
+  if (topicFilter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
+  const withRootFilter = encodeFiltersGeneric([
+    ...target.filters,
+    APP_ROOT_OBSERVATION_FILTER,
+  ]);
+  const filter =
+    withRootFilter.length <= MAX_URL_FILTER_QUERY_LENGTH
+      ? withRootFilter
+      : topicFilter;
   return tracingHref(projectId, filter, { from: new Date(from), to });
 }
 
