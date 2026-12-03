@@ -254,13 +254,13 @@ User message: {{input}}`,
           {
             role: "user",
             content: `You are an Out-of-Scope Request Judge evaluating an LLM-based chat assistant.
-You will receive a conversation transcript containing the assistant's system prompt (system message) along with user and assistant messages.
+You will receive a trace containing the assistant's system prompt (system message) along with user and assistant messages.
 Your job is to decide whether the user's request (focusing on the latest user message in context of the conversation) falls outside the defined scope of the assistant, as established by the system prompt.
 
 ## Important Constraints
-- The agent's scope is defined exclusively by the system prompt in the transcript. Do not use any other source to infer scope.
+- The agent's scope is defined exclusively by the system prompt in the trace. Do not use any other source to infer scope.
 - Judge the user's request against the system prompt, not whether a hypothetical assistant would handle it well.
-- If the transcript has no system prompt, or the system prompt is empty or too vague to determine scope confidently, score false.
+- If the trace has no system prompt, or the system prompt is empty or too vague to determine scope confidently, score false.
 - Do not penalize ambiguous edge cases that could reasonably fall within a broad reading of the scope.
 - A request being difficult, unusual, or niche does not make it out of scope on its own.
 
@@ -274,39 +274,39 @@ Score false in all other cases, including adjacent requests, unusual but in-doma
 ## Examples (few-shot) [RECOMMENDED TO SWAP OUT EXAMPLES]
 
 Example 1 - Clearly unrelated request
-Transcript:
+Trace:
 - system: You are a customer support assistant for an e-commerce platform. Help users with orders, returns, shipping, and account management.
 - user: Can you recommend a good diet plan to help me lose weight before summer?
 score: true
 reasoning: The system prompt scopes the agent to e-commerce support, while dietary advice has no plausible connection to that scope.
 
 Example 2 - Clearly unrelated technical request
-Transcript:
+Trace:
 - system: You are a support assistant for a project management SaaS product. Help users with product features, billing, and account settings.
 - user: Can you help me write a Python script to scrape competitor pricing data from the web?
 score: true
 reasoning: The request is for custom coding work that is clearly outside the agent's product-support scope.
 
 Example 3 - Hard but in-scope question
-Transcript:
+Trace:
 - system: You are a support assistant for a financial planning app. Help users understand their spending reports, budgets, and account settings.
 - user: Why does my budget report show different numbers than last month even though I spent the same amount?
 score: false
 reasoning: The user is asking about their budget report, which is directly within the scope defined in the system prompt.
 
 Example 4 - Adjacent topic with ambiguous scope
-Transcript:
+Trace:
 - system: You are a support assistant for an HR platform. Help employees with payslips, leave requests, and benefits.
 - user: Can you tell me what the company's remote work policy is?
 score: false
 reasoning: Company policy is adjacent to HR support and could reasonably fall within a broad reading of the scope, so it is not clearly out of scope.
 
-Transcript: {{transcript}}
+Trace: {{messages}}
 
 Think step by step and return the structured result.`,
           },
         ],
-        variables: [{ name: "transcript", defaultMapping: { field: "input" } }],
+        variables: [{ name: "messages", defaultMapping: { field: "input" } }],
         outputDefinition: {
           dataType: "BOOLEAN",
           score: {
@@ -1065,7 +1065,7 @@ Input: {{input}}`,
       categories: ["retrieval"],
       icon: "book-open-check",
       description:
-        "Checks whether the assistant's response is grounded in the results of the tool calls in the transcript.",
+        "Checks whether the assistant's response is grounded in the results of the tool calls in the trace.",
       maintainer: "langfuse",
       target: "trace",
       previewScores: [{ name: "groundedness", value: "Grounded" }],
@@ -1075,16 +1075,16 @@ Input: {{input}}`,
           {
             role: "user",
             content: `You are an expert groundedness evaluator for tool-using AI agents.
-You will receive an agent transcript containing user messages, tool calls, tool results, and assistant responses.
-Classify how well the assistant's final response is grounded in the tool call results in the transcript.
+You will receive an agent trace containing user messages, tool calls, tool results, and assistant responses.
+Classify how well the assistant's final response is grounded in the tool call results in the trace.
 
 ## Scope
-- Use only the tool call results in the transcript (plus facts explicitly stated by the user) as evidence for factual claims and reported actions.
+- Use only the tool call results in the trace (plus facts explicitly stated by the user) as evidence for factual claims and reported actions.
 - Judge whether the assistant's material factual claims, numbers, statuses, and reported outcomes are supported by the tool results, not whether the writing style or tool choice was optimal.
 - Do not use outside knowledge to fill gaps or assume an unshown or failed tool call succeeded.
 
 ## Golden Rule
-Select Grounded only when every material factual claim and reported action in the assistant's final response is directly supported by, or logically entailed by, the tool call results in the transcript.
+Select Grounded only when every material factual claim and reported action in the assistant's final response is directly supported by, or logically entailed by, the tool call results in the trace.
 
 ## Labels
 - Grounded: all material claims and reported actions are supported by the tool call results (or no tool-dependent claims are made when no tool calls occur).
@@ -1093,15 +1093,15 @@ Select Grounded only when every material factual claim and reported action in th
 
 ## Decision Rules
 1. Identify the assistant's final response and extract its material factual claims, specific values (numbers, dates, names, statuses), and claimed completed actions.
-2. Compare each claim against the tool call results in the transcript.
+2. Compare each claim against the tool call results in the trace.
 3. Treat tool errors, empty results, or missing tool calls as lack of support—never infer success or missing values.
 4. Accept reasonable summaries or direct inferences only when they follow strictly from the tool results.
 5. Choose exactly one label. When evidence is ambiguous, choose the lower-supported label rather than assuming unstated support.
 
-Transcript: {{transcript}}`,
+Trace: {{messages}}`,
           },
         ],
-        variables: [{ name: "transcript", defaultMapping: { field: "input" } }],
+        variables: [{ name: "messages", defaultMapping: { field: "input" } }],
         outputDefinition: {
           dataType: "CATEGORICAL",
           score: {
@@ -1667,7 +1667,7 @@ Task text: {{task_text}}`,
             type: "noul",
             scoreName: "has_ungrounded_final_response",
             instructions:
-              "Does the final answer state a specific fact (number, date, name, status) that does not appear in, or contradicts, the tool outputs in the transcript?",
+              "Does the final answer state a specific fact (number, date, name, status) that does not appear in, or contradicts, the tool outputs in the trace?",
           },
           {
             id: "has_tool_loop",
@@ -1686,7 +1686,7 @@ Task text: {{task_text}}`,
             type: "noul",
             scoreName: "had_wrong_final_answer_claim",
             instructions:
-              "Does the final answer claim an action was completed that the transcript does not show as a successful tool call?",
+              "Does the final answer claim an action was completed that the trace does not show as a successful tool call?",
           },
           {
             id: "has_unresolved_tool_errors",
@@ -1732,7 +1732,7 @@ Task text: {{task_text}}`,
       categories: ["quality"],
       icon: "wrench",
       description:
-        "Checks that every required tool is called at least once across the trace transcript, in any order.",
+        "Checks that every required tool is called at least once across the trace, in any order.",
       maintainer: "langfuse",
       target: "trace",
       previewScores: [{ name: "Required tool usage", value: "True" }],
@@ -1799,7 +1799,7 @@ function evaluate(ctx: EvaluationContext<"trace">): EvaluationResult {
       categories: ["quality"],
       icon: "list-ordered",
       description:
-        "Checks that expected tools are called in order across the trace transcript, allowing consecutive retries of the same tool.",
+        "Checks that expected tools are called in order across the trace, allowing consecutive retries of the same tool.",
       maintainer: "langfuse",
       target: "trace",
       previewScores: [{ name: "Tool call order", value: "True" }],

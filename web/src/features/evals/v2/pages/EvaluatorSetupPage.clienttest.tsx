@@ -192,7 +192,7 @@ describe("getInitialEvaluatorTargetObject", () => {
             store.getState().variableFields,
           ),
         ).toEqual({
-          transcript: TRACE_TRANSCRIPT_DEFAULT_FIELD,
+          messages: TRACE_TRANSCRIPT_DEFAULT_FIELD,
         });
       }
     }
