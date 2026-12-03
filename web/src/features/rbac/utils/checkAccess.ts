@@ -4,6 +4,7 @@ import {
   ProjectId,
   type OrganizationAction,
   type ProjectAction,
+  type TenantId,
 } from "@langfuse/shared/rbac";
 
 import { authorize } from "@/src/features/rbac/authorize";
@@ -13,14 +14,13 @@ import {
   type AuthorizationContext,
   type Decision,
   type ErrorResult,
-  type Principal,
 } from "@/src/features/auth/policy/types";
 
-/** checkAccess decides an action on a project or org for a policy context; a missing context (gateway-token auth) is unauthorized and a project none of the principal's orgs owns is forbidden. */
+/** checkAccess decides an action on a project or org for a policy context; a missing context (gateway-token auth) is unauthorized and a project outside every org of the principal is forbidden. */
 export function checkAccess(
   params: CheckAccessParams,
 ): Decision | ErrorResult<UnauthorizedError> {
-  if (!params.ctx) return unauthorizedError("Missing authz context");
+  if (!params.ctx) return unauthorizedError();
   if ("orgId" in params) return checkOrgAccess(params.ctx, params);
   return checkProjectAccess(params.ctx, params);
 }
@@ -45,24 +45,27 @@ function checkOrgAccess(
   return authorize(ctx, org, action, org);
 }
 
-/** checkProjectAccess decides a project action in the tenant of the principal's org that owns the project; an admin acts in the wildcard tenant. */
+/** checkProjectAccess decides a project action in the project's tenant, forbidding a project outside the principal's orgs. */
 function checkProjectAccess(
   ctx: AuthorizationContext,
   { action, projectId }: { action: ProjectAction; projectId: string },
 ): Decision {
-  const orgId = owningOrgId(ctx.principal, projectId);
-  if (!orgId) return forbiddenError();
-  return authorize(ctx, OrganizationId(orgId), action, ProjectId(projectId));
+  const tenant = getTenant(ctx, projectId);
+  if (!tenant) return forbiddenError();
+  return authorize(ctx, tenant, action, ProjectId(projectId));
 }
 
-/** owningOrgId is the principal's org that owns the project, or the wildcard org for an admin. */
-function owningOrgId(
-  principal: Principal,
+/** getTenant is the principal's org that lists the project, or the wildcard org for an admin. */
+function getTenant(
+  ctx: AuthorizationContext,
   projectId: string,
-): string | undefined {
-  if (principal.kind === "admin") return "*";
-  return principal.organizations.find((o) => o.projectIds.includes(projectId))
-    ?.orgId;
+): TenantId | undefined {
+  if (ctx.principal.kind === "admin") return OrganizationId("*");
+  const org = ctx.principal.organizations.find((o) =>
+    o.projectIds.includes(projectId),
+  );
+  if (!org) return undefined;
+  return OrganizationId(org.orgId);
 }
 
 /** CheckAccessParams is a policy context and a project action on a project or an org action on an org. */
