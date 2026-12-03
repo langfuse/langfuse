@@ -474,9 +474,15 @@ async function prepareTypeScriptOtelEvents(params: {
     span,
   } = params;
 
-  // Generate events via OtelIngestionProcessor
-  const events: IngestionEventType[] =
-    await processor.processToIngestionEvents(resourceSpans);
+  let events: IngestionEventType[];
+  try {
+    events = await processor.processToIngestionEvents(resourceSpans);
+  } catch (error) {
+    // Without legacy writes the converted events only feed metrics, so the
+    // processor's error log is enough and the direct write still runs.
+    if (writesToLegacyTables || error instanceof ForbiddenError) throw error;
+    events = [];
+  }
   if (earlyBatch && writesToLegacyTables) {
     await restoreInlineMedia(
       earlyBatch,

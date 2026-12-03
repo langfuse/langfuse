@@ -1,6 +1,8 @@
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   OtelIngestionProcessor,
   createIngestionEventSchema,
+  redis,
   type IngestionEventType,
   type OtelIngestionProcessorConfig,
   type ResourceSpan,
@@ -8680,6 +8682,77 @@ describe("OTel Resource Span Mapping", () => {
 
       // The sessionId should be updated
       expect(updatedTraceEvent!.body.sessionId).toBe("new-session");
+    });
+
+    it("should emit shallow traces on retry after a seen-trace marker write fails", async () => {
+      const client = redis!;
+      const projectId = `seen-traces-retry-${randomUUID()}`;
+      const createdTraceId = randomBytes(16).toString("hex");
+      const failedTraceId = randomBytes(16).toString("hex");
+      const childSpan = (traceId: string) => ({
+        traceId: Buffer.from(traceId, "hex"),
+        spanId: randomBytes(8),
+        parentSpanId: randomBytes(8),
+        name: "child-span",
+        kind: 1,
+        startTimeUnixNano: "1752384000000000000",
+        endTimeUnixNano: "1752384001000000000",
+        attributes: [],
+        status: {},
+      });
+      const batch: ResourceSpan[] = [
+        {
+          resource: { attributes: [] },
+          scopeSpans: [
+            {
+              scope: { name: "test-scope" },
+              spans: [childSpan(createdTraceId), childSpan(failedTraceId)],
+            },
+          ],
+        },
+      ];
+      const markerKeys = [createdTraceId, failedTraceId].map(
+        (traceId) => `langfuse:project:${projectId}:trace:${traceId}:seen`,
+      );
+
+      const set = client.set.bind(client) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      const setSpy = vi
+        .spyOn(client, "set")
+        .mockImplementation(((key: string, ...args: unknown[]) =>
+          key.includes(failedTraceId)
+            ? Promise.reject(new Error("Redis write failed"))
+            : set(key, ...args)) as never);
+
+      try {
+        await expect(
+          createTestOtelProcessor({ projectId }).processToIngestionEvents(
+            batch,
+          ),
+        ).rejects.toThrow("Redis write failed");
+        setSpy.mockRestore();
+
+        const retried = await createTestOtelProcessor({
+          projectId,
+        }).processToIngestionEvents(batch);
+
+        expect(
+          retried
+            .filter((e) => e.type === "trace-create")
+            .map((e) => e.body.id)
+            .sort(),
+        ).toEqual([createdTraceId, failedTraceId].sort());
+        expect(
+          retried
+            .filter((e) => e.type === "span-create")
+            .map((e) => e.body.traceId)
+            .sort(),
+        ).toEqual([createdTraceId, failedTraceId].sort());
+      } finally {
+        setSpy.mockRestore();
+        await client.del(...markerKeys);
+      }
     });
   });
 

@@ -862,14 +862,12 @@ export class OtelIngestionProcessor {
             throw error;
           }
 
-          // Log error but don't throw to avoid breaking the ingestion pipeline
           logger.error("Error processing OTEL spans:", {
             error,
             ...this.getConversionFailureLogContext(resourceSpans),
           });
           traceException(error, span);
-
-          return [];
+          throw error;
         }
       },
     );
@@ -4120,6 +4118,9 @@ export class OtelIngestionProcessor {
   /**
    * Get a set of trace IDs that have been seen recently (from Redis cache).
    * Returns a Set of trace IDs that should not trigger new trace creation.
+   *
+   * Throws when any marker write fails, after deleting the markers this call
+   * created, so a retry of the batch still emits the shallow traces.
    */
   private async getSeenTracesSet(resourceSpans: unknown): Promise<Set<string>> {
     if (!redis) {
@@ -4138,35 +4139,54 @@ export class OtelIngestionProcessor {
       });
     }
 
-    try {
-      const results = await Promise.all(
-        [...traceIds].map(async (traceId) => {
-          const key = `langfuse:project:${this.projectId}:trace:${traceId}:seen`;
-          const TTLSeconds = 600; // 10 minutes
-          const result = await redis?.set(key, "1", "EX", TTLSeconds, "NX");
+    const client = redis;
+    const TTLSeconds = 600; // 10 minutes
+    const keyedTraceIds = [...traceIds].map((traceId) => ({
+      traceId,
+      key: `langfuse:project:${this.projectId}:trace:${traceId}:seen`,
+    }));
+    const results = await Promise.allSettled(
+      keyedTraceIds.map(({ key }) =>
+        client.set(key, "1", "EX", TTLSeconds, "NX"),
+      ),
+    );
 
-          return {
-            traceId: traceId,
-            wasSeen: result !== "OK", // Redis returns "OK" if key did not exist, i.e. trace was NOT seen in last TTL seconds
-          };
-        }),
-      );
+    const seenTraceIds: Set<string> = new Set();
+    const createdKeys: string[] = [];
+    let failure: PromiseRejectedResult | undefined;
+    results.forEach((result, index) => {
+      if (result.status === "rejected") {
+        if (!failure) failure = result;
+      } else if (result.value === "OK") {
+        // Redis returns "OK" if the key did not exist, i.e. the trace was NOT
+        // seen in the last TTL seconds.
+        createdKeys.push(keyedTraceIds[index].key);
+      } else {
+        seenTraceIds.add(keyedTraceIds[index].traceId);
+      }
+    });
 
-      const seenTraceIds: Set<string> = new Set();
-      results.forEach((r) => {
-        if (r.wasSeen) {
-          seenTraceIds.add(r.traceId);
-        }
-      });
-
+    if (!failure) {
       return seenTraceIds;
-    } catch (error) {
-      // Redis error will be captured by parent span, just log and continue
-      logger.error("Redis operation failed in getSeenTracesSet:", error);
-
-      // Return empty set to continue processing (fail-safe behavior)
-      return new Set();
     }
+
+    // Keys are deleted one by one because they can map to different cluster
+    // slots.
+    const rollbacks = await Promise.allSettled(
+      createdKeys.map((key) => client.del(key)),
+    );
+    const failedRollbacks = rollbacks.filter(
+      (rollback) => rollback.status === "rejected",
+    ).length;
+    if (failedRollbacks > 0) {
+      logger.warn(
+        `Failed to delete ${failedRollbacks}/${createdKeys.length} seen-trace markers after a Redis error`,
+        { projectId: this.projectId, fileKey: this.fileKey },
+      );
+    }
+    throw failure.reason instanceof Error
+      ? failure.reason
+      : new Error(String(failure.reason));
   }
 
   private parseId(data: any): string {

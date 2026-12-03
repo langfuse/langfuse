@@ -55,11 +55,10 @@ describe("OtelIngestionProcessor conversion failure logging", () => {
   it("logs attribution context when processToIngestionEvents fails on a span without traceId", async () => {
     const errorSpy = vi.spyOn(logger, "error");
 
-    const result = await createProcessor().processToIngestionEvents(
-      batchWithSpanWithoutTraceId,
-    );
+    await expect(
+      createProcessor().processToIngestionEvents(batchWithSpanWithoutTraceId),
+    ).rejects.toThrow();
 
-    expect(result).toEqual([]);
     expect(errorSpy).toHaveBeenCalledWith(
       "Error processing OTEL spans:",
       expect.objectContaining({
