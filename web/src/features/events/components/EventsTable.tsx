@@ -115,6 +115,7 @@ import {
   getMetadataColumnId,
   getMetadataColumnKeys,
   getMetadataColumnValue,
+  getShownMetadataKeys,
   withHiddenMetadataColumns,
   withoutHiddenMetadataColumns,
 } from "@/src/features/events/lib/metadataColumns";
@@ -1387,27 +1388,7 @@ export default function ObservationsEventsTable({
   const isMobile = useIsMobile();
   const enableSorting = showToolbar;
 
-  // One hidden-by-default column per metadata key observed on this project's
-  // loaded rows (the key map the search bar suggests from), plus one per
-  // top-level object those keys belong to.
-  const metadataKeyColumns = getMetadataColumnKeys(
-    Object.keys(observedMetadataPaths ?? {}),
-  ).map((key) =>
-    createTextTableColumn<EventsTableRow>({
-      id: getMetadataColumnId(key),
-      accessorFn: (row) => getMetadataColumnValue(row.metadata, key),
-      header: key,
-      size: 150,
-      enableHiding: true,
-      defaultHidden: true,
-      mapValue: (value, { row }) =>
-        isIoPending(row.original.id)
-          ? { type: "loading" }
-          : (value ?? undefined),
-    }),
-  );
-
-  const columns: LangfuseColumnDef<EventsTableRow>[] = [
+  const baseColumns: LangfuseColumnDef<EventsTableRow>[] = [
     ...(showToolbar && !isMobile ? [selectActionColumn] : []),
     createDateTableColumn<EventsTableRow>({
       accessorKey: "startTime",
@@ -1466,19 +1447,6 @@ export default function ObservationsEventsTable({
       singleLine: compactRows,
       enableHiding: true,
     }),
-    ...(metadataKeyColumns.length > 0
-      ? [
-          {
-            accessorKey: "metadataKeys",
-            id: "metadataKeys",
-            header: "Metadata keys",
-            enableHiding: true,
-            defaultHidden: true,
-            cell: () => null,
-            columns: metadataKeyColumns,
-          } satisfies LangfuseColumnDef<EventsTableRow>,
-        ]
-      : []),
     createTableColumn<EventsTableRow, ObservationLevelType>({
       accessorKey: "level",
       header: getEventsColumnName("level"),
@@ -1868,8 +1836,51 @@ export default function ObservationsEventsTable({
   const [storedColumnVisibility, setStoredColumnVisibility] =
     useColumnVisibility<EventsTableRow>(
       `eventsColumnVisibility-${projectId}`,
-      columns.filter((column) => column.id !== "metadataKeys"),
+      baseColumns,
     );
+
+  // One hidden-by-default column per metadata key observed on this project's
+  // loaded rows (the key map the search bar suggests from) or shown by the
+  // stored visibility, plus one per top-level object those keys belong to.
+  const metadataKeyColumns = getMetadataColumnKeys([
+    ...Object.keys(observedMetadataPaths ?? {}),
+    ...getShownMetadataKeys(storedColumnVisibility),
+  ]).map((key) =>
+    createTextTableColumn<EventsTableRow>({
+      id: getMetadataColumnId(key),
+      accessorFn: (row) => getMetadataColumnValue(row.metadata, key),
+      header: key,
+      size: 150,
+      enableHiding: true,
+      defaultHidden: true,
+      // Keys and values are customer data.
+      sensitive: true,
+      mapValue: (value, { row }) =>
+        isIoPending(row.original.id)
+          ? { type: "loading" }
+          : (value ?? undefined),
+    }),
+  );
+  const metadataColumnIndex =
+    baseColumns.findIndex((column) => column.id === "metadata") + 1;
+  const columns: LangfuseColumnDef<EventsTableRow>[] =
+    metadataKeyColumns.length > 0
+      ? [
+          ...baseColumns.slice(0, metadataColumnIndex),
+          {
+            accessorKey: "metadataKeys",
+            id: "metadataKeys",
+            header: "Metadata keys",
+            // Keeps "Select All Columns" from showing every key; the group's
+            // own Select All still does.
+            enableHiding: false,
+            defaultHidden: true,
+            cell: () => null,
+            columns: metadataKeyColumns,
+          },
+          ...baseColumns.slice(metadataColumnIndex),
+        ]
+      : baseColumns;
   const columnVisibility = withHiddenMetadataColumns(
     storedColumnVisibility,
     metadataKeyColumns.map((column) => column.accessorKey),

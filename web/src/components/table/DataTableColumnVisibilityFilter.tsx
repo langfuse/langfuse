@@ -190,6 +190,7 @@ function ColumnVisibilityListItem<TData, TValue>({
           className={cn(
             "min-w-0 text-sm break-words capitalize",
             isLocked ? "opacity-50" : "cursor-pointer",
+            column.sensitive && "ph-no-capture",
           )}
           title={lockReason}
         >
@@ -386,7 +387,7 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
   const hasSearchMatches =
     !isSearching ||
     columns.some((column) =>
-      column.columns?.length
+      (column.columns?.length ?? 0) > 0
         ? getSearchMatches(column).length > 0
         : matchesSearch(column),
     );
@@ -404,6 +405,17 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
     };
   }, [columns]);
 
+  const sensitiveColumnIds = useMemo(
+    () =>
+      new Set(
+        columns
+          .flatMap((column) => [column, ...(column.columns ?? [])])
+          .filter((column) => column.sensitive)
+          .map((column) => column.accessorKey),
+      ),
+    [columns],
+  );
+
   const toggleColumn = useCallback(
     (columnId: string) => {
       // calculate target state outside of setState to make it idempotent
@@ -414,8 +426,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
       // double-counted every toggle. Same payload, emitted once.
       const nextVisibility = { ...columnVisibility, [columnId]: targetValue };
       capture("table:column_visibility_changed", {
+        // Sensitive columns are named after customer data.
         selectedColumns: Object.keys(nextVisibility).filter(
-          (key) => nextVisibility[key],
+          (key) => nextVisibility[key] && !sensitiveColumnIds.has(key),
         ),
         tableName,
         isV4,
@@ -427,7 +440,13 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
     },
     // eslint disable is because we don't want the posthog capture as deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [setColumnVisibility, columnVisibility, tableName, isV4],
+    [
+      setColumnVisibility,
+      columnVisibility,
+      sensitiveColumnIds,
+      tableName,
+      isV4,
+    ],
   );
 
   const toggleAllColumns = useCallback(

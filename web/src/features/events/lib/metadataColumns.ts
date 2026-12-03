@@ -30,6 +30,13 @@ export function withHiddenMetadataColumns(
   };
 }
 
+/** Keys of the metadata columns a visibility state shows. */
+export function getShownMetadataKeys(visibility: VisibilityState): string[] {
+  return Object.entries(visibility)
+    .filter(([id, shown]) => shown && id.startsWith(METADATA_COLUMN_ID_PREFIX))
+    .map(([id]) => id.slice(METADATA_COLUMN_ID_PREFIX.length));
+}
+
 /**
  * Keys offered as columns: every observed key, plus the top-level segment of
  * each dotted key, so `agent` shows `agent.tools`, `agent.steps`, … together.
