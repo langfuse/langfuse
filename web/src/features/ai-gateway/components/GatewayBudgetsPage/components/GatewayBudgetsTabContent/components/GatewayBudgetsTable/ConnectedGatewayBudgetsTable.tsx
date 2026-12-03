@@ -14,6 +14,8 @@ import { formatGatewayDefaultBudgetLabel } from "@/src/features/ai-gateway/compo
 import { GatewayResetBudgetDialogController } from "@/src/features/ai-gateway/components/GatewayResetBudgetDialogController/GatewayResetBudgetDialogController";
 import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { useHasEntitlement } from "@/src/features/entitlements/hooks";
+import { groupDialogHref } from "@/src/features/groups/groupDialogLink";
+import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewayEntityFilter } from "@/src/features/ai-gateway/hooks/useGatewayEntityFilter";
 import { useGatewayIngestionNavProjectId } from "@/src/features/ai-gateway/hooks/useGatewayIngestionNavProjectId";
@@ -78,6 +80,10 @@ export function ConnectedGatewayBudgetsTable({
     useSetGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
   const hasGroupsEntitlement = useHasEntitlement(GATEWAY_GROUPS_ENTITLEMENT);
+  const canReadGroups = useHasOrganizationAccess({
+    organizationId,
+    scope: "groups:read",
+  });
   const showUserFilter = canManageGateway && tab === "apiKeys";
   const showGroupFilter =
     canManageGateway &&
@@ -141,6 +147,11 @@ export function ConnectedGatewayBudgetsTable({
                     tab={tab}
                     data={toTableData(budgets)}
                     ingestionProjectId={ingestionProjectId}
+                    getGroupHref={
+                      hasGroupsEntitlement && canReadGroups
+                        ? (groupId) => groupDialogHref(organizationId, groupId)
+                        : undefined
+                    }
                     onRowClick={handleRowClick}
                     selectColumn={{
                       ...selectActionColumn,

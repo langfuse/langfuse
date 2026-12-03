@@ -73,6 +73,8 @@ type GatewayBudgetsTableProps = Pick<
   ) => void;
   /** Configured ingestion project the user can open; hides "Show traces" when absent. */
   ingestionProjectId?: string | null;
+  /** Link to a group's settings detail dialog; hides "View group" when absent. */
+  getGroupHref?: (groupId: string) => string;
   /** Right of the search and filter, e.g. the default budget. */
   toolbarActions?: TableCardProps<GatewayBudgetRow>["toolbarActions"];
 };
@@ -341,6 +343,7 @@ export function GatewayBudgetsTable({
   onEditBudget,
   onResetBudget,
   ingestionProjectId,
+  getGroupHref,
   toolbarActions,
 }: GatewayBudgetsTableProps) {
   const copy = copyByTab[tab];
@@ -392,6 +395,17 @@ export function GatewayBudgetsTable({
             : { reason: "This group has no custom member default to reset." },
           onClick: () => onResetBudget(row, "GROUP_MEMBER_DEFAULT"),
         },
+        ...(getGroupHref
+          ? [
+              {
+                id: "viewGroup",
+                type: "item" as const,
+                title: "View group",
+                icon: Users,
+                href: getGroupHref(row.subjectId),
+              },
+            ]
+          : []),
       ];
     }
 
