@@ -131,20 +131,26 @@ function MediaFilePreview({
 }
 
 /**
- * Keeps the image on the URL it loaded from while only its signature changes.
- * A renewed signed URL would download the whole image again, although a loaded
- * `<img>` makes no further requests. It starts loading on mount.
+ * Follows the latest URL until the image has loaded, then keeps it on the URL
+ * it loaded from while only the signature changes. A renewed signed URL would
+ * download the whole image again, although a loaded `<img>` makes no further
+ * requests. An image that has not loaded yet (it loads lazily) needs the
+ * latest URL, because the one it started with may have expired.
  */
 function ImagePreview({
   src,
   fileName,
   compactImageWidth,
 }: Omit<MediaFilePreviewProps, "fileType">) {
-  const [loadedSrc, setLoadedSrc] = useState(src);
-  if (withoutQuery(src) !== withoutQuery(loadedSrc)) setLoadedSrc(src);
+  const [loadedSrc, setLoadedSrc] = useState<string>();
+  const shownSrc =
+    loadedSrc && withoutQuery(loadedSrc) === withoutQuery(src)
+      ? loadedSrc
+      : src;
   return (
     <ResizableImage
-      src={loadedSrc}
+      src={shownSrc}
+      onLoad={() => setLoadedSrc(shownSrc)}
       alt={fileName}
       isDefaultVisible={true}
       shouldValidateImageSource={false}
