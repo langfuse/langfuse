@@ -6,7 +6,7 @@ import {
   EVERYONE_TARGET_OPTION,
   GROUP_TARGET_PREFIX,
   USER_TARGET_PREFIX,
-} from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
+} from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import { assertUnreachable } from "@/src/utils/types";
 
 type GatewayTargetAssignment =

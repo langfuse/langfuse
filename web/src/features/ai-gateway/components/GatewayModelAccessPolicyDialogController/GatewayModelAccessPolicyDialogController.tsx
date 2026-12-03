@@ -2,8 +2,8 @@ import { type ReactNode } from "react";
 
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { GatewayBulkGuardrailTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkGuardrailTargetsDialog/GatewayBulkGuardrailTargetsDialog";
-import type { GatewayEveryoneOptionOverride } from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
+import { GatewayBulkTargetsDialog } from "@/src/features/ai-gateway/components/GatewayBulkTargetsDialog/GatewayBulkTargetsDialog";
+import type { GatewayEveryoneOptionOverride } from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import {
   GatewayModelAccessPolicyFormDialog,
   type GatewayModelAccessPolicyFormValues,
@@ -13,8 +13,8 @@ import { assignmentsToTargetOptions } from "@/src/features/ai-gateway/fns/assign
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { targetOptionsToAssignments } from "@/src/features/ai-gateway/fns/targetOptionsToAssignments";
 import { useGatewayEnabledModels } from "@/src/features/ai-gateway/hooks/useGatewayEnabledModels";
-import { useGatewayGuardrailTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayGuardrailTargetPicker";
 import { useGatewayPricedModels } from "@/src/features/ai-gateway/hooks/useGatewayPricedModels";
+import { useGatewayTargetPicker } from "@/src/features/ai-gateway/hooks/useGatewayTargetPicker";
 import { useInvalidateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/hooks/useInvalidateGatewayModelAccessPolicies";
 import type { GatewayModelAccessPolicyRow } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import {
@@ -184,7 +184,7 @@ function PolicyDialogContent({
     enabled: isOpen && needsModels && nonBilledModels.length > 0,
     silentErrorToast: true,
   });
-  const targetPicker = useGatewayGuardrailTargetPicker(organizationId, isOpen);
+  const targetPicker = useGatewayTargetPicker(organizationId, isOpen);
   const everyoneOption = buildEveryoneOption(state, defaultPolicyId);
 
   if (state.mode === "bulkTargets") {
@@ -205,7 +205,7 @@ function PolicyDialogContent({
     };
 
     return (
-      <GatewayBulkGuardrailTargetsDialog
+      <GatewayBulkTargetsDialog
         selectedCount={state.selectedCount}
         initialTargets={
           state.initialAssignments

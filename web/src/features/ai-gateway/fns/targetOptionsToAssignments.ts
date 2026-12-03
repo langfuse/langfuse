@@ -4,7 +4,7 @@ import {
   EVERYONE_TARGET_VALUE,
   GROUP_TARGET_PREFIX,
   USER_TARGET_PREFIX,
-} from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
+} from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import type { GatewayGuardrailAssignmentInput } from "@/src/features/ai-gateway/types/gatewayGuardrail";
 
 export function targetOptionsToAssignments(

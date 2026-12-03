@@ -46,9 +46,9 @@ import { DecisionModelGuardrailFields } from "@/src/features/ai-gateway/componen
 import { DecisionModelGuardrailTestPanel } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/DecisionModelGuardrailTestPanel/DecisionModelGuardrailTestPanel";
 import { GatewayGuardrailTestInput } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/components/GatewayGuardrailFormDialog/components/GatewayGuardrailTestInput/GatewayGuardrailTestInput";
 import {
-  GatewayGuardrailTargetsInput,
-  type GatewayGuardrailTargetPicker,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
+  GatewayTargetsInput,
+  type GatewayTargetPicker,
+} from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { toRegexPreviewConfig } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/fns/toRegexPreviewConfig";
 import type { GatewayDecisionModelConnectionsState } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/hooks/useGatewayDecisionModelConnections";
 import {
@@ -409,7 +409,7 @@ export type GatewayGuardrailFormDialogProps = {
   decisionModelConnections?: GatewayDecisionModelConnectionsState;
   gatewayModelsHref?: string;
   regexPreview?: RegexPreviewControl;
-  targetPicker: GatewayGuardrailTargetPicker;
+  targetPicker: GatewayTargetPicker;
   isSubmitting: boolean;
   errorMessage: string | null;
   onContactSupport?: (reason?: GatewayGuardrailsLimitFeedbackReason) => void;
@@ -989,7 +989,7 @@ export function GatewayGuardrailFormDialog({
 
             <FormField control={form.control} name="targets" label="Applies to">
               {({ id, inputDescribedById, error, value, onChange }) => (
-                <GatewayGuardrailTargetsInput
+                <GatewayTargetsInput
                   id={id}
                   describedById={inputDescribedById}
                   value={value}

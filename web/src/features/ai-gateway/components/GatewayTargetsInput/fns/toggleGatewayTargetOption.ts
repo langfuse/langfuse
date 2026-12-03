@@ -1,20 +1,19 @@
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import {
-  EVERYONE_TARGET_OPTION,
-  EVERYONE_TARGET_VALUE,
-} from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
+import { EVERYONE_TARGET_VALUE } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 
 /**
  * Enforces mutual exclusivity between Everyone (`ORGANIZATION`) and specific
- * users or API keys.
+ * groups, users, or API keys.
  */
-export function toggleGuardrailTargetOption(
+export function toggleGatewayTargetOption(
   current: readonly AsyncAutocompleteOption[],
   option: AsyncAutocompleteOption,
 ): AsyncAutocompleteOption[] {
   const isSelected = current.some((item) => item.value === option.value);
   if (option.value === EVERYONE_TARGET_VALUE) {
-    return isSelected ? [] : [EVERYONE_TARGET_OPTION];
+    return isSelected
+      ? []
+      : [{ value: option.value, label: option.label, icon: option.icon }];
   }
   const withoutEveryone = current.filter(
     (item) => item.value !== EVERYONE_TARGET_VALUE,

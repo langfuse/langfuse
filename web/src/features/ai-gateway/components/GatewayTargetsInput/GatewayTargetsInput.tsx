@@ -4,10 +4,10 @@ import {
   AsyncAutocompleteInput,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
-import { toggleGuardrailTargetOption } from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/fns/toggleGuardrailTargetOption";
+import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
+import { toggleGatewayTargetOption } from "@/src/features/ai-gateway/components/GatewayTargetsInput/fns/toggleGatewayTargetOption";
 
-export type GatewayGuardrailTargetPicker = {
+export type GatewayTargetPicker = {
   options: AsyncAutocompleteOption[];
   search: string;
   onSearchChange: (value: string) => void;
@@ -21,12 +21,12 @@ export type GatewayEveryoneOptionOverride = {
   secondaryLabel?: string;
 };
 
-export type GatewayGuardrailTargetsInputProps = {
+export type GatewayTargetsInputProps = {
   id?: string;
   describedById?: string;
   value: AsyncAutocompleteOption[];
   onChange: (value: AsyncAutocompleteOption[]) => void;
-  picker: GatewayGuardrailTargetPicker;
+  picker: GatewayTargetPicker;
   everyoneOption?: GatewayEveryoneOptionOverride;
   error?: boolean;
   disabled?: boolean;
@@ -37,7 +37,7 @@ export type GatewayGuardrailTargetsInputProps = {
  * (`ORGANIZATION`), or specific groups, users, and gateway API keys. Selecting
  * Everyone clears individual targets and vice versa.
  */
-export function GatewayGuardrailTargetsInput({
+export function GatewayTargetsInput({
   id,
   describedById,
   value,
@@ -46,7 +46,7 @@ export function GatewayGuardrailTargetsInput({
   everyoneOption,
   error,
   disabled,
-}: GatewayGuardrailTargetsInputProps) {
+}: GatewayTargetsInputProps) {
   const resolvedEveryoneOption = useMemo<AsyncAutocompleteOption>(
     () => ({
       ...EVERYONE_TARGET_OPTION,
@@ -76,7 +76,7 @@ export function GatewayGuardrailTargetsInput({
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
     picker.onSearchChange("");
-    onChange(toggleGuardrailTargetOption(value, option));
+    onChange(toggleGatewayTargetOption(value, option));
   };
 
   const supportsGroups = picker.supportsGroups ?? true;

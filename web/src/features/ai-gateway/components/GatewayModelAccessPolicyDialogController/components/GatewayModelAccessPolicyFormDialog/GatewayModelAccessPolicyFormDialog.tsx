@@ -12,10 +12,10 @@ import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import {
-  GatewayGuardrailTargetsInput,
+  GatewayTargetsInput,
   type GatewayEveryoneOptionOverride,
-  type GatewayGuardrailTargetPicker,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailTargetsInput/GatewayGuardrailTargetsInput";
+  type GatewayTargetPicker,
+} from "@/src/features/ai-gateway/components/GatewayTargetsInput/GatewayTargetsInput";
 import { ModelPatternsInput } from "@/src/features/ai-gateway/components/ModelPatternsInput/ModelPatternsInput";
 import {
   GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
@@ -84,7 +84,7 @@ export type GatewayModelAccessPolicyFormDialogProps = {
   enabledModels: GatewayEnabledModels | undefined;
   /** Priced model IDs for non-billed-cost providers; used when `onlyPricedModels` is enabled. */
   pricedModels?: ReadonlySet<string>;
-  targetPicker: GatewayGuardrailTargetPicker;
+  targetPicker: GatewayTargetPicker;
   everyoneOption?: GatewayEveryoneOptionOverride;
   isSubmitting: boolean;
   errorMessage: string | null;
@@ -249,7 +249,7 @@ export function GatewayModelAccessPolicyFormDialog({
 
           <FormField control={form.control} name="targets" label="Applies to">
             {({ id, inputDescribedById, error, value, onChange }) => (
-              <GatewayGuardrailTargetsInput
+              <GatewayTargetsInput
                 id={id}
                 describedById={inputDescribedById}
                 value={value}

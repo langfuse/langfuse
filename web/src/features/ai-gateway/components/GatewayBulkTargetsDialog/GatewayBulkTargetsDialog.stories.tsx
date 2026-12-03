@@ -5,11 +5,11 @@ import { KeyRound, User, Users } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
+import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/gatewayTargetConstants";
 import {
-  GatewayBulkGuardrailTargetsDialog,
-  type GatewayBulkGuardrailTargetsDialogProps,
-} from "./GatewayBulkGuardrailTargetsDialog";
+  GatewayBulkTargetsDialog,
+  type GatewayBulkTargetsDialogProps,
+} from "./GatewayBulkTargetsDialog";
 
 const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
   {
@@ -33,10 +33,7 @@ const TARGET_OPTIONS: AsyncAutocompleteOption[] = [
 ];
 
 function StoryBulkTargetsDialog(
-  props: Omit<
-    GatewayBulkGuardrailTargetsDialogProps,
-    "targetPicker" | "onSubmit"
-  >,
+  props: Omit<GatewayBulkTargetsDialogProps, "targetPicker" | "onSubmit">,
 ) {
   const [search, setSearch] = useState("");
   const needle = search.trim().toLowerCase();
@@ -49,7 +46,7 @@ function StoryBulkTargetsDialog(
     : TARGET_OPTIONS;
 
   return (
-    <GatewayBulkGuardrailTargetsDialog
+    <GatewayBulkTargetsDialog
       {...props}
       targetPicker={{
         options,
