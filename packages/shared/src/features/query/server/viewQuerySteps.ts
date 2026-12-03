@@ -56,7 +56,7 @@ import {
   isFilterColumnType,
   type CompatibleFilterType,
   type FilterColumnType,
-} from "../../../server/queries/clickhouse-sql/filterTypeCompatibility";
+} from "../../../server/clickhouse/filterTypeCompatibility";
 
 export type AppliedDimensionType = {
   /** The dimension's key in the view. */
@@ -532,14 +532,13 @@ export function withRequiredDimensions(
 
 /**
  * Throws `InvalidRequestError` for a filter whose type the view's column
- * does not take. Metadata takes `stringObject`, and also `numberObject`
- * with `numericMetadata`, a per-view choice: only the v2 observations view
- * sets it, the v2 traces view deliberately does not.
+ * does not take. Metadata takes `stringObject`, and `numberObject` unless
+ * `numericMetadata` is false, which rejects it.
  */
 export function validateFilters(
   filters: z.infer<typeof queryModel>["filters"],
   view: ViewDeclarationType,
-  { numericMetadata = false }: { numericMetadata?: boolean } = {},
+  { numericMetadata = true }: { numericMetadata?: boolean } = {},
 ) {
   for (const filter of filters) {
     const column = classifyFilterColumn(view, filter.column);

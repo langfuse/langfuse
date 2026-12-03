@@ -5,6 +5,7 @@ import {
   Pencil,
   Trash2,
   User,
+  Users,
 } from "@langfuse/icons";
 
 import { TableCard } from "@/src/components/TableCard/TableCard";
@@ -124,6 +125,13 @@ const appliesToColumn = createBadgeListTableColumn<
           key: assignment.id,
           value: assignment.label,
           icon: Globe,
+          variant: "secondary",
+        };
+      case "GROUP":
+        return {
+          key: assignment.id,
+          value: assignment.label ?? "Group",
+          icon: Users,
           variant: "secondary",
         };
       case "USER":

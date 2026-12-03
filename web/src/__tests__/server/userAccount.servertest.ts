@@ -10,7 +10,10 @@ import { OrganizationId, SystemRoleId, UserId } from "@langfuse/shared/rbac";
 import { env } from "@/src/env.mjs";
 import { appRouter } from "@/src/server/api/root";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
-import { getFeaturePreviewOptOutFlag } from "@/src/features/feature-flags/utils";
+import {
+  canAuthorDashboardBlocks,
+  getFeaturePreviewOptOutFlag,
+} from "@/src/features/feature-flags/utils";
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 import { getSessionLoginAt } from "@/src/features/auth/lib/sessionExpiration";
 import { getAuthOptions } from "@/src/server/auth";
@@ -92,6 +95,58 @@ describe("userAccountRouter.setFeaturePreviewEnabled", () => {
       getFeaturePreviewOptOutFlag("traceTranscriptEvals"),
     ]);
   });
+
+  it.each([
+    { emailDomain: "example.com", cloudRegion: undefined },
+    { emailDomain: "clickhouse.com", cloudRegion: "DEV" },
+  ])(
+    "persists dashboard opt-in independently of Internal view ($emailDomain)",
+    async ({ emailDomain, cloudRegion }) => {
+      const account = await createCaller({ emailDomain, featureFlags: [] });
+      (env as any).NEXT_PUBLIC_LANGFUSE_CLOUD_REGION = cloudRegion;
+      const sessionCallback = await getSessionCallback();
+      const refreshed = async () => {
+        const session = await sessionCallback({
+          session: account.session,
+          token: {
+            sub: account.userId,
+            email: account.session.user!.email,
+            loginAt: Date.now(),
+          },
+        });
+        return {
+          session,
+          account: appRouter.createCaller({
+            ...createInnerTRPCContext({ session, headers: {} }),
+            prisma,
+          }).userAccount,
+        };
+      };
+      const fresh = await refreshed();
+      expect(canAuthorDashboardBlocks(fresh.session)).toBe(false);
+      await fresh.account.setFeaturePreviewEnabled({
+        flag: "dashboardWidgets",
+        enabled: true,
+      });
+      const enabled = await refreshed();
+      expect(canAuthorDashboardBlocks(enabled.session)).toBe(true);
+      await enabled.account.setViewMode({ mode: "EXTERNAL" });
+      const external = await refreshed();
+      expect(canAuthorDashboardBlocks(external.session)).toBe(true);
+      await external.account.setFeaturePreviewEnabled({
+        flag: "dashboardWidgets",
+        enabled: false,
+      });
+      expect(canAuthorDashboardBlocks((await refreshed()).session)).toBe(false);
+      expect(
+        (await prisma.user.findUniqueOrThrow({ where: { id: account.userId } }))
+          .featureFlags,
+      ).toEqual([
+        getFeaturePreviewOptOutFlag(INTERNAL_FEATURE_FLAG),
+        getFeaturePreviewOptOutFlag("dashboardWidgets"),
+      ]);
+    },
+  );
 
   it("enables a preview, leaving other flags intact", async () => {
     const { caller, userId } = await createCaller({

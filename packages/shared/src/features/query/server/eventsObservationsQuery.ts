@@ -94,7 +94,6 @@ export const eventsObservationsAstView = defineAstView<
   ObservationsPlan
 >({
   serves: [eventsObservationsView],
-  numericMetadata: true,
   lowerFilter: lowerObservationsFilter,
   plan: (input) => ({
     pairDimension: pairExpandDimension(input.dimensions),

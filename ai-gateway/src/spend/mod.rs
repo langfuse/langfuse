@@ -56,6 +56,9 @@ pub(crate) enum SpendLimitScope {
     /// Caps the key owner's spend across all their keys in the organization.
     /// Its counter is keyed by the limit, so every key of the user adds to it.
     User,
+    /// Caps the combined spend of all members of a group, so every member's
+    /// keys add to the one counter of the limit.
+    Group,
     /// Caps the organization's spend across all its keys, so every key adds to
     /// the one counter of the limit.
     Organization,
@@ -66,6 +69,7 @@ impl SpendLimitScope {
         match self {
             Self::ApiKey => "This API key",
             Self::User => "This key's user",
+            Self::Group => "A group this user belongs to",
             Self::Organization => "This organization",
         }
     }
@@ -164,6 +168,11 @@ impl SpendLimits {
             )));
         }
         let attribution = context.attribution();
+        let group_limit_ids = limits
+            .iter()
+            .filter(|limit| limit.scope == SpendLimitScope::Group)
+            .map(|limit| limit.id.clone())
+            .collect();
         Ok(Some(SpendRecording {
             store: Arc::clone(store),
             tasks: Arc::clone(&self.tasks),
@@ -172,6 +181,7 @@ impl SpendLimits {
             project_id: attribution.project_id().map(|id| id.as_str().to_owned()),
             user_id: attribution.user_id().map(str::to_owned),
             limits: usage.iter().map(LimitUsage::counted).collect(),
+            group_limit_ids,
             model,
             alerts,
         }))
@@ -348,11 +358,16 @@ pub(crate) struct SpendRecording {
     /// The key's owner; absent for keys not bound to a user.
     user_id: Option<String>,
     limits: Vec<CountedLimit>,
+    /// Shared group budget IDs checked on this request, stamped into generation metadata.
+    group_limit_ids: Vec<String>,
     model: ModelWithPrices,
     alerts: Option<SpendAlerts>,
 }
 
 impl SpendRecording {
+    pub(crate) fn group_limit_ids(&self) -> &[String] {
+        &self.group_limit_ids
+    }
     /// Price the finished generation and add it to the counters in the background.
     /// `metadata` is the generation's metadata as ingestion stores it, so metadata
     /// pricing-tier conditions match the tier ingestion will charge. Returns the

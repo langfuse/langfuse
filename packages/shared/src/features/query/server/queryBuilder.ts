@@ -1,5 +1,5 @@
 import { type z } from "zod";
-import { shouldSkipScoresDedup } from "../../../server/queries/clickhouse-sql/query-options";
+import { shouldSkipScoresDedup } from "../../../server/clickhouse/queryOptions";
 import {
   type QueryType,
   type ViewDeclarationType,
