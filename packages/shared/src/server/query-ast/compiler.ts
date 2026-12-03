@@ -142,7 +142,9 @@ const DATE_WRAPPER_FNS = new Set([
 
 // Interning key for a bound value: equal keys share one placeholder within a
 // compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
-// → `t:["b",2]` bind as two placeholders.
+// → `t:["b",2]` bind as two placeholders. A Map value keys by its entries in
+// the order the client writes them, so `{ k: "a" }` → `m:[["string:k","string:a"]]`
+// and `{ k: "b" }` bind as two, as do `{ a, b }` and `{ b, a }`.
 function canonicalParamValue(value: unknown): string {
   if (value instanceof TypedParam) {
     return `typed:${canonicalParamValue(value.value)}`;
@@ -154,7 +156,30 @@ function canonicalParamValue(value: unknown): string {
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
   }
+  const entries = mapParamEntries(value);
+  if (entries) {
+    return `m:${JSON.stringify(
+      entries.map(([key, entry]) => [
+        canonicalParamValue(key),
+        canonicalParamValue(entry),
+      ]),
+    )}`;
+  }
   return `${typeof value}:${String(value)}`;
+}
+
+/**
+ * Entries of a value `@clickhouse/client` writes as a Map literal
+ * `{'k':'v'}`: a JS `Map`, or any other object, read by `Object.entries`.
+ */
+function mapParamEntries(
+  value: unknown,
+): ReadonlyArray<readonly [unknown, unknown]> | undefined {
+  if (value instanceof Map) return [...value.entries()];
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value);
+  }
+  return undefined;
 }
 
 // `DateTime('<zone>')`, the only `DateTime` bind type `BIND_TYPE` yields; not
