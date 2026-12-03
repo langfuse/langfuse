@@ -977,12 +977,19 @@
     color: hsl(var(--muted-foreground));
   }
 
+  /* Three dots in the corner: one dot, the other two are its shadows. */
   .react-resizable-handle::after {
     content: "";
-    width: 10px !important;
-    height: 10px !important;
-    border-right: 2px solid currentColor !important;
-    border-bottom: 2px solid currentColor !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 2px !important;
+    height: 2px !important;
+    border: 0 !important;
+    border-radius: 9999px;
+    background: currentColor;
+    box-shadow:
+      -5px 0 0 currentColor,
+      0 -5px 0 currentColor;
   }
 }
 
