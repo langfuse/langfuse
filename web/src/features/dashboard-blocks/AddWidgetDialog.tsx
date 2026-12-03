@@ -131,7 +131,7 @@ function ListCard({
     >
       <span
         className={cn(
-          "flex size-7 shrink-0 items-center justify-center rounded-md",
+          "flex size-9 shrink-0 items-center justify-center rounded-md",
           expanded ? "bg-muted" : "bg-background",
         )}
       >
