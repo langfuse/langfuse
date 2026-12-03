@@ -54,7 +54,6 @@ import { z } from "zod";
 import {
   LLMAdapter,
   PROMPT_LABELS_MAX_COUNT,
-  PROMPT_TAG_MAX_LENGTH,
   SkillVersionSchema,
 } from "@langfuse/shared";
 import { handleUpdateSkillLabels } from "@/src/features/mcp/server/skills/tools/updateSkillLabels";
@@ -1886,37 +1885,6 @@ describe("MCP Write Tools", () => {
   });
 
   describe("createTextPrompt tool", () => {
-    it("rejects new over-length tags but keeps stored ones", async () => {
-      const { context, projectId } = await createMcpTestSetup();
-      const promptName = `tag-length-${nanoid()}`;
-      const storedLongTag = "s".repeat(PROMPT_TAG_MAX_LENGTH + 1);
-
-      await createPromptInDb({
-        name: promptName,
-        prompt: "Test",
-        projectId,
-        tags: [storedLongTag],
-        version: 1,
-      });
-
-      await expect(
-        handleCreateTextPrompt(
-          {
-            name: promptName,
-            prompt: "Test",
-            tags: [storedLongTag, "n".repeat(PROMPT_TAG_MAX_LENGTH + 1)],
-          },
-          context,
-        ),
-      ).rejects.toThrow(/at most/);
-
-      const created = (await handleCreateTextPrompt(
-        { name: promptName, prompt: "Test", tags: [storedLongTag, "short"] },
-        context,
-      )) as { version: number };
-      expect(created.version).toBe(2);
-    });
-
     it("counts the latest label toward the label limit", async () => {
       const { context, projectId } = await createMcpTestSetup();
       const promptName = `create-label-limit-${nanoid()}`;

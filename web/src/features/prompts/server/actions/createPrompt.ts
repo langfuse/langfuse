@@ -17,7 +17,6 @@ import {
 import { type PrismaClient, Prisma } from "@langfuse/shared/src/db";
 import { removeLabelsFromPreviousPromptVersions } from "@/src/features/prompts/server/utils/updatePromptLabels";
 import { updatePromptTagsOnAllVersions } from "@/src/features/prompts/server/utils/updatePromptTags";
-import { assertPromptTagLengths } from "@/src/features/prompts/server/utils/validatePromptTags";
 import {
   PromptContentSchema,
   PromptService,
@@ -143,9 +142,6 @@ export const createPrompt = async ({
 
   // If tags are undefined, use the tags from the latest prompt version
   const finalTags = [...new Set(tags ?? latestPrompt?.tags ?? [])];
-  if (tags) {
-    assertPromptTagLengths(tags, latestPrompt?.tags ?? []);
-  }
   const newPromptId = uuidv4();
 
   const promptService = new PromptService(prisma, redis);

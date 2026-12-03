@@ -15,7 +15,6 @@ import {
   duplicateFolder,
 } from "../actions/createPrompt";
 import { checkHasProtectedLabels } from "../utils/checkHasProtectedLabels";
-import { assertPromptTagLengths } from "../utils/validatePromptTags";
 import {
   CommentObjectType,
   CreatePromptSchema,
@@ -1135,24 +1134,19 @@ export const promptRouter = createTRPCRouter({
         scope: "objects:tag",
       });
 
-      const storedTags =
-        (
-          await ctx.prisma.prompt.findFirst({
-            where: { projectId, name: promptName },
-            select: { tags: true },
-          })
-        )?.tags ?? [];
       // A prompt stored above the limit may shrink, but not grow.
-      if (
-        input.tags.length > PROMPT_TAGS_MAX_COUNT &&
-        input.tags.length > storedTags.length
-      ) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: PROMPT_TAGS_MAX_COUNT_ERROR,
+      if (input.tags.length > PROMPT_TAGS_MAX_COUNT) {
+        const current = await ctx.prisma.prompt.findFirst({
+          where: { projectId, name: promptName },
+          select: { tags: true },
         });
+        if (input.tags.length > (current?.tags.length ?? 0)) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: PROMPT_TAGS_MAX_COUNT_ERROR,
+          });
+        }
       }
-      assertPromptTagLengths(input.tags, storedTags);
 
       try {
         await auditLog({

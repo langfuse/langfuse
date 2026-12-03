@@ -14895,7 +14895,7 @@ components:
           nullable: true
           description: >-
             List of tags to apply to all versions of this prompt. At most 200
-            tags, each up to 36 characters.
+            tags.
         commitMessage:
           type: string
           nullable: true
@@ -14935,7 +14935,7 @@ components:
           nullable: true
           description: >-
             List of tags to apply to all versions of this prompt. At most 200
-            tags, each up to 36 characters.
+            tags.
         commitMessage:
           type: string
           nullable: true
