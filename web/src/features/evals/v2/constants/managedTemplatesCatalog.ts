@@ -1667,7 +1667,7 @@ Task text: {{task_text}}`,
             type: "noul",
             scoreName: "has_ungrounded_final_response",
             instructions:
-              "Does the final answer state a specific fact (number, date, name, status) that does not appear in, or contradicts, the tool outputs in the trace?",
+              "Does the final answer state a specific fact (number, date, name, status) that does not appear in, or contradicts, the tool outputs?",
           },
           {
             id: "has_tool_loop",
