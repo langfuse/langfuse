@@ -1,6 +1,7 @@
 import { findOrganizationModelPrices } from "@langfuse/shared/src/server";
 import { z } from "zod/v4";
 
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_BULK_DELETE,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_NAME_LENGTH,
@@ -16,6 +17,7 @@ import {
   GatewayModelAccessPolicyAssignmentsInputSchema,
   GatewayModelAccessPolicyPatternsSchema,
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import { hasEntitlement } from "@/src/features/entitlements/server/hasEntitlement";
 import { hasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import {
   createTRPCRouter,
@@ -93,6 +95,13 @@ export const gatewayModelAccessPolicyRouter = createTRPCRouter({
       return new GatewayModelAccessPolicyService(ctx.prisma).resolveForKey({
         organizationId: input.orgId,
         userId: ctx.session.user.id,
+        includeGroups: Boolean(
+          hasEntitlement({
+            entitlement: GATEWAY_GROUPS_ENTITLEMENT,
+            sessionUser: ctx.session.user,
+            orgId: input.orgId,
+          }),
+        ),
       });
     }),
 

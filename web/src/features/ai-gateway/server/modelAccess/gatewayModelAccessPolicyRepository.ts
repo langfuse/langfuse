@@ -67,7 +67,9 @@ export class GatewayModelAccessPolicyRepository {
     organizationId: string;
     apiKeyId?: string | null;
     userId: string | null;
+    includeGroups?: boolean;
   }) {
+    const includeGroups = params.includeGroups ?? true;
     return this.prisma.gatewayModelAccessPolicy.findMany({
       where: {
         organizationId: params.organizationId,
@@ -79,20 +81,24 @@ export class GatewayModelAccessPolicyRepository {
               ...(params.userId
                 ? [
                     { userId: params.userId },
-                    {
-                      scope: "GROUP" as const,
-                      group: {
-                        orgId: params.organizationId,
-                        members: {
-                          some: {
-                            organizationMembership: {
+                    ...(includeGroups
+                      ? [
+                          {
+                            scope: "GROUP" as const,
+                            group: {
                               orgId: params.organizationId,
-                              userId: params.userId,
+                              members: {
+                                some: {
+                                  organizationMembership: {
+                                    orgId: params.organizationId,
+                                    userId: params.userId,
+                                  },
+                                },
+                              },
                             },
                           },
-                        },
-                      },
-                    },
+                        ]
+                      : []),
                   ]
                 : []),
             ],
@@ -359,19 +365,21 @@ export class GatewayModelAccessPolicyRepository {
     const exclude = `-${include}`;
     await tx.$executeRaw`
       UPDATE gateway_model_access_policies AS p
-      SET allowed_models = (
-        SELECT jsonb_agg(
-          CASE
-            WHEN lower(left(e.pattern, char_length(${include}::text))) = lower(${include}::text)
-              THEN ${`${params.name}:`}::text || substr(e.pattern, char_length(${include}::text) + 1)
-            WHEN lower(left(e.pattern, char_length(${exclude}::text))) = lower(${exclude}::text)
-              THEN ${`-${params.name}:`}::text || substr(e.pattern, char_length(${exclude}::text) + 1)
-            ELSE e.pattern
-          END
-          ORDER BY e.position
-        )
-        FROM jsonb_array_elements_text(p.allowed_models) WITH ORDINALITY AS e(pattern, position)
-      )
+      SET
+        allowed_models = (
+          SELECT jsonb_agg(
+            CASE
+              WHEN lower(left(e.pattern, char_length(${include}::text))) = lower(${include}::text)
+                THEN ${`${params.name}:`}::text || substr(e.pattern, char_length(${include}::text) + 1)
+              WHEN lower(left(e.pattern, char_length(${exclude}::text))) = lower(${exclude}::text)
+                THEN ${`-${params.name}:`}::text || substr(e.pattern, char_length(${exclude}::text) + 1)
+              ELSE e.pattern
+            END
+            ORDER BY e.position
+          )
+          FROM jsonb_array_elements_text(p.allowed_models) WITH ORDINALITY AS e(pattern, position)
+        ),
+        updated_at = CURRENT_TIMESTAMP
       WHERE p.organization_id = ${params.organizationId}
         AND jsonb_typeof(p.allowed_models) = 'array'
         AND EXISTS (

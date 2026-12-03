@@ -126,15 +126,15 @@ export function ManagedProvidersTab({
           orgAccess.patterns ?? null,
         )
       : undefined;
-  const getModelCount = (connectionId: string) =>
+  const isPriceSourcePending = modelPrices.canReadOrganizationModels
+    ? modelPrices.isPending
+    : fallbackPricedModels.isPending;
+  const isCountLoading =
     catalog.isPending ||
     orgAccess.isPending ||
-    (needsPricesForCount &&
-      (modelPrices.canReadOrganizationModels
-        ? modelPrices.isPending
-        : fallbackPricedModels.isPending))
-      ? "loading"
-      : modelCounts[connectionId];
+    (needsPricesForCount && isPriceSourcePending);
+  const getModelCount = (connectionId: string) =>
+    isCountLoading ? "loading" : modelCounts[connectionId];
 
   return (
     <ProviderDialogController

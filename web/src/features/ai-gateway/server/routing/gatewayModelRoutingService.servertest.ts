@@ -230,4 +230,21 @@ describe("GatewayModelRoutingService", () => {
       });
     },
   );
+
+  it("prefers a directly allowed connection over a needs_price connection for bare models", () => {
+    const connections = [
+      { id: "openai-a", name: "openai-a", provider: "OPENAI" },
+      { id: "openai-b", name: "openai-b", provider: "OPENAI" },
+    ] as const;
+
+    expect(
+      routingService.resolve("gpt-unpriced", connections, undefined, null, [
+        { allowedModels: ["*"], onlyPricedModels: true },
+        { allowedModels: ["openai-b:*"], onlyPricedModels: false },
+      ]),
+    ).toEqual({
+      connection: connections[1],
+      providerModel: "gpt-unpriced",
+    });
+  });
 });

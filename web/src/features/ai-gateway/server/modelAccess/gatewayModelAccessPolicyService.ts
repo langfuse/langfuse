@@ -14,6 +14,7 @@ import {
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { parseGatewayAllowedModels } from "@/src/features/ai-gateway/fns/parseGatewayAllowedModels";
 import { normalizeAndValidateGatewayTargetAssignments } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
 import { invalidateGatewayResolveCacheForOrganization } from "@/src/features/ai-gateway/server/resolve/gatewayResolveCache";
@@ -60,6 +61,7 @@ export class GatewayModelAccessPolicyService {
     organizationId: string;
     apiKeyId?: string | null;
     userId: string | null;
+    includeGroups?: boolean;
   }): Promise<GatewayEffectiveModelAccessPolicy[]> {
     const policies = await this.repository.findAssigned(params);
     const specificPolicies = policies.filter(
@@ -135,7 +137,10 @@ export class GatewayModelAccessPolicyService {
     for (const policy of policies) {
       if (!isOrgWidePolicy(policy)) continue;
       const patterns = toStoredPatterns(policy.allowedModels);
-      if (patterns.length === 0) continue;
+      // Only extend policies whose include patterns are all pinned to literal
+      // connection prefixes (the backfilled `conn:model` / `conn:*` shape);
+      // leave cross-connection globs like `*gpt-4o-mini*` untouched.
+      if (!areAllIncludesConnectionPinned(patterns)) continue;
       if (compileGatewayModelAccessPolicies([patterns]).matches(probeSlug))
         continue;
       const next = appendUniquePatterns(patterns, [wildcard]);
@@ -528,6 +533,19 @@ function isOrgWidePolicy(policy: {
   return policy.assignments.some(
     (assignment) => assignment.scope === "ORGANIZATION",
   );
+}
+
+function areAllIncludesConnectionPinned(patterns: readonly string[]): boolean {
+  let hasInclude = false;
+  for (const pattern of patterns) {
+    if (pattern.length === 0 || isGatewayModelExcludePattern(pattern)) continue;
+    hasInclude = true;
+    const colon = pattern.indexOf(":");
+    if (colon <= 0 || pattern.slice(0, colon).includes("*")) {
+      return false;
+    }
+  }
+  return hasInclude;
 }
 
 function appendUniquePatterns(

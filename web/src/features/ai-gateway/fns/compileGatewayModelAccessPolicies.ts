@@ -10,7 +10,7 @@ export type GatewayModelAccessPolicyMatcherInput =
 
 type GatewayModelAccessPolicyVerdict = "allowed" | "denied" | "needs_price";
 
-type GatewayModelAccessPolicyMatcher = {
+export type GatewayModelAccessPolicyMatcher = {
   /** Whether `modelSlug` is allowed; `onlyPricedModels` policies require `options.isPriced !== false`. */
   matches: (modelSlug: string, options?: { isPriced?: boolean }) => boolean;
   /** Classifies `modelSlug` as allowed, denied, or needing a price lookup (`needs_price`). */

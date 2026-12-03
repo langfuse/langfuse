@@ -22,9 +22,15 @@ const originalEnv = {
   LANGFUSE_AI_GATEWAY_DEPLOYED: env.LANGFUSE_AI_GATEWAY_DEPLOYED,
 };
 
-const createOrganization = async () => {
+const createOrganization = async (
+  cloudConfig: { plan: string } | undefined = { plan: "Enterprise" },
+) => {
   const organization = await prisma.organization.create({
-    data: { id: randomUUID(), name: "Model access policy test" },
+    data: {
+      id: randomUUID(),
+      name: "Model access policy test",
+      ...(cloudConfig ? { cloudConfig } : {}),
+    },
   });
   organizationIds.push(organization.id);
   return organization.id;
@@ -400,7 +406,7 @@ describe("AI Gateway model access policies", () => {
       }),
     ).rejects.toThrow("Model is not allowed for this provider connection");
 
-    await adminCaller.aiGateway.modelAccessPolicies.create({
+    const basicPolicy = await adminCaller.aiGateway.modelAccessPolicies.create({
       orgId,
       name: "Basic",
       allowedModels: ["openai-old:gpt-4o*"],
@@ -415,6 +421,20 @@ describe("AI Gateway model access policies", () => {
       name: "openai-new",
       session: createAdminSession(orgId, admin.id),
     });
+
+    // Connection rename must bump updatedAt so dialogs opened before the rename fail on save.
+    await expect(
+      adminCaller.aiGateway.modelAccessPolicies.update({
+        orgId,
+        id: basicPolicy.id,
+        name: "Basic",
+        allowedModels: ["openai-old:gpt-4o*"],
+        expectedUpdatedAt: basicPolicy.updatedAt,
+        assignments: [{ scope: "USER", userId: member.id }],
+      }),
+    ).rejects.toThrow(
+      "This policy changed while the dialog was open. Reload and try again.",
+    );
 
     await expect(
       authenticator.authenticateRequest({
@@ -647,5 +667,36 @@ describe("AI Gateway model access policies", () => {
         model: "openai-a:ft:gpt-4o:custom",
       }),
     ).resolves.toMatchObject({ providerModel: "ft:gpt-4o:custom" });
+
+    // Cross-connection globs like `*gpt-4o-mini*` must NOT be widened with `<conn>:*` on new connections.
+    await adminCaller.aiGateway.modelAccessPolicies.update({
+      orgId,
+      id: defaultPolicy.id,
+      name: defaultPolicy.name,
+      allowedModels: ["*gpt-4o-mini*"],
+      onlyPricedModels: false,
+      assignments: [{ scope: "ORGANIZATION" }],
+    });
+    const connC = await providerService.create({
+      organizationId: orgId,
+      name: "openai-c",
+      provider: "OPENAI",
+      credential: "sk-test-3",
+      session: adminSession,
+    });
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: `${connC.name}:gpt-4o-mini`,
+      }),
+    ).resolves.toMatchObject({ providerModel: "gpt-4o-mini" });
+    await expect(
+      authenticator.authenticateRequest({
+        fastHashedSecretKey: defaultKey.fastHashedSecretKey,
+        apiFormat: "openai.responses",
+        model: `${connC.name}:o3-pro`,
+      }),
+    ).rejects.toThrow("Model is not allowed for this provider connection");
   });
 });

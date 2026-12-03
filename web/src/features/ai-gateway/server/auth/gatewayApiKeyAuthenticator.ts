@@ -89,12 +89,15 @@ export class GatewayApiKeyAuthenticator {
     deferModelPriceCheck?: boolean;
   }): Promise<GatewayApiKeyAuthContext> {
     const context = await this.authenticateKey(params);
+    const policyMatcher = compileGatewayModelAccessPolicies(
+      context.modelAccessPolicies,
+    );
     const route = this.modelRoutingService.resolve(
       params.model,
       context.connections,
       params.apiFormat,
       context.keyAllowedModels,
-      context.modelAccessPolicies,
+      policyMatcher,
     );
     if (!route) {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
@@ -114,9 +117,7 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
-      const policyVerdict = compileGatewayModelAccessPolicies(
-        context.modelAccessPolicies,
-      ).evaluate(slug);
+      const policyVerdict = policyMatcher.evaluate(slug);
       if (policyVerdict === "denied") {
         throw new GatewayControlPlaneError(
           "Model is not allowed for this provider connection",
@@ -275,6 +276,7 @@ export class GatewayApiKeyAuthenticator {
         organizationId,
         apiKeyId: row.id,
         userId: row.userId,
+        includeGroups: hasGroupsEntitlement,
       }),
       // Any organization key may call the gateway when its roles grant
       // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.

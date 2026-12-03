@@ -1,5 +1,6 @@
 import {
   compileGatewayModelAccessPolicies,
+  type GatewayModelAccessPolicyMatcher,
   type GatewayModelAccessPolicyMatcherInput,
 } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
@@ -14,8 +15,9 @@ export class GatewayModelRoutingService {
     apiFormat?: GatewayApiFormat,
     /** The calling key's model patterns; implicit routing skips connections they deny. */
     keyAllowedModels: readonly string[] | null = null,
-    /** Matched model access policies for the caller; implicit routing skips connections they deny. */
+    /** Matched model access policies (or pre-compiled matcher); implicit routing prefers directly allowed connections. */
     policyPatterns:
+      | GatewayModelAccessPolicyMatcher
       | readonly GatewayModelAccessPolicyMatcherInput[]
       | null = null,
   ): { connection: Connection | null; providerModel: string } | null {
@@ -78,27 +80,41 @@ export class GatewayModelRoutingService {
   }
 }
 
+function toPolicyMatcher(
+  input:
+    | GatewayModelAccessPolicyMatcher
+    | readonly GatewayModelAccessPolicyMatcherInput[]
+    | null,
+): GatewayModelAccessPolicyMatcher {
+  if (input !== null && "evaluate" in input) return input;
+  return compileGatewayModelAccessPolicies(input);
+}
+
 function findImplicitConnection<Connection extends GatewayRouteConnection>(
   model: string,
   connections: readonly Connection[],
   provider: "OPENAI" | "ANTHROPIC",
   keyAllowedModels: readonly string[] | null,
-  policyPatterns: readonly GatewayModelAccessPolicyMatcherInput[] | null,
+  policyPatterns:
+    | GatewayModelAccessPolicyMatcher
+    | readonly GatewayModelAccessPolicyMatcherInput[]
+    | null,
 ) {
   let firstProviderConnection: Connection | null = null;
-  const policyMatcher = compileGatewayModelAccessPolicies(policyPatterns);
+  let firstNeedsPriceConnection: Connection | null = null;
+  const policyMatcher = toPolicyMatcher(policyPatterns);
   for (const connection of connections) {
     if (connection.provider !== provider) continue;
     if (!firstProviderConnection) firstProviderConnection = connection;
     const slug = formatGatewayModelSlug(connection.name, model);
-    if (
-      matchesGatewayModelPatterns(keyAllowedModels, slug) &&
-      policyMatcher.matches(slug)
-    ) {
-      return connection;
+    if (!matchesGatewayModelPatterns(keyAllowedModels, slug)) continue;
+    const verdict = policyMatcher.evaluate(slug);
+    if (verdict === "allowed") return connection;
+    if (verdict === "needs_price" && !firstNeedsPriceConnection) {
+      firstNeedsPriceConnection = connection;
     }
   }
-  return firstProviderConnection;
+  return firstNeedsPriceConnection ?? firstProviderConnection;
 }
 
 function parseGatewayModelSlug(model: string) {
