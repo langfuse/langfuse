@@ -4,7 +4,6 @@ import {
 } from "@langfuse/shared/dashboards";
 import { EyeIcon, EyeOff, TrashIcon } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
-import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { EditorFieldRow } from "./EditorFieldRow";
 import { InlineNameField } from "./InlineNameField";
 import { MultiQueryFormulaInput } from "./MultiQueryFormulaInput";
@@ -64,21 +63,6 @@ export function MultiQueryFormulaEditor({
           validationMessage={validationMessage}
           track={track}
         />
-        <div className="w-28 shrink-0">
-          <SelectInput
-            aria-label="Formula format"
-            placeholder="Number"
-            value={formula.format}
-            options={[
-              { value: "number", label: "Number" },
-              { value: "percent", label: "Percentage" },
-            ]}
-            onValueChange={(format) => {
-              onChange({ ...formula, format });
-              track("multi_query_formula_format_changed");
-            }}
-          />
-        </div>
       </EditorFieldRow>
     </section>
   );

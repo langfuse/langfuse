@@ -17,6 +17,7 @@ import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePre
 import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
+import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
 const unitLabel = (unit: string | undefined) =>
@@ -351,7 +352,10 @@ function MultiQueryUnitChart({
       config.display.chartType !== "NUMBER",
     data,
     config: colors,
-    metricFormatter: multiQueryFormatter(unit),
+    metricFormatter: multiQueryFormatter(
+      unit,
+      series.some((item) => isFormulaSeriesId(item.id)),
+    ),
     missingValue: chartData.missingValue,
     legendPosition: "none",
     zeroBaseline: true,

@@ -5,6 +5,7 @@ import {
   readableMultiQueryField,
   type MultiQueryValue,
 } from "./multiQueryModel";
+import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { multiQueryFormatter } from "./multiQueryPresentation";
 
 type DataTableProps = Omit<Extract<Visualization, { type: "table" }>, "type">;
@@ -66,7 +67,10 @@ export function groupedMetricTable(
         item.value === null
           ? "—"
           : toFullMetricString(
-              multiQueryFormatter(item.unit)(item.value, { style: "full" }),
+              multiQueryFormatter(item.unit, isFormulaSeriesId(item.seriesId))(
+                item.value,
+                { style: "full" },
+              ),
             ),
     });
   }

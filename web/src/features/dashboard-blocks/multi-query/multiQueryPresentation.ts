@@ -6,15 +6,17 @@ import {
   parseMetricUnit,
   toFullMetricString,
 } from "@/src/features/widgets/chart-library/utils";
+import { isFormulaSeriesId } from "./multiQueryFormulas";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
 
 export const multiQueryFormatter =
-  (unit: string | undefined): MetricFormatterFunction =>
+  (unit: string | undefined, formula = false): MetricFormatterFunction =>
   (value, options) => {
-    const formatted = formatMetric(value, {
-      ...options,
-      unit: parseMetricUnit(unit),
-    });
+    const metricUnit = parseMetricUnit(unit);
+    // A formula's number or percentage shows two decimals at most. Dollars and durations keep their unit's precision.
+    const shown =
+      formula && !metricUnit ? Math.round(value * 100) / 100 + 0 : value;
+    const formatted = formatMetric(shown, { ...options, unit: metricUnit });
     return unit === "percent"
       ? { ...formatted, suffix: (formatted.suffix ?? "") + "%" }
       : formatted;
@@ -22,8 +24,9 @@ export const multiQueryFormatter =
 /** Prefix, number and unit as one string, so a big number draws them at one size. */
 const multiQueryNumberFormatter = (
   unit: string | undefined,
+  formula: boolean,
 ): MetricFormatterFunction => {
-  const format = multiQueryFormatter(unit);
+  const format = multiQueryFormatter(unit, formula);
   return (value, options) => ({
     main: toFullMetricString(format(value, options)),
   });
@@ -50,7 +53,10 @@ export function prepareMultiQueryUnitVisualization(
       : {
           type: "number",
           value,
-          valueFormatter: multiQueryNumberFormatter(unit),
+          valueFormatter: multiQueryNumberFormatter(
+            unit,
+            series.some((item) => isFormulaSeriesId(item.id)),
+          ),
         };
   }
   if (
