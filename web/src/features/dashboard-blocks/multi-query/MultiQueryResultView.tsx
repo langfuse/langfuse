@@ -13,7 +13,10 @@ import {
   type Visualization,
 } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePreparedWidgetChart";
-import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
+import {
+  isTimeSeriesChart,
+  toFullMetricString,
+} from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
@@ -229,6 +232,22 @@ export function MultiQueryResultView({
       };
     return undefined;
   })();
+  const number =
+    !content && config.display.chartType === "NUMBER" ? (
+      <div className="flex flex-col items-start">
+        <div className="text-3xl font-bold">
+          {toFullMetricString(
+            multiQueryFormatter(visibleSeries[0]?.unit)(
+              visibleValues[0]?.value ?? 0,
+              { style: "compact" },
+            ),
+          )}
+        </div>
+        <p className="text-muted-foreground text-sm">
+          {visibleSeries[0]?.label}
+        </p>
+      </div>
+    ) : null;
   return (
     <div
       className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
@@ -269,20 +288,17 @@ export function MultiQueryResultView({
         {content ? (
           <VisualizationFrame content={content} />
         ) : (
-          <MultiQueryUnitChart
-            config={config}
-            unit={visibleSeries[0]?.unit}
-            series={visibleSeries}
-            values={visibleValues}
-            bucketTimes={result.bucketTimes}
-          />
+          (number ?? (
+            <MultiQueryUnitChart
+              config={config}
+              unit={visibleSeries[0]?.unit}
+              series={visibleSeries}
+              values={visibleValues}
+              bucketTimes={result.bucketTimes}
+            />
+          ))
         )}
       </div>
-      {!content && config.display.chartType === "NUMBER" && (
-        <p className="text-muted-foreground shrink-0 px-4 text-center text-sm">
-          {visibleSeries[0]?.label}
-        </p>
-      )}
       {canToggle && (
         <div className="shrink-0 px-4 pt-4">
           <SeriesLegend
