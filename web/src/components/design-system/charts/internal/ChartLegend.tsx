@@ -23,7 +23,7 @@ export type ChartLegendItem = {
   };
 };
 
-const LEGEND_PADDING = "min-w-0 shrink-0 px-4 py-2";
+const LEGEND_PADDING = "min-w-0 shrink-0 px-4 pt-4";
 
 function LegendItem({
   item,
