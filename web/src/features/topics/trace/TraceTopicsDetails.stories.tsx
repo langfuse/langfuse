@@ -8,16 +8,30 @@ type Result = Parameters<typeof traceTopicRows>[0][number];
 const intent = "Investigate webhook delivery failures caused by a TLS error.";
 const sentiment =
   "Neutral: user reported a webhook delivery failure without emotional cues.";
+const facets = {
+  intent: { name: "Intent", summary: intent },
+  sentiment: { name: "Sentiment", summary: sentiment },
+  outcome: {
+    name: "Outcome",
+    summary:
+      "Run ends after finding the expired certificate; the retry policy change was proposed but never confirmed.",
+  },
+  issues: {
+    name: "Issues",
+    summary:
+      "Stopped after diagnosing the TLS error without re-sending the failed deliveries, leaving the requested fix incomplete.",
+  },
+};
 const result = (
-  facet: "intent" | "sentiment",
+  facet: keyof typeof facets,
   ruleName: string,
   topic: { name: string; index: number } | { outcome: string },
 ): Result => ({
   facetId: facet,
-  name: facet === "intent" ? "Intent" : "Sentiment",
+  name: facets[facet].name,
   runId: `${facet}-${ruleName}`,
   ruleName,
-  summary: facet === "intent" ? intent : sentiment,
+  summary: facets[facet].summary,
   outcome: "name" in topic ? "assigned" : topic.outcome,
   topicId: "name" in topic ? topic.name : null,
   topicName: "name" in topic ? topic.name : null,
@@ -182,5 +196,55 @@ export const TwoTopicsInOneQuestion = meta.story({
     await expect(card.queryByText("awaiting map")).toBeNull();
     await expect(card.getAllByText(intent)).toHaveLength(1);
     await expect(card.getByText("outlier")).toBeInTheDocument();
+  },
+});
+
+/** On a phone narrower than the card, the card shrinks instead of running off-screen. */
+export const OnPhoneScreen = meta.story({
+  name: "(Test) The card fits inside a phone screen",
+  globals: { viewport: { value: "trace-topics-phone", isRotated: false } },
+  parameters: {
+    layout: "fullscreen",
+    viewport: {
+      options: {
+        "trace-topics-phone": {
+          name: "Phone",
+          styles: { width: "390px", height: "844px" },
+        },
+      },
+    },
+  },
+  args: header([
+    result("intent", "All traces", {
+      name: "Troubleshoot webhook delivery failures after TLS errors",
+      index: 0,
+    }),
+    result("sentiment", "All traces", {
+      name: "Neutral procedural troubleshooting report",
+      index: 1,
+    }),
+    result("outcome", "All traces", {
+      name: "Root cause found but retry configuration left unresolved",
+      index: 2,
+    }),
+    result("issues", "All traces", {
+      name: "Webhook retries exhausted before certificate renewal",
+      index: 3,
+    }),
+  ]),
+  play: async ({ canvas }) => {
+    await userEvent.hover(
+      canvas.getAllByText(
+        "Troubleshoot webhook delivery failures after TLS errors +3",
+      )[0],
+    );
+    const card = within(document.body);
+    const link = await card.findByRole("link", { name: "Open in Topics →" });
+    const surface = link.closest('[role="dialog"]')!;
+    for (const element of [surface, link]) {
+      const { left, right } = element.getBoundingClientRect();
+      await expect(left).toBeGreaterThanOrEqual(0);
+      await expect(right).toBeLessThanOrEqual(window.innerWidth);
+    }
   },
 });
