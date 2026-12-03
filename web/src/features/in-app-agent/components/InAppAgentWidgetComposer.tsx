@@ -71,7 +71,7 @@ export function InAppAgentWidgetComposer({
       className="bg-card border-border-contrast focus-within:border-foreground/40 focus-within:ring-foreground/10 flex items-end gap-2 rounded-xl border py-1.5 pr-1.5 pl-3 shadow-md focus-within:ring-3"
     >
       <span className="text-muted-foreground flex h-8 shrink-0 items-center self-start">
-        <HaloIcon variant="launcher" />
+        <HaloIcon variant="field" />
       </span>
       <Textarea
         aria-label="Describe the widget you want"
