@@ -1,4 +1,5 @@
 import { exportOptions, type BatchExportFileFormat } from "@langfuse/shared";
+import { env } from "@/src/env.mjs";
 import { type ToastErrorAnalytics } from "@/src/features/notifications/toastAnalytics";
 
 class OrgAuditLogDownloadError extends Error {
@@ -25,18 +26,35 @@ export function classifyOrgAuditLogDownloadError(
   if (!(error instanceof OrgAuditLogDownloadError)) {
     return { errorOrigin: "network", errorCategory: "transient" };
   }
-  const classified = {
-    errorOrigin: "backend" as const,
+  const backend = (
+    errorCategory: ToastErrorAnalytics["errorCategory"],
+  ): Omit<ToastErrorAnalytics, "operation"> => ({
+    errorOrigin: "backend",
+    errorCategory,
     httpStatus: error.status,
-  };
+  });
   switch (error.status) {
+    case 401:
     case 403:
-      return { ...classified, errorCategory: "permission" };
+      return backend("permission");
+    case 404:
+      return backend("product_state");
+    case 429:
+      return backend("rate_limit");
     // The route rejects only an organization with too many events this way.
     case 400:
-      return { ...classified, errorCategory: "resource_limit" };
+      return backend("resource_limit");
+    case 408:
+    case 502:
+    case 503:
+    case 504:
+      return {
+        errorOrigin: "network",
+        errorCategory: "transient",
+        httpStatus: error.status,
+      };
     default:
-      return { ...classified, errorCategory: "internal" };
+      return backend("internal");
   }
 }
 
@@ -46,7 +64,7 @@ export async function downloadOrgAuditLogs(params: {
 }) {
   const query = new URLSearchParams({ format: params.format });
   const response = await fetch(
-    `/api/organization/${encodeURIComponent(params.orgId)}/audit-logs/download?${query.toString()}`,
+    `${env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/organization/${encodeURIComponent(params.orgId)}/audit-logs/download?${query.toString()}`,
     { method: "GET", credentials: "same-origin" },
   );
 

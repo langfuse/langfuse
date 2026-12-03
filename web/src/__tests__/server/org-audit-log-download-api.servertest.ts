@@ -4,6 +4,7 @@ import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { type Role } from "@langfuse/shared";
+import { prisma } from "@langfuse/shared/src/db";
 import {
   convertDateToClickhouseDateTime,
   createAuditLogsCh,
@@ -122,6 +123,17 @@ describe("GET /api/organization/[orgId]/audit-logs/download", () => {
     const [header, ...lines] = (await csv.text()).trim().split("\n");
     expect(header).toContain('"resourceType"');
     expect(lines).toHaveLength(2);
+
+    expect(
+      await prisma.auditLog.count({
+        where: {
+          orgId,
+          resourceType: "organization",
+          resourceId: orgId,
+          action: "downloadAuditLogs",
+        },
+      }),
+    ).toBe(2);
   });
 
   it("rejects members who cannot read the organization audit log", async () => {
