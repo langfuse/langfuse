@@ -217,7 +217,7 @@ function AddWidgetContent({
   const listClassName = "h-72 overflow-y-auto";
   return (
     <Dialog.Body separators="both">
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-6">
         {composer}
         <section>
           <h3 className="text-muted-foreground mb-2 text-xs font-bold">
@@ -225,63 +225,65 @@ function AddWidgetContent({
           </h3>
           <ChartTypeRow options={chartTypes} onSelect={onSelectChartType} />
         </section>
-        <div className="flex flex-col gap-2 md:flex-row">
-          <ListCard
-            icon={LayoutTemplate}
-            title="Start from a template"
-            count={templates?.length}
-            noun="template"
-            expanded={list === "home-cards"}
-            controls={listId}
-            onClick={() => toggle("home-cards")}
-          />
-          <ListCard
-            icon={LayoutGrid}
-            title="Add one of your widgets"
-            count={widgets?.length}
-            noun="widget"
-            expanded={list === "project"}
-            controls={listId}
-            onClick={() => toggle("project")}
-          />
-        </div>
-        {list && (
-          <div
-            id={listId}
-            role="region"
-            aria-label={list === "home-cards" ? "Templates" : "Your widgets"}
-            className="flex flex-col gap-3"
-          >
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              onSubmit={setQuery}
-              placeholder={
-                list === "home-cards" ? "Search templates" : "Search widgets"
-              }
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2 md:flex-row">
+            <ListCard
+              icon={LayoutTemplate}
+              title="Start from a template"
+              count={templates?.length}
+              noun="template"
+              expanded={list === "home-cards"}
+              controls={listId}
+              onClick={() => toggle("home-cards")}
             />
-            {list === "project" && error ? (
-              <p className={`text-destructive ${listClassName}`} role="alert">
-                {error}
-              </p>
-            ) : (
-              <div className={listClassName}>
-                {list === "home-cards" ? (
-                  <OptionList
-                    options={matching(templates, query)}
-                    onSelect={onSelectTemplate}
-                  />
-                ) : (
-                  <OptionList
-                    options={matching(widgets, query)}
-                    art
-                    onSelect={onSelectWidget}
-                  />
-                )}
-              </div>
-            )}
+            <ListCard
+              icon={LayoutGrid}
+              title="Add one of your widgets"
+              count={widgets?.length}
+              noun="widget"
+              expanded={list === "project"}
+              controls={listId}
+              onClick={() => toggle("project")}
+            />
           </div>
-        )}
+          {list && (
+            <div
+              id={listId}
+              role="region"
+              aria-label={list === "home-cards" ? "Templates" : "Your widgets"}
+              className="flex flex-col gap-3"
+            >
+              <SearchInput
+                value={query}
+                onChange={setQuery}
+                onSubmit={setQuery}
+                placeholder={
+                  list === "home-cards" ? "Search templates" : "Search widgets"
+                }
+              />
+              {list === "project" && error ? (
+                <p className={`text-destructive ${listClassName}`} role="alert">
+                  {error}
+                </p>
+              ) : (
+                <div className={listClassName}>
+                  {list === "home-cards" ? (
+                    <OptionList
+                      options={matching(templates, query)}
+                      onSelect={onSelectTemplate}
+                    />
+                  ) : (
+                    <OptionList
+                      options={matching(widgets, query)}
+                      art
+                      onSelect={onSelectWidget}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </Dialog.Body>
   );
