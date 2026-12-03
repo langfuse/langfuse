@@ -57,8 +57,10 @@ const toSnapshotMapId = (executionId: string) =>
   `${SNAPSHOT_MAP_PREFIX}${executionId}`;
 
 export function parseTopicMapId(
-  mapId: string,
+  rawMapId: string,
 ): { kind: TopicMapKind; rawId: string } | null {
+  // Map ids match case-insensitively; rule and execution ids are lowercase cuids.
+  const mapId = rawMapId.toLowerCase();
   if (
     mapId.startsWith(LIVE_MAP_PREFIX) &&
     mapId.length > LIVE_MAP_PREFIX.length
@@ -616,7 +618,7 @@ function shouldLoadSnapshots(filter: FilterState): boolean {
       condition.type === "stringOptions" &&
       condition.operator === "any of" &&
       condition.value.length > 0 &&
-      condition.value.every((id) => id.startsWith(LIVE_MAP_PREFIX))
+      condition.value.every((id) => parseTopicMapId(id)?.kind === "live")
     ) {
       return false;
     }

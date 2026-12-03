@@ -766,10 +766,10 @@ describe("unstable Topics public API", () => {
     expect(mocks.listTopicAnalysisExecutions).not.toHaveBeenCalled();
     expect(defaultResult.facets.every((f) => f.mapKind === "live")).toBe(true);
 
-    // Single snapshot by mapId: auto-defaults to its fixed window and skips summary counts.
+    // Single snapshot by a case-insensitive mapId: auto-defaults to its fixed window and skips summary counts.
     const singleSnap = await listPublicTopics({
       projectId,
-      mapId: "snapshot_exec-1",
+      mapId: "SNAPSHOT_exec-1",
       orderBy: "traceCount.desc",
       page: 1,
       limit: 50,
