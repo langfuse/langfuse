@@ -1,9 +1,11 @@
 import {
+  EvalTargetObject,
   EvalTemplateType,
   extractVariables,
   evalVariableMappingListSchema,
+  getEvalVariableColumnIds,
   InvalidRequestError,
-  TRACE_TRANSCRIPT_EVAL_COLUMN,
+  TopicsTargetObject,
   type ObservationVariableMapping,
 } from "@langfuse/shared";
 import {
@@ -123,19 +125,17 @@ export function assertCompleteEvaluatorVariableMapping(params: {
 function assertSingleTargetVariableMapping(
   variableMapping: ObservationVariableMapping[],
 ) {
-  const quoted = (mappings: ObservationVariableMapping[]) =>
-    mappings.map(({ templateVariable }) => `"${templateVariable}"`).join(", ");
-  const threadsMappings = variableMapping.filter(
-    ({ selectedColumnId }) => selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
-  );
-  const observationMappings = variableMapping.filter(
-    ({ selectedColumnId }) =>
-      selectedColumnId !== "" &&
-      selectedColumnId !== TRACE_TRANSCRIPT_EVAL_COLUMN,
-  );
-  if (threadsMappings.length > 0 && observationMappings.length > 0) {
+  const variablesReadableBy = (targetObject: string) => {
+    const columnIds = getEvalVariableColumnIds(targetObject);
+    return variableMapping
+      .filter(({ selectedColumnId }) => columnIds.includes(selectedColumnId))
+      .map(({ templateVariable }) => `"${templateVariable}"`);
+  };
+  const traceVariables = variablesReadableBy(TopicsTargetObject);
+  const observationVariables = variablesReadableBy(EvalTargetObject.EVENT);
+  if (traceVariables.length > 0 && observationVariables.length > 0) {
     throw new InvalidRequestError(
-      `Variable mapping mixes threads (${quoted(threadsMappings)}) with observation columns (${quoted(observationMappings)}). Map every variable to threads for trace rules, or to observation columns for observation rules.`,
+      `Variable mapping mixes trace (${traceVariables.join(", ")}) with observation columns (${observationVariables.join(", ")}). Map every variable to threads for trace rules, or to observation columns for observation rules.`,
     );
   }
 }

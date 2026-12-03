@@ -585,7 +585,7 @@ describe("evaluator configuration validation", () => {
         },
       }),
     ).rejects.toThrow(
-      'Variable mapping mixes threads ("conversation") with observation columns ("output")',
+      'Variable mapping mixes trace ("conversation") with observation columns ("output")',
     );
   });
 
