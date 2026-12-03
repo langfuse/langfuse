@@ -25,10 +25,10 @@ import {
 } from "../lib/fields";
 
 // A catalog line rather than prompt prose, so the managed prompt gets it
-// through `{{catalog}}` too. As in the bar grammar, an unquoted number in the
-// current filters (`metadata.k:=2`, `metadata.k:>2`) is numeric, a quoted one
-// (`metadata.k:="2"`) is text.
-const NUMERIC_METADATA_CATALOG_LINE = `- metadata.<key> (numeric): a metadata value compared as a number; matches stored "2" and "2.0" alike. Emit as {"type":"numberObject","column":"metadata","key":"<key>","operator":"=" | ">" | "<" | ">=" | "<=","value":<number>} when the request compares a metadata key with a number, and for every current filter written with an unquoted number (metadata.k:=2, metadata.k:>2). A quoted value (metadata.k:="2") is exact text: keep it as type "stringObject" with operator "=" and a string value.`;
+// through `{{catalog}}` too. It restates the bar grammar: comparisons on
+// metadata are numeric, and `:=` is numeric only for an unquoted value that
+// `metadataNumberLiteral` accepts; every other `:=` value is text.
+const NUMERIC_METADATA_CATALOG_LINE = `- metadata.<key> (numeric): a metadata value compared as a number; matches stored "2" and "2.0" alike. Emit as {"type":"numberObject","column":"metadata","key":"<key>","operator":"=" | ">" | "<" | ">=" | "<=","value":<number>} when the request compares a metadata key with a number, and for every current metadata comparison (metadata.k:>2, metadata.k:<=1.5). Use "=" only with a plain decimal of at most 15 significant digits, without a leading zero, "+", exponent or bare point (2, -1.5, 0.25). A current equality is numeric only when its value is such a plain decimal and unquoted (metadata.k:=2). Every other equality is exact text, quoted (metadata.k:="2") or not (metadata.k:=007, metadata.k:=1e3, metadata.k:=1234567890123456789): keep it as type "stringObject" with operator "=" and a string value.`;
 
 /** The flat-FilterState `type`, operators, and value shape a field lowers to. */
 type FilterSpec = {
@@ -250,9 +250,9 @@ phrase (e.g. "routing queue" → metadata.routing.queue), use that exact key. Us
 "contains" when the user gives a fuzzy/partial value, "=" for an exact value.${
     registry.numericMetadata
       ? `
-To compare a metadata value as a number, or for a current filter written with an
-unquoted number (metadata.k:=2, metadata.k:>2), use the "metadata.<key> (numeric)"
-catalog line (type "numberObject").`
+To compare a metadata value as a number, or for a current filter that the
+"metadata.<key> (numeric)" catalog line marks as numeric, use that line (type
+"numberObject").`
       : ""
   }
 

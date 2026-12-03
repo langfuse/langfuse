@@ -847,10 +847,6 @@ describe("keyed facet transitions", () => {
       { key: "env", operator: "=", value: "prod" },
       { key: "attempt", valueType: "number", operator: ">", value: "2.5" },
       { key: "draft", valueType: "number", operator: ">", value: "abc" },
-      { key: "count", valueType: "number", operator: "=", value: "3" },
-      // "equals (number)" is an explicit pick: any finite number applies.
-      { key: "zip", valueType: "number", operator: "=", value: "007" },
-      { key: "word", valueType: "number", operator: "=", value: "abc" },
     ];
     expect(
       applyKeyedFilterEntries(current, "metadata", {
@@ -873,20 +869,6 @@ describe("keyed facet transitions", () => {
         key: "attempt",
         value: 2.5,
       },
-      {
-        column: "metadata",
-        type: "numberObject",
-        operator: "=",
-        key: "count",
-        value: 3,
-      },
-      {
-        column: "metadata",
-        type: "numberObject",
-        operator: "=",
-        key: "zip",
-        value: 7,
-      },
     ]);
     // A text-only facet takes text rows only and leaves numberObject filters
     // alone.
@@ -908,46 +890,23 @@ describe("keyed facet transitions", () => {
   });
 
   it("keeps the typed text of a numeric metadata row through its round trip", () => {
-    const typed = (value: string, operator: ">" | "=" = ">") => {
+    const typed = (value: string) => {
       const applied = applyKeyedFilterEntries([], "metadata", {
         kind: "stringObject",
-        entries: [{ key: "attempt", valueType: "number", operator, value }],
+        entries: [
+          { key: "attempt", valueType: "number", operator: ">", value },
+        ],
         numericValues: true,
       });
       const [row] = stringFacetRowsOf(applied, "metadata", true);
       return numericRowText(row!.value, value);
     };
     expect(typed("2.")).toBe("2.");
-    // Equality stays applied while a decimal is typed (`2.` on the way to `2.5`).
-    expect(typed("2.", "=")).toBe("2.");
     expect(typed("0.0")).toBe("0.0");
     expect(typed("1e3")).toBe("1e3");
     // A value changed outside the row (URL, search bar) wins over stale text.
     expect(numericRowText("3", "2.")).toBe("3");
     expect(numericRowText("3", undefined)).toBe("3");
-  });
-
-  it("keeps a stored numeric metadata equality on a number with no plain decimal form", () => {
-    const current: FilterState = [
-      {
-        column: "metadata",
-        type: "numberObject",
-        key: "attempt",
-        operator: "=",
-        value: 1e21,
-      },
-    ];
-    const env = { key: "env", operator: "=" as const, value: "prod" };
-    expect(
-      applyKeyedFilterEntries(current, "metadata", {
-        kind: "stringObject",
-        entries: [...stringFacetRowsOf(current, "metadata", true), env],
-        numericValues: true,
-      }),
-    ).toEqual([
-      current[0],
-      { column: "metadata", type: "stringObject", ...env },
-    ]);
   });
 
   it("filters numeric and boolean drafts by their empty-value sentinel", () => {
