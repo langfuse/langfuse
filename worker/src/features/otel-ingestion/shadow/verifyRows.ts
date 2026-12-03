@@ -1,4 +1,4 @@
-import { PreparedEvent, shadowMismatchRule } from "@langfuse/native";
+import { PreparedEvent } from "@langfuse/native";
 import {
   logger,
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -8,6 +8,7 @@ import {
 } from "@langfuse/shared/src/server";
 import { classifyJobFailure } from "../../../queues/jobFailureReason";
 import { PeriodicRunner } from "../../../utils/PeriodicRunner";
+import { storedValueMismatchRule, SHADOW_VALUE_BYTES } from "./overflow";
 
 export type ShadowRowKey = {
   traceId: string;
@@ -87,7 +88,6 @@ const FIELD_BYTES = 100_000;
 const ID_FIELDS_PER_READ = 4;
 const READ_TIMEOUT_S = 60;
 const MAX_RULE_VALUES = 64;
-const RULE_READ_BYTES = 32 * 1024 * 1024;
 /**
  * A batch is sampled only while fewer rows than this wait to be compared, so
  * sampling slows down to what the comparison keeps up with.
@@ -464,11 +464,22 @@ async function explainDifferences(files: StoredComparison[]) {
   const explained = new Map<ChangedValue, string[]>();
   if (candidates.length === 0) return explained;
   // Split the payload budget equally across both copies of each column.
-  const bytesPerValue = Math.floor(RULE_READ_BYTES / (2 * candidates.length));
+  const bytesPerValue = Math.floor(
+    SHADOW_VALUE_BYTES / (2 * candidates.length),
+  );
   // Each differing metadata entry uses one native check, just like an input or output.
   let remainingChecks = MAX_RULE_VALUES;
 
-  async function matchValues(left: string[], right: string[]) {
+  async function matchValues(
+    left: string[],
+    right: string[],
+    row: {
+      fileKey: string;
+      traceId: string;
+      spanId: string;
+      column: ExplainableColumn;
+    },
+  ) {
     if (left.length !== right.length) return [];
     const rules: string[] = [];
     for (const [index, ts] of left.entries()) {
@@ -476,7 +487,7 @@ async function explainDifferences(files: StoredComparison[]) {
       if (ts === rust) continue;
       if (remainingChecks === 0) return [];
       remainingChecks--;
-      const rule = await shadowMismatchRule(ts, rust);
+      const rule = await storedValueMismatchRule(ts, rust, bytesPerValue, row);
       if (!rule) return [];
       rules.push(rule);
     }
@@ -496,7 +507,12 @@ async function explainDifferences(files: StoredComparison[]) {
         const ts = values.get(valueKey(file, id, "ts", tsHash));
         const rust = values.get(valueKey(file, id, "rust", rustHash));
         if (ts && rust) {
-          const rules = await matchValues(ts, rust);
+          const rules = await matchValues(ts, rust, {
+            fileKey: file,
+            traceId: id[1],
+            spanId: id[2],
+            column,
+          });
           if (rules.length > 0) explained.set(value, rules);
         }
       }
