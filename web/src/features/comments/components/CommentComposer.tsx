@@ -18,7 +18,7 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/src/components/ui/popover";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { api } from "@/src/utils/api";
 import { CommentEditor, type CommentEditorHandle } from "./CommentEditor";
@@ -230,8 +230,8 @@ export function CommentComposer({
             {hasMembersReadAccess
               ? "Markdown and @mentions supported"
               : "Markdown supported"}
-            <CreateProjectMemberDialogController surface="comments">
-              {({ hasAccess: canInvite, openDialog: openInviteDialog }) =>
+            <ConnectedCreateProjectMemberDialogController surface="comments">
+              {({ hasAccess: canInvite, openInviteDialog }) =>
                 canInvite && (
                   <>
                     {". "}
@@ -240,12 +240,12 @@ export function CommentComposer({
                       variant="text"
                       size="sm"
                       text="Invite teammates"
-                      onClick={openInviteDialog}
+                      onClick={(event) => openInviteDialog(event.currentTarget)}
                     />
                   </>
                 )
               }
-            </CreateProjectMemberDialogController>
+            </ConnectedCreateProjectMemberDialogController>
           </p>
           <div className="flex shrink-0 items-center gap-3">
             <span className="text-muted-foreground hidden sm:inline-flex">

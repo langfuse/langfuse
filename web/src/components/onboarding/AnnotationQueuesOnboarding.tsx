@@ -11,7 +11,7 @@ import {
 } from "@langfuse/icons";
 import { type ComponentProps } from "react";
 import { ActionButton } from "@/src/components/ActionButton";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 
 export function AnnotationQueuesOnboarding({
   disabled,
@@ -23,7 +23,7 @@ export function AnnotationQueuesOnboarding({
   onClick: () => void;
 }) {
   const getValuePropositions = (
-    openInviteDialog: (() => void) | undefined,
+    openInviteDialog: ((opener: HTMLElement) => void) | undefined,
   ): ValueProposition[] => [
     {
       title: "Manage scoring workflows",
@@ -37,7 +37,7 @@ export function AnnotationQueuesOnboarding({
         "Invite team members to annotate and evaluate your LLM outputs.",
       action: openInviteDialog && {
         label: "Invite teammates",
-        onClick: openInviteDialog,
+        onClick: (event) => openInviteDialog(event.currentTarget),
       },
       icon: Users,
     },
@@ -56,8 +56,8 @@ export function AnnotationQueuesOnboarding({
   ];
 
   return (
-    <CreateProjectMemberDialogController surface="annotation_queues_empty_state">
-      {({ hasAccess: canInvite, openDialog: openInviteDialog }) => (
+    <ConnectedCreateProjectMemberDialogController surface="annotation_queues_empty_state">
+      {({ hasAccess: canInvite, openInviteDialog }) => (
         <SplashScreen
           title="Get Started with Annotation Queues"
           description="Annotation queues help you manage manual annotation/labeling for your LLM projects. Create queues, define annotation metrics, and track progress."
@@ -86,6 +86,6 @@ export function AnnotationQueuesOnboarding({
           videoSrc="https://static.langfuse.com/prod-assets/onboarding/annotation-queue-overview-v2.mp4"
         />
       )}
-    </CreateProjectMemberDialogController>
+    </ConnectedCreateProjectMemberDialogController>
   );
 }

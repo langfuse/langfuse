@@ -22,7 +22,7 @@ interface UserAssignmentSectionProps {
   isRemoving: boolean;
   onRemove: (userId: string) => void;
   /** Opens the invite dialog; set only for someone who may invite. */
-  onInvite?: () => void;
+  onInvite?: (opener: HTMLElement) => void;
 }
 
 export const UserAssignmentSection = ({
@@ -118,7 +118,7 @@ export const UserAssignmentSection = ({
                 ? "Invite teammates to review this queue"
                 : "Invite teammates"
             }
-            onClick={onInvite}
+            onClick={(event) => onInvite(event.currentTarget)}
           />
         </div>
       )}

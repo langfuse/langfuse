@@ -10,7 +10,7 @@ import {
   type AnnotationQueueSetupDirtyFields,
 } from "./AnnotationQueueSetupForm";
 import { QueueScoreConfigFields } from "./QueueScoreConfigFields";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { UserAssignmentSection } from "./UserAssignmentSection";
 import { useQueueUserAssignments } from "../hooks/useQueueUserAssignments";
 import { ConnectedAnnotationQueueSessionViewSettings } from "./ConnectedAnnotationQueueSessionViewSettings";
@@ -149,8 +149,8 @@ export function ConnectedAnnotationQueueSetupController({
         })
       }
       renderAssignments={({ value, onChange }) => (
-        <CreateProjectMemberDialogController surface="annotation_queue_assignment">
-          {({ hasAccess: canInvite, openDialog: openInviteDialog }) => (
+        <ConnectedCreateProjectMemberDialogController surface="annotation_queue_assignment">
+          {({ hasAccess: canInvite, openInviteDialog }) => (
             <UserAssignmentSection
               {...userAssignments}
               onInvite={canInvite ? openInviteDialog : undefined}
@@ -158,7 +158,7 @@ export function ConnectedAnnotationQueueSetupController({
               onChange={onChange}
             />
           )}
-        </CreateProjectMemberDialogController>
+        </ConnectedCreateProjectMemberDialogController>
       )}
     >
       {({ value, onChange, disabled }) => (

@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { type CreateQueueWithAssignments } from "@langfuse/shared";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { CreateProjectMemberDialogController } from "@/src/features/rbac/components/CreateProjectMemberDialogController";
+import { ConnectedCreateProjectMemberDialogController } from "@/src/features/rbac/components/ConnectedCreateProjectMemberDialogController";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { showErrorToast } from "@/src/features/notifications/showErrorToast";
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
@@ -27,8 +27,8 @@ export function ConnectedAnnotationQueueFormDialogController(
     : { reason: `You don't have permission to ${mode} annotation queues.` };
   // Outside the queue dialog: inside it, the invite controller's dialog root would capture the queue dialog's parts.
   return (
-    <CreateProjectMemberDialogController surface="annotation_queue_assignment">
-      {({ hasAccess: canInvite, openDialog: openInviteDialog }) => (
+    <ConnectedCreateProjectMemberDialogController surface="annotation_queue_assignment">
+      {({ hasAccess: canInvite, openInviteDialog }) => (
         <DialogController
           renderDialog={({ closeDialog, isOpen }) =>
             hasQueueAccess ? (
@@ -54,7 +54,7 @@ export function ConnectedAnnotationQueueFormDialogController(
           }
         </DialogController>
       )}
-    </CreateProjectMemberDialogController>
+    </ConnectedCreateProjectMemberDialogController>
   );
 }
 
@@ -74,7 +74,7 @@ function ConnectedAnnotationQueueDialogData({
   onSuccess: (queueId: string) => void;
   closeDialog: () => void;
   /** Opens the invite dialog; set only for someone who may invite. */
-  onInvite: (() => void) | undefined;
+  onInvite: ((opener: HTMLElement) => void) | undefined;
 }) {
   const [createdQueueId, setCreatedQueueId] = useState<string>();
   const [selectedSessionViewId, setSelectedSessionViewId] = useState<
