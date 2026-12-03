@@ -977,6 +977,10 @@ describe("EvaluatorService", () => {
       { templateVariable: "output", selectedColumnId: "output" },
     ]);
 
+    const withTraceRules = {
+      ruleVisibility: { includeTraceTranscriptRules: true },
+    };
+
     const toThreads = await service.update(
       {
         ...input,
@@ -989,6 +993,7 @@ describe("EvaluatorService", () => {
         },
       },
       null,
+      withTraceRules,
     );
     expect(toThreads.warnings).toEqual([
       {
@@ -1004,7 +1009,14 @@ describe("EvaluatorService", () => {
       { ...input, evaluatorId: created.id },
       null,
     );
-    expect(toObservation.warnings).toEqual([
+    expect(toObservation.warnings).toEqual([]);
+
+    const toObservationWithTraceRules = await service.update(
+      { ...input, evaluatorId: created.id },
+      null,
+      withTraceRules,
+    );
+    expect(toObservationWithTraceRules.warnings).toEqual([
       {
         evaluationRuleId: traceRule.id,
         evaluationRuleName: "Trace rule",

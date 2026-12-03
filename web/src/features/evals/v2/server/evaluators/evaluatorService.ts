@@ -55,6 +55,7 @@ import {
   getDecisionModelConfigurationError,
 } from "./evaluatorValidation";
 import { listInheritingRuleWarnings } from "../rules/ruleService";
+import type { RuleVisibility } from "../rules/ruleRepository";
 
 type SuggestEvaluatorTextParams = {
   projectId: string;
@@ -420,7 +421,10 @@ export class EvaluatorService {
   async update(
     input: UpdateEvaluatorInput,
     createdByUserId: string | null,
-    options?: { forceNewVersion?: boolean },
+    options?: {
+      forceNewVersion?: boolean;
+      ruleVisibility?: RuleVisibility;
+    },
   ) {
     const block = await validateEvaluatorForPersistence(input);
     const evaluator = await this.prisma.$transaction((tx) =>
@@ -442,6 +446,14 @@ export class EvaluatorService {
       prisma: this.prisma,
       projectId: input.projectId,
       evaluator,
+      visibility: options?.ruleVisibility,
+    }).catch((error) => {
+      logger.error("Evaluator update warning lookup failed", {
+        projectId: input.projectId,
+        evaluatorId: evaluator.id,
+        error,
+      });
+      return [];
     });
     return { ...normalizeEvaluatorPromptMessages(evaluator), warnings };
   }

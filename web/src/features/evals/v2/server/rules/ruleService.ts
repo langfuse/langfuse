@@ -47,6 +47,7 @@ import {
 import * as repository from "./ruleRepository";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
+import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
@@ -968,6 +969,7 @@ export async function listInheritingRuleWarnings(params: {
     type: EvalTemplateType;
     versions: { variableMapping: unknown }[];
   };
+  visibility?: repository.RuleVisibility;
 }): Promise<
   {
     evaluationRuleId: string;
@@ -979,39 +981,29 @@ export async function listInheritingRuleWarnings(params: {
   const { evaluator } = params;
   const latestVersion = evaluator.versions[0];
   if (evaluator.type === EvalTemplateType.CODE || !latestVersion) return [];
-  const { defaultVariableMapping } = prepareModernRuleVariableMapping(
-    latestVersion.variableMapping,
-    evaluator.type,
-  );
-  const readsThreads = defaultVariableMapping.some(
-    ({ selectedColumnId }) => selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN,
-  );
-  const readsObservation = defaultVariableMapping.some(
-    ({ selectedColumnId }) => selectedColumnId !== TRACE_TRANSCRIPT_EVAL_COLUMN,
-  );
   const assignments = await repository.listRulesForEvaluator({
     prisma: params.prisma,
     projectId: params.projectId,
     evaluatorId: evaluator.id,
-    visibility: { includeTraceTranscriptRules: true },
+    visibility: params.visibility,
   });
-  return assignments.flatMap(({ variableMapping, evaluationRule: rule }) => {
-    if (variableMapping !== null || isLegacyEvalTarget(rule.targetObject)) {
-      return [];
-    }
-    const isTraceRule = rule.targetObject === TopicsTargetObject;
-    if (isTraceRule ? !readsObservation : !readsThreads) return [];
-    return [
-      {
-        evaluationRuleId: rule.id,
-        evaluationRuleName: rule.name,
-        enabled: rule.enabled,
-        message: isTraceRule
-          ? `Rule "${rule.name}" targets traces, but this evaluator maps observation variables. Add a variableMapping override on this rule.`
-          : `Rule "${rule.name}" targets observations, but this evaluator maps trace variables. Add a variableMapping override on this rule.`,
-      },
-    ];
-  });
+  return rulesNeedingOverride(
+    prepareModernRuleVariableMapping(
+      latestVersion.variableMapping,
+      evaluator.type,
+    ).defaultVariableMapping,
+    assignments.filter(
+      ({ evaluationRule }) => !isLegacyEvalTarget(evaluationRule.targetObject),
+    ),
+  ).map((rule) => ({
+    evaluationRuleId: rule.id,
+    evaluationRuleName: rule.name,
+    enabled: rule.enabled,
+    message:
+      rule.targetObject === TopicsTargetObject
+        ? `Rule "${rule.name}" targets traces, but this evaluator maps observation variables. Add a variableMapping override on this rule.`
+        : `Rule "${rule.name}" targets observations, but this evaluator maps trace variables. Add a variableMapping override on this rule.`,
+  }));
 }
 
 type StoredRule = NonNullable<Awaited<ReturnType<typeof repository.findRule>>>;
