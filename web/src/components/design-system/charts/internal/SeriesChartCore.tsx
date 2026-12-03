@@ -515,14 +515,17 @@ function LineChartContent(
   const LEFT_MARGIN = plot.left;
   const TOP_MARGIN = plot.top;
   const plotWidth = plot.width;
+  // The last point keeps its dot inside the chart, as yRangePadding does vertically.
+  const xRangeEnd =
+    LEFT_MARGIN + Math.max(0, plotWidth - MAX_VISIBLE_POINT_RADIUS);
 
   const categoryScale = useMemo(
     () =>
       scalePoint<string>()
         .domain(data.map((datum) => datum.key))
-        .range([LEFT_MARGIN, LEFT_MARGIN + plotWidth])
+        .range([LEFT_MARGIN, xRangeEnd])
         .padding(data.length > 1 ? 0 : 0.5),
-    [LEFT_MARGIN, data, plotWidth],
+    [LEFT_MARGIN, data, xRangeEnd],
   );
   const timeScale = useMemo(() => {
     const timestamps = data.map((datum) =>
@@ -536,8 +539,8 @@ function LineChartContent(
     }
     return scaleUtc()
       .domain([new Date(min), new Date(max)])
-      .range([LEFT_MARGIN, LEFT_MARGIN + plotWidth]);
-  }, [LEFT_MARGIN, data, plotWidth]);
+      .range([LEFT_MARGIN, xRangeEnd]);
+  }, [LEFT_MARGIN, data, xRangeEnd]);
   const getX = (datum: NormalizedDatum) =>
     datum.x instanceof Date
       ? timeScale(datum.x)
