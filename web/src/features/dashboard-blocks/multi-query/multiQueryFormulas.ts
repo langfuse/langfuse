@@ -17,7 +17,7 @@ import {
   type normalizeMultiQueryResults,
 } from "./multiQueryModel";
 
-import { nameMultiQueryFormula } from "./formulaOperands";
+import { formatMultiQueryFormula } from "./formulaOperands";
 
 type TabQuery = MultiQueryTab["queries"][number];
 type Result = ReturnType<typeof normalizeMultiQueryResults>;
@@ -116,7 +116,7 @@ export function applyMultiQueryFormulas(
     if (formula.hidden) continue;
     const label =
       formula.label.trim() ||
-      nameMultiQueryFormula(tab, formula.expression).trim();
+      formatMultiQueryFormula(tab, formula.expression).trim();
     try {
       const compiled = compileMultiQueryFormula(formula.expression);
       const wanted = new Set(compiled.references);

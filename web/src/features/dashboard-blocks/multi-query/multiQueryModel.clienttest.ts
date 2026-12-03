@@ -238,7 +238,7 @@ describe("multi-query ordinary query composition", () => {
     );
   });
 
-  it("labels unnamed formulas with their queries' names while preserving saved custom names", () => {
+  it("labels unnamed formulas with letter expressions while preserving saved custom names", () => {
     const tab = structuredClone(config);
     const result = normalizeMultiQueryResults(
       buildMultiQueryPlan(config, context),
@@ -250,8 +250,8 @@ describe("multi-query ordinary query composition", () => {
       })),
     );
     for (const [label, expression, expected] of [
-      ["", "a.count / b.count", "Has abc / Has bbc"],
-      ["", "(a.count + b.count) / 2", "(Has abc + Has bbc) / 2"],
+      ["", "a.count / b.count", "A / B"],
+      ["", "(a.count + b.count) / 2", "(A + B) / 2"],
       ["Average", "(a.count + b.count) / 2", "Average"],
     ] as const) {
       const saved = multiQueryTabSchema.parse({
