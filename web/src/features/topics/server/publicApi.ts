@@ -1528,11 +1528,14 @@ async function resolveResultWindow(params: {
   // Live maps read the default window, or up to 30 days from a single bound.
   // Computed once, so every live map shares the same clock reading.
   let live: TopicTimeRange | undefined;
-  const liveWindow = () =>
-    (live ??= clampWindowToPlan(
-      resolveWindow(params.fromTimestamp, params.toTimestamp),
-      params.plan,
-    ));
+  const liveWindow = () => {
+    if (!live)
+      live = clampWindowToPlan(
+        resolveWindow(params.fromTimestamp, params.toTimestamp),
+        params.plan,
+      );
+    return live;
+  };
   const defaultWindow = clampWindowToPlan(resolveWindow(), params.plan);
 
   const traceIds = params.filter.find(
