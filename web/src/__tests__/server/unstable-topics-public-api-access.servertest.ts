@@ -19,7 +19,7 @@ import topicsHandler from "@/src/pages/api/public/unstable/topics/index";
 import topicHandler from "@/src/pages/api/public/unstable/topics/[topicStableId]";
 import facetsHandler from "@/src/pages/api/public/unstable/topic-facets/index";
 import facetHandler from "@/src/pages/api/public/unstable/topic-facets/[facetId]";
-import { topicsProject } from "@/src/__tests__/fixtures/topics";
+import { topicsProject, topicsSnapshot } from "@/src/__tests__/fixtures/topics";
 import type { HttpMethod } from "@/src/features/public-api/server/withMiddlewares";
 import summariesHandler from "@/src/pages/api/public/unstable/topic-summaries/index";
 import assignmentsHandler from "@/src/pages/api/public/unstable/topic-assignments/index";
@@ -73,10 +73,12 @@ function topicsRoutes(project: Awaited<ReturnType<typeof topicsProject>>) {
 describe("unstable Topics public API access", () => {
   let owner: Awaited<ReturnType<typeof topicsProject>>;
   let other: Awaited<ReturnType<typeof topicsProject>>;
+  let snapshot: Awaited<ReturnType<typeof topicsSnapshot>>;
 
   beforeAll(async () => {
     owner = await topicsProject();
     other = await topicsProject();
+    snapshot = await topicsSnapshot(owner);
   });
 
   it("serves every Topics route read-only and only from the key's own project", async () => {
@@ -115,6 +117,44 @@ describe("unstable Topics public API access", () => {
     }
   });
 
+  it("serves a snapshot map and its results only from the key's own project", async () => {
+    const ownerAuth = createBasicAuthHeader(owner.publicKey, owner.secretKey);
+    const otherAuth = createBasicAuthHeader(other.publicKey, other.secretKey);
+    const { mapId, topicId, traceId } = snapshot;
+    const reads: [string, Handler, Record<string, string>, string, number][] = [
+      ["topic-maps", mapsHandler, { kind: "snapshot" }, mapId, 200],
+      ["topic-maps/[mapId]", mapHandler, { mapId }, mapId, 404],
+      ["topics", topicsHandler, { mapId }, topicId, 200],
+      ["topics/[id]", topicHandler, { topicStableId: topicId }, topicId, 404],
+      ["topic-summaries", summariesHandler, { mapId }, traceId, 200],
+      ["topic-assignments", assignmentsHandler, { mapId }, traceId, 200],
+      ["topics kind", topicsHandler, { mapKind: "snapshot" }, topicId, 200],
+      [
+        "summaries kind",
+        summariesHandler,
+        { mapKind: "snapshot" },
+        traceId,
+        200,
+      ],
+      [
+        "assignments kind",
+        assignmentsHandler,
+        { mapKind: "snapshot" },
+        traceId,
+        200,
+      ],
+    ];
+    for (const [route, handler, query, id, foreignStatus] of reads) {
+      const owned = await get(handler, ownerAuth, query);
+      expect(owned.status, route).toBe(200);
+      expect(JSON.stringify(owned.body), route).toContain(id);
+
+      const foreign = await get(handler, otherAuth, query);
+      expect(foreign.status, route).toBe(foreignStatus);
+      expect(JSON.stringify(foreign.body), route).not.toContain(id);
+    }
+  });
+
   it("does not expose another project's rows through filters naming its ids", async () => {
     const ownerAuth = createBasicAuthHeader(owner.publicKey, owner.secretKey);
     const otherAuth = createBasicAuthHeader(other.publicKey, other.secretKey);
@@ -140,6 +180,7 @@ describe("unstable Topics public API access", () => {
         expect(owned.status).toBe(200);
         expect(
           owned.body.data.map((row: { traceId: string }) => row.traceId),
+          query.filter,
         ).toEqual([owner.traceId]);
       }
     expect(

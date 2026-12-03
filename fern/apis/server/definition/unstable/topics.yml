@@ -148,7 +148,7 @@ service:
         and returns results for all matching maps.
 
         The window applies to the trace start time. It defaults to the last 7
-        days for live maps (at most 93 days) or each snapshot's fixed window
+        days for live maps (at most 30 days) or each snapshot's fixed window
         when querying snapshots. When matched maps use different windows and
         no explicit timestamps are passed, top-level `window` is `null` and
         each entry in `facets` carries its own `window`.

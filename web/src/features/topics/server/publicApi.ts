@@ -44,6 +44,8 @@ import {
 } from "@/src/features/public-api/types/unstable-topics";
 
 const DEFAULT_WINDOW_MS = 7 * 86_400_000;
+// Counts and result lists scan every summary in the window; keep it at 30 days.
+const MAX_WINDOW_MS = 30 * 86_400_000;
 const LIVE_MAP_PREFIX = "live_";
 const SNAPSHOT_MAP_PREFIX = "snap_";
 // Cap distinct per-map time windows on duplicate-named result queries so ClickHouse
@@ -183,7 +185,7 @@ function paginate<T>(rows: T[], page: number, limit: number) {
 function resolveWindow(
   from?: Date,
   to?: Date,
-  maxMs = TOPICS_MAX_TIME_RANGE_MS,
+  maxMs = MAX_WINDOW_MS,
 ): TopicTimeRange {
   const end = to ?? new Date();
   const start = from ?? new Date(end.getTime() - DEFAULT_WINDOW_MS);
@@ -653,6 +655,8 @@ async function loadPublicTopics(params: {
   fromTimestamp?: Date;
   toTimestamp?: Date;
   filter: FilterState;
+  /** Counts only the entries whose run holds this topic, without status counts. */
+  topicStableId?: string;
 }) {
   const [facets, scope] = await Promise.all([
     listTopicFacets(params.projectId),
@@ -670,7 +674,7 @@ async function loadPublicTopics(params: {
   );
 
   // Collect candidate (map, facet) entries to read.
-  const entries: TopicFacetEntryMeta[] = [];
+  let entries: TopicFacetEntryMeta[] = [];
   const liveTargets = targets.filter(
     (target): target is Extract<ResolvedMapTarget, { mapKind: "live" }> =>
       target.mapKind === "live",
@@ -840,17 +844,39 @@ async function loadPublicTopics(params: {
     ),
   );
 
-  // Batch ClickHouse counts by effective window so each distinct window executes one read.
+  const { topicStableId } = params;
+  if (topicStableId)
+    entries = entries.filter((entry) =>
+      runsById
+        .get(entry.runId ?? "")
+        ?.topics.some(({ topicId }) => topicId === topicStableId),
+    );
+
+  // A snapshot run's assignments all lie inside its own window, so one read over
+  // the windows' bounds counts every snapshot exactly; live maps share one window.
+  const snapshotWindows = entries
+    .filter(({ mapKind }) => mapKind === "snapshot")
+    .map(({ window }) => window);
+  const snapshotBounds: TopicTimeRange | null =
+    snapshotWindows.length > 0
+      ? {
+          from: new Date(
+            Math.min(...snapshotWindows.map(({ from }) => from.getTime())),
+          ),
+          to: new Date(
+            Math.max(...snapshotWindows.map(({ to }) => to.getTime())),
+          ),
+        }
+      : null;
   const entriesByWindow = new Map<
     string,
     { window: TopicTimeRange; indices: number[] }
   >();
   entries.forEach((entry, index) => {
-    const key = windowKey(entry.window);
-    const group = entriesByWindow.get(key) ?? {
-      window: entry.window,
-      indices: [],
-    };
+    const window =
+      entry.mapKind === "snapshot" ? snapshotBounds! : entry.window;
+    const key = windowKey(window);
+    const group = entriesByWindow.get(key) ?? { window, indices: [] };
     group.indices.push(index);
     entriesByWindow.set(key, group);
   });
@@ -873,7 +899,9 @@ async function loadPublicTopics(params: {
           ...(entry.mapKind === "live" && multiLiveRules
             ? { ruleId: entry.rawId }
             : {}),
-          ...(entry.mapKind === "snapshot" ? { skipSummaryCounts: true } : {}),
+          ...(entry.mapKind === "snapshot" || topicStableId
+            ? { skipSummaryCounts: true }
+            : {}),
         };
       });
       const results = await getTopicResultCounts({
@@ -951,10 +979,11 @@ async function loadPublicTopics(params: {
   });
 
   // Top-level window is shared when all entries use the same range, or null when mixed.
+  const entryWindows = new Set(entries.map(({ window }) => windowKey(window)));
   let topLevelWindow: TopicTimeRange | null;
-  if (entriesByWindow.size === 1) {
-    topLevelWindow = [...entriesByWindow.values()][0].window;
-  } else if (entriesByWindow.size > 1) {
+  if (entryWindows.size === 1) {
+    topLevelWindow = entries[0].window;
+  } else if (entryWindows.size > 1) {
     topLevelWindow = null;
   } else if (params.fromTimestamp || params.toTimestamp) {
     topLevelWindow = resolveWindow(params.fromTimestamp, params.toTimestamp);
@@ -1039,8 +1068,6 @@ const TOPIC_RESULT_FILTER_LIMITS = {
   traceIds: 100,
   stringLength: 1000,
 };
-// Result lists read per-trace rows; keep their window shorter than the Topics counts'.
-const RESULT_MAX_WINDOW_MS = 30 * 86_400_000;
 
 const SUMMARY_COLUMNS = {
   traceId: ["stringOptions"],
@@ -1517,9 +1544,9 @@ async function resolveResultWindows(params: {
     )
     .map((target) => target.rawId);
 
+  // Scope even a single live map: snapshots also write summaries of its facets.
   const needsSummaryScope =
-    params.resultScope.explicit ||
-    (!params.resultScope.legacyNoRules && liveRuleIds.length > 1);
+    params.resultScope.explicit || !params.resultScope.legacyNoRules;
   const summaryScope: TopicResultSummaryScope | undefined = needsSummaryScope
     ? {
         ruleIds: liveRuleIds,
@@ -1544,7 +1571,7 @@ async function resolveResultWindows(params: {
     const requested = resolveWindow(
       params.fromTimestamp,
       params.toTimestamp,
-      RESULT_MAX_WINDOW_MS,
+      MAX_WINDOW_MS,
     );
     const clamped = clampWindowToPlan(requested, params.plan);
     return {
@@ -1557,7 +1584,7 @@ async function resolveResultWindows(params: {
   }
 
   const defaultLiveWindow = clampWindowToPlan(
-    resolveWindow(undefined, undefined, RESULT_MAX_WINDOW_MS),
+    resolveWindow(undefined, undefined, MAX_WINDOW_MS),
     params.plan,
   );
 
@@ -1761,12 +1788,12 @@ async function prepareResultList(
             resolveWindow(
               params.fromTimestamp,
               params.toTimestamp,
-              RESULT_MAX_WINDOW_MS,
+              MAX_WINDOW_MS,
             ),
             params.plan,
           )
         : clampWindowToPlan(
-            resolveWindow(undefined, undefined, RESULT_MAX_WINDOW_MS),
+            resolveWindow(undefined, undefined, MAX_WINDOW_MS),
             params.plan,
           );
     return {
@@ -1948,6 +1975,7 @@ export async function getPublicTopic(params: {
     fromTimestamp: params.fromTimestamp,
     toTimestamp: params.toTimestamp,
     filter: explicitFilter,
+    topicStableId: params.topicStableId,
   });
   for (const entry of primary.entries) {
     const current = entry.current.find(
@@ -1962,6 +1990,7 @@ export async function getPublicTopic(params: {
       projectId: params.projectId,
       fromTimestamp: params.fromTimestamp,
       toTimestamp: params.toTimestamp,
+      topicStableId: params.topicStableId,
       filter: [
         {
           type: "stringOptions",

@@ -390,9 +390,10 @@ function summaryProvenanceSql(
     clauses.push(
       `execution_id IN ${params.add("Array(String)", scope.executionIds)}`,
     );
+  // Online assignments only follow the rules in `rule_ids`; a fit's sample can reach beyond them.
   if (runIds.length > 0)
     clauses.push(
-      `(facet_id, trace_id) IN (SELECT facet_id, trace_id FROM topic_assignments WHERE project_id = {projectId:String} AND ${timeSql} AND trace_id != '' AND facet_id IN {facetIds:Array(String)} AND clustering_run_id IN ${params.add("Array(String)", runIds)})`,
+      `(facet_id, trace_id) IN (SELECT facet_id, trace_id FROM topic_assignments WHERE project_id = {projectId:String} AND ${timeSql} AND trace_id != '' AND facet_id IN {facetIds:Array(String)} AND clustering_run_id IN ${params.add("Array(String)", runIds)} AND origin = 'initial')`,
     );
   return clauses.length > 0 ? `(${clauses.join(" OR ")})` : "0 = 1";
 }
@@ -853,7 +854,8 @@ export type TopicResultCounts = {
 
 /**
  * Distinct trace counts per facet and topic in the window, approximated with
- * uniqCombined so memory stays flat for any project size. Assignments count
+ * uniqCombined over `unit_hash` (not the wider `trace_id`) so memory stays flat
+ * for any project size. Assignments count
  * only from each facet's published run (initial and online); unlike the
  * per-trace reader, a re-summarized trace is not resolved to its current result.
  */
@@ -923,14 +925,14 @@ export async function getTopicResultCounts(input: {
     unscopedFacetIds.length > 0
       ? queryClickhouse<SummaryCountRow>({
           ...READ_OPTIONS,
-          query: `SELECT facet_id, uniqCombined(trace_id) AS total,
-              uniqCombinedIf(trace_id, processing_state = 'complete') AS complete,
-              uniqCombinedIf(trace_id, processing_state = 'complete'
+          query: `SELECT facet_id, uniqCombined(unit_hash) AS total,
+              uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+              uniqCombinedIf(unit_hash, processing_state = 'complete'
                 AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
-              uniqCombinedIf(trace_id, processing_state = 'not_applicable') AS not_applicable,
-              uniqCombinedIf(trace_id, processing_state = 'insufficient_input') AS insufficient_input,
-              uniqCombinedIf(trace_id, processing_state = 'empty_input') AS empty_input,
-              uniqCombinedIf(trace_id, processing_state = 'input_too_large') AS input_too_large
+              uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+              uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+              uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+              uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
             FROM topic_facet_summaries WHERE ${scope("unit_type = 'trace'", "facetIds")}
             GROUP BY facet_id`,
           params: {
@@ -946,14 +948,14 @@ export async function getTopicResultCounts(input: {
     scopedFacetIds.length > 0 && scopedRuleIds.size > 0
       ? queryClickhouse<SummaryCountRow>({
           ...READ_OPTIONS,
-          query: `SELECT facet_id, rule_id, uniqCombined(trace_id) AS total,
-              uniqCombinedIf(trace_id, processing_state = 'complete') AS complete,
-              uniqCombinedIf(trace_id, processing_state = 'complete'
+          query: `SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total,
+              uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
+              uniqCombinedIf(unit_hash, processing_state = 'complete'
                 AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
-              uniqCombinedIf(trace_id, processing_state = 'not_applicable') AS not_applicable,
-              uniqCombinedIf(trace_id, processing_state = 'insufficient_input') AS insufficient_input,
-              uniqCombinedIf(trace_id, processing_state = 'empty_input') AS empty_input,
-              uniqCombinedIf(trace_id, processing_state = 'input_too_large') AS input_too_large
+              uniqCombinedIf(unit_hash, processing_state = 'not_applicable') AS not_applicable,
+              uniqCombinedIf(unit_hash, processing_state = 'insufficient_input') AS insufficient_input,
+              uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
+              uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
             FROM topic_facet_summaries
             ARRAY JOIN rule_ids AS rule_id
             WHERE ${scope("unit_type = 'trace'", "facetIds")}
@@ -981,8 +983,8 @@ export async function getTopicResultCounts(input: {
           ...READ_OPTIONS,
           query: `SELECT facet_id, clustering_run_id, topic_stable_id,
               grouping(topic_stable_id) AS is_facet_total,
-              uniqCombined(trace_id) AS count,
-              uniqCombinedIf(trace_id, topic_stable_id != '') AS assigned
+              uniqCombined(unit_hash) AS count,
+              uniqCombinedIf(unit_hash, topic_stable_id != '') AS assigned
             FROM topic_assignments
             WHERE ${scope("trace_id != ''", "facetIds")} AND clustering_run_id != ''
               AND clustering_run_id IN {runIds:Array(String)}

@@ -196,7 +196,7 @@ export const [listTopicFacetsTool, handleListTopicFacets] = defineTool({
 export const [listTopicsTool, handleListTopics] = defineTool({
   name: "listTopics",
   description:
-    "List topics with assigned trace counts and per-(map, facet) status counts. Defaults to all live maps when no map filter is passed; pass `mapId`, `mapName`, or `mapKind` to inspect a specific live map or snapshot. The window spans at most 93 days.",
+    "List topics with assigned trace counts and per-(map, facet) status counts. Defaults to all live maps when no map filter is passed; pass `mapId`, `mapName`, or `mapKind` to inspect a specific live map or snapshot. The window spans at most 30 days.",
   action: "topics:read",
   baseSchema: z.object({
     ...windowBaseFields,

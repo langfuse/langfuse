@@ -796,7 +796,7 @@ describe("unstable Topics public API", () => {
     });
   });
 
-  it("rejects windows longer than 93 days", async () => {
+  it("rejects windows longer than 30 days", async () => {
     await expect(
       listPublicTopics({
         projectId,
@@ -810,7 +810,7 @@ describe("unstable Topics public API", () => {
     await expect(
       listPublicTopics({
         projectId,
-        fromTimestamp: new Date(Date.now() - 100 * 86_400_000),
+        fromTimestamp: new Date(Date.now() - 31 * 86_400_000),
         orderBy: "traceCount.desc",
         page: 1,
         limit: 50,
