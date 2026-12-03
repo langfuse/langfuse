@@ -149,6 +149,40 @@ describe("transformMediaPayload", () => {
     },
   );
 
+  it("keeps base64 inline when a short unpadded line follows it", async () => {
+    const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
+    const params = {
+      processCandidate,
+      onInvalidCandidate: vi.fn(),
+      onIgnoredCandidate: vi.fn(),
+      onDetectionPath: vi.fn(),
+    };
+    // One pixel. Each prefix of it is a cut-off file.
+    const gif = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs";
+
+    for (let split = 1; split < gif.length; split += 1) {
+      const wrapped = `data:image/gif;base64,${gif.slice(0, split)}\n${gif.slice(split)}`;
+      for (const payload of [wrapped, JSON.stringify({ image: wrapped })]) {
+        expect((await transformMediaPayload(payload, params)).value).toBe(
+          payload,
+        );
+      }
+    }
+    expect(processCandidate).not.toHaveBeenCalled();
+
+    // The same image ends where its line does when no base64 follows.
+    for (const after of ["", "\n", "\n(one pixel)"]) {
+      expect(
+        (
+          await transformMediaPayload(
+            `data:image/gif;base64,${gif}${after}`,
+            params,
+          )
+        ).value,
+      ).toBe(`${MEDIA_REFERENCE}${after}`);
+    }
+  });
+
   it("keeps an image data URI under 16 bytes inline", async () => {
     const processCandidate = vi.fn().mockResolvedValue(MEDIA_REFERENCE);
     const onIgnoredCandidate = vi.fn();
