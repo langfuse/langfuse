@@ -16,6 +16,10 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import {
+  apiKeyRoleAssignmentsSelect,
+  withApiKeyRole,
+} from "@/src/features/public-api/server/apiKeyRole";
 
 export const projectApiKeysRouter = createTRPCRouter({
   byProjectId: protectedProjectProcedure
@@ -31,7 +35,7 @@ export const projectApiKeysRouter = createTRPCRouter({
         scope: "apiKeys:read",
       });
 
-      return ctx.prisma.apiKey.findMany({
+      const apiKeys = await ctx.prisma.apiKey.findMany({
         where: {
           projectId: input.projectId,
           scope: "PROJECT",
@@ -59,11 +63,13 @@ export const projectApiKeysRouter = createTRPCRouter({
               publicKey: true,
             },
           },
+          roleAssignments: apiKeyRoleAssignmentsSelect(),
         },
         orderBy: {
           createdAt: "asc",
         },
       });
+      return apiKeys.map((apiKey) => withApiKeyRole(apiKey, "project"));
     }),
   create: protectedProjectProcedure
     .input(
