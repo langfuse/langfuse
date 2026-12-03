@@ -483,22 +483,15 @@ async function handlePatch(
   res.status(200).json(toScimUser(user));
 }
 
-// PUT - Update user details
 async function handlePut(
   res: NextApiResponse,
   resource: ReturnType<typeof readScimUser>,
   { user, orgId, apiKeyId, ctx }: ScimTarget,
 ) {
-  // `active: true` ensures the user is provisioned. An explicit `roles` value is
-  // honoured (the membership is created or updated to that role). When `roles`
-  // is omitted we create a default NONE membership if one is missing but leave
-  // an existing membership untouched — so a periodic IdP full-sync that omits
-  // roles cannot reset an existing member's role back to NONE.
-  //
   // Okta profile pushes send `roles` without `active`.
-  const rolesOnly = resource.active === undefined && resource.roles.length > 0;
-  const effectiveActive = rolesOnly ? true : resource.active;
-  if (effectiveActive === true) {
+  const active =
+    resource.active ?? (resource.roles.length > 0 ? true : undefined);
+  if (active === true) {
     const outcome = await provisionMembership({
       userId: user.id,
       orgId,
@@ -508,17 +501,15 @@ async function handlePut(
       ctx,
     });
     logScimProvision(outcome, user.id, orgId, "PUT");
-  } else if (effectiveActive === false) {
+  } else if (active === false) {
     await deprovisionOrReject(user.id, orgId, apiKeyId, user.email, ctx);
     logger.info(
       `[SCIM] Deprovisioned user ${user.id} from org ${orgId} via PUT`,
     );
   }
-  // With NextJS 15, we can't return NextApiResponse objects anymore
-  res.status(200).json(toScimUser(user, effectiveActive !== false));
+  res.status(200).json(toScimUser(user, active !== false));
 }
 
-// DELETE - Remove user from organization
 async function handleDelete(
   res: NextApiResponse,
   { user, orgId, apiKeyId, ctx }: ScimTarget,

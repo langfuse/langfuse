@@ -211,7 +211,7 @@ function toListResponse(
 // RFC 7643 §2.5: null is the same as unassigned, so it reads as no members or
 // no externalId.
 function readMemberIds(value: unknown): string[] {
-  if (value === undefined || value === null) return [];
+  if (value == null) return [];
   // Entra sends a single member object in PATCH values.
   const items = Array.isArray(value) ? value : [value];
   return items.map((item) => {
@@ -233,7 +233,7 @@ function readMemberIds(value: unknown): string[] {
 type Tx = Prisma.TransactionClient;
 
 function readExternalId(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
+  if (value == null) return null;
   if (typeof value !== "string") {
     throw new ScimError(400, "'externalId' must be a string", "invalidValue");
   }

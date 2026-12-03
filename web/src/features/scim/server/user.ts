@@ -59,7 +59,7 @@ function readName(name: unknown, displayName: unknown) {
   );
 }
 
-// Entra PATCH sends `"False"`, a bare role string or `[{ value }]`.
+// Entra PATCH sends `"True"` and `"False"`.
 function readActive(value: unknown): boolean | undefined {
   if (typeof value === "boolean") return value;
   if (typeof value !== "string") return undefined;
@@ -73,8 +73,9 @@ function readActive(value: unknown): boolean | undefined {
   }
 }
 
+// Entra PATCH sends a bare role string or `[{ value }]`.
 function readRoles(value: unknown): unknown[] {
-  if (value === undefined || value === null) return [];
+  if (value == null) return [];
   const entries = Array.isArray(value) ? value : [value];
   return entries.map((entry) =>
     entry !== null && typeof entry === "object" && "value" in entry
