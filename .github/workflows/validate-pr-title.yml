@@ -25,6 +25,16 @@ jobs:
       statuses: write
       pull-requests: read
     steps:
+      # Squash merges turn the title into the commit subject on main, where
+      # OSS readers cannot open internal tickets.
+      - name: PR title has no internal ticket ids
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if printf '%s' "$TITLE" | grep -Eq '\b(LFE|LFINT)-[0-9]+\b|\bCLI-Q[0-9]+-[0-9]+\b|linear\.app/'; then
+            echo "::error::Remove internal ticket ids and tracker URLs from the PR title; the branch name already links the ticket."
+            exit 1
+          fi
       - name: Validate PR title follows conventional commits
         uses: amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50 # v6.1.1
         env:
