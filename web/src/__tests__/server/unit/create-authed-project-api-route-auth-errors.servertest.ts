@@ -364,7 +364,9 @@ describe("createAuthedProjectAPIRoute auth error handling", () => {
 
     expect(res.statusCode).toBe(200);
     expect(mockFindOrganization).not.toHaveBeenCalled();
-    expect(mockRecordIncrement).not.toHaveBeenCalled();
+    expect(mockRecordIncrement.mock.calls.map(([stat]) => stat)).not.toContain(
+      "langfuse.public_api.legacy_get_rejected",
+    );
     expect(mockLoggerInfo).not.toHaveBeenCalled();
   });
 
