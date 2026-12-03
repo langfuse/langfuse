@@ -367,6 +367,158 @@ const findBrokenReferences = () => {
   return broken;
 };
 
+// Instructions belong in `AGENTS.md` or a skill. Cursor injects any
+// `AGENTS.md` it finds inside a `.agents/skills/**` bundle into every session
+// as an always-applied rule, so a vendored skill that ships one silently costs
+// every agent its whole text.
+const walkedDirectorySkips = new Set([
+  ".git",
+  ".next",
+  ".turbo",
+  "node_modules",
+  "dist",
+  "build",
+  "target",
+  "generated",
+]);
+const strayInstructionFileNames = new Set([
+  "CLAUDE.md",
+  "GEMINI.md",
+  ".cursorrules",
+  ".windsurfrules",
+  "copilot-instructions.md",
+]);
+
+const findInstructionFileViolations = () => {
+  const violations = [];
+
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+
+      const child = resolve(directory, entry.name);
+
+      const relativePath = relative(repoRoot, child);
+
+      if (entry.isDirectory()) {
+        if (relativePath === ".cursor/rules") {
+          violations.push({
+            path: relativePath,
+            reason: "write rules in AGENTS.md or a skill under .agents/skills",
+          });
+        } else if (
+          !walkedDirectorySkips.has(entry.name) &&
+          relativePath !== ".claude/skills"
+        ) {
+          walk(child);
+        }
+        continue;
+      }
+
+      if (strayInstructionFileNames.has(entry.name)) {
+        violations.push({
+          path: relativePath,
+          reason: "write instructions in AGENTS.md instead",
+        });
+      } else if (
+        entry.name === "AGENTS.md" &&
+        /(^|\/)\.agents\/skills\//.test(relativePath)
+      ) {
+        violations.push({
+          path: relativePath,
+          reason:
+            "Cursor loads every AGENTS.md inside a skill bundle as an always-applied rule; keep skill text in SKILL.md and its references",
+        });
+      }
+    }
+  };
+
+  walk(repoRoot);
+
+  return violations;
+};
+
+const readSkillDescription = (skillName) => {
+  const contents = readFileSync(
+    resolve(skillsRoot, skillName, "SKILL.md"),
+    "utf8",
+  );
+  const frontMatter = contents.match(/^---\n([\s\S]*?)\n---/);
+  if (!frontMatter) {
+    return "";
+  }
+
+  const lines = frontMatter[1].split("\n");
+  const index = lines.findIndex((line) => line.startsWith("description:"));
+  if (index === -1) {
+    return "";
+  }
+
+  const inline = lines[index].slice("description:".length).trim();
+  if (!/^[|>][-+]?$/.test(inline)) {
+    return inline.replace(/^["']|["']$/g, "");
+  }
+
+  const block = [];
+  for (const line of lines.slice(index + 1)) {
+    if (line && !/^\s/.test(line)) {
+      break;
+    }
+    block.push(line.trim());
+  }
+
+  return block.join(" ").trim();
+};
+
+// Always-loaded guidance competes with the task for every agent's context, so
+// its size is capped in `.agents/config.json` rather than left to review.
+const findBudgetViolations = () => {
+  const budgets = config.guidance?.budgets;
+  if (!budgets) {
+    return [];
+  }
+
+  const violations = [];
+  const sizeOf = (path) => Buffer.byteLength(readFileSync(path, "utf8"));
+
+  const rootBytes = sizeOf(resolve(repoRoot, ".agents/AGENTS.md"));
+  if (rootBytes > budgets.rootAgentsBytes) {
+    violations.push(
+      `.agents/AGENTS.md is ${rootBytes} bytes; the budget is ${budgets.rootAgentsBytes}.`,
+    );
+  }
+
+  for (const directory of findDirectoriesWithAgentsFile(repoRoot)) {
+    const path = resolve(directory, "AGENTS.md");
+    const bytes = sizeOf(path);
+    if (bytes > budgets.nestedAgentsBytes) {
+      violations.push(
+        `${relative(repoRoot, path)} is ${bytes} bytes; the budget is ${budgets.nestedAgentsBytes}.`,
+      );
+    }
+  }
+
+  let totalDescriptionChars = 0;
+  for (const name of sharedSkillNames) {
+    const length = readSkillDescription(name).length;
+    totalDescriptionChars += length;
+    if (length > budgets.skillDescriptionChars) {
+      violations.push(
+        `.agents/skills/${name} has a ${length}-character description; the budget is ${budgets.skillDescriptionChars}.`,
+      );
+    }
+  }
+  if (totalDescriptionChars > budgets.totalSkillDescriptionChars) {
+    violations.push(
+      `Skill descriptions total ${totalDescriptionChars} characters; the budget is ${budgets.totalSkillDescriptionChars}.`,
+    );
+  }
+
+  return violations;
+};
+
 const isMatchingSymlink = (path, target) => {
   const stats = lstatSync(path);
   if (!stats.isSymbolicLink()) {
@@ -517,6 +669,16 @@ if (checkPaths) {
     console.error(
       `Broken path reference in ${relative(repoRoot, filePath)}: ${raw} does not exist.`,
     );
+  }
+
+  for (const { path, reason } of findInstructionFileViolations()) {
+    hasMismatch = true;
+    console.error(`Misplaced agent instructions in ${path}: ${reason}.`);
+  }
+
+  for (const message of findBudgetViolations()) {
+    hasMismatch = true;
+    console.error(`Agent guidance over budget: ${message}`);
   }
 }
 

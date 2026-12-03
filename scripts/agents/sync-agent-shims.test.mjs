@@ -68,10 +68,6 @@ test("sync keeps root and nested instructions in AGENTS.md without translation",
 test("nested guidance paths are validated only when requested", (t) => {
   const { write, run } = createFixture(t);
   write("web/src/feature/AGENTS.md", "Read `scripts/agents/missing.mjs`.\n");
-  write(
-    "web/.agents/skills/vendor/AGENTS.md",
-    "Read `scripts/agents/vendor.mjs`.\n",
-  );
   assertSuccess(run());
   assertSuccess(run("--check"));
 
@@ -81,8 +77,73 @@ test("nested guidance paths are validated only when requested", (t) => {
     result.stderr,
     /Broken path reference in web\/src\/feature\/AGENTS.md/,
   );
-  assert.doesNotMatch(result.stderr, /vendor.mjs/);
 
   write("scripts/agents/missing.mjs", "// Referenced file.\n");
   assertSuccess(run("--check", "--check-paths"));
+});
+
+test("instructions outside AGENTS.md and skills are rejected", (t) => {
+  const { root, write, run } = createFixture(t);
+  assertSuccess(run());
+  write("web/.agents/skills/vendor/SKILL.md", "# Vendor skill\n");
+  write("web/.agents/skills/vendor/AGENTS.md", "# Compiled rules\n");
+  write("worker/CLAUDE.md", "# Worker\n");
+  write(".cursor/rules/style.mdc", "Use tabs.\n");
+
+  const result = run("--check", "--check-paths");
+  assert.equal(result.status, 1);
+  for (const path of [
+    "web/.agents/skills/vendor/AGENTS.md",
+    "worker/CLAUDE.md",
+    ".cursor/rules",
+  ]) {
+    assert.match(result.stderr, new RegExp(`Misplaced agent instructions in ${path}`));
+  }
+
+  for (const path of [
+    "web/.agents/skills/vendor/AGENTS.md",
+    "worker/CLAUDE.md",
+    ".cursor/rules/style.mdc",
+  ]) {
+    rmSync(join(root, path));
+  }
+  rmSync(join(root, ".cursor/rules"), { recursive: true });
+  assertSuccess(run("--check", "--check-paths"));
+});
+
+test("always-loaded guidance is held to the configured budgets", (t) => {
+  const { root, write, run } = createFixture(t);
+  const config = JSON.parse(
+    readFileSync(join(root, ".agents/config.json"), "utf8"),
+  );
+  config.guidance = {
+    budgets: {
+      rootAgentsBytes: 40,
+      nestedAgentsBytes: 40,
+      skillDescriptionChars: 20,
+      totalSkillDescriptionChars: 30,
+    },
+  };
+  write(".agents/config.json", JSON.stringify(config));
+  write(
+    ".agents/skills/example/SKILL.md",
+    "---\nname: example\ndescription: |\n  Use for examples.\n---\n# Example\n",
+  );
+  assertSuccess(run());
+  assertSuccess(run("--check", "--check-paths"));
+
+  write(".agents/AGENTS.md", "x".repeat(41));
+  write("web/AGENTS.md", "x".repeat(41));
+  write(
+    ".agents/skills/other/SKILL.md",
+    "---\nname: other\ndescription: Use when anything at all happens.\n---\n",
+  );
+  assertSuccess(run());
+  const result = run("--check", "--check-paths");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /\.agents\/AGENTS\.md is 41 bytes; the budget is 40/);
+  assert.match(result.stderr, /web\/AGENTS\.md is 41 bytes/);
+  assert.match(result.stderr, /\.agents\/skills\/other has a 33-character description/);
+  assert.match(result.stderr, /Skill descriptions total 50 characters; the budget is 30/);
+  assert.doesNotMatch(result.stderr, /skills\/example has/);
 });
