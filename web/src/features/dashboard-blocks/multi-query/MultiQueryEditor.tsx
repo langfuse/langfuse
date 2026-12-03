@@ -234,14 +234,14 @@ export function MultiQueryEditor({
         <div
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-start gap-2">
             <div className="min-w-0 shrink-0">
               <h3 className="text-sm font-bold">Preview</h3>
               <p className="text-muted-foreground text-sm">
                 {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
               </p>
             </div>
-            <div className="min-w-0 flex-1">
+            <div className="-mt-1.5 min-w-0 flex-1">
               <ChartTypePicker
                 field
                 trailing={
