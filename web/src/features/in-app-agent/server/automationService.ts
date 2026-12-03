@@ -288,15 +288,10 @@ export function saveHaloAutomation(
   userId: string,
   input: Pick<
     HaloAutomation,
-    | "projectId"
-    | "cron"
-    | "timeZone"
-    | "instruction"
-    | "capabilities"
-    | "maxDurationSeconds"
-  > & { automationId: string },
+    "projectId" | "triggers" | "timeZone" | "instruction" | "name"
+  > & { automationId: string; capabilities?: HaloAutomation["capabilities"] },
 ) {
-  const { projectId, automationId, ...config } = input;
+  const { projectId, automationId, capabilities, ...config } = input;
   const where = {
     ...ownedAutomation({ projectId, automationId }, userId),
     deletedAt: null,
@@ -322,7 +317,7 @@ export function saveHaloAutomation(
       },
       data: {
         ...config,
-        capabilities: [...new Set(config.capabilities)],
+        ...(capabilities ? { capabilities: [...new Set(capabilities)] } : {}),
         evaluatedThrough: now,
       },
     });

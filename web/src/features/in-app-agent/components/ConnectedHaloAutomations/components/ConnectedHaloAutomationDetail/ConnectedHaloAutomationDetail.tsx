@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { ConnectedHaloAutomationDialog } from "../ConnectedHaloAutomationDialog/ConnectedHaloAutomationDialog";
+import { describeSchedule } from "../../describeSchedule";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { api } from "@/src/utils/api";
-import { ConnectedHaloAutomationEditor } from "../ConnectedHaloAutomationEditor/ConnectedHaloAutomationEditor";
 import { ConnectedHaloRunHistory } from "../ConnectedHaloRunHistory/ConnectedHaloRunHistory";
 
 export function ConnectedHaloAutomationDetail({
@@ -12,7 +12,6 @@ export function ConnectedHaloAutomationDetail({
   projectId: string;
   automationId: string;
 }) {
-  const [editing, setEditing] = useState(false);
   const detail = api.inAppAgent.automations.detail.useQuery({
     projectId,
     automationId,
@@ -32,11 +31,15 @@ export function ConnectedHaloAutomationDetail({
   return (
     <div className="space-y-4">
       <section className="ph-no-capture space-y-2 rounded border p-4">
-        <h2>Instruction</h2>
+        <h2 className="font-semibold">{automation.name}</h2>
+        <h3>Instruction</h3>
         <p className="whitespace-pre-wrap">{automation.instruction}</p>
-        <p>
-          {automation.cron} · {automation.timeZone}
-        </p>
+        <ul>
+          {automation.triggers.map((cron, index) => (
+            <li key={`${index}-${cron}`}>{describeSchedule(cron) ?? cron}</li>
+          ))}
+        </ul>
+        <p>{automation.timeZone}</p>
         <p>
           {automation.deletedAt
             ? "Deleted"
@@ -45,16 +48,16 @@ export function ConnectedHaloAutomationDetail({
               : "Active"}
         </p>
       </section>
-      {!automation.deletedAt &&
-        (editing ? (
-          <ConnectedHaloAutomationEditor
-            projectId={projectId}
-            automation={automation}
-            onClose={() => setEditing(false)}
-          />
-        ) : (
-          <Button text="Edit automation" onClick={() => setEditing(true)} />
-        ))}
+      {!automation.deletedAt && (
+        <ConnectedHaloAutomationDialog
+          projectId={projectId}
+          automation={automation}
+        >
+          {(openDialog) => (
+            <Button text="Edit automation" onClick={openDialog} />
+          )}
+        </ConnectedHaloAutomationDialog>
+      )}
       <ConnectedHaloRunHistory
         projectId={projectId}
         automationId={automationId}

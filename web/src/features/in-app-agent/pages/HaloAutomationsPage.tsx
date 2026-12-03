@@ -1,3 +1,4 @@
+import Page from "@/src/components/layouts/Page";
 import { ErrorPage } from "@/src/components/ErrorPage";
 import { RouteParamsPendingFallback } from "@/src/components/RouteParamsPendingFallback/RouteParamsPendingFallback";
 import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
@@ -16,13 +17,11 @@ export default function HaloAutomationsPage() {
   }
   const { projectId } = route.params;
   return (
-    <ConnectedHaloAutomations
-      key={projectId}
-      projectId={projectId}
-      createHref={`/project/${projectId}/halo-automations/new`}
-      getDetailHref={(id) =>
-        `/project/${projectId}/halo-automations/${encodeURIComponent(id)}`
-      }
-    />
+    <Page
+      withPadding
+      headerProps={{ title: "Halo Automations", hideTitleRow: true }}
+    >
+      <ConnectedHaloAutomations key={projectId} projectId={projectId} />
+    </Page>
   );
 }

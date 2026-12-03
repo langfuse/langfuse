@@ -106,8 +106,9 @@ it("returns 400 when an automation requests a capability that requires tool appr
       body: JSON.stringify({
         json: {
           projectId,
-          cron: "0 9 * * *",
+          triggers: ["0 9 * * *"],
           timeZone: "UTC",
+          name: "Project activity summary",
           instruction: "Summarize project activity",
           maxDurationSeconds: 60,
           capabilities: ["datasets:CUD"],

@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
-  parseAutomationSchedule,
+  parseAutomationTriggers,
   previewAutomationSchedule,
 } from "@langfuse/shared/in-app-agent/server/automationSchedule";
 import {
@@ -38,23 +38,28 @@ const haloAutomationProcedure = protectedProjectProcedureWithoutTracing.use(
   },
 );
 
+const DEFAULT_MAX_DURATION_SECONDS = 600;
+
 const projectInput = z.object({ projectId: z.string() });
 const automationInput = projectInput.extend({ automationId: z.string() });
+const cronInput = z.string().trim().min(1).max(500);
 const scheduleInput = projectInput.extend({
-  cron: z.string().trim().min(1).max(500),
+  cron: cronInput,
   timeZone: z.string().min(1).max(100),
 });
-const configInput = scheduleInput.extend({
+const configInput = scheduleInput.omit({ cron: true }).extend({
+  triggers: z.array(cronInput).min(1).max(10),
+  name: z.string().trim().min(1).max(80),
   instruction: z.string().trim().min(1).max(32_000),
   capabilities: z
     .array(haloAutomationCapabilitySchema)
-    .max(haloAutomationCapabilities.length),
-  maxDurationSeconds: z.number().int().min(1).max(2_147_483_647),
+    .max(haloAutomationCapabilities.length)
+    .optional(),
 });
 
-function parseSchedule({ cron, timeZone }: z.infer<typeof scheduleInput>) {
+function parseSchedule(triggers: string[], timeZone: string) {
   try {
-    return parseAutomationSchedule(cron, timeZone);
+    return parseAutomationTriggers(triggers, timeZone);
   } catch (error) {
     throw new TRPCError({
       code: "BAD_REQUEST",
@@ -92,27 +97,55 @@ export const haloAutomationRouter = createTRPCRouter({
   preview: haloAutomationProcedure
     .input(scheduleInput)
     .query(({ input }) =>
-      previewAutomationSchedule(parseSchedule(input), new Date()),
+      previewAutomationSchedule(
+        parseSchedule([input.cron], input.timeZone),
+        new Date(),
+      ),
     ),
   list: haloAutomationProcedure
-    .input(projectInput.extend({ view: z.enum(["current", "deleted"]) }))
-    .query(({ ctx, input }) =>
-      ctx.prisma.haloAutomation.findMany({
-        where: {
-          projectId: input.projectId,
-          creatorId: ctx.session.user.id,
-          deletedAt: input.view === "deleted" ? { not: null } : null,
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        include: {
-          runs: {
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            take: 1,
-            select: { status: true, reason: true },
+    .input(projectInput)
+    .query(async ({ ctx, input }) => {
+      const where = {
+        projectId: input.projectId,
+        creatorId: ctx.session.user.id,
+      };
+      const now = Date.now();
+      const countRuns = (days: number) =>
+        ctx.prisma.haloAutomationRun.groupBy({
+          by: ["automationId"],
+          where: {
+            automation: where,
+            createdAt: { gte: new Date(now - days * 86_400_000) },
           },
-        },
-      }),
-    ),
+          _count: { _all: true },
+        });
+      const [automations, counts7d, counts30d] = await Promise.all([
+        ctx.prisma.haloAutomation.findMany({
+          where,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          include: {
+            runs: {
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              take: 1,
+              select: { status: true, reason: true },
+            },
+          },
+        }),
+        countRuns(7),
+        countRuns(30),
+      ]);
+      const runs7d = new Map(
+        counts7d.map((row) => [row.automationId, row._count._all]),
+      );
+      const runs30d = new Map(
+        counts30d.map((row) => [row.automationId, row._count._all]),
+      );
+      return automations.map((automation) => ({
+        ...automation,
+        runCount7d: runs7d.get(automation.id) ?? 0,
+        runCount30d: runs30d.get(automation.id) ?? 0,
+      }));
+    }),
   detail: haloAutomationProcedure
     .input(automationInput)
     .query(async ({ ctx, input }) => {
@@ -125,9 +158,9 @@ export const haloAutomationRouter = createTRPCRouter({
         select: {
           id: true,
           instruction: true,
-          cron: true,
+          name: true,
+          triggers: true,
           timeZone: true,
-          maxDurationSeconds: true,
           capabilities: true,
           deletedAt: true,
           pausedAt: true,
@@ -144,22 +177,31 @@ export const haloAutomationRouter = createTRPCRouter({
   create: haloAutomationProcedure
     .input(configInput)
     .mutation(({ ctx, input }) => {
-      parseSchedule(input);
-      validateCapabilities(ctx.session, input);
+      parseSchedule(input.triggers, input.timeZone);
+      if (input.capabilities)
+        validateCapabilities(ctx.session, {
+          ...input,
+          capabilities: input.capabilities,
+        });
       return ctx.prisma.haloAutomation.create({
         data: {
           ...input,
-          capabilities: [...new Set(input.capabilities)],
+          capabilities: [...new Set(input.capabilities ?? [])],
           creatorId: ctx.session.user.id,
           evaluatedThrough: new Date(),
+          maxDurationSeconds: DEFAULT_MAX_DURATION_SECONDS,
         },
       });
     }),
   save: haloAutomationProcedure
     .input(configInput.extend({ automationId: z.string() }))
     .mutation(({ ctx, input }) => {
-      parseSchedule(input);
-      validateCapabilities(ctx.session, input);
+      parseSchedule(input.triggers, input.timeZone);
+      if (input.capabilities)
+        validateCapabilities(ctx.session, {
+          ...input,
+          capabilities: input.capabilities,
+        });
       return saveHaloAutomation(ctx.prisma, ctx.session.user.id, input);
     }),
 });

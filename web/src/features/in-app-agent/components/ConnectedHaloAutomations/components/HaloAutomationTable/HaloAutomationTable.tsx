@@ -1,44 +1,85 @@
 import Link from "next/link";
 import { useMemo } from "react";
-import { type ColumnDef } from "@tanstack/react-table";
 import { Badge } from "@/src/components/design-system/Badge/Badge";
-import { Table } from "@/src/components/design-system/table/Table";
+import {
+  TableCard,
+  type TableCardProps,
+} from "@/src/components/TableCard/TableCard";
 import { type RouterInputs } from "@/src/utils/api";
 import { HaloRunStatus } from "../HaloRunStatus/HaloRunStatus";
 import { type HaloAutomation } from "../../types";
 
+import { describeSchedule } from "../../describeSchedule";
+
 const buildColumns = (
   getDetailHref: HaloAutomationTableProps["getDetailHref"],
-): ColumnDef<HaloAutomation>[] => [
+): TableCardProps<HaloAutomation>["columns"] => [
   {
-    accessorKey: "instruction",
-    header: "Instruction",
+    accessorKey: "name",
+    header: "Name",
     size: 300,
     cell: ({ row }) => (
       <Link
         className="ph-no-capture truncate underline"
-        title={row.original.instruction}
+        title={row.original.name}
         href={getDetailHref(row.original.id)}
       >
-        {row.original.instruction}
+        {row.original.name}
       </Link>
     ),
   },
   {
     id: "schedule",
+    accessorKey: "triggers",
     header: "Schedule",
     size: 260,
-    cell: ({ row: { original: automation } }) => (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="ph-no-capture">
-          {automation.cron} · {automation.timeZone}
-        </span>
-        {automation.pausedAt && <Badge text="Paused" color="warning" />}
-      </div>
-    ),
+    cell: ({ row: { original: automation } }) => {
+      const summaries = automation.triggers.map(
+        (cron) => describeSchedule(cron) ?? cron,
+      );
+      return (
+        <div className="ph-no-capture min-w-0">
+          <div className="flex gap-2" title={summaries.join("; ")}>
+            <span className="truncate">{summaries[0]}</span>
+            {summaries.length > 1 && (
+              <span className="text-muted-foreground shrink-0">
+                +{summaries.length - 1}
+              </span>
+            )}
+          </div>
+          <div
+            className="text-muted-foreground mt-0.5 truncate text-xs"
+            title={automation.timeZone}
+          >
+            {automation.timeZone}
+          </div>
+        </div>
+      );
+    },
+  },
+  {
+    id: "status",
+    accessorKey: "pausedAt",
+    header: "Status",
+    cell: ({ row: { original: automation } }) => {
+      if (automation.deletedAt) return <Badge text="Deleted" color="filled" />;
+      if (automation.pausedAt) return <Badge text="Paused" color="warning" />;
+      return "Active";
+    },
+  },
+  {
+    accessorKey: "runCount7d",
+    header: "Runs (7d)",
+    size: 100,
+  },
+  {
+    accessorKey: "runCount30d",
+    header: "Runs (30d)",
+    size: 110,
   },
   {
     id: "latestRun",
+    accessorKey: "runs",
     header: "Latest run",
     cell: ({ row }) => {
       const latest = row.original.runs[0];
@@ -48,9 +89,9 @@ const buildColumns = (
 ];
 
 type HaloAutomationTableProps = {
-  data: React.ComponentProps<typeof Table<HaloAutomation>>["data"];
-  view: RouterInputs["inAppAgent"]["automations"]["list"]["view"];
+  data: TableCardProps<HaloAutomation>["data"];
   isActionPending: boolean;
+  toolbarActions: TableCardProps<HaloAutomation>["toolbarActions"];
   getDetailHref: (id: string) => string;
   onDelete: (id: string) => void;
   onAction: (
@@ -72,9 +113,7 @@ function buildAutomationActions(
     HaloAutomationTableProps,
     "isActionPending" | "onDelete" | "onAction"
   >,
-): ReturnType<
-  NonNullable<React.ComponentProps<typeof Table<HaloAutomation>>["actions"]>
-> {
+): ReturnType<NonNullable<TableCardProps<HaloAutomation>["actions"]>> {
   const disabled = isActionPending
     ? { reason: "An action is in progress" }
     : undefined;
@@ -120,22 +159,17 @@ function buildAutomationActions(
 }
 
 export function HaloAutomationTable(props: HaloAutomationTableProps) {
-  const { data, view, getDetailHref } = props;
+  const { data, getDetailHref } = props;
   const columns = useMemo(() => buildColumns(getDetailHref), [getDetailHref]);
   return (
-    <Table
+    <TableCard
+      toolbarActions={props.toolbarActions}
       tableName="Halo automations"
       columns={columns}
       data={data}
-      noResultsMessage={
-        view === "current"
-          ? "No Halo automations yet"
-          : "No deleted Halo automations"
-      }
-      actions={
-        view === "current"
-          ? (automation) => buildAutomationActions(automation, props)
-          : undefined
+      noResultsMessage="No Halo automations yet"
+      actions={(automation) =>
+        automation.deletedAt ? [] : buildAutomationActions(automation, props)
       }
     />
   );

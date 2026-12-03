@@ -111,6 +111,51 @@ export function parseAutomationSchedule(cron: string, timeZone: string) {
       : matchesDate || matchesWeekday;
   }
 
+  const schedule: AutomationSchedule = {
+    timesOnDay: (date) => (matchesDay(date) ? times : []),
+    formatter,
+    timeZone,
+  };
+  validateScheduleSpacing(schedule);
+  if (schedules.size >= 256) schedules.clear();
+  schedules.set(key, schedule);
+  return schedule;
+}
+
+type AutomationSchedule = {
+  timesOnDay: (date: Date) => readonly number[];
+  formatter: Intl.DateTimeFormat;
+  timeZone: string;
+};
+
+export function parseAutomationTriggers(
+  triggers: readonly string[],
+  timeZone: string,
+) {
+  const key = JSON.stringify([triggers, timeZone]);
+  const cached = schedules.get(key);
+  if (cached) return cached;
+  const parsed = [...new Set(triggers)].map((cron) =>
+    parseAutomationSchedule(cron, timeZone),
+  );
+  const first = parsed[0];
+  if (!first) throw new Error("Add at least one trigger.");
+  if (parsed.length === 1) return first;
+
+  const schedule: AutomationSchedule = {
+    ...first,
+    timesOnDay: (date) =>
+      [...new Set(parsed.flatMap((trigger) => trigger.timesOnDay(date)))].sort(
+        (a, b) => a - b,
+      ),
+  };
+  validateScheduleSpacing(schedule);
+  if (schedules.size >= 256) schedules.clear();
+  schedules.set(key, schedule);
+  return schedule;
+}
+
+function validateScheduleSpacing(schedule: AutomationSchedule) {
   // Gregorian dates and weekdays repeat every 400 years.
   const cycleStart = Date.UTC(2000, 0, 1);
   const cycleEnd = Date.UTC(2400, 0, 1);
@@ -125,8 +170,7 @@ export function parseAutomationSchedule(cron: string, timeZone: string) {
     minimumLocalSpacing = Math.min(minimumLocalSpacing, spacing);
   }
   for (let date = cycleStart; date < cycleEnd; date += DAY) {
-    if (!matchesDay(new Date(date))) continue;
-    for (const time of times) {
+    for (const time of schedule.timesOnDay(new Date(date))) {
       const tick = date + time * MINUTE;
       firstTick ??= tick;
       if (previousTick !== undefined) checkSpacing(previousTick, tick);
@@ -138,26 +182,10 @@ export function parseAutomationSchedule(cron: string, timeZone: string) {
   }
   checkSpacing(previousTick, firstTick + cycleEnd - cycleStart);
 
-  const schedule: AutomationSchedule = {
-    times,
-    matchesDay,
-    formatter,
-    timeZone,
-  };
   if (minimumLocalSpacing < DAY + MINIMUM_SPACING) {
     validateTransitionSpacing(schedule, minimumLocalSpacing);
   }
-  if (schedules.size >= 256) schedules.clear();
-  schedules.set(key, schedule);
-  return schedule;
 }
-
-type AutomationSchedule = {
-  times: readonly number[];
-  matchesDay: (date: Date) => boolean;
-  formatter: Intl.DateTimeFormat;
-  timeZone: string;
-};
 
 function validateTransitionSpacing(
   schedule: AutomationSchedule,
@@ -247,7 +275,8 @@ export function* automationOccurrences(
     Math.floor(localMinute(schedule.formatter, through.getTime()) / DAY) * DAY +
     DAY;
   for (let day = start; day <= end; day += DAY) {
-    if (!schedule.matchesDay(new Date(day))) continue;
+    const times = schedule.timesOnDay(new Date(day));
+    if (times.length === 0) continue;
     // Sample either side of the local day to collect offsets from both sides of a transition.
     const offsets = new Set<number>();
     for (let hour = -36; hour <= 60; hour += 6) {
@@ -261,7 +290,7 @@ export function* automationOccurrences(
           (instant) => localMinute(schedule.formatter, instant) === local,
         );
 
-    for (const time of schedule.times) {
+    for (const time of times) {
       const local = day + time * MINUTE;
       const candidates = scheduledInstants(local);
       const scheduledAt = candidates.length

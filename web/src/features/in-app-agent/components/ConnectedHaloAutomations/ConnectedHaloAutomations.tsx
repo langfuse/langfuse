@@ -1,91 +1,103 @@
-import { ActionButton } from "@/src/components/ActionButton";
-import Page from "@/src/components/layouts/Page";
-import { useState } from "react";
-import { Button } from "@/src/components/design-system/Button/Button";
+import { useRouter } from "next/router";
+import Link from "next/link";
+import { ConnectedHaloAutomationDetail } from "./components/ConnectedHaloAutomationDetail/ConnectedHaloAutomationDetail";
+import { ConnectedHaloAutomationDialog } from "./components/ConnectedHaloAutomationDialog/ConnectedHaloAutomationDialog";
+import Header from "@/src/components/layouts/header";
 import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
 import { FormError } from "@/src/components/design-system/FormError/FormError";
 import { api } from "@/src/utils/api";
 import { HaloAutomationTable } from "./components/HaloAutomationTable/HaloAutomationTable";
 import { useHaloAutomationList } from "./useHaloAutomationList";
 
-export function ConnectedHaloAutomations({
+export function ConnectedHaloAutomations({ projectId }: { projectId: string }) {
+  const { query } = useRouter();
+  const overviewHref = `/project/${projectId}/settings/halo-automations`;
+  const automationId = query.automationId;
+
+  if (typeof automationId === "string" && automationId) {
+    return (
+      <div className="space-y-4">
+        <Link href={overviewHref} className="text-sm underline">
+          Back to Halo Automations
+        </Link>
+        <ConnectedHaloAutomationDetail
+          key={automationId}
+          projectId={projectId}
+          automationId={automationId}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <HaloAutomationOverview projectId={projectId} overviewHref={overviewHref} />
+  );
+}
+
+function HaloAutomationOverview({
   projectId,
-  getDetailHref,
-  createHref,
+  overviewHref,
 }: {
   projectId: string;
-  createHref: string;
-  getDetailHref: (automationId: string) => string;
+  overviewHref: string;
 }) {
   const utils = api.useUtils();
-  const [view, setView] = useState<"current" | "deleted">("current");
-  const list = useHaloAutomationList({ projectId, view });
+  const list = useHaloAutomationList({ projectId });
   const lifecycle = api.inAppAgent.automations.lifecycle.useMutation({
     onSuccess: () => utils.inAppAgent.automations.invalidate(),
   });
-  const isCurrentView = view === "current";
 
   return (
-    <Page
-      withPadding
-      headerProps={{
-        title: "Halo Automations",
-        actionButtonsRight: isCurrentView ? (
-          <ActionButton hasAccess href={createHref} variant="default">
-            Create Halo automation
-          </ActionButton>
-        ) : undefined,
-      }}
-    >
-      <div className="space-y-4">
-        <div>
-          <Button
-            variant="outline"
-            text={
-              isCurrentView
-                ? "Show deleted automations"
-                : "Show current automations"
-            }
-            onClick={() => {
-              setView(isCurrentView ? "deleted" : "current");
-            }}
-          />
-        </div>
-        <div className="ph-no-capture">
-          <FormError announce message={lifecycle.error?.message} />
-        </div>
-        <ConfirmationDialogController<string>
-          title="Delete Halo automation?"
-          text="This stops the schedule and cancels any active run. Run history is retained."
-          confirmLabel="Delete automation"
-          variant="destructive"
-          error={lifecycle.error?.message}
-          onAfterDismiss={lifecycle.reset}
-          onConfirm={async (automationId) => {
-            await lifecycle.mutateAsync({
-              projectId,
-              automationId,
-              action: "delete",
-            });
-          }}
-        >
-          {({ openDialog }) => (
-            <HaloAutomationTable
-              data={list}
-              view={view}
-              getDetailHref={getDetailHref}
-              isActionPending={lifecycle.isPending}
-              onDelete={(id) => {
-                lifecycle.reset();
-                openDialog(id);
-              }}
-              onAction={(automationId, action) => {
-                lifecycle.mutate({ projectId, automationId, action });
-              }}
-            />
-          )}
-        </ConfirmationDialogController>
+    <div className="space-y-4">
+      <Header title="Halo Automations" />
+      <div className="ph-no-capture">
+        <FormError announce message={lifecycle.error?.message} />
       </div>
-    </Page>
+      <ConnectedHaloAutomationDialog projectId={projectId}>
+        {(openCreateDialog) => (
+          <ConfirmationDialogController<string>
+            title="Delete Halo automation?"
+            text="This stops the schedule and cancels any active run. Run history is retained."
+            confirmLabel="Delete automation"
+            variant="destructive"
+            error={lifecycle.error?.message}
+            onAfterDismiss={lifecycle.reset}
+            onConfirm={async (automationId) => {
+              await lifecycle.mutateAsync({
+                projectId,
+                automationId,
+                action: "delete",
+              });
+            }}
+          >
+            {({ openDialog }) => (
+              <HaloAutomationTable
+                data={list}
+                toolbarActions={[
+                  {
+                    id: "create",
+                    label: "Create Halo automation",
+                    hasAccess: true,
+                    variant: "default",
+                    onClick: openCreateDialog,
+                  },
+                ]}
+                getDetailHref={(id) =>
+                  `${overviewHref}?automationId=${encodeURIComponent(id)}`
+                }
+                isActionPending={lifecycle.isPending}
+                onDelete={(id) => {
+                  lifecycle.reset();
+                  openDialog(id);
+                }}
+                onAction={(automationId, action) => {
+                  lifecycle.mutate({ projectId, automationId, action });
+                }}
+              />
+            )}
+          </ConfirmationDialogController>
+        )}
+      </ConnectedHaloAutomationDialog>
+    </div>
   );
 }

@@ -24,15 +24,11 @@ import {
 } from "@/src/components/ui/dialog";
 import { type AutomationDomain } from "@langfuse/shared";
 import { ErrorPage } from "@/src/components/ErrorPage";
-import Link from "next/link";
-import useIsFeatureEnabled from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
-import { INTERNAL_FEATURE_FLAG } from "@/src/features/feature-flags/available-flags";
 
 export default function AutomationsPage() {
   const router = useRouter();
   const utils = api.useUtils();
   const projectId = router.query.projectId as string;
-  const showHaloAutomations = useIsFeatureEnabled(INTERNAL_FEATURE_FLAG);
   const [webhookSecret, setWebhookSecret] = useState<string | null>(null);
   const [showSecretDialog, setShowSecretDialog] = useState(false);
   /** pendingAutomationId is the id to select once the webhook-secret dialog dismisses, when no prefill.redirectUrl is set. */
@@ -400,17 +396,10 @@ export default function AutomationsPage() {
           },
         ],
         actionButtonsRight: (
-          <div className="flex items-center gap-3">
-            {showHaloAutomations && (
-              <Link href={`/project/${projectId}/halo-automations`}>
-                Halo Automations
-              </Link>
-            )}
-            <Button onClick={handleCreateAutomation}>
-              <Plus size="base" color="default" __rawClassName="mr-2" />
-              Create Automation
-            </Button>
-          </div>
+          <Button onClick={handleCreateAutomation}>
+            <Plus size="base" color="default" __rawClassName="mr-2" />
+            Create Automation
+          </Button>
         ),
       }}
     >

@@ -620,8 +620,9 @@ model HaloAutomation {
   project            Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
   creatorId          String?             @map("creator_id")
   creator            User?               @relation(fields: [creatorId], references: [id], onDelete: SetNull)
+  name               String
   instruction        String
-  cron               String
+  triggers           String[]
   timeZone           String              @map("time_zone")
   capabilities       String[]
   maxDurationSeconds Int                 @map("max_duration_seconds")

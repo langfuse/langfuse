@@ -1,7 +1,7 @@
 import type { HaloAutomation, Prisma } from "../../db";
 import {
   automationOccurrences,
-  parseAutomationSchedule,
+  parseAutomationTriggers,
 } from "./automationSchedule";
 
 export const HALO_AUTOMATION_START_WINDOW_MS = 5 * 60_000;
@@ -34,13 +34,13 @@ export async function recordHaloAutomationOccurrences(
   });
   if (advanced.count === 0) return false;
 
-  const schedule = parseAutomationSchedule(
-    automation.cron,
-    automation.timeZone,
-  );
   const rows = [];
   const unavailableThrough =
     through.getTime() - HALO_AUTOMATION_START_WINDOW_MS;
+  const schedule = parseAutomationTriggers(
+    automation.triggers,
+    automation.timeZone,
+  );
   for (const occurrence of automationOccurrences(
     schedule,
     automation.evaluatedThrough,

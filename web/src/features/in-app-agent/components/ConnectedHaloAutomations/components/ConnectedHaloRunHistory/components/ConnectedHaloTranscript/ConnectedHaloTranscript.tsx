@@ -1,5 +1,5 @@
 import { useHaloAutomationTranscript } from "../../../../useHaloAutomationTranscript";
-import { HaloTranscript } from "../HaloTranscript/HaloTranscript";
+import { HaloTranscript } from "./components/HaloTranscript/HaloTranscript";
 
 export function ConnectedHaloTranscript({
   projectId,
