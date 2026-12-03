@@ -2,6 +2,7 @@ import {
   Ban,
   BotMessageSquare,
   Building2,
+  Crown,
   Eye,
   FolderGit2,
   Network,
@@ -16,7 +17,7 @@ import { type SystemRole } from "@langfuse/shared/src/db";
 
 /** roleIcons maps every system role to a lucide icon for role pickers and permission popups. */
 export const roleIcons: Record<SystemRole, IconComponent> = {
-  OWNER: ShieldCheck,
+  OWNER: Crown,
   ADMIN: ShieldCheck,
   MEMBER: User,
   VIEWER: Eye,
