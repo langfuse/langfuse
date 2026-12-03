@@ -193,7 +193,7 @@ impl SpendLimits {
 /// expired while its limit was idle is restored first.
 async fn current_usage<'a>(
     store: &Arc<RedisCounters>,
-    restores: &Restores,
+    restores: &Arc<Restores>,
     caller: &RestoreCaller<'_>,
     limits: &'a [SpendLimit],
     organization_id: &str,
