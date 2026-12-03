@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { type SystemRole } from "@langfuse/shared/src/db";
 
 import { apiKeyCreationRoleSchema } from "@/src/features/public-api/server/apiKeyCreationRoleSchema";
+import { withApiKeyRole } from "@/src/features/public-api/server/apiKeyRole";
 
 const apiKeyCreationFields = {
   name: z.string().optional(),
@@ -52,13 +53,6 @@ export function apiKeyToResponse<
     note: string | null;
     roleAssignments: { systemRole: SystemRole }[];
   },
->({ roleAssignments, ...apiKey }: T) {
-  return {
-    ...apiKey,
-    name: apiKey.note,
-    role:
-      roleAssignments.length === 1
-        ? (roleAssignments[0]?.systemRole ?? null)
-        : null,
-  };
+>(apiKey: T) {
+  return { ...withApiKeyRole(apiKey), name: apiKey.note };
 }

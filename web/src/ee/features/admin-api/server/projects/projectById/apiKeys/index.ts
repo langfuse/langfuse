@@ -14,6 +14,7 @@ import {
   projectApiKeyCreationSchema,
   apiKeyToResponse,
 } from "@/src/ee/features/admin-api/server/apiKeys";
+import { apiKeyRoleAssignmentsSelect } from "@/src/features/public-api/server/apiKeyRole";
 
 export const validateQueryAndExtractId = (query: unknown): string | null => {
   const inputQuerySchema = z.object({
@@ -45,7 +46,7 @@ export async function handleGetApiKeys(
       note: true,
       publicKey: true,
       displaySecretKey: true,
-      roleAssignments: { select: { systemRole: true } },
+      roleAssignments: apiKeyRoleAssignmentsSelect(),
     },
     orderBy: {
       createdAt: "asc",

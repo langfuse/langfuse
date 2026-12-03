@@ -41,8 +41,12 @@ const permissionsColumn = createTextTableColumn<
   },
   size: 140,
   enableResizing: false,
+  nullValue: "—",
   mapValue: (role) => (role ? apiKeyRoleDisplay(role).name : undefined),
-  tooltip: ({ row }) => apiKeyRoleDisplay(row.original.role).description,
+  tooltip: ({ getValue }) => {
+    const role = getValue();
+    return role ? apiKeyRoleDisplay(role).description : undefined;
+  },
 });
 
 export function ApiKeySettingsTable({

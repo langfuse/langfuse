@@ -80,7 +80,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
           createdAt: "asc",
         },
       });
-      return apiKeys.map((apiKey) => withApiKeyRole(apiKey, "organization"));
+      return apiKeys.map(withApiKeyRole);
     }),
   create: protectedOrganizationProcedure
     .input(

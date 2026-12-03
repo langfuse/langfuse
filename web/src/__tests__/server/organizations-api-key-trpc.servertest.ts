@@ -211,22 +211,12 @@ describe("organization API keys trpc", () => {
       expect(allIds).toContain(ingestKey.id);
     });
 
-    it("lists each key with the role it authenticates with", async () => {
+    it("lists each key with its role", async () => {
       const ingestKey = await createApiKey(prisma, {
         tenant: OrganizationId(organizationId),
         scope: OrganizationId(organizationId),
         role: SystemRoleId("INGEST"),
         createdBy: UserId("user-1"),
-      });
-      const unassignedKey = await createApiKey(prisma, {
-        tenant: OrganizationId(organizationId),
-        scope: OrganizationId(organizationId),
-        role: SystemRoleId("LEGACY_ORGANIZATION_API_KEY"),
-        createdBy: UserId("user-1"),
-      });
-      // A key that has not authenticated since role assignments were introduced has none yet.
-      await prisma.roleAssignment.deleteMany({
-        where: { apiKeyId: unassignedKey.id },
       });
 
       const apiKeys = await ownerCaller.organizationApiKeys.byOrganizationId({
@@ -235,9 +225,6 @@ describe("organization API keys trpc", () => {
 
       expect(apiKeys.find((key) => key.id === ingestKey.id)?.role).toBe(
         "INGEST",
-      );
-      expect(apiKeys.find((key) => key.id === unassignedKey.id)?.role).toBe(
-        "LEGACY_ORGANIZATION_API_KEY",
       );
     });
 
