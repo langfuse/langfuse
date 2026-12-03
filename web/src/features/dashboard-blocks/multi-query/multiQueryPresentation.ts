@@ -19,6 +19,15 @@ export const multiQueryFormatter =
       ? { ...formatted, suffix: (formatted.suffix ?? "") + "%" }
       : formatted;
   };
+/** Prefix, number and unit as one string, so a big number draws them at one size. */
+const multiQueryNumberFormatter = (
+  unit: string | undefined,
+): MetricFormatterFunction => {
+  const format = multiQueryFormatter(unit);
+  return (value, options) => ({
+    main: toFullMetricString(format(value, options)),
+  });
+};
 const formatMultiQueryValue = (
   value: number | null,
   unit: string | undefined,
@@ -38,7 +47,11 @@ export function prepareMultiQueryUnitVisualization(
     const value = rows[0]?.value;
     return value === null || value === undefined
       ? { type: "empty", message: "No measured value" }
-      : { type: "number", value, valueFormatter: multiQueryFormatter(unit) };
+      : {
+          type: "number",
+          value,
+          valueFormatter: multiQueryNumberFormatter(unit),
+        };
   }
   if (
     series.length > 0 &&

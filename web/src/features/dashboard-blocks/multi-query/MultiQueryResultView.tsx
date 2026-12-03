@@ -5,6 +5,7 @@ import {
   prepareMultiQueryUnitVisualization,
 } from "./multiQueryPresentation";
 import { useMemo, useState } from "react";
+import { cn } from "@/src/utils/tailwind";
 import { groupedMetricTable } from "./multiQueryTable";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { PaginationBar } from "@/src/components/design-system/PaginationBar/PaginationBar";
@@ -13,10 +14,7 @@ import {
   type Visualization,
 } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
 import { usePreparedWidgetChart } from "@/src/features/widgets/components/usePreparedWidgetChart";
-import {
-  isTimeSeriesChart,
-  toFullMetricString,
-} from "@/src/features/widgets/chart-library/utils";
+import { isTimeSeriesChart } from "@/src/features/widgets/chart-library/utils";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { type useMultiQueryWidget } from "./useMultiQueryWidget";
 import { type MultiQuerySeries, type MultiQueryValue } from "./multiQueryModel";
@@ -232,22 +230,13 @@ export function MultiQueryResultView({
       };
     return undefined;
   })();
-  const number =
-    !content && config.display.chartType === "NUMBER" ? (
-      <div className="flex flex-col items-start">
-        <div className="text-3xl font-bold">
-          {toFullMetricString(
-            multiQueryFormatter(visibleSeries[0]?.unit)(
-              visibleValues[0]?.value ?? 0,
-              { style: "compact" },
-            ),
-          )}
-        </div>
-        <p className="text-muted-foreground text-sm">
-          {visibleSeries[0]?.label}
-        </p>
-      </div>
-    ) : null;
+  // The card title already says it when the metric has the same name.
+  const numberName =
+    !content &&
+    config.display.chartType === "NUMBER" &&
+    visibleSeries[0]?.label !== config.label
+      ? visibleSeries[0]?.label
+      : undefined;
   return (
     <div
       className="ph-no-capture flex min-h-0 flex-1 flex-col pb-4"
@@ -276,21 +265,30 @@ export function MultiQueryResultView({
           Loading the remaining queries…
         </p>
       ) : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col overflow-hidden px-4",
+          // Digits sit low in their line box: the shift centres them by eye.
+          config.display.chartType === "NUMBER" && "-translate-y-2.5",
+        )}
+      >
         {content ? (
           <VisualizationFrame content={content} />
         ) : (
-          (number ?? (
-            <MultiQueryUnitChart
-              config={config}
-              unit={visibleSeries[0]?.unit}
-              series={visibleSeries}
-              values={visibleValues}
-              bucketTimes={result.bucketTimes}
-            />
-          ))
+          <MultiQueryUnitChart
+            config={config}
+            unit={visibleSeries[0]?.unit}
+            series={visibleSeries}
+            values={visibleValues}
+            bucketTimes={result.bucketTimes}
+          />
         )}
       </div>
+      {numberName ? (
+        <p className="text-muted-foreground shrink-0 px-4 text-center text-sm">
+          {numberName}
+        </p>
+      ) : null}
       {canToggle && (
         <div className="shrink-0 px-4 pt-4">
           <SeriesLegend
