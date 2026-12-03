@@ -210,6 +210,7 @@ export class GatewayApiKeyAuthenticator {
             : [],
           scope: "API_KEY",
           subjectId: row.id,
+          subjectCreatedAt: row.createdAt,
         }),
         ...(row.userId
           ? toResolveSpendLimits({
@@ -219,6 +220,7 @@ export class GatewayApiKeyAuthenticator {
               defaults: organization.gatewaySpendLimits,
               scope: "USER",
               subjectId: row.userId,
+              subjectCreatedAt: row.user?.createdAt ?? null,
             })
           : []),
         ...organization.gatewaySpendLimits
@@ -286,6 +288,7 @@ type ResolvedSpendLimit = {
   limitUsd: Prisma.Decimal;
   alertThresholds: number[];
   countingStartedAt: Date;
+  activeSince?: Date;
 };
 
 /**
@@ -298,6 +301,7 @@ function toResolveSpendLimits(params: {
   defaults: ResolvedSpendLimit[];
   scope: keyof typeof GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES;
   subjectId: string;
+  subjectCreatedAt: Date | null;
 }): CachedResolveContext["spendLimits"] {
   const fallback = params.defaults.find(
     (limit) => limit.scope === GATEWAY_DEFAULT_SPEND_LIMIT_SCOPES[params.scope],
@@ -309,6 +313,11 @@ function toResolveSpendLimits(params: {
           {
             ...fallback,
             id: `${fallback.id}${GATEWAY_DEFAULT_SPEND_LIMIT_ID_SEPARATOR}${params.subjectId}`,
+            activeSince:
+              params.subjectCreatedAt &&
+              params.subjectCreatedAt > fallback.countingStartedAt
+                ? params.subjectCreatedAt
+                : undefined,
           },
         ];
   const scope = params.scope === "API_KEY" ? "api_key" : "user";
@@ -325,6 +334,7 @@ function toResolveSpendLimit(
     interval: limit.interval.toLowerCase() as Lowercase<typeof limit.interval>,
     limit_usd: limit.limitUsd.toNumber(),
     counting_started_at: limit.countingStartedAt.getTime(),
+    active_since: limit.activeSince?.getTime(),
     alert_thresholds: normalizeGatewaySpendBudgetAlertThresholds(
       limit.alertThresholds,
     ),

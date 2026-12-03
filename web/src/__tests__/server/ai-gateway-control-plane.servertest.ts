@@ -2932,6 +2932,27 @@ describe("AI gateway control plane", () => {
     expect(await resolved(service.secretKey)).toEqual([
       { id: `${keyDefaultId}:${service.id}`, scope: "api_key", limit_usd: 10 },
     ]);
+    // A key younger than the default tells the gateway when it appeared, so a
+    // missing counter is known to be new rather than expired.
+    const later = await member.aiGateway.createApiKey({
+      orgId: owner.org.id,
+      name: "Later",
+      metadata: {},
+    });
+    const { createdAt: laterCreatedAt } = await prisma.apiKey.findUniqueOrThrow(
+      { where: { id: later.id } },
+    );
+    const activeSince = async (secretKey: string) =>
+      (
+        await authenticateRequest({
+          fastHashedSecretKey: createShaHash(secretKey, env.SALT),
+          apiFormat: "openai.chat-completions",
+          model: "OpenAI:gpt-4o-mini",
+        })
+      ).spend_limits[0]?.active_since;
+    expect(await activeSince(later.secretKey)).toBe(laterCreatedAt.getTime());
+    expect(await activeSince(laptop.secretKey)).toBeUndefined();
+    await prisma.apiKey.delete({ where: { id: later.id } });
     const organizationKey = await createApiKey(prisma, {
       tenant: OrganizationId(owner.org.id),
       scope: OrganizationId(owner.org.id),

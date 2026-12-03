@@ -27,10 +27,12 @@ export class GatewayResolveRepository {
         userId: true,
         expiresAt: true,
         note: true,
+        createdAt: true,
         user: {
           select: {
             name: true,
             email: true,
+            createdAt: true,
             // Across the user's organizations; the caller keeps the key's.
             gatewaySpendLimits: {
               orderBy: { interval: "asc" },

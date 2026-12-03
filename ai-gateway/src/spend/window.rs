@@ -100,11 +100,17 @@ impl Window {
 
     /// Whether a missing counter may have expired after counting, so its spend must be
     /// restored. A counter lives at least the idle expiry from its first increment, so
-    /// one missing within that time of the counting start was never written. The grace
-    /// covers pods whose clocks run ahead of Redis.
+    /// one missing within that time of the counting start, or of when the limit's key
+    /// or user appeared, was never written. The grace covers pods whose clocks run
+    /// ahead of Redis.
     pub(super) fn may_have_expired(limit: &SpendLimit, now: DateTime<Utc>) -> bool {
+        let active_since = limit
+            .active_since
+            .map_or(limit.counting_started_at, |since| {
+                since.max(limit.counting_started_at)
+            });
         limit.interval == SpendLimitInterval::Total
-            && now.timestamp_millis() - limit.counting_started_at
+            && now.timestamp_millis() - active_since
                 >= (TOTAL_IDLE_EXPIRY_SECONDS - WINDOW_EXPIRY_GRACE_SECONDS) * 1000
     }
 }
