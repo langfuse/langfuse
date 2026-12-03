@@ -111,8 +111,18 @@ import { BatchExportTableButton } from "@/src/components/BatchExportTableButton"
 import { useHasProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { BreakdownTooltip } from "@/src/features/traces/components/BreakdownTooltip";
 import { InfoIcon, LightbulbIcon } from "@langfuse/icons";
+import {
+  getMetadataColumnId,
+  getMetadataColumnKeys,
+  getMetadataColumnValue,
+  withHiddenMetadataColumns,
+  withoutHiddenMetadataColumns,
+} from "@/src/features/events/lib/metadataColumns";
 import { ProvidedModelNameCell } from "@/src/features/models/components/ProvidedModelNameCell";
-import { type RowSelectionState } from "@tanstack/react-table";
+import {
+  type RowSelectionState,
+  type VisibilityState,
+} from "@tanstack/react-table";
 import { TablePeekViewObservationDetail } from "@/src/components/table/peek/TablePeekViewObservationDetail";
 import { usePeekNavigation } from "@/src/components/table/peek/hooks/usePeekNavigation";
 import {
@@ -1377,6 +1387,26 @@ export default function ObservationsEventsTable({
   const isMobile = useIsMobile();
   const enableSorting = showToolbar;
 
+  // One hidden-by-default column per metadata key observed on this project's
+  // loaded rows (the key map the search bar suggests from), plus one per
+  // top-level object those keys belong to.
+  const metadataKeyColumns = getMetadataColumnKeys(
+    Object.keys(observedMetadataPaths ?? {}),
+  ).map((key) =>
+    createTextTableColumn<EventsTableRow>({
+      id: getMetadataColumnId(key),
+      accessorFn: (row) => getMetadataColumnValue(row.metadata, key),
+      header: key,
+      size: 150,
+      enableHiding: true,
+      defaultHidden: true,
+      mapValue: (value, { row }) =>
+        isIoPending(row.original.id)
+          ? { type: "loading" }
+          : (value ?? undefined),
+    }),
+  );
+
   const columns: LangfuseColumnDef<EventsTableRow>[] = [
     ...(showToolbar && !isMobile ? [selectActionColumn] : []),
     createDateTableColumn<EventsTableRow>({
@@ -1436,6 +1466,19 @@ export default function ObservationsEventsTable({
       singleLine: compactRows,
       enableHiding: true,
     }),
+    ...(metadataKeyColumns.length > 0
+      ? [
+          {
+            accessorKey: "metadataKeys",
+            id: "metadataKeys",
+            header: "Metadata keys",
+            enableHiding: true,
+            defaultHidden: true,
+            cell: () => null,
+            columns: metadataKeyColumns,
+          } satisfies LangfuseColumnDef<EventsTableRow>,
+        ]
+      : []),
     createTableColumn<EventsTableRow, ObservationLevelType>({
       accessorKey: "level",
       header: getEventsColumnName("level"),
@@ -1819,11 +1862,20 @@ export default function ObservationsEventsTable({
       : []),
   ];
 
-  const [columnVisibility, setColumnVisibilityState] =
+  // Metadata columns are left out so their hidden default is never stored:
+  // stored visibility lists only the metadata columns that are shown, and the
+  // table hides every other one.
+  const [storedColumnVisibility, setStoredColumnVisibility] =
     useColumnVisibility<EventsTableRow>(
       `eventsColumnVisibility-${projectId}`,
-      columns,
+      columns.filter((column) => column.id !== "metadataKeys"),
     );
+  const columnVisibility = withHiddenMetadataColumns(
+    storedColumnVisibility,
+    metadataKeyColumns.map((column) => column.accessorKey),
+  );
+  const setColumnVisibilityState = (next: VisibilityState) =>
+    setStoredColumnVisibility(withoutHiddenMetadataColumns(next));
 
   const [columnOrder, setColumnOrder] = useColumnOrder<EventsTableRow>(
     `eventsColumnOrder-${projectId}`,
@@ -1895,13 +1947,14 @@ export default function ObservationsEventsTable({
     viewControllers.handleUserStateChange(columnOrder, next);
     setColumnOrder(next);
   };
-  const handleColumnVisibilityChange: typeof setColumnVisibilityState = (
+  const handleColumnVisibilityChange: typeof setStoredColumnVisibility = (
     update,
   ) => {
-    const next =
-      typeof update === "function" ? update(columnVisibility) : update;
-    viewControllers.handleUserStateChange(columnVisibility, next);
-    setColumnVisibilityState(next);
+    const next = withoutHiddenMetadataColumns(
+      typeof update === "function" ? update(columnVisibility) : update,
+    );
+    viewControllers.handleUserStateChange(storedColumnVisibility, next);
+    setStoredColumnVisibility(next);
   };
 
   const peekConfig: DataTablePeekViewProps | undefined = useMemo(() => {
@@ -2168,7 +2221,7 @@ export default function ObservationsEventsTable({
                       orderBy: orderByState ?? null,
                       filters: queryFilter.explicitFilterState ?? [],
                       columnOrder,
-                      columnVisibility,
+                      columnVisibility: storedColumnVisibility,
                       searchQuery: searchQuery ?? "",
                     }}
                   />
@@ -2437,7 +2490,7 @@ export default function ObservationsEventsTable({
                           orderBy: orderByState ?? null,
                           filters: queryFilter.explicitFilterState ?? [],
                           columnOrder,
-                          columnVisibility,
+                          columnVisibility: storedColumnVisibility,
                           searchQuery: searchQuery ?? "",
                         }}
                       />

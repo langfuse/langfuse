@@ -43,6 +43,7 @@ import {
 } from "@/src/components/ui/collapsible";
 import { Checkbox } from "@/src/components/design-system/Checkbox/Checkbox";
 import { Separator } from "@/src/components/ui/separator";
+import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 
 /**
  * A whole column GROUP was shown or hidden at once (its "Select All" /
@@ -365,6 +366,24 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(
     {},
   );
+  const [search, setSearch] = React.useState("");
+  const searchQuery = search.trim().toLowerCase();
+  const isSearching = searchQuery.length > 0;
+  const matchesSearch = (column: LangfuseColumnDef<TData, TValue>) =>
+    getColumnLabel(column).toLowerCase().includes(searchQuery);
+  // While searching, a group lists only its matching columns, or all of them
+  // when the group's own name matches.
+  const getSearchMatches = (column: LangfuseColumnDef<TData, TValue>) =>
+    !isSearching || matchesSearch(column)
+      ? (column.columns ?? [])
+      : (column.columns ?? []).filter(matchesSearch);
+  const hasSearchMatches =
+    !isSearching ||
+    columns.some((column) =>
+      column.columns?.length
+        ? getSearchMatches(column).length > 0
+        : matchesSearch(column),
+    );
 
   const { defaultColumnOrder, defaultColumnVisibility } = useMemo(() => {
     return {
@@ -473,6 +492,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
       contentClassName="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-90 max-w-[calc(100vw-1rem)] overflow-y-auto p-0"
       disabled={false}
       modal={false}
+      onOpenChange={(isOpen) => {
+        if (!isOpen) setSearch("");
+      }}
       renderContent={() => (
         <DndContext
           collisionDetection={closestCenter}
@@ -493,20 +515,36 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
               }
             />
             <div className="p-1">
-              <Button
-                variant="ghost"
-                className="w-full justify-between px-2"
-                onClick={() => toggleAllColumns(count, total)}
-              >
-                <span>
-                  {count === total
-                    ? "Deselect All Columns"
-                    : "Select All Columns"}
-                </span>
-                <span className="text-muted-foreground text-xs">{`${count}/${total}`}</span>
-              </Button>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                onSubmit={setSearch}
+                placeholder="Search columns"
+                autoFocus
+              />
             </div>
+            {!isSearching && (
+              <div className="p-1">
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between px-2"
+                  onClick={() => toggleAllColumns(count, total)}
+                >
+                  <span>
+                    {count === total
+                      ? "Deselect All Columns"
+                      : "Select All Columns"}
+                  </span>
+                  <span className="text-muted-foreground text-xs">{`${count}/${total}`}</span>
+                </Button>
+              </div>
+            )}
             <Separator />
+            {!hasSearchMatches && (
+              <p className="text-muted-foreground px-3 py-2 text-sm">
+                No columns match your search.
+              </p>
+            )}
             <div className="p-1">
               <SortableContext
                 items={columnIdsOrder}
@@ -521,6 +559,8 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
 
                     if (!!column.columns && column.columns.length > 0) {
                       // Column groups
+                      const visibleChildren = getSearchMatches(column);
+                      if (visibleChildren.length === 0) return null;
                       const groupTotalCount = column.columns.length;
                       const groupVisibleCount = column.columns.filter(
                         (col) => columnVisibility[col.accessorKey],
@@ -532,7 +572,9 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                           column={column}
                           groupTotalCount={groupTotalCount}
                           groupVisibleCount={groupVisibleCount}
-                          isOpen={!!openGroups[column.accessorKey]}
+                          isOpen={
+                            isSearching || !!openGroups[column.accessorKey]
+                          }
                           onToggle={() => toggleGroup(column.accessorKey)}
                           toggleAll={() => {
                             if (
@@ -555,7 +597,7 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                           }}
                         >
                           <div className="space-y-0.5">
-                            {column.columns.map((col) => (
+                            {visibleChildren.map((col) => (
                               <ColumnVisibilityListItem
                                 key={col.accessorKey}
                                 column={col}
@@ -569,13 +611,14 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                       );
                     }
                     // Single columns
+                    if (isSearching && !matchesSearch(column)) return null;
                     return (
                       <ColumnVisibilityListItem
                         key={column.accessorKey}
                         column={column}
                         columnVisibility={columnVisibility}
                         toggleColumn={toggleColumn}
-                        isOrderable={isColumnOrderingEnabled}
+                        isOrderable={isColumnOrderingEnabled && !isSearching}
                       />
                     );
                   })}
