@@ -134,10 +134,10 @@ impl ControlPlaneConfig {
                 timeout: Duration::from_secs(30),
                 max_response_bytes: 10 * 1024 * 1024,
             },
-            // Sums every gateway event since a total limit started counting, which
-            // takes longer than resolving; it runs about once per idle limit.
+            // Per attempt. Sums every gateway event since a total limit started
+            // counting, which takes longer than resolving; it runs about once per idle limit.
             spend_usage_limits: ControlPlaneLimits {
-                timeout: Duration::from_secs(30),
+                timeout: Duration::from_secs(10),
                 max_response_bytes: 1024,
             },
         })
@@ -292,7 +292,7 @@ impl ControlPlaneClient {
     }
 
     /// The USD Langfuse recorded against one of the gateway key's total limits since its
-    /// counting start, to restore the limit's counter after it expired. `api_format`
+    /// counting start, to restore the limit's counter after it expired. Retried once. `api_format`
     /// is the request's, so Web reads the key's limits as resolve returned them.
     ///
     /// # Errors
@@ -329,9 +329,20 @@ impl ControlPlaneClient {
             )?
             .header(CONTENT_TYPE, "application/json")
             .body(body);
-        let body = self
-            .execute_retrying_once(request, self.config.spend_usage_limits)
-            .await?;
+        let retry = request.try_clone();
+        let limits = self.config.spend_usage_limits;
+        // Only reads, so a timed-out or failed attempt is retried once, unlike resolve.
+        let body = match (self.execute(request, limits, &mut |_| Ok(())).await, retry) {
+            (
+                Err(
+                    ResolutionError::Timeout
+                    | ResolutionError::Transport
+                    | ResolutionError::Unavailable,
+                ),
+                Some(retry),
+            ) => self.execute(retry, limits, &mut |_| Ok(())).await,
+            (result, _) => result,
+        }?;
         serde_json::from_slice::<Usage>(&body)
             .ok()
             .map(|usage| usage.spent_usd)
