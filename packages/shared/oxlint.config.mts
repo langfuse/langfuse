@@ -65,6 +65,18 @@ const config: OxlintConfig = {
         "no-restricted-imports": ["error", { patterns: [nextAuthValueImport] }],
       },
     },
+    {
+      // Flags new uses of the legacy ClickHouse builders and raw SQL entry points.
+      files: ["src/**/*.{ts,tsx}"],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-restricted-clickhouse-imports": "error",
+      },
+    },
   ],
 };
 
