@@ -271,7 +271,10 @@ export function ControlledMultiSelectTagInput<V extends string>({
                   className={cn("min-w-0 flex-1", noCapture && "ph-no-capture")}
                 >
                   {selectedOptions.length === 0 ? (
-                    <span className="text-muted-foreground block truncate">
+                    <span
+                      className="text-muted-foreground block truncate"
+                      title={placeholder}
+                    >
                       {placeholder}
                     </span>
                   ) : (
