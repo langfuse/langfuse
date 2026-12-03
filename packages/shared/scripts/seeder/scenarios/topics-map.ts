@@ -452,7 +452,7 @@ export const topicsMapScenario: ScenarioDefinition = {
     const previousMapCosts = await getTopicRuleMapCosts(ctx.projectId);
     ctx.log("writing summaries");
     await writeTopicSummaries([...liveSummaries, ...issueSummaries]);
-    summary.links.push(`${summary.links[0]}?map=rule:${rules[0]!.id}`);
+    summary.links.push(`${summary.links[0]}?map=live_${rules[0]!.id}`);
     const snapshotRunIds: string[] = [];
     for (const map of maps) {
       const config = {
@@ -540,8 +540,7 @@ export const topicsMapScenario: ScenarioDefinition = {
         snapshotRunIds.push(...snapshots.map(({ runId }) => runId));
         summary.links.push(
           ...snapshots.map(
-            ({ id }) =>
-              `${summary.links[0]}?map=analysis:${id}&executionId=${id}`,
+            ({ id }) => `${summary.links[0]}?map=snap_${id}&executionId=${id}`,
           ),
         );
       }
