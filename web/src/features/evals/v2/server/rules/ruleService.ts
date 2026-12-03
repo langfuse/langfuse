@@ -923,10 +923,11 @@ export class RuleService {
     projectId: string,
     ruleIds: string[],
   ) {
-    const rules = await repository.listInactiveRuleAssignments({
+    const rules = await repository.listRuleAssignments({
       prisma,
       projectId,
       ruleIds,
+      enabled: false,
       visibility: this.visibility,
     });
     const evaluatorById = await findEvaluatorsById(
