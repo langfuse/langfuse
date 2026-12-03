@@ -91,6 +91,28 @@ describe("Topics clustering attempts", () => {
       }),
     ).toMatchObject({ status: "completed", topics: [], startedAt: firstStart });
   });
+
+  it.each(["completed", "skipped"])(
+    "preserves a %s run when stale work saves another state",
+    async (status) => {
+      const row = runRow({
+        status,
+        finishedAt: new Date("2026-09-16T00:01:00.000Z"),
+      });
+      mocks.runFind.mockResolvedValue(row);
+      const terminal = (await getTopicRun("project-a", "run-a"))!;
+      expect(
+        await saveTopicRun({
+          ...terminal,
+          status: "failed",
+          error: "Stale attempt",
+          finishedAt: null,
+        }),
+      ).toEqual(terminal);
+      expect(mocks.runUpdate).not.toHaveBeenCalled();
+      expect(mocks.topicWrite).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("Topics immutable definitions and run membership", () => {

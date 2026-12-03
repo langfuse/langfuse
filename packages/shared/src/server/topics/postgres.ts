@@ -528,23 +528,34 @@ export async function getPublishedTopicRun(
   return row ? (await hydrateRuns(projectId, [row]))[0] : null;
 }
 
-type CurrentTopicMap = { ruleId: string; run: RunRow };
+type CurrentTopicMap = { ruleId: string | null; run: RunRow };
 
-/** Each rule's current map of the facets, as the Topics map picker shows them. */
+/**
+ * Each rule's current map of the facets, as the Topics map picker shows them.
+ * A facet no rule covers keeps its serving map, so Tracing still shows its topics.
+ */
 export async function getCurrentTopicMapRows(
   projectId: string,
   facetIds: string[],
 ): Promise<CurrentTopicMap[]> {
   if (facetIds.length === 0) return [];
-  const rules = await listTopicRules(projectId);
+  const [rules, serving] = await Promise.all([
+    listTopicRules(projectId),
+    findServingRuns(projectId, facetIds),
+  ]);
   const maps = await Promise.all(
-    [...new Set(facetIds)].flatMap((facetId) =>
-      rules
-        .filter((rule) => rule.facetIds.includes(facetId))
-        .map(async (rule) => {
+    [...new Set(facetIds)].flatMap(
+      (facetId): Promise<CurrentTopicMap | null>[] => {
+        const owners = rules.filter((rule) => rule.facetIds.includes(facetId));
+        if (owners.length === 0) {
+          const run = serving.find((item) => item.facetId === facetId);
+          return [Promise.resolve(run ? { ruleId: null, run } : null)];
+        }
+        return owners.map(async (rule) => {
           const run = await getTopicRuleMapRow(projectId, rule.id, facetId);
           return run && { ruleId: rule.id, run };
-        }),
+        });
+      },
     ),
   );
   const unique = new Map<string, CurrentTopicMap>();
@@ -579,7 +590,9 @@ export async function getPublishedTopicMaps(
   );
   return {
     runIds: unique.map(({ id }) => id),
-    ruleIds: [...new Set(current.map(({ ruleId }) => ruleId))],
+    ruleIds: [
+      ...new Set(current.flatMap(({ ruleId }) => (ruleId ? [ruleId] : []))),
+    ],
     maps: current.map(({ ruleId, run }) => ({
       facetId: run.facetId,
       runId: run.id,
