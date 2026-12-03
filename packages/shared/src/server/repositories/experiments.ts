@@ -8,8 +8,9 @@ import { type FilterState } from "../../types";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { SCORE_TO_TRACE_OBSERVATIONS_INTERVAL } from "./constants";
 import { compileClickhouseQuery } from "../query-ast/compile";
+import type { WireRow } from "../query-ast/wireRow";
 import { getClickhouseKysely } from "../query-ast/dialect";
-import { avgIf, dateDiff, literal } from "../query-ast/extensions";
+import { avgIf, dateDiff, literal, sum } from "../query-ast/extensions";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
@@ -88,12 +89,6 @@ export type ExperimentEventsDataReturnType = {
   error_count: number;
   prompts: Array<[string, number | null]>; // List of unique (prompt_name, prompt_version) tuples
   experiment_metadata: Record<string, string>; // Experiment metadata as key-value map
-};
-
-export type ExperimentMetricsReturnType = {
-  experiment_id: string;
-  total_cost: number | null;
-  latency_avg: number | null;
 };
 
 type DatasetExperimentMetricsReturnType = {
@@ -382,7 +377,7 @@ export const getExperimentMetricsFromEvents = async (props: {
     .selectFrom("events as e")
     .select((eb) => [
       "e.experiment_id as experiment_id",
-      eb.fn.sum("e.total_cost").as("total_cost"),
+      sum(eb.ref("e.total_cost")).as("total_cost"),
       avgIf(
         dateDiff("millisecond", eb.ref("e.start_time"), eb.ref("e.end_time")),
         eb.and([
@@ -396,7 +391,7 @@ export const getExperimentMetricsFromEvents = async (props: {
     .groupBy(["e.project_id", "e.experiment_id"]);
   const { sql: query, params } = compileClickhouseQuery(builder, projectId);
 
-  const res = await queryClickhouse<ExperimentMetricsReturnType>({
+  const res = await queryClickhouse<WireRow<typeof builder>>({
     query,
     params,
     tags: { projectId },
@@ -405,8 +400,8 @@ export const getExperimentMetricsFromEvents = async (props: {
 
   return res.map((row) => ({
     id: row.experiment_id,
-    totalCost: row.total_cost !== null ? Number(row.total_cost) : null,
-    latencyAvg: row.latency_avg !== null ? Number(row.latency_avg) : null,
+    totalCost: row.total_cost,
+    latencyAvg: row.latency_avg,
   }));
 };
 
@@ -433,7 +428,7 @@ export const getExperimentsStartTime = async (props: {
     props.projectId,
   );
 
-  const [row] = await queryClickhouse<{ start_time: string | null }>({
+  const [row] = await queryClickhouse<WireRow<typeof builder>>({
     query,
     params,
     tags: {

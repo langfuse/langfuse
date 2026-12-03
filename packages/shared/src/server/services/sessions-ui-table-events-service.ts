@@ -11,7 +11,6 @@ import {
   CTEQueryBuilder,
   type SessionEventsFields,
 } from "../queries/clickhouse-sql/event-query-builder";
-import { normalizeSessionCounts } from "../clickhouse/sessionCounts";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
@@ -232,7 +231,7 @@ export const getSessionsTableFromEvents = async <
     clickhouseConfigs: props.clickhouseConfigs,
   });
 
-  return rows.map(normalizeSessionCounts);
+  return rows;
 };
 
 export type FetchSessionsTableFromEventsProps = {

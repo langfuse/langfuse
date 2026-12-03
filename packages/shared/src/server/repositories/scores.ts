@@ -102,6 +102,7 @@ import {
   eventsExperimentTraceIds,
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
+import type { WireRow } from "../query-ast/wireRow";
 import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
@@ -559,10 +560,7 @@ export const getScoresForExperimentItems = async (
   );
 
   const rows = await queryClickhouse<
-    Omit<ScoreRecordReadType, "metadata"> & {
-      has_metadata: 0 | 1;
-      experiment_id: string;
-    }
+    WireRow<ReturnType<typeof scoresForExperimentItemsQuery>>
   >({
     query: compiled.sql,
     params: compiled.params,
@@ -2478,10 +2476,7 @@ export const getAggregatedScoresForPromptsFromEvents = async (
   );
 
   const rows = await queryClickhouse<
-    ScoreAggregation & {
-      prompt_id: string;
-      has_metadata: 0 | 1;
-    }
+    WireRow<ReturnType<typeof aggregatedScoresForPromptsFromEventsQuery>>
   >({
     query,
     params,

@@ -34,9 +34,11 @@ import {
   arrayJoinElements,
   arrayLength,
   arrayMap,
+  avgIf,
   cityHash64,
   count,
   cube,
+  dateDiff,
   countIf,
   firstMetadataValue,
   grouping,
@@ -58,6 +60,7 @@ import {
   quantile,
   rollup,
   startsWith,
+  sum,
   templateAggregate,
   toDate,
   toFloat64,
@@ -947,7 +950,7 @@ describe("64-bit results", () => {
       eb.ref("e.start_time"),
       eb.ref("e.end_time"),
     );
-    expectTypeOf(medianExact(latency).expressionType).toEqualTypeOf<
+    expectTypeOf(latency.expressionType).toEqualTypeOf<
       number | null | undefined
     >();
     expectTypeOf(

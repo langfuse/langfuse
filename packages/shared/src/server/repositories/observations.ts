@@ -1477,7 +1477,7 @@ export const getObservationMetricsForPrompts = async (
     median_input_usage: string;
     median_output_usage: string;
     median_total_cost: string;
-    median_latency_ms: string;
+    median_latency_ms: string | null;
   }>({
     query: query,
     params: {
@@ -1503,7 +1503,8 @@ export const getObservationMetricsForPrompts = async (
     medianInputUsage: Number(r.median_input_usage),
     medianOutputUsage: Number(r.median_output_usage),
     medianTotalCost: Number(r.median_total_cost),
-    medianLatencyMs: Number(r.median_latency_ms),
+    medianLatencyMs:
+      r.median_latency_ms === null ? null : Number(r.median_latency_ms),
   }));
 };
 

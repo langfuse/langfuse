@@ -1,6 +1,7 @@
 import { LISTABLE_SCORE_TYPES } from "../../domain/scores";
 import { env } from "../../env";
 import { compileClickhouseQuery } from "../query-ast/compile";
+import type { WireRow } from "../query-ast/wireRow";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { literal } from "../query-ast/extensions";
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -69,7 +70,9 @@ export const getEnvironmentsForProject = async (
   // The events read may route to a dedicated ClickHouse service
   // (CLICKHOUSE_EVENTS_READ_ONLY_URL) while scores always read the primary, so
   // the two cannot share one query.
-  const tracingEnvironmentsPromise = queryClickhouse<{ environment: string }>({
+  const tracingEnvironmentsPromise = queryClickhouse<
+    WireRow<typeof tracingQuery>
+  >({
     query: tracing.sql,
     params: tracing.params,
     tags: { projectId, route: "environments.getEnvironmentsForProject" },
@@ -77,12 +80,14 @@ export const getEnvironmentsForProject = async (
       writeMode === "legacy" ? "ReadOnly" : "EventsReadOnly",
   });
 
-  const scoreEnvironmentsPromise = queryClickhouse<{ environment: string }>({
-    query: scores.sql,
-    params: scores.params,
-    tags: { projectId, route: "environments.getEnvironmentsForProject" },
-    preferredClickhouseService: "ReadOnly",
-  });
+  const scoreEnvironmentsPromise = queryClickhouse<WireRow<typeof scoresQuery>>(
+    {
+      query: scores.sql,
+      params: scores.params,
+      tags: { projectId, route: "environments.getEnvironmentsForProject" },
+      preferredClickhouseService: "ReadOnly",
+    },
+  );
 
   const results = (
     await Promise.all([tracingEnvironmentsPromise, scoreEnvironmentsPromise])
