@@ -784,19 +784,39 @@ types:
       completionTokens: optional<integer>
       totalTokens: optional<integer>
 
+  ApiErrorResponse:
+    docs: |
+      Body of a 400, 401, 403, 404 or 405 response. The fields that are present depend on the endpoint, so all of them are optional. Use the HTTP status to identify the kind of failure.
+    properties:
+      message:
+        type: optional<string>
+        docs: Human-readable description of the failure.
+      error:
+        type: optional<unknown>
+        docs: Error name or description. Some endpoints return a list of validation issues for invalid request data.
+      code:
+        type: optional<string>
+        docs: Machine-readable error code, returned by endpoints with structured errors.
+      details:
+        type: optional<unknown>
+        docs: Additional context, returned by endpoints with structured errors.
+      detail:
+        type: optional<string>
+        docs: Human-readable description of the failure, returned by SCIM endpoints.
+
 errors:
   Error:
     status-code: 400
-    type: unknown
+    type: ApiErrorResponse
   UnauthorizedError:
     status-code: 401
-    type: unknown
+    type: ApiErrorResponse
   AccessDeniedError:
     status-code: 403
-    type: unknown
+    type: ApiErrorResponse
   NotFoundError:
     status-code: 404
-    type: unknown
+    type: ApiErrorResponse
   MethodNotAllowedError:
     status-code: 405
-    type: unknown
+    type: ApiErrorResponse
