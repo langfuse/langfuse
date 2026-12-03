@@ -1,16 +1,22 @@
 import { visibleModelsWhere } from "../ingestion/modelVisibility";
 /* eslint-disable no-nested-ternary, @typescript-eslint/no-use-before-define */
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   commandClickhouse,
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStream,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseStreamRawText,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouseExecRaw,
   BLOB_EXPORT_PARQUET_CLICKHOUSE_SETTINGS,
   upsertClickhouse,
 } from "./clickhouse";
 import { logger } from "../logger";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { scoreBooleansAggregation } from "../queries/clickhouse-sql/query-fragments";
 import { InternalServerError } from "../../errors/InternalServerError";
 import { LangfuseNotFoundError } from "../../errors/NotFoundError";
@@ -19,12 +25,17 @@ import { prisma } from "../../db";
 import { ObservationRecordReadType } from "./definitions";
 import { FilterState } from "../../types";
 import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   DateTimeFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   StringFilter,
 } from "../queries/clickhouse-sql/clickhouse-filter";
 import { FullObservations } from "../queries/createGenerationsQuery";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { orderByToClickhouseSql } from "../queries/clickhouse-sql/orderby-factory";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
 import {
   observationsTableTraceUiColumnDefinitions,
@@ -41,6 +52,7 @@ import {
   convertObservation,
   enrichObservationWithModelData,
 } from "./observations_converters";
+// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { clickhouseSearchCondition } from "../queries/clickhouse-sql/search";
 import {
   OBSERVATIONS_TO_TRACE_INTERVAL,
@@ -62,7 +74,7 @@ import { DEFAULT_RENDERING_PROPS, RenderingProps } from "../utils/rendering";
 import {
   shouldSkipObservationsFinal,
   shouldSkipScoresDedup,
-} from "../queries/clickhouse-sql/query-options";
+} from "../clickhouse/queryOptions";
 
 /**
  * Checks if observation exists in clickhouse.

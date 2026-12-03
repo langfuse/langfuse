@@ -26,7 +26,8 @@ type SetupEventName = Exclude<
 /**
  * Analytics for one evaluator setup attempt. Every event carries the evaluator
  * type and test target at the moment of the action; each step is emitted at
- * most once so the funnel counts reaching a step, not how often it was repeated.
+ * most once per test target so the funnel counts reaching a step, not how often
+ * it was repeated.
  */
 export function createEvalOnboardingAnalytics({
   capture,
@@ -49,7 +50,7 @@ export function createEvalOnboardingAnalytics({
   });
 
   const completeStep = (step: WithoutContext<SetupStep>) => {
-    if (!claim(`step:${step.stepName}`)) return;
+    if (!claim(`step:${step.stepName}:${getTargetObject()}`)) return;
     capture("eval:onboarding_step_completed", {
       ...step,
       ...context(),

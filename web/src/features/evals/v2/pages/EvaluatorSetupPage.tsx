@@ -47,7 +47,7 @@ import { useFallbackDecisionModel } from "@/src/features/evals/v2/hooks/useFallb
 import { useSampleTracePeekNavigation } from "@/src/features/evals/v2/hooks/useSampleTracePeekNavigation";
 import { draftsToQuestions } from "@/src/features/evals/v2/fns/evaluators/decisionModelQuestions";
 import type { NormalizedEvaluatorDefinition } from "../server/evaluators/evaluatorTypes";
-import { api } from "@/src/utils/api";
+import { api, reportNonTrpcError } from "@/src/utils/api";
 import { trpcErrorToast } from "@/src/utils/trpcErrorToast";
 import { classifyTrpcToastError } from "@/src/utils/trpcErrorClassification";
 import { useEvalCapture } from "@/src/features/evals/v2/hooks/useEvalCapture";
@@ -405,8 +405,12 @@ export function EvaluatorSetupPage(
     createdByUser: version.createdByUser,
   }));
 
-  const create = api.evalsV2.create.useMutation();
-  const update = api.evalsV2.update.useMutation();
+  const create = api.evalsV2.create.useMutation({
+    meta: { toastOperation: "evaluator.save" },
+  });
+  const update = api.evalsV2.update.useMutation({
+    meta: { toastOperation: "evaluator.save" },
+  });
   const reactivate = api.evalsV2.reactivate.useMutation({
     onSuccess: async () => {
       showSuccessToast({
@@ -647,6 +651,9 @@ export function EvaluatorSetupPage(
       if (!definition) return;
       const { name, description } = metadata;
       const isTraceTranscript = state.targetObject === TopicsTargetObject;
+      const sampleFilter = isTraceTranscript
+        ? state.traceSampleFilter
+        : state.sampleFilter;
       const defaultVariableMapping = prepareModernRuleVariableMapping(
         definition.type === "CODE" ? undefined : definition.variableMapping,
         state.type,
@@ -660,9 +667,7 @@ export function EvaluatorSetupPage(
           name,
           type: state.type,
           defaultVariableMapping,
-          sampleFilter: isTraceTranscript
-            ? state.traceSampleFilter
-            : state.sampleFilter,
+          sampleFilter,
           hasCompletedTestCall,
           testRunCostUsd: lastTestRunCostUsd,
           targetObject: isTraceTranscript
@@ -684,7 +689,7 @@ export function EvaluatorSetupPage(
           evaluatorType: state.type,
           targetObject: state.targetObject,
           filterExperience,
-          ...getFilterAnalyticsProperties(state.sampleFilter),
+          ...getFilterAnalyticsProperties(sampleFilter),
           ...(definition.type === "LLM_AS_JUDGE"
             ? getJudgePromptAnalyticsProperties(definition.promptMessages)
             : {}),
@@ -781,7 +786,7 @@ export function EvaluatorSetupPage(
         }),
         targetObject: state.targetObject,
         filterExperience,
-        ...getFilterAnalyticsProperties(state.sampleFilter),
+        ...getFilterAnalyticsProperties(sampleFilter),
       });
       initialSnapshot.current = getCurrentSnapshot(state);
       await utils.evalsV2.filterOptions.invalidate({ projectId });
@@ -799,7 +804,7 @@ export function EvaluatorSetupPage(
       ) {
         openVersionConflictDialog(() => save(openVersionConflictDialog));
       } else {
-        trpcErrorToast(error, "evaluator.save");
+        reportNonTrpcError(error, "evals");
       }
     } finally {
       saveInFlightRef.current = false;

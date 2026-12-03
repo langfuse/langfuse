@@ -4,7 +4,7 @@ import {
   filterOperators,
 } from "../../../interfaces/filters";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
-import { convertDateToClickhouseDateTime } from "../../clickhouse/client";
+import { bindUtcDateTimeParam } from "../../clickhouse/client";
 import { clickhouseCompliantRandomCharacters } from "../../repositories/clickhouse";
 import { encodeBooleanScoreEntry } from "../../repositories/events-score-predicate";
 import { clickhouseAsciiLower } from "../../utils/searchText";
@@ -20,12 +20,10 @@ import {
   isFtsTextTarget,
   isNgramSubstringTarget,
 } from "./fts";
-import { metadataFilterIsEventsCoreSafe } from "./events-core-truncation";
+import { metadataFilterIsEventsCoreSafe } from "../../clickhouse/eventsCoreTruncation";
+import { NGRAM_ACCELERATED_METADATA_OPERATORS } from "../../clickhouse/eventsFullPruning";
+import type { ClickhouseOperator } from "../../clickhouse/clickhouseOperator";
 
-export type ClickhouseOperator =
-  | (typeof filterOperators)[keyof typeof filterOperators][number]
-  | "!="
-  | FtsMatchOperator;
 export interface Filter {
   apply(): ClickhouseFilter;
   clickhouseTable: string;
@@ -37,10 +35,6 @@ export type ClickhouseFilter = {
   query: string;
   params: { [x: string]: any } | {};
 };
-
-const NGRAM_ACCELERATED_METADATA_OPERATORS = new Set<
-  (typeof filterOperators)["stringObject"][number]
->(["contains", "starts with", "ends with"]);
 
 // Substring operators with an empty value skip the ngram prefilter and degrade
 // to a full-scan "does this key exist" over the whole time window — a confirmed
@@ -230,11 +224,6 @@ export class NumberFilter implements Filter {
     };
   }
 }
-
-export const bindUtcDateTimeParam = (name: string, value: Date) => ({
-  placeholder: `{${name}: DateTime64(3, 'UTC')}`,
-  value: convertDateToClickhouseDateTime(value),
-});
 
 export class DateTimeFilter implements Filter {
   public clickhouseTable: string;
@@ -859,29 +848,6 @@ export class FilterList {
     };
   }
 }
-
-/**
- * Whether a metadata string filter on events_full emits a conjunct that an
- * events_full skip index can prune on: the ngram conjunct for substring
- * operators, or the text-index token conjunct for `=` / `matches`. Negations
- * and token-less values cannot skip granules.
- */
-export const metadataFilterCanPruneEventsFull = (
-  operator: string,
-  value: string,
-): boolean => {
-  if (
-    NGRAM_ACCELERATED_METADATA_OPERATORS.has(
-      operator as (typeof filterOperators)["stringObject"][number],
-    )
-  ) {
-    return value.length > 0;
-  }
-  if (operator === "=" || operator === FTS_MATCH_OPERATOR) {
-    return hasFtsSearchToken(value);
-  }
-  return false;
-};
 
 // events_core stores input/output/metadata_values truncated to 200 chars
 // (events_core_mv). A filter must read events_full when truncation could change

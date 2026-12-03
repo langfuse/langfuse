@@ -12,7 +12,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  selectTriggerClassName,
+  selectTriggerButtonClassName,
 } from "@/src/components/ui/select";
 import {
   Popover,
@@ -194,15 +194,14 @@ export function ScoreOutputSection({
             ) : null}
             <Popover>
               <PopoverTrigger asChild>
-                <Button
+                <button
                   type="button"
-                  variant="outline"
-                  className={cn(selectTriggerClassName, "w-auto")}
+                  className={cn(selectTriggerButtonClassName, "w-auto")}
                   disabled={readOnly}
                 >
                   {numericBoundsLabel}
                   <DropdownIndicator />
-                </Button>
+                </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-72">
                 <div className="flex flex-col gap-4">
@@ -272,10 +271,9 @@ export function ScoreOutputSection({
                 onDone={() => setEditingChoiceIndex(null)}
               >
                 <PopoverTrigger asChild>
-                  <Button
+                  <button
                     type="button"
-                    variant="outline"
-                    className={cn(selectTriggerClassName, "w-auto")}
+                    className={cn(selectTriggerButtonClassName, "w-auto")}
                     disabled={readOnly}
                   >
                     <span>
@@ -299,7 +297,7 @@ export function ScoreOutputSection({
                       </Tooltip>
                     ) : null}
                     {!readOnly ? <DropdownIndicator /> : null}
-                  </Button>
+                  </button>
                 </PopoverTrigger>
               </CategoryEditorPopover>
             ))}

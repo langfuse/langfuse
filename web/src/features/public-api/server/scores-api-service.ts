@@ -1,4 +1,3 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 import { randomUUID } from "crypto";
 
 import {
@@ -24,13 +23,19 @@ import {
   ScoreDeleteQueue,
   type AuthHeaderValidVerificationResultIngestion,
   type IngestionAttribution,
-  StringFilter,
-  StringOptionsFilter,
-  type FilterList,
-  deriveFilters,
-  convertApiProvidedFilterToClickhouseFilter,
   scoresTableUiColumnDefinitions,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringFilter,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  StringOptionsFilter,
+  type FilterList,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  deriveFilters,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  convertApiProvidedFilterToClickhouseFilter,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import type { z } from "zod";
 
 const secureScoreFilterOptions = [

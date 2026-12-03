@@ -124,9 +124,10 @@ type InputControlProps = Omit<
     disabled?: boolean;
     /** Monospace text, one type step below the default. */
     mono?: boolean;
-    prefix?:
+    prefix?: (
       | { label: string; icon?: IconComponent }
-      | { label?: never; icon: IconComponent };
+      | { label?: never; icon: IconComponent }
+    ) & { appearance?: "inline" | "segmented" };
     trailingAction?: {
       label: string;
       icon: IconComponent;
@@ -189,7 +190,14 @@ export function InputControl({
       }}
     >
       {prefix && (
-        <span className="bg-muted text-muted-foreground border-input flex h-full shrink-0 items-center gap-1.5 border-r px-2.5 font-mono text-xs">
+        <span
+          className={cn(
+            "text-muted-foreground flex h-full shrink-0 items-center gap-1.5 font-mono text-xs",
+            prefix.appearance === "inline"
+              ? "pl-2.5 after:ml-0.5 after:h-4 after:w-px after:bg-border after:content-['']"
+              : "bg-muted border-input border-r px-2.5",
+          )}
+        >
           {PrefixIcon && (
             <PrefixIcon aria-hidden="true" size="base" color="muted" />
           )}

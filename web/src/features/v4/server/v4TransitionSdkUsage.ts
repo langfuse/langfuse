@@ -1,4 +1,3 @@
-/* oxlint-disable @repo/no-restricted-clickhouse-imports -- baseline before rule enablement */
 /**
  * SDK / events_core usage checks for the v4 transition.
  *
@@ -11,6 +10,7 @@
 import {
   convertDateToClickhouseDateTime,
   INTERNAL_INGESTION_SDK_NAMES,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   type IngestionSdkAttributionStatus,
 } from "@langfuse/shared/src/server";

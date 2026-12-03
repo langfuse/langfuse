@@ -64,13 +64,19 @@ export * from "./features/entitlements/entitlements";
 export * from "./features/entitlements/stripeProducts";
 export * from "./interfaces/rate-limits";
 export * from "./tableDefinitions/typeHelpers";
+export { compileMultiQueryFormula } from "./features/dashboards/multiQueryFormula";
+export * from "./features/dashboards/multiQuery";
+export * from "./features/dashboards/widgetDefinition";
 export * from "./domain/webhooks";
 export * from "./domain/storage-role-auth";
 export * from "./domain/dataset-run-items";
 export * from "./domain/dataset-items";
 export * from "./domain/score-configs";
 export * from "./domain/home-dashboard";
-export { getEvalVariableColumnIds } from "./domain/getEvalVariableColumnIds";
+export {
+  findUnreadableVariables,
+  getEvalVariableColumnIds,
+} from "./domain/getEvalVariableColumnIds";
 export { evalVariableMappingListSchema } from "./domain/evalVariableMappingListSchema";
 
 // llm api
