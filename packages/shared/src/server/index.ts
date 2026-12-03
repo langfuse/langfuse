@@ -507,6 +507,7 @@ export { getObservationMetricsForPromptsFromEvents } from "./repositories/events
 export { getObservationsWithPromptNameFromEvents } from "./repositories/events";
 export { getTraceDeleteCursorPageFromEvents } from "./repositories/events";
 export { getObservationByIdFromEventsTable } from "./repositories/events";
+export { getObservationIdentityByIdFromEventsTable } from "./repositories/events";
 export { getTraceByIdFromEventsTable } from "./repositories/events";
 
 export { hasAnyTraceFromEventsTable } from "./repositories/events";
