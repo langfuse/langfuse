@@ -41,7 +41,10 @@ import {
   getSandboxInAppAgentMcpToolResultContent,
   toSandboxToolCallFileResult,
 } from "./toolResults";
-import { IN_APP_AGENT_SANDBOX_TOOL_NAMES } from "./mcpPolicy";
+import {
+  getInAppAgentRegistryToolName,
+  IN_APP_AGENT_SANDBOX_TOOL_NAMES,
+} from "./mcpPolicy";
 import { getToolFailureMessage } from "./toolErrors";
 
 export const ACTIVE_RUN_CONFLICT_MESSAGE =
@@ -1481,7 +1484,10 @@ function toSandboxToolCallFile(params: {
         toolCallId: params.toolCallId,
         createdAt: params.createdAt,
         request: params.request,
-        ...toSandboxToolCallFileResult(params.response),
+        ...toSandboxToolCallFileResult({
+          toolName: getInAppAgentRegistryToolName(params.toolName),
+          response: params.response,
+        }),
       },
       null,
       2,
