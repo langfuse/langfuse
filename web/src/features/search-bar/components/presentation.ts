@@ -4,7 +4,7 @@
 
 import type { ComposerSegment } from "@/src/features/search-bar/lib/composer-segments";
 import type { FieldRegistry } from "@/src/features/search-bar/lib/fields";
-import type { CompareOp } from "@/src/features/search-bar/lib/ast";
+import type { FilterNode } from "@/src/features/search-bar/lib/ast";
 
 /** Per-view: the examples have to name fields the view actually has. */
 export function composerPlaceholder(registry: FieldRegistry): string {
@@ -21,11 +21,14 @@ export function composerPlaceholder(registry: FieldRegistry): string {
  */
 export function deactivationReason(
   segment: ComposerSegment,
-  fieldReason?: (field: string, op?: CompareOp) => string | null,
+  fieldReason?: (
+    field: string,
+    filter?: Pick<FilterNode, "op" | "quoted" | "values">,
+  ) => string | null,
   freeTextReason?: string | null,
 ): string | null {
   if (segment.kind === "filter")
-    return fieldReason?.(segment.displayField, segment.op) ?? null;
+    return fieldReason?.(segment.displayField, segment) ?? null;
   if (segment.kind === "freeText") return freeTextReason ?? null;
   return null;
 }

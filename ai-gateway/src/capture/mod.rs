@@ -355,8 +355,14 @@ impl ExecutionCapture {
         spend_limits: Option<crate::spend::SpendRecording>,
         parse_growth: Option<ResponseParseGrowth>,
     ) {
-        if spend_limits.is_some() {
+        if let Some(recording) = &spend_limits {
             self.parse_growth = parse_growth;
+            let group_limit_ids = recording.group_limit_ids();
+            if !group_limit_ids.is_empty()
+                && let Some(metadata) = self.metadata.as_object_mut()
+            {
+                metadata.insert("group_spend_limit_ids".into(), json!(group_limit_ids));
+            }
         }
         self.spend_limits = spend_limits;
     }

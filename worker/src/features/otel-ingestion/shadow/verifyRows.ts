@@ -1,6 +1,7 @@
 import { PreparedEvent, shadowMismatchRule } from "@langfuse/native";
 import {
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   recordIncrement,
   TupleParam,
@@ -53,7 +54,7 @@ type Comparison = {
 };
 
 /** The columns whose differences a verifier rule can explain. */
-const EXPLAINABLE_COLUMNS = ["input", "output"] as const;
+const EXPLAINABLE_COLUMNS = ["input", "output", "metadata_values"] as const;
 type ExplainableColumn = (typeof EXPLAINABLE_COLUMNS)[number];
 
 /** A changed column a rule may explain. The hashes identify the exact stored values seen by the comparison read. */
@@ -86,7 +87,7 @@ const FIELD_BYTES = 100_000;
 const ID_FIELDS_PER_READ = 4;
 const READ_TIMEOUT_S = 60;
 const MAX_RULE_VALUES = 64;
-const RULE_READ_BYTES = 16 * 1024 * 1024;
+const RULE_READ_BYTES = 32 * 1024 * 1024;
 /**
  * A batch is sampled only while fewer rows than this wait to be compared, so
  * sampling slows down to what the comparison keeps up with.
@@ -361,7 +362,9 @@ SELECT
   groupArrayIf(3)(span_id, ts_rows = 0 OR rust_rows = 0) AS exampleSpanIds,
   groupArrayIf((${storedRowId}, changed,
       arrayMap(name -> (name, toString(ts[name]), toString(rust[name])),
-               arrayFilter(name -> has(changed, name), [${EXPLAINABLE_COLUMNS.map((name) => `'${name}'`).join(", ")}]))),
+               arrayFilter(name -> has(changed, name)
+                 AND (name != 'metadata_values' OR NOT has(changed, 'metadata_names')),
+                 [${EXPLAINABLE_COLUMNS.map((name) => `'${name}'`).join(", ")}]))),
     notEmpty(changed)) AS differences
 FROM paired
 GROUP BY file`;
@@ -406,7 +409,7 @@ function queryRows<T>({ idFields, fileKeys }: Read, sql: string) {
   });
 }
 
-/** The changed inputs and outputs a rule may explain, up to the number the follow-up reads cover. */
+/** The changed columns a rule may explain, up to the number the follow-up reads cover. */
 function selectRuleCandidates(files: StoredComparison[]) {
   return files
     .flatMap(({ file, differences }) =>
@@ -423,10 +426,17 @@ async function readCandidateValues(
   column: ExplainableColumn,
   bytesPerValue: number,
 ) {
+  // An empty array skips the rule. Count metadata strings and their array offsets
+  // against the budget, and keep invalid UTF-8 from being replaced during transport.
+  const boundedValues =
+    column === "metadata_values"
+      ? `if(length(metadata_names) = length(metadata_values)
+          AND byteSize(metadata_values) <= ${bytesPerValue}
+          AND arrayAll(v -> isValidUTF8(v), metadata_values), metadata_values, [])`
+      : `if(length(${column}) <= ${bytesPerValue}, [${column}], [])`;
   const select = (side: "ts" | "rust", table: string) => `
     SELECT '${side}' AS side, blob_storage_file_path AS file, ${storedRowId} AS id,
-      argMax((toString(sipHash64(tuple(${column}))),
-              if(length(${column}) <= ${bytesPerValue}, ${column}, NULL)), event_ts) AS stored
+      argMax((toString(sipHash64(tuple(${column}))), ${boundedValues}), event_ts) AS stored
     FROM ${table}
     WHERE ${inWantedGranules} AND ${isWantedRow}
     GROUP BY blob_storage_file_path, project_id, trace_id, span_id, start_time`;
@@ -434,13 +444,13 @@ async function readCandidateValues(
     file: string;
     id: RowId;
     side: string;
-    stored: [string, string | null];
+    stored: [string, string[]];
   }>(
     read,
     `WITH ${wantedIds(read.idFields.length)}
         ${select("ts", "events_full")} UNION ALL ${select("rust", "events_native_test")}`,
   );
-  return new Map<string, string | null>(
+  return new Map<string, string[]>(
     values.map(({ file, id, side, stored: [hash, value] }) => [
       valueKey(file, id, side, hash),
       value,
@@ -448,13 +458,30 @@ async function readCandidateValues(
   );
 }
 
-/** The rule that explains each changed input or output, read one column at a time. */
+/** Explain a column only when a rule accounts for every changed string in it. */
 async function explainDifferences(files: StoredComparison[]) {
   const candidates = selectRuleCandidates(files);
-  const explained = new Map<ChangedValue, string>();
+  const explained = new Map<ChangedValue, string[]>();
   if (candidates.length === 0) return explained;
-  // Bound the size of the values returned to the worker across both reads.
+  // Split the payload budget equally across both copies of each column.
   const bytesPerValue = Math.floor(RULE_READ_BYTES / (2 * candidates.length));
+  // Each differing metadata entry uses one native check, just like an input or output.
+  let remainingChecks = MAX_RULE_VALUES;
+
+  async function matchValues(left: string[], right: string[]) {
+    if (left.length !== right.length) return [];
+    const rules: string[] = [];
+    for (const [index, ts] of left.entries()) {
+      const rust = right[index];
+      if (ts === rust) continue;
+      if (remainingChecks === 0) return [];
+      remainingChecks--;
+      const rule = await shadowMismatchRule(ts, rust);
+      if (!rule) return [];
+      rules.push(rule);
+    }
+    return rules;
+  }
 
   try {
     for (const column of EXPLAINABLE_COLUMNS) {
@@ -469,8 +496,8 @@ async function explainDifferences(files: StoredComparison[]) {
         const ts = values.get(valueKey(file, id, "ts", tsHash));
         const rust = values.get(valueKey(file, id, "rust", rustHash));
         if (ts && rust) {
-          const rule = await shadowMismatchRule(ts, rust);
-          if (rule) explained.set(value, rule);
+          const rules = await matchValues(ts, rust);
+          if (rules.length > 0) explained.set(value, rules);
         }
       }
     }
@@ -484,7 +511,7 @@ async function explainDifferences(files: StoredComparison[]) {
 
 function summarizeComparison(
   { differences, ...counts }: StoredComparison,
-  explained: Map<ChangedValue, string>,
+  explained: Map<ChangedValue, string[]>,
 ): Comparison {
   const summary: Comparison = {
     ...counts,
@@ -495,9 +522,9 @@ function summarizeComparison(
   for (const [id, columns, explainable] of differences) {
     const explainedColumns = new Set<string>();
     for (const value of explainable) {
-      const rule = explained.get(value);
-      if (rule) {
-        summary.matchedRules.push(rule);
+      const rules = explained.get(value);
+      if (rules) {
+        summary.matchedRules.push(...rules);
         explainedColumns.add(value[0]);
       }
     }

@@ -329,7 +329,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
       description: "See the largest topics and what they cover",
       icon: Layers,
       prompt:
-        "Summarize the live topics of the facet selected in the current URL (or all active facets if none is selected): list the largest topics by trace count over the last seven days, describe what each covers based on a sample of its trace summaries, and say how many traces are outliers or still awaiting a map. If the URL selects a snapshot (map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
+        "Summarize the live topics of the facet selected in the current URL (or all active facets if none is selected): list the largest topics by trace count over the last seven days, describe what each covers based on a sample of its trace summaries, and say how many traces are outliers or still awaiting a map. If the URL selects a snapshot (map=snapshot_... or map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
     },
     {
       id: "spot-trending-topics",
@@ -337,7 +337,7 @@ const IN_APP_AGENT_FOCUSED_QUICK_ACTIONS = {
       description: "Compare topic volume with the previous week",
       icon: TrendingUp,
       prompt:
-        "Compare the live topics' trace counts for the facet selected in the current URL (or all active facets if none is selected) over the last seven days against the seven days before, highlight topics that are new, growing, or shrinking, and explain what drives the biggest changes based on a sample of their trace summaries. If the URL selects a snapshot (map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
+        "Compare the live topics' trace counts for the facet selected in the current URL (or all active facets if none is selected) over the last seven days against the seven days before, highlight topics that are new, growing, or shrinking, and explain what drives the biggest changes based on a sample of their trace summaries. If the URL selects a snapshot (map=snapshot_... or map=analysis:...), first say that you can only read live topic maps, not snapshots, and ask whether to continue with the live topics.",
     },
     {
       id: "create-dataset-from-topic",

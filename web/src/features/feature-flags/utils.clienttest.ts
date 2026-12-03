@@ -1,8 +1,10 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import { createSession } from "@/src/__tests__/fixtures/session-factory";
 
 import {
+  canAuthorDashboardBlocks,
   getContextualFeatureFlags,
   getFeaturePreviewOptOutFlag,
   parseFlags,
@@ -70,19 +72,6 @@ describe("parseFlags", () => {
         getFeaturePreviewOptOutFlag("sessionViewV2"),
       ]),
     ).toEqual([]);
-  });
-
-  it("requires personal trace evals opt-in and ignores organization defaults", () => {
-    const context = {
-      v4BetaEnabled: true,
-    };
-    expect(
-      parseFlagsWithOrganizationDefaults([], ["traceTranscriptEvals"], context)
-        .traceTranscriptEvals,
-    ).toBe(false);
-    expect(
-      parseFlags(["traceTranscriptEvals"], context).traceTranscriptEvals,
-    ).toBe(true);
   });
 
   it("enables both session previews by default for every user", () => {
@@ -245,4 +234,58 @@ describe("parseFlags", () => {
         ?.sessionViewV2,
     ).toBe(true);
   });
+});
+
+it.each(["author@example.com", "author@langfuse.com", "author@clickhouse.com"])(
+  "requires a dashboard preview grant regardless of %s's email or Internal view",
+  (email) => {
+    const session = createSession({
+      user: { email, featureFlags: parseFlags([], { v4BetaEnabled: false }) },
+    });
+    expect(canAuthorDashboardBlocks(session)).toBe(false);
+    session.user.featureFlags.dashboardWidgets = true;
+    session.user.featureFlags.internalFeatures = false;
+    expect(canAuthorDashboardBlocks(session)).toBe(true);
+    session.user.featureFlags.dashboardWidgets = false;
+    expect(canAuthorDashboardBlocks(session)).toBe(false);
+    session.environment.enableExperimentalFeatures = true;
+    expect(canAuthorDashboardBlocks(session)).toBe(true);
+    expect(canAuthorDashboardBlocks(null)).toBe(false);
+  },
+);
+
+it("scopes dashboard preview defaults to the active organization and honors personal opt-out", () => {
+  const context = { v4BetaEnabled: false };
+  const personal = parseFlags([], context);
+  const session = createSession({
+    user: { email: "author@example.com", featureFlags: personal },
+    organizations: [
+      {
+        id: "org-a",
+        role: "OWNER",
+        featureFlags: parseFlagsWithOrganizationDefaults(
+          [],
+          ["dashboardWidgets"],
+          context,
+        ),
+        projects: [{ id: "project-a" }],
+      },
+      {
+        id: "org-b",
+        role: "OWNER",
+        featureFlags: personal,
+        projects: [{ id: "project-b" }],
+      },
+    ],
+  });
+  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(true);
+  expect(canAuthorDashboardBlocks(session, "project-b")).toBe(false);
+  expect(canAuthorDashboardBlocks(session)).toBe(false);
+  session.user.organizations[0].featureFlags =
+    parseFlagsWithOrganizationDefaults(
+      [getFeaturePreviewOptOutFlag("dashboardWidgets")],
+      ["dashboardWidgets"],
+      context,
+    );
+  expect(canAuthorDashboardBlocks(session, "project-a")).toBe(false);
 });

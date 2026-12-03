@@ -3224,7 +3224,7 @@ paths:
               ],
               "filters": [              // Optional. Default: []
                 {
-                  "column": string,     // Column to filter on (any dimension field)
+                  "column": string,     // Column to filter on (any dimension field, or "metadata" for keyed metadata filters, which take stringObject or numberObject filters; the billable-units view has no metadata)
                   "operator": string,   // Operator based on type:
                                         // - datetime: ">", "<", ">=", "<="
                                         // - string: "=", "contains", "does not contain", "starts with", "ends with"
@@ -5244,7 +5244,7 @@ paths:
                   description: >-
                     New labels for the prompt version. Labels are unique across
                     versions. The "latest" label is reserved and managed by
-                    Langfuse.
+                    Langfuse. A version can have at most 4000 labels.
                 removeLabels:
                   type: array
                   items:
@@ -7924,7 +7924,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/unstableDashboardWidget'
+                $ref: '#/components/schemas/unstableDashboardWidgetRead'
         '400':
           description: ''
           content:
@@ -8614,23 +8614,223 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
-  /api/public/unstable/topic-facets:
+  /api/public/unstable/topic-maps:
     get:
       description: |-
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        List the project's Topics facets. Only active facets (run by a Topics
-        rule, or all facets if the project has no rule) are returned unless
-        `filter` contains an `active` condition.
+        List the project's topic maps: both continuous live maps (`live_<id>`)
+        and one-off snapshot analyses (`snapshot_<id>`). Each map selects traces
+        with a filter and clusters them across its configured facets.
+
+        Top-level query parameters (`kind`, `name`, `enabled`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND. String matching is case-insensitive. Columns: `id`
+        (stringOptions), `kind` (stringOptions), `name` (string,
+        stringOptions), `enabled` (boolean), `status` (stringOptions).
+      operationId: unstable_topics_listMaps
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: kind
+          in: query
+          description: Filter by map kind (`live` or `snapshot`).
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicMapKind'
+            nullable: true
+        - name: name
+          in: query
+          description: Filter by map name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: enabled
+          in: query
+          description: Filter live maps by whether automatic processing is enabled.
+          required: false
+          schema:
+            type: boolean
+            nullable: true
+        - name: status
+          in: query
+          description: >-
+            Filter snapshots by execution status (`queued`, `running`,
+            `completed`, `completed_with_errors`, `failed`).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: filter
+          in: query
+          description: >-
+            JSON array of filter conditions, for example
+            `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: page
+          in: query
+          description: 1-based page number. Defaults to `1`.
+          required: false
+          schema:
+            type: integer
+            nullable: true
+        - name: limit
+          in: query
+          description: Maximum number of items per page. Defaults to `50`, at most `100`.
+          required: false
+          schema:
+            type: integer
+            nullable: true
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicMapList'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+  /api/public/unstable/topic-maps/{mapId}:
+    get:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        Get one topic map by id (`live_<id>` for a live map or `snapshot_<id>`
+        for a snapshot).
+      operationId: unstable_topics_getMap
+      tags:
+        - UnstableTopics
+      parameters:
+        - name: mapId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstableTopicMap'
+        '400':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '403':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '404':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '405':
+          description: ''
+          content:
+            application/json:
+              schema: {}
+        '429':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+        '500':
+          description: ''
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unstablePublicApiError'
+      security: *ref_0
+  /api/public/unstable/topic-facets:
+    get:
+      description: >-
+        Unstable: Topics is in public beta. The shape may change without notice.
+
+
+        List the project's Topics facets. Only active facets (included in a
+
+        live map) are returned unless `active` is passed or `filter` contains an
+        `active` condition.
+
+
+        Top-level query parameters (`name`, `active`) are ANDed with `filter`.
 
         `filter` is a JSON array of filter conditions combined with AND.
+
         String matching is case-insensitive. Columns: `id` (stringOptions),
+
         `name` (string, stringOptions), `description` (string), `isBuiltIn`
+
         (boolean), `active` (boolean).
       operationId: unstable_topics_listFacets
       tags:
         - UnstableTopics
       parameters:
+        - name: name
+          in: query
+          description: Filter by facet name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: active
+          in: query
+          description: Filter by whether the facet is active in at least one live map.
+          required: false
+          schema:
+            type: boolean
+            nullable: true
         - name: filter
           in: query
           description: >-
@@ -8761,34 +8961,32 @@ paths:
       security: *ref_0
   /api/public/unstable/topics:
     get:
-      description: >-
+      description: |-
         Unstable: Topics is in public beta. The shape may change without notice.
 
+        List the topics of each matched map's current serving runs, with the
+        number of traces currently assigned to each topic in the window.
+        Retired topics are not listed. `facets` holds per-(map, facet) trace
+        counts by topic status.
 
-        List the topics of each active facet's live map, with
+        When no map filter (`mapId`, `mapName`, `mapKind`) is passed, defaults
+        to all live maps only. `mapName` searches both live maps and snapshots
+        and returns results for all matching maps. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
-        the number of traces currently assigned to each topic in the window.
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days) or each snapshot's fixed window
+        when querying snapshots. When matched maps use different windows and
+        no explicit timestamps are passed, top-level `window` is `null` and
+        each entry in `facets` carries its own `window`.
 
-        Retired topics are not listed. `facets` holds per-facet trace counts
-
-        by topic status.
-
-
-        The window applies to the trace start time. It defaults to the last
-
-        7 days and can span at most 93 days.
-
-
-        `filter` is a JSON array of filter conditions combined with AND.
-
-        String matching is case-insensitive. Columns: `facetId`
-
-        (stringOptions), `facetName` (string, stringOptions), `ruleId`
-
-        (stringOptions), `stableId` (stringOptions), `name` (string,
-        stringOptions).
-
-        Facet and rule conditions also restrict `facets`.
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`) are ANDed with `filter`. `filter` is a JSON array of
+        filter conditions combined with AND. String matching is
+        case-insensitive. Columns: `mapId` (stringOptions), `mapKind`
+        (stringOptions), `mapName` (string, stringOptions), `facetId`
+        (stringOptions), `facetName` (string, stringOptions), `stableId`
+        (stringOptions), `name` (string, stringOptions).
       operationId: unstable_topics_list
       tags:
         - UnstableTopics
@@ -8797,7 +8995,8 @@ paths:
           in: query
           description: >-
             Start of the window (trace start time, inclusive). Defaults to 7
-            days before `toTimestamp`.
+            days before `toTimestamp` for live maps, or the snapshot's fixed
+            window.
           required: false
           schema:
             type: string
@@ -8805,11 +9004,50 @@ paths:
             nullable: true
         - name: toTimestamp
           in: query
-          description: End of the window (trace start time, exclusive). Defaults to now.
+          description: >-
+            End of the window (trace start time, exclusive). Defaults to now for
+            live maps, or the snapshot's fixed window.
           required: false
           schema:
             type: string
             format: date-time
+            nullable: true
+        - name: mapId
+          in: query
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapName
+          in: query
+          description: >-
+            Scope by map name (case-insensitive). Searches both live maps and
+            snapshots.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapKind
+          in: query
+          description: Scope by map kind (`live` or `snapshot`).
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicMapKind'
+            nullable: true
+        - name: facetId
+          in: query
+          description: Filter to a specific facet id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: facetName
+          in: query
+          description: Filter by facet name (case-insensitive).
+          required: false
+          schema:
+            type: string
             nullable: true
         - name: filter
           in: query
@@ -8892,8 +9130,9 @@ paths:
       description: |-
         Unstable: Topics is in public beta. The shape may change without notice.
 
-        Get one topic of a facet's current map by its stable id. Retired
-        topics are not found.
+        Get one topic by its stable id. Retired topics are not found. When no
+        map filter is passed, searches live maps first and falls back to
+        snapshots.
       operationId: unstable_topics_get
       tags:
         - UnstableTopics
@@ -8907,7 +9146,7 @@ paths:
           in: query
           description: >-
             Start of the window used for `traceCount`. Defaults to 7 days before
-            `toTimestamp`.
+            `toTimestamp` for live maps, or the snapshot's fixed window.
           required: false
           schema:
             type: string
@@ -8915,11 +9154,34 @@ paths:
             nullable: true
         - name: toTimestamp
           in: query
-          description: End of the window used for `traceCount`. Defaults to now.
+          description: >-
+            End of the window used for `traceCount`. Defaults to now for live
+            maps, or the snapshot's fixed window.
           required: false
           schema:
             type: string
             format: date-time
+            nullable: true
+        - name: mapId
+          in: query
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapName
+          in: query
+          description: Scope by map name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapKind
+          in: query
+          description: Scope by map kind (`live` or `snapshot`).
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicMapKind'
             nullable: true
       responses:
         '200':
@@ -8966,224 +9228,38 @@ paths:
               schema:
                 $ref: '#/components/schemas/unstablePublicApiError'
       security: *ref_0
-  /api/public/unstable/topic-rules:
-    get:
-      description: |-
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        List the project's Topics rules. A rule selects traces with an
-        observation filter and a sampling rate, runs the facets in `facetIds`
-        and keeps its own live topic map.
-
-        `filter` is a JSON array of filter conditions combined with AND.
-        String matching is case-insensitive. Columns: `id` (stringOptions),
-        `name` (string, stringOptions).
-      operationId: unstable_topics_listRules
-      tags:
-        - UnstableTopics
-      parameters:
-        - name: filter
-          in: query
-          description: >-
-            JSON array of filter conditions, for example
-            `[{"type":"string","column":"name","operator":"contains","value":"support"}]`.
-          required: false
-          schema:
-            type: string
-            nullable: true
-        - name: page
-          in: query
-          description: 1-based page number. Defaults to `1`.
-          required: false
-          schema:
-            type: integer
-            nullable: true
-        - name: limit
-          in: query
-          description: Maximum number of items per page. Defaults to `50`, at most `100`.
-          required: false
-          schema:
-            type: integer
-            nullable: true
-      responses:
-        '200':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstableTopicRuleList'
-        '400':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '401':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '403':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '404':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '405':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '429':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstablePublicApiError'
-        '500':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstablePublicApiError'
-      security: *ref_0
-  /api/public/unstable/topic-rules/{ruleId}:
-    get:
-      description: |-
-        Unstable: Topics is in public beta. The shape may change without notice.
-
-        Get one Topics rule by id.
-      operationId: unstable_topics_getRule
-      tags:
-        - UnstableTopics
-      parameters:
-        - name: ruleId
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstableTopicRule'
-        '400':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '401':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '403':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '404':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '405':
-          description: ''
-          content:
-            application/json:
-              schema: {}
-        '429':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstablePublicApiError'
-        '500':
-          description: ''
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unstablePublicApiError'
-      security: *ref_0
   /api/public/unstable/topic-summaries:
     get:
-      description: >-
+      description: |-
         Unstable: Topics is in public beta. The shape may change without notice.
 
-
         List the current Topics summary per trace and facet: what the trace
+        is about from the facet's perspective. A trace that was re-summarized
+        lists only its latest summary.
 
-        is about from the facet's perspective. Summaries are shared by all
-
-        rules. A trace that was re-summarized lists only its latest summary.
-
-
-        The window applies to the trace start time. It defaults to the last
-
-        7 days and can span at most 30 days, starting no earlier than the
-
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-
-        a `traceId` `any of` filter reads the listed traces at their own start
-
-        time within the last 93 days. Rows are ordered by trace start time.
-
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
-
         than `limit` (even an empty one) with a `meta.cursor` does not
-
         indicate completion; continue with the cursor until it is null.
 
-
-        Only active facets (attached to a Topics rule, or all facets if the
-
-        project has no rule) are read. Traces Topics never processed are not
-
-        listed.
-
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`,
-        `facetName`, `ruleId`, `environment`
-
-        (stringOptions), `timestamp`, `createdAt` (datetime), `state`,
-
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `state`,
+        `assignmentStatus`) are ANDed with `filter`. `filter` is a JSON array
+        of filter conditions combined with AND, with at most 100 `traceId`
+        values. Columns: `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`,
+        `facetName`, `environment` (stringOptions; `mapName` also supports
+        string), `timestamp`, `createdAt` (datetime), `state`,
         `topicStableId`, `topicName` (stringOptions), `assignmentStatus`
-
-        (stringOptions, `any of` only). An unknown `topicName` matches nothing
-        under `any of`
-
-        and is ignored under `none of`.
-
-
-        `state` values: `complete` (summarized), `not_applicable` (the facet
-
-        does not apply to the trace), `insufficient_input` (too little input
-
-        to summarize), `empty_input` (no usable text in the trace),
-
-        `input_too_large` (trace text exceeded the Topics input limit).
-
-        `assignmentStatus` values: `assigned`, `outlier` (no
-
-        topic fits), `awaiting_map` (summarized, not yet assigned).
-
-
-        Common questions:
-
-        - Summaries of specific traces: `traceId` `any of` the trace ids.
-
-        - Summaries of a topic's traces: `topicStableId` or `topicName`.
-
-        - Traces without a topic yet: `assignmentStatus` `any of`
-        `["awaiting_map", "outlier"]`.
+        (stringOptions, `any of` only).
       operationId: unstable_topics_listSummaries
       tags:
         - UnstableTopics
@@ -9192,7 +9268,8 @@ paths:
           in: query
           description: >-
             Start of the window (trace start time, inclusive). Defaults to 7
-            days before `toTimestamp`.
+            days before `toTimestamp` for live maps, or the snapshot's fixed
+            window.
           required: false
           schema:
             type: string
@@ -9200,11 +9277,87 @@ paths:
             nullable: true
         - name: toTimestamp
           in: query
-          description: End of the window (trace start time, exclusive). Defaults to now.
+          description: >-
+            End of the window (trace start time, exclusive). Defaults to now for
+            live maps, or the snapshot's fixed window.
           required: false
           schema:
             type: string
             format: date-time
+            nullable: true
+        - name: mapId
+          in: query
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapName
+          in: query
+          description: >-
+            Scope by map name (case-insensitive). Searches both live maps and
+            snapshots.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapKind
+          in: query
+          description: Scope by map kind (`live` or `snapshot`).
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicMapKind'
+            nullable: true
+        - name: facetId
+          in: query
+          description: Filter to a specific facet id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: facetName
+          in: query
+          description: Filter by facet name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: topicStableId
+          in: query
+          description: Filter to a specific topic stable id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: topicName
+          in: query
+          description: Filter by topic name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: traceId
+          in: query
+          description: Filter to a specific trace id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: state
+          in: query
+          description: >-
+            Filter by summary state (`complete`, `not_applicable`,
+            `insufficient_input`, `empty_input`, `input_too_large`).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: assignmentStatus
+          in: query
+          description: Filter by assignment status (`assigned`, `outlier`, `awaiting_map`).
+          required: false
+          schema:
+            type: string
             nullable: true
         - name: filter
           in: query
@@ -9292,64 +9445,37 @@ paths:
       security: *ref_0
   /api/public/unstable/topic-assignments:
     get:
-      description: >-
+      description: |-
         Unstable: Topics is in public beta. The shape may change without notice.
 
+        List the current topic assignment per trace, facet, and map:
+        `assigned` with its topic, or `outlier` when no topic fits. Defaults
+        to all live maps unless `mapId`, `mapName`, or `mapKind` targets a
+        snapshot. Summarized traces that are not assigned yet are not listed;
+        find them through `GET /topic-summaries` with `assignmentStatus`.
 
-        List the current topic per trace, facet and rule on each rule's live
-
-        map: `assigned` with its topic, or `outlier` when no topic fits.
-
-        Summarized traces that are not assigned yet are not listed; find
-
-        them through `GET /topic-summaries` with `assignmentStatus`.
-
-
-        The window applies to the trace start time. It defaults to the last
-
-        7 days and can span at most 30 days, starting no earlier than the
-
-        plan's data access window. Without `fromTimestamp` and `toTimestamp`,
-
-        a `traceId` `any of` filter reads the listed traces at their own start
-
-        time within the last 93 days. Rows are ordered by trace start time.
-
+        The window applies to the trace start time. It defaults to the last 7
+        days for live maps (at most 30 days, floored by the plan's data access
+        window) or each snapshot's fixed window when querying snapshots.
+        Without `fromTimestamp` and `toTimestamp`, a `traceId` filter reads
+        the listed traces at their own start time within the last 93 days.
+        Without timestamps, matched maps must share one window; maps with
+        different windows (for example several snapshots) return 400
+        `invalid_query` with the candidate `mapId`s. `mapName` and `mapKind`
+        match at most the newest 100 snapshots; pass `mapId` for older ones.
 
         Each request scans a bounded number of candidate rows. A page shorter
-
         than `limit` (even an empty one) with a `meta.cursor` does not
-
         indicate completion; continue with the cursor until it is null.
 
-
-        Only active facets (attached to a Topics rule, or all facets if the
-
-        project has no rule) are read. Traces Topics never processed are not
-
-        listed.
-
-
-        `filter` is a JSON array of filter conditions combined with AND, with
-
-        at most 100 `traceId` values. Columns: `traceId`, `facetId`,
-        `facetName`, `ruleId`, `environment`,
-
-        `topicStableId`, `topicName` (stringOptions), `status` (stringOptions,
-
-        `any of` only: `assigned`, `outlier`), `timestamp`, `createdAt`
-        (datetime). An
-
-        unknown `topicName` matches nothing under `any of` and is ignored
-
-        under `none of`.
-
-
-        Common questions:
-
-        - Topics of specific traces: `traceId` `any of` the trace ids.
-
-        - Traces in a topic: `topicStableId` or `topicName`.
+        Top-level query parameters (`mapId`, `mapName`, `mapKind`, `facetId`,
+        `facetName`, `topicStableId`, `topicName`, `traceId`, `status`) are
+        ANDed with `filter`. `filter` is a JSON array of filter conditions
+        combined with AND, with at most 100 `traceId` values. Columns:
+        `traceId`, `mapId`, `mapKind`, `mapName`, `facetId`, `facetName`,
+        `environment`, `topicStableId`, `topicName` (stringOptions; `mapName`
+        also supports string), `status` (stringOptions, `any of` only:
+        `assigned`, `outlier`), `timestamp`, `createdAt` (datetime).
       operationId: unstable_topics_listAssignments
       tags:
         - UnstableTopics
@@ -9358,7 +9484,8 @@ paths:
           in: query
           description: >-
             Start of the window (trace start time, inclusive). Defaults to 7
-            days before `toTimestamp`.
+            days before `toTimestamp` for live maps, or the snapshot's fixed
+            window.
           required: false
           schema:
             type: string
@@ -9366,11 +9493,78 @@ paths:
             nullable: true
         - name: toTimestamp
           in: query
-          description: End of the window (trace start time, exclusive). Defaults to now.
+          description: >-
+            End of the window (trace start time, exclusive). Defaults to now for
+            live maps, or the snapshot's fixed window.
           required: false
           schema:
             type: string
             format: date-time
+            nullable: true
+        - name: mapId
+          in: query
+          description: Scope to a specific topic map (`live_<id>` or `snapshot_<id>`).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapName
+          in: query
+          description: >-
+            Scope by map name (case-insensitive). Searches both live maps and
+            snapshots.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: mapKind
+          in: query
+          description: Scope by map kind (`live` or `snapshot`).
+          required: false
+          schema:
+            $ref: '#/components/schemas/unstableTopicMapKind'
+            nullable: true
+        - name: facetId
+          in: query
+          description: Filter to a specific facet id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: facetName
+          in: query
+          description: Filter by facet name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: topicStableId
+          in: query
+          description: Filter to a specific topic stable id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: topicName
+          in: query
+          description: Filter by topic name (case-insensitive).
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: traceId
+          in: query
+          description: Filter to a specific trace id.
+          required: false
+          schema:
+            type: string
+            nullable: true
+        - name: status
+          in: query
+          description: Filter by assignment status (`assigned` or `outlier`).
+          required: false
+          schema:
+            type: string
             nullable: true
         - name: filter
           in: query
@@ -15360,13 +15554,17 @@ components:
           items:
             type: string
           nullable: true
-          description: List of deployment labels of this prompt version.
+          description: >-
+            List of deployment labels of this prompt version. At most 4000
+            labels, counting the "latest" label Langfuse adds.
         tags:
           type: array
           items:
             type: string
           nullable: true
-          description: List of tags to apply to all versions of this prompt.
+          description: >-
+            List of tags to apply to all versions of this prompt. At most 200
+            tags.
         commitMessage:
           type: string
           nullable: true
@@ -15396,13 +15594,17 @@ components:
           items:
             type: string
           nullable: true
-          description: List of deployment labels of this prompt version.
+          description: >-
+            List of deployment labels of this prompt version. At most 4000
+            labels, counting the "latest" label Langfuse adds.
         tags:
           type: array
           items:
             type: string
           nullable: true
-          description: List of tags to apply to all versions of this prompt.
+          description: >-
+            List of tags to apply to all versions of this prompt. At most 200
+            tags.
         commitMessage:
           type: string
           nullable: true
@@ -17199,7 +17401,7 @@ components:
         data:
           type: array
           items:
-            $ref: '#/components/schemas/unstableDashboardWidget'
+            $ref: '#/components/schemas/unstableDashboardWidgetRead'
         meta:
           $ref: '#/components/schemas/utilsMetaResponse'
       required:
@@ -17213,10 +17415,31 @@ components:
           type: string
       required:
         - message
-    unstableDashboardWidget:
-      title: unstableDashboardWidget
+    unstableWidgetDefinition:
+      title: unstableWidgetDefinition
+      oneOf:
+        - $ref: '#/components/schemas/unstableMultiQueryWidget'
+        - $ref: '#/components/schemas/unstableMarkdownWidget'
+      description: >-
+        Read-only widget content. schemaVersion identifies the complete widget
+        definition contract, shared by every kind. Charts contain one
+        visualization with multiple queries and formulas.
+    unstableDashboardWidgetRead:
+      title: unstableDashboardWidgetRead
+      oneOf:
+        - $ref: '#/components/schemas/unstableDashboardWidget'
+        - $ref: '#/components/schemas/unstableInvalidDashboardWidget'
+      description: >-
+        A saved widget. Check invalid before rendering a widget whose content
+        this server cannot interpret.
+    unstableDashboardWidgetMetadata:
+      title: unstableDashboardWidgetMetadata
       type: object
       properties:
+        revision:
+          type: integer
+          nullable: true
+          description: Optimistic edit revision. Classic widgets begin at zero.
         id:
           type: string
         createdAt:
@@ -17229,8 +17452,27 @@ components:
           type: string
         description:
           type: string
+      required:
+        - id
+        - createdAt
+        - updatedAt
+        - name
+        - description
+    unstableDashboardWidget:
+      title: unstableDashboardWidget
+      type: object
+      properties:
+        definition:
+          $ref: '#/components/schemas/unstableWidgetDefinition'
+          nullable: true
+        invalid:
+          type: boolean
+          const: false
+          nullable: true
         view:
           $ref: '#/components/schemas/unstableDashboardWidgetViewWithLegacy'
+        chartType:
+          $ref: '#/components/schemas/unstableDashboardWidgetChartType'
         dimensions:
           type: array
           items:
@@ -17243,22 +17485,297 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/unstableDashboardWidgetFilter'
-        chartType:
-          $ref: '#/components/schemas/unstableDashboardWidgetChartType'
         chartConfig:
           $ref: '#/components/schemas/unstableDashboardWidgetChartConfig'
       required:
-        - id
-        - createdAt
-        - updatedAt
-        - name
-        - description
         - view
+        - chartType
         - dimensions
         - metrics
         - filters
-        - chartType
         - chartConfig
+      allOf:
+        - $ref: '#/components/schemas/unstableDashboardWidgetMetadata'
+    unstableInvalidDashboardWidget:
+      title: unstableInvalidDashboardWidget
+      type: object
+      description: >-
+        The original JSON fields are returned as stored for a widget this server
+        cannot interpret.
+      properties:
+        invalid:
+          type: boolean
+          const: true
+        view:
+          type: string
+        chartType:
+          type: string
+        definition: {}
+        dimensions: {}
+        metrics: {}
+        filters: {}
+        chartConfig: {}
+      required:
+        - invalid
+        - view
+        - chartType
+        - definition
+        - dimensions
+        - metrics
+        - filters
+        - chartConfig
+      allOf:
+        - $ref: '#/components/schemas/unstableDashboardWidgetMetadata'
+    unstableWidgetSchemaVersion:
+      title: unstableWidgetSchemaVersion
+      type: integer
+      enum:
+        - 1
+    unstableWidgetQueryView:
+      title: unstableWidgetQueryView
+      type: string
+      enum:
+        - observations
+        - traces
+        - scores
+        - scores-numeric
+        - scores-boolean
+        - scores-categorical
+        - billable-units
+      description: >-
+        `scores` provides full-period counts and numeric means. On the current
+
+        observations read path it includes numeric, boolean and categorical
+        scores;
+
+        the legacy trace read path also includes text and correction scores.
+    unstableMarkdownWidget:
+      title: unstableMarkdownWidget
+      type: object
+      properties:
+        schemaVersion:
+          $ref: '#/components/schemas/unstableWidgetSchemaVersion'
+        kind:
+          type: string
+          const: markdown
+        config:
+          $ref: '#/components/schemas/unstableDashboardMarkdownConfig'
+      required:
+        - schemaVersion
+        - kind
+        - config
+    unstableMultiQueryWidget:
+      title: unstableMultiQueryWidget
+      type: object
+      properties:
+        schemaVersion:
+          $ref: '#/components/schemas/unstableWidgetSchemaVersion'
+        kind:
+          type: string
+          const: multiQuery
+        config:
+          $ref: '#/components/schemas/unstableDashboardMultiQueryConfig'
+      required:
+        - schemaVersion
+        - kind
+        - config
+    unstableDashboardMarkdownConfig:
+      title: unstableDashboardMarkdownConfig
+      type: object
+      properties:
+        title:
+          type: string
+        content:
+          type: string
+          description: Markdown content, at most 100000 characters.
+      required:
+        - title
+        - content
+    unstableDashboardMultiQueryConfig:
+      title: unstableDashboardMultiQueryConfig
+      type: object
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        queries:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardMultiQueryTabSource'
+          description: Between one and five independent source queries.
+        display:
+          $ref: '#/components/schemas/unstableDashboardMultiQueryDisplay'
+        formulas:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardMultiQueryFormula'
+          nullable: true
+          description: Up to five calculations over metrics in this chart.
+      required:
+        - title
+        - description
+        - queries
+        - display
+    unstableDashboardMultiQueryFormula:
+      title: unstableDashboardMultiQueryFormula
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+          description: >-
+            Set to an empty string to display the formula expression with the
+            current series names. References in the stored expression use query
+            and metric IDs.
+        expression:
+          type: string
+          description: >-
+            Arithmetic on queryId.metricId references from this chart, numeric
+            literals, and parentheses. Null or missing operands and division by
+            zero have no value.
+        format:
+          $ref: '#/components/schemas/unstableDashboardMultiQueryFormulaFormat'
+        hidden:
+          type: boolean
+          nullable: true
+      required:
+        - id
+        - label
+        - expression
+        - format
+    unstableDashboardMultiQueryFormulaFormat:
+      title: unstableDashboardMultiQueryFormulaFormat
+      type: string
+      enum:
+        - number
+        - percent
+    unstableDashboardMultiQueryTabSource:
+      title: unstableDashboardMultiQueryTabSource
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        view:
+          $ref: '#/components/schemas/unstableWidgetQueryView'
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardMultiQueryTabMetric'
+        dimensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetDimension'
+        filters:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardWidgetFilter'
+        orderBy:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableDashboardMultiQueryOrder'
+          nullable: true
+        hidden:
+          type: boolean
+          nullable: true
+          description: Keep the source available for formulas without plotting its metrics.
+      required:
+        - id
+        - label
+        - view
+        - metrics
+        - dimensions
+        - filters
+    unstableDashboardMultiQueryTabMetric:
+      title: unstableDashboardMultiQueryTabMetric
+      type: object
+      properties:
+        hidden:
+          type: boolean
+          nullable: true
+      allOf:
+        - $ref: '#/components/schemas/unstableDashboardMultiQueryMetric'
+    unstableDashboardMultiQueryMetric:
+      title: unstableDashboardMultiQueryMetric
+      type: object
+      properties:
+        id:
+          type: string
+          description: >-
+            At most 64 characters, starting with a letter and containing only
+            letters, digits and underscores.
+        label:
+          type: string
+          nullable: true
+        measure:
+          type: string
+        aggregation:
+          $ref: '#/components/schemas/unstableDashboardWidgetMetricAggregation'
+      required:
+        - id
+        - measure
+        - aggregation
+    unstableDashboardMultiQueryOrder:
+      title: unstableDashboardMultiQueryOrder
+      type: object
+      properties:
+        field:
+          type: string
+        direction:
+          $ref: '#/components/schemas/unstableDashboardMultiQuerySortDirection'
+      required:
+        - field
+        - direction
+    unstableDashboardMultiQuerySortDirection:
+      title: unstableDashboardMultiQuerySortDirection
+      type: string
+      enum:
+        - asc
+        - desc
+    unstableDashboardMultiQueryDisplay:
+      title: unstableDashboardMultiQueryDisplay
+      type: object
+      properties:
+        chartType:
+          $ref: '#/components/schemas/unstableDashboardWidgetChartType'
+        defaultSort:
+          $ref: '#/components/schemas/unstableDashboardWidgetDefaultSort'
+          nullable: true
+        showValueLabels:
+          type: boolean
+          nullable: true
+        rowLimit:
+          type: integer
+          nullable: true
+          description: Between 1 and 1000.
+        bins:
+          type: integer
+          nullable: true
+          description: Between 1 and 100.
+        legend:
+          type: boolean
+          nullable: true
+        hideUnattributedRows:
+          type: boolean
+          nullable: true
+          description: Hide table rows with a missing breakdown value.
+        timeBuckets:
+          $ref: '#/components/schemas/unstableDashboardTimeBuckets'
+          nullable: true
+          description: >-
+            Use the dashboard's time interval or let the analytics query choose
+            one.
+      required:
+        - chartType
+    unstableDashboardTimeBuckets:
+      title: unstableDashboardTimeBuckets
+      type: string
+      enum:
+        - auto
+        - dashboard
     unstableDashboardPlacement:
       title: unstableDashboardPlacement
       oneOf:
@@ -17640,6 +18157,132 @@ components:
       required:
         - message
         - code
+    unstableTopicMapKind:
+      title: unstableTopicMapKind
+      type: string
+      enum:
+        - live
+        - snapshot
+    unstableTopicMapFacet:
+      title: unstableTopicMapFacet
+      type: object
+      properties:
+        facetId:
+          type: string
+        facetName:
+          type: string
+        facetVersion:
+          type: integer
+        clusteringRunId:
+          type: string
+          nullable: true
+          description: >-
+            Serving clustering run id for this map and facet. Null before the
+            first completed run.
+        outcome:
+          type: string
+          nullable: true
+          description: Facet execution outcome (snapshots only; null for live maps).
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the serving clustering run completed.
+        topicCount:
+          type: integer
+      required:
+        - facetId
+        - facetName
+        - facetVersion
+        - topicCount
+    unstableTopicMap:
+      title: unstableTopicMap
+      type: object
+      properties:
+        id:
+          type: string
+          description: >-
+            Prefixed map identifier (`live_<id>` for a live map or
+            `snapshot_<id>` for a snapshot).
+        kind:
+          $ref: '#/components/schemas/unstableTopicMapKind'
+        name:
+          type: string
+        enabled:
+          type: boolean
+          nullable: true
+          description: >-
+            Whether automatic processing is enabled (live maps only; null for
+            snapshots).
+        status:
+          type: string
+          nullable: true
+          description: Execution status (snapshots only; null for live maps).
+        filter:
+          type: array
+          items:
+            $ref: '#/components/schemas/EvaluationRuleReadFilter'
+          description: >-
+            Observation/trace filter that selects the map's traces, returned
+            verbatim.
+        sampling:
+          type: number
+          format: double
+          nullable: true
+          description: >-
+            Fraction of matching traces processed (live maps only; null for
+            snapshots).
+        window:
+          $ref: '#/components/schemas/unstableTopicWindow'
+          nullable: true
+          description: Fixed trace time window (snapshots only; null for live maps).
+        facetIds:
+          type: array
+          items:
+            type: string
+          description: Facets included in the map.
+        lastRefitAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            Timestamp of the most recent completed refit across this live map's
+            facets (live maps only; null for snapshots).
+        createdAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+        facets:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMapFacet'
+          description: >-
+            Per-facet serving clustering run status and topic counts for this
+            map.
+      required:
+        - id
+        - kind
+        - name
+        - filter
+        - facetIds
+        - updatedAt
+        - facets
+    unstableTopicMapList:
+      title: unstableTopicMapList
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/unstableTopicMap'
+        meta:
+          $ref: '#/components/schemas/utilsMetaResponse'
+      required:
+        - data
+        - meta
     unstableTopicResultsOrderBy:
       title: unstableTopicResultsOrderBy
       type: string
@@ -17658,52 +18301,6 @@ components:
           type: string
           nullable: true
           description: Set when the page is shorter than `limit` but more rows may follow.
-    unstableTopicRule:
-      title: unstableTopicRule
-      type: object
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        filter:
-          type: array
-          items:
-            $ref: '#/components/schemas/EvaluationRuleReadFilter'
-          description: >-
-            Observation filter that selects the rule's traces, returned verbatim.
-        sampling:
-          type: number
-          format: double
-          description: Fraction of matching traces that are processed, between `0` and `1`.
-        facetIds:
-          type: array
-          items:
-            type: string
-          description: Facets the rule runs.
-        updatedAt:
-          type: string
-          format: date-time
-      required:
-        - id
-        - name
-        - filter
-        - sampling
-        - facetIds
-        - updatedAt
-    unstableTopicRuleList:
-      title: unstableTopicRuleList
-      type: object
-      properties:
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/unstableTopicRule'
-        meta:
-          $ref: '#/components/schemas/utilsMetaResponse'
-      required:
-        - data
-        - meta
     unstableTopicSummaryState:
       title: unstableTopicSummaryState
       type: string
@@ -17761,6 +18358,7 @@ components:
       properties:
         window:
           $ref: '#/components/schemas/unstableTopicWindow'
+          description: Window the query read.
         data:
           type: array
           items:
@@ -17809,22 +18407,27 @@ components:
           type: string
         facetVersion:
           type: integer
-        ruleId:
+        mapId:
+          type: string
+          description: >-
+            Prefixed id of the map (`live_<id>` or `snapshot_<id>`) that
+            produced this assignment.
+        mapKind:
+          $ref: '#/components/schemas/unstableTopicMapKind'
+          description: Kind of the map (`live` or `snapshot`).
+        mapName:
+          type: string
+          description: Name of the map.
+        clusteringRunId:
           type: string
           nullable: true
-          description: >-
-            The rule whose map assigned the trace. Null when the project has no
-            rule.
+          description: Id of the clustering run that assigned the trace.
         status:
           $ref: '#/components/schemas/unstableTopicAssignmentStatus'
         topic:
           $ref: '#/components/schemas/unstableTopicAssignmentTopic'
           nullable: true
           description: Set when `status` is `assigned`.
-        mapId:
-          type: string
-          nullable: true
-          description: The map that assigned the trace.
         createdAt:
           type: string
           format: date-time
@@ -17834,6 +18437,9 @@ components:
         - facetId
         - facetName
         - facetVersion
+        - mapId
+        - mapKind
+        - mapName
         - status
         - createdAt
     unstableTopicAssignmentList:
@@ -17842,6 +18448,7 @@ components:
       properties:
         window:
           $ref: '#/components/schemas/unstableTopicWindow'
+          description: Window the query read.
         data:
           type: array
           items:
@@ -17860,21 +18467,6 @@ components:
         - traceCount.asc
         - name.asc
         - name.desc
-    unstableTopicFacetPublishedMap:
-      title: unstableTopicFacetPublishedMap
-      type: object
-      properties:
-        id:
-          type: string
-        completedAt:
-          type: string
-          format: date-time
-          nullable: true
-        topicCount:
-          type: integer
-      required:
-        - id
-        - topicCount
     unstableTopicFacet:
       title: unstableTopicFacet
       type: object
@@ -17889,31 +18481,25 @@ components:
           type: boolean
         active:
           type: boolean
-          description: >-
-            Whether a Topics rule runs the facet. True for all facets if the
-            project has no rule.
-        ruleIds:
+          description: Whether a live map runs the facet.
+        liveMapIds:
           type: array
           items:
             type: string
-          description: The rules that run the facet.
+          description: Prefixed ids (`live_<id>`) of the live maps that include this facet.
         version:
           type: integer
           description: Latest facet version.
         prompt:
           type: string
           description: Prompt of the latest facet version.
-        publishedMap:
-          $ref: '#/components/schemas/unstableTopicFacetPublishedMap'
-          nullable: true
-          description: The facet's current published topic map. Null before the first map.
       required:
         - id
         - name
         - description
         - isBuiltIn
         - active
-        - ruleIds
+        - liveMapIds
         - version
         - prompt
     unstableTopicFacetList:
@@ -17972,20 +18558,23 @@ components:
           type: string
         facet:
           $ref: '#/components/schemas/unstableTopicFacetRef'
-        ruleId:
-          type: string
-          nullable: true
-          description: >-
-            The rule whose live map has the topic. Null when the project has no
-            rule.
         mapId:
           type: string
-          description: The map that produced this topic version.
+          description: Prefixed id of the map (`live_<id>` or `snapshot_<id>`).
+        mapKind:
+          $ref: '#/components/schemas/unstableTopicMapKind'
+          description: Kind of the map (`live` or `snapshot`).
+        mapName:
+          type: string
+          description: Name of the map.
+        clusteringRunId:
+          type: string
+          description: Id of the serving clustering run that contains this topic.
         traceCount:
           type: integer
           description: >-
-            Traces in the window whose current result for the facet is this
-            topic.
+            Traces in the window whose current result for this map and facet is
+            this topic.
       required:
         - stableId
         - versionId
@@ -17993,6 +18582,9 @@ components:
         - description
         - facet
         - mapId
+        - mapKind
+        - mapName
+        - clusteringRunId
         - traceCount
     unstableTopicWithStatus:
       title: unstableTopicWithStatus
@@ -18011,7 +18603,7 @@ components:
     unstableTopicStatusCounts:
       title: unstableTopicStatusCounts
       type: object
-      description: Traces in the window by their current result for one facet.
+      description: Traces in the window by their current result for one map and facet.
       properties:
         assigned:
           type: integer
@@ -18041,16 +18633,25 @@ components:
       properties:
         facet:
           $ref: '#/components/schemas/unstableTopicFacetRef'
-        ruleId:
+        mapId:
+          type: string
+        mapKind:
+          $ref: '#/components/schemas/unstableTopicMapKind'
+        mapName:
+          type: string
+        clusteringRunId:
           type: string
           nullable: true
-        publishedMapId:
-          type: string
-          nullable: true
+        window:
+          $ref: '#/components/schemas/unstableTopicWindow'
         counts:
           $ref: '#/components/schemas/unstableTopicStatusCounts'
       required:
         - facet
+        - mapId
+        - mapKind
+        - mapName
+        - window
         - counts
     unstableTopicList:
       title: unstableTopicList
@@ -18058,6 +18659,10 @@ components:
       properties:
         window:
           $ref: '#/components/schemas/unstableTopicWindow'
+          nullable: true
+          description: >-
+            Shared window of the query, or null when matched maps span distinct
+            windows.
         data:
           type: array
           items:
@@ -18069,7 +18674,6 @@ components:
         meta:
           $ref: '#/components/schemas/utilsMetaResponse'
       required:
-        - window
         - data
         - facets
         - meta

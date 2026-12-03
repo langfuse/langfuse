@@ -26,8 +26,8 @@ type GatewayBudgetDialogProps = {
   description: ReactNode;
   /** Shown as a warning above the inputs, e.g. that saving replaces budgets. */
   warning?: string;
-  /** What the budget caps: one key, all keys of a user, or the whole organization. */
-  subject: "key" | "user" | "organization";
+  /** What the budget caps: one key, all keys of a user, a group total, each member of a group, or the whole organization. */
+  subject: "key" | "user" | "group" | "groupMemberDefault" | "organization";
   /** Prefills the form; null when there is no budget yet. */
   spendLimit: GatewaySpendLimit | null;
   saveLabel: string;

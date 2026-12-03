@@ -6,7 +6,7 @@ import {
 import { type z } from "zod";
 import {
   getObservationById,
-  getObservationByIdFromEventsTable,
+  getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTracesIdentifierForSession,
 } from "@langfuse/shared/src/server";
@@ -24,10 +24,10 @@ export const validateCommentReferenceObject = async ({
   switch (objectType) {
     case CommentObjectType.OBSERVATION: {
       const getObservation = (
-        params: Parameters<typeof getObservationByIdFromEventsTable>[0],
+        params: Parameters<typeof getObservationIdentityByIdFromEventsTable>[0],
       ) =>
         ctx.session?.user?.v4BetaEnabled === true
-          ? getObservationByIdFromEventsTable(params)
+          ? getObservationIdentityByIdFromEventsTable(params)
           : // eslint-disable-next-line @typescript-eslint/no-deprecated
             getObservationById(params);
       try {

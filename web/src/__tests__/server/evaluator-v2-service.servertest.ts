@@ -1,4 +1,9 @@
-import { EvalTargetObject, getCodeEvalVariableMapping } from "@langfuse/shared";
+import {
+  EvalTargetObject,
+  getCodeEvalVariableMapping,
+  InvalidRequestError,
+  TopicsTargetObject,
+} from "@langfuse/shared";
 import { Prisma, prisma } from "@langfuse/shared/src/db";
 import {
   ChatMessageRole,
@@ -939,6 +944,193 @@ describe("EvaluatorService", () => {
         where: { evaluationRuleId: rule.id, evaluatorId: created.id },
       });
     expect(assignment.variableMapping).toEqual(staleMapping);
+  });
+
+  describe("mapping changes that break enabled inheriting rules", () => {
+    const threadsMapping = [
+      { templateVariable: "output", selectedColumnId: "threads" },
+    ];
+    const brokenRulesError = (ruleList: string) =>
+      new InvalidRequestError(
+        `This variable mapping breaks enabled rules that inherit it${ruleList}. Set an override mapping on each rule, or disable or detach it, then save again.`,
+      );
+    const createRule = (params: {
+      evaluatorId: string;
+      name: string;
+      targetObject: string;
+      enabled?: boolean;
+      variableMapping?: Prisma.InputJsonValue;
+    }) =>
+      prisma.evaluationRule.create({
+        data: {
+          projectId,
+          name: params.name,
+          status: params.enabled === false ? "INACTIVE" : "ACTIVE",
+          targetObject: params.targetObject,
+          filter: [],
+          sampling: 1,
+          delay: 0,
+          assignments: {
+            create: {
+              projectId,
+              evaluatorId: params.evaluatorId,
+              variableMapping: params.variableMapping,
+            },
+          },
+        },
+      });
+
+    it("rejects an update that breaks an enabled observation rule and writes nothing", async () => {
+      const service = createService();
+      const input = llmInput("Observation evaluator");
+      const created = await service.create(input, null);
+      await createRule({
+        evaluatorId: created.id,
+        name: "Observation rule",
+        targetObject: EvalTargetObject.EVENT,
+      });
+      mocks.invalidateProjectEvalConfigCaches.mockClear();
+
+      await expect(
+        service.update(
+          {
+            ...input,
+            evaluatorId: created.id,
+            name: "Renamed evaluator",
+            definition: {
+              ...input.definition,
+              variableMapping: threadsMapping,
+            },
+          },
+          null,
+        ),
+      ).rejects.toStrictEqual(brokenRulesError(': "Observation rule"'));
+      await expect(service.get(projectId, created.id)).resolves.toMatchObject({
+        name: "Observation evaluator",
+        versions: [expect.objectContaining({ version: 1 })],
+      });
+      expect(mocks.invalidateProjectEvalConfigCaches).not.toHaveBeenCalled();
+    });
+
+    it("names a broken trace rule only when the caller can see trace rules", async () => {
+      const service = createService();
+      const input = llmInput("Trace evaluator");
+      const created = await service.create(
+        {
+          ...input,
+          definition: { ...input.definition, variableMapping: threadsMapping },
+        },
+        null,
+      );
+      await createRule({
+        evaluatorId: created.id,
+        name: "Trace rule",
+        targetObject: TopicsTargetObject,
+      });
+      const update = (includeTraceTranscriptRules: boolean) =>
+        service.update({ ...input, evaluatorId: created.id }, null, {
+          ruleVisibility: { includeTraceTranscriptRules },
+        });
+
+      await expect(update(false)).rejects.toStrictEqual(brokenRulesError(""));
+      await expect(update(true)).rejects.toStrictEqual(
+        brokenRulesError(': "Trace rule"'),
+      );
+      await expect(service.get(projectId, created.id)).resolves.toMatchObject({
+        versions: [expect.objectContaining({ version: 1 })],
+      });
+    });
+
+    it("rejects a patch that breaks an enabled inheriting rule", async () => {
+      const service = createService();
+      const input = llmInput("Patched evaluator");
+      const created = await service.create(input, null);
+      await createRule({
+        evaluatorId: created.id,
+        name: "Observation rule",
+        targetObject: EvalTargetObject.EVENT,
+      });
+
+      await expect(
+        service.patch(
+          {
+            projectId,
+            evaluatorId: created.id,
+            definition: {
+              ...input.definition,
+              variableMapping: threadsMapping,
+            },
+          },
+          null,
+        ),
+      ).rejects.toStrictEqual(brokenRulesError(': "Observation rule"'));
+      await expect(service.get(projectId, created.id)).resolves.toMatchObject({
+        versions: [expect.objectContaining({ version: 1 })],
+      });
+    });
+
+    it("saves when inheriting rules are disabled or override the mapping, and for code evaluators", async () => {
+      const service = createService();
+      const input = llmInput("Unblocked evaluator");
+      const created = await service.create(input, null);
+      await createRule({
+        evaluatorId: created.id,
+        name: "Disabled rule",
+        targetObject: EvalTargetObject.EVENT,
+        enabled: false,
+      });
+      await createRule({
+        evaluatorId: created.id,
+        name: "Overriding rule",
+        targetObject: EvalTargetObject.EVENT,
+        variableMapping: [
+          { templateVariable: "output", selectedColumnId: "output" },
+        ],
+      });
+
+      const updated = await service.update(
+        {
+          ...input,
+          evaluatorId: created.id,
+          definition: { ...input.definition, variableMapping: threadsMapping },
+        },
+        null,
+      );
+      expect(updated).not.toHaveProperty("warnings");
+      expect(updated.versions[0]?.version).toBe(2);
+
+      const codeInput = {
+        projectId,
+        name: "Code evaluator",
+        description: null,
+        definition: {
+          type: "CODE" as const,
+          sourceCode: "return { score: 1 };",
+          sourceCodeLanguage: "TYPESCRIPT" as const,
+        },
+      };
+      const code = await service.create(codeInput, null);
+      await createRule({
+        evaluatorId: code.id,
+        name: "Code trace rule",
+        targetObject: TopicsTargetObject,
+      });
+      await expect(
+        service.update(
+          {
+            ...codeInput,
+            evaluatorId: code.id,
+            definition: {
+              ...codeInput.definition,
+              sourceCode: "return { score: 0 };",
+            },
+          },
+          null,
+        ),
+      ).resolves.toMatchObject({
+        versions: [expect.objectContaining({ version: 2 })],
+      });
+    });
   });
 
   it("returns a retryable conflict when an evaluator version advances concurrently", async () => {

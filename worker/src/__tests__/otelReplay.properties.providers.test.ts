@@ -1189,14 +1189,6 @@ function recordEvaluationObservations() {
       const uploaded = withoutUnportableText(
         JSON.parse(JSON.stringify(loadSnapshot())),
       ) as Record<string, Json>;
-      // Rust hands over a null experiment item metadata value as the empty
-      // string it is stored as.
-      const itemMetadata = uploaded.experiment_item_metadata;
-      if (itemMetadata && typeof itemMetadata === "object") {
-        uploaded.experiment_item_metadata = Object.fromEntries(
-          Object.entries(itemMetadata).map(([key, item]) => [key, item ?? ""]),
-        );
-      }
       recorded.set(observation.span_id, uploaded);
     },
   );

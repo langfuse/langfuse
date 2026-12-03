@@ -13,9 +13,8 @@ import { TextLink } from "@/src/components/design-system/TextLink/TextLink";
 import type { RuleNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import { getRuleNavigationUrl } from "@/src/features/evals/v2/utils/ruleNavigation";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { Button } from "@/src/components/ui/button";
 import { PopoverTrigger } from "@/src/components/ui/popover";
-import { selectTriggerClassName } from "@/src/components/ui/select";
+import { selectTriggerButtonClassName } from "@/src/components/ui/select";
 import {
   EvaluatorSavedDialog,
   type EvaluatorSavedMode,
@@ -502,10 +501,9 @@ export function EvaluatorSavedDialogContainer({
     >
       {() => (
         <PopoverTrigger asChild>
-          <Button
+          <button
             type="button"
-            variant="outline"
-            className={cn(selectTriggerClassName, "w-full min-w-0")}
+            className={cn(selectTriggerButtonClassName, "w-full min-w-0")}
           >
             <span
               className="truncate"
@@ -518,7 +516,7 @@ export function EvaluatorSavedDialogContainer({
                 (selectedRuleId === null ? "New rule" : "Select a rule")}
             </span>
             <DropdownIndicator />
-          </Button>
+          </button>
         </PopoverTrigger>
       )}
     </EvaluationRulePicker>
