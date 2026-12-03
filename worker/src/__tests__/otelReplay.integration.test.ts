@@ -1625,11 +1625,15 @@ describe(
       ["2025-10-01\t08:45:26", localCompletionDate, null],
       ["2025-10-01\n08:45:26", localCompletionDate, null],
       ["2025-10-0108:45:26", null, null],
+      // Epoch seconds are not a date string, also when JSON parsing turns them into a number.
+      ["1796280312", null, null],
     ] as const)(
       "persists completion date %s without losing sibling spans",
       async (value, expectedTs, expectedRust) => {
         const resourceSpans = buildFocusedResourceSpans({
           attributes: [
+            // Only a generation carries its completion time into the legacy tables.
+            stringAttribute("langfuse.observation.type", "generation"),
             stringAttribute(
               "langfuse.observation.completion_start_time",
               value,
@@ -1646,9 +1650,11 @@ describe(
           bytes: Buffer.from(JSON.stringify(resourceSpans)),
           projectId: `${PROJECT_ID}-completion-date`,
           fileKey: `${FILE_KEY}.completion-date`,
+          writeMode: "dual",
         });
         for (const result of Object.values(comparison)) {
           expect(result.storedRows).toHaveLength(2);
+          expect(result.legacyRows?.observations).toHaveLength(2);
           const rows = new Map(
             result.storedRows.map((row) => [row.span_id, row]),
           );

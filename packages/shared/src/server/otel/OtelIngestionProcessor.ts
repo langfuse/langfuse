@@ -47,6 +47,7 @@ import {
   flattenJsonToPathArrays,
   hasUnstorableYear,
 } from "./utils";
+import { stringDateTime } from "../ingestion/types";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
@@ -3624,20 +3625,10 @@ export class OtelIngestionProcessor {
     attributes: Record<string, unknown>,
     startTimeISO?: string,
   ): string | null {
-    try {
-      const value = attributes[
-        LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME
-      ] as any;
-
-      if (isValidDateString(value)) return value;
-
-      // Older SDKs have double stringified timestamps that need JSON parsing
-      // "\"2025-10-01T08:45:26.112648Z\""
-      const parsed = JSON.parse(value);
-      if (isValidDateString(parsed)) return parsed;
-    } catch {
-      // Fallthrough
-    }
+    const reported = OtelIngestionProcessor.readCompletionStartTime(
+      attributes[LangfuseOtelSpanAttributes.OBSERVATION_COMPLETION_START_TIME],
+    );
+    if (reported) return reported;
 
     // Vercel AI SDK: <= v6 reports milliseconds, v7 reports the GenAI
     // semconv metric name in seconds.
@@ -3662,6 +3653,38 @@ export class OtelIngestionProcessor {
     }
 
     return null;
+  }
+
+  /**
+   * The reported completion start time as an ISO date-time, or null when the
+   * attribute is not a date string. A number is not a date, also when it
+   * arrives as text: epoch seconds read as a `Date` would land in January 1970.
+   */
+  private static readCompletionStartTime(value: unknown): string | null {
+    if (typeof value !== "string") return null;
+
+    // Older SDKs JSON-encode the timestamp: "\"2025-10-01T08:45:26.112648Z\""
+    let text = value;
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed !== "string") return null;
+      text = parsed;
+    } catch {
+      // Not JSON: the value is the date string itself.
+    }
+
+    return OtelIngestionProcessor.toIsoDateTime(text);
+  }
+
+  /**
+   * A date string in the form the ingestion schema accepts. An ISO date-time
+   * is kept as written, with its offset and precision; any other date string,
+   * such as a date without a time, is rewritten as the same instant in UTC.
+   */
+  private static toIsoDateTime(value: string): string | null {
+    if (stringDateTime.safeParse(value).success) return value;
+    if (!isValidDateString(value)) return null;
+    return new Date(value).toISOString();
   }
 
   private extractTags(
