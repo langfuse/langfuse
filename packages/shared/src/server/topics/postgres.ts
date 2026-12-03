@@ -28,6 +28,7 @@ import { readUntilVisible } from "./read-after-write";
 import { logger } from "../logger";
 import { recordIncrement } from "../instrumentation";
 import { invalidateProjectEvalConfigCaches } from "../evalJobConfigCache";
+import { escapeSqlLikePattern } from "../utils/sqlLike";
 import { clearTopicRuleSetup } from "./rule-setup";
 import { clearTopicRuleRefreshCooldown } from "./rule-refresh";
 
@@ -97,11 +98,24 @@ interface FacetVersionInput {
 export async function createTopicFacet(
   input: FacetVersionInput & { name: string; description: string },
 ): Promise<TopicFacet> {
+  const name = input.name.trim();
+  const existing = await prisma.evaluator.findFirst({
+    where: {
+      projectId: input.projectId,
+      type: "FACET",
+      name: { equals: escapeSqlLikePattern(name), mode: "insensitive" },
+    },
+    select: { id: true },
+  });
+  if (existing)
+    throw new InvalidRequestError(
+      `A facet named "${name}" already exists in this project.`,
+    );
   const row = await prisma.evaluator.create({
     data: {
       projectId: input.projectId,
       type: "FACET",
-      name: input.name.trim(),
+      name,
       description: input.description.trim(),
       versions: { create: { version: 1, prompt: input.prompt.trim() } },
     },

@@ -23,8 +23,9 @@ import { topicsProject } from "@/src/__tests__/fixtures/topics";
 import type { HttpMethod } from "@/src/features/public-api/server/withMiddlewares";
 import summariesHandler from "@/src/pages/api/public/unstable/topic-summaries/index";
 import assignmentsHandler from "@/src/pages/api/public/unstable/topic-assignments/index";
-import rulesHandler from "@/src/pages/api/public/unstable/topic-rules/index";
-import ruleHandler from "@/src/pages/api/public/unstable/topic-rules/[ruleId]";
+import mapsHandler from "@/src/pages/api/public/unstable/topic-maps/index";
+import mapHandler from "@/src/pages/api/public/unstable/topic-maps/[mapId]";
+import { toLiveMapId } from "@/src/features/topics/server/publicApi";
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<void>;
 
@@ -49,6 +50,7 @@ async function get(
  */
 function topicsRoutes(project: Awaited<ReturnType<typeof topicsProject>>) {
   const { topicId, facetId, ruleId, traceId } = project;
+  const mapId = toLiveMapId(ruleId);
   return {
     "topics/index": [topicsHandler, {}, topicId, 200],
     "topics/[topicStableId]": [
@@ -59,8 +61,8 @@ function topicsRoutes(project: Awaited<ReturnType<typeof topicsProject>>) {
     ],
     "topic-facets/index": [facetsHandler, {}, facetId, 200],
     "topic-facets/[facetId]": [facetHandler, { facetId }, facetId, 404],
-    "topic-rules/index": [rulesHandler, {}, ruleId, 200],
-    "topic-rules/[ruleId]": [ruleHandler, { ruleId }, ruleId, 404],
+    "topic-maps/index": [mapsHandler, {}, mapId, 200],
+    "topic-maps/[mapId]": [mapHandler, { mapId }, mapId, 404],
     "topic-summaries/index": [summariesHandler, {}, traceId, 200],
     "topic-assignments/index": [assignmentsHandler, {}, traceId, 200],
   } satisfies Record<
@@ -123,15 +125,16 @@ describe("unstable Topics public API access", () => {
       ]),
     });
     // Every filter that can name another project's ids or labels.
+    const ownerMapId = toLiveMapId(owner.ruleId);
     const ownerFilters = [
       filterOn("traceId", owner.traceId),
       filterOn("topicStableId", owner.topicId),
       filterOn("facetId", owner.facetId),
-      filterOn("ruleId", owner.ruleId),
+      filterOn("mapId", ownerMapId),
       filterOn("topicName", "Private topic"),
     ];
 
-    // Positive control: the owner sees its rule and trace through every filter.
+    // Positive control: the owner sees its map and trace through every filter.
     for (const handler of [summariesHandler, assignmentsHandler])
       for (const query of ownerFilters) {
         const owned = await get(handler, ownerAuth, query);
@@ -142,7 +145,7 @@ describe("unstable Topics public API access", () => {
       }
     expect(
       JSON.stringify(
-        (await get(topicsHandler, ownerAuth, filterOn("ruleId", owner.ruleId)))
+        (await get(topicsHandler, ownerAuth, filterOn("mapId", ownerMapId)))
           .body,
       ),
     ).toContain(owner.topicId);
@@ -156,7 +159,7 @@ describe("unstable Topics public API access", () => {
     const topics = await get(
       topicsHandler,
       otherAuth,
-      filterOn("ruleId", owner.ruleId),
+      filterOn("mapId", ownerMapId),
     );
     expect(topics.status).toBe(200);
     expect(JSON.stringify(topics.body)).not.toContain(owner.topicId);

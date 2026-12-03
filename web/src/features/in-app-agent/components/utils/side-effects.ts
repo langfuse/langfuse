@@ -125,7 +125,7 @@ const IN_APP_AGENT_TOOL_TRPC_INVALIDATION_TARGETS = {
   langfuse_getPromptUnresolved: [],
   langfuse_listAlerts: [],
   langfuse_getAlert: [],
-  langfuse_listTopicRules: [],
+  langfuse_listTopicMaps: [],
   langfuse_listTopicFacets: [],
   langfuse_listTopics: [],
   langfuse_listTopicSummaries: [],

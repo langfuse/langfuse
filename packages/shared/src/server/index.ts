@@ -775,6 +775,8 @@ export {
   type TopicAssignmentStatus,
   type TopicResultCondition,
   type TopicResultCursor,
+  type TopicResultSummaryScope,
+  type TopicResultWindowScope,
   type TopicSummaryRow,
   type TopicSummaryState,
 } from "./repositories/topic-results";

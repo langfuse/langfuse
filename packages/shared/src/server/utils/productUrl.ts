@@ -224,3 +224,14 @@ export const buildEvaluatorUrl = (params: {
   buildProductUrl(
     `/project/${encodeURIComponent(params.projectId)}/evals/v2/${encodeURIComponent(params.evaluatorId)}`,
   );
+
+export const buildTopicMapUrl = (params: {
+  projectId: string;
+  mapKind: "live" | "snapshot";
+  rawId: string;
+  facetId?: string;
+}) =>
+  buildProductUrl(`/project/${encodeURIComponent(params.projectId)}/topics`, {
+    map: `${params.mapKind === "live" ? "rule" : "analysis"}:${params.rawId}`,
+    ...(params.facetId ? { topicFacet: params.facetId } : {}),
+  });

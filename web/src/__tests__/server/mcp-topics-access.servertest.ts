@@ -128,7 +128,7 @@ describe("Topics MCP tools access", () => {
       },
     ];
     const reads: [string, Record<string, unknown>, string][] = [
-      ["listTopicRules", {}, owner.ruleId],
+      ["listTopicMaps", {}, `live_${owner.ruleId}`],
       ["listTopicFacets", {}, owner.facetId],
       ["listTopics", {}, owner.topicId],
       ["listTopicSummaries", { filter: byTopic }, owner.traceId],
