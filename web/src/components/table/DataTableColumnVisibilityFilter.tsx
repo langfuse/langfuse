@@ -231,6 +231,7 @@ function GroupVisibilityHeader<TData, TValue>({
   onToggle,
   children,
   toggleAll,
+  isFiltered = false,
 }: {
   column: LangfuseColumnDef<TData, TValue>;
   groupTotalCount: number;
@@ -239,10 +240,13 @@ function GroupVisibilityHeader<TData, TValue>({
   onToggle: () => void;
   children: React.ReactNode;
   toggleAll: () => void;
+  /** A search shows only part of the list: whole-group actions are off. */
+  isFiltered?: boolean;
 }) {
   const { attributes, isDragging, listeners, setNodeRef, transform } =
     useSortable({
       id: column.accessorKey,
+      disabled: isFiltered,
     });
 
   return (
@@ -290,20 +294,22 @@ function GroupVisibilityHeader<TData, TValue>({
         </CollapsibleTrigger>
 
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(
-              "h-5 px-2 text-xs group-focus-within:visible group-hover:visible",
-              !isOpen && "invisible",
-            )}
-            onClick={toggleAll}
-          >
-            {groupVisibleCount === groupTotalCount
-              ? "Deselect All"
-              : "Select All"}
-          </Button>
-          {attributes && listeners && (
+          {!isFiltered && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-5 px-2 text-xs group-focus-within:visible group-hover:visible",
+                !isOpen && "invisible",
+              )}
+              onClick={toggleAll}
+            >
+              {groupVisibleCount === groupTotalCount
+                ? "Deselect All"
+                : "Select All"}
+            </Button>
+          )}
+          {!isFiltered && attributes && listeners && (
             <Button
               {...attributes}
               {...listeners}
@@ -575,6 +581,7 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                           isOpen={
                             isSearching || !!openGroups[column.accessorKey]
                           }
+                          isFiltered={isSearching}
                           onToggle={() => toggleGroup(column.accessorKey)}
                           toggleAll={() => {
                             if (
