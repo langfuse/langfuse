@@ -12,8 +12,8 @@ const MAX_RENEWAL_MARGIN_MS = 30_000;
  * Expiry is measured on the browser clock from `dataUpdatedAt` plus the
  * server-reported lifetime, so server/browser clock skew cannot flip it. The
  * early margin absorbs network latency and leaves time to click the link.
- * An expiring URL reads as `loading`, not `error`, because it is renewed
- * before it is used.
+ * A failed renewal keeps a cached URL that is still usable. An expiring URL
+ * reads as `loading` while its renewal is in flight, and as `error` otherwise.
  */
 export function getSignedUrlState(
   query: SignedUrlQuery,
@@ -24,10 +24,7 @@ export function getSignedUrlState(
   contentLength?: number;
   refreshIfNeeded: () => Promise<void>;
 } {
-  const isUnusable = () => {
-    if (query.isError) return true;
-    // No URL was issued, so there is nothing to renew.
-    if (query.data?.url === null) return false;
+  const isPastRenewalDeadline = () => {
     const urlTtlSeconds = query.data?.urlTtlSeconds;
     if (urlTtlSeconds === undefined) return false;
     const lifetime = urlTtlSeconds * 1000;
@@ -37,6 +34,11 @@ export function getSignedUrlState(
     );
     return query.dataUpdatedAt + lifetime - margin <= Date.now();
   };
+  const isUnusable = () => {
+    if (query.data?.url) return isPastRenewalDeadline();
+    // No URL to fall back on. When none was issued, there is nothing to renew.
+    return query.isError;
+  };
   const refreshIfNeeded = async () => {
     if (!projectId || !isUnusable()) return;
     await query.refetch({ cancelRefetch: false });
@@ -45,7 +47,7 @@ export function getSignedUrlState(
   if (!enabled || !projectId) return { status: "idle", refreshIfNeeded };
   if (isUnusable()) {
     return {
-      status: query.isError && !query.isFetching ? "error" : "loading",
+      status: query.isFetching ? "loading" : "error",
       refreshIfNeeded,
     };
   }

@@ -154,4 +154,33 @@ describe("useResolvedExternalMedia", () => {
     expect(shownPreview.result.current.url).toBe(renewedMedia.url);
     expect(newPreview.result.current.url).toBe(renewedMedia.url);
   });
+
+  it("keeps the cached URL when a renewal fails, and retries it once while it still works", async () => {
+    resolveMedia.mockRejectedValue(new Error("Network error"));
+    const media = renderHook(
+      () => useResolvedExternalMedia(descriptor, { enabled: true }),
+      { wrapper },
+    );
+    const inlinePreview = renderHook(() => useInlineExternalMedia(descriptor), {
+      wrapper,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60 * 1000));
+    expect(resolveMedia).toHaveBeenCalledOnce();
+    media.rerender();
+    expect(media.result.current).toMatchObject({
+      status: "ready",
+      url: cachedMedia.url,
+    });
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(resolveMedia).toHaveBeenCalledTimes(2);
+    media.rerender();
+    inlinePreview.rerender();
+    expect(media.result.current.status).toBe("error");
+    expect(inlinePreview.result.current).toMatchObject({
+      status: "ready",
+      url: cachedMedia.url,
+    });
+  });
 });

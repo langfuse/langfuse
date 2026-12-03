@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type SyntheticEvent, useRef, useState } from "react";
 import { SquareArrowOutUpRight } from "@langfuse/icons";
 
 import { MediaFileCard } from "@/src/components/MediaFileCard/MediaFileCard";
@@ -134,21 +134,63 @@ function MediaFilePreview({
 }
 
 function AudioPlayer({ src }: { src: string }) {
+  const playback = usePlaybackAcrossSrcChanges();
   return (
-    <audio controls className="w-full" preload="metadata">
-      <source src={src} />
+    <audio
+      controls
+      className="w-full"
+      preload="metadata"
+      src={src}
+      {...playback}
+    >
       Your browser does not support the audio element.
     </audio>
   );
 }
 
 function VideoPlayer({ src }: { src: string }) {
+  const playback = usePlaybackAcrossSrcChanges();
   return (
-    <video controls className="w-full" preload="metadata" playsInline>
-      <source src={src} />
+    <video
+      controls
+      className="w-full"
+      preload="metadata"
+      playsInline
+      src={src}
+      {...playback}
+    >
       Your browser does not support the video element.
     </video>
   );
+}
+
+/**
+ * Keeps the position and play state when `src` changes, e.g. when a signed
+ * URL is renewed. The URL must sit on the media element: a changed `<source>`
+ * child is ignored until `load()`. Changing it resets the element, and the
+ * reset reports position 0 with no media loaded, so those updates are skipped.
+ */
+function usePlaybackAcrossSrcChanges() {
+  const playback = useRef({ time: 0, playing: false });
+  return {
+    onTimeUpdate: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      if (element.readyState === HTMLMediaElement.HAVE_NOTHING) return;
+      playback.current.time = element.currentTime;
+    },
+    onPlay: () => {
+      playback.current.playing = true;
+    },
+    onPause: () => {
+      playback.current.playing = false;
+    },
+    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+      const element = event.currentTarget;
+      const { time, playing } = playback.current;
+      if (time > 0) element.currentTime = time;
+      if (playing) element.play().catch(() => undefined);
+    },
+  };
 }
 
 type MediaFilePreviewProps = {
