@@ -47,6 +47,27 @@ function isRetryableClickhouseInsertError(error: unknown): boolean {
   );
 }
 
+const DATA_REJECTION_ERROR_TYPES = new Set([
+  "INCORRECT_DATA",
+  "TYPE_MISMATCH",
+  "TOO_LARGE_STRING_SIZE",
+]);
+
+/**
+ * Whether ClickHouse rejected an insert because of the rows it was sent, so
+ * sending the same rows again fails the same way. Transport failures and
+ * server-side capacity errors are not data rejections.
+ */
+export function isClickhouseDataRejectionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+
+  const type = (error as { type?: unknown }).type;
+  return (
+    typeof type === "string" &&
+    (type.startsWith("CANNOT_PARSE_") || DATA_REJECTION_ERROR_TYPES.has(type))
+  );
+}
+
 export class ClickhouseWriter<
   PayloadMap extends WriterPayloadMap = JsonWriterPayloadMap,
 > {
