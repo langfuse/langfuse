@@ -229,7 +229,9 @@ Model Availability" in `automated-audit.md` for the removal criteria.
   cache-read rate, not always 10% of input (Argon/Carbon price it at 5%).
   Thinking is billed at the output rate; pricing is flat across the full 1M
   context (no Large Context tier). All four are in `googleAIStudioModels`
-  only, pending Vertex AI lifecycle confirmation.
+  and `vertexAIModels`: each Vertex AI model page
+  (`docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-<name>`)
+  lists the model as GA and available on the `global` endpoint.
 - **Auto-routed IDs** — The deprecations page lists `gemini-3.5-flash` and
   `gemini-3.7-flash` with shutdown date `N/A`; requests auto-route to
   `gemini-3.6-flash` and `gemini-3.8-flash`, and neither ID has its own pricing
