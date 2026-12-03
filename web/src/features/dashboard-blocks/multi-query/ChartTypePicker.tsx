@@ -1,5 +1,11 @@
 import { Switch } from "@/src/components/design-system/Switch/Switch";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { type MultiQueryTab } from "@langfuse/shared/dashboards";
 import { CheckIcon } from "@langfuse/icons";
 import { Button } from "@/src/components/ui/button";
@@ -44,12 +50,15 @@ export function ChartTypePicker({
   onValueChange,
   onOpenChartType,
   field = false,
+  trailing,
 }: {
   value: MultiQueryTab["display"]["chartType"];
   onValueChange: (value: MultiQueryTab["display"]["chartType"]) => void;
   onOpenChartType?: () => void;
   /** List every chart type by name instead of a dropdown. */
   field?: boolean;
+  /** Sits right after the chart types in the field row. */
+  trailing?: ReactNode;
 }) {
   const selectedIndex = Math.max(
     0,
@@ -126,6 +135,7 @@ export function ChartTypePicker({
             Over time
           </label>
         )}
+        {trailing}
       </div>
     );
   }
