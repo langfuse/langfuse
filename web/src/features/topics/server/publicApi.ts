@@ -26,6 +26,7 @@ import {
 } from "@langfuse/shared/topics";
 import {
   getCurrentTopicMapRows,
+  getTopicCreatorRunIds,
   getTopicRule,
   getTopicRunRows,
   getTopicRuns,
@@ -1845,6 +1846,19 @@ export async function getPublicTopic(params: {
     }
   }
   if (explicitFilter.length === 0) {
+    // A snapshot's topics are created by its own run, so the topic names its snapshot.
+    const snapshotMapIds = (
+      await getTopicRunRows(
+        params.projectId,
+        await getTopicCreatorRunIds(params.projectId, params.topicStableId),
+      )
+    ).flatMap(({ status, batchActionId }) =>
+      status === "completed" && batchActionId
+        ? [toSnapshotMapId(batchActionId)]
+        : [],
+    );
+    if (snapshotMapIds.length === 0)
+      throw new LangfuseNotFoundError("Topic not found.");
     const snapshots = await loadPublicTopics({
       projectId: params.projectId,
       fromTimestamp: params.fromTimestamp,
@@ -1853,9 +1867,9 @@ export async function getPublicTopic(params: {
       filter: [
         {
           type: "stringOptions",
-          column: "mapKind",
+          column: "mapId",
           operator: "any of",
-          value: ["snapshot"],
+          value: snapshotMapIds,
         },
       ],
     });

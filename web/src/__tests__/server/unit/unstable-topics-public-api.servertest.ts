@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   getTopicRuns: vi.fn(),
   getTopicRunRows: vi.fn(),
   getTopicTraceUnitTimeRange: vi.fn(),
+  getTopicCreatorRunIds: vi.fn(),
 }));
 vi.mock("@langfuse/shared/topics/server", () => mocks);
 const readers = vi.hoisted(() => ({
@@ -827,7 +828,19 @@ describe("unstable Topics public API", () => {
       ["snapshot_exec-2", snap2Window],
     ]);
 
-    // getPublicTopic falls back to snapshots when not found in live maps.
+    // getPublicTopic finds the snapshot through the run that created the topic, even past the newest 100.
+    mocks.listTopicAnalysisHeaders.mockResolvedValue([]);
+    mocks.getTopicCreatorRunIds.mockResolvedValue(["snap-run-1"]);
+    mocks.getTopicRunRows.mockImplementation(async (_, ids: string[]) =>
+      ids.map((id) => ({
+        id,
+        status: "completed",
+        batchActionId: id === "snap-run-1" ? "exec-1" : null,
+        facetVersion: 2,
+        finishedAt: null,
+        topicVersionIds: [],
+      })),
+    );
     const resolvedSnapTopic = await getPublicTopic({
       projectId,
       topicStableId: "snap-t1",
