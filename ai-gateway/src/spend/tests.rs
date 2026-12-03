@@ -155,6 +155,25 @@ fn a_spent_user_limit_rejects_the_key_and_counts_across_the_users_keys() {
 }
 
 #[test]
+fn a_spent_group_limit_rejects_members_of_the_group() {
+    let limit: SpendLimit = serde_json::from_value(json!({
+        "id": "group-limit", "scope": "group", "interval": "monthly", "limit_usd": 500,
+        "counting_started_at": 0,
+    }))
+    .unwrap();
+    let now = DateTime::<Utc>::from(SystemTime::now());
+    let usage = LimitUsage::new(
+        &limit,
+        Window::current("org", &limit, now),
+        Some(500.0),
+        Vec::new(),
+    );
+    assert!(usage.is_exceeded());
+    let expected = "A group this user belongs to has spent $500.00 of its $500.00 monthly budget.";
+    assert!(usage.rejection(now).message().starts_with(expected));
+}
+
+#[test]
 fn a_spent_organization_limit_rejects_every_key_of_the_organization() {
     let limit: SpendLimit = serde_json::from_value(json!({
         "id": "org-limit", "scope": "organization", "interval": "total", "limit_usd": 10,

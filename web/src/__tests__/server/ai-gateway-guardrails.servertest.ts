@@ -75,6 +75,7 @@ const createCaller = (params: {
   orgId: string;
   userId: string;
   role: Role;
+  plan?: "oss" | "cloud:pro" | "cloud:team" | "cloud:enterprise";
 }) => {
   const session = createSession({
     user: { id: params.userId },
@@ -83,6 +84,7 @@ const createCaller = (params: {
         id: params.orgId,
         name: "Guardrails test",
         role: params.role,
+        ...(params.plan ? { plan: params.plan } : {}),
       },
     ],
   });
@@ -2535,5 +2537,170 @@ describe("aiGateway guardrails tRPC", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
     expect(fetchSpy).toHaveBeenCalled();
+  });
+
+  it("assigns guardrails to groups, resolves them for group members only, and hides group details from non-managers", async () => {
+    Object.assign(env, {
+      NODE_ENV: "production",
+      NEXT_PUBLIC_LANGFUSE_CLOUD_REGION: "STAGING",
+      NEXT_PUBLIC_PREVIEW_PR_URL: undefined,
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const otherOrgId = await createOrganization();
+    const owner = await createUser("Owner");
+    const memberInGroup = await createUser("In Group");
+    const memberOutside = await createUser("Outside Group");
+
+    const ownerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+    const unentitledOwnerCaller = createCaller({
+      orgId,
+      userId: owner.id,
+      role: Role.OWNER,
+      plan: "cloud:pro",
+    });
+    const memberCaller = createCaller({
+      orgId,
+      userId: memberInGroup.id,
+      role: Role.MEMBER,
+      plan: "cloud:enterprise",
+    });
+
+    const [inGroupMembership] = await Promise.all([
+      createOrgMembership(prisma, {
+        orgId,
+        userId: memberInGroup.id,
+        role: Role.MEMBER,
+      }),
+      createOrgMembership(prisma, {
+        orgId,
+        userId: memberOutside.id,
+        role: Role.MEMBER,
+      }),
+    ]);
+
+    const group = await prisma.group.create({
+      data: {
+        orgId,
+        displayName: "Engineering",
+        source: "MANUAL",
+        members: { create: [{ orgMembershipId: inGroupMembership.id }] },
+      },
+    });
+    const otherOrgGroup = await prisma.group.create({
+      data: {
+        orgId: otherOrgId,
+        displayName: "Other Org Group",
+        source: "MANUAL",
+      },
+    });
+
+    const search = await ownerCaller.aiGateway.guardrails.searchTargets({
+      orgId,
+      searchQuery: "Eng",
+    });
+    expect(search.groups).toEqual([
+      { id: group.id, name: "Engineering", memberCount: 1 },
+    ]);
+
+    // Non-entitled plans cannot search or assign groups.
+    const unentitledSearch =
+      await unentitledOwnerCaller.aiGateway.guardrails.searchTargets({
+        orgId,
+        searchQuery: "Eng",
+      });
+    expect(unentitledSearch.groups).toEqual([]);
+    await expect(
+      unentitledOwnerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "REGEX",
+        name: "Unentitled group rule",
+        action: "BLOCK",
+        presets: ["email"],
+        assignments: [{ scope: "GROUP", groupId: group.id }],
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+    await expect(
+      ownerCaller.aiGateway.guardrails.create({
+        orgId,
+        type: "REGEX",
+        name: "Cross-org group rule",
+        action: "BLOCK",
+        presets: ["email"],
+        assignments: [{ scope: "GROUP", groupId: otherOrgGroup.id }],
+      }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const created = await ownerCaller.aiGateway.guardrails.create({
+      orgId,
+      type: "REGEX",
+      name: "Engineering PII",
+      action: "BLOCK",
+      presets: ["email"],
+      assignments: [
+        { scope: "GROUP", groupId: group.id },
+        { scope: "USER", userId: memberInGroup.id },
+      ],
+    });
+    expect(created.assignments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          scope: "GROUP",
+          groupId: group.id,
+          label: "Engineering",
+        }),
+      ]),
+    );
+
+    const memberList = await memberCaller.aiGateway.guardrails.list({
+      orgId,
+      page: 0,
+      limit: 50,
+    });
+    const listedGroupAssignment = memberList.rows[0]?.assignments.find(
+      (assignment) => assignment.scope === "GROUP",
+    );
+    expect(listedGroupAssignment).toEqual(
+      expect.objectContaining({
+        scope: "GROUP",
+        groupId: null,
+        label: null,
+      }),
+    );
+
+    // Matches once even when both GROUP and USER assignments match, skips outsiders and service keys.
+    const [inGroupKey, outsideKey, serviceKey] = await Promise.all([
+      createKey(orgId, memberInGroup.id),
+      createKey(orgId, memberOutside.id),
+      createKey(orgId, null),
+    ]);
+    const service = new GatewayGuardrailService(prisma);
+    const [forMember, forOutsider, forService] = await Promise.all([
+      service.resolveForKey({
+        organizationId: orgId,
+        apiKeyId: inGroupKey,
+        userId: memberInGroup.id,
+      }),
+      service.resolveForKey({
+        organizationId: orgId,
+        apiKeyId: outsideKey,
+        userId: memberOutside.id,
+      }),
+      service.resolveForKey({
+        organizationId: orgId,
+        apiKeyId: serviceKey,
+        userId: null,
+      }),
+    ]);
+    expect(forMember.map(({ name }) => name)).toEqual(["Engineering PII"]);
+    expect(forOutsider).toEqual([]);
+    expect(forService).toEqual([]);
   });
 });

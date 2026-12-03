@@ -380,6 +380,11 @@ export const NotificationEventSchema = z.discriminatedUnion("type", [
         email: z.string(),
       }),
       z.object({
+        type: z.literal("GROUP"),
+        groupId: z.string(),
+        name: z.string(),
+      }),
+      z.object({
         type: z.literal("ORGANIZATION"),
       }),
     ]),

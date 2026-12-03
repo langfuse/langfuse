@@ -75,6 +75,7 @@ export class GatewayResolveRepository {
                 },
                 apiKeyId: null,
                 userId: null,
+                groupId: null,
               },
               select: {
                 id: true,

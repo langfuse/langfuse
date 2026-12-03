@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { InvalidRequestError } from "../../../errors/InvalidRequestError";
 import { EVENTS_CORE_TRUNCATION_LIMIT } from "../../../server/clickhouse/eventsCoreTruncation";
 import type { FilterCondition } from "../../../types";
-import { getViewDeclaration } from "../dataModel";
+import {
+  getViewDeclaration,
+  viewDeclarations,
+  viewHasMetadata,
+} from "../dataModel";
 import type { QueryType, ViewVersion } from "../types";
 import { validateQuery } from "../validateQuery";
 import { QueryBuilder } from "./queryBuilder";
@@ -633,6 +637,42 @@ describe("queryBuilder DateTime64 parameter encoding", () => {
     expect(parameters[fill?.[1] ?? ""]).toBe("2025-01-01 00:00:00.000");
     expect(parameters[fill?.[2] ?? ""]).toBe("2025-01-02 00:00:00.000");
   });
+});
+
+describe("numeric metadata filters", () => {
+  const numericMetadataFilter = {
+    column: "metadata",
+    type: "numberObject",
+    key: "latency_ms",
+    operator: ">",
+    value: 200,
+  } as FilterCondition;
+
+  const v2ViewsWithMetadata = (
+    Object.keys(viewDeclarations.v2) as (keyof typeof viewDeclarations.v2)[]
+  ).filter((view) => viewHasMetadata(viewDeclarations.v2[view]));
+
+  it.each(v2ViewsWithMetadata)(
+    "compiles a numeric metadata filter on the v2 %s view",
+    async (view) => {
+      const { query } = await buildQueryWithFilter(
+        numericMetadataFilter,
+        { view },
+        "v2",
+      );
+
+      expect(query).toMatch(/toFloat64OrNull\(/);
+    },
+  );
+
+  it.each(["observations", "scores-numeric"] as const)(
+    "rejects a numeric metadata filter on the v1 %s view, which builds SQL text",
+    async (view) => {
+      await expect(
+        buildQueryWithFilter(numericMetadataFilter, { view }, "v1"),
+      ).rejects.toThrow("Metadata filters require type 'stringObject'");
+    },
+  );
 });
 
 describe("toolCallInvocations measure", () => {
