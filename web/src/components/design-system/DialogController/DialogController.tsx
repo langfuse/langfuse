@@ -122,13 +122,8 @@ function DialogController<State = void>({
   };
 
   return (
-    <DialogPrimitive.Root
-      open={controllerState.status === "initialized" && controllerState.isOpen}
-      onOpenChange={(open) => {
-        if (open) return;
-        if (closeDialog()) onDismiss?.();
-      }}
-    >
+    <>
+      {/* Caller content may itself belong to an enclosing dialog root. */}
       {children({
         isOpen:
           controllerState.status === "initialized" && controllerState.isOpen,
@@ -137,36 +132,46 @@ function DialogController<State = void>({
         openDialogFrom: (opener, ...args) =>
           openDialogFrom(opener, args[0] as State),
       })}
-      {controllerState.status === "initialized" ? (
-        // Keep the closed content mounted for Radix's exit animation, but
-        // start a fresh content instance whenever the dialog opens again.
-        <DialogExitContext.Provider
-          key={controllerState.openDialogInstanceId}
-          value={{
-            registerContent,
-            claimCloseAutoFocus: (target) => {
-              if (
-                closingInstanceId.current !== instanceId ||
-                latestContent.current !== target
-              ) {
-                return false;
-              }
-              closingInstanceId.current = null;
-              latestContent.current = null;
-              return true;
-            },
-            opener: controllerState.opener,
-            finishExit,
-          }}
-        >
-          {renderDialog({
-            state: controllerState.state,
-            isOpen: controllerState.isOpen,
-            closeDialog,
-          })}
-        </DialogExitContext.Provider>
-      ) : null}
-    </DialogPrimitive.Root>
+      <DialogPrimitive.Root
+        open={
+          controllerState.status === "initialized" && controllerState.isOpen
+        }
+        onOpenChange={(open) => {
+          if (open) return;
+          if (closeDialog()) onDismiss?.();
+        }}
+      >
+        {controllerState.status === "initialized" ? (
+          // Keep the closed content mounted for Radix's exit animation, but
+          // start a fresh content instance whenever the dialog opens again.
+          <DialogExitContext.Provider
+            key={controllerState.openDialogInstanceId}
+            value={{
+              registerContent,
+              claimCloseAutoFocus: (target) => {
+                if (
+                  closingInstanceId.current !== instanceId ||
+                  latestContent.current !== target
+                ) {
+                  return false;
+                }
+                closingInstanceId.current = null;
+                latestContent.current = null;
+                return true;
+              },
+              opener: controllerState.opener,
+              finishExit,
+            }}
+          >
+            {renderDialog({
+              state: controllerState.state,
+              isOpen: controllerState.isOpen,
+              closeDialog,
+            })}
+          </DialogExitContext.Provider>
+        ) : null}
+      </DialogPrimitive.Root>
+    </>
   );
 }
 
