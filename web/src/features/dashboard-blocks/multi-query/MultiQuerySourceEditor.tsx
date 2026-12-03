@@ -301,6 +301,7 @@ export function MultiQuerySourceEditor({
                 noCapture
                 aria-label="Metric"
                 placeholder="Choose metric"
+                search={{ placeholder: "Find a metric" }}
                 value={metric.measure}
                 options={(isScoreSummary
                   ? [...new Set([...availableMeasures, metric.measure])]
