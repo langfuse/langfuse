@@ -35,6 +35,18 @@ export const ExistingProject = meta.story({
   },
 });
 
+export const UnselectedExistingProject = meta.story({
+  args: {
+    ...NewProject.input.args,
+    settings: {
+      ingestionMode: "USAGE",
+      projectTarget: "existing",
+      newProjectName: "ai-gateway",
+      existingProjectId: undefined,
+    },
+  },
+});
+
 export const NoRecording = meta.story({
   args: {
     ...NewProject.input.args,
