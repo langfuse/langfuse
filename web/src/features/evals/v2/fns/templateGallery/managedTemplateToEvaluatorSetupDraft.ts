@@ -81,6 +81,14 @@ export function managedTemplateToEvaluatorSetupDraft(
 ): EvaluatorSetupDraft {
   const useTraceDefaultMapping =
     Boolean(options?.traceEvalsAvailable) && template.target === "trace";
+  const sourceCodeDrafts =
+    template.evaluator.type === "CODE"
+      ? {
+          ...template.evaluator.sourceByLanguage,
+          [template.evaluator.language]: template.evaluator.source,
+        }
+      : undefined;
+
   return {
     name: template.name,
     description: template.description,
@@ -88,5 +96,6 @@ export function managedTemplateToEvaluatorSetupDraft(
       template.evaluator,
       useTraceDefaultMapping,
     ),
+    ...(sourceCodeDrafts ? { sourceCodeDrafts } : {}),
   };
 }

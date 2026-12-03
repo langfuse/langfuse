@@ -323,7 +323,8 @@ function starterForTarget(
         getDefaultCodeEvalSource(sourceCodeLanguage, TopicsTargetObject));
   return isUneditedStarter
     ? getDefaultCodeEvalSource(sourceCodeLanguage, targetObject)
-    : (sourceCode ?? getDefaultCodeEvalSource(sourceCodeLanguage));
+    : (sourceCode ??
+        getDefaultCodeEvalSource(sourceCodeLanguage, targetObject));
 }
 
 export function createEvaluatorSetupStore({
@@ -337,6 +338,7 @@ export function createEvaluatorSetupStore({
     name: string;
     description: string | null;
     definition: NormalizedEvaluatorDefinition;
+    sourceCodeDrafts?: Partial<Record<EvalTemplateSourceCodeLanguage, string>>;
   } | null;
   initialSampleFilter?: FilterState;
   initialType?: EditableEvaluatorType;
@@ -381,6 +383,9 @@ export function createEvaluatorSetupStore({
     sourceCode: initialSourceCode,
     sourceCodeLanguage: initialSourceCodeLanguage,
     sourceCodeDrafts: {
+      ...(initialDefinition?.type === "CODE"
+        ? initialEvaluator?.sourceCodeDrafts
+        : undefined),
       [initialSourceCodeLanguage]: initialSourceCode,
     },
     scoreOutput: buildInitialScoreOutput(initialDefinition),

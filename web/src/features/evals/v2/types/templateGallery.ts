@@ -17,6 +17,7 @@ export type EvaluatorSetupDraft = {
   name: string;
   description: string | null;
   definition: NormalizedEvaluatorDefinition;
+  sourceCodeDrafts?: Partial<Record<EvalTemplateSourceCodeLanguage, string>>;
 };
 
 export type ManagedTemplate = {
@@ -50,6 +51,10 @@ export type ManagedTemplate = {
         type: Extract<EvalTemplateType, "CODE">;
         language: EvalTemplateSourceCodeLanguage;
         source: string;
+        /** Companion template implementations keyed by language (e.g. Python alongside TypeScript). */
+        sourceByLanguage?: Partial<
+          Record<EvalTemplateSourceCodeLanguage, string>
+        >;
       }
     | {
         type: Extract<EvalTemplateType, "DECISION_MODEL">;

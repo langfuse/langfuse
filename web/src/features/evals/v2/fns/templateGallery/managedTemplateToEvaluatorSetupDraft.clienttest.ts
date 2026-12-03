@@ -25,19 +25,22 @@ describe("managedTemplateToEvaluatorSetupDraft", () => {
     });
   });
 
-  it("prefills the Exact Match code evaluator", () => {
+  it("prefills the Exact Match code evaluator with TypeScript and Python drafts", () => {
     const template = MANAGED_TEMPLATES_CATALOG.templates.find(
       ({ key }) => key === "exact-match",
     );
     expect(template).toBeDefined();
 
-    expect(managedTemplateToEvaluatorSetupDraft(template!)).toMatchObject({
+    const draft = managedTemplateToEvaluatorSetupDraft(template!);
+    expect(draft).toMatchObject({
       name: "Check if Output Is an Exact Match",
       definition: {
         type: "CODE",
         sourceCodeLanguage: "TYPESCRIPT",
       },
     });
+    expect(draft.sourceCodeDrafts?.TYPESCRIPT).toContain('name: "Exact match"');
+    expect(draft.sourceCodeDrafts?.PYTHON).toContain('name="Exact match"');
   });
 
   it("maps agent-execution-quality to the entire threads column when trace evals are available", () => {
