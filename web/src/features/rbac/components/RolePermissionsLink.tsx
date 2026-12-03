@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { type SystemRole } from "@langfuse/shared/src/db";
+import { type SystemRole } from "@langfuse/shared";
 
 import { Button } from "@/src/components/design-system/Button/Button";
 import {

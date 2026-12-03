@@ -2,7 +2,7 @@
 import { type ReactNode } from "react";
 import { FileCode, Plug, type IconComponent } from "@langfuse/icons";
 
-import { type SystemRole } from "@langfuse/shared/src/db";
+import { type SystemRole } from "@langfuse/shared";
 
 import { CodeSection } from "@/src/components/design-system/CodeSection/CodeSection";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
