@@ -188,13 +188,22 @@ import {
   CHART_SEARCH_QUERY_REASON,
 } from "@/src/features/chart-view/lib/chartFilterCompatibility";
 import type { CompareOp } from "@/src/features/search-bar/lib/ast";
-import { getEventsTableStatePolicy } from "@/src/features/events/lib/eventsTableStatePolicy";
+import {
+  defaultEventsOrderBy,
+  getEventsTableStatePolicy,
+  migrateEventsOrderBy,
+} from "@/src/features/events/lib/eventsTableStatePolicy";
 import {
   useFacetOptionsWithObservedMetadata,
   useObservedMetadataPaths,
   useObservedMetadataRecorder,
 } from "@/src/hooks/useObservedMetadata";
 import { ConnectedAddTracesToAnnotationQueueDialogController } from "@/src/features/annotation-queues/components/ConnectedAddTracesToAnnotationQueueDialogController";
+import {
+  EventsNameFilterContext,
+  EventsNameFilterHeader,
+} from "./EventsNameFilterHeader";
+import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 
 export type EventsTableRow = {
   // Identity fields
@@ -346,6 +355,7 @@ export default function ObservationsEventsTable({
   isolateTableState = false,
   showAllEnvironments = false,
 }: EventsTableProps) {
+  const capture = usePostHogClientCapture();
   const peekContext = usePeekTableState();
   const hasBatchExportAccess = useHasProjectAccess({
     projectId,
@@ -413,10 +423,9 @@ export default function ObservationsEventsTable({
     rowHeights.activeHeightPx,
   );
 
-  const [orderByState, setOrderByState] = useOrderByState({
-    column: "startTime",
-    order: "DESC",
-  });
+  const [requestedOrderBy, setOrderByState] =
+    useOrderByState(defaultEventsOrderBy);
+  const orderByState = migrateEventsOrderBy(requestedOrderBy);
 
   const { timeRange, setTimeRange } = useTableDateRange(projectId);
 
@@ -1377,6 +1386,28 @@ export default function ObservationsEventsTable({
   const isMobile = useIsMobile();
   const enableSorting = showToolbar;
 
+  const getNameFilter = (column: "name" | "traceName") => {
+    const filter = queryFilter.filters.find((item) => item.column === column);
+    return showToolbar && !externalFilterState && filter?.type === "categorical"
+      ? filter
+      : undefined;
+  };
+  const nameFilters = {
+    name: getNameFilter("name"),
+    traceName: getNameFilter("traceName"),
+  };
+  const createNameColumn = (column: keyof typeof nameFilters) => {
+    const label = getEventsColumnName(column);
+    return createTextTableColumn<EventsTableRow>({
+      accessorKey: column,
+      header: nameFilters[column] ? EventsNameFilterHeader : label,
+      headerLabel: label,
+      headerBlock: Boolean(nameFilters[column]),
+      size: 150,
+      enableSorting: false,
+    });
+  };
+
   const columns: LangfuseColumnDef<EventsTableRow>[] = [
     ...(showToolbar && !isMobile ? [selectActionColumn] : []),
     createDateTableColumn<EventsTableRow>({
@@ -1392,18 +1423,8 @@ export default function ObservationsEventsTable({
       size: 50,
       enableSorting,
     }),
-    createTextTableColumn<EventsTableRow>({
-      accessorKey: "name",
-      header: getEventsColumnName("name"),
-      size: 150,
-      enableSorting,
-    }),
-    createTextTableColumn<EventsTableRow>({
-      accessorKey: "traceName",
-      header: getEventsColumnName("traceName"),
-      size: 150,
-      enableSorting: true,
-    }),
+    createNameColumn("name"),
+    createNameColumn("traceName"),
     createIOTableColumn<EventsTableRow>({
       accessorKey: "input",
       header: getEventsColumnName("input"),
@@ -1858,6 +1879,7 @@ export default function ObservationsEventsTable({
     },
     validationContext: {
       columns,
+      migrateOrderBy: migrateEventsOrderBy,
       filterColumnDefinition: eventsFilterConfig.columnDefinitions,
       expandableFilterColumns: eventsFilterConfig.facets.map(
         (facet) => facet.column,
@@ -2489,124 +2511,140 @@ export default function ObservationsEventsTable({
               // No remount key: keying this on the fetch timestamp threw the
               // table (and its scroll position) away on every refresh. The body
               // re-renders on the new row array by itself.
-              <DataTable
-                tableName="observations"
-                columns={columns}
-                peekView={peekConfig}
-                isFetching={isFetching}
-                data={
-                  observations.status === "loading" || isViewLoading
-                    ? { isLoading: true, isError: false }
-                    : observations.status === "error"
-                      ? isSilencedError
-                        ? {
-                            isLoading: false,
-                            isError: false,
-                            data: [],
-                          }
+              <EventsNameFilterContext.Provider
+                value={{
+                  filters: nameFilters,
+                  tableName: eventsFilterConfig.tableName,
+                  resetKey: `${viewControllers.filterEditorResetKey}-${queryFilter.draftResetKey}`,
+                  onOpen: (column) => {
+                    requestColumns([column]);
+                    capture("table:column_filter_header_click", {
+                      column,
+                      tableName: eventsFilterConfig.tableName,
+                      isV4: true,
+                    });
+                  },
+                }}
+              >
+                <DataTable
+                  tableName="observations"
+                  columns={columns}
+                  peekView={peekConfig}
+                  isFetching={isFetching}
+                  data={
+                    observations.status === "loading" || isViewLoading
+                      ? { isLoading: true, isError: false }
+                      : observations.status === "error"
+                        ? isSilencedError
+                          ? {
+                              isLoading: false,
+                              isError: false,
+                              data: [],
+                            }
+                          : {
+                              isLoading: false,
+                              isError: true,
+                              error: "",
+                            }
                         : {
                             isLoading: false,
-                            isError: true,
-                            error: "",
+                            isError: false,
+                            data: visibleRows,
                           }
-                      : {
-                          isLoading: false,
-                          isError: false,
-                          data: visibleRows,
-                        }
-                }
-                noResultsMessage={
-                  isSilencedError ? (
-                    <span className="text-muted-foreground">
-                      {observationsError?.message ||
-                        RESOURCE_LIMIT_ERROR_MESSAGE}
-                    </span>
-                  ) : undefined
-                }
-                pagination={
-                  limitRows
-                    ? undefined
-                    : {
-                        totalCount,
-                        hasNextPage: hasMore,
-                        hideTotalCount: true,
-                        canJumpPages: false,
-                        // Approx observation count ("Total ≈ X"), rides the filter-options scan (async).
-                        approxTotalCount,
-                        isApproxTotalCountLoading,
-                        approxTotalCountIsPartialScope:
-                          approxTotalCountIsPartial,
-                        onChange: (updater) => {
-                          const newState =
-                            typeof updater === "function"
-                              ? updater({
-                                  pageIndex: paginationState.page - 1,
-                                  pageSize: paginationState.limit,
-                                })
-                              : updater;
-                          // Leaving page 1 freezes both bounds at the newest
-                          // row still on screen. Later pages pass their own
-                          // top row; the hook keeps the page-1 snapshot.
-                          pinOnLeavingFirstPage(
-                            newState.pageIndex,
-                            rows[0]?.startTime ?? undefined,
-                          );
-                          setPaginationState({
-                            page: newState.pageIndex + 1,
-                            limit: newState.pageSize,
-                          });
-                        },
-                        state: {
-                          pageIndex: paginationState.page - 1,
-                          pageSize: paginationState.limit,
-                        },
-                        options: TRACING_PAGE_SIZE_OPTIONS,
-                      }
-                }
-                rowSelection={selectedRows}
-                highlightAllRows={selectAll}
-                setRowSelection={setSelectedRows}
-                setOrderBy={handleOrderByChange}
-                orderBy={orderByState}
-                columnOrder={columnOrder}
-                onColumnOrderChange={handleColumnOrderChange}
-                columnVisibility={columnVisibility}
-                onColumnVisibilityChange={handleColumnVisibilityChange}
-                rowHeight={rowHeight}
-                customRowHeightPx={rowHeights.activeHeightPx}
-                onCustomRowHeightChange={
-                  showToolbar ? rowHeights.setCustomPx : undefined
-                }
-                onSelectRowHeight={showToolbar ? setRowHeight : undefined}
-                onRowClick={(row, event) => {
-                  // Handle Command/Ctrl+click to open observation in new tab
-                  if (event && (event.metaKey || event.ctrlKey)) {
-                    // Prevent the default peek behavior
-                    event.preventDefault();
-
-                    // Construct the observation URL directly to avoid race conditions
-                    const observationId = row.id;
-                    const traceId = row.traceId;
-                    const timestamp = row.timestamp;
-
-                    if (traceId) {
-                      const observationUrl = buildTracePath({
-                        projectId,
-                        traceId,
-                        observationId,
-                        timestamp,
-                      });
-
-                      window.open(
-                        getSafeRedirectPath(observationUrl),
-                        "_blank",
-                        "noopener,noreferrer",
-                      );
-                    }
                   }
-                  // For normal clicks, let the data-table handle opening the peek view
-                }}
-              />
+                  noResultsMessage={
+                    isSilencedError ? (
+                      <span className="text-muted-foreground">
+                        {observationsError?.message ||
+                          RESOURCE_LIMIT_ERROR_MESSAGE}
+                      </span>
+                    ) : undefined
+                  }
+                  pagination={
+                    limitRows
+                      ? undefined
+                      : {
+                          totalCount,
+                          hasNextPage: hasMore,
+                          hideTotalCount: true,
+                          canJumpPages: false,
+                          // Approx observation count ("Total ≈ X"), rides the filter-options scan (async).
+                          approxTotalCount,
+                          isApproxTotalCountLoading,
+                          approxTotalCountIsPartialScope:
+                            approxTotalCountIsPartial,
+                          onChange: (updater) => {
+                            const newState =
+                              typeof updater === "function"
+                                ? updater({
+                                    pageIndex: paginationState.page - 1,
+                                    pageSize: paginationState.limit,
+                                  })
+                                : updater;
+                            // Leaving page 1 freezes both bounds at the newest
+                            // row still on screen. Later pages pass their own
+                            // top row; the hook keeps the page-1 snapshot.
+                            pinOnLeavingFirstPage(
+                              newState.pageIndex,
+                              rows[0]?.startTime ?? undefined,
+                            );
+                            setPaginationState({
+                              page: newState.pageIndex + 1,
+                              limit: newState.pageSize,
+                            });
+                          },
+                          state: {
+                            pageIndex: paginationState.page - 1,
+                            pageSize: paginationState.limit,
+                          },
+                          options: TRACING_PAGE_SIZE_OPTIONS,
+                        }
+                  }
+                  rowSelection={selectedRows}
+                  highlightAllRows={selectAll}
+                  setRowSelection={setSelectedRows}
+                  setOrderBy={handleOrderByChange}
+                  orderBy={orderByState}
+                  columnOrder={columnOrder}
+                  onColumnOrderChange={handleColumnOrderChange}
+                  columnVisibility={columnVisibility}
+                  onColumnVisibilityChange={handleColumnVisibilityChange}
+                  rowHeight={rowHeight}
+                  customRowHeightPx={rowHeights.activeHeightPx}
+                  onCustomRowHeightChange={
+                    showToolbar ? rowHeights.setCustomPx : undefined
+                  }
+                  onSelectRowHeight={showToolbar ? setRowHeight : undefined}
+                  onRowClick={(row, event) => {
+                    // Handle Command/Ctrl+click to open observation in new tab
+                    if (event && (event.metaKey || event.ctrlKey)) {
+                      // Prevent the default peek behavior
+                      event.preventDefault();
+
+                      // Construct the observation URL directly to avoid race conditions
+                      const observationId = row.id;
+                      const traceId = row.traceId;
+                      const timestamp = row.timestamp;
+
+                      if (traceId) {
+                        const observationUrl = buildTracePath({
+                          projectId,
+                          traceId,
+                          observationId,
+                          timestamp,
+                        });
+
+                        window.open(
+                          getSafeRedirectPath(observationUrl),
+                          "_blank",
+                          "noopener,noreferrer",
+                        );
+                      }
+                    }
+                    // For normal clicks, let the data-table handle opening the peek view
+                  }}
+                />
+              </EventsNameFilterContext.Provider>
             )}
           </div>
         </ResizableFilterLayout>

@@ -1,7 +1,7 @@
 /* eslint-disable @repo/storybook-play-no-implementation-detail-assertions, no-nested-ternary */
 import preview from "../../../.storybook/preview";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { expect, fireEvent, fn } from "storybook/test";
+import { expect, fireEvent, fn, waitFor, within } from "storybook/test";
 import {
   type OnChangeFn,
   type PaginationState,
@@ -15,6 +15,10 @@ import {
   type LangfuseColumnDef,
   type AsyncTableData,
 } from "@/src/components/table/types";
+import {
+  EventsNameFilterContext,
+  EventsNameFilterHeader,
+} from "@/src/features/events/components/EventsNameFilterHeader";
 import {
   resolveRowHeightRendering,
   type CustomHeights,
@@ -2004,3 +2008,105 @@ type RowHeightLifecycleStoryProps = Pick<
   | "customRowHeightPx"
   | "onCustomRowHeightChange"
 > & { initialRowCount?: number };
+
+export const FilterByNameFromHeader = meta.story({
+  name: "(Test) Filter by name from the header",
+  args: { setOrderBy: fn() },
+  render: ({ setOrderBy }) => {
+    const [selectedNames, setSelectedNames] = useState(["alpha", "beta"]);
+    const [compound, setCompound] = useState(true);
+    return (
+      <EventsNameFilterContext.Provider
+        value={{
+          tableName: "observations-events",
+          resetKey: "story",
+          onOpen: fn(),
+          filters: {
+            traceName: undefined,
+            name: {
+              type: "categorical",
+              column: "name",
+              label: "Name",
+              loading: false,
+              expanded: true,
+              isActive: compound || selectedNames.length < 2,
+              isDisabled: compound,
+              conditionCount: compound ? 2 : undefined,
+              disabledReason: compound
+                ? "Edit these conditions in the filter bar."
+                : undefined,
+              value: selectedNames,
+              options: ["alpha", "beta"],
+              counts: new Map(),
+              onChange: setSelectedNames,
+              onOnlyChange: (name) => setSelectedNames([name]),
+              onReset: () => {
+                setCompound(false);
+                setSelectedNames(["alpha", "beta"]);
+              },
+              onTextFilterAdd: fn(),
+            },
+          },
+        }}
+      >
+        <DataTable
+          tableName="observations-events"
+          columns={[
+            createTextTableColumn<{ name: string }>({
+              accessorKey: "name",
+              header: EventsNameFilterHeader,
+              headerLabel: "Name",
+              enableSorting: false,
+              headerBlock: true,
+            }),
+          ]}
+          setOrderBy={setOrderBy}
+          hidePagination
+          data={{
+            isLoading: false,
+            isError: false,
+            data: selectedNames.map((name) => ({ name })),
+          }}
+        />
+      </EventsNameFilterContext.Provider>
+    );
+  },
+  play: async ({ args, canvas, canvasElement, userEvent }) => {
+    const trigger = canvas.getByRole("button", { name: "Filter by name" });
+    await expect(trigger).toBeEnabled();
+    const header = canvas.getByRole("columnheader", { name: "Name" });
+    const { left, right, top } = header.getBoundingClientRect();
+    const paddingTarget = header.ownerDocument.elementFromPoint(
+      left + 2,
+      top + 2,
+    );
+    await expect(paddingTarget).toBe(trigger);
+    await expect(
+      header.ownerDocument.elementFromPoint(right - 2, top + 2),
+    ).toHaveStyle({ cursor: "col-resize" });
+    await userEvent.click(trigger);
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole(
+      "dialog",
+      { name: "Filter by name" },
+    );
+    await waitFor(() =>
+      expect(
+        within(dialog).getByText("Edit these conditions in the filter bar."),
+      ).toBeVisible(),
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Clear filter" }),
+    );
+    await userEvent.click(within(dialog).getByText("alpha"));
+    await expect(canvas.getByRole("cell", { name: "alpha" })).toBeVisible();
+    await expect(
+      canvas.queryByRole("cell", { name: "beta" }),
+    ).not.toBeInTheDocument();
+    await expect(dialog).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Clear filter" }),
+    );
+    await expect(canvas.getByRole("cell", { name: "beta" })).toBeVisible();
+    await expect(args.setOrderBy).not.toHaveBeenCalled();
+  },
+});
