@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -66,7 +66,7 @@ describe("ExternalMediaView", () => {
   let queryClient: QueryClient;
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-22T09:00:00.000Z"));
     resolveMedia.mockReset();
     queryClient = new QueryClient({
@@ -84,7 +84,7 @@ describe("ExternalMediaView", () => {
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
 
-  it("renews an expiring signed URL on re-render instead of showing the raw URI", async () => {
+  it("renews the signed URL before it expires, so a later re-render does not show the raw URI", async () => {
     resolveMedia.mockResolvedValue({
       ...cachedMedia,
       url: "https://signed.example.com/media/report.pdf?signature=new",
@@ -94,13 +94,11 @@ describe("ExternalMediaView", () => {
     });
     expect(screen.getByText("report.pdf")).toBeInTheDocument();
 
-    vi.setSystemTime(new Date("2026-10-22T09:04:40.000Z"));
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60 * 1000 + 40_000));
     rerender(<ExternalMediaView descriptor={descriptor} />);
 
-    expect(screen.queryByText(descriptor.uri)).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByText("report.pdf")).toBeInTheDocument(),
-    );
     expect(resolveMedia).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(descriptor.uri)).not.toBeInTheDocument();
+    expect(screen.getByText("report.pdf")).toBeInTheDocument();
   });
 });
