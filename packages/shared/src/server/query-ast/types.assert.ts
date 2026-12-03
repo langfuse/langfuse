@@ -1,6 +1,7 @@
 import { type InferResult } from "kysely";
 
 import { getClickhouseKysely } from "./dialect";
+import { queryClickhouseAst } from "./exec";
 import {
   arrayJoin,
   count,
@@ -194,4 +195,16 @@ export function wireRowTypeAssertions(withStartTime: boolean): void {
     WireRow<typeof _aggregates>,
     { last_start: string; starts: string[]; n: number; trace_count: number }
   > = true;
+}
+
+/**
+ * `queryClickhouseAst` infers its rows from the builder it compiles, so a call
+ * site cannot type them from another builder. `tsc` is the test.
+ */
+export async function queryClickhouseAstTypeAssertions(): Promise<void> {
+  const builder = getClickhouseKysely()
+    .selectFrom("events as e")
+    .select(["e.span_id as id", "e.start_time"]);
+  const rows = await queryClickhouseAst(builder, { projectId: "p" });
+  const _rows: Equal<typeof rows, { id: string; start_time: string }[]> = true;
 }

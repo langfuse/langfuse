@@ -12,6 +12,7 @@ changing how it emits SQL.
 
 - `compile.ts` — the one supported entry point,
   `compileClickhouseQuery(query, projectId)`.
+- `exec.ts` — `queryClickhouseAst(query, { projectId, … })`: compiles a select, runs it through `queryClickhouse` and types its rows from the builder (`WireRow`).
 - `schemaReferences.ts` — the first pass: rejects three-part column
   references (`a.b.c`), so later passes read a qualifier as its relation.
 - `ctes.ts` — the second pass: rejects CTE and FROM/JOIN names that could
@@ -64,11 +65,7 @@ must carry the `.golden.test.ts` suffix to run there.
 
 ## Using it
 
-- **Compile only through `compileClickhouseQuery(query, projectId)`.** It is
-  the one supported path from a builder to `{ sql, params }`; the repository
-  layer hands that to `queryClickhouse`. `projectId` is required — omitting it
-  is a compile-time type error and an empty one throws. There is no
-  multi-project scope: a query reads one project.
+- **Compile only through `compileClickhouseQuery(query, projectId)`.** It is the one supported path from a builder to `{ sql, params }`; a read runs it through `queryClickhouseAst` (see below). `projectId` is required — omitting it is a compile-time type error and an empty one throws. There is no multi-project scope: a query reads one project.
 - **Never filter `project_id` yourself.** The compile step injects
   `project_id = {projectId}` into every tenanted relation, so call sites pass
   only `projectId` (see `../repositories/environments.ts`).
@@ -109,7 +106,7 @@ must carry the `.golden.test.ts` suffix to run there.
   list, wrap each item: `eb("data_type", "in", TYPES.map((t) => literal(t)))`
   renders `data_type in ('A', 'B')`. A list that mixes `literal(...)` items
   with bound values is rejected.
-- **Type result rows with `WireRow<typeof builder>`**: `queryClickhouse<WireRow<typeof builder>>(…)`, never a hand-written row type. Registry types are logical (`DateTime64` is `Date`, so binds type-check); `WireRow` is the builder's `InferResult` with every `Date` turned into the `string` JSON sends, at any depth. Integers, `UInt64` and `count()` included, are numbers on the wire. Convert dates in the converter (`parseClickhouseUTCDateTimeFormat`). Pass a select helper through a callback, `.select((eb) => helper(eb))`: passed directly, a `scopedToEvents` helper types the row `never`, and `WireRow` turns that into a row whose only key names this fix.
+- **Run a read with `queryClickhouseAst(builder, { projectId, tags, … })`**, never `compileClickhouseQuery` plus `queryClickhouse<T>` with a hand-written row type. It compiles the builder and types each row `WireRow<typeof builder>`, inferred, so the type can't come from another builder. Registry types are logical (`DateTime64` is `Date`, so binds type-check); `WireRow` is the builder's `InferResult` with every `Date` turned into the `string` JSON sends, at any depth. Integers, `UInt64` and `count()` included, are numbers on the wire. Convert dates in the converter (`parseClickhouseUTCDateTimeFormat`). Pass a select helper through a callback, `.select((eb) => helper(eb))`: passed directly, a `scopedToEvents` helper types the row `never`, and `WireRow` turns that into a row whose only key names this fix.
 - **Build shared expressions from the calling query's expression builder.** A reusable events expression or select list is wrapped in `scopedToEvents((eb) => …)` from `../repositories/events-selects.ts`, then called with the query's own `eb` in a select, `.select((eb) => traceAggregationSelects(TRACE_AGGREGATION_FIELDS)(eb))` (the callback keeps the row typed, see `WireRow` above), or inside `.where((eb) => …)` with the query's own `eb`. Keyed select lists (`traceAggregationSelects`, `sessionAggregationSelects`, `eventsRowFieldSelects`) take the fields to select: pick only what the query reads, because one selected `input`, `output` or metadata value routes a logical `events` relation, CTE bodies included, to `events_full`. That only type-checks in a query that reads a full events row as `e`, alone or beside joined relations (`events as e left join scores_agg as s`), never a narrower `e`. Columns inside such a helper are written `e.…`, so an alias of the same name in the calling query can't shadow them, and under a join the "Qualify every column" rule above rejects any column left bare. A helper typed `ExpressionBuilder<{ e: … }, "e">` checks the alias and the columns its type names, but not joins or the rest of the row: fine for a fixed small column set (`observationIoSelects` over `{ e: IoColumns }`), not a substitute for `scopedToEvents`. A module-level constant built from a detached `expressionBuilder()` loses the check entirely: helper results don't carry their table scope in their type, and Kysely's `select()` / `where()` accept any expression. A query that adds its joins conditionally builds with a detached builder typed over every relation it may join: `scoresExpressionBuilder()` in `../../features/query/server/scoresRegistry.ts` for the v2 score views, and `expressionBuilder<ObservationsDb, "e" | "scores">()` for the observations view's `countScores` measure. It type-checks a ref to a relation the query did not join. The compiler rejects that ref in any clause. In a query over one relation, `q.x` also compiles when `q` is a registry column of that relation (`metadata.keys`); a column the registry does not model must be added to it first. The compiler does not check `x`: `scores.nope` compiles, and only ClickHouse rejects the query.
 - **Helpers take columns as expressions.** A helper parameter that names a
   column is an `Expression<T>` the caller builds (`eb.ref("e.col")`), never a
@@ -269,12 +266,7 @@ not patched.
 
 ### Kysely never runs — it only compiles
 
-`getClickhouseKysely()` returns a `Kysely` instance wired to a `DummyDriver`
-with SQLite adapter/introspector stand-ins (`dialect.ts`). Nothing ever
-connects or executes. The only supported output path is
-`compileClickhouseQuery(query, projectId)` → `{ sql, params }`, which the
-repository layer hands to `queryClickhouse`. Do **not** call `.execute()` / `.compile()`
-directly: the compiler refuses any tree that did not go through the tenancy pass.
+`getClickhouseKysely()` returns a `Kysely` instance wired to a `DummyDriver` with SQLite adapter/introspector stand-ins (`dialect.ts`). Nothing ever connects or executes. The only supported output path is `compileClickhouseQuery(query, projectId)` → `{ sql, params }`, which `queryClickhouseAst` hands to `queryClickhouse`. Do **not** call `.execute()` / `.compile()` directly: the compiler refuses any tree that did not go through the tenancy pass.
 
 ### Tenancy injection — how the choke point works
 

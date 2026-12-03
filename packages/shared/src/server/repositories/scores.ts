@@ -102,7 +102,7 @@ import {
   eventsExperimentTraceIds,
 } from "../queries/clickhouse-sql/query-fragments";
 import { compileClickhouseQuery } from "../query-ast/compile";
-import type { WireRow } from "../query-ast/wireRow";
+import { queryClickhouseAst } from "../query-ast/exec";
 import { shouldSkipScoresDedup } from "../clickhouse/queryOptions";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
@@ -550,23 +550,18 @@ export const getScoresForExperimentItems = async (
 > => {
   if (experimentIds.length === 0) return [];
 
-  const compiled = compileClickhouseQuery(
+  const rows = await queryClickhouseAst(
     scoresForExperimentItemsQuery(
       experimentIds,
       experimentsStartTime,
       shouldSkipScoresDedup(projectId),
     ),
-    projectId,
+    {
+      projectId,
+      tags: { route: "scores.getScoresForExperimentItems" },
+      preferredClickhouseService: "EventsReadOnly",
+    },
   );
-
-  const rows = await queryClickhouse<
-    WireRow<ReturnType<typeof scoresForExperimentItemsQuery>>
-  >({
-    query: compiled.sql,
-    params: compiled.params,
-    tags: { projectId, route: "scores.getScoresForExperimentItems" },
-    preferredClickhouseService: "EventsReadOnly",
-  });
 
   const includeMetadataPayload = false;
   return rows.map((row) => ({
@@ -2468,24 +2463,21 @@ export const getAggregatedScoresForPromptsFromEvents = async (
   fetchScoreRelation: "observation" | "trace",
   timeWindow: { fromTimestamp?: Date; toTimestamp?: Date } = {},
 ) => {
-  const { query, params } = buildAggregatedScoresForPromptsFromEventsQuery(
-    projectId,
-    promptIds,
-    fetchScoreRelation,
-    timeWindow,
-  );
-
-  const rows = await queryClickhouse<
-    WireRow<ReturnType<typeof aggregatedScoresForPromptsFromEventsQuery>>
-  >({
-    query,
-    params,
-    tags: {
+  const rows = await queryClickhouseAst(
+    aggregatedScoresForPromptsFromEventsQuery(
+      promptIds,
+      fetchScoreRelation,
+      timeWindow,
+      shouldSkipScoresDedup(projectId),
+    ),
+    {
       projectId,
-      route: "scores.getAggregatedScoresForPromptsFromEvents",
+      tags: {
+        route: "scores.getAggregatedScoresForPromptsFromEvents",
+      },
+      preferredClickhouseService: "EventsReadOnly",
     },
-    preferredClickhouseService: "EventsReadOnly",
-  });
+  );
 
   return rows.map((row) => ({
     ...convertScoreAggregation<ListableScoreDataType>(row),

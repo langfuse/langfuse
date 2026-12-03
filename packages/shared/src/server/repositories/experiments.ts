@@ -7,8 +7,7 @@ import { type OrderByState } from "../../interfaces/orderBy";
 import { type FilterState } from "../../types";
 import { convertDateToClickhouseDateTime } from "../clickhouse/client";
 import { SCORE_TO_TRACE_OBSERVATIONS_INTERVAL } from "./constants";
-import { compileClickhouseQuery } from "../query-ast/compile";
-import type { WireRow } from "../query-ast/wireRow";
+import { queryClickhouseAst } from "../query-ast/exec";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { avgIf, dateDiff, literal, sum } from "../query-ast/extensions";
 import {
@@ -389,12 +388,8 @@ export const getExperimentMetricsFromEvents = async (props: {
     .where("e.experiment_id", "in", experimentIds)
     .where("e.experiment_id", "!=", literal(""))
     .groupBy(["e.project_id", "e.experiment_id"]);
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
-
-  const res = await queryClickhouse<WireRow<typeof builder>>({
-    query,
-    params,
-    tags: { projectId },
+  const res = await queryClickhouseAst(builder, {
+    projectId,
     preferredClickhouseService: "EventsReadOnly",
   });
 
@@ -423,16 +418,9 @@ export const getExperimentsStartTime = async (props: {
     )
     .where("e.experiment_id", "in", props.experimentIds)
     .where("e.experiment_id", "!=", literal(""));
-  const { sql: query, params } = compileClickhouseQuery(
-    builder,
-    props.projectId,
-  );
-
-  const [row] = await queryClickhouse<WireRow<typeof builder>>({
-    query,
-    params,
+  const [row] = await queryClickhouseAst(builder, {
+    projectId: props.projectId,
     tags: {
-      projectId: props.projectId,
       route: "experiments.getExperimentsStartTime",
     },
     preferredClickhouseService: "EventsReadOnly",

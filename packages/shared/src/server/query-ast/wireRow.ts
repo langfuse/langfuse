@@ -34,7 +34,7 @@ import { type Compilable, type InferResult } from "kysely";
  *   `join_use_nulls = 0` an unmatched row sends the column's default (`""`,
  *   epoch, `[]`), never `null`.
  *
- * Type only: nothing checks rows at runtime, `queryClickhouse<T>` casts the
+ * Type only: nothing checks rows at runtime, `queryClickhouseAst` casts the
  * JSON.
  */
 
@@ -71,9 +71,8 @@ type SelectHelperNeedsCallback_UseSelectEbToHelperEb = {
 };
 
 /**
- * One result row of the AST select `Q` on the wire. Type the exec call with
- * it: `queryClickhouse<WireRow<typeof builder>>(…)`. A select added under
- * `$if` is an optional key.
+ * One result row of the AST select `Q` on the wire; `queryClickhouseAst`
+ * types its rows with it. A select added under `$if` is an optional key.
  */
 export type WireRow<Q extends Compilable<unknown>> = [
   InferResult<Q>[number],
