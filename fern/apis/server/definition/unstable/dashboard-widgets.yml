@@ -433,10 +433,14 @@ types:
       - observations
       - traces
       - scores
-      - scores-numeric
-      - scores-boolean
-      - scores-categorical
-      - billable-units
+      - value: scores-numeric
+        name: SCORES_NUMERIC
+      - value: scores-boolean
+        name: SCORES_BOOLEAN
+      - value: scores-categorical
+        name: SCORES_CATEGORICAL
+      - value: billable-units
+        name: BILLABLE_UNITS
   MarkdownWidget:
     properties:
       schemaVersion: WidgetSchemaVersion
