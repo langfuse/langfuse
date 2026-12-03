@@ -447,6 +447,53 @@ function seedSummaries(
     }
 }
 
+function seedThreeClusterSummaries() {
+  for (let i = 0; i < 150; i++) {
+    const traceId = `trace-${String(i).padStart(3, "0")}`;
+    const cluster = Math.floor(i / 50);
+    const embedding = Array.from({ length: 256 }, () => 0);
+    embedding[cluster] = 1;
+    embedding[3] = Math.sin(i) * 0.01;
+    const summary: TopicSummary = {
+      projectId: "project",
+      facetId: facet.facetId,
+      facetVersion: facet.version,
+      traceId,
+      sessionId: "session",
+      triggerType: "rule",
+      ruleIds: [],
+      executionId: null,
+      unitStartTime: "2026-01-01T00:00:00.000Z",
+      environment: "production",
+      traceName: "Customer support",
+      state: "complete",
+      summary: traceId,
+      embedding,
+      transcriptId: "revision",
+      transcriptVersion: TOPICS_TEXT_VERSION,
+      transcriptBytes: 0,
+      summaryModel: "gpt-4.1-nano",
+      embeddingModel: "eu.cohere.embed-v4:0",
+      providedUsageDetails: {},
+      usageDetails: {},
+      providedCostDetails: {},
+      costDetails: {},
+      createdAt: new Date().toISOString(),
+      metadata: {},
+    };
+    state.summaries.set(topicSourceKey(summary), summary);
+  }
+  state.numeric.mockImplementation(async (embeddings: number[][]) => ({
+    labels: embeddings.map((vector) =>
+      vector[0] > 0.5 ? 0 : vector[1] > 0.5 ? 1 : 2,
+    ),
+    coordinates: embeddings.map((vector, index) => [
+      vector[0] > 0.5 ? -1 : vector[1] > 0.5 ? 0 : 1,
+      index / 100,
+    ]),
+  }));
+}
+
 function pendingRun(
   input: Pick<
     TopicRun,
@@ -666,6 +713,81 @@ describe("Topics execution", () => {
         .filter((row) => row.runId === runId)
         .map(({ traceId, topicId }) => ({ traceId, topicId }));
     expect(membership(retried.id)).toEqual(membership(published.id));
+  });
+
+  it("falls back to a placeholder for an isolated invalid_output cluster in a multi-cluster facet and retries naming on the next update", async () => {
+    seedThreeClusterSummaries();
+    state.name.mockImplementationOnce(
+      async (_group, _metadata, _conflict, onCost) => {
+        onCost?.({ naming_input: 0.002, total: 0.002 });
+        throw new TopicsProviderUnavailable(
+          "The model returned no usable structured output.",
+          "invalid_output",
+        );
+      },
+    );
+    state.executions.set("isolated-invalid", execution("isolated-invalid", 0));
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "isolated-invalid",
+    });
+
+    const completed = state.executions.get("isolated-invalid")!;
+    expect(completed).toMatchObject({
+      status: "completed_with_errors",
+      facets: [
+        {
+          outcome: "published",
+          error: expect.stringMatching(/unusable output/i),
+          counts: { assigned: 150, outlier: 0, failed: 0 },
+        },
+      ],
+    });
+    const published = state.runs.get(completed.facets[0].runId!)!;
+    expect(published.status).toBe("completed");
+    expect(published.topics).toHaveLength(3);
+    const placeholder = published.topics.find(
+      (topic) => topic.metadata.namingFailure === "invalid_output",
+    )!;
+    expect(placeholder).toMatchObject({
+      costDetails: { naming_input: 0.002, total: 0.002 },
+      name: expect.stringMatching(/^Unnamed topic \d+$/),
+      description: expect.stringMatching(/unusable output/i),
+    });
+
+    // Next update retries naming only for the placeholder while preserving its identity.
+    state.name.mockClear();
+    await updateSelection("retry-invalid-placeholder");
+    expect(state.name).toHaveBeenCalledOnce();
+    const retried = [...state.runs.values()].at(-1)!;
+    const relabeled = retried.topics.find(
+      (topic) => topic.topicId === placeholder.topicId,
+    )!;
+    expect(relabeled.metadata.namingFailure).toBeUndefined();
+    expect(relabeled.name).not.toMatch(/^Unnamed topic/);
+  });
+
+  it("fails the facet refit when invalid_output exceeds the fallback threshold or on provider errors", async () => {
+    seedThreeClusterSummaries();
+
+    // 2 of 3 clusters failing invalid_output exceeds the bounded threshold.
+    state.name
+      .mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Bad output 1", "invalid_output"),
+      )
+      .mockRejectedValueOnce(
+        new TopicsProviderUnavailable("Bad output 2", "invalid_output"),
+      );
+    await updateSelection("broad-invalid");
+    expect([...state.runs.values()].at(-1)?.status).toBe("failed");
+
+    // A single provider/auth error still fails immediately.
+    state.name.mockRejectedValueOnce(
+      new TopicsProviderUnavailable("Invalid API key", "auth"),
+    );
+    await updateSelection("auth-failure");
+    expect([...state.runs.values()].at(-1)?.status).toBe("failed");
   });
 
   it("restarts a failed update with fresh membership and naming while preserving the published map", async () => {

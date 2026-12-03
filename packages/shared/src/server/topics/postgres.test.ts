@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getPublishedTopicRun,
+  getTopicRuleRefits,
   getTopicRun,
   getTopicRuns,
   saveTopicRun,
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   runFindMany: vi.fn(),
   runUpdate: vi.fn(),
   ruleFind: vi.fn(),
+  ruleFindMany: vi.fn(),
   topicFind: vi.fn(),
   topicWrite: vi.fn(),
 }));
@@ -28,9 +30,13 @@ vi.mock("../../db", () => {
       findMany: mocks.runFindMany,
       update: mocks.runUpdate,
     },
-    evaluationRule: { findFirst: mocks.ruleFind },
+    evaluationRule: {
+      findFirst: mocks.ruleFind,
+      findMany: mocks.ruleFindMany,
+    },
   };
   return {
+    JobConfigState: { ACTIVE: "ACTIVE", INACTIVE: "INACTIVE" },
     Prisma: {},
     prisma: {
       ...db,
@@ -446,5 +452,116 @@ describe("Topics immutable definitions and run membership", () => {
         missingTopicVersionIds: ["missing"],
       }),
     );
+  });
+});
+
+describe("getTopicRuleRefits", () => {
+  it("returns per-facet last completed timestamps and latest failures while keeping rule max freshness", async () => {
+    const yesterday = new Date("2026-11-16T04:15:00Z");
+    const today = new Date("2026-11-17T04:15:00Z");
+    const todayFailed = new Date("2026-11-17T04:18:00Z");
+
+    mocks.ruleFindMany.mockResolvedValue([
+      {
+        id: "rule-oldest",
+        projectId: "project-a",
+        name: "Default",
+        filter: [],
+        sampling: 1,
+        status: "ACTIVE",
+        createdAt: new Date("2026-10-01T00:00:00Z"),
+        updatedAt: new Date("2026-10-01T00:00:00Z"),
+        assignments: [
+          { evaluatorId: "intent" },
+          { evaluatorId: "issues" },
+          { evaluatorId: "quality" },
+        ],
+      },
+      {
+        id: "rule-second",
+        projectId: "project-a",
+        name: "Checkout",
+        filter: [],
+        sampling: 1,
+        status: "ACTIVE",
+        createdAt: new Date("2026-10-05T00:00:00Z"),
+        updatedAt: new Date("2026-10-05T00:00:00Z"),
+        assignments: [{ evaluatorId: "intent" }],
+      },
+    ]);
+
+    // rule-oldest completed, rule-oldest latest terminal, rule-second completed, rule-second latest terminal
+    mocks.runFindMany
+      .mockResolvedValueOnce([
+        { facetId: "intent", finishedAt: today },
+        { facetId: "issues", finishedAt: yesterday },
+      ])
+      .mockResolvedValueOnce([
+        {
+          facetId: "intent",
+          status: "completed",
+          finishedAt: today,
+          error: null,
+        },
+        {
+          facetId: "issues",
+          status: "failed",
+          finishedAt: todayFailed,
+          error: "The model returned no usable structured output.",
+        },
+        {
+          facetId: "quality",
+          status: "skipped",
+          finishedAt: today,
+          error: null,
+        },
+      ])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          facetId: "intent",
+          status: "failed",
+          finishedAt: todayFailed,
+          error: "Provider rate limit reached.",
+        },
+      ]);
+
+    const refits = await getTopicRuleRefits("project-a");
+
+    expect(refits.get("rule-oldest")).toEqual({
+      lastRefitAt: today,
+      facets: {
+        intent: { lastRefitAt: today, lastFailure: null },
+        issues: {
+          lastRefitAt: yesterday,
+          lastFailure: {
+            failedAt: todayFailed,
+            error: "The model returned no usable structured output.",
+          },
+        },
+        quality: { lastRefitAt: null, lastFailure: null },
+      },
+    });
+    expect(refits.get("rule-second")).toEqual({
+      lastRefitAt: null,
+      facets: {
+        intent: {
+          lastRefitAt: null,
+          lastFailure: {
+            failedAt: todayFailed,
+            error: "Provider rate limit reached.",
+          },
+        },
+      },
+    });
+
+    // Oldest rule includes legacy runs (ruleId: null, batchActionId: null); newer rules do not.
+    expect(mocks.runFindMany.mock.calls[0][0].where).toMatchObject({
+      OR: [{ ruleId: "rule-oldest" }, { ruleId: null, batchActionId: null }],
+    });
+    expect(mocks.runFindMany.mock.calls[2][0].where).toMatchObject({
+      ruleId: "rule-second",
+    });
+    expect(mocks.runFindMany.mock.calls[2][0].where.OR).toBeUndefined();
   });
 });

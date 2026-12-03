@@ -53,11 +53,31 @@ export async function topicMapsOverview(projectId: string) {
     rules.map((rule) => rule.id),
   );
   return {
-    rules: rules.map((rule, index) => ({
-      ...rule,
-      lastRefitAt: refits.get(rule.id)?.toISOString() ?? null,
-      refresh: refreshes[index],
-    })),
+    rules: rules.map((rule, index) => {
+      const refit = refits.get(rule.id);
+      return {
+        ...rule,
+        lastRefitAt: refit?.lastRefitAt?.toISOString() ?? null,
+        facetRefits: Object.fromEntries(
+          rule.facetIds.map((facetId) => {
+            const status = refit?.facets[facetId];
+            return [
+              facetId,
+              {
+                lastRefitAt: status?.lastRefitAt?.toISOString() ?? null,
+                lastFailure: status?.lastFailure
+                  ? {
+                      failedAt: status.lastFailure.failedAt.toISOString(),
+                      error: status.lastFailure.error,
+                    }
+                  : null,
+              },
+            ];
+          }),
+        ),
+        refresh: refreshes[index],
+      };
+    }),
     analyses: executions.filter(isAnalysis).map((execution) => ({
       id: execution.id,
       label: execution.input.analysis.label,

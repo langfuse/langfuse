@@ -7,6 +7,9 @@ import {
 } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import TopicsPage from "./TopicsPage";
+import { TopicMapStrip } from "./TopicMapStrip";
+import { TopicsFacetTabs } from "./TopicsFacetTabs";
+import { failedTopicFacetIds, type TopicRuleMap } from "./topic-maps";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { useGlobalDateRangeStore } from "@/src/features/global-time-range/globalDateRangeStore";
 import { type TopicFacet } from "@langfuse/shared/topics";
@@ -260,6 +263,7 @@ vi.mock("@/src/utils/api", () => ({
                   enabled: true,
                   updatedAt: "2026-11-01T00:00:00Z",
                   lastRefitAt: "2026-11-01T00:00:00Z",
+                  facetRefits: {},
                   refresh: { running: false, availableAt: null },
                   ...rule,
                 })),
@@ -637,6 +641,9 @@ it.each([
         enabled: true,
         updatedAt: "2026-11-01T00:00:00Z",
         lastRefitAt: "2026-11-01T00:00:00Z",
+        facetRefits: {
+          intent: { lastRefitAt: "2026-11-01T00:00:00Z", lastFailure: null },
+        },
         refresh: { availableAt: null, running: false },
       },
     ],
@@ -727,4 +734,70 @@ it("shows the setup landing until the project's first stored summary exists", ()
     "topics:page_viewed",
     expect.objectContaining({ ...context, pageState: "landing" }),
   );
+});
+
+it("shows per-facet freshness and a failed-refit warning only on stale failed facets", () => {
+  const now = Date.parse("2026-11-17T06:15:00.000Z");
+  const rule: TopicRuleMap = {
+    id: "rule-1",
+    projectId: "project",
+    name: "All traces",
+    filter: [],
+    sampling: 1,
+    facetIds: ["intent", "issues"],
+    enabled: true,
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    lastRefitAt: "2026-11-17T04:15:00.000Z",
+    facetRefits: {
+      intent: { lastRefitAt: "2026-11-17T04:15:00.000Z", lastFailure: null },
+      issues: {
+        lastRefitAt: "2026-11-16T04:15:00.000Z",
+        lastFailure: {
+          failedAt: "2026-11-17T04:18:00.000Z",
+          error: "The model returned no usable structured output.",
+        },
+      },
+    },
+    refresh: { availableAt: null, running: false },
+  };
+  const facets = [
+    { facetId: "intent", name: "Intent" },
+    { facetId: "issues", name: "Issues" },
+  ];
+
+  function Harness() {
+    const [facetId, setFacetId] = useState("intent");
+    return (
+      <TopicMapStrip.Rule
+        rule={rule}
+        facetId={facetId}
+        now={now}
+        mapShown
+        controls={
+          <TopicsFacetTabs
+            facets={facets}
+            selectedFacet={facetId}
+            onSelectFacet={setFacetId}
+            failedFacetIds={failedTopicFacetIds(rule)}
+          />
+        }
+      />
+    );
+  }
+
+  render(<Harness />, { wrapper: LayerProvider });
+
+  // Healthy facet shows its own recent update and no strip warning;
+  // the failed sibling tab carries a subtle warning indicator.
+  expect(screen.getByText("Updated 2h ago")).toBeInTheDocument();
+  expect(screen.queryByText("Last update failed")).toBeNull();
+  const issuesTab = screen.getByRole("tab", { name: /Issues/ });
+  expect(issuesTab).toHaveAttribute("title", "Issues — Last update failed");
+
+  // Switching to the failed facet shows that facet's older timestamp and the warning badge.
+  fireEvent.mouseDown(issuesTab, { button: 0 });
+  expect(screen.getByText("Updated 1d ago")).toBeInTheDocument();
+  expect(screen.queryByText("Updated 2h ago")).toBeNull();
+  expect(screen.getByText("Last update failed")).toBeInTheDocument();
 });

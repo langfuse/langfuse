@@ -17,20 +17,28 @@ const hoursAgo = (hours: number) =>
   new Date(now - hours * 3_600_000).toISOString();
 const rule = (
   overrides: Partial<TopicMapsOverview["rules"][number]>,
-): TopicMapsOverview["rules"][number] => ({
-  id: "rule-all",
-  projectId: "project",
-  name: "All traces",
-  filter: [],
-  sampling: 0.1,
-  facetIds: ["intent", "issues"],
-  enabled: true,
-  createdAt: hoursAgo(24 * 30),
-  updatedAt: hoursAgo(24 * 30),
-  lastRefitAt: hoursAgo(3),
-  refresh: { availableAt: null, running: false },
-  ...overrides,
-});
+): TopicMapsOverview["rules"][number] => {
+  const lastRefitAt =
+    "lastRefitAt" in overrides ? (overrides.lastRefitAt ?? null) : hoursAgo(3);
+  const facetIds = overrides.facetIds ?? ["intent", "issues"];
+  return {
+    id: "rule-all",
+    projectId: "project",
+    name: "All traces",
+    filter: [],
+    sampling: 0.1,
+    facetIds,
+    enabled: true,
+    createdAt: hoursAgo(24 * 30),
+    updatedAt: hoursAgo(24 * 30),
+    lastRefitAt,
+    facetRefits: Object.fromEntries(
+      facetIds.map((facetId) => [facetId, { lastRefitAt, lastFailure: null }]),
+    ),
+    refresh: { availableAt: null, running: false },
+    ...overrides,
+  };
+};
 const condition = (column: string, value: string) => ({
   column,
   type: "string" as const,

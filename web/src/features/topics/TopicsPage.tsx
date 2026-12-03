@@ -76,9 +76,12 @@ import {
   type TopicRunWithCost,
 } from "./topic-run-labels";
 import {
+  failedTopicFacetIds,
   nextQueryAfterTopicMapDelete,
   resolveTopicMapSelection,
   topicMapQuery,
+  topicRuleFacetFailure,
+  topicRuleFacetRefit,
   type TopicAnalysisMap,
   type TopicDeleteTarget,
   type TopicMapSelection,
@@ -91,6 +94,7 @@ import {
   type UsePreviewTopics,
 } from "./TopicsMapPicker";
 import { TopicMapStrip, topicRuleStatus } from "./TopicMapStrip";
+import { TopicRefitFailureBadge } from "./TopicRefitFailureBadge";
 import { TopicRuleBuildingState } from "./TopicRuleBuildingState";
 import { TopicAnalysisState } from "./TopicAnalysisState";
 import { TopicSliceDialogController } from "./TopicSliceDialogController";
@@ -665,6 +669,9 @@ function TopicsWorkspaceContent({
                   facets={shownFacets}
                   selectedFacet={headerFacetId}
                   onSelectFacet={traceFilters.selectFacet}
+                  failedFacetIds={
+                    selectedRule ? failedTopicFacetIds(selectedRule) : undefined
+                  }
                 />
                 {facetUpdates.backfillStatus && (
                   <TopicFacetBackfillProgress
@@ -809,11 +816,26 @@ function TopicsWorkspaceContent({
             />
           ) : null;
         const now = Date.now();
-        const mapShown = shownFacets.some((facet) => facet.map);
+        const activeFacet = shownFacets.find(
+          (facet) => facet.facetId === headerFacetId,
+        );
+        const mapShown = activeFacet
+          ? Boolean(activeFacet.map)
+          : shownFacets.some((facet) => facet.map);
         const mapStatus =
           !showOnboarding && selectedRule
-            ? topicRuleStatus(selectedRule, now, mapShown)
+            ? topicRuleStatus(selectedRule, now, mapShown, headerFacetId)
             : "";
+        const mapFailure =
+          !showOnboarding && selectedRule
+            ? topicRuleFacetFailure(selectedRule, headerFacetId)
+            : null;
+        const activeFacetRefit = selectedRule
+          ? topicRuleFacetRefit(selectedRule, headerFacetId)
+          : null;
+        const activeLastRefitAt = activeFacetRefit
+          ? activeFacetRefit.lastRefitAt
+          : (selectedRule?.lastRefitAt ?? null);
         return (
           <Page
             headerProps={{
@@ -824,14 +846,26 @@ function TopicsWorkspaceContent({
                 href: "https://langfuse.com/topics",
               },
               className: "@container/topics-header",
-              mobileActionButtons: mapStatus ? (
-                <span
-                  title={mapStatus}
-                  className="ph-no-capture text-muted-foreground block max-w-[50vw] truncate text-sm"
-                >
-                  {mapStatus}
-                </span>
-              ) : undefined,
+              mobileActionButtons:
+                mapStatus || mapFailure ? (
+                  <span className="ph-no-capture flex max-w-[50vw] items-center gap-1.5 text-sm">
+                    {mapStatus && (
+                      <span
+                        title={mapStatus}
+                        className="text-muted-foreground block truncate"
+                      >
+                        {mapStatus}
+                      </span>
+                    )}
+                    {mapFailure && (
+                      <TopicRefitFailureBadge
+                        failure={mapFailure}
+                        lastRefitAt={activeLastRefitAt}
+                        now={now}
+                      />
+                    )}
+                  </span>
+                ) : undefined,
               actionButtonsLeft: showOnboarding ? null : (
                 <div className="flex items-center gap-3">
                   {mapPicker}
@@ -849,6 +883,7 @@ function TopicsWorkspaceContent({
               {!showOnboarding && selectedRule && (
                 <TopicMapStrip.Rule
                   rule={selectedRule}
+                  facetId={headerFacetId}
                   now={now}
                   mapShown={mapShown}
                   controls={viewControls}

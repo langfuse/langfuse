@@ -48,15 +48,18 @@ vi.mock("@langfuse/shared/src/server", async (importOriginal) => ({
 vi.mock("@langfuse/shared/src/db", () => ({
   prisma: { project: { findFirst: state.project } },
 }));
-vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
-  topicMessages: (
-    await importOriginal<typeof import("@langfuse/shared/topics/server")>()
-  ).topicMessages,
-  generateTopicText: (...args: unknown[]) => state.call(...args),
-  generateTopicEmbeddings: (...args: unknown[]) => state.embed(...args),
-  getTopicTextResponseMetadata: (error: unknown) =>
-    state.responseMetadata(error),
-}));
+vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@langfuse/shared/topics/server")>();
+  return {
+    topicMessages: actual.topicMessages,
+    TOPICS_REASONING_OUTPUT_TOKENS: actual.TOPICS_REASONING_OUTPUT_TOKENS,
+    generateTopicText: (...args: unknown[]) => state.call(...args),
+    generateTopicEmbeddings: (...args: unknown[]) => state.embed(...args),
+    getTopicTextResponseMetadata: (error: unknown) =>
+      state.responseMetadata(error),
+  };
+});
 
 // Token counters only; every call also records call and request-byte counters.
 const tokenCalls = () =>
@@ -622,7 +625,57 @@ describe("Topics naming boundary", () => {
     ]);
   });
 
-  it("does not ask again when truncated naming output fails validation", async () => {
+  it("retries once with larger token budget and repair prompt when truncated naming output fails validation", async () => {
+    const rejection = Object.assign(
+      new Error("No object generated: could not parse the response."),
+      { name: "AI_NoObjectGeneratedError", text: '{"name":"Invoice' },
+    );
+    state.responseMetadata.mockImplementation((error) =>
+      error === rejection
+        ? {
+            "langfuse.topics.response.finish_reason": "length",
+            "langfuse.topics.response.raw_finish_reason": "max_tokens",
+          }
+        : undefined,
+    );
+    state.call
+      .mockImplementationOnce(async ({ onFailedResponseUsage }) => {
+        await onFailedResponseUsage({
+          usageDetails: { input: 100, output: 1000 },
+          providedCostDetails: {},
+        });
+        throw rejection;
+      })
+      .mockResolvedValueOnce({
+        output: {
+          name: "Invoice assistance",
+          description: "Invoice requests.",
+          evidenceSummaryIds: ["m1"],
+        },
+        usage: { inputTokens: 120, outputTokens: 35 },
+        usageDetails: { input: 120, output: 35 },
+        providedCostDetails: {},
+      });
+
+    const result = await nameTopicGroup(topicsModels(), evidence);
+    expect(result.output).toEqual({
+      name: "Invoice assistance",
+      description: "Invoice requests.",
+      evidenceSummaryIds: ["m1"],
+    });
+    expect(state.call).toHaveBeenCalledTimes(2);
+    expect(state.call.mock.calls[0][0].maxOutputTokens).toBe(1000);
+    expect(state.call.mock.calls[1][0].maxOutputTokens).toBe(4096);
+    expect(
+      state.call.mock.calls[1][0].system
+        .map((part: { text: string }) => part.text)
+        .join("\n"),
+    ).toMatch(/cut off/i);
+    expect(state.onCost).toHaveBeenCalledTimes(2);
+    expect(logger.warn).toHaveBeenCalledOnce();
+  });
+
+  it("stops after one retry when truncated naming output still fails", async () => {
     const rejection = Object.assign(
       new Error("No object generated: could not parse the response."),
       { name: "AI_NoObjectGeneratedError", text: '{"name":"Invoice' },
@@ -646,9 +699,10 @@ describe("Topics naming boundary", () => {
     await expect(
       nameTopicGroup(topicsModels(), evidence),
     ).rejects.toMatchObject({ reason: "invalid_output" });
-    expect(state.call).toHaveBeenCalledOnce();
-    expect(state.onCost).toHaveBeenCalledOnce();
-    expect(logger.warn).toHaveBeenCalledOnce();
+    expect(state.call).toHaveBeenCalledTimes(2);
+    expect(state.call.mock.calls[1][0].maxOutputTokens).toBe(4096);
+    expect(state.onCost).toHaveBeenCalledTimes(2);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
   });
 
   it.each([
