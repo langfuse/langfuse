@@ -7,14 +7,14 @@ import {
   createTopicRun,
   enqueueTopicRuleRefit,
   getAllEnabledTopicsModels,
+  nightlyRefitSlot,
   saveTopicRule,
   writeTopicSummaries,
 } from "@langfuse/shared/topics/server";
 import { recordIncrement } from "@langfuse/shared/src/server";
 import { clickhouseClient } from "@langfuse/shared/src/server/clickhouse";
 import { prisma } from "@langfuse/shared/src/db";
-import { nightlyRefitSlot, scheduleNightlyTopicRefits } from "./nightlyRefit";
-import { env } from "../../env";
+import { scheduleNightlyTopicRefits } from "./nightlyRefit";
 
 // The refit's queue handoff and model settings are not under test; its run rows are.
 vi.mock("@langfuse/shared/topics/server", async (importOriginal) => ({
@@ -213,7 +213,6 @@ describe("nightly Topics refits against storage", () => {
     const slot = nightlyRefitSlot(
       projectId,
       new Date(Date.now() + 86_400_000),
-      env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC,
     );
     await prisma.topicClusteringRun.update({
       where: { id: refresh.id },
@@ -264,7 +263,6 @@ describe("nightly Topics refits against storage", () => {
     const slot = nightlyRefitSlot(
       projectId,
       new Date(Date.now() + 86_400_000),
-      env.LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC,
     );
     await prisma.topicClusteringRun.update({
       where: { id: open.id },

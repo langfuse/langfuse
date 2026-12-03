@@ -23,6 +23,7 @@ import {
   getTopicsModels,
   listTopicAnalysisExecutions,
   listTopicRules,
+  nightlyRefitSlot,
   readTopicExecutionSummary,
   topicAnalysisCohort,
 } from "@langfuse/shared/topics/server";
@@ -52,10 +53,13 @@ export async function topicMapsOverview(projectId: string) {
     projectId,
     rules.map((rule) => rule.id),
   );
+  // The project's latest nightly slot; its time of day repeats every day.
+  const dailyRefitAt = nightlyRefitSlot(projectId, new Date()).toISOString();
   return {
     rules: rules.map((rule, index) => ({
       ...rule,
       lastRefitAt: refits.get(rule.id)?.toISOString() ?? null,
+      dailyRefitAt,
       refresh: refreshes[index],
     })),
     analyses: executions.filter(isAnalysis).map((execution) => ({
