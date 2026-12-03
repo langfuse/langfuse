@@ -356,7 +356,7 @@ function ChartLoadingStateContent({
         }
         <div
           aria-hidden="true"
-          className="bg-background/80 pointer-events-none absolute inset-0 flex items-center justify-center backdrop-blur-xs"
+          className="bg-surface/80 pointer-events-none absolute inset-0 flex items-center justify-center backdrop-blur-xs"
         >
           <Spinner size="sm" />
         </div>
