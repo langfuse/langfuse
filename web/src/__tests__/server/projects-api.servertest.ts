@@ -22,6 +22,7 @@ import { createMocks } from "node-mocks-http";
 import projectApiKeysHandler from "@/src/pages/api/public/projects/[projectId]/apiKeys";
 import projectApiKeyHandler from "@/src/pages/api/public/projects/[projectId]/apiKeys/[apiKeyId]";
 import projectByIdHandler from "@/src/pages/api/public/projects/[projectId]";
+import projectsHandler from "@/src/pages/api/public/projects";
 import { authenticator } from "@/src/features/apiKey/authenticator";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import {
@@ -466,6 +467,38 @@ describe("Projects API", () => {
       expect(project?.retentionDays).toBe(0);
     });
 
+    it("records an audit log for the created project", async () => {
+      const uniqueProjectName = `Test Project ${randomUUID().substring(0, 8)}`;
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "POST",
+        headers: {
+          authorization: createBasicAuthHeader(orgApiKey, orgSecretKey),
+        },
+        body: { name: uniqueProjectName, retention: 7 },
+      });
+
+      await projectsHandler(req, res);
+      expect(res._getStatusCode()).toBe(201);
+      const createdProjectId = res._getJSONData().id;
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          resourceType: "project",
+          resourceId: createdProjectId,
+          action: "create",
+        },
+      });
+      expect(audit).toMatchObject({
+        apiKeyId: orgApiKeyId,
+        orgId: "seed-org-id",
+        projectId: createdProjectId,
+      });
+      expect(JSON.parse(audit.after ?? "null")).toMatchObject({
+        name: uniqueProjectName,
+        retentionDays: 7,
+      });
+    });
+
     it("should validate retention days", async () => {
       const uniqueProjectName = `Test Project ${randomUUID().substring(0, 8)}`;
 
@@ -617,6 +650,44 @@ describe("Projects API", () => {
       expect(project).not.toBeNull();
       expect(project?.name).toBe("Updated Project Name");
       expect(project?.retentionDays).toBe(7);
+    });
+
+    it("records an audit log with the previous retention", async () => {
+      await prisma.project.update({
+        where: { id: testProjectId },
+        data: { retentionDays: 10 },
+      });
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+        method: "PUT",
+        query: { projectId: testProjectId },
+        headers: {
+          authorization: createBasicAuthHeader(orgApiKey, orgSecretKey),
+        },
+        body: { name: "Updated Project Name", retention: 30 },
+      });
+
+      await projectByIdHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: {
+          projectId: testProjectId,
+          resourceType: "project",
+          resourceId: testProjectId,
+          action: "update",
+        },
+      });
+      expect(audit).toMatchObject({
+        apiKeyId: orgApiKeyId,
+        orgId: "seed-org-id",
+      });
+      expect(JSON.parse(audit.before ?? "null")).toMatchObject({
+        retentionDays: 10,
+      });
+      expect(JSON.parse(audit.after ?? "null")).toMatchObject({
+        name: "Updated Project Name",
+        retentionDays: 30,
+      });
     });
 
     it("should validate retention days on update", async () => {
