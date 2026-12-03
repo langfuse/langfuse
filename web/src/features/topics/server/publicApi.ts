@@ -956,7 +956,7 @@ function topicListWindow(
   const [only] = targets;
   if (targets.length === 1 && only.mapKind === "snapshot")
     return only.execution.input.timeRange;
-  return resolveWindow();
+  return targets.some(isLiveTarget) ? resolveWindow() : null;
 }
 
 async function loadPublicTopics(params: TopicsRequest) {
@@ -1575,7 +1575,12 @@ async function resolveResultWindow(params: {
         allowedValues: params.targets.map((target) => target.mapId),
       },
     });
-  return [...windows.values()][0] ?? empty ?? liveWindow();
+  if (windows.size > 0) return [...windows.values()][0];
+  if (empty) return empty;
+  if (params.targets.some(isLiveTarget)) return liveWindow();
+  // No live map matched: read nothing rather than apply the live window's cap.
+  const at = params.fromTimestamp ?? params.toTimestamp ?? new Date();
+  return { from: at, to: at };
 }
 
 async function prepareResultList(

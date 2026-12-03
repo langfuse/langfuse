@@ -912,6 +912,29 @@ describe("unstable Topics public API", () => {
     });
     expect(summaries.window).toEqual(clippedWindow);
 
+    // A snapshot scope matching nothing reads nothing, without the live window's cap.
+    const missing = { mapName: "missing", plan: null, limit: 10 };
+    await expect(
+      listPublicTopicSummaries({
+        projectId,
+        ...missing,
+        orderBy: "timestamp.desc",
+        truncateSummaries: false,
+        fromTimestamp: new Date("2026-08-01T00:00:00Z"),
+      }),
+    ).resolves.toMatchObject({ data: [] });
+    expect(
+      (
+        await listPublicTopics({
+          projectId,
+          mapName: "missing",
+          orderBy: "traceCount.desc",
+          page: 1,
+          limit: 50,
+        })
+      ).window,
+    ).toBeNull();
+
     // A failed run's partial topics stay hidden, without hydrating its definitions.
     mocks.getTopicRunRows.mockResolvedValue([
       { ...runRow(issuesRun), status: "failed" },
