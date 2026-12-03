@@ -191,14 +191,13 @@ The `@repo/no-restricted-clickhouse-imports` rule enforces this. In `web/src`, `
 - the legacy query builders (`queries/clickhouse-sql/*`): use the query AST;
 - the executor (`queryClickhouse*`, `commandClickhouse`, `clickhouseClient`, `ClickHouseClientManager`) outside the executor layer, shared repositories included.
 
-The AST compiles to SQL and still runs through `queryClickhouse`, so a new AST read needs one disable on that import. Give it the reason `runs query-AST output` and have a human reviewer approve it. A new raw-SQL read needs explicit human approval too, and is the exception.
+Run the compiled query with `queryClickhouseAst`. The rule does not flag it, so a new AST read needs no disable. It accepts only what `compileClickhouseQuery` returns: raw SQL, a hand-built `{ sql, params }` and a copy with swapped binds fail `tsc`, and throw at runtime. A new raw-SQL read needs a disable on its `queryClickhouse` import and explicit human approval, and is the exception.
 
 ```typescript
 // packages/shared/src/server/repositories/<feature>.ts
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs query-AST output
-import { queryClickhouse } from "./clickhouse";
+import { queryClickhouseAst } from "./clickhouseAst";
 
 export const getObservationNames = async (props: {
   projectId: string;
@@ -213,11 +212,10 @@ export const getObservationNames = async (props: {
     );
 
   // Injects `project_id = {projectId}` into every tenanted relation.
-  const { sql, params } = compileClickhouseQuery(query, props.projectId);
+  const compiled = compileClickhouseQuery(query, props.projectId);
 
-  return queryClickhouse<{ name: string }>({
-    query: sql,
-    params,
+  return queryClickhouseAst<{ name: string }>({
+    compiled,
     tags: {
       projectId: props.projectId,
       route: "observations.getObservationNames",

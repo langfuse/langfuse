@@ -35,10 +35,56 @@ import {
 } from "./tenancy";
 import { validateTypeCompatibility } from "./typecheck";
 
-export type CompiledClickhouseQuery = {
-  sql: string;
-  params: Record<string, unknown>;
-};
+/**
+ * Builds a {@link CompiledClickhouseQuery} past its private constructor. Kept
+ * module-private so only {@link compileClickhouseQuery} can produce one.
+ */
+let mintCompiledQuery: (
+  sql: string,
+  params: Record<string, unknown>,
+) => CompiledClickhouseQuery;
+
+/**
+ * SQL and binds of one select that ran every compiler pass. Only
+ * {@link compileClickhouseQuery} creates one: the constructor is private and
+ * the `#compiled` field makes the type nominal, so `queryClickhouseAst`
+ * accepts its result but rejects a `{ sql, params }` literal and a spread copy
+ * with swapped binds (`{ ...compiled, params }`). The instance and its binds
+ * are frozen, so the SQL or a bind cannot be swapped in place either.
+ */
+export class CompiledClickhouseQuery {
+  readonly #compiled = true;
+
+  private constructor(
+    readonly sql: string,
+    readonly params: Readonly<Record<string, unknown>>,
+  ) {}
+
+  static {
+    mintCompiledQuery = (sql, params) => {
+      const query = new CompiledClickhouseQuery(
+        sql,
+        Object.freeze({ ...params }),
+      );
+      Object.freeze(query);
+      return query;
+    };
+  }
+
+  /**
+   * Whether `value` came from {@link compileClickhouseQuery}: the runtime
+   * form of the type check, for callers past an `any` boundary. A spread copy
+   * or a plain `{ sql, params }` has no `#compiled` and fails it.
+   */
+  static isCompiled(value: unknown): value is CompiledClickhouseQuery {
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      #compiled in value &&
+      value.#compiled
+    );
+  }
+}
 
 /**
  * Anything Kysely will give us a SelectQueryNode for, including plugin-wrapped
@@ -78,10 +124,7 @@ export function compileClickhouseQuery(
   const stamped = applyCompilerPasses(query, projectId);
   const compiler = new ClickHouseQueryCompiler(paramPrefix);
   const compiled = compiler.compileQuery(stamped, createQueryId());
-  return {
-    sql: compiled.sql,
-    params: { ...compiler.namedParameters },
-  };
+  return mintCompiledQuery(compiled.sql, compiler.namedParameters);
 }
 
 /**
@@ -121,7 +164,9 @@ function applyCompilerPasses(
 }
 
 /** A WHERE condition's SQL text, its binds, and the events table it needs. */
-export type CompiledCondition = CompiledClickhouseQuery & {
+export type CompiledCondition = {
+  sql: string;
+  params: Record<string, unknown>;
   /** Routing sent a logical `events` relation of the select to `events_full`. */
   requiresEventsFull: boolean;
 };

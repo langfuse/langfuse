@@ -45,6 +45,7 @@ import {
   parseClickhouseUTCDateTimeFormat,
   clickhouseCompliantRandomCharacters,
 } from "./clickhouse";
+import { queryClickhouseAst } from "./clickhouseAst";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   FilterList,
@@ -558,14 +559,13 @@ export const getScoresForExperimentItems = async (
     projectId,
   );
 
-  const rows = await queryClickhouse<
+  const rows = await queryClickhouseAst<
     Omit<ScoreRecordReadType, "metadata"> & {
       has_metadata: 0 | 1;
       experiment_id: string;
     }
   >({
-    query: compiled.sql,
-    params: compiled.params,
+    compiled,
     tags: { projectId, route: "scores.getScoresForExperimentItems" },
     preferredClickhouseService: "EventsReadOnly",
   });

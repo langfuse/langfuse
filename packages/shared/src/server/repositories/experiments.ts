@@ -57,6 +57,7 @@ import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "../repositories/clickhouse";
+import { queryClickhouseAst } from "./clickhouseAst";
 import { experimentItemsTableNativeUiColumnDefinitions } from "../tableMappings/mapExperimentItemsTable";
 import {
   experimentPreAggCols,
@@ -394,11 +395,10 @@ export const getExperimentMetricsFromEvents = async (props: {
     .where("e.experiment_id", "in", experimentIds)
     .where("e.experiment_id", "!=", literal(""))
     .groupBy(["e.project_id", "e.experiment_id"]);
-  const { sql: query, params } = compileClickhouseQuery(builder, projectId);
+  const compiled = compileClickhouseQuery(builder, projectId);
 
-  const res = await queryClickhouse<ExperimentMetricsReturnType>({
-    query,
-    params,
+  const res = await queryClickhouseAst<ExperimentMetricsReturnType>({
+    compiled,
     tags: { projectId },
     preferredClickhouseService: "EventsReadOnly",
   });
@@ -428,14 +428,10 @@ export const getExperimentsStartTime = async (props: {
     )
     .where("e.experiment_id", "in", props.experimentIds)
     .where("e.experiment_id", "!=", literal(""));
-  const { sql: query, params } = compileClickhouseQuery(
-    builder,
-    props.projectId,
-  );
+  const compiled = compileClickhouseQuery(builder, props.projectId);
 
-  const [row] = await queryClickhouse<{ start_time: string | null }>({
-    query,
-    params,
+  const [row] = await queryClickhouseAst<{ start_time: string | null }>({
+    compiled,
     tags: {
       projectId: props.projectId,
       route: "experiments.getExperimentsStartTime",

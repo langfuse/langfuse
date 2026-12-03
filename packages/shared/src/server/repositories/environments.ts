@@ -3,8 +3,7 @@ import { env } from "../../env";
 import { compileClickhouseQuery } from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import { literal } from "../query-ast/extensions";
-// oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- runs query-AST output
-import { queryClickhouse } from "./clickhouse";
+import { queryClickhouseAst } from "./clickhouseAst";
 
 export type EnvironmentFilterProps = {
   projectId: string;
@@ -69,17 +68,17 @@ export const getEnvironmentsForProject = async (
   // The events read may route to a dedicated ClickHouse service
   // (CLICKHOUSE_EVENTS_READ_ONLY_URL) while scores always read the primary, so
   // the two cannot share one query.
-  const tracingEnvironmentsPromise = queryClickhouse<{ environment: string }>({
-    query: tracing.sql,
-    params: tracing.params,
+  const tracingEnvironmentsPromise = queryClickhouseAst<{
+    environment: string;
+  }>({
+    compiled: tracing,
     tags: { projectId, route: "environments.getEnvironmentsForProject" },
     preferredClickhouseService:
       writeMode === "legacy" ? "ReadOnly" : "EventsReadOnly",
   });
 
-  const scoreEnvironmentsPromise = queryClickhouse<{ environment: string }>({
-    query: scores.sql,
-    params: scores.params,
+  const scoreEnvironmentsPromise = queryClickhouseAst<{ environment: string }>({
+    compiled: scores,
     tags: { projectId, route: "environments.getEnvironmentsForProject" },
     preferredClickhouseService: "ReadOnly",
   });

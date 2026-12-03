@@ -64,11 +64,17 @@ must carry the `.golden.test.ts` suffix to run there.
 
 ## Using it
 
-- **Compile only through `compileClickhouseQuery(query, projectId)`.** It is
-  the one supported path from a builder to `{ sql, params }`; the repository
-  layer hands that to `queryClickhouse`. `projectId` is required — omitting it
-  is a compile-time type error and an empty one throws. There is no
-  multi-project scope: a query reads one project.
+- **Compile only through `compileClickhouseQuery(query, projectId)`.** It is the one supported path from a builder to a `CompiledClickhouseQuery` (a frozen `{ sql, params }`). The repository layer runs it with `queryClickhouseAst`, which accepts nothing else, so a repository read needs no lint disable. `projectId` is required — omitting it is a compile-time type error and an empty one throws. There is no multi-project scope: a query reads one project.
+
+  ```typescript
+  const compiled = compileClickhouseQuery(query, projectId);
+  const rows = await queryClickhouseAst<{ environment: string }>({
+    compiled,
+    tags: { projectId, route: "environments.getEnvironmentsForProject" },
+    preferredClickhouseService: "ReadOnly",
+  });
+  ```
+
 - **Never filter `project_id` yourself.** The compile step injects
   `project_id = {projectId}` into every tenanted relation, so call sites pass
   only `projectId` (see `../repositories/environments.ts`).
@@ -272,12 +278,7 @@ not patched.
 
 ### Kysely never runs — it only compiles
 
-`getClickhouseKysely()` returns a `Kysely` instance wired to a `DummyDriver`
-with SQLite adapter/introspector stand-ins (`dialect.ts`). Nothing ever
-connects or executes. The only supported output path is
-`compileClickhouseQuery(query, projectId)` → `{ sql, params }`, which the
-repository layer hands to `queryClickhouse`. Do **not** call `.execute()` / `.compile()`
-directly: the compiler refuses any tree that did not go through the tenancy pass.
+`getClickhouseKysely()` returns a `Kysely` instance wired to a `DummyDriver` with SQLite adapter/introspector stand-ins (`dialect.ts`). Nothing ever connects or executes. The only supported output path is `compileClickhouseQuery(query, projectId)` → `{ sql, params }`, which the repository layer runs with `queryClickhouseAst`. A caller that embeds the compiled SQL in a larger raw query instead destructures `{ sql, params }` into it and runs the whole query with a raw executor (`queryClickhouse`); pass a `paramPrefix` so the binds don't collide. Do **not** call `.execute()` / `.compile()` directly: the compiler refuses any tree that did not go through the tenancy pass.
 
 ### Tenancy injection — how the choke point works
 

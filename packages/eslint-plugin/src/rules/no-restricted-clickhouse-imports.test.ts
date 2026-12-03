@@ -50,6 +50,11 @@ ruleTester.run("no-restricted-clickhouse-imports", rule, {
       code: `import { clickhouseClient } from "../clickhouse/client";`,
     },
     {
+      filename:
+        "/repo/packages/shared/src/server/repositories/clickhouseAst.ts",
+      code: `import { queryClickhouse } from "./clickhouse";`,
+    },
+    {
       filename: "/repo/packages/shared/src/server/index.ts",
       code: `export * from "./repositories/clickhouse";`,
     },

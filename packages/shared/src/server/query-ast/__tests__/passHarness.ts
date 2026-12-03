@@ -11,7 +11,7 @@ import {
   type RootOperationNode,
 } from "kysely";
 
-import type { ClickhouseCompilable, CompiledClickhouseQuery } from "../compile";
+import type { ClickhouseCompilable } from "../compile";
 import { ClickHouseQueryCompiler } from "../compiler";
 import { getClickhouseKysely } from "../dialect";
 import { stampCompiledTree, TenancyInjectionPlugin } from "../tenancy";
@@ -30,9 +30,10 @@ export function applyPassOnly(
  * tenancy pass stamped, so this carries over the stamp of a throwaway tree
  * the tenancy pass stamped; no tenancy scope is added to `node`.
  */
-export function renderPassOutput(
-  node: RootOperationNode,
-): CompiledClickhouseQuery {
+export function renderPassOutput(node: RootOperationNode): {
+  sql: string;
+  params: Record<string, unknown>;
+} {
   const compiler = new ClickHouseQueryCompiler();
   const { sql } = compiler.compileQuery(
     stampCompiledTree(tenancyStampedRoot(), node),

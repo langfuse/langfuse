@@ -8,9 +8,9 @@ import { createRule } from "../util.js";
 const legacyBuilderPath =
   /^packages\/shared\/src\/server\/queries\/clickhouse-sql(\/|$)/;
 
-/** modules that define or re-export the raw ClickHouse SQL entry points, i.e. the executor layer */
+/** modules that define or re-export the ClickHouse executors, i.e. the executor layer; `repositories/clickhouseAst` wraps the raw executor for query-AST output */
 const rawSqlModulePath =
-  /^packages\/shared\/src\/server(\/index|\/clickhouse(\/index|\/client)?|\/repositories\/clickhouse)?$/;
+  /^packages\/shared\/src\/server(\/index|\/clickhouse(\/index|\/client)?|\/repositories\/clickhouse(Ast)?)?$/;
 
 const sharedServerPath = /^packages\/shared\/src\/server(\/|$)/;
 
@@ -45,7 +45,7 @@ const rule = createRule<[], Reason>({
     },
     messages: {
       rawSql:
-        "Raw ClickHouse SQL is not allowed in new code. Read through an existing repository function. Query-AST output runs through the shared executor, which needs an approved disable.",
+        "Raw ClickHouse SQL is not allowed in new code. Read through an existing repository function, or build the read with the query AST and run it with `queryClickhouseAst`.",
       builder:
         "The legacy ClickHouse query builders are not allowed in new code. Use the query AST instead.",
       dynamic:
