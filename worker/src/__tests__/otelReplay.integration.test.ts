@@ -1625,6 +1625,11 @@ describe(
       ["2025-10-01\t08:45:26", localCompletionDate, null],
       ["2025-10-01\n08:45:26", localCompletionDate, null],
       ["2025-10-0108:45:26", null, null],
+      [
+        "2025-10-01 08:45:26.123456",
+        "2025-10-01 08:45:26.123456",
+        "2025-10-01 08:45:26.123456",
+      ],
       // Epoch seconds are not a date string, also when JSON parsing turns them into a number.
       ["1796280312", null, null],
     ] as const)(
@@ -1654,7 +1659,14 @@ describe(
         });
         for (const result of Object.values(comparison)) {
           expect(result.storedRows).toHaveLength(2);
-          expect(result.legacyRows?.observations).toHaveLength(2);
+          // The legacy tables keep both spans, and the same instant in milliseconds.
+          const legacyRows = new Map(
+            result.legacyRows?.observations?.map((row) => [row.id, row]),
+          );
+          expect(legacyRows.size).toBe(2);
+          expect(
+            legacyRows.get(FIRST_SPAN_ID)?.completion_start_time ?? null,
+          ).toBe(expectedTs?.slice(0, 23) ?? null);
           const rows = new Map(
             result.storedRows.map((row) => [row.span_id, row]),
           );

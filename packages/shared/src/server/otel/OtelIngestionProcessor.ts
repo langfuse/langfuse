@@ -48,7 +48,10 @@ import {
   hasUnstorableYear,
 } from "./utils";
 import { stringDateTime } from "../ingestion/types";
-import { convertDateToClickhouseDateTime } from "../clickhouse/client";
+import {
+  CLICKHOUSE_DATETIME_STRING,
+  convertDateToClickhouseDateTime,
+} from "../clickhouse/client";
 import { isNullOrUndefined } from "../../utils/isNullOrUndefined";
 import { defineOwnValue } from "../../utils/objects";
 
@@ -1354,9 +1357,8 @@ export class OtelIngestionProcessor {
       startTime: startTimeISO,
       endTime: endTimeISO,
       environment: this.extractEnvironment(attributes, resourceAttributes),
-      completionStartTime: this.extractCompletionStartTime(
-        attributes,
-        startTimeISO,
+      completionStartTime: OtelIngestionProcessor.toIsoDateTime(
+        this.extractCompletionStartTime(attributes, startTimeISO),
       ),
       metadata: normalizedToolMetadata.metadata,
       level,
@@ -3656,9 +3658,9 @@ export class OtelIngestionProcessor {
   }
 
   /**
-   * The reported completion start time as an ISO date-time, or null when the
-   * attribute is not a date string. A number is not a date, also when it
-   * arrives as text: epoch seconds read as a `Date` would land in January 1970.
+   * The reported completion start time as written, or null when the attribute
+   * is not a date string. A number is not a date, also when it arrives as
+   * text: epoch seconds read as a `Date` would land in January 1970.
    */
   private static readCompletionStartTime(value: unknown): string | null {
     if (typeof value !== "string") return null;
@@ -3673,17 +3675,24 @@ export class OtelIngestionProcessor {
       // Not JSON: the value is the date string itself.
     }
 
-    return OtelIngestionProcessor.toIsoDateTime(text);
+    return isValidDateString(text) ? text : null;
   }
 
   /**
-   * A date string in the form the ingestion schema accepts. An ISO date-time
-   * is kept as written, with its offset and precision; any other date string,
-   * such as a date without a time, is rewritten as the same instant in UTC.
+   * A date string as the ISO date-time the legacy ingestion schema requires,
+   * naming the instant the events table stores for the same text. That table
+   * takes text shaped like a ClickHouse datetime ("2025-10-01 08:45:26") as
+   * written, so it is UTC unless it carries an offset; `Date` reads the rest.
    */
-  private static toIsoDateTime(value: string): string | null {
-    if (stringDateTime.safeParse(value).success) return value;
-    if (!isValidDateString(value)) return null;
+  private static toIsoDateTime(value: string | null): string | null {
+    if (value === null || stringDateTime.safeParse(value).success) return value;
+
+    if (CLICKHOUSE_DATETIME_STRING.test(value)) {
+      const withSeparator = value.replace(" ", "T");
+      for (const candidate of [withSeparator, `${withSeparator}Z`]) {
+        if (stringDateTime.safeParse(candidate).success) return candidate;
+      }
+    }
     return new Date(value).toISOString();
   }
 
