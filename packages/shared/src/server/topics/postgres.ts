@@ -492,6 +492,17 @@ export async function getTopicRuns(
   return hydrateRuns(projectId, rows);
 }
 
+/** Runs without their topic definitions, for listings that show only topic counts. */
+export async function getTopicRunRows(
+  projectId: string,
+  ids: string[],
+): Promise<RunRow[]> {
+  if (ids.length === 0) return [];
+  return prisma.topicClusteringRun.findMany({
+    where: { projectId, id: { in: ids } },
+  });
+}
+
 // Higher facet versions win; a late-finishing older run cannot replace a newer map.
 const servingMapOrder = [
   { facetVersion: "desc" },

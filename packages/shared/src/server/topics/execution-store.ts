@@ -264,14 +264,17 @@ export async function listTopicExecutions(
   return batches.map(summaryResult);
 }
 
-/** One-off analysis executions, newest first; each rerun is its own execution. */
+/** One-off analysis executions, newest first; each rerun is its own execution. Without ids, the newest 200. */
 export async function listTopicAnalysisExecutions(
   projectId: string,
+  executionIds?: string[],
 ): Promise<TopicExecutionSummary[]> {
   topicIdSchema.parse(projectId);
+  if (executionIds?.length === 0) return [];
   const batches = await prisma.batchAction.findMany({
     where: {
       projectId,
+      ...(executionIds ? { id: { in: executionIds } } : {}),
       actionType: TOPICS_ACTION,
       config: {
         path: ["inputSettings", "analysis", "seed"],
@@ -279,7 +282,7 @@ export async function listTopicAnalysisExecutions(
       },
     },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: executionIds ? undefined : 200,
   });
   return batches.map(summaryResult);
 }

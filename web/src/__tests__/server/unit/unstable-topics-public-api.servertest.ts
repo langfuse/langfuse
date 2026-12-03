@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   readTopicExecutionSummary: vi.fn(),
   getCurrentTopicMapRows: vi.fn(),
   getTopicRuns: vi.fn(),
+  getTopicRunRows: vi.fn(),
   getTopicTraceUnitTimeRange: vi.fn(),
 }));
 vi.mock("@langfuse/shared/topics/server", () => mocks);
@@ -93,6 +94,13 @@ const oldRun = {
   id: "run-1",
   topics: [definition("retired", "Retired topic", "run-1")],
 };
+
+// The stored row: topic ids without definitions.
+const runRow = ({ topics, finishedAt, ...run }: typeof issuesRun) => ({
+  ...run,
+  finishedAt: new Date(finishedAt),
+  topicVersionIds: topics.map(({ topicVersionId }) => topicVersionId),
+});
 
 const makeRule = (overrides: Record<string, unknown> = {}) => ({
   id: "rule-1",
@@ -182,8 +190,9 @@ describe("unstable Topics public API", () => {
     mocks.getTopicRuns.mockImplementation(async (_, ids: string[]) =>
       [oldRun, issuesRun].filter((run) => ids.includes(run.id)),
     );
+    mocks.getTopicRunRows.mockResolvedValue([]);
     mocks.getCurrentTopicMapRows.mockResolvedValue([
-      { ruleId: "rule-1", run: issuesRun },
+      { ruleId: "rule-1", run: runRow(issuesRun) },
     ]);
     readers.getTopicResultCounts.mockImplementation(async ({ facets }) =>
       facets.map(
@@ -281,6 +290,9 @@ describe("unstable Topics public API", () => {
         ],
       },
     ]);
+
+    // A missing definition cannot fail the listing: it reads none.
+    expect(mocks.getTopicRuns).not.toHaveBeenCalled();
 
     const onlySnapshots = await listPublicTopicMaps({
       projectId,
@@ -425,7 +437,15 @@ describe("unstable Topics public API", () => {
     expect(readers.getTopicResultCounts).toHaveBeenCalledExactlyOnceWith({
       projectId,
       window: { from: window.fromTimestamp, to: window.toTimestamp },
-      facets: [{ facetId: "issues", version: 2, runId: issuesRun.id }],
+      // A single live map is rule-scoped too: snapshots summarize its facets as well.
+      facets: [
+        {
+          facetId: "issues",
+          version: 2,
+          runId: issuesRun.id,
+          ruleId: "rule-1",
+        },
+      ],
     });
     expect(result.window).toEqual({
       from: window.fromTimestamp,
@@ -794,6 +814,39 @@ describe("unstable Topics public API", () => {
       inCurrentMap: true,
       window: snap1Window,
     });
+  });
+
+  it("resolves a named snapshot outside the newest 200 and clips it to a single bound", async () => {
+    const snap = makeSnapshot("exec-old", "Old review", { runId: "run-2" });
+    // The listing no longer holds it; only the by-id read does.
+    mocks.listTopicAnalysisExecutions.mockImplementation(
+      async (_, ids?: string[]) => (ids?.includes("exec-old") ? [snap] : []),
+    );
+    const read = (bounds: { fromTimestamp?: Date; toTimestamp?: Date }) =>
+      listPublicTopics({
+        projectId,
+        mapId: "snap_exec-old",
+        ...bounds,
+        orderBy: "traceCount.desc",
+        page: 1,
+        limit: 50,
+      });
+
+    const clipped = await read({
+      fromTimestamp: new Date("2026-09-05T00:00:00Z"),
+    });
+    const clippedWindow = {
+      from: new Date("2026-09-05T00:00:00Z"),
+      to: new Date("2026-09-08T00:00:00Z"),
+    };
+    expect(clipped.window).toEqual(clippedWindow);
+    expect(clipped.data.map(({ stableId }) => stableId)).toContain("timeouts");
+
+    // A bound outside the snapshot matches nothing instead of failing.
+    const outside = await read({
+      toTimestamp: new Date("2026-08-01T00:00:00Z"),
+    });
+    expect(outside).toMatchObject({ window: null, facets: [], data: [] });
   });
 
   it("rejects windows longer than 30 days", async () => {
