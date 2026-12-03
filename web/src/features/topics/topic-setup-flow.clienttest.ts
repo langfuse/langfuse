@@ -10,6 +10,7 @@ import {
   setupWaitMinutes,
   topicConnectionCaption,
   topicProviderGroups,
+  type TopicSetupConnection,
 } from "./topic-setup-flow";
 
 const connections = [
@@ -17,6 +18,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -68,6 +70,7 @@ it("offers no retired gecko models for Google connections", () => {
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
@@ -77,6 +80,57 @@ it("offers no retired gecko models for Google connections", () => {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers each connection only the embedding models it can serve", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    fields: Partial<TopicSetupConnection> = {},
+  ): TopicSetupConnection => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL: null,
+    customModels: [],
+    withDefaultModels: true,
+    ...fields,
+  });
+  const openAIEmbeddings = [
+    "text-embedding-3-small",
+    "text-embedding-3-large",
+    "text-embedding-ada-002",
+  ];
+  expect(
+    topicProviderGroups(
+      [
+        connection("OpenAI", "openai"),
+        connection("OpenAI EU", "openai", {
+          baseURL: "https://eu.api.openai.com/v1",
+        }),
+        connection("DeepSeek", "openai", {
+          baseURL: "https://api.deepseek.com/v1",
+          customModels: ["deepseek-chat"],
+        }),
+        connection("Gateway", "openai", {
+          baseURL: "https://gateway.example/v1",
+        }),
+        connection("Azure", "azure", {
+          baseURL: "https://acme.openai.azure.com/openai/deployments",
+          customModels: ["prod-embeddings"],
+        }),
+        connection("Anthropic", "anthropic"),
+        connection("TypeSafe", "typesafe", { customModels: ["typesafe-v1"] }),
+      ],
+      "embedding",
+      { provider: "Azure", model: "legacy-embeddings" },
+    ),
+  ).toEqual([
+    ["OpenAI", openAIEmbeddings],
+    ["OpenAI EU", openAIEmbeddings],
+    ["DeepSeek", ["deepseek-chat"]],
+    ["Azure", ["legacy-embeddings", "prod-embeddings"]],
+  ]);
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {
