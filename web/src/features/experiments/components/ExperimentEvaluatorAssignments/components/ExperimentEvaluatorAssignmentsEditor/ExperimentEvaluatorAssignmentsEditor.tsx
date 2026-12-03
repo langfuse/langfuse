@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import { Button } from "@/src/components/ui/button";
 import {
   createRuleSetupStore,
+  findUnreadableAssignments,
   isRuleDraftDirty,
 } from "@/src/features/evals/v2/stores/createRuleSetupStore";
 import { RuleSetupStoreProvider } from "@/src/features/evals/v2/stores/RuleSetupStoreProvider";
@@ -50,9 +51,18 @@ export const ExperimentEvaluatorAssignmentsEditor = forwardRef<
     }),
   );
   const isDirty = useStore(store, isRuleDraftDirty);
+  const unreadableEvaluator = useStore(
+    store,
+    (state) => findUnreadableAssignments(state)[0]?.evaluatorName ?? null,
+  );
 
   const save = async () => {
     if (disabled || !isDirty) return;
+    if (unreadableEvaluator !== null) {
+      throw new Error(
+        `Map every variable of ${unreadableEvaluator} to observation fields before saving.`,
+      );
+    }
 
     const state = store.getState();
     await onSaveAssignments(state.assignments);
@@ -89,7 +99,7 @@ export const ExperimentEvaluatorAssignmentsEditor = forwardRef<
             <Button
               type="button"
               size="sm"
-              disabled={disabled || !isDirty}
+              disabled={disabled || !isDirty || unreadableEvaluator !== null}
               onClick={() => {
                 save().catch(() => {
                   // The mutation displays its error toast and the draft remains dirty.
