@@ -656,6 +656,7 @@ describe("current Topics results with several rules sharing a facet", () => {
       assign(firstOnlySummary, runIds[0], "topic-support"),
       {
         ...assign(resummarizedSummary, runIds[0], "topic-support"),
+        ruleId: ruleIds[0],
         origin: "online",
       },
       {
@@ -731,7 +732,8 @@ describe("current Topics results with several rules sharing a facet", () => {
     expect(result.rows.map((row) => row.traceId)).toContain(resummarized);
   });
 
-  it("counts a fit-sampled summary for the rule whose fit sampled it", async () => {
+  it("counts summaries assigned to the rule's map although their rule_ids lack it", async () => {
+    // A fit-sampled summary and a snapshot re-summary of an online-assigned trace.
     const [counts] = await getTopicResultCounts({
       projectId,
       window: {
@@ -740,7 +742,7 @@ describe("current Topics results with several rules sharing a facet", () => {
       },
       facets: [{ facetId, version: 1, runId: runIds[0], ruleId: ruleIds[0] }],
     });
-    expect(counts).toMatchObject({ total: 1, usable: 1 });
+    expect(counts).toMatchObject({ total: 2, usable: 2 });
   });
 
   it("matches a summary's topic filter in any rule's map", async () => {

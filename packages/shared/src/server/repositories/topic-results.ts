@@ -893,7 +893,7 @@ export async function getTopicResultCounts(input: {
     scopedFacetIds.length > 0 && scopedRuleIds.size > 0
       ? queryClickhouse<SummaryCountRow>({
           ...READ_OPTIONS,
-          // A fit can sample summaries whose `rule_ids` lack its rule; they count as `assignedAny` does.
+          // Fit samples and snapshot re-summaries can lack the rule in `rule_ids`; assigned to its run, they count as `assignedAny` does.
           query: `SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total,
               uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
               uniqCombinedIf(unit_hash, processing_state = 'complete'
@@ -907,7 +907,7 @@ export async function getTopicResultCounts(input: {
             WHERE ${scope("unit_type = 'trace'", "facetIds")}
               AND (has(rule_ids, rule_id) OR (facet_id, unit_hash, rule_id) IN (
                 SELECT facet_id, unit_hash, rule_id FROM topic_assignments
-                WHERE ${scope("trace_id != ''", "facetIds")} AND origin = 'initial'
+                WHERE ${scope("trace_id != ''", "facetIds")}
                   AND clustering_run_id IN {scopedRunIds:Array(String)}))
             GROUP BY facet_id, rule_id`,
           params: {
