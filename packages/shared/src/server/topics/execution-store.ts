@@ -9,18 +9,14 @@ import {
   topicTimeRangeSchema,
   type TopicExecution,
   type TopicExecutionInput,
-  type TopicExecutionSummary,
   type TopicFacetProgress,
-  type TopicManualRunInput,
 } from "../../topics";
 
 export const TOPICS_ACTION = "topics";
 type BatchMetadata = {
-  inputSettings:
-    | TopicManualRunInput
-    | (Omit<TopicExecutionInput, "timeRange"> & {
-        timeRange: { from: string; to: string };
-      });
+  inputSettings: Omit<TopicExecutionInput, "timeRange"> & {
+    timeRange: { from: string; to: string };
+  };
   facets: TopicFacetProgress[];
   phase: string;
   inputHash: string;
@@ -97,19 +93,18 @@ function checkRequest(
 // JSON storage turns time ranges into strings; restore them as dates.
 function storedInput(
   settings: BatchMetadata["inputSettings"],
-): TopicExecutionSummary["input"] {
-  if (settings.operation === "process") return settings;
+): TopicExecutionInput {
   return {
     ...settings,
     timeRange: topicTimeRangeSchema.parse(settings.timeRange),
   };
 }
 
-function summaryResult(row: BatchRow): TopicExecutionSummary {
+function summaryResult(row: BatchRow): TopicExecution {
   const state = batchMetadata(row);
-  const status = (
-    Object.keys(statuses) as TopicExecutionSummary["status"][]
-  ).find((candidate) => statuses[candidate] === row.status);
+  const status = (Object.keys(statuses) as TopicExecution["status"][]).find(
+    (candidate) => statuses[candidate] === row.status,
+  );
   if (!status) throw new Error("Invalid Topics execution status.");
   return {
     id: row.id,
@@ -244,17 +239,17 @@ export async function createTopicExecution(
   return { ...summaryResult(row), input };
 }
 
-export async function readTopicExecutionSummary(
+export async function readTopicExecution(
   projectId: string,
   executionId: string,
-): Promise<TopicExecutionSummary | null> {
+): Promise<TopicExecution | null> {
   const stored = await storedExecution(projectId, executionId);
   return stored ? summaryResult(stored) : null;
 }
 
 export async function listTopicExecutions(
   projectId: string,
-): Promise<TopicExecutionSummary[]> {
+): Promise<TopicExecution[]> {
   topicIdSchema.parse(projectId);
   const batches = await prisma.batchAction.findMany({
     where: { projectId, actionType: TOPICS_ACTION },
@@ -267,7 +262,7 @@ export async function listTopicExecutions(
 /** One-off analysis executions, newest first; each rerun is its own execution. */
 export async function listTopicAnalysisExecutions(
   projectId: string,
-): Promise<TopicExecutionSummary[]> {
+): Promise<TopicExecution[]> {
   topicIdSchema.parse(projectId);
   const batches = await prisma.batchAction.findMany({
     where: {
@@ -286,7 +281,7 @@ export async function listTopicAnalysisExecutions(
 
 export async function writeTopicExecution(
   execution: Pick<
-    TopicExecutionSummary,
+    TopicExecution,
     "id" | "projectId" | "status" | "phase" | "facets" | "error"
   >,
 ): Promise<void> {
@@ -372,7 +367,7 @@ export async function deleteTopicAnalysis(
     await lockExecution(tx, projectId, executionId);
     const row = await storedExecution(projectId, executionId, tx);
     const input = row ? storedInput(batchMetadata(row).inputSettings) : null;
-    if (!row || !input || input.operation !== "update" || !input.analysis)
+    if (!row || !input)
       throw new LangfuseNotFoundError(
         "Topics snapshot not found in this project.",
       );

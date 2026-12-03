@@ -18,11 +18,11 @@ import {
   topicRuleFilterError,
   topicSnapshotSummarizeSchema,
   type TopicCostEstimate,
-  type TopicExecutionSummary,
+  type TopicExecution,
   type TopicFacetRef,
 } from "@langfuse/shared/topics";
 import {
-  readTopicExecutionSummary,
+  readTopicExecution,
   getTopicExecutionCosts,
   getTopicExecutionNamingCosts,
   getTopicRuleMapCosts,
@@ -240,13 +240,12 @@ async function requireFacetVersions(
 }
 
 async function executionWithRecovery(projectId: string, executionId: string) {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
+  const execution = await readTopicExecution(projectId, executionId);
   if (!execution) throw new LangfuseNotFoundError("Execution not found.");
   return recoverExecutionState(execution);
 }
 
-function canResume(execution: TopicExecutionSummary) {
-  if (execution.input.operation === "process") return false;
+function canResume(execution: TopicExecution) {
   return (
     execution.status === "failed" ||
     (execution.status === "completed_with_errors" &&
@@ -256,7 +255,7 @@ function canResume(execution: TopicExecutionSummary) {
   );
 }
 
-async function recoverExecutionState(execution: TopicExecutionSummary) {
+async function recoverExecutionState(execution: TopicExecution) {
   if (
     execution.status === "running" ||
     execution.status === "queued" ||
@@ -290,9 +289,7 @@ async function recoverExecutionState(execution: TopicExecutionSummary) {
         status: "failed" as const,
         phase: "interrupted",
         error:
-          execution.input.operation === "process"
-            ? "The worker stopped before this execution finished."
-            : "The worker stopped before this execution finished. Resume its interrupted stages.",
+          "The worker stopped before this execution finished. Resume its interrupted stages.",
       };
     }
   }
@@ -878,20 +875,14 @@ export const topicsRouter = createTRPCRouter({
         input.projectId,
         input.executionId,
       );
-      if (execution.input.operation === "process")
-        throw new InvalidRequestError(
-          "Manual runs can no longer be resumed. Start a snapshot instead.",
-        );
       if (!canResume(execution))
         throw new InvalidRequestError(
           "Only failed or interrupted executions can be resumed.",
         );
       // A snapshot that never seeded its traces summarizes first, through its setup.
-      const summarizing =
-        execution.input.operation === "update" &&
-        execution.input.analysis?.summarize
-          ? await readTopicSnapshotSummarizing(input.projectId, execution.id)
-          : undefined;
+      const summarizing = execution.input.analysis.summarize
+        ? await readTopicSnapshotSummarizing(input.projectId, execution.id)
+        : undefined;
       if (summarizing !== undefined && !summarizing?.traceIds) {
         if (summarizing)
           await writeTopicSnapshotSummarizing(input.projectId, execution.id, {
