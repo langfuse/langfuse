@@ -125,7 +125,7 @@ describe("widget filter search registry", () => {
         },
       ];
       const retainedText = filterStateToQueryText(retained, {}, registry);
-      if (view === "observations" && version === "v2") {
+      if (version === "v2") {
         expect(retainedText.skippedFilters).toEqual([]);
         const numericResult = planCommit(
           retainedText.text,
@@ -150,7 +150,7 @@ describe("widget filter search registry", () => {
       ).toBe("invalid");
     }
   });
-  it("allows numeric metadata only where the query backend supports it", () => {
+  it("allows numeric metadata on every v2 view with metadata, not on v1", () => {
     const observationColumns = columns("observations");
     expect(
       planCommit(
@@ -172,6 +172,6 @@ describe("widget filter search registry", () => {
         undefined,
         widgetFilterRegistry(columns("scores-numeric"), "scores-numeric", "v2"),
       ).status,
-    ).toBe("invalid");
+    ).toBe("committed");
   });
 });
