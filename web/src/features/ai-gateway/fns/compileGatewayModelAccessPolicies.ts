@@ -14,9 +14,9 @@ type CompiledPolicy = {
  * policy grants no models — every policy must explicitly include what it grants.
  */
 export function compileGatewayModelAccessPolicies(
-  policies: readonly (readonly string[])[] | null,
+  policies: readonly (readonly string[])[] | null | undefined,
 ): (modelSlug: string) => boolean {
-  if (policies === null) return () => true;
+  if (policies == null) return () => true;
 
   const compiled: CompiledPolicy[] = [];
   for (const patterns of policies) {
