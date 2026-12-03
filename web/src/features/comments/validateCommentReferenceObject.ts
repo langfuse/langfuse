@@ -9,32 +9,36 @@ import {
   getObservationIdentityByIdFromEventsTable,
   getTraceById,
   getTracesIdentifierForSession,
+  logger,
 } from "@langfuse/shared/src/server";
 import { env } from "@/src/env.mjs";
 
-type ObservationExistsCheck = (params: {
-  id: string;
-  projectId: string;
-  startTime?: Date;
-}) => Promise<boolean>;
-
-const existsInEventsTables: ObservationExistsCheck = async (params) => {
-  try {
-    await getObservationIdentityByIdFromEventsTable(params);
-    return true;
-  } catch (e) {
-    if (e instanceof LangfuseNotFoundError) return false;
-    throw e;
-  }
+type ObservationExistsCheck = {
+  table: "events" | "observations";
+  exists: (params: {
+    id: string;
+    projectId: string;
+    startTime?: Date;
+  }) => Promise<boolean>;
 };
 
-// The hint is the observation's own start time, so as a lower bound it keeps
-// the observation and skips everything older.
-const existsInObservationsTable: ObservationExistsCheck = ({
-  id,
-  projectId,
-  startTime,
-}) => checkObservationExists(projectId, id, startTime);
+const eventsTablesCheck: ObservationExistsCheck = {
+  table: "events",
+  exists: async (params) => {
+    try {
+      await getObservationIdentityByIdFromEventsTable(params);
+      return true;
+    } catch (e) {
+      if (e instanceof LangfuseNotFoundError) return false;
+      throw e;
+    }
+  },
+};
+
+const observationsTableCheck: ObservationExistsCheck = {
+  table: "observations",
+  exists: checkObservationExists,
+};
 
 /**
  * The tables to search for a comment's observation, in order. An id lookup
@@ -46,14 +50,14 @@ const existsInObservationsTable: ObservationExistsCheck = ({
 const observationExistsChecks = (
   v4BetaEnabled: boolean,
 ): ObservationExistsCheck[] => {
-  if (v4BetaEnabled) return [existsInEventsTables];
+  if (v4BetaEnabled) return [eventsTablesCheck];
   switch (env.LANGFUSE_MIGRATION_V4_WRITE_MODE) {
     case "legacy":
-      return [existsInObservationsTable];
+      return [observationsTableCheck];
     case "dual":
-      return [existsInEventsTables, existsInObservationsTable];
+      return [eventsTablesCheck, observationsTableCheck];
     case "events_only":
-      return [existsInEventsTables];
+      return [eventsTablesCheck];
   }
 };
 
@@ -69,16 +73,37 @@ const observationExists = async ({
   v4BetaEnabled: boolean;
 }): Promise<boolean> => {
   const checks = observationExistsChecks(v4BetaEnabled);
+  // A table whose lookup fails is not asked again, but the next table may
+  // still find the observation. The failure surfaces only if none does, so an
+  // outage of one table never reads as a missing observation.
+  const failed = new Set<ObservationExistsCheck>();
+  let failure: Error | undefined;
   // objectStartTime is a performance hint: it bounds each lookup so ClickHouse
   // can prune parts/partitions. After a miss in every table we retry
   // unbounded, so a wrong or stale hint only ever costs speed, never
   // correctness.
   const bounds = startTime ? [startTime, undefined] : [undefined];
   for (const bound of bounds) {
-    for (const exists of checks) {
-      if (await exists({ id, projectId, startTime: bound })) return true;
+    for (const check of checks) {
+      if (failed.has(check)) continue;
+      try {
+        if (await check.exists({ id, projectId, startTime: bound })) {
+          return true;
+        }
+      } catch (error) {
+        const lookupError =
+          error instanceof Error ? error : new Error(String(error));
+        failed.add(check);
+        if (!failure) failure = lookupError;
+        logger.warn("Comment target lookup failed", {
+          projectId,
+          table: check.table,
+          error: lookupError.message,
+        });
+      }
     }
   }
+  if (failure) throw failure;
   return false;
 };
 
