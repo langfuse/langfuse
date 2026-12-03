@@ -61,14 +61,12 @@ function ChartTypeRow({
   );
 }
 
-/** One row per option, split by hairlines: name, then description in its own column. */
+/** One row per option, split by hairlines: art, name, then description in its own column. */
 function OptionList({
   options,
-  art = false,
   onSelect,
 }: {
   options: AddWidgetOption[];
-  art?: boolean;
   onSelect: (id: string) => void;
 }) {
   return (
@@ -81,12 +79,12 @@ function OptionList({
           onClick={() => onSelect(option.id)}
           className={`${tileClassName} items-center gap-3 px-3 py-2 text-left`}
         >
-          {art && <WidgetTypeIllustration type={option.illustration} />}
+          <WidgetTypeIllustration type={option.illustration} />
           <span className="flex min-w-0 flex-col md:flex-row md:items-baseline md:gap-3">
             <span className="font-bold md:w-72 md:shrink-0">{option.name}</span>
             {option.description && (
               <span
-                className="text-muted-foreground truncate text-xs"
+                className="text-muted-foreground truncate"
                 title={option.description}
               >
                 {option.description}
@@ -267,18 +265,15 @@ function AddWidgetContent({
                 </p>
               ) : (
                 <div className={listClassName}>
-                  {list === "home-cards" ? (
-                    <OptionList
-                      options={matching(templates, query)}
-                      onSelect={onSelectTemplate}
-                    />
-                  ) : (
-                    <OptionList
-                      options={matching(widgets, query)}
-                      art
-                      onSelect={onSelectWidget}
-                    />
-                  )}
+                  <OptionList
+                    options={matching(
+                      list === "home-cards" ? templates : widgets,
+                      query,
+                    )}
+                    onSelect={
+                      list === "home-cards" ? onSelectTemplate : onSelectWidget
+                    }
+                  />
                 </div>
               )}
             </div>
