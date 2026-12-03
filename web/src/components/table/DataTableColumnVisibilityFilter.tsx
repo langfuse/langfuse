@@ -474,6 +474,12 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
   );
 
   const { count, total } = calculateColumnCounts(columns, columnVisibility);
+  // Counts only what "Select All Columns" toggles: it skips groups that may
+  // not be hidden as a whole.
+  const selectAllCounts = calculateColumnCounts(
+    columns.filter((column) => !column.columns || column.enableHiding),
+    columnVisibility,
+  );
   // Shape-checked, not just nullish-checked: ~30 tables share this picker and
   // a persisted order can come back as anything.
   const columnIdsOrder = Array.isArray(columnOrder)
@@ -553,14 +559,19 @@ export function DataTableColumnVisibilityFilter<TData, TValue>({
                 <Button
                   variant="ghost"
                   className="w-full justify-between px-2"
-                  onClick={() => toggleAllColumns(count, total)}
+                  onClick={() =>
+                    toggleAllColumns(
+                      selectAllCounts.count,
+                      selectAllCounts.total,
+                    )
+                  }
                 >
                   <span>
-                    {count === total
+                    {selectAllCounts.count === selectAllCounts.total
                       ? "Deselect All Columns"
                       : "Select All Columns"}
                   </span>
-                  <span className="text-muted-foreground text-xs">{`${count}/${total}`}</span>
+                  <span className="text-muted-foreground text-xs">{`${selectAllCounts.count}/${selectAllCounts.total}`}</span>
                 </Button>
               </div>
             )}
