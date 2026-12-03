@@ -22,8 +22,8 @@ type UploadFileParams = Parameters<StorageService["uploadFile"]>[0];
  * - The full object key is the additional authenticated data, so an object
  *   cannot be moved to another project, entity or prefix, and a queued job
  *   reads the key it was given whatever the prefix is configured to now.
- * - Listing, deletion and signed download URLs work on keys and pass
- *   through. Upload paths that would bypass encryption throw while writes
+ * - Listing, deletion, object metadata and signed download URLs work on keys
+ *   and pass through. Upload paths that would bypass encryption throw while writes
  *   are encrypted.
  */
 export class EncryptingStorageService implements StorageService {
@@ -139,8 +139,16 @@ export class EncryptingStorageService implements StorageService {
     );
   }
 
+  get canOverrideResponseHeaders() {
+    return this.inner.canOverrideResponseHeaders;
+  }
+
   getObjectContentLength(path: string) {
     return this.inner.getObjectContentLength(path);
+  }
+
+  getObjectContentType(path: string) {
+    return this.inner.getObjectContentType(path);
   }
 
   deleteFiles(paths: string[]) {
