@@ -236,7 +236,7 @@ export function MultiQuerySourceEditor({
           </DropdownMenu>
         ) : null}
       </div>
-      <div className="flex min-w-0 flex-col gap-2 pl-8">
+      <div className="flex min-w-0 flex-col gap-2">
         <EditorFieldRow label="From">
           <div className="w-50 min-w-0">
             <SelectInput
