@@ -1,8 +1,9 @@
 import { type KeyboardEvent, type SyntheticEvent, useState } from "react";
-import { SendHorizontal, Sparkles } from "@langfuse/icons";
+import { SendHorizontal } from "@langfuse/icons";
 
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { Textarea } from "@/src/components/ui/textarea";
+import { HaloIcon } from "@/src/features/in-app-agent/components/HaloIcon";
 import type { useInAppAiAgent } from "@/src/features/in-app-agent/components/InAppAiAgentProvider";
 
 const MAX_TEXTAREA_HEIGHT_PX = 160;
@@ -70,14 +71,14 @@ export function InAppAgentWidgetComposer({
       className="bg-card border-border-contrast focus-within:border-foreground/40 focus-within:ring-foreground/10 flex items-end gap-2 rounded-xl border py-1.5 pr-1.5 pl-3 shadow-md focus-within:ring-3"
     >
       <span className="text-muted-foreground flex h-8 shrink-0 items-center self-start">
-        <Sparkles size="base" color="inherit" aria-hidden />
+        <HaloIcon variant="launcher" />
       </span>
       <Textarea
         aria-label="Describe the widget you want"
         autoComplete="off"
         maxLength={2000}
         rows={1}
-        placeholder="Ask Halo for a chart, e.g. p95 latency by model over the last 7 days"
+        placeholder="Ask Halo to create a chart, e.g. p95 latency by model over the last 7 days"
         value={request}
         onChange={(event) => {
           setRequest(event.target.value);
