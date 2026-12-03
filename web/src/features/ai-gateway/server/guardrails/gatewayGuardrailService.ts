@@ -402,12 +402,14 @@ export class GatewayGuardrailService {
   searchTargets(params: {
     organizationId: string;
     searchQuery?: string;
+    includeGroups?: boolean;
     limit: number;
   }) {
     return this.repository.searchTargets({
       organizationId: params.organizationId,
       memberRoles: GATEWAY_MEMBER_ROLES,
       searchQuery: params.searchQuery,
+      includeGroups: params.includeGroups ?? true,
       limit: params.limit,
     });
   }
@@ -820,10 +822,20 @@ export class GatewayGuardrailService {
           assignment.userId ? [assignment.userId] : [],
         ),
       );
+      const existingGroupIds = new Set(
+        existing.assignments.flatMap((assignment) =>
+          assignment.groupId ? [assignment.groupId] : [],
+        ),
+      );
       const assignments = await this.normalizeAndValidateAssignments(
         params.organizationId,
         params.assignments,
-        { existingApiKeyIds, existingUserIds, repository: repo },
+        {
+          existingApiKeyIds,
+          existingUserIds,
+          existingGroupIds,
+          repository: repo,
+        },
       );
 
       const resolvedScope = resolveSupportedGuardrailScope(
@@ -1098,6 +1110,7 @@ export class GatewayGuardrailService {
     existing?: {
       existingApiKeyIds: ReadonlySet<string>;
       existingUserIds: ReadonlySet<string>;
+      existingGroupIds: ReadonlySet<string>;
       repository?: GatewayGuardrailRepository;
     },
   ): Promise<GatewayGuardrailAssignmentInput[]> {
@@ -1110,7 +1123,7 @@ export class GatewayGuardrailService {
     );
     if (hasOrgScope && deduped.length > 1) {
       throw new InvalidRequestError(
-        "Everyone cannot be combined with specific users or API keys",
+        "Everyone cannot be combined with specific groups, users, or API keys",
       );
     }
     if (hasOrgScope) return [{ scope: "ORGANIZATION" }];
@@ -1128,7 +1141,17 @@ export class GatewayGuardrailService {
         ? [assignment.userId]
         : [],
     );
-    if (apiKeyIds.length === 0 && userIds.length === 0) {
+    const groupIds = deduped.flatMap((assignment) =>
+      assignment.scope === "GROUP" &&
+      !existing?.existingGroupIds.has(assignment.groupId)
+        ? [assignment.groupId]
+        : [],
+    );
+    if (
+      apiKeyIds.length === 0 &&
+      userIds.length === 0 &&
+      groupIds.length === 0
+    ) {
       return deduped;
     }
     const repo = existing?.repository ?? this.repository;
@@ -1136,12 +1159,16 @@ export class GatewayGuardrailService {
       organizationId,
       apiKeyIds,
       userIds,
+      groupIds,
     });
     if (apiKeyIds.some((id) => !valid.apiKeyIds.has(id))) {
       throw new LangfuseNotFoundError("Selected gateway key not found");
     }
     if (userIds.some((id) => !valid.userIds.has(id))) {
       throw new LangfuseNotFoundError("Selected organization member not found");
+    }
+    if (groupIds.some((id) => !valid.groupIds.has(id))) {
+      throw new LangfuseNotFoundError("Selected group not found");
     }
     return deduped;
   }
@@ -1223,6 +1250,8 @@ function assignmentKey(assignment: GatewayGuardrailAssignmentInput): string {
       return `API_KEY:${assignment.apiKeyId}`;
     case "USER":
       return `USER:${assignment.userId}`;
+    case "GROUP":
+      return `GROUP:${assignment.groupId}`;
   }
 }
 
@@ -1537,6 +1566,22 @@ function toGuardrailDto(
               assignment.user?.name && assignment.user.email
                 ? assignment.user.email
                 : undefined,
+          };
+        }
+        case "GROUP": {
+          if (!viewer.canManageGateway) {
+            return {
+              id: assignment.id,
+              scope: "GROUP" as const,
+              groupId: null,
+              label: null,
+            };
+          }
+          return {
+            id: assignment.id,
+            scope: "GROUP" as const,
+            groupId: assignment.groupId!,
+            label: assignment.group?.displayName ?? assignment.groupId!,
           };
         }
         default:
