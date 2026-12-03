@@ -15,7 +15,7 @@ const instrumentedLibrary =
 function isElidedImport(statement: ts.ImportDeclaration): boolean {
   const clause = statement.importClause;
   if (!clause) return false;
-  if (clause.isTypeOnly) return true;
+  if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return true;
   const bindings = clause.namedBindings;
   return (
     !clause.name &&
