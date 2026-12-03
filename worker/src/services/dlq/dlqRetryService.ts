@@ -25,6 +25,8 @@ return nil
 /**
  * Job payload timestamps are typed as `Date`, but BullMQ stores job data as
  * JSON, so they arrive as ISO strings (or numbers from older producers).
+ *
+ * @internal
  */
 export const getDlqRetryDelayMs = (
   timestamp: unknown,
