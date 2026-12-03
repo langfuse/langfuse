@@ -8,6 +8,7 @@ import { area, line } from "d3-shape";
 import { ChartContainer } from "@/src/components/design-system/charts/internal/ChartContainer";
 import { CHART_TRANSITION_DURATION } from "@/src/components/design-system/charts/constants";
 import { CartesianChart } from "@/src/components/design-system/charts/internal/CartesianChart";
+import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
 import { CartesianLayout } from "@/src/components/design-system/charts/internal/CartesianLayout";
 import { ChartLegend } from "@/src/components/design-system/charts/internal/ChartLegend";
 import { ChartTooltip } from "@/src/components/design-system/charts/internal/ChartTooltip/ChartTooltip";
@@ -741,6 +742,57 @@ function LineChartContent(
     return <svg width={width} height={height} aria-hidden="true" />;
   }
 
+  // Spans the y range, from the top gridline to the bottom one.
+  const activeLine = activeXAxisTick ? (
+    <ChartActiveLine
+      x={activeXAxisTick.x}
+      plot={{
+        top: TOP_MARGIN + yRangePadding,
+        height: plotHeight - 2 * yRangePadding,
+      }}
+    />
+  ) : null;
+
+  const seriesLayers = series.map((item) => {
+    const seriesData = data.map((datum, index) => ({
+      ...datum,
+      values: {
+        __current:
+          stackedValues[index]?.get(item.id)?.top ??
+          datum.values[item.id] ??
+          null,
+        __base: stackedValues[index]?.get(item.id)?.base ?? 0,
+      },
+    }));
+    const drawnData = connectNulls
+      ? seriesData.filter((datum) => datum.values.__current !== null)
+      : seriesData;
+    // The x-range of each unbroken stretch of the line.
+    const runs: [number, number][] = [];
+    drawnData.forEach((datum, index) => {
+      if (datum.values.__current === null) return;
+      const x = getX(datum);
+      const run = runs[runs.length - 1];
+      if (run && drawnData[index - 1]?.values.__current !== null) run[1] = x;
+      else runs.push([x, x]);
+    });
+    return {
+      item,
+      seriesData,
+      path: lineGenerator(drawnData),
+      fillPath: areaVariant ? areaGenerator(drawnData) : null,
+      runs,
+      dimmed:
+        item.emphasis === "dimmed" ||
+        (!hasConfiguredEmphasis &&
+          hoveredSeriesId !== undefined &&
+          hoveredSeriesId !== item.id),
+      emphasized:
+        item.emphasis === "emphasized" ||
+        (!hasConfiguredEmphasis && hoveredSeriesId === item.id),
+    };
+  });
+
   return (
     <ChartTooltip placementStrategy="chart-bottom">
       {({ activeIndex, getReferenceProps }) => (
@@ -762,6 +814,7 @@ function LineChartContent(
               : undefined
           }
           activeX={activeXAxisTick}
+          activeLine="children"
           xAxis={
             showXAxisLabels
               ? {
@@ -818,39 +871,13 @@ function LineChartContent(
             );
           })}
 
-          {series.map((item, seriesIndex) => {
-            const proximityDimmed =
-              !hasConfiguredEmphasis &&
-              hoveredSeriesId !== undefined &&
-              hoveredSeriesId !== item.id;
-            const proximityEmphasized =
-              !hasConfiguredEmphasis && hoveredSeriesId === item.id;
-            const seriesData = data.map((datum, index) => ({
-              ...datum,
-              values: {
-                __current:
-                  stackedValues[index]?.get(item.id)?.top ??
-                  datum.values[item.id] ??
-                  null,
-                __base: stackedValues[index]?.get(item.id)?.base ?? 0,
-              },
-            }));
-            const path = connectNulls
-              ? lineGenerator(
-                  seriesData.filter((datum) => datum.values.__current !== null),
-                )
-              : lineGenerator(seriesData);
-            const fillPath = areaVariant
-              ? areaGenerator(
-                  connectNulls
-                    ? seriesData.filter(
-                        (datum) => datum.values.__current !== null,
-                      )
-                    : seriesData,
-                )
-              : null;
-            const dimmed = item.emphasis === "dimmed" || proximityDimmed;
-            return (
+          {areaVariant ? null : activeLine}
+
+          {seriesLayers.map(
+            (
+              { item, path, fillPath, runs, dimmed, emphasized },
+              seriesIndex,
+            ) => (
               <g
                 key={item.id}
                 className="transition-opacity"
@@ -860,6 +887,17 @@ function LineChartContent(
                 {areaVariant ? (
                   <>
                     <defs>
+                      <clipPath id={`${areaGradientId}-clip-${seriesIndex}`}>
+                        {runs.map(([start, end]) => (
+                          <rect
+                            key={start}
+                            x={start}
+                            y={0}
+                            width={end - start}
+                            height={height}
+                          />
+                        ))}
+                      </clipPath>
                       <linearGradient
                         id={`${areaGradientId}-${seriesIndex}`}
                         x1="0"
@@ -889,42 +927,55 @@ function LineChartContent(
                   fill="none"
                   stroke={item.color}
                   strokeOpacity={areaVariant && dimmed ? 0.2 : undefined}
-                  strokeWidth={
-                    item.emphasis === "emphasized" || proximityEmphasized
-                      ? 3
-                      : 2
-                  }
+                  strokeWidth={emphasized ? 3 : 2}
                   strokeLinejoin="round"
                   strokeLinecap="round"
+                  clipPath={
+                    areaVariant
+                      ? `url(#${areaGradientId}-clip-${seriesIndex})`
+                      : undefined
+                  }
                 />
-                {seriesData.map((datum, index) => {
-                  const value = datum.values.__current;
-                  if (typeof value !== "number") return null;
-                  const previous = seriesData[index - 1]?.values.__current;
-                  const next = seriesData[index + 1]?.values.__current;
-                  const isolated = previous == null && next == null;
-                  const active = activeIndex === index;
-                  const activeForSeries =
-                    active &&
-                    (activeSeriesId === undefined ||
-                      activeSeriesId === item.id);
-                  if (!showDataPointDots && !isolated && !activeForSeries)
-                    return null;
-                  return (
-                    <circle
-                      key={datum.key}
-                      data-active-data-point={activeForSeries ? "" : undefined}
-                      cx={getX(datum)}
-                      cy={yScale(value)}
-                      r={activeForSeries ? 4 : 3}
-                      fill={item.color}
-                      pointerEvents="none"
-                    />
-                  );
-                })}
               </g>
-            );
-          })}
+            ),
+          )}
+
+          {/* Area fills would cover the line, so it sits above them and below the dots. */}
+          {areaVariant ? activeLine : null}
+
+          {seriesLayers.map(({ item, seriesData, dimmed }) => (
+            <g
+              key={item.id}
+              className="transition-opacity"
+              style={{ transitionDuration: CHART_TRANSITION_DURATION }}
+              opacity={areaVariant || !dimmed ? 1 : 0.2}
+            >
+              {seriesData.map((datum, index) => {
+                const value = datum.values.__current;
+                if (typeof value !== "number") return null;
+                const previous = seriesData[index - 1]?.values.__current;
+                const next = seriesData[index + 1]?.values.__current;
+                const isolated = previous == null && next == null;
+                const active = activeIndex === index;
+                const activeForSeries =
+                  active &&
+                  (activeSeriesId === undefined || activeSeriesId === item.id);
+                if (!showDataPointDots && !isolated && !activeForSeries)
+                  return null;
+                return (
+                  <circle
+                    key={datum.key}
+                    data-active-data-point={activeForSeries ? "" : undefined}
+                    cx={getX(datum)}
+                    cy={yScale(value)}
+                    r={activeForSeries ? 4 : 3}
+                    fill={item.color}
+                    pointerEvents="none"
+                  />
+                );
+              })}
+            </g>
+          ))}
 
           {data.map((datum, index) => {
             const currentX = getX(datum);

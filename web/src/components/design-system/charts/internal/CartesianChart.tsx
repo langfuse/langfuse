@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartActiveLine } from "@/src/components/design-system/charts/internal/ChartActiveLine";
 import type { ReactNode, ComponentProps } from "react";
 import { truncateWithSuffix } from "@langfuse/shared";
 
@@ -325,6 +326,7 @@ function CartesianChartContent({
   zeroY,
   xAxis,
   activeX,
+  activeLine = "behind",
   children,
 }: {
   width: number;
@@ -349,6 +351,8 @@ function CartesianChartContent({
     alignment?: "endpoints" | "center";
   };
   activeX?: { key: string; x: number; label: string };
+  /** "children" leaves the dashed line at the active x to the children, who place it with ChartActiveLine. */
+  activeLine?: "behind" | "children";
   children: ReactNode;
 }) {
   // D3's tick count is a hint, not a limit. Reserve the endpoint labels first;
@@ -424,18 +428,8 @@ function CartesianChartContent({
         left={plot.left}
         valueFormatter={valueFormatter}
       />
-      {activeX ? (
-        <line
-          data-active-reference-line=""
-          x1={activeX.x}
-          x2={activeX.x}
-          y1={plot.top}
-          y2={plot.top + plot.height}
-          stroke="hsl(var(--foreground))"
-          strokeDasharray="3 3"
-          opacity={0.35}
-          pointerEvents="none"
-        />
+      {activeX && activeLine === "behind" ? (
+        <ChartActiveLine x={activeX.x} plot={plot} />
       ) : null}
       {children}
       {xAxis ? (
