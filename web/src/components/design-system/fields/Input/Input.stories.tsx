@@ -22,14 +22,6 @@ export const WithValue = meta.story({
   },
 });
 
-export const Mono = meta.story({
-  args: {
-    "aria-label": "Filter value",
-    mono: true,
-    placeholder: "Enter value...",
-  },
-});
-
 export const Invalid = meta.story({
   args: {
     "aria-label": "Dataset name",

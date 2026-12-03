@@ -57,7 +57,7 @@ import {
 import { Slider } from "@/src/components/ui/Slider";
 import { Input } from "@/src/components/ui/input";
 import { Button as DsButton } from "@/src/components/design-system/Button/Button";
-import { Input as DsInput } from "@/src/components/design-system/fields/Input/Input";
+import { FilterValueInput } from "@/src/components/design-system/fields/FilterValueInput/FilterValueInput";
 import { SearchInput } from "@/src/components/design-system/fields/SearchInput/SearchInput";
 import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { Label } from "@/src/components/ui/label";
@@ -2115,16 +2115,10 @@ function TextFilterSection({
 
       {/* Input + Add button */}
       <div className="flex items-center gap-2 px-3">
-        <DsInput
-          mono
+        <FilterValueInput
           value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              handleAdd();
-            }
-          }}
+          onChange={setInputValue}
+          onSubmit={handleAdd}
           placeholder="Enter value..."
         />
         <DsButton

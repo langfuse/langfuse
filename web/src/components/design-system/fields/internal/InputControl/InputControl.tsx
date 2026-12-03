@@ -15,26 +15,19 @@ const inputContentVariants = cva("", {
 });
 
 const inputSlotVariants = cva(
-  "placeholder:text-muted-foreground disabled:cursor-not-allowed",
+  "placeholder:text-muted-foreground text-sm disabled:cursor-not-allowed",
   {
     variants: {
       segmented: {
         true: "h-full min-w-0 flex-1 border-0 bg-transparent py-0 shadow-none outline-hidden focus:ring-0",
         false: null,
       },
-      mono: {
-        true: "font-mono text-xs",
-        false: "text-sm",
-      },
-    },
-    defaultVariants: {
-      mono: false,
     },
   },
 );
 
 const inputControlVariants = cva(
-  "bg-background placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+  "bg-background placeholder:text-muted-foreground disabled:bg-muted/50 w-full rounded-md border text-sm file:border-0 file:bg-transparent file:text-sm file:font-bold focus-visible:outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       height: {
@@ -62,14 +55,9 @@ const inputControlVariants = cva(
         true: "bg-muted/50 cursor-not-allowed opacity-50",
         false: null,
       },
-      mono: {
-        true: "font-mono text-xs",
-        false: "text-sm",
-      },
     },
     defaultVariants: {
       error: false,
-      mono: false,
       height: "fixed",
       focusTarget: "self",
     },
@@ -122,8 +110,6 @@ type InputControlProps = Omit<
     ref?: Ref<HTMLDivElement>;
     error?: boolean;
     disabled?: boolean;
-    /** Monospace text, one type step below the default. */
-    mono?: boolean;
     prefix?: (
       | { label: string; icon?: IconComponent }
       | { label?: never; icon: IconComponent }
@@ -146,7 +132,6 @@ export function InputControl({
   focused,
   error,
   disabled,
-  mono,
   trailingAction,
   prefix,
   ref,
@@ -160,12 +145,11 @@ export function InputControl({
     segmented,
     error,
     disabled,
-    mono,
   });
   const PrefixIcon = prefix?.icon;
   const slotClassName = cn(
     inputContentVariants({ contentLayout }),
-    inputSlotVariants({ segmented, mono }),
+    inputSlotVariants({ segmented }),
     !segmented && controlClassName,
   );
 
