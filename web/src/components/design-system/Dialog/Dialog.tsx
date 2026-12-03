@@ -7,7 +7,7 @@ import { ChevronLeft, X, type IconComponent } from "@langfuse/icons";
 import * as React from "react";
 import {
   DialogExitContext,
-  useDialogCloseAutoFocus,
+  useDialogExit,
 } from "@/src/context/DialogExitContext/DialogExitContext";
 
 import { Button } from "@/src/components/design-system/Button/Button";
@@ -124,7 +124,7 @@ function DialogRoot({
   const actionButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   // Radix runs close autofocus after the content unmounts, so this also signals that exit is complete.
-  const handleCloseAutoFocus = useDialogCloseAutoFocus();
+  const { contentRef, handleCloseAutoFocus } = useDialogExit();
 
   return (
     <DialogPrimitive.Portal container={container}>
@@ -136,6 +136,7 @@ function DialogRoot({
         onClick={(event) => event.stopPropagation()}
       />
       <DialogPrimitive.Content
+        ref={contentRef}
         onCloseAutoFocus={handleCloseAutoFocus}
         // Without a description, Radix would warn about the missing one.
         {...(description === undefined && { "aria-describedby": undefined })}

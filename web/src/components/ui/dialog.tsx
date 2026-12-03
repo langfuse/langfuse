@@ -10,7 +10,7 @@ import { cn } from "@/src/utils/tailwind";
 import { useLayerContainer } from "@/src/context/LayerContext/LayerContext";
 import {
   DialogExitContext,
-  useDialogCloseAutoFocus,
+  useDialogExit,
 } from "@/src/context/DialogExitContext/DialogExitContext";
 import { DialogController as DesignSystemDialogController } from "@/src/components/design-system/DialogController/DialogController";
 import motionStyles from "./dialog-motion.module.css";
@@ -139,7 +139,10 @@ const DialogContent = React.forwardRef<
     ref,
   ) => {
     // Radix runs close autofocus after the content unmounts, so this also signals that exit is complete.
-    const handleCloseAutoFocus = useDialogCloseAutoFocus(onCloseAutoFocus);
+    const { contentRef, handleCloseAutoFocus } = useDialogExit(
+      onCloseAutoFocus,
+      ref,
+    );
     const handleKeyDown = (e: React.KeyboardEvent) => {
       // Prevent Enter/Space key events from propagating to parent elements
       // This prevents triggering actions like row clicks when submitting forms in dialogs
@@ -165,7 +168,7 @@ const DialogContent = React.forwardRef<
       <DialogPortal>
         <DialogOverlay overlayMode={overlayMode} className={overlayClassName} />
         <DialogPrimitive.Content
-          ref={ref}
+          ref={contentRef}
           className={cn(
             motionStyles.content,
             dialogContentVariants({ size, className }),

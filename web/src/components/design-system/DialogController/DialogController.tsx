@@ -60,12 +60,21 @@ function DialogController<State = void>({
   const isClosing =
     controllerState.status === "initialized" && !controllerState.isOpen;
   const closingInstanceId = React.useRef<number | null>(null);
+  const latestContent = React.useRef<HTMLDivElement | null>(null);
+
   React.useLayoutEffect(() => {
-    closingInstanceId.current = isClosing ? instanceId : null;
     return () => {
       closingInstanceId.current = null;
     };
+  }, [instanceId]);
+
+  React.useLayoutEffect(() => {
+    if (isClosing) closingInstanceId.current = instanceId;
   }, [instanceId, isClosing]);
+
+  const registerContent = React.useCallback((content: HTMLDivElement) => {
+    latestContent.current = content;
+  }, []);
 
   const closeDialog = () => {
     if (onBeforeClose?.() === false) return false;
@@ -134,7 +143,18 @@ function DialogController<State = void>({
         <DialogExitContext.Provider
           key={controllerState.openDialogInstanceId}
           value={{
-            isClosing: () => closingInstanceId.current === instanceId,
+            registerContent,
+            claimCloseAutoFocus: (target) => {
+              if (
+                closingInstanceId.current !== instanceId ||
+                latestContent.current !== target
+              ) {
+                return false;
+              }
+              closingInstanceId.current = null;
+              latestContent.current = null;
+              return true;
+            },
             opener: controllerState.opener,
             finishExit,
           }}

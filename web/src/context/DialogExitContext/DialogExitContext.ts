@@ -1,20 +1,31 @@
-import { createContext, useContext } from "react";
+import { createContext, useCallback, useContext, type Ref } from "react";
 
 export const DialogExitContext = createContext<{
-  isClosing: () => boolean;
+  registerContent: (content: HTMLDivElement) => void;
+  claimCloseAutoFocus: (target: EventTarget | null) => boolean;
   opener: HTMLElement | null;
   finishExit: () => void;
 } | null>(null);
 
-export function useDialogCloseAutoFocus(
+export function useDialogExit(
   onCloseAutoFocus?: (event: Event) => void,
+  forwardedRef?: Ref<HTMLDivElement>,
 ) {
   const exit = useContext(DialogExitContext);
+  const registerContent = exit?.registerContent;
+  const contentRef = useCallback(
+    (content: HTMLDivElement | null) => {
+      if (content) registerContent?.(content);
+      if (typeof forwardedRef === "function") return forwardedRef(content);
+      if (forwardedRef) forwardedRef.current = content;
+    },
+    [forwardedRef, registerContent],
+  );
 
-  if (!exit) return onCloseAutoFocus;
+  if (!exit) return { contentRef, handleCloseAutoFocus: onCloseAutoFocus };
 
-  return (event: Event) => {
-    if (!exit.isClosing()) {
+  const handleCloseAutoFocus = (event: Event) => {
+    if (!exit.claimCloseAutoFocus(event.target)) {
       event.preventDefault();
       return;
     }
@@ -43,4 +54,6 @@ export function useDialogCloseAutoFocus(
       exit.finishExit();
     }
   };
+
+  return { contentRef, handleCloseAutoFocus };
 }

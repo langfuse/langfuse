@@ -7,6 +7,7 @@ import {
   within,
 } from "storybook/test";
 import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
 import preview from "../../../../.storybook/preview";
@@ -307,6 +308,16 @@ export const ReleasesContentAfterExit = meta.story({
     await waitFor(() =>
       expect(body.getByRole("dialog", { name: "Example" })).toBeVisible(),
     );
+
+    // Keep Radix's exit animation running past the controller's fallback.
+    const dialog = body.getByRole("dialog", { name: "Example" });
+    dialog.style.animationDuration = "2s";
+    await userEvent.keyboard("{Escape}");
+    await expect(dialog).toHaveAttribute("data-state", "closed");
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
   },
 });
 
@@ -363,7 +374,7 @@ export const IgnoresStaleFocusCallbacks = meta.story({
     const [contentKey, setContentKey] = useState(0);
     return (
       <DialogController<string>
-        renderDialog={({ state }) => (
+        renderDialog={({ state, closeDialog }) => (
           <Dialog key={contentKey} title={state}>
             <Dialog.Body>
               <button
@@ -372,16 +383,30 @@ export const IgnoresStaleFocusCallbacks = meta.story({
               >
                 Remount content
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  flushSync(() => setContentKey((key) => key + 1));
+                  closeDialog();
+                }}
+              >
+                Remount and close
+              </button>
             </Dialog.Body>
           </Dialog>
         )}
       >
-        {({ openDialog }) => (
+        {({ openDialog, openDialogFrom }) => (
           <>
             <button type="button" onClick={() => openDialog("First dialog")}>
               Open first
             </button>
-            <button type="button" onClick={() => openDialog("Second dialog")}>
+            <button
+              type="button"
+              onClick={(event) =>
+                openDialogFrom(event.currentTarget, "Second dialog")
+              }
+            >
               Open second
             </button>
           </>
@@ -410,6 +435,16 @@ export const IgnoresStaleFocusCallbacks = meta.story({
     await expect(
       within(dialog).getByRole("button", { name: "Remount content" }),
     ).toHaveFocus();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Remount and close" }),
+    );
+    const exitingDialog = body.getByRole("dialog", { hidden: true });
+    await expect(exitingDialog).toHaveAttribute("data-state", "closed");
+    await expect(replacement).not.toHaveFocus();
+    await waitFor(() => {
+      expect(exitingDialog).not.toBeInTheDocument();
+      expect(replacement).toHaveFocus();
+    });
   },
 });
 
