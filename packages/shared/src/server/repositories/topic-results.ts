@@ -390,10 +390,10 @@ function summaryProvenanceSql(
     clauses.push(
       `execution_id IN ${params.add("Array(String)", scope.executionIds)}`,
     );
-  // Online assignments only follow the rules in `rule_ids`; a fit's sample can reach beyond them.
+  // Covers fit samples beyond `rule_ids`, and online traces a snapshot re-summarized with empty `rule_ids`.
   if (runIds.length > 0)
     clauses.push(
-      `(facet_id, trace_id) IN (SELECT facet_id, trace_id FROM topic_assignments WHERE project_id = {projectId:String} AND ${timeSql} AND trace_id != '' AND facet_id IN {facetIds:Array(String)} AND clustering_run_id IN ${params.add("Array(String)", runIds)} AND origin = 'initial')`,
+      `(facet_id, trace_id) IN (SELECT facet_id, trace_id FROM topic_assignments WHERE project_id = {projectId:String} AND ${timeSql} AND trace_id != '' AND facet_id IN {facetIds:Array(String)} AND clustering_run_id IN ${params.add("Array(String)", runIds)})`,
     );
   return clauses.length > 0 ? `(${clauses.join(" OR ")})` : "0 = 1";
 }

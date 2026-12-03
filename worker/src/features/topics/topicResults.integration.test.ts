@@ -537,9 +537,14 @@ describe("current Topics results with several rules sharing a facet", () => {
     from: new Date("2026-10-01T00:00:00.000Z"),
     to: new Date("2026-10-08T00:00:00.000Z"),
   };
-  const [both, firstOnly] = [`t1-${randomUUID()}`, `t2-${randomUUID()}`];
+  const [both, firstOnly, resummarized] = [
+    `t1-${randomUUID()}`,
+    `t2-${randomUUID()}`,
+    `t3-${randomUUID()}`,
+  ];
   let facetId = "";
   const runIds: string[] = [];
+  const ruleIds: string[] = [];
 
   beforeAll(async () => {
     await prisma.organization.create({
@@ -573,6 +578,7 @@ describe("current Topics results with several rules sharing a facet", () => {
         },
       });
       runIds.push(run.id);
+      ruleIds.push(rule.id);
     }
     const summary = (traceId: string, day: number): TopicSummary => ({
       projectId,
@@ -629,11 +635,25 @@ describe("current Topics results with several rules sharing a facet", () => {
       summary(both, 6),
       summary(firstOnly, 5),
     ];
-    await writeTopicSummaries([bothSummary, firstOnlySummary]);
+    // Outside `window`: a snapshot re-summarized this trace after Support placed it online, without rule ids.
+    const resummarizedSummary: TopicSummary = {
+      ...summary(resummarized, 9),
+      triggerType: "snapshot",
+      executionId: randomUUID(),
+    };
+    await writeTopicSummaries([
+      bothSummary,
+      firstOnlySummary,
+      resummarizedSummary,
+    ]);
     await writeTopicAssignments([
       assign(bothSummary, runIds[0], "topic-support"),
       assign(bothSummary, runIds[1], "topic-billing"),
       assign(firstOnlySummary, runIds[0], "topic-support"),
+      {
+        ...assign(resummarizedSummary, runIds[0], "topic-support"),
+        origin: "online",
+      },
       // Billing assigned an older summary of this trace: awaiting its map there.
       {
         ...assign(firstOnlySummary, runIds[1], "topic-billing"),
@@ -683,6 +703,24 @@ describe("current Topics results with several rules sharing a facet", () => {
       cursor = page.next;
     } while (cursor && paged.length < 10);
     expect(paged).toEqual(rows(all));
+  });
+
+  it("keeps a live map's online trace after a snapshot re-summarizes it", async () => {
+    const result = await listCurrentTopicSummaries({
+      projectId,
+      window: {
+        from: new Date("2026-10-09T00:00:00.000Z"),
+        to: new Date("2026-10-10T00:00:00.000Z"),
+      },
+      facetIds: [facetId],
+      conditions: [],
+      orderBy: "timestamp.desc",
+      limit: 50,
+      publishedRunIds: [runIds[0]],
+      summaryScope: { ruleIds: [ruleIds[0]], executionIds: [] },
+      truncateSummaries: false,
+    });
+    expect(result.rows.map((row) => row.traceId)).toEqual([resummarized]);
   });
 
   it("matches a summary's topic filter in any rule's map", async () => {
