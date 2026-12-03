@@ -46,11 +46,6 @@ export interface ServerContext {
   /** API Key ID for audit logging */
   apiKeyId: string;
 
-  /**
-   * Access level from API key
-   * MCP enforces "project" level access only
-   */
-
   /** Public key used for authentication */
   publicKey: string;
 

@@ -414,7 +414,7 @@ export function filterBatchForEventsOnly(
   return { batchForProcessing, rejectedErrors };
 }
 
-/** authorizeIngestionBatch filters out unauthorized events from the batch */
+/** authorizeIngestionBatch filters out unauthorized events from the batch; every event targets the same project, so each distinct action is authorized once. */
 function authorizeIngestionBatch(
   batch: unknown[],
   ctx: AuthorizationContext,
@@ -422,12 +422,17 @@ function authorizeIngestionBatch(
 ): IngestionBatchFilter {
   const batchForProcessing: unknown[] = [];
   const rejectedErrors: IngestionEventRejection[] = [];
+  const decisions = new Map<
+    ReturnType<typeof ingestionActionForEventType>,
+    ReturnType<typeof authorizeResource>
+  >();
   for (const event of batch) {
-    const decision = authorizeResource({
-      ctx,
-      action: ingestionActionForEventType(eventTypeOf(event)),
-      resource: { projectId },
-    });
+    const action = ingestionActionForEventType(eventTypeOf(event));
+    let decision = decisions.get(action);
+    if (!decision) {
+      decision = authorizeResource({ ctx, action, resource: { projectId } });
+      decisions.set(action, decision);
+    }
     if (!decision.success) {
       rejectedErrors.push({
         id: idOf(event),

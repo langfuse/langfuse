@@ -479,10 +479,7 @@ export type ProjectAuthedContext = {
 
 ### Public API Authentication
 
-Public API routes authenticate and authorize in one call. `enforceAuth`
-(`web/src/features/public-api/server/enforceAuth.ts`) resolves the credential
-(Basic or Bearer API key, or a self-hosted admin key on routes that opt in) to
-an `AuthorizationContext` and checks the route's action against its policies:
+Public API routes authenticate and authorize in one call. `enforceAuth` resolves the credential (Basic or Bearer API key, or a self-hosted admin key on routes that opt in) to an `AuthorizationContext` and checks the route's action against its policies:
 
 ```typescript
 const auth = await enforceAuth({ req, action: "project:read" });
@@ -492,9 +489,7 @@ if (!auth.success) {
 const { scope, ctx } = auth;
 ```
 
-Most project routes get this from `createAuthedProjectAPIRoute`, which takes
-the route's `action` in its config. Check per-item actions inside a handler
-with `authorizeResource`, which derives the tenant from the principal:
+Most project routes get this from `createAuthedProjectAPIRoute`, which takes the route's `action` in its config. Check per-item actions inside a handler with `authorizeResource`, which derives the tenant from the principal:
 
 ```typescript
 const decision = authorizeResource({
@@ -505,10 +500,7 @@ const decision = authorizeResource({
 if (!decision.success) throw decision.error;
 ```
 
-**Admin API key authentication** (self-hosted only) is handled by the same
-pipeline when a route passes `isAdminApiKeyAuthAllowed: true`. The request
-sends `Authorization: Bearer <ADMIN_API_KEY>` and selects the project with the
-`x-langfuse-project-id` header; it is never available on Langfuse Cloud.
+**Admin API key authentication** (self-hosted only) is handled by the same pipeline when a route passes `isAdminApiKeyAuthAllowed: true`. The request sends `Authorization: Bearer <ADMIN_API_KEY>` and selects the project with the `x-langfuse-project-id` header; it is never available on Langfuse Cloud.
 
 ---
 
