@@ -112,22 +112,26 @@ const SCORE_FIELDS: Record<string, ScoreField> = {
 const NUMBER_BIND_TYPE = "Decimal128(12)";
 
 /**
- * `condition`, a score condition of the events source, over the score
- * aggregates `joined`: `R`, the aliases `eb`'s query joins (`["s", "ts"]` for
- * the batch export, `["ts"]` for a query joining trace scores only).
+ * Lowers `condition`, a score condition of the events source, over the score
+ * aggregates `joined` (`R`, the aliases `eb`'s query joins).
  *
- * An observation-score condition is the union of the condition on `s` and on
- * `ts`: OR for an existence check (numeric operators, `any of`, boolean `=`),
- * AND for an exclusion (`none of`, boolean `<>`), since a score must be
- * missing at both levels (De Morgan), not at one.
+ * - `joined`: `["s", "ts"]` for the batch export, `["ts"]` for a query
+ *   joining trace scores only.
+ * - An observation-score condition is the union of the condition on `s` and
+ *   on `ts`:
+ *   - OR for an existence check (numeric operators, `any of`, boolean `=`);
+ *   - AND for an exclusion (`none of`, boolean `<>`): a score must be missing
+ *     at both levels (De Morgan), not at one.
  *
- * Errors: `QueryCompileError` for a field that is not a score field, or one
- * whose condition reads an aggregate missing from `joined` (any
- * observation-score condition on a query that joins only `ts`, any but a
- * `null` one on a query that joins only `s`); `InvalidRequestError` for a
- * condition type or operator the field does not take. A `joined` alias the
- * query lacks is a type error at `eb`, which Kysely reports deep in its
- * builder types.
+ * Errors:
+ * - `QueryCompileError`: a field that is not a score field.
+ * - `QueryCompileError`: a condition reading an aggregate missing from
+ *   `joined`: any observation-score condition on a query that joins only
+ *   `ts`; any but a `null` one on a query that joins only `s`.
+ * - `InvalidRequestError`: a condition type or operator the field does not
+ *   take.
+ * - Type error at `eb`: a `joined` alias the query lacks; Kysely reports it
+ *   deep in its builder types.
  */
 export const lowerEventsScoreCondition = <R extends ScoreRelation>(
   eb: ScoreAggregatesExpressionBuilder<NoInfer<R>>,
