@@ -82,6 +82,7 @@ export function IngestionProjectRow({
             placeholder="Select a project"
             search={{ placeholder: "Search projects" }}
             dropdownWidth="wide"
+            noCapture
             value={settings.existingProjectId ?? ""}
             options={projectOptions}
             onValueChange={handleProjectChange}
