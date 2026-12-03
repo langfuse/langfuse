@@ -257,13 +257,15 @@ describe("sandbox runtime docker container", () => {
       const commandBytesMarker = `"commandBytes":${Buffer.byteLength(sensitiveCommand, "utf8")}`;
       const stdoutBytesMarker = `"stdoutBytes":${Buffer.byteLength("customer-stdout-must-not-be-logged", "utf8")}`;
       const stderrBytesMarker = `"stderrBytes":${Buffer.byteLength("customer-stderr-must-not-be-logged", "utf8")}`;
+      // bash.processComplete logs the same byte counts one line earlier.
+      // The extra closing brace is only on bash.complete, where the counts sit inside result.
+      const bashCompleteMarker = `${stderrBytesMarker}}`;
       // stdout is flushed to the Docker log after the HTTP response returns.
       const logs = await waitForContainerLogs(container!, [
         contentBytesMarker,
         editLengthsMarker,
         commandBytesMarker,
-        stdoutBytesMarker,
-        stderrBytesMarker,
+        bashCompleteMarker,
       ]);
       expect(logs).not.toContain(sensitiveFileContent);
       expect(logs).not.toContain(sensitiveOldText);
@@ -277,6 +279,7 @@ describe("sandbox runtime docker container", () => {
       expect(logs).toContain(commandBytesMarker);
       expect(logs).toContain(stdoutBytesMarker);
       expect(logs).toContain(stderrBytesMarker);
+      expect(logs).toContain(bashCompleteMarker);
 
       const escaped = await requestJson(baseUrl, "/sandbox", {
         method: "POST",
