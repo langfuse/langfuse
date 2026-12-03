@@ -33,7 +33,18 @@ type TraceDeleteBatchActionState = {
 };
 
 const TRACE_DELETE_BATCH_ACTION_MAX_BATCHES_PER_RUN = 5;
-const TRACE_DELETE_BATCH_ACTION_MAX_FAILURES = 10;
+// With the backoff below, consecutive failures keep an action retrying for
+// about a day before it is marked failed.
+export const TRACE_DELETE_BATCH_ACTION_MAX_FAILURES = 30;
+const TRACE_DELETE_BATCH_ACTION_RETRY_BASE_DELAY_MS = 60_000;
+const TRACE_DELETE_BATCH_ACTION_RETRY_MAX_DELAY_MS = 60 * 60_000;
+
+const getRetryDelayMs = (failureCount: number) =>
+  Math.min(
+    TRACE_DELETE_BATCH_ACTION_RETRY_BASE_DELAY_MS *
+      2 ** Math.max(failureCount - 1, 0),
+    TRACE_DELETE_BATCH_ACTION_RETRY_MAX_DELAY_MS,
+  );
 
 export type ProcessTraceDeleteBatchActionResult =
   | {
@@ -153,6 +164,7 @@ const completeTraceDeleteBatchActionState = (
   config: {
     ...state.config,
     failureCount: 0,
+    retryAfter: null,
     inFlightBatch: null,
   },
 });
@@ -169,6 +181,7 @@ const advanceTraceDeleteBatchActionState = (
   config: {
     ...state.config,
     failureCount: 0,
+    retryAfter: null,
     inFlightBatch,
   },
 });
@@ -177,6 +190,7 @@ const failTraceDeleteBatchActionState = (
   state: TraceDeleteBatchActionState,
   opts: {
     failureCount?: number;
+    retryAfter?: Date | null;
     log: string;
     finishedAt?: Date | null;
   },
@@ -191,6 +205,7 @@ const failTraceDeleteBatchActionState = (
       : {
           ...state.config,
           failureCount: opts.failureCount,
+          retryAfter: opts.retryAfter?.toISOString() ?? null,
         },
 });
 
@@ -285,19 +300,21 @@ const recordTraceDeleteBatchActionFailure = async (opts: {
       state: failTraceDeleteBatchActionState(currentState, {
         failureCount,
         finishedAt: new Date(),
-        log: `Trace delete batch action failed after ${failureCount} consecutive failures: ${errorMessage}`,
+        log: `Trace delete batch action failed after ${failureCount} consecutive failures: ${errorMessage}. Delete the traces again to remove the ones that remain.`,
       }),
     });
     return;
   }
 
+  const retryAfter = new Date(Date.now() + getRetryDelayMs(failureCount));
   await commitTraceDeleteBatchActionState({
     batchActionId: opts.batchActionId,
     projectId: opts.projectId,
     canCommitProgress: opts.canCommitProgress,
     state: failTraceDeleteBatchActionState(currentState, {
       failureCount,
-      log: `Trace delete batch action failure ${failureCount}/${TRACE_DELETE_BATCH_ACTION_MAX_FAILURES}: ${errorMessage}`,
+      retryAfter,
+      log: `Trace delete batch action failure ${failureCount}/${TRACE_DELETE_BATCH_ACTION_MAX_FAILURES}, retrying after ${retryAfter.toISOString()}: ${errorMessage}`,
     }),
   });
 };
