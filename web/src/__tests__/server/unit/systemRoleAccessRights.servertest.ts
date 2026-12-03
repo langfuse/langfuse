@@ -2,6 +2,7 @@ import { projectRoleAccessRights } from "@langfuse/shared";
 import {
   allOrganizationActions,
   allProjectActions,
+  apiKeyRolesForScope,
   organizationRoleAccessRights,
   systemRoleAccessRights,
   type ProjectAction,
@@ -180,6 +181,11 @@ describe("systemRoleAccessRights", () => {
       (action) => !projectRoleAccessRights[higher].includes(action),
     );
     expect(missing).toEqual([]);
+  });
+
+  it("offers OWNER for organization keys but not for project keys", () => {
+    expect(apiKeyRolesForScope("organization")).toContain("OWNER");
+    expect(apiKeyRolesForScope("project")).not.toContain("OWNER");
   });
 
   it("keys every definition by its own id", () => {

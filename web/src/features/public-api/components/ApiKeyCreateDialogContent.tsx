@@ -37,7 +37,7 @@ type ApiKeyScope = "project" | "organization";
 const DEFAULT_ROLE: SystemRole = "MEMBER";
 
 /** apiKeyRoleOrder lists the roles shown first in the picker; the rest follow in catalog order. */
-const apiKeyRoleOrder: SystemRole[] = ["ADMIN", "VIEWER", "MEMBER"];
+const apiKeyRoleOrder: SystemRole[] = ["OWNER", "ADMIN", "VIEWER", "MEMBER"];
 
 /** ApiKeyCreateValues is the resolved create-form payload the button forwards to the create mutation. */
 export type ApiKeyCreateValues = {

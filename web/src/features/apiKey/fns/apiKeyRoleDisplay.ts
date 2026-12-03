@@ -9,6 +9,11 @@ import {
 
 /** apiKeyRoleOverrides presents user roles in api-key friendly terms. */
 const apiKeyRoleOverrides: Partial<Record<SystemRole, Partial<RoleDisplay>>> = {
+  OWNER: {
+    name: "Platform admin",
+    description:
+      "Access for infrastructure provisioning tools, such as IdPs (SCIM) and Terraform.",
+  },
   ADMIN: { name: "Full access" },
   MEMBER: {
     name: "Developer",

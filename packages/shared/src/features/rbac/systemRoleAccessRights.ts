@@ -84,6 +84,9 @@ const orgKeyProjectActions: ProjectAction[] = [
   "project:delete",
 ];
 
+/** organizationOnlyApiKeyRoles are api-key roles offered only when creating an organization key. */
+const organizationOnlyApiKeyRoles: ReadonlySet<SystemRole> = new Set(["OWNER"]);
+
 /** projectKeyActions is the project vocabulary a PROJECT key holds, less the project-administration actions reserved for ORGANIZATION keys and the session user. */
 const projectKeyActions: ProjectAction[] = allProjectActions.filter(
   (action) =>
@@ -98,7 +101,7 @@ export const systemRoleAccessRights: Record<SystemRole, SystemRoleDefinition> =
       name: "Owner",
       description: "Full access, plus billing and account deletion.",
       policies: userRoleAccessRights("OWNER"),
-      tags: ["principal:user"],
+      tags: ["principal:user", "principal:apiKey"],
     },
     ADMIN: {
       id: "ADMIN",
@@ -233,12 +236,14 @@ export const apiKeyRolesAcceptedForScope = (
   legacyApiKeyRoleForScope(scope),
 ];
 
-/** apiKeyRolesForScope lists, in catalog order, the roles offered when creating an api key at the given scope: project-capable roles for a project key, every creatable api-key role for an organization key. */
+/** apiKeyRolesForScope lists, in catalog order, the roles offered when creating an api key at the given scope: project-capable roles except organization-only ones for a project key, every creatable api-key role for an organization key. */
 export const apiKeyRolesForScope = (
   scope: "project" | "organization",
 ): SystemRole[] =>
   (Object.keys(systemRoleAccessRights) as SystemRole[]).filter((role) =>
     scope === "project"
-      ? isAssignableAtCreate(role) && roleHasProjectPolicy(role)
+      ? isAssignableAtCreate(role) &&
+        roleHasProjectPolicy(role) &&
+        !organizationOnlyApiKeyRoles.has(role)
       : isAssignableAtCreate(role),
   );
