@@ -504,3 +504,26 @@ it("preserves successful grouped bucket markers without inventing series for emp
   ).toBe(true);
   expect(result.status).toBe("partial");
 });
+
+it("tells queries that share a name apart by their letter", () => {
+  const twins: MultiQueryTab = {
+    ...config,
+    queries: config.queries.map((source) => ({
+      ...source,
+      label: "Observations",
+    })),
+  };
+  const result = normalizeMultiQueryResults(
+    buildMultiQueryPlan(twins, context),
+    [3, 5].map((count) => ({
+      data: [{ count_count: count }],
+      isPending: false,
+      isError: false,
+      error: null,
+    })),
+  );
+  expect(result.series.map((item) => item.label)).toEqual([
+    "A · Observations",
+    "B · Observations",
+  ]);
+});

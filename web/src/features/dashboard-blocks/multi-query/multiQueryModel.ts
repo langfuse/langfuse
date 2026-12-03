@@ -369,7 +369,14 @@ export function normalizeMultiQueryResults(
         const id = `${item.source.id}.${metric.id}${item.dimensions.length > 0 ? `:${JSON.stringify(dimensions)}` : ""}`;
         const labels = [];
         if (!dimensionLabel || plan.queries.length > 1)
-          labels.push(item.source.label);
+          labels.push(
+            // Queries that share a name are told apart by their letter.
+            plan.queries.filter(
+              (query) => query.source.label === item.source.label,
+            ).length > 1
+              ? `${String.fromCharCode(65 + index)} · ${item.source.label}`
+              : item.source.label,
+          );
         if (
           item.source.metrics.length > 1 ||
           (!dimensionLabel && metric.label && metricLabel !== item.source.label)
