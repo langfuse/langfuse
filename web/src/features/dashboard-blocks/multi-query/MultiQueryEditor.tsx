@@ -8,6 +8,7 @@ import {
   type MultiQueryTab,
 } from "@langfuse/shared/dashboards";
 import { ChevronDown, ChevronRight } from "@langfuse/icons";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
@@ -111,6 +112,7 @@ export function MultiQueryEditor({
       }
     : active;
   const runtime = useMultiQueryWidget(previewTab, context, true);
+  const scopeNotes = runtime.plan?.warnings ?? [];
   const plotUnits = incompatibleTabUnits(previewTab, readPath);
   const schemaIssue = !schema.success ? schema.error.issues[0] : undefined;
   const definitionError = (() => {
@@ -238,7 +240,12 @@ export function MultiQueryEditor({
           className={`${mobileArea === "preview" ? "flex" : "hidden"} min-h-0 min-w-0 flex-col gap-3 overflow-y-auto p-5 md:flex`}
         >
           <div className="min-w-0 shrink-0">
-            <h3 className="text-sm font-bold">Preview</h3>
+            <div className="flex items-center gap-1.5">
+              <h3 className="text-sm font-bold">Preview</h3>
+              {scopeNotes.length > 0 ? (
+                <InfoHint label="Filter scope" content={scopeNotes.join(" ")} />
+              ) : null}
+            </div>
             <p className="text-muted-foreground text-sm">
               {formatDateRange(runtime.dateRange.from, runtime.dateRange.to)}
             </p>

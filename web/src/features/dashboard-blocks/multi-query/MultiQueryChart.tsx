@@ -12,6 +12,7 @@ import {
   singleChart,
   getWidgetQueryView,
 } from "@langfuse/shared/dashboards";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { DataCardActionBar } from "@/src/components/design-system/DataCardActionBar/DataCardActionBar";
 import { type DataCardActions } from "@/src/components/design-system/DataCard/DataCard";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
@@ -29,6 +30,8 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
   const active = singleChart(config);
   const runtime = useMultiQueryWidget(active, context, true);
   const capture = usePostHogClientCapture();
+  // Filters that do not reach every query, e.g. a query's own environment filter winning over the dashboard's.
+  const scopeNotes = runtime.plan?.warnings ?? [];
   const plot = (
     <MultiQueryResultView
       key={active.id}
@@ -133,12 +136,20 @@ export function MultiQueryChart({ config, actions, ...context }: ChartProps) {
         >
           <div className="flex shrink-0 flex-col gap-0.5 p-4">
             <div className="flex min-h-5 min-w-0 items-center justify-between gap-2">
-              <h3
-                className="min-w-0 truncate text-base leading-5 font-bold tracking-tight"
-                title={config.title}
-              >
-                {config.title}
-              </h3>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <h3
+                  className="min-w-0 truncate text-base leading-5 font-bold tracking-tight"
+                  title={config.title}
+                >
+                  {config.title}
+                </h3>
+                {scopeNotes.length > 0 ? (
+                  <InfoHint
+                    label="Filter scope"
+                    content={scopeNotes.join(" ")}
+                  />
+                ) : null}
+              </div>
               <DataCardActionBar
                 placement="inline"
                 noCapture
