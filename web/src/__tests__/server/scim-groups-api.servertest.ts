@@ -141,15 +141,26 @@ describe("SCIM Groups API", () => {
 
   describe("POST /Groups", () => {
     it.each([
-      { members: null },
       { members: { value: "x" } },
-      { externalId: null },
+      { externalId: 5 },
+      { displayName: null },
     ])("rejects %j", async (body) => {
       const res = await createGroup({
         displayName: uniqueName("bad"),
         ...body,
       });
       expect(res.status).toBe(400);
+    });
+
+    it("treats null members and externalId as unset", async () => {
+      const res = await createGroup({
+        displayName: uniqueName("nulls"),
+        members: null,
+        externalId: null,
+      });
+      expect(res.status).toBe(201);
+      expect(memberIds(res.body)).toEqual([]);
+      expect(res.body.externalId).toBeUndefined();
     });
 
     it("creates a group with members (Okta Group Push)", async () => {
@@ -449,12 +460,38 @@ describe("SCIM Groups API", () => {
 
     it.each([
       [{ op: "replace", path: "members", value: null }],
-      [{ op: "replace", path: "members" }],
       [{ op: "replace", value: { members: null } }],
-      [{ op: "replace", path: "externalId", value: null }],
-    ])("rejects %j and keeps the members", async (operation) => {
+      [{ op: "remove", path: "members", value: null }],
+    ])("clears the members with %j", async (operation) => {
       const created = await createGroup({
         displayName: uniqueName("patch"),
+        members: [{ value: alice }],
+      });
+      const res = await patchGroup(created.body.id, [operation]);
+      expect(res.status).toBe(200);
+      expect(memberIds(res.body)).toEqual([]);
+    });
+
+    it("clears externalId with a null replace", async () => {
+      const created = await createGroup({
+        displayName: uniqueName("patch"),
+        externalId: randomUUID(),
+      });
+      const res = await patchGroup(created.body.id, [
+        { op: "replace", path: "externalId", value: null },
+      ]);
+      expect(res.status).toBe(200);
+      expect(res.body.externalId).toBeUndefined();
+    });
+
+    it.each([
+      [{ op: "replace", path: "members" }],
+      [{ op: "replace", value: { displayName: null } }],
+      [{ op: "replace", path: "externalId", value: 5 }],
+    ])("rejects %j and keeps the group", async (operation) => {
+      const displayName = uniqueName("patch");
+      const created = await createGroup({
+        displayName,
         members: [{ value: alice }],
       });
       const res = await patchGroup(created.body.id, [operation]);
@@ -465,17 +502,8 @@ describe("SCIM Groups API", () => {
         undefined,
         auth(),
       );
+      expect(after.body.displayName).toBe(displayName);
       expect(memberIds(after.body)).toEqual([alice]);
-    });
-
-    it("ignores non-string displayName and externalId in a pathless op", async () => {
-      const displayName = uniqueName("patch");
-      const created = await createGroup({ displayName });
-      const res = await patchGroup(created.body.id, [
-        { op: "replace", value: { displayName: null, externalId: 5 } },
-      ]);
-      expect(res.status).toBe(200);
-      expect(res.body.displayName).toBe(displayName);
     });
 
     it("treats a null path as a pathless op", async () => {

@@ -1419,6 +1419,7 @@ describe("SCIM API", () => {
 
     describe("IdP provisioning", () => {
       const auth = () => createBasicAuthHeader(orgApiKey, orgSecretKey);
+      const userSchema = "urn:ietf:params:scim:schemas:core:2.0:User";
       const patchSchema = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
       const membershipRole = (userId: string) =>
@@ -1434,7 +1435,25 @@ describe("SCIM API", () => {
           auth(),
         );
 
-      it("follows Okta: create, pathless role push, pathless deactivate", async () => {
+      const createMember = async (name: string) => {
+        const email = `member.${randomUUID().substring(0, 8)}@example.com`;
+        const created = await makeAPICall<{ id: string }>(
+          "POST",
+          "/api/public/scim/Users",
+          {
+            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
+            userName: email,
+            displayName: name,
+            roles: ["MEMBER"],
+          },
+          auth(),
+        );
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+        return created.body.id;
+      };
+
+      it("follows Okta: create, role push, deactivate, reactivate", async () => {
         const email = `okta.${randomUUID().substring(0, 8)}@example.com`;
         const created = await makeAPICall<{ id: string }>(
           "POST",
@@ -1475,9 +1494,45 @@ describe("SCIM API", () => {
         ]);
         expect(deactivated.status).toBe(204);
         expect(await membershipRole(testUserId)).toBeUndefined();
+
+        const reactivated = await patchUser(testUserId, [
+          { op: "replace", value: { active: true } },
+        ]);
+        expect(reactivated.status).toBe(200);
+        expect(reactivated.body).toMatchObject({ active: true });
+        expect(await membershipRole(testUserId)).toBe("NONE");
+
+        const roleAgain = await patchUser(testUserId, [
+          { op: "replace", value: { roles: ["ADMIN"] } },
+        ]);
+        expect(roleAgain.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("ADMIN");
       });
 
-      it("follows Entra: ignore profile patch, set the app role, disable with active as a string", async () => {
+      it("follows Okta PUT: deactivate, then reactivate with a role", async () => {
+        const userId = await createMember("Okta Put");
+        const deactivated = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${userId}`,
+          { schemas: [userSchema], active: false },
+          auth(),
+        );
+        expect(deactivated.status).toBe(200);
+        expect(deactivated.body).toMatchObject({ active: false });
+        expect(await membershipRole(userId)).toBeUndefined();
+
+        const reactivated = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${userId}`,
+          { schemas: [userSchema], active: true, roles: ["VIEWER"] },
+          auth(),
+        );
+        expect(reactivated.status).toBe(200);
+        expect(reactivated.body).toMatchObject({ active: true });
+        expect(await membershipRole(userId)).toBe("VIEWER");
+      });
+
+      it("follows Entra: ignore profile patch, set the app role, disable, re-enable", async () => {
         const email = `entra.${randomUUID().substring(0, 8)}@example.com`;
         const created = await makeAPICall<{ id: string }>(
           "POST",
@@ -1538,25 +1593,19 @@ describe("SCIM API", () => {
         ]);
         expect(disabled.status).toBe(204);
         expect(await membershipRole(testUserId)).toBeUndefined();
-      });
 
-      const createMember = async (name: string) => {
-        const email = `member.${randomUUID().substring(0, 8)}@example.com`;
-        const created = await makeAPICall<{ id: string }>(
-          "POST",
-          "/api/public/scim/Users",
+        const enabled = await patchUser(testUserId, [
+          { op: "Replace", path: "active", value: "True" },
           {
-            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-            userName: email,
-            displayName: name,
-            roles: ["MEMBER"],
+            op: "Add",
+            path: 'roles[primary eq "True"].value',
+            value: "VIEWER",
           },
-          auth(),
-        );
-        expect(created.status).toBe(201);
-        testUserId = created.body.id;
-        return created.body.id;
-      };
+        ]);
+        expect(enabled.status).toBe(200);
+        expect(enabled.body).toMatchObject({ active: true });
+        expect(await membershipRole(testUserId)).toBe("VIEWER");
+      });
 
       it.each([
         [
@@ -1654,40 +1703,36 @@ describe("SCIM API", () => {
         }
       });
 
-      it.each([
-        ["displayName", null],
-        ["externalId", 5],
-        ["active", "True"],
-        ["roles", "ADMIN"],
-        ["name", "Ada"],
-      ])("rejects %s = %j on PUT", async (field, value) => {
-        const userId = await createMember("Bad Put");
-        const res = await makeAPICall(
-          "PUT",
-          `/api/public/scim/Users/${userId}`,
-          {
-            schemas: ["urn:ietf:params:scim:schemas:core:2.0:User"],
-            active: false,
-            [field]: value,
-          },
-          auth(),
-        );
-        expect(res.status).toBe(400);
-        expect(JSON.stringify(res.body)).toContain(field);
-        expect(await membershipRole(userId)).toBe("MEMBER");
-      });
-
-      it("rejects a null displayName on POST", async () => {
-        const res = await makeAPICall(
+      it("accepts nulls and loose values on POST and PUT, as before", async () => {
+        const created = await makeAPICall<{ id: string }>(
           "POST",
           "/api/public/scim/Users",
           {
             userName: `null.${randomUUID().substring(0, 8)}@example.com`,
             displayName: null,
+            title: null,
+            externalId: 5,
+            roles: ["MEMBER"],
           },
           auth(),
         );
-        expect(res.status).toBe(400);
+        expect(created.status).toBe(201);
+        testUserId = created.body.id;
+
+        const put = await makeAPICall(
+          "PUT",
+          `/api/public/scim/Users/${testUserId}`,
+          {
+            schemas: [userSchema],
+            displayName: null,
+            name: "Ada",
+            active: "False",
+            roles: "ADMIN",
+          },
+          auth(),
+        );
+        expect(put.status).toBe(200);
+        expect(await membershipRole(testUserId)).toBe("MEMBER");
       });
 
       it("follows Entra PUT: role object and boolean active", async () => {

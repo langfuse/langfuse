@@ -27,7 +27,6 @@ import { type AuthorizationContext } from "@/src/features/auth/policy/types";
 import { shadowAuth } from "@/src/features/public-api/server/shadowAuth";
 import { writeScimError } from "@/src/features/public-api/server/writeError";
 import {
-  readActive,
   readRole,
   readScimUser,
   readUserPatch,
@@ -404,9 +403,7 @@ export default async function handler(
         `Invalid request body. Must include 'schemas' with '${SCIM_USER_SCHEMA}'.`,
       );
     }
-    const reprovisioning =
-      patch?.active === true ||
-      (resource !== undefined && readActive(resource.active) === true);
+    const reprovisioning = patch?.active === true || resource?.active === true;
     const user = await findTargetUser(
       req.query.id as string,
       authCheck.scope.orgId,
@@ -498,8 +495,6 @@ async function handlePut(
   resource: ReturnType<typeof readScimUser>,
   { user, orgId, apiKeyId, ctx }: ScimTarget,
 ) {
-  const active = readActive(resource.active);
-
   // `active: true` ensures the user is provisioned. An explicit `roles` value is
   // honoured (the membership is created or updated to that role). When `roles`
   // is omitted we create a default NONE membership if one is missing but leave
@@ -507,8 +502,8 @@ async function handlePut(
   // roles cannot reset an existing member's role back to NONE.
   //
   // Okta profile pushes send `roles` without `active`.
-  const rolesOnly = !resource.activeProvided && resource.rolesProvided;
-  const effectiveActive = rolesOnly ? true : active;
+  const rolesOnly = resource.active === undefined && resource.roles.length > 0;
+  const effectiveActive = rolesOnly ? true : resource.active;
   if (effectiveActive === true) {
     const outcome = await provisionMembership({
       userId: user.id,

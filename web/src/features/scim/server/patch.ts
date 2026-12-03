@@ -3,45 +3,30 @@ import { InvalidRequestError } from "@langfuse/shared";
 
 const SCIM_PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 
-type ScimPatchOp = "add" | "remove" | "replace";
-
-export type ScimPatchOperation = {
-  op: ScimPatchOp;
-  path?: string;
-  value?: unknown;
-};
-
 export type ScimPatchChange = {
-  op: ScimPatchOp;
+  op: "add" | "remove" | "replace";
   path: string;
   value?: unknown;
+  pathless: boolean;
 };
 
 const patchRequestSchema = z.object({
   schemas: z.array(z.string()),
   Operations: z.array(
     z.object({
-      op: z.string(),
+      // Entra sends `Replace` and `Add`.
+      op: z
+        .string()
+        .toLowerCase()
+        .pipe(z.enum(["add", "remove", "replace"])),
       path: z.string().nullish(),
       value: z.unknown().optional(),
     }),
   ),
 });
 
-function scimOp(op: string): ScimPatchOp {
-  switch (op.toLowerCase()) {
-    case "add":
-      return "add";
-    case "remove":
-      return "remove";
-    case "replace":
-      return "replace";
-    default:
-      throw new InvalidRequestError(`Unsupported PATCH op: ${op}`);
-  }
-}
-
-export function parseScimPatch(body: unknown): ScimPatchOperation[] {
+// A pathless op (`{ value: { active: false } }`) becomes one change per key.
+export function parseScimPatch(body: unknown): ScimPatchChange[] {
   const parsed = patchRequestSchema.safeParse(body);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -54,29 +39,27 @@ export function parseScimPatch(body: unknown): ScimPatchOperation[] {
       `Request body must include 'schemas' with '${SCIM_PATCH_SCHEMA}'.`,
     );
   }
-  return parsed.data.Operations.map((operation) => ({
-    op: scimOp(operation.op),
-    // IdPs send `null`, `""` or padded paths for pathless ops.
-    path: operation.path?.trim() || undefined,
-    value: operation.value,
-  }));
-}
-
-// `{ value: { active: false } }` becomes one change with path `active`.
-export function scimPatchChanges(
-  operation: ScimPatchOperation,
-): ScimPatchChange[] {
-  const { op, path, value } = operation;
-  if (path !== undefined) return [{ op, path, value }];
-  if (
-    op === "remove" ||
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value)
-  ) {
-    throw new InvalidRequestError(
-      "A PATCH op without a path needs an object value",
-    );
-  }
-  return Object.entries(value).map(([path, value]) => ({ op, path, value }));
+  return parsed.data.Operations.flatMap(
+    ({ op, path, value }): ScimPatchChange[] => {
+      // IdPs send `null`, `""` or padded paths for pathless ops.
+      const trimmed = path?.trim();
+      if (trimmed) return [{ op, path: trimmed, value, pathless: false }];
+      if (
+        op === "remove" ||
+        value === null ||
+        typeof value !== "object" ||
+        Array.isArray(value)
+      ) {
+        throw new InvalidRequestError(
+          "A PATCH op without a path needs an object value",
+        );
+      }
+      return Object.entries(value).map(([path, value]) => ({
+        op,
+        path,
+        value,
+        pathless: true,
+      }));
+    },
+  );
 }
