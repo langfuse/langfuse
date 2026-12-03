@@ -15,7 +15,6 @@ import { useHasEntitlement } from "@/src/features/entitlements/hooks";
 import { default as useIsFeatureEnabled } from "@/src/features/feature-flags/hooks/useIsFeatureEnabled";
 import { CreateGroupDialog } from "@/src/features/groups/components/CreateGroupDialog";
 import { GroupDialog } from "@/src/features/groups/components/GroupDialog";
-import { GroupsPlanEmptyState } from "@/src/features/groups/components/GroupsPlanEmptyState";
 import { groupTableColumns } from "@/src/features/groups/components/groupTableColumns";
 import { useGroupDialogParam } from "@/src/features/groups/groupDialogLink";
 import { toMemberOption } from "@/src/features/groups/groupMember";
@@ -82,20 +81,24 @@ export function GroupsSettings({ orgId }: { orgId: string }) {
   });
 
   const header = (
-    <Header
-      title="Groups"
-      help={{
-        description:
-          "Groups are synced from your identity provider through SCIM or created here. Synced groups are locked: manage their name, members and deletion in your identity provider. A group's organization role adds to the roles its members already have and never lowers them. Project roles for groups are set in each project's settings.",
-      }}
-    />
+    <>
+      <Header title="Groups" />
+      <p className="text-muted-foreground mb-4 text-sm">
+        {
+          "Groups are synced from your identity provider through SCIM or created here. Synced groups are locked. You can manage and sync their members in your identity provider."
+        }
+      </p>
+    </>
   );
 
   if (!hasEntitlement) {
     return (
       <div>
         {header}
-        <GroupsPlanEmptyState />
+        <Banner title="Not available">
+          Groups are not available on your plan. Please upgrade to access this
+          feature.
+        </Banner>
       </div>
     );
   }

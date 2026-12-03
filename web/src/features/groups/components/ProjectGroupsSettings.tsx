@@ -12,7 +12,6 @@ import { useQueryProject } from "@/src/features/projects/hooks";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { GroupMembersSection } from "@/src/features/groups/components/GroupMembersSection";
 import { GroupRoleDialog } from "@/src/features/groups/components/GroupRoleDialog";
-import { GroupsPlanEmptyState } from "@/src/features/groups/components/GroupsPlanEmptyState";
 import { describeGroupRoleCell } from "@/src/features/groups/groupRoles";
 import { groupTableColumns } from "@/src/features/groups/components/groupTableColumns";
 import { useGroupDialogParam } from "@/src/features/groups/groupDialogLink";
@@ -156,20 +155,24 @@ export function ProjectGroupsSettings({ projectId }: { projectId: string }) {
   }, [groups.isPending, groups.error, groups.data, search]);
 
   const header = (
-    <Header
-      title="Project groups"
-      help={{
-        description:
-          "Give your organization's groups a role on this project. Members keep their own role and gain the group role's permissions on top. Groups and their members are managed in the organization settings.",
-      }}
-    />
+    <>
+      <Header title="Project groups" />
+      <p className="text-muted-foreground mb-4 text-sm">
+        {
+          "Give your organization's groups a role on this project. Members keep their own role and gain the group role's permissions on top. Groups and their members are managed in the organization settings."
+        }
+      </p>
+    </>
   );
 
   if (!hasAdminApi) {
     return (
       <div>
         {header}
-        <GroupsPlanEmptyState />
+        <Banner title="Not available">
+          Groups are not available on your plan. Please upgrade to access this
+          feature.
+        </Banner>
       </div>
     );
   }
