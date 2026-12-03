@@ -6,7 +6,7 @@ import {
   EVERYONE_TARGET_OPTION,
   GROUP_TARGET_PREFIX,
   USER_TARGET_PREFIX,
-} from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
+} from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
 import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { assertUnreachable } from "@/src/utils/types";
 

@@ -5,7 +5,7 @@ import { KeyRound, User, Users } from "@langfuse/icons";
 
 import preview from "@/.storybook/preview";
 import type { AsyncAutocompleteOption } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/components/GatewayGuardrailDialogController/constants/guardrailTargetConstants";
+import { EVERYONE_TARGET_OPTION } from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
 import {
   GatewayBulkGuardrailTargetsDialog,
   type GatewayBulkGuardrailTargetsDialogProps,

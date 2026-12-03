@@ -5,8 +5,8 @@ import {
   AsyncAutocompleteInput,
   type AsyncAutocompleteOption,
 } from "@/src/components/AsyncAutocompleteInput/AsyncAutocompleteInput";
-import { getGatewayModelPatternSuggestions } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyModelsField/fns/getGatewayModelPatternSuggestions";
-import type { GatewayModelPatternSuggestion } from "@/src/features/ai-gateway/components/GatewayApiKeysPage/components/GatewayApiKeyModelsField/types/gatewayModelPatternSuggestion";
+import { getGatewayModelPatternSuggestions } from "@/src/features/ai-gateway/fns/getGatewayModelPatternSuggestions";
+import type { GatewayModelPatternSuggestion } from "@/src/features/ai-gateway/types/gatewayModelPatternSuggestion";
 import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import {
   addGatewayModelPatterns,
