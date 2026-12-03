@@ -11,11 +11,13 @@ type AllowedModelsPreviewProps = {
   models: GatewayEnabledModel[];
   /** Connections whose models couldn't be loaded, so none of theirs are listed. */
   unknownCatalogConnectionNames: string[];
+  subjectLabel?: string;
 };
 
 export function AllowedModelsPreview({
   models,
   unknownCatalogConnectionNames,
+  subjectLabel = "The key",
 }: AllowedModelsPreviewProps) {
   const [visibleCount, setVisibleCount] = useState(COLLAPSED_COUNT);
   const hiddenCount = Math.max(models.length - visibleCount, 0);
@@ -28,7 +30,7 @@ export function AllowedModelsPreview({
       <p className="text-muted-foreground text-sm">Allowed models</p>
       {unknownCatalogConnectionNames.length > 0 ? (
         <p className="text-muted-foreground text-sm">
-          {`Couldn't load the models of ${unknownCatalogConnectionNames.join(", ")}, so they aren't listed. The key can still call the ones these patterns match.`}
+          {`Couldn't load the models of ${unknownCatalogConnectionNames.join(", ")}, so they aren't listed. ${subjectLabel} can still call the ones these patterns match.`}
         </p>
       ) : null}
       {models.length === 0 && unknownCatalogConnectionNames.length === 0 ? (

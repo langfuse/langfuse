@@ -7,11 +7,22 @@ import {
   GROUP_TARGET_PREFIX,
   USER_TARGET_PREFIX,
 } from "@/src/features/ai-gateway/constants/guardrailTargetConstants";
-import type { GatewayGuardrailRow } from "@/src/features/ai-gateway/types/gatewayGuardrailRow";
 import { assertUnreachable } from "@/src/utils/types";
 
+type GatewayTargetAssignment =
+  | { scope: "ORGANIZATION" }
+  | { scope: "GROUP"; groupId: string | null; label: string | null }
+  | {
+      scope: "USER";
+      userId: string | null;
+      label: string | null;
+      secondaryLabel?: string | null;
+      email?: string | null;
+    }
+  | { scope: "API_KEY"; apiKeyId: string | null; label: string | null };
+
 export function assignmentsToTargetOptions(
-  assignments: GatewayGuardrailRow["assignments"],
+  assignments: readonly GatewayTargetAssignment[],
 ): AsyncAutocompleteOption[] {
   return assignments.flatMap((assignment) => {
     switch (assignment.scope) {
@@ -22,7 +33,7 @@ export function assignmentsToTargetOptions(
         return [
           {
             value: `${GROUP_TARGET_PREFIX}${assignment.groupId}`,
-            label: assignment.label,
+            label: assignment.label ?? assignment.groupId,
             icon: Users,
           },
         ];
@@ -31,8 +42,9 @@ export function assignmentsToTargetOptions(
         return [
           {
             value: `${USER_TARGET_PREFIX}${assignment.userId}`,
-            label: assignment.label,
-            secondaryLabel: assignment.secondaryLabel,
+            label: assignment.label ?? assignment.userId,
+            secondaryLabel:
+              assignment.secondaryLabel ?? assignment.email ?? undefined,
             icon: User,
           },
         ];
@@ -41,7 +53,7 @@ export function assignmentsToTargetOptions(
         return [
           {
             value: `${API_KEY_TARGET_PREFIX}${assignment.apiKeyId}`,
-            label: assignment.label,
+            label: assignment.label ?? assignment.apiKeyId,
             icon: KeyRound,
           },
         ];

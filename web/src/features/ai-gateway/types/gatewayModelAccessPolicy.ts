@@ -17,7 +17,8 @@ const patternSchema = z
   )
   .refine(
     (pattern) =>
-      !isGatewayModelExcludePattern(pattern) || pattern.slice(1).trim().length > 0,
+      !isGatewayModelExcludePattern(pattern) ||
+      pattern.slice(1).trim().length > 0,
     "Exclude pattern cannot be empty",
   );
 
@@ -36,10 +37,9 @@ export const GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE =
   "Add at least one include pattern (for example `*`) when excluding models";
 
 /** Patterns for a custom policy: must grant at least one include pattern. */
-export const GatewayModelAccessPolicyPatternsSchema =
-  normalizedPatternsSchema
-    .refine((patterns) => patterns.length > 0, "Add at least one model pattern")
-    .refine(hasIncludePattern, GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE);
+export const GatewayModelAccessPolicyPatternsSchema = normalizedPatternsSchema
+  .refine((patterns) => patterns.length > 0, "Add at least one model pattern")
+  .refine(hasIncludePattern, GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE);
 
 /** Patterns for the built-in Default policy: empty grants no models (allow-list mode). */
 export const GatewayDefaultModelAccessPolicyPatternsSchema =

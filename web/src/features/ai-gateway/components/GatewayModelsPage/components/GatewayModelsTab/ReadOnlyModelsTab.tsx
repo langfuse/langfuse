@@ -4,11 +4,13 @@ import { ConnectionModelsSkeleton } from "@/src/features/ai-gateway/components/G
 import { GatewayConnectionModelsReadOnlyTable } from "@/src/features/ai-gateway/components/GatewayConnectionModelsPage/components/GatewayConnectionModelsReadOnlyTable/GatewayConnectionModelsReadOnlyTable";
 import { GatewayLoadError } from "@/src/features/ai-gateway/components/GatewayLoadError/GatewayLoadError";
 import { GatewayNoProvidersReadOnlyEmptyState } from "@/src/features/ai-gateway/components/GatewayModelsPage/components/GatewayNoProvidersEmptyState/GatewayNoProvidersReadOnlyEmptyState";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
+import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
 import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { useGatewayModelCatalog } from "@/src/features/ai-gateway/hooks/useGatewayModelCatalog";
 import { useGatewayModelConnections } from "@/src/features/ai-gateway/hooks/useGatewayModelConnections";
-import { type RouterOutputs } from "@/src/utils/api";
+import { api, type RouterOutputs } from "@/src/utils/api";
 import { ConnectionFilter } from "./components/ConnectionFilter/ConnectionFilter";
 import { useSelectGatewayConnection } from "./hooks/useSelectGatewayConnection";
 
@@ -27,6 +29,11 @@ export function ReadOnlyModelsTab({
   const catalog = useGatewayModelCatalog(organizationId, {
     enabled: connections !== undefined,
   });
+  const viewerPolicies =
+    api.aiGateway.modelAccessPolicies.getEffectiveForViewer.useQuery(
+      { orgId: organizationId },
+      { enabled: connections !== undefined },
+    );
   const selectConnection = useSelectGatewayConnection(organizationId);
 
   if (isError) {
@@ -50,7 +57,8 @@ export function ReadOnlyModelsTab({
         }
         connection={connection}
         results={catalog.results}
-        isPending={catalog.isPending}
+        viewerPolicies={viewerPolicies.data ?? null}
+        isPending={catalog.isPending || viewerPolicies.isPending}
         onRetry={catalog.refetch}
       />
     </div>
@@ -64,6 +72,7 @@ function ReadOnlyConnectionModels({
   filters,
   connection,
   results,
+  viewerPolicies,
   isPending,
   onRetry,
 }: {
@@ -71,6 +80,7 @@ function ReadOnlyConnectionModels({
   filters: ReactNode;
   connection: ModelConnection;
   results: RouterOutputs["aiGateway"]["refreshModels"] | undefined;
+  viewerPolicies: string[][] | null;
   isPending: boolean;
   onRetry: () => void;
 }) {
@@ -93,6 +103,8 @@ function ReadOnlyConnectionModels({
     );
   }
 
+  const matchesPolicies = compileGatewayModelAccessPolicies(viewerPolicies);
+
   return (
     <GatewayConnectionModelsReadOnlyTable
       filters={filters}
@@ -102,8 +114,10 @@ function ReadOnlyConnectionModels({
       modelApiFormats={result.modelApiFormats}
       enabledModels={
         new Set(
-          result.models.filter((model) =>
-            isGatewayModelAllowed(allowedModels, model),
+          result.models.filter(
+            (model) =>
+              isGatewayModelAllowed(allowedModels, model) &&
+              matchesPolicies(formatGatewayModelSlug(connection.name, model)),
           ),
         )
       }

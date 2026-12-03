@@ -23,6 +23,7 @@ import type {
 } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
+import { assertUnreachable } from "@/src/utils/types";
 import {
   type GatewayModelAccessPolicyRecord,
   GatewayModelAccessPolicyRepository,
@@ -112,8 +113,18 @@ export class GatewayModelAccessPolicyService {
         resourceId:
           after?.id ?? before?.id ?? GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_ID,
         action: "update",
-        before: before ? toAuditSnapshot(before) : { isDefault: true, allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS] },
-        after: after ? toAuditSnapshot(after) : { isDefault: true, allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS] },
+        before: before
+          ? toAuditSnapshot(before)
+          : {
+              isDefault: true,
+              allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+            },
+        after: after
+          ? toAuditSnapshot(after)
+          : {
+              isDefault: true,
+              allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+            },
       },
       this.prisma,
     );
@@ -122,9 +133,7 @@ export class GatewayModelAccessPolicyService {
       canManageGateway: true,
       userId: params.session.user.id,
     };
-    return after
-      ? toPolicyDto(after, viewer)
-      : toVirtualDefaultPolicyDto();
+    return after ? toPolicyDto(after, viewer) : toVirtualDefaultPolicyDto();
   }
 
   async create(params: {
@@ -207,7 +216,9 @@ export class GatewayModelAccessPolicyService {
             ? toAuditSnapshot(updatedDefaultBefore)
             : {
                 isDefault: true,
-                allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+                allowedModels: [
+                  ...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
+                ],
               },
           after: toAuditSnapshot(updatedDefaultAfter),
         },
@@ -306,7 +317,10 @@ export class GatewayModelAccessPolicyService {
         ids,
       });
       if (existing.length === 0) {
-        return { before: existing, after: [] as GatewayModelAccessPolicyRecord[] };
+        return {
+          before: existing,
+          after: [] as GatewayModelAccessPolicyRecord[],
+        };
       }
       const updated = await repo.replaceAssignmentsForCustomIds({
         organizationId: params.organizationId,
@@ -530,17 +544,27 @@ function deduplicateAssignments(
   const seen = new Set<string>();
   const result: GatewayModelAccessPolicyAssignmentInput[] = [];
   for (const assignment of assignments) {
-    const key =
-      assignment.scope === "API_KEY"
-        ? `API_KEY:${assignment.apiKeyId}`
-        : assignment.scope === "USER"
-          ? `USER:${assignment.userId}`
-          : `GROUP:${assignment.groupId}`;
+    const key = assignmentDedupeKey(assignment);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(assignment);
   }
   return result;
+}
+
+function assignmentDedupeKey(
+  assignment: GatewayModelAccessPolicyAssignmentInput,
+) {
+  switch (assignment.scope) {
+    case "API_KEY":
+      return `API_KEY:${assignment.apiKeyId}`;
+    case "USER":
+      return `USER:${assignment.userId}`;
+    case "GROUP":
+      return `GROUP:${assignment.groupId}`;
+    default:
+      return assertUnreachable(assignment);
+  }
 }
 
 function toStoredPatterns(value: unknown): string[] {
@@ -623,6 +647,8 @@ function toPolicyDto(
                 : null,
             };
           }
+          default:
+            return assertUnreachable(assignment.scope);
         }
       },
     ),

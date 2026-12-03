@@ -27,6 +27,8 @@ type ModelPatternsInputProps = {
   patterns: string[];
   /** Undefined offers only "All enabled models" and the typed pattern. */
   enabledModels: GatewayEnabledModels | undefined;
+  /** True for API keys where empty patterns mean all enabled models; false for policies where `*` must be explicit. */
+  emptyRepresentsAll?: boolean;
   onPatternsChange: (patterns: string[]) => void;
   onBlur: () => void;
   inputRef: Ref<HTMLInputElement>;
@@ -43,6 +45,7 @@ export function ModelPatternsInput({
   name,
   patterns,
   enabledModels = NO_ENABLED_MODELS,
+  emptyRepresentsAll = true,
   onPatternsChange,
   onBlur,
   inputRef,
@@ -74,17 +77,18 @@ export function ModelPatternsInput({
       label: suggestion.pattern ?? ALL_MODELS_LABEL,
       icon: toSuggestionIcon(suggestion),
       mono: suggestion.pattern !== null,
-      checked:
-        suggestion.pattern === null
-          ? patterns.length === 0
-          : patterns.includes(suggestion.pattern),
+      checked: isSuggestionChecked(
+        suggestion.pattern,
+        patterns,
+        emptyRepresentsAll,
+      ),
     }));
-  }, [query, enabledModels, patterns]);
+  }, [query, enabledModels, patterns, emptyRepresentsAll]);
 
   const handleOptionSelect = (option: AsyncAutocompleteOption) => {
     setQuery("");
     if (option.value === ALL_MODELS_VALUE) {
-      onPatternsChange([]);
+      onPatternsChange(emptyRepresentsAll ? [] : ["*"]);
       return;
     }
     const pattern = option.value;
@@ -141,7 +145,11 @@ export function ModelPatternsInput({
       search={{ value: query, onValueChange: handleQueryChange }}
       placeholder="Add models, connections or patterns"
       emptyMessage="No matching models."
-      emptyTag={{ label: ALL_MODELS_LABEL, onRemove: handleClear }}
+      emptyTag={
+        emptyRepresentsAll
+          ? { label: ALL_MODELS_LABEL, onRemove: handleClear }
+          : undefined
+      }
       onEditItem={handleEditItem}
       clearLabel="Clear models"
       onBlur={handleBlur}
@@ -157,4 +165,14 @@ function toSuggestionIcon(
   if (suggestion.kind === "connection") return Box;
   if (suggestion.kind === "typed-pattern") return Hash;
   return LayoutGrid;
+}
+
+function isSuggestionChecked(
+  pattern: string | null,
+  patterns: readonly string[],
+  emptyRepresentsAll: boolean,
+) {
+  if (pattern !== null) return patterns.includes(pattern);
+  if (emptyRepresentsAll) return patterns.length === 0;
+  return patterns.length === 1 && patterns[0] === "*";
 }
