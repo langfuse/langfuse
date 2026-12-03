@@ -1,12 +1,8 @@
+import type { GatewayModelAccessPolicyMatcherInput } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import {
-  compileGatewayModelAccessPolicies,
-  type GatewayModelAccessPolicyMatcherInput,
-} from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
-
-export type GatewayModelAccessPolicyVerdict =
-  | "allowed"
-  | "denied"
-  | "needs_price";
+  compileGatewayModelAccessPolicyEvaluator,
+  type GatewayModelAccessPolicyVerdict,
+} from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicyEvaluator";
 
 /**
  * Classifies whether a caller's matched policies allow `modelSlug` directly,
@@ -17,9 +13,5 @@ export function evaluateGatewayModelAccessPolicies(
   policies: readonly GatewayModelAccessPolicyMatcherInput[] | null | undefined,
   modelSlug: string,
 ): GatewayModelAccessPolicyVerdict {
-  if (policies == null) return "allowed";
-  const matcher = compileGatewayModelAccessPolicies(policies);
-  if (matcher(modelSlug, { isPriced: false })) return "allowed";
-  if (matcher(modelSlug, { isPriced: true })) return "needs_price";
-  return "denied";
+  return compileGatewayModelAccessPolicyEvaluator(policies)(modelSlug);
 }

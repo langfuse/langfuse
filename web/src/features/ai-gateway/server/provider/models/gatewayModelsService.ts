@@ -7,7 +7,7 @@ import {
 import type { Cluster, Redis } from "ioredis";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
-import { evaluateGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/evaluateGatewayModelAccessPolicies";
+import { compileGatewayModelAccessPolicyEvaluator } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicyEvaluator";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
@@ -79,6 +79,9 @@ export class GatewayModelsService {
       );
     }
 
+    const evaluatePolicy = compileGatewayModelAccessPolicyEvaluator(
+      params.context.modelAccessPolicies,
+    );
     const modelsNeedingPriceCheck = new Set<string>();
     const evaluated = successfulResults.map(({ connection, catalog }) => {
       if (!catalog.success) return { connection, models: [] };
@@ -94,10 +97,7 @@ export class GatewayModelsService {
           return [];
         }
         const slug = formatGatewayModelSlug(connection.name, model.id);
-        const verdict = evaluateGatewayModelAccessPolicies(
-          params.context.modelAccessPolicies,
-          slug,
-        );
+        const verdict = evaluatePolicy(slug);
         if (verdict === "denied") return [];
         const needsPrice = verdict === "needs_price" && !reportsBilledCost;
         if (needsPrice) modelsNeedingPriceCheck.add(model.id);

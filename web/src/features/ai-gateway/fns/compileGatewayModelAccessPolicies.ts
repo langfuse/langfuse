@@ -8,16 +8,19 @@ export type GatewayModelAccessPolicyMatcherInput =
     };
 
 type CompiledPolicy = {
-  includes: string[];
-  excludes: string[];
+  exactIncludes: Set<string>;
+  globIncludes: string[];
+  exactExcludes: Set<string>;
+  globExcludes: string[];
   onlyPricedModels: boolean;
 };
 
 /**
  * Compiles an organization caller's matched model access policies into a fast
  * slug predicate. Null allows every model; empty (`[]`) or exclude-only
- * policies grant nothing. When `options.isPriced` is provided, policies with
- * `onlyPricedModels: true` only match priced models.
+ * policies grant nothing. Exact patterns (without `*`) resolve in O(1) via Set.
+ * When `options.isPriced` is provided, policies with `onlyPricedModels: true`
+ * only match priced models.
  */
 export function compileGatewayModelAccessPolicies(
   policies: readonly GatewayModelAccessPolicyMatcherInput[] | null | undefined,
@@ -45,28 +48,49 @@ function compilePolicies(
     const patterns = "allowedModels" in entry ? entry.allowedModels : entry;
     const onlyPricedModels =
       "allowedModels" in entry ? entry.onlyPricedModels : false;
-    const includes: string[] = [];
-    const excludes: string[] = [];
+    const exactIncludes = new Set<string>();
+    const globIncludes: string[] = [];
+    const exactExcludes = new Set<string>();
+    const globExcludes: string[] = [];
     for (const pattern of patterns) {
       const lower = pattern.toLowerCase();
       if (isGatewayModelExcludePattern(lower)) {
         const term = lower.slice(1);
-        if (term.length > 0) excludes.push(term);
+        if (term.length === 0) continue;
+        if (term.includes("*")) {
+          globExcludes.push(term);
+        } else {
+          exactExcludes.add(term);
+        }
       } else if (lower.length > 0) {
-        includes.push(lower);
+        if (lower.includes("*")) {
+          globIncludes.push(lower);
+        } else {
+          exactIncludes.add(lower);
+        }
       }
     }
-    if (includes.length > 0) {
-      compiled.push({ includes, excludes, onlyPricedModels });
+    if (exactIncludes.size > 0 || globIncludes.length > 0) {
+      compiled.push({
+        exactIncludes,
+        globIncludes,
+        exactExcludes,
+        globExcludes,
+        onlyPricedModels,
+      });
     }
   }
   return compiled;
 }
 
 function policyMatchesSlug(policy: CompiledPolicy, lowerSlug: string) {
+  const isIncluded =
+    policy.exactIncludes.has(lowerSlug) ||
+    policy.globIncludes.some((pattern) => matchesGlob(pattern, lowerSlug));
+  if (!isIncluded) return false;
   return (
-    policy.includes.some((pattern) => matchesGlob(pattern, lowerSlug)) &&
-    !policy.excludes.some((pattern) => matchesGlob(pattern, lowerSlug))
+    !policy.exactExcludes.has(lowerSlug) &&
+    !policy.globExcludes.some((pattern) => matchesGlob(pattern, lowerSlug))
   );
 }
 
