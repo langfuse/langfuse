@@ -167,6 +167,13 @@ describe("Batch media upload URLs", () => {
       select: { projectId: true },
     });
     expect(links).toEqual([{ projectId: otherProject.projectId }]);
+
+    const changedType = { ...trace, contentType: "image/jpeg" };
+    await postBatch([changedType], auth);
+    const retryChangedType = await postBatch([changedType], auth);
+    expect(retryChangedType.body.results).toEqual([
+      { mediaId, uploadUrl: expect.any(String) },
+    ]);
   }, 20_000);
 
   describe("preflight validation", () => {

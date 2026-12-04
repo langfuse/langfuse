@@ -218,6 +218,7 @@ async function signBatchMedia(
     uploadBucket,
     contentType,
     contentLength,
+    invalidateUploadOnLocationChange: true,
   });
   return uploadUrl;
 }

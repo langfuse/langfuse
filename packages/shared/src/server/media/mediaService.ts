@@ -46,6 +46,7 @@ export async function upsertMediaRecord(params: {
   uploadBucket: string;
   contentType: MediaContentType;
   contentLength: number;
+  invalidateUploadOnLocationChange?: boolean;
 }): Promise<void> {
   const {
     mediaId,
@@ -82,21 +83,38 @@ export async function upsertMediaRecord(params: {
     ON CONFLICT DO NOTHING
   `;
 
-  const result = await prisma.media.updateMany({
-    where: {
-      projectId,
-      id: mediaId,
-      sha256Hash,
-    },
-    data: {
-      bucketName: uploadBucket,
-      bucketPath,
-      contentType,
-      contentLength: BigInt(contentLength),
-    },
-  });
+  const locationChanged = Prisma.sql`("bucket_name", "bucket_path", "content_type")
+    IS DISTINCT FROM (${uploadBucket}::text, ${bucketPath}::text, ${contentType}::text)`;
+  const updated = params.invalidateUploadOnLocationChange
+    ? await prisma.$executeRaw`
+        UPDATE "media"
+        SET "uploaded_at" = CASE WHEN ${locationChanged} THEN NULL ELSE "uploaded_at" END,
+            "upload_http_status" = CASE WHEN ${locationChanged} THEN NULL ELSE "upload_http_status" END,
+            "upload_http_error" = CASE WHEN ${locationChanged} THEN NULL ELSE "upload_http_error" END,
+            "bucket_name" = ${uploadBucket},
+            "bucket_path" = ${bucketPath},
+            "content_type" = ${contentType},
+            "content_length" = ${BigInt(contentLength)},
+            "updated_at" = CURRENT_TIMESTAMP
+        WHERE "project_id" = ${projectId} AND "id" = ${mediaId} AND "sha_256_hash" = ${sha256Hash}
+      `
+    : (
+        await prisma.media.updateMany({
+          where: {
+            projectId,
+            id: mediaId,
+            sha256Hash,
+          },
+          data: {
+            bucketName: uploadBucket,
+            bucketPath,
+            contentType,
+            contentLength: BigInt(contentLength),
+          },
+        })
+      ).count;
 
-  if (result.count === 0) {
+  if (updated === 0) {
     throw new InternalServerError(
       `Media ID collision detected for media ID ${mediaId} in project ${projectId}. The existing media row has a different id or sha_256_hash.`,
     );
