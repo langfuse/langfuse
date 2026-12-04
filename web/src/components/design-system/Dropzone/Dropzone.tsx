@@ -4,7 +4,7 @@
 import { cva } from "class-variance-authority";
 import { PaperclipIcon, UploadIcon } from "@langfuse/icons";
 import { useMemo } from "react";
-import { DropzoneController } from "../DropzoneController/DropzoneController";
+import { DropzoneController } from "../DropzoneController/DropzoneController.pure";
 import { cn } from "@/src/utils/tailwind";
 
 const renderBytes = (bytes: number) => {
