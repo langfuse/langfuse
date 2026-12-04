@@ -76,7 +76,7 @@ function BlockFrameRoot({
           ) : null}
         </div>
         {actions ? (
-          <DataCardActionBar placement="inline" noCapture actions={actions} />
+          <DataCardActionBar noCapture actions={actions} />
         ) : null}
       </div>
       <div className={cn("min-h-0 flex-1", scroll && "overflow-auto")}>
