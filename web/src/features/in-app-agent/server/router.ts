@@ -490,6 +490,7 @@ export const inAppAgentRouter = createTRPCRouter({
       return renderInAppAgentWidget({
         scope,
         userId: ctx.session.user.id,
+        policies: ctx.session.policies,
         toolArguments: input.toolArguments,
         timeRange: input.timeRange,
       });

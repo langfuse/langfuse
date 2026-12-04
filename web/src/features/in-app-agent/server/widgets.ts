@@ -4,6 +4,7 @@ import { isAppToolResult } from "@/src/features/mcp/core/mcp-app";
 import { type WidgetTimeRange } from "@/src/features/mcp/core/widget-time-ranges";
 import { handleRenderWidget } from "@/src/features/mcp/server/apps/tools/renderWidget";
 import type { ServerContext } from "@/src/features/mcp/types";
+import type { Policy } from "@/src/features/rbac/types";
 import { withTimeRange } from "@/src/features/mcp/views/widget/timeRanges";
 import { readWidgetPayload } from "@/src/features/in-app-agent/widgets/widgetPayload";
 
@@ -18,6 +19,8 @@ import { readWidgetPayload } from "@/src/features/in-app-agent/widgets/widgetPay
 export async function renderInAppAgentWidget(params: {
   scope: ApiAccessScope;
   userId: string;
+  /** The signed-in user's policy sets, from the session. */
+  policies: Policy[][];
   toolArguments: Record<string, unknown>;
   timeRange: WidgetTimeRange;
 }) {
@@ -31,13 +34,17 @@ export async function renderInAppAgentWidget(params: {
     orgId: scope.orgId,
     userId: params.userId,
     apiKeyId: scope.apiKeyId,
-    accessLevel: "project",
     publicKey: scope.publicKey,
     plan: scope.plan,
     rateLimitOverrides: scope.rateLimitOverrides,
     accessAuditLogEnabled: scope.accessAuditLogEnabled,
     userAgent: "langfuse-in-app-agent-widget",
     inAppAgent: { permissions: "read" },
+    // renderWidget does not authorize through `auth`; the procedure gates it.
+    auth: {
+      principal: { kind: "user", userId: params.userId, organizations: [] },
+      policies: params.policies,
+    },
   };
 
   // The sandbox's `silent` flag is Halo's own argument, not the tool's.
