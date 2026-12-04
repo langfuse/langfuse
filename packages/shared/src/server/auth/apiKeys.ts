@@ -23,28 +23,6 @@ import { withTransaction } from "../utils/withTransaction";
 /** orgBoundApiKeyScopes are the scopes of keys that belong to an organization through their orgId. */
 export const orgBoundApiKeyScopes: ApiKeyScope[] = ["ORGANIZATION", "USER"];
 
-/** deletedApiKeySelect is every api key field an audit record may hold; hashedSecretKey stays out */
-const deletedApiKeySelect = {
-  id: true,
-  publicKey: true,
-  displaySecretKey: true,
-  fastHashedSecretKey: true,
-  note: true,
-  scope: true,
-  orgId: true,
-  projectId: true,
-  userId: true,
-  isInAppAgentKey: true,
-  createdAt: true,
-  expiresAt: true,
-  lastUsedAt: true,
-  createdByUserId: true,
-  createdByApiKeyId: true,
-  gatewayAssociation: { select: { metadata: true } },
-  // project keys carry no orgId of their own
-  project: { select: { orgId: true } },
-} satisfies Prisma.ApiKeySelect;
-
 export function getDisplaySecretKey(secretKey: string) {
   return secretKey.slice(0, 6) + "..." + secretKey.slice(-4);
 }
@@ -339,11 +317,31 @@ export async function deleteApiKeys(
 async function deleteMatchingApiKeys(
   prisma: PrismaClient | Prisma.TransactionClient,
   where: Prisma.ApiKeyWhereInput,
-): Promise<DeletedApiKey[]> {
+) {
   return withTransaction(prisma, async (tx) => {
     const apiKeys = await tx.apiKey.findMany({
       where,
-      select: deletedApiKeySelect,
+      // every field an audit record may hold; hashedSecretKey stays out
+      select: {
+        id: true,
+        publicKey: true,
+        displaySecretKey: true,
+        fastHashedSecretKey: true,
+        note: true,
+        scope: true,
+        orgId: true,
+        projectId: true,
+        userId: true,
+        isInAppAgentKey: true,
+        createdAt: true,
+        expiresAt: true,
+        lastUsedAt: true,
+        createdByUserId: true,
+        createdByApiKeyId: true,
+        gatewayAssociation: { select: { metadata: true } },
+        // project keys carry no orgId of their own
+        project: { select: { orgId: true } },
+      },
     });
     if (apiKeys.length === 0) return apiKeys;
     // by id, so a key created concurrently in scope survives
@@ -366,6 +364,4 @@ type DeleteApiKeysParams =
   | { userId: string; orgId?: string };
 
 /** DeletedApiKey is the non-secret snapshot of a deleted api key */
-type DeletedApiKey = Prisma.ApiKeyGetPayload<{
-  select: typeof deletedApiKeySelect;
-}>;
+type DeletedApiKey = Awaited<ReturnType<typeof deleteMatchingApiKeys>>[number];
