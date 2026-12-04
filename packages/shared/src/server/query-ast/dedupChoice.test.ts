@@ -23,9 +23,10 @@ const db = () => getClickhouseKysely();
 const check = (query: ClickhouseCompilable) => () =>
   applyPassOnly(query, new DedupChoicePlugin());
 
-const PER_READ_TABLES = Object.entries(REGISTRY_SPECS)
-  .filter(([, spec]) => spec.strategy === "perRead")
-  .map(([table]) => table as PerReadDedupTable);
+const isPerRead = (table: string): table is PerReadDedupTable =>
+  REGISTRY_SPECS[table]?.strategy === "perRead";
+
+const PER_READ_TABLES = Object.keys(REGISTRY_SPECS).filter(isPerRead);
 
 describe("dedup choice: stated reads compile", () => {
   it("declares the ReplacingMergeTree tables perRead", () => {
