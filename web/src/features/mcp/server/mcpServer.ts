@@ -125,9 +125,11 @@ export async function createMcpServer(
         _meta: definition._meta,
       }),
     );
-    const tools = clientMayRenderApps(clientCapabilities)
-      ? definitions
-      : definitions.filter((definition) => !isAppTool(definition));
+    // The in-app agent renders app tool results natively from their `_meta`.
+    const tools =
+      context.inAppAgent || clientMayRenderApps(clientCapabilities)
+        ? definitions
+        : definitions.filter((definition) => !isAppTool(definition));
 
     logger.debug("MCP ListTools", {
       projectId: context.projectId,
