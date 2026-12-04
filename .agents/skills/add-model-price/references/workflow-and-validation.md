@@ -6,10 +6,7 @@
 
 Collect input, output, cache-write, cache-read, long-context or conditional prices, and every model ID variant Langfuse should match, from the official sources in [provider-sources-and-price-keys.md](provider-sources-and-price-keys.md).
 
-Read [provider-usage-key-matrix.md](provider-usage-key-matrix.md), then compare
-the official provider usage object, Langfuse ingestion normalization, and a
-mature sibling pricing entry. Record every supported semantic bucket and all
-aliases Langfuse may persist before editing.
+Read [provider-usage-key-matrix.md](provider-usage-key-matrix.md), then compare the official provider usage object, Langfuse ingestion normalization, and a mature sibling pricing entry. Record every supported semantic bucket and all aliases Langfuse may persist before editing.
 
 ### 2. Generate a lowercase ID
 
@@ -21,19 +18,11 @@ Copy the closest mature template named in the usage-key matrix (`gpt-5.6-sol`, `
 
 ### 4. Update shared model types when needed
 
-If the model should be available in playground or LLM-as-judge flows, add it to
-the correct array in `packages/shared/src/server/llm/types.ts`
-(`anthropicModels`, `openAIModels`, `vertexAIModels`, `googleAIStudioModels`).
+If the model should be available in playground or LLM-as-judge flows, add it to the correct array in `packages/shared/src/server/llm/types.ts` (`anthropicModels`, `openAIModels`, `vertexAIModels`, `googleAIStudioModels`).
 
-Do not add a new model as the first entry in one of these arrays. The first
-entry is used as a default model in some test or evaluation paths, and newer
-models may not be available to all users yet.
+Do not add a new model as the first entry in one of these arrays. The first entry is used as a default model in some test or evaluation paths, and newer models may not be available to all users yet.
 
-These arrays feed the model picker in the playground, evaluator, and default
-model settings. When a provider shuts down a model, remove it from the arrays
-so users are not offered a model that fails, but keep its pricing entry so
-historical traces keep their costs. See "Selectable Model Availability" in
-[automated-audit.md](automated-audit.md) for the removal criteria.
+These arrays feed the model picker in the playground, evaluator, and default model settings. When a provider shuts down a model, remove it from the arrays so users are not offered a model that fails, but keep its pricing entry so historical traces keep their costs. See "Selectable Model Availability" in [automated-audit.md](automated-audit.md) for the removal criteria.
 
 ### 5. Validate the result
 
@@ -62,5 +51,4 @@ Formats to consider: an optional provider prefix (`openai/`, `anthropic/`, `goog
 - Forgetting the `_tier_default` suffix on the default tier ID
 - Forgetting to escape regex metacharacters such as `.`
 - Forgetting to refresh `updatedAt`
-- Copying an older model's partial price-key set without checking current
-  provider usage fields and Langfuse ingestion aliases
+- Copying an older model's partial price-key set without checking current provider usage fields and Langfuse ingestion aliases

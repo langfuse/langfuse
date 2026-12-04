@@ -16,22 +16,17 @@ Covers model pricing in `worker/src/constants/default-model-prices.json` and sel
 - Create a `matchPattern` that covers supported provider formats.
 - Add at least one default pricing tier.
 - Write every per-token price as `<USD per MTok>e-6` (`0.1e-6`, not `1e-7`).
-- Map every supported semantic usage bucket to the provider aliases Langfuse
-  may persist.
+- Map every supported semantic usage bucket to the provider aliases Langfuse may persist.
 - Insert the pricing entry into `worker/src/constants/default-model-prices.json`.
-- Update `packages/shared/src/server/llm/types.ts` if the model should be
-  selectable in playground or evaluation flows.
+- Update `packages/shared/src/server/llm/types.ts` if the model should be selectable in playground or evaluation flows.
 - Validate the JSON after editing.
 
 ### Retiring a selectable model
 
 - Confirm the shutdown or retirement on the provider's official lifecycle page.
-- Remove the model from the selectable arrays in
-  `packages/shared/src/server/llm/types.ts` so the model picker stops
-  offering it.
+- Remove the model from the selectable arrays in `packages/shared/src/server/llm/types.ts` so the model picker stops offering it.
 - Keep its entry in `default-model-prices.json` for historical cost lookups.
-- Do not reorder the arrays; if the first (default) entry retires, the next
-  entry becomes the default.
+- Do not reorder the arrays; if the first (default) entry retires, the next entry becomes the default.
 
 ### Updating an existing model
 
@@ -52,9 +47,6 @@ Covers model pricing in `worker/src/constants/default-model-prices.json` and sel
 
 ## Deterministic helpers
 
-- Pricing file validator:
-  `node .agents/skills/add-model-price/scripts/validate-pricing-file.mjs`
-- Match-pattern tester:
-  `node .agents/skills/add-model-price/scripts/test-match-pattern.mjs --model <modelName> --accept <sample...> --reject <sample...>`
-- Direct regex tester:
-  `node .agents/skills/add-model-price/scripts/test-match-pattern.mjs --pattern '(?i)^(openai/)?(gpt-4o)$' --accept gpt-4o openai/gpt-4o --reject gpt-4o-mini`
+- Pricing file validator: `node .agents/skills/add-model-price/scripts/validate-pricing-file.mjs`
+- Match-pattern tester: `node .agents/skills/add-model-price/scripts/test-match-pattern.mjs --model <modelName> --accept <sample...> --reject <sample...>`
+- Direct regex tester: `node .agents/skills/add-model-price/scripts/test-match-pattern.mjs --pattern '(?i)^(openai/)?(gpt-4o)$' --accept gpt-4o openai/gpt-4o --reject gpt-4o-mini`
