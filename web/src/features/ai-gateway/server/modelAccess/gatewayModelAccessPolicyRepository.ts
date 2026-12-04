@@ -1,3 +1,4 @@
+import { randomUUID } from "crypto";
 import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
@@ -213,6 +214,53 @@ export class GatewayModelAccessPolicyRepository {
       },
       select: POLICY_SELECT,
     });
+  }
+
+  /**
+   * Race-safe seed for the initial Everyone (`ORGANIZATION`) Default policy
+   * inside a `createConnection` transaction. Concurrent first-connection
+   * requests hit `ON CONFLICT DO NOTHING` instead of aborting the transaction.
+   */
+  async seedDefaultPolicyIfAbsent(params: {
+    organizationId: string;
+    name: string;
+    allowedModels: readonly string[];
+    onlyPricedModels: boolean;
+    createdBy: string | null;
+  }) {
+    const policyId = `pol_${randomUUID()}`;
+    const assignmentId = `pol_assign_${randomUUID()}`;
+    const allowedModelsJson = JSON.stringify(params.allowedModels);
+    await this.prisma.$executeRaw`
+      WITH inserted_policy AS (
+        INSERT INTO "gateway_model_access_policies"
+          ("id", "organization_id", "name", "allowed_models", "only_priced_models", "created_by")
+        SELECT
+          ${policyId},
+          ${params.organizationId},
+          ${params.name},
+          ${allowedModelsJson}::jsonb,
+          ${params.onlyPricedModels},
+          ${params.createdBy}
+        WHERE NOT EXISTS (
+          SELECT 1
+          FROM "gateway_model_access_policy_assignments"
+          WHERE "organization_id" = ${params.organizationId}
+            AND "scope" = 'ORGANIZATION'
+        )
+        ON CONFLICT ("organization_id", "name") DO NOTHING
+        RETURNING "id"
+      )
+      INSERT INTO "gateway_model_access_policy_assignments"
+        ("id", "policy_id", "organization_id", "scope")
+      SELECT
+        ${assignmentId},
+        "id",
+        ${params.organizationId},
+        'ORGANIZATION'::"GatewayModelAccessAssignmentScope"
+      FROM inserted_policy
+      ON CONFLICT ("organization_id") WHERE "scope" = 'ORGANIZATION' DO NOTHING
+    `;
   }
 
   create(params: {

@@ -118,12 +118,11 @@ export class GatewayModelAccessPolicyService {
     );
 
     if (params.existingConnectionCount === 0 && policies.length === 0) {
-      await repo.create({
+      await repo.seedDefaultPolicyIfAbsent({
         organizationId: params.organizationId,
         name: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_NAME,
-        allowedModels: [...GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS],
+        allowedModels: GATEWAY_MODEL_ACCESS_POLICY_DEFAULT_PATTERNS,
         onlyPricedModels: true,
-        assignments: [{ scope: "ORGANIZATION" }],
         createdBy: params.userId,
       });
       return;
