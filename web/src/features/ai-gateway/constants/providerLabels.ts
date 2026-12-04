@@ -11,4 +11,5 @@ export const providerLabels: Record<GatewayProvider, string> = {
   GOOGLE_AI_STUDIO: "Google AI Studio",
   VERTEX: "Google Vertex AI",
   ALIBABA_CLOUD: "Alibaba Cloud",
+  FIREWORKS: "Fireworks AI",
 };

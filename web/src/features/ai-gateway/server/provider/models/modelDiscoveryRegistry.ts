@@ -3,6 +3,7 @@ import { alibabaCloudModelDiscoveryAdapter } from "./adapters/alibabaCloud";
 import { anthropicModelDiscoveryAdapter } from "./adapters/anthropic";
 import { azureModelDiscoveryAdapter } from "./adapters/azure";
 import { bedrockModelDiscoveryAdapter } from "./adapters/bedrock";
+import { fireworksModelDiscoveryAdapter } from "./adapters/fireworks";
 import { googleAiStudioModelDiscoveryAdapter } from "./adapters/googleAiStudio";
 import { openAiModelDiscoveryAdapter } from "./adapters/openAi";
 import { openRouterModelDiscoveryAdapter } from "./adapters/openRouter";
@@ -27,6 +28,7 @@ const MODEL_DISCOVERY_ADAPTERS: Record<
   GOOGLE_AI_STUDIO: googleAiStudioModelDiscoveryAdapter,
   VERTEX: vertexModelDiscoveryAdapter,
   ALIBABA_CLOUD: alibabaCloudModelDiscoveryAdapter,
+  FIREWORKS: fireworksModelDiscoveryAdapter,
 };
 
 export function getModelDiscoveryAdapter(provider: GatewayProviderName) {

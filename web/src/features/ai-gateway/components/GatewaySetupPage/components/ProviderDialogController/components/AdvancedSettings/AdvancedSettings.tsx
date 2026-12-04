@@ -10,16 +10,29 @@ import {
   OPENAI_DATA_RESIDENCY_HINT,
   openAiBaseUrlPresets,
 } from "@/src/constants/openAiBaseUrlPresets";
+import {
+  FIREWORKS_DATA_RESIDENCY_HINT,
+  fireworksBaseUrlPresets,
+} from "@/src/features/ai-gateway/constants/fireworksBaseUrlPresets";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import type { GatewayCustomEndpointProvider } from "@/src/features/ai-gateway/types/gatewayProvider";
+import type { BaseUrlPreset } from "@/src/types/baseUrlPreset";
 
 export type ExtraHeaderRow = { id: string; key: string; value: string };
+
+const baseUrlPresets: Partial<
+  Record<GatewayCustomEndpointProvider, BaseUrlPreset[]>
+> = {
+  OPENAI: openAiBaseUrlPresets,
+  FIREWORKS: fireworksBaseUrlPresets,
+};
 
 const baseUrlHints: Record<GatewayCustomEndpointProvider, string> = {
   OPENAI: OPENAI_DATA_RESIDENCY_HINT,
   ANTHROPIC:
     "Anthropic default: https://api.anthropic.com (excluding /v1/messages)",
   OPENROUTER: "OpenRouter default: https://openrouter.ai/api/v1",
+  FIREWORKS: FIREWORKS_DATA_RESIDENCY_HINT,
 };
 
 export function AdvancedSettings({
@@ -43,7 +56,7 @@ export function AdvancedSettings({
   onHeadersChange: (headers: ExtraHeaderRow[]) => void;
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const isOpenAI = provider === "OPENAI";
+  const presets = baseUrlPresets[provider];
   const [shownBaseURLError, setShownBaseURLError] = useState<string | null>(
     null,
   );
@@ -78,19 +91,18 @@ export function AdvancedSettings({
               htmlFor="gateway-base-url"
               description={
                 <>
-                  {isOpenAI
-                    ? null
-                    : "Leave blank to use the default base URL. "}
+                  {presets ? null : "Leave blank to use the default base URL. "}
                   {isEditing ? "Changing it requires a new secret key. " : null}
                   {baseUrlHints[provider]}
                 </>
               }
             />
             <div className="space-y-1">
-              {isOpenAI ? (
+              {presets ? (
                 <BaseUrlPicker
+                  key={provider}
                   id="gateway-base-url"
-                  presets={openAiBaseUrlPresets}
+                  presets={presets}
                   value={baseURL}
                   aria-invalid={Boolean(baseURLError)}
                   aria-describedby={

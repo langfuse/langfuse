@@ -77,7 +77,7 @@ describe("AI gateway provider registry", () => {
     ).toEqual(["OPENAI", "VERCEL"]);
   });
 
-  it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio and Alibaba Cloud", () => {
+  it("routes Embeddings to OpenAI, Azure, aggregators, Google AI Studio, Alibaba Cloud and Fireworks", () => {
     expect(
       gatewayProviders.filter((provider) =>
         providerSupportsApiFormat(provider, "openai.embeddings"),
@@ -89,6 +89,7 @@ describe("AI gateway provider registry", () => {
       "AZURE",
       "GOOGLE_AI_STUDIO",
       "ALIBABA_CLOUD",
+      "FIREWORKS",
     ]);
   });
 
@@ -136,6 +137,44 @@ describe("AI gateway provider registry", () => {
         credential: "unused",
       }),
     ).toThrow();
+  });
+
+  it("checks a Fireworks key against the serverless models endpoint", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ models: [] }))
+      .mockResolvedValueOnce(Response.json({ models: [] }))
+      .mockResolvedValueOnce(new Response("", { status: 401 }));
+    vi.mocked(getGatewayFetch).mockReturnValue(fetcher);
+    const service = new GatewayProviderService({} as PrismaClient);
+    const testCredential = (baseURL?: string) =>
+      service.testCredential({
+        organizationId: "org-1",
+        provider: "FIREWORKS",
+        credential: "fw-test-key",
+        baseURL,
+      });
+
+    await expect(testCredential()).resolves.toEqual({
+      modelListingDenied: false,
+    });
+    expect(String(fetcher.mock.calls[0]?.[0])).toBe(
+      "https://api.fireworks.ai/v1/accounts/fireworks/models?pageSize=1",
+    );
+    expect(
+      new Headers(fetcher.mock.calls[0]?.[1]?.headers).get("authorization"),
+    ).toBe("Bearer fw-test-key");
+
+    await expect(
+      testCredential("https://93.184.215.14/inference/v1/"),
+    ).resolves.toEqual({ modelListingDenied: false });
+    expect(String(fetcher.mock.calls[1]?.[0])).toBe(
+      "https://93.184.215.14/v1/accounts/fireworks/models?pageSize=1",
+    );
+
+    await expect(testCredential()).rejects.toThrow(
+      "Provider connection test failed",
+    );
   });
 
   it("rejects xAI keys that are disabled or blocked", () => {
