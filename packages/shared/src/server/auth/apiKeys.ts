@@ -344,9 +344,9 @@ function toWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
 }
 
 /** DeleteApiKeysParams selects one api key, the keys of one or several projects, or a user's keys, optionally in one organization */
-type DeleteApiKeysParams =
+export type DeleteApiKeysParams =
   // a delete by id names the project or organization the key must belong to
-  | ({ id: string; isInAppAgentKey?: boolean } & (
+  | ({ id: string; isInAppAgentKey: boolean } & (
       | { projectId: string }
       | { orgId: string }
     ))

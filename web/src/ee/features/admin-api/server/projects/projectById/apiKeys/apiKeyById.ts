@@ -30,6 +30,7 @@ export async function handleDeleteApiKey(
 ) {
   const [deleted] = await deleteApiKeys(withPrisma(ctx), {
     id: apiKeyId,
+    isInAppAgentKey: false,
     projectId,
   });
 

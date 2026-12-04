@@ -216,6 +216,7 @@ export const organizationApiKeysRouter = createTRPCRouter({
         withPrisma(ctx.session, ctx.prisma),
         {
           id: input.id,
+          isInAppAgentKey: false,
           orgId: input.orgId,
         },
       );

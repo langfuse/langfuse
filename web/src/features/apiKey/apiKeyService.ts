@@ -16,19 +16,17 @@ const adminApiKeyId = "ADMIN_API_KEY";
 /** deleteApiKeys deletes the api keys and audits each delete as the caller */
 export async function deleteApiKeys(
   ctx: ServerContext,
-  params: DeleteApiKeyParams,
-): Promise<DeletedApiKey[]> {
+  params: apiKeyRepository.DeleteApiKeysParams,
+) {
   return withTransaction(ctx.prisma, async (tx) => {
-    const apiKeys = await apiKeyRepository.deleteApiKeys(
-      tx,
-      toRepoDeleteApiKeyParams(params),
-    );
+    const apiKeys = await apiKeyRepository.deleteApiKeys(tx, params);
     for (const apiKey of apiKeys) {
       const orgId = apiKey.orgId ?? apiKey.project?.orgId;
       if (!orgId) continue;
       await auditLog(
         {
-          ...auditActor(ctx, {
+          ...toAuditActor({
+            ctx,
             orgId,
             projectId: apiKey.projectId ?? undefined,
           }),
@@ -45,19 +43,15 @@ export async function deleteApiKeys(
   });
 }
 
-/** toRepoDeleteApiKeyParams translates the service params for the repository; a key deleted by id is never an in-app agent key */
-function toRepoDeleteApiKeyParams(
-  params: DeleteApiKeyParams,
-): RepoDeleteApiKeyParams {
-  if (!("id" in params)) return params;
-  return { ...params, isInAppAgentKey: false };
-}
-
-/** auditActor names the caller in the organization and project of one deleted key */
-function auditActor(
-  ctx: ServerContext,
-  scope: { orgId: string; projectId?: string },
-): AuditLogActor {
+/** toAuditActor names the caller in the organization and project of one deleted key */
+function toAuditActor({
+  ctx,
+  ...scope
+}: {
+  ctx: ServerContext;
+  orgId: string;
+  projectId?: string;
+}): AuditLogActor {
   if (!("principal" in ctx)) {
     return { session: { user: ctx.user, policies: ctx.policies, ...scope } };
   }
@@ -72,29 +66,10 @@ function auditActor(
 }
 
 /** deletionReason is what deleting a user's keys records on each of them */
-function deletionReason(params: DeleteApiKeyParams) {
+function deletionReason(params: apiKeyRepository.DeleteApiKeysParams) {
   if (!("userId" in params)) return undefined;
   return { reason: "user_unbound", userId: params.userId };
 }
-
-/** DeleteApiKeyParams names one key, the keys of one or several projects, or a user's keys in one or every organization */
-type DeleteApiKeyParams =
-  // the owner keeps a delete by id inside the project or organization the caller was authorized for
-  | { id: string; projectId: string }
-  | { id: string; orgId: string }
-  | { projectId: string }
-  | { projectIds: string[] }
-  | { userId: string; orgId?: string };
-
-/** RepoDeleteApiKeyParams are the params the repository deletes api keys by */
-type RepoDeleteApiKeyParams = Parameters<
-  typeof apiKeyRepository.deleteApiKeys
->[1];
-
-/** DeletedApiKey is the non-secret snapshot of a deleted key */
-type DeletedApiKey = Awaited<
-  ReturnType<typeof apiKeyRepository.deleteApiKeys>
->[number];
 
 /** SessionContext is a signed-in user's session */
 type SessionContext = { user: NonNullable<Session["user"]> } & Pick<

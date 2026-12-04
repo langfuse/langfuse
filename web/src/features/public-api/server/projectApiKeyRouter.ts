@@ -170,6 +170,7 @@ export const projectApiKeysRouter = createTRPCRouter({
         withPrisma(ctx.session, ctx.prisma),
         {
           id: input.id,
+          isInAppAgentKey: false,
           projectId: input.projectId,
         },
       );
