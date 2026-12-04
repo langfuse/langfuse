@@ -8,7 +8,7 @@ description: |
 
 # Debug issue with Datadog
 
-For investigative work: find what is happening in production and where it lives in code. The deliverable is an analysis that makes the right patch obvious, not a patch. To implement a fix, use `backend-dev-guidelines` or the affected directory's `AGENTS.md`. Tickets in the "Make monitoring useful again" project expect this analysis format.
+For investigative work: find what is happening in production and where it lives in code. The deliverable is an analysis that makes the right patch obvious, not a patch. To implement a fix, use the affected directory's `AGENTS.md`. Tickets in the "Make monitoring useful again" project expect this analysis format.
 
 ## Workflow
 
@@ -25,4 +25,3 @@ Read inputs, plan the sweep, read code, then write the analysis. Do not suggest 
 ## Related skills
 
 - ClickHouse findings (memory ceilings, JOIN spills, slow queries): `clickhouse-best-practices`.
-- Backend layout, queue contracts, instrumentation patterns: `backend-dev-guidelines`.

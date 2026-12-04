@@ -59,7 +59,7 @@ to be run after a migration or renderer change, then check:
 - New vocabulary in shared backend code (schema field, signature option, enum
   member, env toggle, one-caller branch), or a conclusion that none is needed:
   review against
-  [`new-concepts.md`](../../backend-dev-guidelines/references/new-concepts.md).
+  [`new-concepts.md`](new-concepts.md).
 - Environment variables come from the package `env.mjs/ts`, not
   `process.env`.
 - Frontend Langfuse Cloud checks use `useLangfuseCloudRegion`, never env vars.

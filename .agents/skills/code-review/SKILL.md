@@ -12,8 +12,8 @@ description: Use when reviewing Langfuse code changes rather than implementing t
 - Run [`references/review-checklist.md`](references/review-checklist.md) for
   Langfuse-specific checks that lint and tests do not cover.
 - Add the owning skill when the diff touches its area:
-  `clickhouse-best-practices` for ClickHouse, `backend-dev-guidelines` for
-  backend code, and [`security-review`](../security-review/SKILL.md) (run its
+  `clickhouse-best-practices` for ClickHouse and
+  [`security-review`](../security-review/SKILL.md) (run its
   checklist before signoff) for user-supplied URLs, outbound HTTP, new
   integrations, secrets, RBAC, redirects, read-route shaping, or client
   telemetry.

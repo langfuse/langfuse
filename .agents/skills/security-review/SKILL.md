@@ -45,4 +45,4 @@ reviews: threat, canonical helpers with paths, known-good call sites, required
 defenses, review anti-patterns. Then add a one-line trigger to the checklist
 and a bullet above.
 
-`code-review` and `backend-dev-guidelines` defer here for these surfaces.
+`code-review` defers here for these surfaces.

@@ -8,7 +8,6 @@ A technical review or accepted convention exception does not replace [protected-
 
 Read the applicable `AGENTS.md` files and references below. Report unavailable references. This file overrides conflicting guidance for reviews.
 
-- `backend-dev-guidelines` skill
 - `security-review` skill: auth, RBAC, tenant isolation, outbound requests, secrets, and telemetry
 - `clickhouse-best-practices` skill
 - `react-component-guidelines` skill and the design system README
