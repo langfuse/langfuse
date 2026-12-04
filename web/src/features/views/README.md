@@ -48,3 +48,16 @@ This writes 14 days of v4 events for six agents. Sign in as `demo@langfuse.com` 
 - `page/` — renderer, grid, tabs, routing, pop-ups.
 - `editor/` — editor, data map, inspector.
 - `components/` — list, view screen, project home.
+
+## Known limits
+
+- Cost on agent metrics is $0 in the demo seed: cost is on generations, which do not carry the agent name. An agent-level cost needs a trace-level join.
+- The browser back button does not close an open pop-up. A pop-up link inside a pop-up opens that page full-size instead of stacking.
+- `METRIC_FIELDS` in `catalog.ts` is a hand-picked subset of the dashboard query registry. Extending it widens what a view can query, so treat it as a reviewed list.
+- At most one view per project is Home (partial unique index). When set, `/project/<id>` renders the view instead of the Home dashboard.
+
+## Extending
+
+- New request kind: add it to `requestSchema` in `definition/schema.ts`, map it to an existing procedure in `data/requests.ts` (`buildRequestCall`) and `data/useViewData.ts`, and describe it in `REQUEST_CATALOG`. The project must come from `RequestContext`, never from the definition.
+- New block: add the schema in `definition/schema.ts`, an entry in `BLOCK_CATALOG`, a component in `blocks/`, a case in `blocks/BlockView.tsx`, and a default in `editor/editDefinition.ts` (`newBlock`).
+- New transform: schema, `data/transforms.ts`, `TRANSFORM_CATALOG`, and an inspector section in `editor/Inspector.tsx`.
