@@ -183,12 +183,7 @@ export function MultiQueryResultView({
           }
         : data;
     }
-    if (result.values.length === 0)
-      return {
-        type: "empty",
-        message: "No matching data",
-        description: "Try a wider date range or different query filters.",
-      };
+    if (result.values.length === 0) return { type: "empty" };
     if (visibleSeries.length === 0 && result.series.length > 0)
       return {
         type: "empty",

@@ -73,7 +73,7 @@ export function ChartEditorDialog({
                 <InlineNameField
                   size="lg"
                   label="Widget name"
-                  placeholder="Widget name (optional)"
+                  placeholder="Widget name"
                   value={name}
                   onChange={onNameChange}
                 />
@@ -81,7 +81,7 @@ export function ChartEditorDialog({
               <InlineNameField
                 secondary
                 label="Widget description"
-                placeholder="Description (optional)"
+                placeholder="Description"
                 maxLength={10000}
                 value={description}
                 onChange={onDescriptionChange}
