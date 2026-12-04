@@ -506,6 +506,37 @@ const findBudgetViolations = () => {
   return violations;
 };
 
+// Agent guidance keeps each paragraph and list item on one line. oxfmt joins a
+// wrapped block under `proseWrap: "never"`; the two modes also pad wide tables
+// differently, so only line counts are compared. Frontmatter is YAML, not prose.
+const findHardWrappedGuidance = async () => {
+  const { format } = await import("oxfmt");
+  const violations = [];
+  for (const path of listRepoFiles()) {
+    if (!/(^|\/)(AGENTS\.md|\.agents\/.*\.md)$/.test(path)) {
+      continue;
+    }
+    const body = readFileSync(resolve(repoRoot, path), "utf8").replace(
+      /^---\n[\s\S]*?\n---\n/,
+      "",
+    );
+    const [preserved, joined] = await Promise.all(
+      ["preserve", "never"].map((proseWrap) =>
+        format(path, body, { proseWrap }),
+      ),
+    );
+    if (preserved.errors.length > 0 || joined.errors.length > 0) {
+      continue;
+    }
+    const wrappedLines =
+      preserved.code.split("\n").length - joined.code.split("\n").length;
+    if (wrappedLines > 0) {
+      violations.push({ path, wrappedLines });
+    }
+  }
+  return violations;
+};
+
 const isMatchingSymlink = (path, target) => {
   const stats = lstatSync(path);
   if (!stats.isSymbolicLink()) {
@@ -666,6 +697,13 @@ if (checkPaths) {
   for (const message of findBudgetViolations()) {
     hasMismatch = true;
     console.error(`Agent guidance over budget: ${message}`);
+  }
+
+  for (const { path, wrappedLines } of await findHardWrappedGuidance()) {
+    hasMismatch = true;
+    console.error(
+      `Hard-wrapped prose in ${path}: ${wrappedLines} line(s) continue a paragraph or list item; join each block into one line.`,
+    );
   }
 }
 

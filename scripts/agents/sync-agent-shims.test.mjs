@@ -8,16 +8,22 @@ import {
   readdirSync,
   readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 const createFixture = (t) => {
   const root = mkdtempSync(join(tmpdir(), "agent-sync-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   assertSuccess(spawnSync("git", ["init", "--quiet"], { cwd: root }));
+  symlinkSync(
+    fileURLToPath(new URL("../../node_modules", import.meta.url)),
+    join(root, "node_modules"),
+  );
   const write = (path, contents) => {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), contents);
@@ -165,4 +171,20 @@ test("always-loaded guidance is held to the configured budgets", (t) => {
     /Skill descriptions total 50 characters; the budget is 30/,
   );
   assert.doesNotMatch(result.stderr, /skills\/example has/);
+});
+
+test("agent guidance keeps each paragraph and list item on one line", (t) => {
+  const { write, run } = createFixture(t);
+  const wideTable = `| a | ${"b".repeat(120)} |\n| - | - |\n| c | d |\n`;
+  write("web/AGENTS.md", `# Web\n\n- One item on one line.\n\n${wideTable}`);
+  assertSuccess(run());
+  assertSuccess(run("--check", "--check-paths"));
+
+  write(
+    "web/AGENTS.md",
+    "# Web\n\nA paragraph\nwrapped twice\nby hand.\n\n- An item\n  wrapped once.\n",
+  );
+  const result = run("--check", "--check-paths");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Hard-wrapped prose in web\/AGENTS\.md: 3 /);
 });

@@ -334,8 +334,9 @@ jobs:
             exit 1
           fi
       # postinstall runs shim verification only; this is where the paths cited
-      # by every AGENTS.md are resolved.
-      - name: agent guidance paths resolve
+      # by every AGENTS.md are resolved and guidance placement, size, and
+      # wrapping are checked.
+      - name: agent guidance passes agents:check
         run: pnpm run agents:check
       - name: product package versions agree
         run: pnpm change check

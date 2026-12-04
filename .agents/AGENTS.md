@@ -1,6 +1,6 @@
 # Agent guidelines for Langfuse
 
-CI already enforces formatting, lint, types, knip, the OpenAPI export, the client-bundle scan, agent-guidance placement, and repo diff rules (ticket ids, skipped tests, unapproved lint suppressions). This file holds only what those checks cannot catch.
+CI already enforces formatting, lint, types, knip, the OpenAPI export, the client-bundle scan, agent-guidance placement, size, and wrapping, and repo diff rules (ticket ids, skipped tests, unapproved lint suppressions). This file holds only what those checks cannot catch.
 
 Maintainers: the handbook is `content/handbook/**` in `langfuse/langfuse-docs`. Read `.agents/ARCHITECTURE_PRINCIPLES.md` before data-model work.
 
