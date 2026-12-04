@@ -177,10 +177,17 @@ export function ModelPatternsInput({
 function toSuggestionIcon(
   suggestion: GatewayModelPatternSuggestion,
 ): IconComponent {
-  if (suggestion.kind === "model") return providerIcons[suggestion.provider];
-  if (suggestion.kind === "connection") return Box;
-  if (suggestion.kind === "typed-pattern") return Hash;
-  return LayoutGrid;
+  switch (suggestion.kind) {
+    case "model":
+      return providerIcons[suggestion.provider];
+    case "connection":
+      return Box;
+    case "pattern":
+    case "typed-pattern":
+      return Hash;
+    case "all-models":
+      return LayoutGrid;
+  }
 }
 
 function isSuggestionChecked(
