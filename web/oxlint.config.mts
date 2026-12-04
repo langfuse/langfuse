@@ -28,7 +28,6 @@ const PURE_TRUSTED_IMPORTS = [
   "@radix-ui/react-slot",
   "@radix-ui/react-switch",
   "@radix-ui/react-tabs",
-  "@radix-ui/react-tooltip",
   "@radix-ui/react-toggle",
   "@tanstack/react-table",
   "@tanstack/react-virtual",
@@ -845,7 +844,6 @@ export default defineConfig({
         "src/components/ui/select.tsx",
         "src/components/design-system/HoverCardController/HoverCardController.tsx",
         "src/components/design-system/ControlledHoverCard/ControlledHoverCard.tsx",
-        "src/components/ui/tooltip.tsx",
       ],
       jsPlugins: ["@repo/eslint-plugin"],
       rules: {
