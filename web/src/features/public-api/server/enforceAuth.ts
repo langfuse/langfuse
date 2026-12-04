@@ -65,7 +65,7 @@ export type EnforceAuthParams = {
 type ApiAction = Action | typeof __dangerouslySkipAuthz;
 
 /** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
-type AccessResult = Success & {
+export type AccessResult = Success & {
   scope: ApiAccessScope;
   ctx: AuthorizationContext;
 };

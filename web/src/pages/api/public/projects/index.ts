@@ -3,24 +3,14 @@ import { prisma } from "@langfuse/shared/src/db";
 import { logger } from "@langfuse/shared/src/server";
 import { handleCreateProject } from "@/src/ee/features/admin-api/server/projects/createProject";
 import { type NextApiRequest, type NextApiResponse } from "next";
-import {
-  type ForbiddenError,
-  type LangfuseNotFoundError,
-  hasEntitlementBasedOnPlan,
-} from "@langfuse/shared";
+import { hasEntitlementBasedOnPlan } from "@langfuse/shared";
 import {
   __dangerouslySkipAuthz,
   enforceAuth,
+  type AccessResult,
 } from "@/src/features/public-api/server/enforceAuth";
 import { writeProjectError } from "@/src/features/public-api/server/writeError";
-import { OrganizationId, ProjectId } from "@langfuse/shared/rbac";
-import {
-  notFoundError,
-  type AuthorizationContext,
-  type ErrorResult,
-  type Success,
-} from "@/src/features/auth/policy/types";
-import { authorize } from "@/src/features/rbac/authorize";
+import { checkAccess, hasAccess } from "@/src/features/rbac/utils/checkAccess";
 
 export default async function handler(
   req: NextApiRequest,
@@ -37,16 +27,14 @@ export default async function handler(
 
   if (req.method === "GET") {
     const auth = await enforceAuth({ req, action: __dangerouslySkipAuthz });
-    if (!auth.success) {
-      return res
-        .status(auth.error.httpCode)
-        .json({ message: auth.error.message });
-    }
-    const readable = readableProjectIds(auth.ctx, auth.scope.projectId);
-    if (!readable.success) {
-      return res
-        .status(readable.error.httpCode)
-        .json({ message: readable.error.message });
+    if (!auth.success) return writeProjectError(res, auth.error);
+    if (auth.scope.projectId) {
+      const access = checkAccess({
+        ctx: auth.ctx,
+        action: "project:read",
+        projectId: auth.scope.projectId,
+      });
+      if (!access.success) return writeProjectError(res, access.error);
     }
 
     try {
@@ -66,7 +54,7 @@ export default async function handler(
           },
         },
         where: {
-          id: { in: readable.projectIds },
+          id: { in: getProjectIds(auth) },
           deletedAt: null,
         },
       });
@@ -115,63 +103,13 @@ export default async function handler(
   }
 }
 
-/** readableProjectIds is the project a request names when the key may read it, else every project of the key's organizations it may read. */
-function readableProjectIds(
-  ctx: AuthorizationContext,
-  projectId: string | null,
-): ReadableProjectIds {
-  if (projectId) return readSelectedProject(ctx, projectId);
-  const projectIds = organizationProjectIds(ctx).filter(
-    (id) => readProject(ctx, id).success,
-  );
-  return { success: true, projectIds };
-}
-
-/** readSelectedProject limits the result to the selected project when the key may read it. */
-function readSelectedProject(
-  ctx: AuthorizationContext,
-  projectId: string,
-): ReadableProjectIds {
-  const decision = readProject(ctx, projectId);
-  if (!decision.success) return decision;
-  return { success: true, projectIds: [projectId] };
-}
-
-/** organizationProjectIds lists every project of the key's organizations. */
-function organizationProjectIds(ctx: AuthorizationContext): string[] {
+/** getProjectIds is the request's project, or every project of the key's organizations it may read. */
+function getProjectIds({ ctx, scope }: AccessResult): string[] {
+  if (scope.projectId) return [scope.projectId];
   if (!("organizations" in ctx.principal)) return [];
-  return ctx.principal.organizations.flatMap((org) => org.projectIds);
+  return ctx.principal.organizations
+    .flatMap((org) => org.projectIds)
+    .filter((projectId) =>
+      hasAccess({ ctx, action: "project:read", projectId }),
+    );
 }
-
-/** readProject authorizes project:read on a project, 404ing when none of the key's organizations owns it. */
-function readProject(
-  ctx: AuthorizationContext,
-  projectId: string,
-): Success | ErrorResult<ForbiddenError | LangfuseNotFoundError> {
-  const orgId = owningOrgId(ctx, projectId);
-  if (!orgId) {
-    return notFoundError("Project not found or you don't have access to it");
-  }
-  return authorize(
-    ctx,
-    OrganizationId(orgId),
-    "project:read",
-    ProjectId(projectId),
-  );
-}
-
-/** owningOrgId is the organization of the key that owns projectId, if any. */
-function owningOrgId(
-  ctx: AuthorizationContext,
-  projectId: string,
-): string | undefined {
-  if (!("organizations" in ctx.principal)) return undefined;
-  return ctx.principal.organizations.find((org) =>
-    org.projectIds.includes(projectId),
-  )?.orgId;
-}
-
-/** ReadableProjectIds is the projects a request may read, or the error refusing it. */
-type ReadableProjectIds =
-  | (Success & { projectIds: string[] })
-  | ErrorResult<ForbiddenError | LangfuseNotFoundError>;
