@@ -144,12 +144,14 @@ export function TopicTraceList({
   const titleTooltip = useTruncatedTitle(title, "truncate");
   const descriptionTooltip = useTruncatedTitle(description ?? "", "line-clamp");
   const { isV4 } = useReadPath();
+  const traceSource = useContext(FacetTraceSource);
   // Analysis snapshots have their own topics, which the tracing filter can't match.
-  const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const isAnalysis = Boolean(traceSource?.analysisId);
   const tracingHref = topicTracesHref(
     projectId,
     isV4,
     isAnalysis ? undefined : tracingTopic,
+    traceSource?.defaultToRootObservations,
   );
   const columns: LangfuseColumnDef<FacetRow>[] = [
     {

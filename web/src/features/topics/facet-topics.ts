@@ -69,13 +69,14 @@ export type TopicTracingTarget = { facet: Facet; filters: FilterState };
 
 /**
  * Tracing link for the listed traces: their topic filters over the map's window,
- * scoped to root observations by default when the URL length budget allows.
+ * scoped to root observations when the project uses the app-root default and the URL length budget allows.
  * Null when there is no filter for them, on the legacy read path, or when the topic filter URL would be too long.
  */
 export function topicTracesHref(
   projectId: string,
   isV4: boolean,
   target?: TopicTracingTarget,
+  defaultToRootObservations = false,
 ) {
   if (!target || !isV4) return null;
   // The tracing topic filter rejects windows longer than the Topics maximum.
@@ -86,14 +87,16 @@ export function topicTracesHref(
   );
   const topicFilter = encodeFiltersGeneric(target.filters);
   if (topicFilter.length > MAX_URL_FILTER_QUERY_LENGTH) return null;
-  const withRootFilter = encodeFiltersGeneric([
-    ...target.filters,
-    APP_ROOT_OBSERVATION_FILTER,
-  ]);
-  const filter =
-    withRootFilter.length <= MAX_URL_FILTER_QUERY_LENGTH
-      ? withRootFilter
-      : topicFilter;
+  let filter = topicFilter;
+  if (defaultToRootObservations) {
+    const withRootFilter = encodeFiltersGeneric([
+      ...target.filters,
+      APP_ROOT_OBSERVATION_FILTER,
+    ]);
+    if (withRootFilter.length <= MAX_URL_FILTER_QUERY_LENGTH) {
+      filter = withRootFilter;
+    }
+  }
   return tracingHref(projectId, filter, { from: new Date(from), to });
 }
 

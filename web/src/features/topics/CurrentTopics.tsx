@@ -17,6 +17,7 @@ import {
 import type { useTopicTraceFilters } from "./useTopicTraceFilters";
 import { useIsHandheld } from "@/src/hooks/use-mobile";
 import useSessionStorage from "@/src/components/useSessionStorage";
+import { useAppRootDefaultEligible } from "@/src/features/events/hooks/useAppRootDefault";
 import { useReadPath } from "@/src/features/events/hooks/useReadPath";
 import { MobileTopicsView } from "./MobileTopicsView";
 import { type TopicsActions } from "./prepare-topics-actions";
@@ -131,9 +132,20 @@ function CurrentFacet({
   );
 
   const { ruleId, analysisId } = scope;
+  const { isV4 } = useReadPath();
+  const defaultToRootObservations = useAppRootDefaultEligible({
+    enabled: isV4 && !analysisId,
+    projectId,
+  });
   const traceSource = useMemo(
-    () => ({ projectId, facetId: facet.facetId, ruleId, analysisId }),
-    [projectId, facet.facetId, ruleId, analysisId],
+    () => ({
+      projectId,
+      facetId: facet.facetId,
+      ruleId,
+      analysisId,
+      defaultToRootObservations,
+    }),
+    [projectId, facet.facetId, ruleId, analysisId, defaultToRootObservations],
   );
   const mapData = useMemo(
     () =>
