@@ -8,7 +8,7 @@ import { cn } from "@/src/utils/tailwind";
 
 function SidebarPanelRoot({ children }: { children: ReactNode }) {
   return (
-    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+    <div className="@container flex h-full min-h-0 w-full flex-col overflow-hidden">
       {children}
     </div>
   );
@@ -44,7 +44,12 @@ function SidebarPanelBody({ children }: { children: ReactNode }) {
         isCollapsed && "[scrollbar-width:none]",
       )}
     >
-      {children}
+      {/* Content is as wide as the panel, not the scrollport: the scrollbar
+          sits in the rows' right padding instead of narrowing them. The clip
+          keeps that extra width from scrolling sideways. */}
+      <div className="flex shrink-0 grow flex-col overflow-x-clip">
+        <div className="flex w-[100cqi] grow flex-col">{children}</div>
+      </div>
     </div>
   );
 }
