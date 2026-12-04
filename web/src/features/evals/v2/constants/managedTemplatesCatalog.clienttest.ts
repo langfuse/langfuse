@@ -337,8 +337,8 @@ describe("managed evaluator templates catalog", () => {
       ),
     });
 
-    // Mirror scripts/code-eval-runners/python/code_based_eval_handler.py, which
-    // only exposes the contract dataclasses in the exec() namespace.
+    // Mirror code_based_eval_handler.py, which only exposes the contract
+    // dataclasses in the exec() namespace.
     const pythonRunnerScopeWorkspace = new Workspace(
       {
         "target-version": "py313",
