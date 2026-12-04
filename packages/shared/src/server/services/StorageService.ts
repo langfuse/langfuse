@@ -116,7 +116,7 @@ export function buildS3SseParams(
 type UploadFile = {
   fileName: string;
   fileType: string;
-  data: Readable | string;
+  data: Readable | string | Uint8Array;
   partSize?: number; // Optional: Part size in bytes for multipart uploads (S3 only)
   queueSize?: number; // Optional: Number of concurrent part uploads (S3 only)
 };
@@ -619,8 +619,11 @@ class AzureBlobStorageService implements StorageService {
 
       const blockBlobClient = this.client.getBlockBlobClient(fileName);
 
-      if (typeof data === "string") {
-        await blockBlobClient.upload(data, data.length, {
+      if (typeof data === "string" || data instanceof Uint8Array) {
+        // Content length is in bytes, not UTF-16 code units.
+        const body =
+          typeof data === "string" ? Buffer.from(data, "utf8") : data;
+        await blockBlobClient.upload(body, body.byteLength, {
           blobHTTPHeaders: { blobContentType: fileType },
         });
       } else if (data instanceof Readable) {
@@ -633,7 +636,7 @@ class AzureBlobStorageService implements StorageService {
         });
       } else {
         throw new TypeError(
-          "Unsupported data type. Must be Readable or string.",
+          "Unsupported data type. Must be Readable, string or bytes.",
         );
       }
 
@@ -705,9 +708,10 @@ class AzureBlobStorageService implements StorageService {
     await this.createContainerIfNotExists();
 
     const blockBlobClient = this.client.getBlockBlobClient(path);
-    const content = JSON.stringify(body);
+    // Content length is in bytes, not UTF-16 code units.
+    const content = Buffer.from(JSON.stringify(body), "utf8");
     try {
-      await blockBlobClient.upload(content, content.length);
+      await blockBlobClient.upload(content, content.byteLength);
     } catch (err) {
       logger.error(`Failed to upload JSON to Azure Blob Storage ${path}`, err);
       handleStorageError(err, "upload JSON to Azure Blob Storage");
@@ -1477,12 +1481,17 @@ class GoogleCloudStorageService implements StorageService {
       if (typeof data === "string") {
         await file.save(data, options);
         return;
+      } else if (data instanceof Uint8Array) {
+        await file.save(Buffer.from(data), options);
+        return;
       } else if (data instanceof Readable) {
         await pipeline(data, file.createWriteStream(options));
         return;
       }
 
-      throw new Error("Unsupported data type. Must be Readable or string.");
+      throw new Error(
+        "Unsupported data type. Must be Readable, string or bytes.",
+      );
     } catch (err) {
       logger.error(
         `Failed to upload file to Google Cloud Storage ${fileName}`,
@@ -1992,18 +2001,15 @@ class OCIObjectStorageService implements StorageService {
         if (data instanceof Readable) {
           return data;
         }
-        if (Buffer.isBuffer(data as any)) {
-          return Readable.from([data as any]);
-        }
-        return Readable.from([String(data)]);
+        return Readable.from([Buffer.from(data)]);
       })();
 
       const contentLength = (() => {
         if (typeof data === "string") {
           return Buffer.byteLength(data);
         }
-        if (Buffer.isBuffer(data as any)) {
-          return (data as any).byteLength;
+        if (data instanceof Uint8Array) {
+          return data.byteLength;
         }
         return undefined;
       })();

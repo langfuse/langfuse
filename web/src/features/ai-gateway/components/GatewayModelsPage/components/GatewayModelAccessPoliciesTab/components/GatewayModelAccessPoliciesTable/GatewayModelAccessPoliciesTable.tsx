@@ -148,6 +148,7 @@ export function GatewayModelAccessPoliciesTable({
   return (
     <TableCard
       tableName="gateway-model-access-policies"
+      height="fill"
       columns={[
         sizedSelectColumn,
         policyNameColumn,

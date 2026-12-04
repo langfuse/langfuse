@@ -63,7 +63,7 @@ export function GatewayBudgetsPage({
           triggerClassName="px-2"
         />
       </PageHeaderControlsPortal>
-      <div className="flex flex-col gap-2">
+      <div className="flex h-full min-h-0 flex-col gap-2">
         {isRecording === false && (
           <Banner title="Gateway requests aren’t recorded">
             {canManageGateway
@@ -80,7 +80,7 @@ export function GatewayBudgetsPage({
           />
         ) : null}
         {isRecording === undefined && (
-          <div className="bg-skeleton h-80 rounded-lg" />
+          <div className="bg-skeleton h-80 shrink-0 rounded-lg" />
         )}
         <GatewayBudgetsTabContent
           key={tab}

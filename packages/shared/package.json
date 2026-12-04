@@ -115,6 +115,10 @@
       "import": "./dist/src/server/ee/fips/index.js",
       "require": "./dist/src/server/ee/fips/index.js"
     },
+    "./src/server/ee/encryption/errors": {
+      "import": "./dist/src/server/ee/encryption/errors.js",
+      "require": "./dist/src/server/ee/encryption/errors.js"
+    },
     "./src/server/ee/encryption/keyring": {
       "import": "./dist/src/server/ee/encryption/keyring.js",
       "require": "./dist/src/server/ee/encryption/keyring.js"

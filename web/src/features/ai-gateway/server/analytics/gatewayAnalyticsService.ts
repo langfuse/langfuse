@@ -1,10 +1,11 @@
 import { TRPCError } from "@trpc/server";
-import { InvalidRequestError, type FilterCondition } from "@langfuse/shared";
+import { InvalidRequestError } from "@langfuse/shared";
 import type { PrismaClient } from "@langfuse/shared/src/db";
 import {
   MAX_TIME_SERIES_BREAKDOWN_VALUES,
   validateQuery,
   type QueryType,
+  type TypedFilter,
 } from "@langfuse/shared/query";
 import { executeQuery } from "@langfuse/shared/query/server";
 
@@ -169,7 +170,9 @@ export class GatewayAnalyticsService {
   }
 }
 
-function keyOwnerFilter(ownerUserId: string): FilterCondition {
+function keyOwnerFilter(
+  ownerUserId: string,
+): TypedFilter<"observations", "v2"> {
   return {
     column: "aiGatewayKeyOwnerUserId",
     operator: "any of",

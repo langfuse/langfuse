@@ -1,14 +1,16 @@
 import {
   EvalTargetObject,
   EvalTemplateType,
-  extractTranscriptEvalVariables,
+  getEvaluatorPromptMessages,
   InvalidRequestError,
   isTraceTranscriptEvalType,
   isExperimentEvaluationRule,
   LangfuseConflictError,
   LangfuseNotFoundError,
   normalizeEvaluationRuleTarget,
+  observationVariableMappingList,
   TopicsTargetObject,
+  TRACE_TRANSCRIPT_EVAL_COLUMN,
   validateEvaluatorFiltersForTarget,
   type FilterState,
   type ObservationVariableMapping,
@@ -38,7 +40,7 @@ import type {
   UpdateRuleInput,
 } from "./ruleTypes";
 import * as evaluatorRepository from "../evaluators/evaluatorRepository";
-import { reconcileEvaluatorPromptMessages } from "../evaluators/evaluatorService";
+import type { EvaluatorDefinition } from "../evaluators/evaluatorTypes";
 import {
   assertActiveRuleLimitNotExceeded,
   assertEnabledRuleHasAssignments,
@@ -46,6 +48,7 @@ import {
 import * as repository from "./ruleRepository";
 import { isLegacyEvalTarget } from "@/src/features/evals/utils/typeHelpers";
 import { prepareModernRuleVariableMapping } from "@/src/features/evals/v2/fns/variableMapping/prepareModernRuleVariableMapping";
+import { rulesNeedingOverride } from "@/src/features/evals/v2/fns/rules/traceTranscriptAssignments";
 import {
   assertCompleteEvaluatorVariableMapping,
   extractEvaluatorPromptVariables,
@@ -280,7 +283,7 @@ export class RuleService {
         projectId: input.projectId,
         additionalActiveRules: input.enabled ? 1 : 0,
       });
-      const evaluatorAssignments = await this.prepareModernAssignments({
+      const evaluatorAssignments = await this.prepareAssignments({
         prisma,
         projectId: input.projectId,
         targetObject: normalized.targetObject,
@@ -325,14 +328,15 @@ export class RuleService {
         projectId: input.projectId,
         additionalActiveRules: input.enabled ? 1 : 0,
       });
-      await this.assertTraceTranscriptAssignments({
+      const evaluatorAssignments = await this.prepareAssignments({
         prisma,
         projectId: input.projectId,
+        targetObject: TopicsTargetObject,
         assignments: input.evaluatorAssignments,
       });
       return repository.createRule({
         prisma,
-        input: { ...input, filter },
+        input: { ...input, evaluatorAssignments, filter },
         createdByUserId,
       });
     });
@@ -465,13 +469,18 @@ export class RuleService {
             : 0,
       });
       const assignments = input.evaluatorMappings
-        ? await this.prepareRuleUpdateAssignments({
+        ? await this.prepareAssignments({
             prisma,
             projectId: input.projectId,
             targetObject,
-            evaluatorMappings: input.evaluatorMappings,
+            assignments: input.evaluatorMappings,
           })
         : undefined;
+      if (input.enabled && !assignments) {
+        await this.assertAssignmentsRunnable(prisma, input.projectId, [
+          input.ruleId,
+        ]);
+      }
       await repository.updateRule({
         prisma,
         input,
@@ -561,30 +570,6 @@ export class RuleService {
     };
   }
 
-  /** Validates update assignments, branching on the immutable stored target. */
-  private async prepareRuleUpdateAssignments(params: {
-    prisma: Prisma.TransactionClient;
-    projectId: string;
-    targetObject: string;
-    evaluatorMappings: RuleAssignmentInput[];
-  }): Promise<RuleAssignmentInput[]> {
-    this.assertLegacyRuleAssignmentsWritable(params.targetObject);
-    if (params.targetObject === TopicsTargetObject) {
-      await this.assertTraceTranscriptAssignments({
-        prisma: params.prisma,
-        projectId: params.projectId,
-        assignments: params.evaluatorMappings,
-      });
-      return params.evaluatorMappings;
-    }
-    return this.prepareModernAssignments({
-      prisma: params.prisma,
-      projectId: params.projectId,
-      targetObject: params.targetObject,
-      assignments: params.evaluatorMappings,
-    });
-  }
-
   async setEnabled(params: {
     projectId: string;
     ruleId: string;
@@ -608,6 +593,11 @@ export class RuleService {
         additionalActiveRules:
           params.enabled && current.status !== JobConfigState.ACTIVE ? 1 : 0,
       });
+      if (params.enabled) {
+        await this.assertAssignmentsRunnable(prisma, params.projectId, [
+          params.ruleId,
+        ]);
+      }
       await repository.setRuleStatus({
         prisma,
         projectId: params.projectId,
@@ -732,6 +722,7 @@ export class RuleService {
           projectId: input.projectId,
           additionalActiveRules: newlyActivated,
         });
+        await this.assertAssignmentsRunnable(prisma, input.projectId, ids);
       }
       await prisma.evaluationRule.updateMany({
         where: { projectId: input.projectId, id: { in: ids } },
@@ -764,20 +755,12 @@ export class RuleService {
         params.projectId,
         params.ruleId,
       );
-      this.assertLegacyRuleAssignmentsWritable(rule.targetObject);
-      const [assignment] =
-        rule.targetObject === TopicsTargetObject
-          ? await this.assertTraceTranscriptAssignments({
-              prisma,
-              projectId: params.projectId,
-              assignments: [params.assignment],
-            })
-          : await this.prepareModernAssignments({
-              prisma,
-              projectId: params.projectId,
-              targetObject: rule.targetObject,
-              assignments: [params.assignment],
-            });
+      const [assignment] = await this.prepareAssignments({
+        prisma,
+        projectId: params.projectId,
+        targetObject: rule.targetObject,
+        assignments: [params.assignment],
+      });
       await repository.attachEvaluator({
         prisma,
         projectId: params.projectId,
@@ -791,6 +774,9 @@ export class RuleService {
           projectId: params.projectId,
           additionalActiveRules: rule.status === JobConfigState.ACTIVE ? 0 : 1,
         });
+        await this.assertAssignmentsRunnable(prisma, params.projectId, [
+          params.ruleId,
+        ]);
         await repository.setRuleStatus({
           prisma,
           projectId: params.projectId,
@@ -911,120 +897,113 @@ export class RuleService {
     }
   }
 
-  private async assertTraceTranscriptAssignments(params: {
-    prisma: Prisma.TransactionClient;
-    projectId: string;
-    assignments: CreateTraceTranscriptRuleInput["evaluatorAssignments"];
-  }) {
-    const evaluators = await evaluatorRepository.findEvaluatorsByIds({
-      prisma: params.prisma,
-      projectId: params.projectId,
-      evaluatorIds: params.assignments.map(({ evaluatorId }) => evaluatorId),
-    });
-    if (evaluators.length !== params.assignments.length) {
-      throw new LangfuseNotFoundError("Evaluator not found");
-    }
-    const evaluatorById = new Map(
-      evaluators.map((evaluator) => [evaluator.id, evaluator]),
-    );
-    for (const assignment of params.assignments) {
-      const evaluator = evaluatorById.get(assignment.evaluatorId)!;
-      if (!isTraceTranscriptEvalType(evaluator.type)) {
-        throw new InvalidRequestError(
-          "Trace evaluations support LLM-as-a-judge, decision-model, and code evaluators.",
-        );
-      }
-      const latestVersion = evaluator.versions[0];
-      if (!latestVersion) {
-        throw new LangfuseNotFoundError("Evaluator version not found");
-      }
-      // Code evaluators read the fixed threads variable and take no mapping.
-      if (evaluator.type === EvalTemplateType.CODE) {
-        if (assignment.variableMapping !== null) {
-          throw new InvalidRequestError(
-            "Code evaluator mappings are managed by Langfuse and cannot be provided.",
-          );
-        }
-        continue;
-      }
-      // A null assignment mapping inherits the evaluator version's mapping.
-      const variableMapping =
-        assignment.variableMapping ??
-        prepareModernRuleVariableMapping(
-          latestVersion.variableMapping,
-          evaluator.type,
-        ).defaultVariableMapping;
-      const extracted = extractTranscriptEvalVariables(null, variableMapping);
-      if (!extracted.ok) throw new InvalidRequestError(extracted.error);
-      assertCompleteEvaluatorVariableMapping({
-        promptVariables: requiredEvaluatorVariables(
-          evaluator.type,
-          latestVersion,
-        ),
-        variableMapping,
-      });
-    }
-    return params.assignments;
-  }
-
-  private async prepareModernAssignments(params: {
+  /** Validates assignments against the rule target and returns what to store. */
+  private async prepareAssignments(params: {
     prisma: Prisma.TransactionClient;
     projectId: string;
     targetObject: string;
     assignments: RuleAssignmentInput[];
-  }) {
-    const evaluatorIds = params.assignments.map(
-      ({ evaluatorId }) => evaluatorId,
+  }): Promise<RuleAssignmentInput[]> {
+    this.assertLegacyRuleAssignmentsWritable(params.targetObject);
+    const evaluatorById = await findEvaluatorsById(
+      params.prisma,
+      params.projectId,
+      params.assignments.map(({ evaluatorId }) => evaluatorId),
     );
-    const evaluators = await evaluatorRepository.findEvaluatorsByIds({
-      prisma: params.prisma,
-      projectId: params.projectId,
-      evaluatorIds,
-    });
-    if (evaluators.length !== evaluatorIds.length) {
-      throw new LangfuseNotFoundError("Evaluator not found");
-    }
-    const evaluatorById = new Map(
-      evaluators.map((evaluator) => [evaluator.id, evaluator]),
+    return params.assignments.map((assignment) =>
+      prepareAssignment(
+        evaluatorById.get(assignment.evaluatorId)!,
+        assignment,
+        params.targetObject,
+      ),
     );
-    return params.assignments.map((assignment) => {
-      const evaluator = evaluatorById.get(assignment.evaluatorId)!;
-      const latestVersion = evaluator.versions[0];
-      if (!latestVersion) {
-        throw new LangfuseNotFoundError("Evaluator version not found");
-      }
-      if (evaluator.type === EvalTemplateType.CODE) {
-        if (assignment.variableMapping !== null) {
-          throw new InvalidRequestError(
-            "Code evaluator mappings are managed by Langfuse and cannot be provided.",
-          );
-        }
-        return {
-          ...assignment,
-          variableMapping: null,
-        };
-      }
-      const prepared = prepareModernRuleVariableMapping(
-        latestVersion.variableMapping,
-        evaluator.type,
-      );
-      const storedVariableMapping =
-        assignment.variableMapping ?? prepared.initialVariableMapping;
-      assertCompleteEvaluatorVariableMapping({
-        promptVariables: requiredEvaluatorVariables(
-          evaluator.type,
-          latestVersion,
-        ),
-        variableMapping:
-          storedVariableMapping ?? prepared.defaultVariableMapping,
-        targetObject: params.targetObject,
-      });
-      return {
-        ...assignment,
-        variableMapping: storedVariableMapping,
-      };
-    });
   }
+
+  /** Rejects activating rules whose stored assignments can no longer run. */
+  private async assertAssignmentsRunnable(
+    prisma: Prisma.TransactionClient,
+    projectId: string,
+    ruleIds: string[],
+  ) {
+    const rules = await repository.listRuleAssignments({
+      prisma,
+      projectId,
+      ruleIds,
+      enabled: false,
+      visibility: this.visibility,
+    });
+    const evaluatorById = await findEvaluatorsById(
+      prisma,
+      projectId,
+      rules.flatMap(({ assignments }) =>
+        assignments.map(({ evaluatorId }) => evaluatorId),
+      ),
+    );
+    for (const { targetObject, assignments } of rules) {
+      for (const { evaluatorId, variableMapping } of assignments) {
+        const evaluator = evaluatorById.get(evaluatorId)!;
+        prepareAssignment(
+          evaluator,
+          {
+            evaluatorId,
+            // Legacy writers store the managed code mapping; it is not caller input.
+            variableMapping:
+              evaluator.type === EvalTemplateType.CODE
+                ? null
+                : observationVariableMappingList
+                    .nullable()
+                    .parse(variableMapping),
+          },
+          targetObject,
+        );
+      }
+    }
+  }
+}
+
+/** Rejects an evaluator mapping that enabled rules inheriting it can't read. */
+export async function assertInheritingRulesCanReadMapping(params: {
+  prisma: repository.RulePrisma;
+  projectId: string;
+  evaluatorId: string;
+  definition: EvaluatorDefinition;
+  visibility?: repository.RuleVisibility;
+}) {
+  const { definition } = params;
+  if (definition.type === EvalTemplateType.CODE) return;
+  // Every rule is checked; visibility only decides which names the error may show.
+  const assignments = await repository.listRulesForEvaluator({
+    prisma: params.prisma,
+    projectId: params.projectId,
+    evaluatorId: params.evaluatorId,
+    visibility: { includeTraceTranscriptRules: true },
+  });
+  const brokenRules = rulesNeedingOverride(
+    prepareModernRuleVariableMapping(
+      definition.variableMapping,
+      definition.type,
+    ).defaultVariableMapping,
+    assignments.filter(
+      ({ evaluationRule }) =>
+        evaluationRule.enabled &&
+        !isLegacyEvalTarget(evaluationRule.targetObject),
+    ),
+  );
+  if (brokenRules.length === 0) return;
+  const visibleNames = brokenRules.flatMap(({ name, targetObject }) =>
+    targetObject === TopicsTargetObject &&
+    !params.visibility?.includeTraceTranscriptRules
+      ? []
+      : [`"${name}"`],
+  );
+  const hiddenCount = brokenRules.length - visibleNames.length;
+  const ruleList =
+    visibleNames.length === 0
+      ? ""
+      : `: ${visibleNames.join(", ")}${hiddenCount > 0 ? ` and ${hiddenCount} more` : ""}`;
+  throw new InvalidRequestError(
+    `This variable mapping breaks enabled rules that inherit it${ruleList}. Set an override mapping on each rule, or disable or detach it, then save again.`,
+  );
 }
 
 type StoredRule = NonNullable<Awaited<ReturnType<typeof repository.findRule>>>;
@@ -1033,6 +1012,94 @@ type EvaluatorWithVersions = Awaited<
   ReturnType<typeof evaluatorRepository.findEvaluatorsByIds>
 >[number];
 
+async function findEvaluatorsById(
+  prisma: Prisma.TransactionClient,
+  projectId: string,
+  evaluatorIds: string[],
+) {
+  const uniqueEvaluatorIds = [...new Set(evaluatorIds)];
+  const evaluators = await evaluatorRepository.findEvaluatorsByIds({
+    prisma,
+    projectId,
+    evaluatorIds: uniqueEvaluatorIds,
+  });
+  if (evaluators.length !== uniqueEvaluatorIds.length) {
+    throw new LangfuseNotFoundError("Evaluator not found");
+  }
+  return new Map(evaluators.map((evaluator) => [evaluator.id, evaluator]));
+}
+
+/** Judge and decision-model mappings may only read what the rule target provides. */
+function prepareAssignment(
+  evaluator: EvaluatorWithVersions,
+  assignment: RuleAssignmentInput,
+  targetObject: string,
+): RuleAssignmentInput {
+  const isTraceRule = targetObject === TopicsTargetObject;
+  if (isTraceRule && !isTraceTranscriptEvalType(evaluator.type)) {
+    throw new InvalidRequestError(
+      `Evaluator "${evaluator.name}" can't run on trace rules. Trace rules support LLM-as-a-judge, decision-model, and code evaluators.`,
+    );
+  }
+  const latestVersion = evaluator.versions[0];
+  if (!latestVersion) {
+    throw new LangfuseNotFoundError("Evaluator version not found");
+  }
+  if (evaluator.type === EvalTemplateType.CODE) {
+    if (assignment.variableMapping !== null) {
+      throw new InvalidRequestError(
+        "Code evaluator mappings are managed by Langfuse and cannot be provided.",
+      );
+    }
+    return { ...assignment, variableMapping: null };
+  }
+
+  const prepared = prepareModernRuleVariableMapping(
+    latestVersion.variableMapping,
+    evaluator.type,
+  );
+  const storedVariableMapping =
+    assignment.variableMapping ?? prepared.initialVariableMapping;
+  const variableMapping =
+    storedVariableMapping ?? prepared.defaultVariableMapping;
+  const unreadableVariables = variableMapping
+    .filter(
+      ({ selectedColumnId }) =>
+        (selectedColumnId === TRACE_TRANSCRIPT_EVAL_COLUMN) !== isTraceRule,
+    )
+    .map(({ templateVariable }) => `"${templateVariable}"`);
+  if (unreadableVariables.length > 0) {
+    const variables = unreadableVariables.join(", ");
+    throw new InvalidRequestError(
+      isTraceRule
+        ? `Evaluator "${evaluator.name}" can't run on trace rules: map ${variables} to threads in this rule's variable mapping.`
+        : `Evaluator "${evaluator.name}" can't run on observation rules: map ${variables} to observation columns instead of threads in this rule's variable mapping.`,
+    );
+  }
+  if (isTraceRule && variableMapping.length === 0) {
+    throw new InvalidRequestError(
+      `Evaluator "${evaluator.name}" can't run on trace rules: it has no variable to map to threads.`,
+    );
+  }
+
+  try {
+    assertCompleteEvaluatorVariableMapping({
+      promptVariables: requiredEvaluatorVariables(
+        evaluator.type,
+        latestVersion,
+      ),
+      variableMapping,
+      targetObject,
+    });
+  } catch (error) {
+    if (!(error instanceof InvalidRequestError)) throw error;
+    throw new InvalidRequestError(
+      `Evaluator "${evaluator.name}": ${error.message}`,
+    );
+  }
+  return { ...assignment, variableMapping: storedVariableMapping };
+}
+
 function requiredEvaluatorVariables(
   type: EvalTemplateType,
   latestVersion: EvaluatorWithVersions["versions"][number],
@@ -1040,7 +1107,7 @@ function requiredEvaluatorVariables(
   return type === EvalTemplateType.DECISION_MODEL
     ? latestVersion.vars
     : extractEvaluatorPromptVariables(
-        reconcileEvaluatorPromptMessages({
+        getEvaluatorPromptMessages({
           prompt: latestVersion.prompt,
           promptMessages: latestVersion.promptMessages,
         }),

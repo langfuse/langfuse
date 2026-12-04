@@ -126,6 +126,7 @@ export function GatewayGuardrailsTable({
   return (
     <TableCard
       tableName="gateway-guardrails"
+      height="fill"
       columns={[
         selectColumn,
         ...STATIC_DATA_COLUMNS,
