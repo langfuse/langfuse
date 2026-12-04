@@ -275,26 +275,39 @@ describe("compileLangfuseMediaMessages", () => {
     ).rejects.toBe(error);
   });
 
-  it("preserves parentheses inside S3 keys while stripping outer wrappers", async () => {
-    const uriWithParens = "s3://media-bucket/prefix/photo(1).png";
+  it("preserves parentheses inside S3 keys without swallowing adjacent URIs", async () => {
+    const first = "s3://media-bucket/prefix/photo(1).png";
+    const second = "s3://media-bucket/prefix/photo(2).png";
+    const secondSignedUrl = "https://media.example/photo2.png?signature=secret";
     const resolveExternalMedia = vi.fn(
-      async ({ uri: candidate }: { uri: string }) =>
-        candidate === uriWithParens
-          ? { url: signedUrl, contentLength: 3, downloadBytes: vi.fn() }
-          : null,
+      async ({ uri: candidate }: { uri: string }) => {
+        if (candidate === first) {
+          return { url: signedUrl, contentLength: 3, downloadBytes: vi.fn() };
+        }
+        if (candidate === second) {
+          return {
+            url: secondSignedUrl,
+            contentLength: 3,
+            downloadBytes: vi.fn(),
+          };
+        }
+        return null;
+      },
     );
     const result = await compileLangfuseMediaMessages({
       ...externalParams,
-      messages: [userMessage(`See (${uriWithParens}).`)],
+      messages: [userMessage(`See (${first})(${second}).`)],
       resolveExternalMedia,
     });
-    expect(resolveExternalMedia).toHaveBeenCalledExactlyOnceWith({
-      uri: uriWithParens,
-      ttlSeconds: 120,
-    });
+    expect(resolveExternalMedia.mock.calls).toEqual([
+      [{ uri: first, ttlSeconds: 120 }],
+      [{ uri: second, ttlSeconds: 120 }],
+    ]);
     expect(result.providerMessages[0].content).toEqual([
       { type: "text", text: "See (" },
       { type: "file", data: new URL(signedUrl), mediaType: "image/png" },
+      { type: "text", text: ")(" },
+      { type: "file", data: new URL(secondSignedUrl), mediaType: "image/png" },
       { type: "text", text: ")." },
     ]);
   });

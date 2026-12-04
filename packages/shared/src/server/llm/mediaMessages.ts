@@ -67,11 +67,13 @@ const MEDIA_TYPE_BY_EXTENSION = new Map(
 );
 const EVALUATOR_MEDIA_TYPES = new Set(MEDIA_TYPE_BY_EXTENSION.values());
 // Only match at the start of a token so URLs that merely contain `s3://`
-// (e.g. `...?uri=s3://...`) are not split apart. Allow `)` in keys such as
-// `photo(1).png`; unmatched trailing `)` wrappers are stripped below.
-const S3_URI_PATTERN = /(?<![^\s"'(\[{<`])s3:\/\/[^\s"'<>`\\\]}]+/;
+// (e.g. `...?uri=s3://...`) are not split apart. The URI body is scanned with
+// balanced parentheses so `photo(1).png` stays intact while `(s3://a)(s3://b)`
+// stops at the outer `)`.
+const S3_URI_START_PATTERN = /(?<![^\s"'(\[{<`])s3:\/\//;
+const S3_URI_HARD_END = /[\s"'<>`\\\]}]/;
 const REFERENCE_PATTERN = new RegExp(
-  [MEDIA_REFERENCE_PATTERN.source, S3_URI_PATTERN.source].join("|"),
+  [MEDIA_REFERENCE_PATTERN.source, S3_URI_START_PATTERN.source].join("|"),
   "g",
 );
 
@@ -500,36 +502,32 @@ function buildContent<T>(
   return parts;
 }
 
-function countChar(value: string, char: string): number {
-  let count = 0;
-  for (let i = 0; i < value.length; i++) {
-    if (value[i] === char) count++;
-  }
-  return count;
-}
-
-function trimTrailingS3Delimiters(raw: string): string {
-  let uri = raw;
-  while (uri.length > 0) {
-    const withoutPunct = uri.replace(/[.,;:!?]+$/, "");
-    if (withoutPunct !== uri) {
-      uri = withoutPunct;
-      continue;
+function scanBalancedS3Uri(content: string, startIndex: number): string {
+  let end = startIndex + "s3://".length;
+  let openParens = 0;
+  while (end < content.length) {
+    const char = content.charAt(end);
+    if (S3_URI_HARD_END.test(char)) break;
+    if (char === "(") {
+      openParens++;
+    } else if (char === ")") {
+      if (openParens === 0) break;
+      openParens--;
     }
-    if (uri.endsWith(")") && countChar(uri, "(") < countChar(uri, ")")) {
-      uri = uri.slice(0, -1);
-      continue;
-    }
-    break;
+    end++;
   }
-  return uri;
+  return content.slice(startIndex, end);
 }
 
 function getReferences(content: string): MediaReference[] {
   const references: MediaReference[] = [];
-  for (const match of content.matchAll(REFERENCE_PATTERN)) {
-    if (match[0].startsWith("s3://")) {
-      const uri = trimTrailingS3Delimiters(match[0]);
+  const pattern = new RegExp(REFERENCE_PATTERN.source, REFERENCE_PATTERN.flags);
+  let match = pattern.exec(content);
+  while (match !== null) {
+    if (match[0] === "s3://") {
+      const raw = scanBalancedS3Uri(content, match.index);
+      pattern.lastIndex = Math.max(pattern.lastIndex, match.index + raw.length);
+      const uri = raw.replace(/[.,;:!?]+$/, "");
       const parsed = parseS3Uri(uri);
       const extension = parsed?.key.match(/\.([a-z0-9]+)$/i)?.[1];
       const mediaType =
@@ -542,20 +540,23 @@ function getReferences(content: string): MediaReference[] {
           supported: true,
         });
       }
+      match = pattern.exec(content);
       continue;
     }
     const parsed = MediaReferenceStringSchema.safeParse(match[0]);
-    if (!parsed.success) continue;
-    const mediaType = normalizeEvaluatorMediaType(parsed.data.type);
-    references.push({
-      index: match.index,
-      mediaId: parsed.data.id,
-      mediaType,
-      referenceString: match[0],
-      supported:
-        EVALUATOR_MEDIA_TYPES.has(mediaType) &&
-        parsed.data.source !== OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE,
-    });
+    if (parsed.success) {
+      const mediaType = normalizeEvaluatorMediaType(parsed.data.type);
+      references.push({
+        index: match.index,
+        mediaId: parsed.data.id,
+        mediaType,
+        referenceString: match[0],
+        supported:
+          EVALUATOR_MEDIA_TYPES.has(mediaType) &&
+          parsed.data.source !== OBSERVATION_FIELD_SIZE_LIMIT_MEDIA_SOURCE,
+      });
+    }
+    match = pattern.exec(content);
   }
   return references;
 }
