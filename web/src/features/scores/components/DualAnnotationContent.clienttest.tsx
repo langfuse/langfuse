@@ -25,7 +25,7 @@ import {
 import { DualAnnotationContent } from "./DualAnnotationContent";
 import { AnnotationForm } from "./AnnotationForm";
 import { cloneElement, createRef } from "react";
-import type { AnnotationRefreshHandle } from "../types";
+import type { AnnotationCommentFlush, AnnotationRefreshHandle } from "../types";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
@@ -1521,6 +1521,59 @@ describe("unified annotation targets", () => {
     ).not.toBeInTheDocument();
     fireEvent.blur(input);
     expect(mocks.update).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("status", { name: "Score save status" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not retry a rejected queue score after the reviewer clears it", async () => {
+    const numeric = {
+      ...defaultConfig,
+      id: "numeric",
+      name: "Rating",
+      dataType: "NUMERIC" as const,
+      minValue: 0,
+      maxValue: 10,
+      categories: null,
+    };
+    mocks.create.mockRejectedValue(new Error("Value must be between 0 and 1"));
+    const commentFlushRef = createRef<AnnotationCommentFlush>();
+    renderContent(
+      <AnnotationForm
+        scoreTarget={{ type: "session", sessionId: "session" }}
+        serverScores={[]}
+        scoreMetadata={{ projectId: "project", queueId: "queue" }}
+        analyticsData={{
+          type: "session",
+          source: "AnnotationQueue",
+          isV4: true,
+        }}
+        configSelection={{ mode: "fixed", configs: [numeric] }}
+        commentFlushRef={commentFlushRef}
+      />,
+    );
+
+    const input = screen.getByRole("spinbutton");
+    fireEvent.input(input, { target: { value: "8" } });
+    fireEvent.blur(input);
+    expect(await screen.findByText("Failed to create score")).toBeVisible();
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ value: 8 }),
+    );
+
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Score actions for Rating" }),
+      { key: "ArrowDown" },
+    );
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Clear score" }),
+    );
+    await act(async () => {
+      expect(await commentFlushRef.current!.flushPendingComments()).toEqual([]);
+    });
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    expect(mocks.remove).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("status", { name: "Score save status" }),
     ).not.toBeInTheDocument();
