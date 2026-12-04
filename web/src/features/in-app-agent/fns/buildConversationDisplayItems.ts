@@ -48,7 +48,6 @@ export type ConversationDisplayItem =
       type: "widget";
       key: string;
       payload: WidgetPayload;
-      toolArgs: string;
     };
 
 type QuestionnaireDisplayItem = Extract<
@@ -274,7 +273,6 @@ function getWidgetItems(
                   type: "widget" as const,
                   key: `${message.id}-widget-${index}`,
                   payload,
-                  toolArgs: tool.args,
                 },
               ]
             : [];

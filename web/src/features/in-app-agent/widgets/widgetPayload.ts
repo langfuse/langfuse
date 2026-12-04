@@ -37,15 +37,3 @@ export function readWidgetPayloadFromToolResult(
     return undefined;
   }
 }
-
-/** The arguments of a tool call as the drawer holds them: a JSON string. */
-export function parseToolArguments(
-  args: string,
-): Record<string, unknown> | undefined {
-  try {
-    const parsed = JSON.parse(args) as unknown;
-    return isRecord(parsed) ? parsed : undefined;
-  } catch {
-    return undefined;
-  }
-}

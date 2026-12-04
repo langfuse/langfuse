@@ -15,7 +15,8 @@ export function RichWidgetChart({
   payload: WidgetPayload;
   rich: NonNullable<WidgetPayload["rich"]>;
   loading: boolean;
-  onRefresh: () => void;
+  /** Absent where the chart cannot be drawn again, e.g. in the Halo drawer. */
+  onRefresh?: () => void;
 }) {
   const [hiddenSeries, setHiddenSeries] = useState(() => new Set<string>());
   if (rich.definition.kind === "markdown")
@@ -34,7 +35,9 @@ export function RichWidgetChart({
         title={config.title}
         content={{
           type: "error",
-          message: "The chart data is missing. Refresh to load it.",
+          message: onRefresh
+            ? "The chart data is missing. Refresh to load it."
+            : "The chart data is missing.",
           onRetry: onRefresh,
         }}
       />
@@ -60,7 +63,7 @@ export function RichWidgetChart({
             }),
           isV4: true,
           validationError: null,
-          refresh: onRefresh,
+          refresh: onRefresh ?? (() => {}),
           hasVisibleMetrics:
             tab.queries.some(
               (source) =>

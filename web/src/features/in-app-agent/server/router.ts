@@ -40,7 +40,6 @@ import {
   getInAppAgentApiAccessScope,
 } from "@/src/features/in-app-agent/server/rateLimit";
 import { assertInAppAgentRunCapacity } from "@/src/features/in-app-agent/server/runCapacity";
-import { renderInAppAgentWidget } from "@/src/features/in-app-agent/server/widgets";
 import { hasInternalAccess } from "@/src/features/feature-flags/utils";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import {
@@ -460,41 +459,6 @@ export const inAppAgentRouter = createTRPCRouter({
       }
 
       return { feedback: { value: input.value, comment } };
-    }),
-
-  /** Redraws a drawer `renderWidget` chart, e.g. for another time range. */
-  renderWidget: protectedProjectProcedure
-    .input(
-      z.object({
-        projectId: z.string(),
-        /** The arguments the model called `renderWidget` with. */
-        toolArguments: z.record(z.string(), z.unknown()),
-        timeRange: z.union([
-          z.object({ range: z.string().min(1).max(16) }),
-          z.object({ from: z.string(), to: z.string() }),
-        ]),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await assertInAppAgentAvailable({
-        prisma: ctx.prisma,
-        projectId: input.projectId,
-        user: ctx.session.user,
-      });
-      const scope = getInAppAgentApiAccessScope(
-        ctx.session.user,
-        input.projectId,
-      );
-      // Charged like Halo's own MCP calls, not to the v2 metrics API quota.
-      await assertInAppAgentRateLimit(scope, "public-api");
-
-      return renderInAppAgentWidget({
-        scope,
-        userId: ctx.session.user.id,
-        policies: ctx.session.policies,
-        toolArguments: input.toolArguments,
-        timeRange: input.timeRange,
-      });
     }),
 
   /**

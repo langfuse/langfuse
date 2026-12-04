@@ -1256,10 +1256,7 @@ export function InAppAgentWindow(props: InAppAgentWindowProps) {
                 if (item.type === "widget") {
                   return (
                     <li key={item.key} className="w-full">
-                      <InAppAgentWidgetCard
-                        payload={item.payload}
-                        toolArgs={item.toolArgs}
-                      />
+                      <InAppAgentWidgetCard payload={item.payload} />
                     </li>
                   );
                 }
