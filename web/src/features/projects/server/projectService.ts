@@ -23,7 +23,7 @@ import {
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
 import type { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
 type DeleteProjectParams = {
@@ -168,10 +168,9 @@ export class ProjectService {
             "Deleting the AI Gateway ingestion project requires the gateway:manage permission.",
           );
         }
-        await deleteApiKeys(
-          { ...params.context, prisma: tx },
-          { projectId: params.projectId },
-        );
+        await deleteApiKeys(withPrisma(params.context, tx), {
+          projectId: params.projectId,
+        });
         const project = await tx.project.update({
           where: { id: params.projectId, orgId: params.organizationId },
           data: { deletedAt: new Date() },

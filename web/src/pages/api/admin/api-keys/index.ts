@@ -8,7 +8,7 @@ import {
   withTransaction,
 } from "@langfuse/shared/src/server";
 import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
 import { AdminApiAuthService } from "@/src/ee/features/admin-api/server/adminApiAuth";
 /* 
@@ -121,7 +121,7 @@ async function deleteProjectApiKeys(projectIds: string[]) {
     prisma,
     async (tx) => {
       for (const projectId of projectIds) {
-        await deleteApiKeys({ ...adminContext(), prisma: tx }, { projectId });
+        await deleteApiKeys(withPrisma(adminContext(), tx), { projectId });
       }
     },
     { timeout: deleteProjectApiKeysTimeoutMs },

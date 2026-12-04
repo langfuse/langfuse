@@ -51,6 +51,14 @@ export async function deleteApiKeys(
   });
 }
 
+/** withPrisma returns ctx with the service's writes routed through prisma */
+export function withPrisma<C extends object>(
+  ctx: C,
+  prisma: PrismaClient | Prisma.TransactionClient,
+): C & PrismaContext {
+  return { ...ctx, prisma };
+}
+
 /** deleteApiKeyRows deletes the keys the params name; a key deleted by id is never an in-app agent key */
 async function deleteApiKeyRows(
   tx: Prisma.TransactionClient,
@@ -117,8 +125,9 @@ type SessionContext = { user: NonNullable<Session["user"]> } & Pick<
   "policies"
 >;
 
-/** PrismaContext is the client or transaction the service writes through, the default client when unset */
-type PrismaContext = { prisma?: Prisma.TransactionClient | PrismaClient };
+/** PrismaContext is the client or transaction the service writes through */
+type PrismaContext = { prisma: PrismaClient | Prisma.TransactionClient };
 
-/** ServerContext is the authenticated caller of the service */
-type ServerContext = (SessionContext | AuthorizationContext) & PrismaContext;
+/** ServerContext is the authenticated caller of the service, writing through the default client when prisma is unset */
+type ServerContext = Partial<PrismaContext> &
+  (SessionContext | AuthorizationContext);

@@ -36,7 +36,7 @@ import { allMembersRoutes } from "@/src/features/rbac/server/allMembersRoutes";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
-import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
 import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
   deleteOrgMembership,
@@ -158,10 +158,10 @@ export const membersRouter = createTRPCRouter({
           orgId: input.orgId,
           userId: orgMembership.userId,
         });
-        await deleteApiKeys(
-          { ...ctx.session, prisma: tx },
-          { userId: orgMembership.userId, orgId: input.orgId },
-        );
+        await deleteApiKeys(withPrisma(ctx.session, tx), {
+          userId: orgMembership.userId,
+          orgId: input.orgId,
+        });
         await deleteSessionViewsWithoutProjectAccess(tx, {
           userId: orgMembership.userId,
           orgId: input.orgId,
