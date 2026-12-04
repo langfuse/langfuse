@@ -223,6 +223,22 @@ const createFormSchema = (params: {
           return;
         }
 
+        // Blank keys would mean default credentials, so an unreadable stored
+        // secret must be replaced explicitly instead.
+        if (
+          params.mode === "update" &&
+          params.existingAuthMethod === undefined &&
+          !hasAnyAccessKeys
+        ) {
+          ctx.addIssue({
+            code: "custom",
+            message:
+              "The stored credentials can't be read. Enter new AWS access keys.",
+            path: ["awsAccessKeyId"],
+          });
+          return;
+        }
+
         if (!isLangfuseCloud && !hasAnyAccessKeys) {
           return;
         }
@@ -874,15 +890,9 @@ export function CreateLLMApiKeyForm({
     let config: BedrockConfig | OpenAIConfig | VertexAIConfig | undefined;
 
     if (currentAdapter === LLMAdapter.Bedrock) {
-      // An unknown stored method (unreadable secret) must not be replaced by
-      // default credentials just because no new keys were entered.
       const shouldPreserveExistingBedrockCredentials =
         mode === "update" &&
-        (existingKey?.authMethod === undefined ||
-          isMatchingBedrockAuthMethod(
-            values.authMethod,
-            existingKey.authMethod,
-          ));
+        isMatchingBedrockAuthMethod(values.authMethod, existingKey?.authMethod);
 
       switch (values.authMethod) {
         case AuthMethod.ApiKey:
