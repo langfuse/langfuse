@@ -441,7 +441,7 @@ Last user message: {{last_user_message}}`,
   reasoning = (
     f"{len(letters)} letters, too short"
     if len(letters) < 4
-    else f"{round(uppercase_ratio * 100)}% uppercase of {len(letters)} letters"
+    else f"{int(uppercase_ratio * 100 + 0.5)}% uppercase of {len(letters)} letters"
   )
 
   return EvaluationResult(
@@ -730,7 +730,9 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
 
   # Sort keys recursively so {a,b} and {b,a} serialize identically.
   def serialize(value: object) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+      value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
 
   def preview(value: object) -> str:
     serialized = serialize(value)
@@ -960,7 +962,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   missing = [keyword for keyword in keywords if keyword not in found]
 
   ratio = len(found) / len(keywords)
-  percent = round(ratio * 100)
+  percent = int(ratio * 100 + 0.5)
   label = "keyword" if len(keywords) == 1 else "keywords"
   comment = (
     f"{percent}% — all {len(keywords)} {label} found"
