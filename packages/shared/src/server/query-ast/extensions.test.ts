@@ -35,6 +35,7 @@ import {
   arrayJoinElements,
   arrayLength,
   arrayMap,
+  arrayReverse,
   avgIf,
   cityHash64,
   count,
@@ -372,6 +373,19 @@ describe("leftUTF8", () => {
         .selectFrom("events as e")
         .select((eb) => [leftUTF8(eb.ref("e.input"), length).as("input")]),
     ).toThrow(QueryCompileError);
+  });
+});
+
+describe("arrayReverse", () => {
+  it("compiles to a call on the array column", () => {
+    const qb = getClickhouseKysely()
+      .selectFrom("events as e")
+      .select((eb) => [arrayReverse(eb.ref("e.tags")).as("tags")]);
+
+    const { sql: compiled } = compileClickhouseQuery(qb, projectId);
+    expect(compiled).toBe(
+      "select arrayReverse(e.tags) as tags from events_core as e where e.project_id = {p1:String}",
+    );
   });
 });
 
