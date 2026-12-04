@@ -3,11 +3,11 @@ import { z } from "zod";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   invalidateAllCachedApiKeys,
+  invalidateCachedApiKeys,
   logger,
   redis,
   withTransaction,
 } from "@langfuse/shared/src/server";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
 import { withPrisma } from "@/src/features/context/withPrisma";
 import { adminContext } from "@/src/features/auth/policy/contextResolver";
@@ -71,7 +71,12 @@ export default async function handler(
         `trying to remove API keys for projects ${body.data.projectIds.join(", ")}`,
       );
 
-      await deleteProjectApiKeys(body.data.projectIds);
+      const { projectIds } = body.data;
+      await withTransaction(
+        prisma,
+        (tx) => deleteApiKeys(withPrisma(adminContext(), tx), { projectIds }),
+        { timeout: deleteProjectApiKeysTimeoutMs },
+      );
 
       logger.info(
         `Removed API keys for projects ${body.data.projectIds.join(", ")}`,
@@ -90,9 +95,7 @@ export default async function handler(
       });
 
       // then delete from the cache
-      await new ApiAuthService(prisma, redis).invalidateCachedApiKeys(
-        apiKeysToBeInvalidated,
-      );
+      await invalidateCachedApiKeys(apiKeysToBeInvalidated);
 
       logger.info(
         `Invalidated API keys for projects ${body.data.projectIds.join(", ")}`,
@@ -114,13 +117,4 @@ export default async function handler(
     logger.error("failed to remove API keys", e);
     res.status(500).json({ error: e });
   }
-}
-
-/** deleteProjectApiKeys deletes every key of the projects and records one audit entry per key */
-async function deleteProjectApiKeys(projectIds: string[]) {
-  await withTransaction(
-    prisma,
-    (tx) => deleteApiKeys(withPrisma(adminContext(), tx), { projectIds }),
-    { timeout: deleteProjectApiKeysTimeoutMs },
-  );
 }

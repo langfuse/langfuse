@@ -2,10 +2,11 @@ import {
   createAuthzContextCacheKey,
   createOrgProjectAndApiKey,
   generateKeySet,
+  invalidateCachedOrgApiKeys,
+  invalidateCachedProjectApiKeys,
 } from "@langfuse/shared/src/server";
 import { prisma } from "@langfuse/shared/src/db";
 import { env } from "@/src/env.mjs";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import { Authenticator } from "@/src/features/apiKey/authenticator";
 import { AuthenticatorCache } from "@/src/features/apiKey/authenticatorCache";
 import { ContextResolver } from "@/src/features/auth/policy/contextResolver";
@@ -95,9 +96,7 @@ describe("API key cache invalidation and deletion", () => {
   it("should invalidate organization API keys in redis", async () => {
     const { redisKey } = await cacheTestApiKey();
 
-    await new ApiAuthService(prisma, redis).invalidateCachedOrgApiKeys(
-      testApiKey.orgId,
-    );
+    await invalidateCachedOrgApiKeys(testApiKey.orgId, redis);
 
     expect(await getRedisValue(redis, redisKey)).toBeNull();
   });
@@ -105,9 +104,7 @@ describe("API key cache invalidation and deletion", () => {
   it("should invalidate project API keys in redis", async () => {
     const { redisKey } = await cacheTestApiKey();
 
-    await new ApiAuthService(prisma, redis).invalidateCachedProjectApiKeys(
-      testApiKey.projectId,
-    );
+    await invalidateCachedProjectApiKeys(testApiKey.projectId, redis);
 
     expect(await getRedisValue(redis, redisKey)).toBeNull();
   });

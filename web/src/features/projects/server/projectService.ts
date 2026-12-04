@@ -5,6 +5,8 @@ import type { PrismaClient } from "@langfuse/shared/src/db";
 import {
   clearModelCacheForProject,
   DefaultEvalModelService,
+  invalidateCachedOrgApiKeys,
+  invalidateCachedProjectApiKeys,
   ProjectDeleteQueue,
   QueueJobs,
   withTransaction,
@@ -22,7 +24,6 @@ import {
   auditLog,
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
-import type { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
   type CallerContext,
   deleteApiKeys,
@@ -49,10 +50,7 @@ type TransferProjectParams = {
 };
 
 export class ProjectService {
-  constructor(
-    private readonly prisma: PrismaClient,
-    private readonly apiAuthService: ApiAuthService,
-  ) {}
+  constructor(private readonly prisma: PrismaClient) {}
 
   /**
    * delete soft-deletes a project and queues its hard delete. If the project
@@ -69,7 +67,7 @@ export class ProjectService {
       action: "delete",
     });
     // Refresh org-scoped keys' baked projectIds now that a project is gone.
-    await this.apiAuthService.invalidateCachedOrgApiKeys(params.organizationId);
+    await invalidateCachedOrgApiKeys(params.organizationId);
     // Soft-delete is the billing-relevant moment: the customer stops being
     // billable now, not when the async hard-delete worker finishes.
     emitChbProjectEvent({
@@ -127,11 +125,11 @@ export class ProjectService {
 
     // API keys need to be deleted from cache. Otherwise, they will still be valid.
     // It has to be called after the db is done to prevent new API keys from being cached.
-    await this.apiAuthService.invalidateCachedProjectApiKeys(projectId);
+    await invalidateCachedProjectApiKeys(projectId);
 
     // Both orgs' org-scoped keys bake a projectId set that just changed.
-    await this.apiAuthService.invalidateCachedOrgApiKeys(organizationId);
-    await this.apiAuthService.invalidateCachedOrgApiKeys(targetOrganizationId);
+    await invalidateCachedOrgApiKeys(organizationId);
+    await invalidateCachedOrgApiKeys(targetOrganizationId);
 
     // A transfer is a delete for the source org and a create for the
     // destination one. CHB's registry is keyed by (organizationId,

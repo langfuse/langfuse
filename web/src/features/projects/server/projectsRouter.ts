@@ -17,9 +17,7 @@ import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { type Prisma, type PrismaClient } from "@langfuse/shared/src/db";
 import { type Session } from "next-auth";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
-  redis,
   getEnvironmentsForProject,
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
@@ -229,10 +227,7 @@ export const projectsRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "project:delete",
       });
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).delete({
+      await new ProjectService(ctx.prisma).delete({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         actor: { session: ctx.session },
@@ -281,10 +276,7 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).transfer({
+      await new ProjectService(ctx.prisma).transfer({
         organizationId: ctx.session.orgId,
         targetOrganizationId: input.targetOrgId,
         projectId: input.projectId,
