@@ -355,6 +355,7 @@ describe("AI gateway provider registry", () => {
         findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn().mockResolvedValue({ id: "pol-default" }),
       },
+      $executeRaw: vi.fn().mockResolvedValue(1),
       auditLog: {
         create: vi.fn().mockResolvedValue({
           id: "audit-1",
