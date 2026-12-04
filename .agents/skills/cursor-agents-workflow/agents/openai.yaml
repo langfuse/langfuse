@@ -1,4 +1,4 @@
 interface:
   display_name: "Cursor Agents Workflow"
-  short_description: "Branches, PR labels, reviews, and human testing"
-  default_prompt: "Use $cursor-agents-workflow for Cursor agent branch names, reviewable PRs, the cursor GitHub label, Bugbot approval gates, reviewer feedback, human preview test steps, proof of work, and review-doubt notes."
+  short_description: "PR handoff, human testing, and proof of work"
+  default_prompt: "Use $cursor-agents-workflow for Cursor agent PR handoff, human preview test steps, proof of work on the PR, and review-doubt notes."

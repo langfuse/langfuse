@@ -123,6 +123,9 @@ const nextConfig = {
   staticPageGenerationTimeout: 500, // default is 60. Required for build process for amd
   transpilePackages: ["@langfuse/shared"],
   reactStrictMode: true,
+  // Otherwise `next dev` writes its agent-rules block into an AGENTS.md next
+  // to this config, creating the file when it is absent.
+  agentRules: false,
   serverExternalPackages: [
     "dd-trace",
     "@opentelemetry/api",

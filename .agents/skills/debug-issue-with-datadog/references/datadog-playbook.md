@@ -1,141 +1,53 @@
-# Datadog Query Playbook
+# Datadog query playbook
 
-The default for this skill is the **broad sweep**: APM spans + logs + metrics
-+ monitors + incidents, run against both EU and US sites unless intake clearly
-localizes. Cluster results before drilling in.
+Default to the broad sweep (APM spans, logs, metrics, monitors, incidents) on both Datadog MCP servers (`datadoghq.eu` and `datadoghq.com`) unless intake clearly localizes, and cluster before drilling in. The regional contrast is often the most informative finding: one PostHog incident's 23.5% EU versus 0.7% US error rate immediately ruled out PostHog Cloud as the global cause.
 
-Two MCP servers are typically connected — one for `datadoghq.eu`, one for
-`datadoghq.com`. Run the same query on both and compare. The contrast itself
-is often the most informative finding (e.g. LFE-9475's 23.5% EU vs 0.7% US
-error rate immediately ruled out PostHog Cloud as the global cause).
+Services default to `worker` and `web` (`OTEL_SERVICE_NAME`); some deployments override to `langfuse`. Worker span resource names are job-specific, not the queue name (see `repo-debug-map.md`).
 
-## Tag Vocabulary
+## 1. APM spans: find the failing handler
 
-- **Site:** `datadoghq.eu` for EU, `datadoghq.com` for US.
-- **Region tag (`env`):** `prod-eu`, `prod-us`, `prod-hipaa`, `prod-jp`.
-- **Service:** `worker` (default in `worker/src/env.ts`) or `web` (default in
-  `web/src/env.mjs`). Some deployments override to `langfuse`.
-- **Span resource names** for worker async jobs follow the pattern
-  `process <queue-name>` — see `repo-debug-map.md`.
+`aggregate_spans` first, starting from a shape like `service:worker resource_name:"process posthog-integration-project" status:error`, in this order:
 
-## 1. APM Span Sweep — find the failing handler
+1. Count by `env` (region split).
+2. Count by `error.message` (primary classes).
+3. Count by `(projectId, error.message)` (affected tenants per class). `projectId` is `@projectId` in log search and a span tag, depending on the instrumentation site.
+4. p50, p95, p99 duration by region, which fingerprints timeouts versus crashes versus slow successes.
 
-Use `aggregate_spans` first; only fetch individual traces once a cluster is
-identified.
+No results? Check the resource name (case-sensitive), that the window covers when it fired, and the site (the EU server only sees EU data).
 
-Starter shape (rename the resource for the relevant subsystem):
+For tenant-scoped public API usage, use `datadog-query-recipes/references/public-api-tenant-usage.md`: tenant tags and the route are on different spans.
 
-```text
-service:worker resource_name:"process posthog-integration-project" status:error
-```
+## 2. Logs: what the handler said
 
-Aggregations to run, in order:
+Spans show which invocations failed; logs show the messages. Shapes: `service:worker env:prod-eu @projectId:<id> status:error`, `service:worker env:prod-eu "[POSTHOG]" status:error`.
 
-1. Count by `env` — confirms region split.
-2. Count by `error.message` — primary error classes.
-3. Count by `(projectId, error.message)` — which tenants are affected, by
-   class. `projectId` lives on span tags as `@projectId` for log search and as
-   a tag for spans (depends on instrumentation site).
-4. p50 / p95 / p99 duration by region — fingerprints timeouts vs. crashes vs.
-   slow successes.
+Facets: `@projectId` or `@langfuse.project.id`; `@error.kind`, `@error.message`, `@error.stack` when Winston serialized an Error; `@queue` and `@jobName` when set by BullMQ instrumentation. For `ingestion-queue` and `otel-ingestion-queue`, use `analyze_datadog_logs` with grouping; raw matches are too noisy.
 
-If `aggregate_spans` returns no results, check:
+## 3. Metrics: confirm the trend
 
-- the resource name is right (case-sensitive, see `repo-debug-map.md`);
-- the time window covers when the issue was actually firing;
-- the region tag matches reality (the EU MCP only sees EU traces).
+- `trace.bullmq.process.errors` and `trace.bullmq.process.duration`, filtered by `resource_name`, for per-queue health.
+- `trace.http_request.errors` and `trace.http_request.duration` for `service:web`.
+- ClickHouse `clickhouse.query.duration` and `clickhouse.memory_usage` come from the infra repo's ClickHouse integration, not the worker.
+- Postgres `aurora.databaseconnections` and `aurora.deadlocks` for connection-limit or pool errors.
 
-### Public API tenant / legacy-endpoint usage
+For an unfamiliar subsystem, `search_datadog_metrics` by name and pick the counter, gauge, and histogram.
 
-For tenant-specific public API route usage, use
-[`../../datadog-query-recipes/references/public-api-tenant-usage.md`](../../datadog-query-recipes/references/public-api-tenant-usage.md).
-The key gotcha is that tenant tags usually live on the `api-auth-verify` child
-span while the HTTP route lives on the request root span, so correlate by
-`traceid` rather than relying on one combined span filter.
+## 4. Monitors and incidents
 
-## 2. Log Sweep — read what the handler said
+`search_datadog_monitors` shows what would have fired and its thresholds; a muted monitor on the affected subsystem is itself a finding. `search_datadog_incidents` for the window links incidents the reporter may not have mentioned.
 
-Logs are the right tool for *messages* the handler emitted. Spans are the
-right tool for *which handler invocations failed*.
+## 5. RUM, only for user-facing symptoms
 
-Starter shapes:
+For "page broken" or "slow load": `search_datadog_rum_events` by `@view.url:` pattern, cross-referenced with `service:web` API errors at the same time.
 
-```text
-service:worker env:prod-eu @projectId:cm1r6u1iq00ccfvrkoy8vg3ms status:error
-service:worker env:prod-eu "[POSTHOG]" status:error
-```
+## 6. Trace drill-down
 
-Useful log facets:
+Once a cluster is known, fetch one or two representative traces with `get_datadog_trace` to find where the throw originates, so the analysis can cite a file and line range.
 
-- `@projectId` or `@langfuse.project.id` — Langfuse project (cuid).
-- `@error.kind` / `@error.message` / `@error.stack` — when the Winston logger
-  serialized an Error.
-- `@queue` / `@jobName` — when set by BullMQ instrumentation.
+## Traps
 
-For high-volume subsystems (`ingestion-queue`, `otel-ingestion-queue`),
-prefer `analyze_datadog_logs` with grouping over `search_datadog_logs` — the
-raw matches are too noisy.
+- Single-region results are not global.
+- `error.message` can lie through wrappers: webhook URL validation (SSRF guard) rejections are logged as "DNS lookup failed".
+- Errors existing does not mean monitors fired; check for muted monitors.
 
-## 3. Metric Sweep — confirm the trend
-
-Pick 2–3 metrics that match the subsystem. Common ones:
-
-- `trace.bullmq.process.errors` and `trace.bullmq.process.duration` —
-  per-queue health from the BullMQ OTel instrumentation. Filter by
-  `resource_name:"process <queue-name>"`.
-- `trace.http_request.errors` and `trace.http_request.duration` for HTTP
-  handlers (`service:web`).
-- ClickHouse: cluster-level `clickhouse.query.duration`,
-  `clickhouse.memory_usage` — the worker doesn't emit these directly, they
-  come from the `clickhouse` integration in the infra repo.
-- Postgres: `aurora.databaseconnections`, `aurora.deadlocks` — relevant when
-  the symptom is `connection_limit` / `connection pool` errors.
-
-If the subsystem isn't already known, run `search_datadog_metrics` for the
-subsystem name and pick the obvious counter / gauge / histogram triplet.
-
-## 4. Monitors & Incidents
-
-- `search_datadog_monitors` for the subsystem name — tells you what alerts
-  *would* have fired and what their thresholds are. A muted monitor on the
-  affected subsystem is itself a finding (see LFE-9475: "EU alert muted for
-  a week").
-- `search_datadog_incidents` for the time window — links any pre-existing
-  incident the user may not have referenced.
-
-## 5. RUM / Frontend (only when the symptom is user-facing)
-
-Skip unless the issue is "page broken" / "slow load". Then:
-
-- `search_datadog_rum_events` filtered by `@view.url:` patterns matching the
-  affected route.
-- Cross-reference with `service:web` API errors at the same time.
-
-## 6. Trace Drill-Down
-
-Once a cluster is identified, fetch one or two representative traces with
-`get_datadog_trace` to read the actual stack and confirm where in the handler
-the throw originates. This is what lets you point at a specific file and
-line range in the analysis.
-
-## Anti-Patterns
-
-- Don't fetch individual logs/traces before aggregating. You'll burn context
-  on noise and miss the cluster pattern.
-- Don't trust a single-region query as global. Always compare EU and US.
-- Don't read an `error.message` literally if it goes through a custom error
-  wrapper — `validateWebhookURL` rejections, for example, are re-logged as
-  "DNS lookup failed" but are actually validator rejections.
-- Don't assume monitors are firing just because errors exist — check if the
-  monitor is muted.
-
-## Linking Out
-
-End the analysis with the actual Datadog UI URLs you queried, e.g.:
-
-```text
-https://app.datadoghq.eu/apm/traces?query=resource_name%3A%22process+posthog-integration-project%22+status%3Aerror
-https://app.datadoghq.com/apm/traces?query=resource_name%3A%22process+posthog-integration-project%22+status%3Aerror
-```
-
-so the human reader can re-run the same query.
+End the analysis with the Datadog UI URLs you queried on each site (`https://app.datadoghq.eu/apm/traces?query=...`, `https://app.datadoghq.com/apm/traces?query=...`).

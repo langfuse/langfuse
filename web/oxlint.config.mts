@@ -889,6 +889,12 @@ export default defineConfig({
             message:
               "Use the notifications feature's typed toast helpers. Every toast must declare its static operation and errors/warnings must declare origin and category.",
           },
+          {
+            selector:
+              "Literal[value=/^gateway-spend:/], TemplateElement[value.raw=/^gateway-spend:/]",
+            message:
+              "The gateway-spend: Redis keyspace belongs to the Rust AI gateway. Read spend from ClickHouse.",
+          },
         ],
       },
     },

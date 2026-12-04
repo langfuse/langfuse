@@ -267,10 +267,16 @@ jobs:
     # at run creation, so this job starts immediately (!cancelled() lets the
     # condition evaluate despite the skipped dependency).
     if: ${{ !cancelled() && (github.event_name != 'push' || needs.pre-job.outputs.should_skip != 'true') }}
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull_request checkout is a merge commit; its first parent is the
+          # base, which the diff rules compare against.
+          fetch-depth: 2
       - uses: pnpm/setup@703c52620218391530e48b9e8870d5c0082e1b9b # v2.1.0
         with:
           install: false
@@ -288,6 +294,22 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: "pnpm"
           cache-dependency-path: "pnpm-lock.yaml"
+      # Labels are read live so that adding the approval label and re-running
+      # this job is enough; the event payload would keep the old labels.
+      - name: added lines follow the diff rules
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          allow=()
+          if gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/labels" --jq '.[].name' | grep -qx 'lint-suppression-approved'; then
+            allow=(--allow lint-suppressions)
+          fi
+          if ! node scripts/ci/check-diff-rules.mjs --base HEAD^1 "${allow[@]}"; then
+            echo "::error::Added lines break repo rules (see log). A human approves a needed lint suppression with the lint-suppression-approved label, then re-runs this job."
+            exit 1
+          fi
       - name: Setup Turbo remote cache
         if: env.CI_CACHE_ALLOWED == 'true'
         continue-on-error: true
@@ -312,8 +334,9 @@ jobs:
             exit 1
           fi
       # postinstall runs shim verification only; this is where the paths cited
-      # by every AGENTS.md are resolved.
-      - name: agent guidance paths resolve
+      # by every AGENTS.md are resolved and guidance placement, size, and
+      # wrapping are checked.
+      - name: agent guidance passes agents:check
         run: pnpm run agents:check
       - name: product package versions agree
         run: pnpm change check
@@ -325,6 +348,8 @@ jobs:
         run: node --test scripts/vitest/ci-reporter.test.mjs
       - name: merge gate tests
         run: node --test scripts/ci/merge-gate.test.mjs
+      - name: diff rule tests
+        run: node --test scripts/ci/check-diff-rules.test.mjs
       - name: release script tests
         run: bash scripts/release.test.sh
       - name: Load default env

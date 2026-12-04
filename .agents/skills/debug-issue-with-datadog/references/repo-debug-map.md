@@ -1,100 +1,52 @@
-# Repo Debug Map — Subsystem → Code → Datadog Filters
+# Repo debug map: subsystem to code to Datadog filters
 
-For each subsystem we ship monitors and incidents on, this is the canonical
-map between the symptom, the Datadog query that surfaces it, and the source
-files where the bug almost certainly lives.
+## Worker async jobs
 
-When intake gives you a subsystem (PostHog, evals, exports, etc.), start
-here to pick the right Datadog filters and the right files to read.
+Queue files are in `worker/src/queues/`. Handlers wrapped in `instrumentAsync` get job-specific span names (list them with `rg -n 'name: "process ' worker/src/queues`); the rest use the BullMQ default span, found with `service:worker operation_name:bullmq.process bullmq.queue:<queue-name>` (confirm the operation name on a sample span). Queue inventory, shard naming, and metric recipes: `datadog-query-recipes/references/queue-consumers.md`.
 
-## Worker Async Jobs
+| Subsystem | Handler | Span `resource_name` | Log prefix |
+| --- | --- | --- | --- |
+| PostHog integration | `worker/src/features/posthog/` | `process posthog-integration-project` | `[POSTHOG]` |
+| Mixpanel integration | `worker/src/features/mixpanel/` | `process mixpanel-integration-project` | `[MIXPANEL]` |
+| Blob storage export | `worker/src/features/blobstorage/` | `process blob-storage-project` | `[BLOB INTEGRATION]` |
+| Data retention | `worker/src/features/batch-data-retention-cleaner/` | `process data-retention-project` | |
+| Event propagation | `worker/src/features/eventPropagation/` | `process event-propagation` | |
+| Cloud usage metering (cloud-only) | `worker/src/ee/` | `process cloud-usage-metering` | |
+| Free-tier usage threshold | `worker/src/ee/usageThresholds/` | `process cloud-free-tier-usage-threshold` | |
+| Single-event ingestion | `worker/src/services/IngestionService/` | BullMQ default | |
+| OTel ingestion | `worker/src/features/otel-ingestion/` | BullMQ default | |
+| Evaluation execution | `worker/src/features/evaluation/` | BullMQ default | |
+| Batch export | `worker/src/features/batchExport/` | BullMQ default | |
+| Webhook delivery | `worker/src/queues/webhooks.ts` | BullMQ default | |
 
-Worker handlers are wrapped by `instrumentAsync` in their queue file. The
-span resource name follows the pattern `process <queue-name>`. Queue and job
-name constants live in
-`packages/shared/src/server/queues.ts`
-(`QueueName` and `QueueJobs` enums).
+## Web
 
-| Subsystem | Queue file | Handler dir | Span `resource_name` | Log prefix |
-| --- | --- | --- | --- | --- |
-| PostHog integration | `worker/src/queues/postHogIntegrationQueue.ts` | `worker/src/features/posthog/` | `process posthog-integration-project` | `[POSTHOG]` |
-| Mixpanel integration | `worker/src/queues/mixpanelIntegrationQueue.ts` | `worker/src/features/mixpanel/` | `process mixpanel-integration-project` | `[MIXPANEL]` |
-| Blob storage export | `worker/src/queues/blobStorageIntegrationQueue.ts` | `worker/src/features/blobstorage/` | `process blob-storage-project` | `[BLOBSTORAGE]` |
-| Data retention | `worker/src/queues/dataRetentionQueue.ts` | `worker/src/features/batch-data-retention-cleaner/` | `process data-retention-project` | n/a |
-| Event propagation | `worker/src/queues/eventPropagationQueue.ts` | `worker/src/features/eventPropagation/` | `process event-propagation` | n/a |
-| Cloud usage metering | `worker/src/queues/cloudUsageMeteringQueue.ts` | `worker/src/ee/` (cloud-only) | `process cloud-usage-metering` | n/a |
-| Free-tier usage threshold | `worker/src/queues/cloudFreeTierUsageThresholdQueue.ts` | `worker/src/ee/usageThresholds/` | `process cloud-free-tier-usage-threshold` | n/a |
-| Ingestion (single event) | `worker/src/queues/ingestionQueue.ts` | `worker/src/features/ingestion/` (and `IngestionService`) | BullMQ default span | n/a |
-| OTel ingestion | `worker/src/queues/otelIngestionQueue.ts` | `worker/src/features/otel/` | BullMQ default span | n/a |
-| Evaluation execution | `worker/src/queues/evalQueue.ts` | `worker/src/features/evaluation/` | BullMQ default span | n/a |
-| Batch export | `worker/src/queues/batchExportQueue.ts` | `worker/src/features/batchExport/` | BullMQ default span | n/a |
-| Webhook delivery | `worker/src/queues/webhooks.ts` | `worker/src/features/webhooks/` | BullMQ default span | n/a |
-| Trace / score / dataset / project delete | `worker/src/queues/{traceDelete,scoreDelete,datasetDelete,projectDelete}.ts` | `worker/src/features/traces/`, `…/scores/`, `…/datasets/` | BullMQ default span | n/a |
-
-For queues using BullMQ default spans (no `instrumentAsync` wrapper), search
-APM with `service:worker operation_name:bullmq.process` filtered by
-`bullmq.queue:<queue-name>`. For queue inventory, sharded queue naming, and
-queue metric recipes, use
-[`../../datadog-query-recipes/references/queue-consumers.md`](../../datadog-query-recipes/references/queue-consumers.md).
-
-## Web (Next.js / tRPC / public API)
-
-| Subsystem | Code | Span / log filter |
+| Subsystem | Code | Filter |
 | --- | --- | --- |
-| Public REST API | `web/src/pages/api/public/**` | Request span: `service:web resource_name:"GET /api/public/<path>"`; tenant span: `resource_name:api-auth-verify` with `@langfuse.project.id` / `@langfuse.org.id` |
+| Public REST API | `web/src/pages/api/public/**` | Request span `service:web resource_name:"GET /api/public/<path>"`; tenant on the `api-auth-verify` span (`datadog-query-recipes/references/public-api-tenant-usage.md`) |
 | tRPC procedures | `web/src/server/api/routers/**` | `service:web resource_name:"POST /api/trpc/<router>.<proc>"` |
-| Auth / API key verification | `web/src/features/public-api/server/apiAuth.ts` | look for `verifyAuthHeaderAndReturnScope` spans |
-| Stripe billing | `web/src/ee/features/billing/server/stripeBillingService.ts` | wrapped in `instrumentAsync`; spans named after the method |
+| API key verification | `web/src/features/public-api/server/apiAuth.ts` | `verifyAuthHeaderAndReturnScope` spans |
+| Stripe billing | `web/src/ee/features/billing/server/stripe/stripeBillingService.ts` | `instrumentAsync` spans named after the method |
 
-For tenant-specific public API usage questions, first query
-`resource_name:api-auth-verify` by `@langfuse.project.id` or
-`@langfuse.org.id`, then open representative trace IDs and inspect the request
-root span for `http.path_group`, `http.route`, and `http.target`. The tenant
-tags and endpoint path are usually on different spans, so a single-span query
-combining both may return no results even when the trace proves usage.
-For the full reusable recipe, use
-[`../../datadog-query-recipes/references/public-api-tenant-usage.md`](../../datadog-query-recipes/references/public-api-tenant-usage.md).
-
-## Shared Layers
-
-These are not subsystems on their own, but are *frequently the actual cause*
-behind a worker subsystem failure.
+## Shared layers (often the real cause)
 
 | Layer | Location | Common failure modes |
 | --- | --- | --- |
-| ClickHouse access | `packages/shared/src/server/clickhouse/`, `packages/shared/src/server/repositories/` | OOM (`Code: 241`), buffer cancel (`Code: 734`), JOIN spills, slow queries on un-pre-filtered traces |
-| Prisma access | `packages/shared/src/db.ts` and per-feature repos | `connection pool timeout` (worker default `connection_limit=5`), N+1 queries |
+| ClickHouse | `packages/shared/src/server/clickhouse/`, `packages/shared/src/server/repositories/` | OOM (`Code: 241`), buffer cancel (`Code: 734`), JOIN spills, slow queries on un-pre-filtered traces |
+| Prisma | `packages/shared/src/db.ts` and feature repos | `connection pool timeout` (the worker's `connection_limit` is set in its connection string), N+1 queries |
 | Queue contracts | `packages/shared/src/server/queues.ts` | wrong queue name, missing schema validation |
-| Logger / instrumentation | `packages/shared/src/server/logger.ts`, `packages/shared/src/server/instrumentation.ts` | log silently dropped because `LANGFUSE_LOG_LEVEL` set wrong, or span missing because handler doesn't call `instrumentAsync` |
-| Webhook URL validation | `packages/shared/src/server/validateWebhookURL.ts` | rejects with messages that *look* like DNS errors but are SSRF guard rejections |
-| Encryption | `packages/shared/encryption` | bad keys → 403/auth-style failures masquerading as upstream errors |
+| Logger and instrumentation | `packages/shared/src/server/logger.ts`, `packages/shared/src/server/instrumentation/index.ts` | logs dropped by a wrong `LANGFUSE_LOG_LEVEL`; span missing because the handler skips `instrumentAsync` |
+| Webhook URL validation | `packages/shared/src/server/webhooks/validation.ts` | SSRF-guard rejections that look like DNS errors |
+| Encryption | `packages/shared/src/encryption/` | bad keys produce 403/auth-style failures that masquerade as upstream errors |
 
-## Common Symptoms → First Files To Read
+## Symptom to first files
 
-- **"403 from upstream":** check the per-integration credentials table in
-  Postgres (`PostHogIntegration`, `BlobStorageIntegration`, `WebhookConfig`,
-  etc.) and the encryption layer.
-- **"Timeout":** check the SDK timeout default and the per-stream
-  flush/batch size in the handler. Worker async jobs default to long-running
-  but the upstream SDK does not.
-- **"DNS lookup failed":** distinguish actual DNS from `validateWebhookURL`
-  rejection. The error message wrapping is misleading on purpose.
-- **"Cannot write to canceled buffer" (CH):** ClickHouse stream wasn't
-  aborted when the downstream consumer threw. Look for an `AbortController`
-  threaded through the handler.
-- **"Connection pool timeout" (Prisma):** worker `connection_limit` is set
-  in the connection string; jobs doing per-row `findFirst()` exhaust it.
-  Check whether the integration row could be cached in closure scope.
-- **"memory limit exceeded" (CH):** look for unbounded JOINs without a
-  pre-filter CTE, especially in analytics integrations.
-- **"Header overflow":** Node HTTP parser's default 80 KB ceiling. Either
-  raise `--max-http-header-size` for the worker, or replace the SDK's HTTP
-  client.
+- **"403 from upstream":** the integration credentials tables in Postgres (`PostHogIntegration`, `BlobStorageIntegration`, `WebhookConfig`) and the encryption layer.
+- **"Timeout":** the upstream SDK's timeout default and the handler's flush or batch size; worker jobs are long-running but SDKs are not.
+- **"DNS lookup failed":** distinguish real DNS from a webhook-validation rejection; the wrapping is deliberately misleading.
+- **"Cannot write to canceled buffer" (ClickHouse):** the stream was not aborted when the downstream consumer threw; look for an `AbortController` threaded through the handler.
+- **"Connection pool timeout" (Prisma):** per-row `findFirst()` exhausts the worker pool; check whether the integration row could be cached in closure scope.
+- **"memory limit exceeded" (ClickHouse):** unbounded JOINs without a pre-filter CTE, especially in analytics integrations.
+- **"Header overflow":** Node's default 80 KB HTTP header ceiling; raise `--max-http-header-size` for the worker or replace the SDK's HTTP client.
 
-## Where to Look for Already-Shipped Fixes
-
-Before recommending a patch, confirm it isn't already merged or in flight:
-
-- `attachments` on the Linear issue (PRs and commits are auto-linked).
-- `git log --oneline --since=<recent-window> -- <handler-path>`.
-- Open PRs touching the file via `gh pr list --search "<filename>"`.
+Before recommending a patch, confirm it is not already merged or in flight: Linear attachments, recent `git log` on the handler path, and open PRs touching the file.

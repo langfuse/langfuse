@@ -4,11 +4,22 @@
     "devCommand": "pnpm run dev",
     "devTerminalDescription": "Main development terminal running the development server"
   },
+  "guidance": {
+    "budgets": {
+      "rootAgentsBytes": 4800,
+      "nestedAgentsBytes": 8000,
+      "skillDescriptionChars": 250,
+      "totalSkillDescriptionChars": 6600
+    }
+  },
   "mcpServers": {
     "next-devtools": {
       "transport": "stdio",
       "command": "pnpm",
-      "args": ["dlx", "next-devtools-mcp@0.4.0"]
+      "args": [
+        "dlx",
+        "next-devtools-mcp@0.4.0"
+      ]
     },
     "playwright": {
       "transport": "stdio",

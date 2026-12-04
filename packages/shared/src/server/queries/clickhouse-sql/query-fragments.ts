@@ -405,8 +405,8 @@ export const eventsExperimentsRootSpans = (params: {
 
 /**
  * Worst observation level per experiment item, computed across the item's
- * full subtree. Filter tables before joining (query-join-filter-before):
- * scoped to the experiments in play so the CTE never scans the project.
+ * full subtree. Filtered before the join, scoped to the experiments in play,
+ * so the CTE never scans the project.
  */
 export const experimentItemLevelsAggregation = (params: {
   projectId: string;

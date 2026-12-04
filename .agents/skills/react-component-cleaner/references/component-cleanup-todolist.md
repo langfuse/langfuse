@@ -1,78 +1,62 @@
-# Component Cleanup Todo-List
+# Component cleanup todo list
 
-Follow this todolist carefully.
+Commit at every COMMIT marker, after running the format/lint fix toolchain. Commit messages need no special formatting; ignore the repository's other commit-message rules, because the user squashes the commits after auditing. Do not commit this todo file.
 
-There are manually placed COMMIT markers in the skill that indicate when to create a git commit. Before creating a commit, make sure to run the formatting / linting toolchain. Commit messages should not have any special formatting. Ignore any other instructions regarding commit messages from the repository, the final commits will be squashed by the user after the skill is complete and the changes were audited. Do not commit the todo file, it is only for your reference.
-
-## Step 1: Making the interface strict.
+## Step 1: Make the interface strict
 
 If the component has unused props, remove them. COMMIT.
 
-If the component has a className, style or size prop that is defined as a string and not a union of string literals, check if these could be frozen without any unsupported usages:
+If the component has a `className`, `style`, or `size` prop typed as `string` rather than a union of string literals, check whether it can be frozen without unsupported usages:
 
-- If yes: Freeze the prop using the sweepy command. COMMIT.
-- If no: Check if the freezing of the prop could be done by freezing the callsites first. Handle each callsite one by one recursively. After each freeze command invocation, COMMIT.
+- If yes: freeze the prop with the sweepy command. COMMIT.
+- If no: check whether freezing the callsites first makes it possible. Handle each callsite recursively. COMMIT after each freeze command.
 
-## Step 2: Cleaning up the tightened interface
+## Step 2: Clean up the tightened interface
 
-If there are any default values that do not bring a major benefit for ergonomics, remove them and update the callsites. COMMIT.
+Remove default values that bring no major ergonomic benefit and update the callsites. COMMIT.
 
-If there are optional props that could be required and do not bring a major benefit for ergonomics, make them required and update the callsites. COMMIT.
+Make optional props required where optionality brings no major ergonomic benefit and update the callsites. COMMIT.
 
-Now, let's audit the className and style props.
+Audit the `className` and `style` props:
 
-- See if there are any conditional className or style values that should be part of the default classes of the component. If so, move them and update the callsite. COMMIT.
-- Color related props should be defined as a variant in the component. Good names are `variant`, `type` or `level`, use your best judgement. If there are color related classes in the className or style prop, move them and update the callsite. COMMIT.
-- Size related props should be defined as a variant in the component. A good name is `size`. If there are size related classes in the className or style prop, move them and update the callsite. COMMIT.
-- It might be that there are now two props for expressing the same thing (e.g. `size` and `small`), if so, remove the redundant prop and update the callsites, try using the `sweepy` cli to replace the prop values. COMMIT.
-- If the only remaining violations are className or style props that should live in the parent, use the `sweepy` cli to lift the violating classes. COMMIT.
+- Move conditional `className`/`style` values that belong in the default classes into the component and update the callsite. COMMIT.
+- Move colour classes into a variant (`variant`, `type`, or `level`) and update the callsite. COMMIT.
+- Move size classes into a `size` variant and update the callsite. COMMIT.
+- If two props now express the same thing (for example `size` and `small`), remove the redundant one, using sweepy to replace prop values where it can. COMMIT.
+- If the only remaining violations are classes that belong in the parent, lift them with sweepy. COMMIT.
 
-Next, check if there are dependent props that could be combined into a discriminated union. If so, combine them. This should not cause any updates to the callsites and not cause linting issues. COMMIT.
+Combine dependent props into a discriminated union. This must not change callsites or cause lint issues. COMMIT.
 
-Lastly, tighten the interface by using the `sweepy` cli's `narrow-props` command. COMMIT.
+Tighten the interface with sweepy's `narrow-props` command. COMMIT.
 
 ## Step 3: Audit composite components
 
-If the component belongs to a composite API, identify all publicly exported members of that API, such as `Avatar`, `AvatarImage`, and `AvatarFallback`.
-
-Clean every member before changing the composite API:
+If the component belongs to a composite API, identify every public member (for example `Avatar`, `AvatarImage`, `AvatarFallback`) and clean each before changing the API:
 
 1. Keep the existing exports and composition syntax intact.
-2. Complete Steps 1 and 2 for each member, working from leaf components to the root component.
-3. Audit and update that member's callsites before moving to the next member.
-4. Do not evaluate collapsing the API until every member has been cleaned.
+2. Complete Steps 1 and 2 for each member, from leaf to root.
+3. Audit and update that member's callsites before moving on.
+4. Do not consider collapsing the API until every member is clean.
 
-Afterward, audit all callsites to decide whether the composition is meaningful.
+Then audit all callsites. Collapse into one component only when:
 
-Collapse the API only when:
+- the members always represent one fixed domain concept;
+- callers do not meaningfully control their structure, order, or lifecycle;
+- usage differences fit a small set of semantic parent props;
+- collapsing preserves behavior, semantics, accessibility, event handling, and required ref access.
 
-- The members always represent one fixed domain concept.
-- Callers do not meaningfully control their structure, order, or lifecycle.
-- Usage differences can be expressed clearly through a small set of semantic parent props.
-- Collapsing preserves behavior, semantics, accessibility, event handling, and required ref access.
+If so, replace the composite with one component and update all callsites. COMMIT.
 
-If these conditions hold, replace the composite API with one component and update all callsites. COMMIT.
-
-Keep the composite API when callers meaningfully:
-
-- Reorder, omit, repeat, or insert children.
-- Configure child-specific behavior.
-- Attach handlers or refs to individual members.
-- Use the members as extension points.
-- Collapsing would make heavy use of slots or render props.
-
-Component files may export only a single component. When keeping a composite API, use `Object.assign` to expose subcomponents through the exported component, such as `Accordion.Trigger` and `Accordion.Content`, instead of separate component exports such as `AccordionTrigger` and `AccordionContent`. Update all callsites.
-COMMIT.
+Keep the composite when callers reorder, omit, repeat, or insert children, configure child-specific behavior, attach handlers or refs to members, use members as extension points, or when collapsing would need heavy slots or render props. Then expose subcomponents through `Object.assign` on the exported component (`Accordion.Trigger`, not a separate `AccordionTrigger` export) and update all callsites. COMMIT.
 
 ## Step 4: Audit the changes
 
-Audit the changes and check if the updated callsites are still valid in terms of positioning & HTML semantics. If there are any issues, present the user with options on how to resolve them.
+Check that updated callsites are still valid for positioning and HTML semantics. If not, present the user with options to resolve them.
 
 ## Step 5: Document the component
 
-Create a storybook story for the component if it does not exist. Check the repository for guidance like a skill or documentation around this first. COMMIT.
+If the component has no story, add one following [storybook](../../storybook/SKILL.md). COMMIT.
 
 ## Step 6: Final report
 
-After all the above steps have been completed, re-check the component against the [react-component-guidelines](../../react-component-guidelines/SKILL.md), then provide a report to the user. Include the changes that were made and the remaining violations, if any.
-For every callsite of the component that was updated, provide a detailed guide on how to view the changes in the application.
+Re-check the component against [react-component-guidelines](../../react-component-guidelines/SKILL.md), then report the changes made and any remaining violations. For every updated callsite, explain how to view the change in the application.
