@@ -1,7 +1,6 @@
 /* eslint-disable @repo/no-length-as-boolean */
 /* eslint-disable @repo/no-style-props */
 import { api } from "@/src/utils/api";
-import { cn } from "@/src/utils/tailwind";
 import { Card } from "@/src/components/design-system/Card/Card";
 import { MultiSelectTagInput } from "@/src/components/design-system/fields/MultiSelectTagInput/MultiSelectTagInput";
 import { VisualizationFrame } from "@/src/components/design-system/charts/VisualizationFrame/VisualizationFrame";
@@ -118,160 +117,162 @@ export function ScoreAnalytics(props: {
       }),
     }) ?? props.actions;
   return (
-    <Card asChild>
-      <div className={cn("flex w-full flex-col gap-4", props.className)}>
-        <div className="flex flex-col">
-          <div className="flex min-h-5 min-w-0 items-center justify-between gap-3">
-            <h3
-              className="truncate text-base leading-5 font-bold tracking-tight"
-              title="Scores Analytics"
-            >
-              Scores Analytics
-            </h3>
-            {actions && (
-              <DataCardActionBar
-                actions={actions}
-                noCapture={actions.noCapture}
+    <div className={props.className}>
+      <Card>
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col">
+            <div className="flex min-h-5 min-w-0 items-center justify-between gap-3">
+              <h3
+                className="truncate text-base leading-5 font-bold tracking-tight"
+                title="Scores Analytics"
+              >
+                Scores Analytics
+              </h3>
+              {actions && (
+                <DataCardActionBar
+                  actions={actions}
+                  noCapture={actions.noCapture}
+                />
+              )}
+            </div>
+            <p className="text-muted-foreground text-sm">
+              Aggregate scores and averages over time
+            </p>
+          </div>
+          {!props.isLoading &&
+            !scoreKeysAndProps.isPending &&
+            Boolean(scoreSelectorOptions.length) && (
+              <div className="w-full max-w-80">
+                <MultiSelectTagInput
+                  aria-label="Scores"
+                  value={scoreAnalyticsValues.map(({ key }) => key)}
+                  options={scoreSelectorOptions}
+                  onValueChange={setSelectedDashboardScoreKeys}
+                  placeholder="Select scores"
+                  searchPlaceholder="Search scores..."
+                  emptyMessage="No scores found."
+                />
+              </div>
+            )}
+          {(props.isLoading || scoreKeysAndProps.isPending) && (
+            <VisualizationFrame
+              content={{ type: "loading", progress: { type: "spinner" } }}
+            />
+          )}
+          {!props.isLoading &&
+            !scoreKeysAndProps.isPending &&
+            scoreKeysAndProps.isError && (
+              <VisualizationFrame
+                content={{
+                  type: "error",
+                  message: scoreKeysAndProps.error.message,
+                }}
               />
             )}
-          </div>
-          <p className="text-muted-foreground text-sm">
-            Aggregate scores and averages over time
-          </p>
-        </div>
-        {!props.isLoading &&
-          !scoreKeysAndProps.isPending &&
-          Boolean(scoreSelectorOptions.length) && (
-            <div className="w-full max-w-80">
-              <MultiSelectTagInput
-                aria-label="Scores"
-                value={scoreAnalyticsValues.map(({ key }) => key)}
-                options={scoreSelectorOptions}
-                onValueChange={setSelectedDashboardScoreKeys}
-                placeholder="Select scores"
-                searchPlaceholder="Search scores..."
-                emptyMessage="No scores found."
+          {!props.isLoading &&
+            !scoreKeysAndProps.isPending &&
+            !scoreKeysAndProps.isError &&
+            !scoreAnalyticsValues.length && (
+              <VisualizationFrame
+                content={{
+                  type: "empty",
+                  message: scoreSelectorOptions.length
+                    ? "Select a score to view analytics"
+                    : "No data",
+                }}
               />
-            </div>
-          )}
-        {(props.isLoading || scoreKeysAndProps.isPending) && (
-          <VisualizationFrame
-            content={{ type: "loading", progress: { type: "spinner" } }}
-          />
-        )}
-        {!props.isLoading &&
-          !scoreKeysAndProps.isPending &&
-          scoreKeysAndProps.isError && (
-            <VisualizationFrame
-              content={{
-                type: "error",
-                message: scoreKeysAndProps.error.message,
-              }}
-            />
-          )}
-        {!props.isLoading &&
-          !scoreKeysAndProps.isPending &&
-          !scoreKeysAndProps.isError &&
-          !scoreAnalyticsValues.length && (
-            <VisualizationFrame
-              content={{
-                type: "empty",
-                message: scoreSelectorOptions.length
-                  ? "Select a score to view analytics"
-                  : "No data",
-              }}
-            />
-          )}
-        {!props.isLoading &&
-          !scoreKeysAndProps.isPending &&
-          !scoreKeysAndProps.isError && (
-            <div className="[&_text]:fill-muted-foreground [&_tspan]:fill-muted-foreground grid grid-flow-row gap-4">
-              {scoreAnalyticsValues.map(({ key: scoreKey }, index) => {
-                const scoreData = scoreKeyToData.get(scoreKey);
-                if (!scoreData) return null;
-                const { name, dataType, source } = scoreData;
+            )}
+          {!props.isLoading &&
+            !scoreKeysAndProps.isPending &&
+            !scoreKeysAndProps.isError && (
+              <div className="[&_text]:fill-muted-foreground [&_tspan]:fill-muted-foreground grid grid-flow-row gap-4">
+                {scoreAnalyticsValues.map(({ key: scoreKey }, index) => {
+                  const scoreData = scoreKeyToData.get(scoreKey);
+                  if (!scoreData) return null;
+                  const { name, dataType, source } = scoreData;
 
-                return (
-                  <div key={scoreKey}>
-                    <div>{`${getScoreDataTypeIcon(dataType)} ${name} (${source.toLowerCase()})`}</div>
-                    <div className="mt-2 grid gap-2 lg:grid-cols-2 lg:gap-4">
-                      {/* aggregate */}
-                      <div className="h-96 min-w-0">
-                        {isCategoricalDataType(dataType) && (
-                          <CategoricalScoreCard
-                            projectId={props.projectId}
-                            scoreData={scoreData}
-                            globalFilterState={props.globalFilterState}
-                            fromTimestamp={props.fromTimestamp}
-                            toTimestamp={props.toTimestamp}
-                            metricsVersion={props.metricsVersion}
-                            schedulerId={props.schedulerId}
-                          />
-                        )}
-                        {(isNumericDataType(dataType) ||
-                          isBooleanDataType(dataType)) && (
-                          <NumericScoreHistogramCard
-                            projectId={props.projectId}
-                            source={source}
-                            name={name}
-                            dataType={
-                              dataType as Extract<
-                                ScoreDataTypeType,
-                                "NUMERIC" | "BOOLEAN"
-                              >
-                            }
-                            globalFilterState={props.globalFilterState}
-                            metricsVersion={props.metricsVersion}
-                          />
-                        )}
+                  return (
+                    <div key={scoreKey}>
+                      <div>{`${getScoreDataTypeIcon(dataType)} ${name} (${source.toLowerCase()})`}</div>
+                      <div className="mt-2 grid gap-2 lg:grid-cols-2 lg:gap-4">
+                        {/* aggregate */}
+                        <div className="h-96 min-w-0">
+                          {isCategoricalDataType(dataType) && (
+                            <CategoricalScoreCard
+                              projectId={props.projectId}
+                              scoreData={scoreData}
+                              globalFilterState={props.globalFilterState}
+                              fromTimestamp={props.fromTimestamp}
+                              toTimestamp={props.toTimestamp}
+                              metricsVersion={props.metricsVersion}
+                              schedulerId={props.schedulerId}
+                            />
+                          )}
+                          {(isNumericDataType(dataType) ||
+                            isBooleanDataType(dataType)) && (
+                            <NumericScoreHistogramCard
+                              projectId={props.projectId}
+                              source={source}
+                              name={name}
+                              dataType={
+                                dataType as Extract<
+                                  ScoreDataTypeType,
+                                  "NUMERIC" | "BOOLEAN"
+                                >
+                              }
+                              globalFilterState={props.globalFilterState}
+                              metricsVersion={props.metricsVersion}
+                            />
+                          )}
+                        </div>
+                        {/* timeseries */}
+                        <div className="h-96 min-w-0">
+                          {isCategoricalDataType(dataType) && (
+                            <CategoricalScoreCard
+                              projectId={props.projectId}
+                              agg={props.agg}
+                              scoreData={scoreData}
+                              globalFilterState={props.globalFilterState}
+                              fromTimestamp={props.fromTimestamp}
+                              toTimestamp={props.toTimestamp}
+                              metricsVersion={props.metricsVersion}
+                              schedulerId={props.schedulerId}
+                            />
+                          )}
+                          {(isNumericDataType(dataType) ||
+                            isBooleanDataType(dataType)) && (
+                            <NumericScoreTimeSeriesCard
+                              agg={props.agg}
+                              source={source}
+                              name={name}
+                              dataType={
+                                dataType as Extract<
+                                  ScoreDataTypeType,
+                                  "NUMERIC" | "BOOLEAN"
+                                >
+                              }
+                              projectId={props.projectId}
+                              globalFilterState={props.globalFilterState}
+                              fromTimestamp={props.fromTimestamp}
+                              toTimestamp={props.toTimestamp}
+                              metricsVersion={props.metricsVersion}
+                              schedulerId={props.schedulerId}
+                              syncId={props.syncId}
+                              sync={props.sync}
+                            />
+                          )}
+                        </div>
                       </div>
-                      {/* timeseries */}
-                      <div className="h-96 min-w-0">
-                        {isCategoricalDataType(dataType) && (
-                          <CategoricalScoreCard
-                            projectId={props.projectId}
-                            agg={props.agg}
-                            scoreData={scoreData}
-                            globalFilterState={props.globalFilterState}
-                            fromTimestamp={props.fromTimestamp}
-                            toTimestamp={props.toTimestamp}
-                            metricsVersion={props.metricsVersion}
-                            schedulerId={props.schedulerId}
-                          />
-                        )}
-                        {(isNumericDataType(dataType) ||
-                          isBooleanDataType(dataType)) && (
-                          <NumericScoreTimeSeriesCard
-                            agg={props.agg}
-                            source={source}
-                            name={name}
-                            dataType={
-                              dataType as Extract<
-                                ScoreDataTypeType,
-                                "NUMERIC" | "BOOLEAN"
-                              >
-                            }
-                            projectId={props.projectId}
-                            globalFilterState={props.globalFilterState}
-                            fromTimestamp={props.fromTimestamp}
-                            toTimestamp={props.toTimestamp}
-                            metricsVersion={props.metricsVersion}
-                            schedulerId={props.schedulerId}
-                            syncId={props.syncId}
-                            sync={props.sync}
-                          />
-                        )}
-                      </div>
+                      {scoreAnalyticsValues.length - 1 > index && (
+                        <Separator className="mt-6 opacity-70" />
+                      )}
                     </div>
-                    {scoreAnalyticsValues.length - 1 > index && (
-                      <Separator className="mt-6 opacity-70" />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-      </div>
-    </Card>
+                  );
+                })}
+              </div>
+            )}
+        </div>
+      </Card>
+    </div>
   );
 }

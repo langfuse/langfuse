@@ -1,4 +1,3 @@
-import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { type ComponentPropsWithoutRef } from "react";
 
@@ -10,24 +9,26 @@ const cardVariants = cva(
         default: "p-4",
         none: "",
       },
+      layout: {
+        default: "",
+        /** Stretches to fill a sized parent so flex children can take the remaining height. */
+        fill: "flex h-full min-h-0 w-full flex-col",
+      },
     },
     defaultVariants: {
       padding: "default",
+      layout: "default",
     },
   },
 );
 
 type CardProps = Omit<ComponentPropsWithoutRef<"div">, "className" | "style"> &
-  VariantProps<typeof cardVariants> & {
-    asChild?: boolean;
-  };
+  VariantProps<typeof cardVariants>;
 
 /**
  * Surface container with the standard card border, radius, shadow, and `group`
- * hover context. Pass `asChild` to apply the card surface to a custom element.
+ * hover context.
  */
-export function Card({ asChild = false, padding, ...props }: CardProps) {
-  const Component = asChild ? Slot : "div";
-
-  return <Component {...props} className={cardVariants({ padding })} />;
+export function Card({ padding, layout, ...props }: CardProps) {
+  return <div {...props} className={cardVariants({ padding, layout })} />;
 }

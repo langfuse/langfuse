@@ -35,29 +35,29 @@ export const WithoutPadding = meta.story({
   ),
 });
 
-export const AsChild = meta.story({
+export const FillLayout = meta.story({
   render: () => (
-    <Card asChild>
-      <section aria-label="Slotted card" className="flex flex-col gap-2">
-        <h3 className="text-base font-bold">Semantic section card</h3>
-        <p className="text-muted-foreground text-sm">
-          Rendered directly as a section element via Radix Slot.
-        </p>
-      </section>
-    </Card>
+    <div className="h-48 w-80">
+      <Card layout="fill">
+        <div className="flex h-full min-h-0 flex-col justify-between">
+          <h3 className="text-base font-bold">Full-height card</h3>
+          <p className="text-muted-foreground text-sm">
+            Fills its parent container height via{" "}
+            <code>layout=&quot;fill&quot;</code>.
+          </p>
+        </div>
+      </Card>
+    </div>
   ),
 });
 
-export const SlottedHoverActions = meta.story({
-  name: "(Test) Slotted card reveals action bar on focus",
+export const HoverActions = meta.story({
+  name: "(Test) Card reveals action bar on focus",
   render: () => {
     const onEdit = fn();
     return (
-      <Card asChild>
-        <section
-          aria-label="Interactive card"
-          className="flex w-80 items-center justify-between gap-3"
-        >
+      <Card>
+        <div className="flex w-80 items-center justify-between gap-3">
           <h3 className="text-base font-bold">Scores Analytics</h3>
           <DataCardActionBar
             actions={{
@@ -67,14 +67,15 @@ export const SlottedHoverActions = meta.story({
               ],
             }}
           />
-        </section>
+        </div>
       </Card>
     );
   },
   play: async ({ canvas }) => {
-    const region = canvas.getByRole("region", { name: "Interactive card" });
-    await expect(region.tagName).toBe("SECTION");
-    await expect(getComputedStyle(region).paddingTop).toBe("16px");
+    const heading = canvas.getByRole("heading", { name: "Scores Analytics" });
+    const card = heading.closest(".group");
+    if (!card) throw new Error("Card container not found");
+    await expect(getComputedStyle(card).paddingTop).toBe("16px");
     const editButton = canvas.getByRole("button", { name: "Edit" });
     await userEvent.tab();
     await expect(editButton).toHaveFocus();
