@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -25,6 +26,22 @@ const connections = [
     withDefaultModels: false,
   },
 ];
+
+function connection(
+  provider: string,
+  adapter: string,
+  baseURL: string | null,
+  customModels: string[] = [],
+) {
+  return {
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  };
+}
 
 it("recommends only the listed models for each job", () => {
   expect(isRecommendedTopicModel("summary", "us.openai.gpt-6-luna")).toBe(true);
@@ -64,19 +81,64 @@ it("lists embedding models first in the embedding picker only", () => {
 
 it("offers no retired gecko models for Google connections", () => {
   const groups = topicProviderGroups(
-    ["google-ai-studio", "google-vertex-ai"].map((adapter) => ({
-      id: adapter,
-      provider: adapter,
-      adapter,
-      customModels: [],
-      withDefaultModels: true,
-    })),
+    ["google-ai-studio", "google-vertex-ai"].map((adapter) =>
+      connection(adapter, adapter, null),
+    ),
     "embedding",
   );
   for (const [, models] of groups) {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers each connection only the embedding models it can serve", () => {
+  const groups = topicProviderGroups(
+    [
+      connection("OpenAI", "openai", null),
+      connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+      connection("DeepSeek", "openai", "https://api.deepseek.com/v1"),
+      connection("Gateway", "openai", "https://llm.example.com/v1", ["bge-m3"]),
+      connection("Azure", "azure", "https://acme.openai.azure.com/openai", [
+        "prod-vectors",
+      ]),
+      connection("Anthropic", "anthropic", null, ["claude-embed"]),
+      connection("TypeSafe", "typesafe", null, ["typesafe-embed"]),
+    ],
+    "embedding",
+  );
+  expect(groups.map(([provider]) => provider)).toEqual([
+    "OpenAI",
+    "OpenAI EU",
+    "Gateway",
+    "Azure",
+  ]);
+  const models = Object.fromEntries(groups);
+  expect(models["OpenAI"]).toContain("text-embedding-3-small");
+  expect(models["OpenAI"]!.every((model) => /embed/.test(model))).toBe(true);
+  expect(models["OpenAI EU"]).toEqual(models["OpenAI"]);
+  expect(models["Gateway"]).toEqual(["bge-m3"]);
+  expect(models["Azure"]).toEqual(["prod-vectors"]);
+});
+
+it("offers a saved embedding model only under the connection it was saved with", () => {
+  expect(
+    topicProviderGroups(
+      [
+        connection("Gateway", "openai", "https://llm.example.com/v1", [
+          "bge-m3",
+        ]),
+        connection("Azure", "azure", "https://acme.openai.azure.com/openai", [
+          "prod-vectors",
+        ]),
+      ],
+      "embedding",
+      { provider: "Gateway", model: "text-embedding-3-small" },
+    ),
+  ).toEqual([
+    ["Gateway", ["text-embedding-3-small", "bge-m3"]],
+    ["Azure", ["prod-vectors"]],
+  ]);
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {
