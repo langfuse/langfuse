@@ -979,6 +979,12 @@
     transition: none !important;
   }
 
+  .react-grid-item.react-grid-placeholder {
+    background: hsl(var(--foreground-tertiary)) !important;
+    opacity: 0.25 !important;
+    border-radius: var(--radius-lg);
+  }
+
   /* Custom styles for react-grid-layout resize handle */
   .react-resizable-handle {
     position: absolute;
