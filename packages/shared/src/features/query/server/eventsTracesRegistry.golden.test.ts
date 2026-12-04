@@ -15,7 +15,7 @@ import {
 } from "../../../server/repositories/__tests__/goldenHarness";
 import { isNgramSubstringTarget } from "../../../server/queries/clickhouse-sql/fts";
 import { eventsTracesView } from "../dataModel";
-import { metricAggregations } from "../types";
+import { metricAggregations, type ViewDeclarationType } from "../types";
 import {
   EVENTS_TRACES_DIMENSIONS,
   EVENTS_TRACES_MEASURES,
@@ -44,7 +44,7 @@ type Case = {
   build: () => AliasableExpression<unknown>;
 };
 
-const view = eventsTracesView;
+const view: ViewDeclarationType = eventsTracesView;
 
 /** The view's alias in the legacy strings; the registry reads it as `e`. */
 const LEGACY_ALIAS = "events_traces";

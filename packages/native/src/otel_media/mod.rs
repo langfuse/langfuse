@@ -17,8 +17,10 @@
 //!   Sibling fields identify the body and MIME type (see `provider_shapes` for raw
 //!   JSON and `normalized_shapes` for normalized values).
 //!
-//! A Data URI stays inline when its base64 wraps onto the next line, since the line
-//! is only part of the attachment, and when it labels fewer than 16 bytes as an image.
+//! A Data URI stays inline when its base64 may wrap onto the next line: it has no
+//! padding and the next line starts with a base64 character, so the line may be only
+//! part of the attachment. It also stays inline when it labels fewer than 16 bytes
+//! as an image.
 //!
 //! Both forms can also occur in JSON stored inside strings, within `scanner`'s
 //! embedded-JSON nesting limit. Beyond that limit, only unambiguous Data URI text

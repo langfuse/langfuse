@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nightlyRefitSlot } from "./nightlyRefit";
+import { nightlyRefitSlot } from "./nightly-refit";
 
 const hourUtc = 4;
 const now = new Date("2026-11-04T06:00:00.000Z");

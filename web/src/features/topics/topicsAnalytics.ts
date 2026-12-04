@@ -19,6 +19,8 @@ export type TopicsPageState =
   | "setup_failed"
   | "building"
   | "snapshot"
+  /** Summaries remain, but every live map and snapshot was deleted. */
+  | "no_maps"
   | "results";
 
 type TopicsMapKind = "rule" | "analysis";

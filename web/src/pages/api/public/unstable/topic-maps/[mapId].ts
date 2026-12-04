@@ -3,18 +3,18 @@ import {
   withUnstablePublicApiMiddlewares,
 } from "@/src/features/public-api/server/unstable-public-api-route";
 import {
-  GetUnstableTopicRulesQuery,
-  GetUnstableTopicRulesResponse,
+  GetUnstableTopicMapResponse,
+  TopicMapIdQuery,
 } from "@/src/features/public-api/types/unstable-topics";
-import { listPublicTopicRules } from "@/src/features/topics/server/publicApi";
+import { getPublicTopicMap } from "@/src/features/topics/server/publicApi";
 
 export default withUnstablePublicApiMiddlewares({
   GET: createUnstablePublicApiRoute({
-    name: "List Unstable Topic Rules",
+    name: "Get Unstable Topic Map",
     action: "topics:read",
-    querySchema: GetUnstableTopicRulesQuery,
-    responseSchema: GetUnstableTopicRulesResponse,
+    querySchema: TopicMapIdQuery,
+    responseSchema: GetUnstableTopicMapResponse,
     fn: ({ query, auth }) =>
-      listPublicTopicRules({ projectId: auth.scope.projectId, ...query }),
+      getPublicTopicMap({ projectId: auth.scope.projectId, ...query }),
   }),
 });

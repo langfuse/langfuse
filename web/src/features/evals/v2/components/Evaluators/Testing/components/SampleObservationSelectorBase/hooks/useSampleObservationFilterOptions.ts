@@ -30,6 +30,7 @@ import {
   addDatasetNameObservedOptions,
   type DatasetFilterOption,
 } from "@/src/features/evals/v2/utils/datasetNameFilter";
+import { TRACE_EVAL_HIDDEN_FILTER_COLUMNS } from "@/src/features/evals/v2/constants/traceEvalHiddenFilterColumns";
 import type { EvaluatorFilterExperience } from "@/src/features/evals/v2/types/evaluatorFilterExperience";
 import type { RuleTargetObject } from "@/src/features/evals/v2/types/rules";
 
@@ -144,11 +145,16 @@ export function useSampleObservationFilterOptions({
   }, [builderDefinition, datasetOptions, filterOptions, searchRegistry]);
 
   const queryOnlyColumnIds = useMemo(
-    () =>
-      searchRegistry.fields
+    () => [
+      ...searchRegistry.fields
         .filter((field) => field.directFilter === false)
         .map((field) => field.filterColumn ?? field.id),
-    [searchRegistry],
+      // The builder shows these only on saved filters, which stay removable.
+      ...(targetObject === TopicsTargetObject
+        ? TRACE_EVAL_HIDDEN_FILTER_COLUMNS
+        : []),
+    ],
+    [searchRegistry, targetObject],
   );
 
   return {
