@@ -23,6 +23,7 @@ import {
   type ProjectCookie,
 } from "@/src/server/utils/cookies";
 import { getServerSideProps } from "@/src/pages/project/~/[[...path]]";
+import { getServerSideProps as getOrganizationSentinelProps } from "@/src/pages/organization/~/[[...path]]";
 import { type GetServerSidePropsContext } from "next";
 
 const makeCtx = (
@@ -67,7 +68,7 @@ const makeSession = (projectIds: string[]) => ({
 describe("sentinel redirect /project/~/", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("unauthenticated: redirects to sign-in with callbackUrl", async () => {
+  it("unauthenticated: redirects to sign-in with targetPath", async () => {
     getServerAuthSessionMock.mockResolvedValue(null);
 
     const result = await getServerSideProps(
@@ -76,7 +77,7 @@ describe("sentinel redirect /project/~/", () => {
 
     expect(result).toEqual({
       redirect: {
-        destination: `/auth/sign-in?callbackUrl=${encodeURIComponent("/project/~/traces")}`,
+        destination: `/auth/sign-in?targetPath=${encodeURIComponent("/project/~/traces")}`,
         permanent: false,
       },
     });
@@ -323,6 +324,41 @@ describe("sentinel redirect /project/~/", () => {
     expect(result).toEqual({
       redirect: {
         destination: "/project/proj-first/traces?foo=bar",
+        permanent: false,
+      },
+    });
+  });
+});
+
+describe("sentinel redirect /organization/~/", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("same-origin cookie: redirects to the last visited project's organization, keeping path and query", async () => {
+    getServerAuthSessionMock.mockResolvedValue({
+      user: {
+        organizations: [
+          { id: "org-first", projects: [{ id: "proj-first" }] },
+          { id: "org-last", projects: [{ id: "proj-last" }] },
+        ],
+      },
+    });
+
+    const result = await getOrganizationSentinelProps(
+      makeCtx(
+        { path: ["enterprise-trial"] },
+        "/organization/~/enterprise-trial?foo=bar",
+        {
+          cookie: {
+            origin: "https://us.cloud.langfuse.com",
+            projectId: "proj-last",
+          },
+        },
+      ),
+    );
+
+    expect(result).toEqual({
+      redirect: {
+        destination: "/organization/org-last/enterprise-trial?foo=bar",
         permanent: false,
       },
     });
