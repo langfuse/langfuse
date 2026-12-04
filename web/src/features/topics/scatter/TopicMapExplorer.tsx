@@ -728,7 +728,7 @@ function MapBackgroundLabels({
                 className={cn(
                   "line-clamp-2 block leading-[1.2]",
                   label.kind === "zone" && "font-bold",
-                  label.selected
+                  label.selected || label.matchCount
                     ? styles.labelTitleSelected
                     : styles.labelTitle,
                 )}
@@ -741,6 +741,11 @@ function MapBackgroundLabels({
               >
                 {label.title}
               </span>
+              {label.matchCount ? (
+                <span className="text-foreground mt-0.5 block font-mono text-[11px] leading-4">
+                  {label.matchCount.toLocaleString()} match
+                </span>
+              ) : null}
               {label.description.length > 0 && (
                 <span
                   className="mt-1 line-clamp-2 block text-[11px] leading-relaxed"
