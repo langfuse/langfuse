@@ -27,7 +27,6 @@ const buttonVariants = cva(
         xs: "size-4 rounded-sm",
         xsTouch: "size-4 rounded-sm pointer-coarse:size-8",
         sm: "size-6",
-        smTight: "size-5 rounded-sm pointer-coarse:size-8",
         md: "size-8",
       },
     },
@@ -47,11 +46,8 @@ type IconButtonProps = NativeButtonProps & {
   icon: IconComponent;
   label: string;
   ref?: Ref<HTMLButtonElement>;
-  /**
-   * `xsTouch` is `xs` that grows to a touch-sized target on coarse pointers.
-   * `smTight` is `sm` in a 20px box, as tall as a line of text, and grows the same way.
-   */
-  size?: "xs" | "xsTouch" | "sm" | "smTight" | "md";
+  /** `xsTouch` is `xs` that grows to a touch-sized target on coarse pointers. */
+  size?: "xs" | "xsTouch" | "sm" | "md";
   variant?:
     | "ghost"
     | "plain"
