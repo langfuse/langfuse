@@ -29,6 +29,7 @@ import {
   getSampledTopicClusteringSummaries,
   summarizedTopicMatchesQuery,
   saveTopicRun,
+  checkUnsetTopicModelParams,
   getTopicsModels,
   type TopicsModels,
 } from "@langfuse/shared/topics/server";
@@ -986,7 +987,11 @@ export async function processTopicUpdateExecution({
   }
 }
 
-/** The project's models, which must still embed as they did when the refit was scheduled. */
+/**
+ * The project's models, which must still embed as they did when the refit was
+ * scheduled. Slots never checked for model params are checked here, so each
+ * nightly refit retries a failed check.
+ */
 async function scheduledModels(
   projectId: string,
   embeddingConfig: TopicEmbeddingConfig,
@@ -1001,7 +1006,7 @@ async function scheduledModels(
       "The project's Topics models changed after this refit was scheduled.",
       "configuration",
     );
-  return models;
+  return checkUnsetTopicModelParams(models);
 }
 
 const refitLimits = () => ({

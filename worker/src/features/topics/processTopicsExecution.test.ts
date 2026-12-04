@@ -124,6 +124,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
       sample: { seed: "seed", limit: 20_000 },
     }),
     getTopicTextResponseMetadata: () => undefined,
+    checkUnsetTopicModelParams: async (models: unknown) => models,
     // A refit's rule selects every trace unless the test marks it deleted.
     getTopicRule: async () => {
       if (state.ruleLookupError) throw state.ruleLookupError;
