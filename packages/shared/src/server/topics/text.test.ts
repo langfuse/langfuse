@@ -805,6 +805,63 @@ describe("generateTopicText", () => {
       );
     },
   );
+
+  it("reads the answer from Mistral reasoning content chunks", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          id: "cmpl-1",
+          object: "chat.completion",
+          created: 1,
+          model: "mistral-large-latest",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: [
+                  {
+                    type: "thinking",
+                    thinking: [
+                      { type: "text", text: "The user is locked out." },
+                    ],
+                  },
+                  {
+                    type: "text",
+                    text: JSON.stringify({ summary: "Account access" }),
+                  },
+                ],
+              },
+            },
+          ],
+          usage: { prompt_tokens: 30, completion_tokens: 20, total_tokens: 50 },
+        }),
+      ),
+    );
+
+    const result = await generateTopicText({
+      model: {
+        slot: "summary",
+        provider: "openai-topics",
+        adapter: LLMAdapter.OpenAI,
+        model: "mistral-large-latest",
+        connection: {
+          secretKey: encrypt("sk-test"),
+          baseURL: "https://api.eu.mistral.ai/v1/",
+          config: { useResponsesApi: false },
+        },
+      },
+      system: [{ text: "System prompt and facets." }],
+      input: "I cannot sign in.",
+      schema: z.object({ summary: z.string() }),
+      maxOutputTokens: 256,
+    });
+
+    expect(result.output).toEqual({ summary: "Account access" });
+  });
+
   it("retains SDK usage when no output is generated", async () => {
     vi.stubGlobal(
       "fetch",
