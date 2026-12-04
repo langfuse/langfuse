@@ -58,7 +58,7 @@ export const ensureRedisReady = async (
   throw lastError ?? new Error("Redis client not ready");
 };
 
-export const getRedisKeysByPattern = async (
+const getRedisKeysByPattern = async (
   redisClient: RedisTestClient,
   pattern: string,
 ): Promise<string[]> => {
