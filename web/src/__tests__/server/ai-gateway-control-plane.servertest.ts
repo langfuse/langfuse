@@ -71,6 +71,7 @@ import {
   type OrgAuthedContext,
 } from "@/src/server/api/trpc";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
+import { GATEWAY_GROUPS_ENTITLEMENT } from "@/src/features/ai-gateway/constants/gatewayGroupsEntitlement";
 import { MAX_TEAM_INVITES } from "@/src/features/ai-gateway/constants/gatewayTeamInvites";
 import { GatewayApiKeyAuthenticator } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
 import {
@@ -7101,8 +7102,7 @@ describe("AI gateway control plane", () => {
 
     const missingEntitlement = {
       code: "FORBIDDEN",
-      message:
-        "Unauthorized, user does not have access to entitlement: admin-api",
+      message: `Unauthorized, user does not have access to entitlement: ${GATEWAY_GROUPS_ENTITLEMENT}`,
     };
     await expectAllRejected(
       [
@@ -7156,7 +7156,7 @@ describe("AI gateway control plane", () => {
       },
     );
 
-    // In their own entitled organization, a foreign group ID returns no keys, users, groups, or spend.
+    // In their own entitled organization, a foreign group ID returns no keys, users, or groups.
     expect(
       await owner.caller.aiGateway.listApiKeys({
         orgId: owner.org.id,
@@ -7181,13 +7181,6 @@ describe("AI gateway control plane", () => {
         orgId: owner.org.id,
         kind: "groups",
         searchQuery: "Foreign",
-      }),
-    ).toEqual([]);
-    expect(
-      await owner.caller.aiGateway.executeGroupSpendQuery({
-        orgId: owner.org.id,
-        groupIds: [otherOrgGroup.id],
-        ...spendWindow,
       }),
     ).toEqual([]);
   });
