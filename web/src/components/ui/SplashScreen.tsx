@@ -7,6 +7,7 @@ import { ActionButton } from "@/src/components/ActionButton";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
+import { Stepper } from "@/src/components/design-system/Stepper/Stepper";
 import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 
 export interface ValueProposition {
@@ -177,50 +178,34 @@ export function SplashScreen({
 
       {videoPosition === "top" && mediaBlock}
 
-      {/* Numbered steps */}
       {steps && steps.length > 0 && (
         <div className="w-full max-w-4xl">
           {steps.map((step, index) => (
-            <div key={index} className="flex gap-4">
-              {/* Left: circle + connecting line */}
-              <div className="flex flex-col items-center">
-                <div className="bg-foreground text-background flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold">
-                  {index + 1}
-                </div>
-                {index < steps.length - 1 && (
-                  <div className="bg-border mt-1 w-px flex-1" />
-                )}
-              </div>
-              {/* Right: title + content */}
-              <div
-                className={cn(
-                  "min-w-0 flex-1 pt-1",
-                  index < steps.length - 1 ? "pb-8" : "pb-0",
-                )}
-              >
-                <div className="mb-2 flex items-center gap-3">
-                  <h3 className="text-xl font-bold">{step.title}</h3>
-                  {step.badge}
-                </div>
-                {step.description && (
-                  <p className="text-muted-foreground text-sm">
-                    {step.description}
-                    {step.descriptionInfo && (
-                      <>
-                        {" "}
-                        <span className="inline-flex align-middle">
-                          <InfoHint
-                            label={step.descriptionInfo.label}
-                            content={step.descriptionInfo.text}
-                          />
-                        </span>
-                      </>
-                    )}
-                  </p>
-                )}
-                {step.content && <div className="mt-3">{step.content}</div>}
-              </div>
-            </div>
+            <Stepper
+              key={index}
+              number={index + 1}
+              title={step.title}
+              headerEnd={step.badge}
+              isCollapsible={false}
+            >
+              {step.description && (
+                <p className="text-muted-foreground text-sm">
+                  {step.description}
+                  {step.descriptionInfo && (
+                    <>
+                      {" "}
+                      <span className="inline-flex align-middle">
+                        <InfoHint
+                          label={step.descriptionInfo.label}
+                          content={step.descriptionInfo.text}
+                        />
+                      </span>
+                    </>
+                  )}
+                </p>
+              )}
+              {step.content && <div className="mt-1">{step.content}</div>}
+            </Stepper>
           ))}
         </div>
       )}
