@@ -268,7 +268,7 @@ describe("UpsertModelFormDialogController price editor", () => {
     expect(
       (document.querySelector('input[name="matchPattern"]') as HTMLInputElement)
         .value,
-    ).toBe("(?i)^(gpt-realtime-2.1-mine)$");
+    ).toBe(String.raw`(?i)^(gpt-realtime-2\.1-mine)$`);
   });
 
   it("saving is a checkpoint: saved values are clean, an in-flight edit is not", async () => {
