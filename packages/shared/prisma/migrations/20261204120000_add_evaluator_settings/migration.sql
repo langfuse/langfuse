@@ -1,0 +1,1 @@
+ALTER TABLE "evaluators" ADD COLUMN IF NOT EXISTS "settings" JSONB;

@@ -53,7 +53,8 @@ export type TopicResultCondition =
       };
     }
   /** Whether the current result has a topic; unassigned includes summaries without one. */
-  | { column: "assigned"; match: boolean };
+  | { column: "assigned"; match: boolean }
+  | { column: "labels"; match: OptionsMatch };
 
 export type TopicResultCursor = {
   timestamp: Date;
@@ -84,6 +85,7 @@ export type TopicSummaryRow = {
   timestamp: Date;
   state: TopicSummaryState;
   summary: string;
+  labels: string[];
   summaryTruncated: boolean;
   createdAt: Date;
 };
@@ -139,6 +141,13 @@ function summaryConditionSql(
         : null;
     case "state":
       return inSql("toString(processing_state)", condition.match, params);
+    case "labels": {
+      if (kind !== "summaries") return null;
+      const predicate = `hasAny(labels, ${params.add("Array(String)", condition.match.values)})`;
+      return condition.match.operator === "none of"
+        ? `NOT ${predicate}`
+        : predicate;
+    }
     case "topicId":
     case "assignmentStatus":
     case "assigned":
@@ -180,6 +189,7 @@ function assignmentConditionSql(
     case "environment":
     case "timestamp":
     case "state":
+    case "labels":
       return null;
   }
 }
@@ -202,7 +212,7 @@ function currentResultsSql(
   return `
   summaries AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, created_at AS summary_created_at,
-      processing_state, summary, trace_name, environment
+      processing_state, summary, labels, trace_name, environment
     FROM topic_facet_summaries
     WHERE project_id = {projectId:String} AND ${unitTimeFilterSql} AND ${summaryScopeSql}
       AND NOT startsWith(environment, {internalEnvironmentPrefix:String})
@@ -228,7 +238,7 @@ function currentResultsSql(
   ),
   current AS (
     SELECT trace_id, facet_id, facet_version, unit_start_time, summary_created_at,
-      processing_state, summary, trace_name, environment,
+      processing_state, summary, labels, trace_name, environment,
       processing_state = 'complete' AND a_trace_id != ''
         AND a_facet_version = facet_version AND a_unit_start_time = unit_start_time
         AND a_summary_processed_at = summary_created_at AS matched,
@@ -694,6 +704,7 @@ export async function listCurrentTopicSummaries(
     environment: string;
     state: TopicSummaryState;
     summary_text: string;
+    labels: string[];
     summary_truncated: number;
     summary_created_at: string;
     topic_status?: string;
@@ -707,6 +718,7 @@ export async function listCurrentTopicSummaries(
       toString(processing_state) AS state,
       {truncate:Bool} AND lengthUTF8(summary) > {previewLength:UInt32} AS summary_truncated,
       if({truncate:Bool}, leftUTF8(summary, {previewLength:UInt32}), summary) AS summary_text,
+      labels,
       summary_created_at${assignmentSelect}`,
     extraParams: {
       truncate: input.truncateSummaries,
@@ -723,6 +735,7 @@ export async function listCurrentTopicSummaries(
       timestamp: parseClickhouseUTCDateTimeFormat(row.unit_start_time),
       state: row.state,
       summary: row.summary_text,
+      labels: row.labels ?? [],
       summaryTruncated: Boolean(Number(row.summary_truncated)),
       createdAt: parseClickhouseUTCDateTimeFormat(row.summary_created_at),
       ...(input.includeAssignment
@@ -793,6 +806,7 @@ export type TopicResultCounts = {
   emptyInput: number;
   inputTooLarge: number;
   topics: { topicId: string; count: number }[];
+  labelCounts: { label: string; count: number }[];
 };
 
 /**
@@ -853,6 +867,8 @@ export async function getTopicResultCounts(input: {
   type SummaryCountRow = {
     facet_id: string;
     rule_id?: string;
+    primary_label: string;
+    is_facet_total: number;
     total: string;
     complete: string;
     usable: string;
@@ -870,7 +886,8 @@ export async function getTopicResultCounts(input: {
     unscopedFacetIds.length > 0
       ? queryClickhouse<SummaryCountRow>({
           ...READ_OPTIONS,
-          query: `SELECT facet_id, uniqCombined(unit_hash) AS total,
+          query: `SELECT facet_id, labels[1] AS primary_label, grouping(labels[1]) AS is_facet_total,
+              uniqCombined(unit_hash) AS total,
               uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
               uniqCombinedIf(unit_hash, processing_state = 'complete'
                 AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
@@ -879,7 +896,7 @@ export async function getTopicResultCounts(input: {
               uniqCombinedIf(unit_hash, processing_state = 'empty_input') AS empty_input,
               uniqCombinedIf(unit_hash, processing_state = 'input_too_large') AS input_too_large
             FROM topic_facet_summaries WHERE ${scope("unit_type = 'trace'", "facetIds")}
-            GROUP BY facet_id`,
+            GROUP BY GROUPING SETS ((facet_id), (facet_id, labels[1]))`,
           params: {
             ...baseParams,
             facetIds: unscopedFacetIds,
@@ -894,7 +911,8 @@ export async function getTopicResultCounts(input: {
       ? queryClickhouse<SummaryCountRow>({
           ...READ_OPTIONS,
           // Fit samples and snapshot re-summaries can lack the rule in `rule_ids`; assigned to its run, they count as `assignedAny` does.
-          query: `SELECT facet_id, rule_id, uniqCombined(unit_hash) AS total,
+          query: `SELECT facet_id, rule_id, labels[1] AS primary_label, grouping(labels[1]) AS is_facet_total,
+              uniqCombined(unit_hash) AS total,
               uniqCombinedIf(unit_hash, processing_state = 'complete') AS complete,
               uniqCombinedIf(unit_hash, processing_state = 'complete'
                 AND facet_version = {versions:Array(UInt32)}[indexOf({facetIds:Array(String)}, facet_id)]) AS usable,
@@ -909,7 +927,7 @@ export async function getTopicResultCounts(input: {
                 SELECT facet_id, unit_hash, rule_id FROM topic_assignments
                 WHERE ${scope("trace_id != ''", "facetIds")}
                   AND clustering_run_id IN {scopedRunIds:Array(String)}))
-            GROUP BY facet_id, rule_id`,
+            GROUP BY GROUPING SETS ((facet_id, rule_id), (facet_id, rule_id, labels[1]))`,
           params: {
             ...baseParams,
             facetIds: scopedFacetIds,
@@ -948,14 +966,22 @@ export async function getTopicResultCounts(input: {
       : Promise.resolve([]),
   ]);
   return input.facets.map(({ facetId, runId, ruleId, skipSummaryCounts }) => {
-    let summary: SummaryCountRow | undefined;
-    if (!skipSummaryCounts) {
-      summary = ruleId
-        ? scopedSummaries.find(
+    const summaryRows = skipSummaryCounts
+      ? []
+      : ruleId
+        ? scopedSummaries.filter(
             (row) => row.facet_id === facetId && row.rule_id === ruleId,
           )
-        : unscopedSummaries.find((row) => row.facet_id === facetId);
-    }
+        : unscopedSummaries.filter((row) => row.facet_id === facetId);
+    const summary = summaryRows.find((row) => Number(row.is_facet_total) === 1);
+    const labelCounts = summaryRows
+      .filter(
+        (row) => Number(row.is_facet_total) === 0 && row.primary_label !== "",
+      )
+      .map((row) => ({
+        label: row.primary_label,
+        count: Number(row.complete),
+      }));
     const rows = runId
       ? assignments.filter(
           (row) => row.facet_id === facetId && row.clustering_run_id === runId,
@@ -978,6 +1004,7 @@ export async function getTopicResultCounts(input: {
       insufficientInput: Number(summary?.insufficient_input ?? 0),
       emptyInput: Number(summary?.empty_input ?? 0),
       inputTooLarge: Number(summary?.input_too_large ?? 0),
+      labelCounts,
       topics: topicRows
         .filter((row) => row.topic_stable_id !== "")
         .map((row) => ({

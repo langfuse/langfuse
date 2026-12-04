@@ -34,6 +34,7 @@ const topics = names.map((name, index) => ({
   runId: "run",
   name,
   description: index === 0 ? LONG_DESCRIPTION : "",
+  labels: [] as string[],
   count: counts[index],
 }));
 const assignedRows = topics.flatMap((topic) =>
@@ -154,6 +155,7 @@ const manyTopics = Array.from({ length: 40 }, (_, index) => ({
   runId: "run",
   name: MANY_TOPIC_NAMES[index],
   description: "",
+  labels: [] as string[],
   count: Math.max(2, Math.round(120 / (index + 1))),
 }));
 const manyRows = manyTopics.flatMap((topic) =>
@@ -227,6 +229,7 @@ const issueTopics = [
   versionId: `issue-${index}-v1`,
   runId: "run",
   description: "",
+  labels: [] as string[],
 }));
 
 export const LongNamesOnShortTiles = meta.story({

@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   runs: new Map<string, TopicRun>(),
   assignments: new Map<string, TopicAssignment>(),
   facets: new Map<string, TopicFacetVersion>(),
+  excludedLabels: [] as string[],
   visible: true,
   hiddenSources: 0,
   resultReads: vi.fn(),
@@ -171,6 +172,13 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
         description: "",
         isBuiltIn: false,
         versions: [version],
+        settings: {
+          clustering: {
+            mode: "per_label",
+            excludedLabels: state.excludedLabels,
+          },
+          display: { hiddenLabels: [] },
+        },
       })),
     createTopicRun: async (
       input: Pick<
@@ -564,6 +572,7 @@ beforeEach(() => {
   state.runs.clear();
   state.assignments.clear();
   state.facets.clear();
+  state.excludedLabels = [];
   state.visible = true;
   state.hiddenSources = 0;
   state.sampleNaming = false;
@@ -858,6 +867,43 @@ describe("Topics execution", () => {
         },
       ]);
     }
+  });
+
+  it("fits a per-label facet globally while label clustering is off, leaving out excluded labels", async () => {
+    const labeled: TopicFacetVersion = {
+      ...facet,
+      outputDefinition: {
+        labels: {
+          options: [
+            { value: "Negative" },
+            { value: "Positive" },
+            { value: "Neutral" },
+          ],
+          shouldAllowMultipleMatches: false,
+        },
+      },
+    };
+    state.excludedLabels = ["Neutral"];
+    seedSummaries(150, undefined, [labeled]);
+    for (const summary of state.summaries.values())
+      summary.labels = [
+        ["Negative", "Positive", "Neutral"][
+          Number(summary.traceId!.slice(5)) % 3
+        ],
+      ];
+    state.executions.set("labeled", execution("labeled", 0, [labeled]));
+
+    await processTopicUpdateExecution({
+      projectId: "project",
+      executionId: "labeled",
+    });
+
+    expect(state.numeric).toHaveBeenCalledTimes(1);
+    expect(state.numeric.mock.calls[0][0]).toHaveLength(100);
+    const run = [...state.runs.values()].at(-1)!;
+    expect(run.status).toBe("completed");
+    expect(run.config).not.toHaveProperty("clusteringMode");
+    expect(run.config.excludedLabels).toEqual(["Neutral"]);
   });
 
   it("fits a snapshot below the standard minimum as a small sample", async () => {

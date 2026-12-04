@@ -1,5 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "@langfuse/icons";
+import {
+  primaryTopicLabel,
+  stripLeadingTopicLabel,
+} from "@langfuse/shared/topics";
+import { Badge } from "@/src/components/design-system/Badge/Badge";
 import {
   PaginationBar,
   type PaginationBarState,
@@ -7,8 +12,10 @@ import {
 import { formatCompactRelativeTime } from "@/src/utils/dates";
 import { cn } from "@/src/utils/tailwind";
 import { type TopicTracesResult } from "./facet-topics";
+import { topicLabelBadgeColor } from "./prepare-topic-display";
 import { TopicTraceLoadMore } from "./TopicTraceLoadMore";
 import { TopicsErrorMessage } from "./TopicsErrorMessage";
+import { FacetTraceSource } from "./useFacetTopicTraces";
 
 /** @knipignore Storybook selects the last trace on the first page. */
 export const PAGE_SIZE = 20;
@@ -29,6 +36,7 @@ export function TopicMobileTraceList({
   onOpenTrace,
 }: TopicMobileTraceListProps) {
   const { rows } = traces;
+  const labelCategories = useContext(FacetTraceSource)?.categories;
   const scrollRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLButtonElement>(null);
   const selectedRowIndex = rows.findIndex(
@@ -143,15 +151,29 @@ export function TopicMobileTraceList({
                 )}
               >
                 <span className="text-muted-foreground flex w-full min-w-0 items-start justify-between gap-3 text-xs">
-                  <span className="[overflow-wrap:anywhere]">
-                    {row.topicName ?? row.outcome.replaceAll("_", " ")}
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    {primaryTopicLabel(row.labels) && (
+                      <Badge
+                        text={primaryTopicLabel(row.labels)!}
+                        size="sm"
+                        color={topicLabelBadgeColor(
+                          primaryTopicLabel(row.labels)!,
+                          labelCategories,
+                        )}
+                      />
+                    )}
+                    <span className="[overflow-wrap:anywhere]">
+                      {row.topicName ?? row.outcome.replaceAll("_", " ")}
+                    </span>
                   </span>
                   <time className="shrink-0" dateTime={row.unitStartTime}>
                     {formatCompactRelativeTime(new Date(row.unitStartTime))}
                   </time>
                 </span>
                 <span className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-                  {row.summary || "No applicable summary."}
+                  {row.summary
+                    ? stripLeadingTopicLabel(row.summary, row.labels)
+                    : "No applicable summary."}
                 </span>
                 <span className="text-muted-foreground flex w-full min-w-0 items-center justify-between gap-2 text-xs">
                   <span className="truncate font-mono" title={row.traceId}>

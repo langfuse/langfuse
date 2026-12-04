@@ -237,6 +237,7 @@ describe("trace selection", () => {
     unitStartTime: timeRange.from.toISOString(),
     facetVersion: 1,
     summary: "",
+    labels: [],
     outcome: "assigned" as const,
     topicId: null,
     topicName: null,
