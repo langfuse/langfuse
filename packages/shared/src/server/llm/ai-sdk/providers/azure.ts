@@ -1,6 +1,16 @@
 import { createAzure } from "@ai-sdk/azure";
-import type { EmbeddingModel, LanguageModel } from "ai";
+import { APICallError, type EmbeddingModel, type LanguageModel } from "ai";
 
+import {
+  type AzureCredential,
+  parseAzureCredential,
+} from "../../../../interfaces/customLLMProviderConfigSchemas";
+import { LLMValidationError } from "../../errors";
+import {
+  AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
+  AzureEntraTokenExchangeError,
+  getAzureEntraAccessToken,
+} from "./azureAuth";
 import { trimTrailingSlashes } from "./utils";
 
 // Pinned to the API version used by existing Langfuse Azure connections.
@@ -50,6 +60,47 @@ export function translateAzureBaseURL(
   return { ok: true, value: trimmed };
 }
 
+function parseAzureConnectionCredential(
+  secretKey: string,
+): Exclude<AzureCredential, { type: "default-credentials" }> {
+  let credential: AzureCredential;
+  try {
+    credential = parseAzureCredential(secretKey);
+  } catch (cause) {
+    throw new LLMValidationError({
+      code: "invalid-connection",
+      message: cause instanceof Error ? cause.message : String(cause),
+      cause,
+    });
+  }
+  // A managed identity token belongs to the Langfuse deployment, while the
+  // connection's base URL is user-controlled.
+  if (credential.type === "default-credentials") {
+    throw new LLMValidationError({
+      code: "invalid-connection",
+      message:
+        "Managed identity authentication is not supported for Azure LLM connections. Use an API key or a service principal.",
+    });
+  }
+  return credential;
+}
+
+/**
+ * Surfaces a failed token exchange like a provider auth failure: rejected
+ * credentials as a non-retryable 401, outages as retryable.
+ */
+function toAzureEntraApiCallError(error: unknown, tenantId: string): unknown {
+  if (!(error instanceof AzureEntraTokenExchangeError)) return error;
+  return new APICallError({
+    message: `Microsoft Entra ID token exchange failed: ${error.message}`,
+    url: `https://login.microsoftonline.com/${tenantId}`,
+    requestBodyValues: undefined,
+    statusCode: error.isCredentialError ? 401 : (error.status ?? undefined),
+    isRetryable: !error.isCredentialError,
+    cause: error,
+  });
+}
+
 function createAzureProvider(params: {
   apiKey: string;
   baseURL?: string | null;
@@ -63,8 +114,20 @@ function createAzureProvider(params: {
     throw new Error(baseUrlTranslation.reason);
   }
 
+  const credential = parseAzureConnectionCredential(params.apiKey);
+
   return createAzure({
-    apiKey: params.apiKey,
+    ...(credential.type === "service-principal"
+      ? {
+          tokenProvider: () =>
+            getAzureEntraAccessToken({
+              credential,
+              scope: AZURE_COGNITIVE_SERVICES_TOKEN_SCOPE,
+            }).catch((error: unknown) => {
+              throw toAzureEntraApiCallError(error, credential.tenantId);
+            }),
+        }
+      : { apiKey: credential.apiKey }),
     baseURL: baseUrlTranslation.value,
     apiVersion: AZURE_OPENAI_API_VERSION,
     useDeploymentBasedUrls: true,

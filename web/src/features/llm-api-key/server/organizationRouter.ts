@@ -17,6 +17,7 @@ import {
   getBedrockExternalId,
   getBedrockIamRoleAccess,
 } from "./bedrockIamRoleAccess";
+import { canUseAzureEntraId } from "./canUseAzureEntraId";
 import { LlmConnectionService } from "./llmConnectionService";
 
 const requireAccess = (params: {
@@ -72,6 +73,10 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
           owner: { type: "organization", organizationId: orgId },
           externalIdNonce: bedrockExternalIdNonce,
         }),
+        canUseAzureEntraId: canUseAzureEntraId({
+          sessionUser: ctx.session.user,
+          orgId,
+        }),
       });
     }),
 
@@ -92,6 +97,10 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
           sessionUser: ctx.session.user,
           owner: { type: "organization", organizationId: orgId },
           externalIdNonce: bedrockExternalIdNonce,
+        }),
+        canUseAzureEntraId: canUseAzureEntraId({
+          sessionUser: ctx.session.user,
+          orgId,
         }),
       });
     }),
@@ -130,6 +139,10 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
           owner: { type: "organization", organizationId: orgId },
           externalIdNonce: bedrockExternalIdNonce,
         }),
+        canUseAzureEntraId: canUseAzureEntraId({
+          sessionUser: ctx.session.user,
+          orgId,
+        }),
       });
     }),
 
@@ -149,6 +162,10 @@ export const organizationLlmApiKeyRouter = createTRPCRouter({
           sessionUser: ctx.session.user,
           owner: { type: "organization", organizationId: orgId },
           externalIdNonce: bedrockExternalIdNonce,
+        }),
+        canUseAzureEntraId: canUseAzureEntraId({
+          sessionUser: ctx.session.user,
+          orgId,
         }),
       });
     }),

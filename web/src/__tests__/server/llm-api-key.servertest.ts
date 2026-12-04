@@ -2359,6 +2359,58 @@ describe("llmApiKey.all RPC", () => {
     }
   });
 
+  it("offers Azure Entra ID service principals to Enterprise plans only, without exposing the client secret", async () => {
+    const callerWithPlan = (plan: "cloud:hobby" | "cloud:enterprise") =>
+      appRouter.createCaller({
+        ...createInnerTRPCContext({
+          session: createSession({
+            organizations: [
+              {
+                id: orgId,
+                role: "OWNER",
+                plan,
+                projects: [
+                  { id: projectId, role: "ADMIN", retentionDays: null },
+                ],
+              },
+            ],
+          }),
+          headers: {},
+        }),
+        prisma,
+      });
+    const input = {
+      projectId,
+      provider: "azure-entra",
+      adapter: LLMAdapter.Azure,
+      baseURL: "https://my-instance.openai.azure.com/openai/deployments",
+      customModels: ["gpt-4o"],
+      secretKey: JSON.stringify({
+        tenantId: "00000000-0000-0000-0000-000000000001",
+        clientId: "client-id-1",
+        clientSecret: "client-secret-1",
+      }),
+    };
+
+    await expect(
+      callerWithPlan("cloud:hobby").llmApiKey.create(input),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("Enterprise plan"),
+    });
+
+    const enterprise = callerWithPlan("cloud:enterprise");
+    await enterprise.llmApiKey.create(input);
+    const { data } = await enterprise.llmApiKey.all({ projectId });
+    expect(data).toEqual([
+      expect.objectContaining({
+        provider: "azure-entra",
+        authMethod: AuthMethod.ServicePrincipal,
+        displaySecretKey: "Service principal (client-id-1)",
+      }),
+    ]);
+  });
+
   describe("deleting a connection pauses the evaluators that ran on it", () => {
     const PROVIDER = "openai";
 
