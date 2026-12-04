@@ -22,3 +22,8 @@ export class EncryptionKeyUnavailableError extends Error {
     this.name = "EncryptionKeyUnavailableError";
   }
 }
+
+/** By name, so it also matches across duplicate module instances. */
+export function isDecryptionError(error: unknown): error is DecryptionError {
+  return error instanceof Error && error.name === "DecryptionError";
+}

@@ -92,7 +92,7 @@
   policy independent of in-memory representation. The callback always exchanges JSON;
   the optional transport supplies reusable JSON text or UTF-8 bytes and validates
   responses inside retries. Default callers retain JSON serialization.
-- Application-level encryption: `src/server/ee/encryption`. The LFE1 envelope (`envelope.ts`, pinned by `lfe1.vectors.json`, which other implementations must decrypt), key providers that only wrap data keys, the keyring over the `encryption_keys` table, and the write policy. Reads decrypt LFE1 values whatever the license or setting; writes are encrypted only where the policy says so, and fail closed when a key cannot be loaded.
+- Application-level encryption: `src/server/ee/encryption`. The LFE1 envelope (`envelope.ts`, pinned by `lfe1.vectors.json`, which other implementations must decrypt), key providers that only wrap data keys, the keyring over the `encryption_keys` table, and the write policy. `decryptValue` decrypts LFE1 values whatever the license; writes are encrypted only where the policy says so, and fail closed when a key cannot be loaded. Every event-bucket client comes from `createEventUploadStorageService`, which wraps it in `EncryptingStorageService` while `LANGFUSE_S3_EVENT_UPLOAD_ENCRYPTION_ENABLED=true` and otherwise returns the plain client, so deployments without the setting run no EE code on that path; build new event-bucket clients there, never with `StorageServiceFactory` directly, or their objects bypass encryption.
 - Seeder and support scripts: `scripts/seeder/*`, `clickhouse/scripts/*`
 
 ## Export Entry Points
