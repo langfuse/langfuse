@@ -18,7 +18,7 @@ import {
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import {
   getWidgetImportFilterConfig,
-  partitionStoredUiTableFiltersToView,
+  partitionWidgetUiTableFiltersToView,
 } from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
 import type { ServerContext } from "@/src/features/mcp/types";
@@ -129,7 +129,7 @@ export async function saveMcpWidget(
             queries: input.definition.config.queries.map((query) => {
               const view = getWidgetQueryView(query.view);
               const { mappedFilters, unsupportedFilters } =
-                partitionStoredUiTableFiltersToView(view, query.filters);
+                partitionWidgetUiTableFiltersToView(view, query.filters);
               const { allowedColumns, columnAliases } =
                 getWidgetImportFilterConfig(view);
               const filters = mappedFilters.map((filter) => ({

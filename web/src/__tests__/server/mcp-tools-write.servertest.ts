@@ -1716,6 +1716,57 @@ describe("MCP Write Tools", () => {
       });
     });
 
+    it("keeps observation and trace filter labels distinct on new writes", async () => {
+      const setup = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition("Version-specific observations");
+      definition.config.queries[0].filters = [
+        {
+          column: "Release",
+          type: "string",
+          operator: "=",
+          value: "observation-release",
+        },
+        {
+          column: "Version",
+          type: "string",
+          operator: "=",
+          value: "observation-version",
+        },
+        {
+          column: "Trace Release",
+          type: "string",
+          operator: "=",
+          value: "trace-release",
+        },
+        {
+          column: "Trace Version",
+          type: "string",
+          operator: "=",
+          value: "trace-version",
+        },
+      ];
+      const result = await handleCreateDashboardWidget(
+        { definition },
+        setup.context,
+      );
+      expect(result).toMatchObject({
+        definition: {
+          config: {
+            queries: [
+              {
+                filters: [
+                  { column: "release", value: "observation-release" },
+                  { column: "version", value: "observation-version" },
+                  { column: "traceRelease", value: "trace-release" },
+                  { column: "traceVersion", value: "trace-version" },
+                ],
+              },
+            ],
+          },
+        },
+      });
+    });
+
     it("preserves score-summary views while normalizing their supported filters", async () => {
       const setup = await createMcpTestSetup();
       const definition = mcpWidgetDefinition("Score records");
