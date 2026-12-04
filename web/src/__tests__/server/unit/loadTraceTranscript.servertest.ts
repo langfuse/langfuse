@@ -47,7 +47,12 @@ const threadsMapping = [
   },
 ];
 
-async function evaluateTrace(observations: TranscriptObservation[]) {
+async function evaluateTrace(
+  observations: TranscriptObservation[],
+  mapping: Parameters<
+    typeof extractTranscriptEvalVariables
+  >[1] = threadsMapping,
+) {
   mocks.observations.mockResolvedValue({
     observations,
     totalCount: observations.length,
@@ -70,13 +75,10 @@ async function evaluateTrace(observations: TranscriptObservation[]) {
   return {
     preview,
     worker,
-    previewVariables: extractTranscriptEvalVariables(
-      preview?.threads,
-      threadsMapping,
-    ),
+    previewVariables: extractTranscriptEvalVariables(preview?.threads, mapping),
     workerVariables: extractTranscriptEvalVariables(
       JSON.parse(json).transcript?.threads,
-      threadsMapping,
+      mapping,
     ),
   };
 }
@@ -389,6 +391,67 @@ it("matches a status-only execution and a later result to separate same-name cal
   expect(toolMessages(workerVariables)).toStrictEqual([
     searchResultMessage("call-1", { type: "json", value: null }, true),
     searchResultMessage("call-2", { type: "text", value: "Search succeeded" }),
+  ]);
+});
+
+it("keeps a recovered same-name result ahead of the next execution's placeholder", async () => {
+  const firstCall = searchGeneration.output.tool_calls[0]!;
+  const generation = {
+    ...searchGeneration,
+    output: {
+      ...searchGeneration.output,
+      tool_calls: [firstCall, { ...firstCall, id: "call-2" }],
+    },
+  };
+  const warning = { ...searchTool, level: "WARNING" as const };
+  const replay = {
+    ...replayedSearchGeneration,
+    startTime: new Date(6),
+    endTime: new Date(7),
+    input: [
+      ...generation.input,
+      generation.output,
+      { role: "tool", tool_call_id: "call-1", content: "RESULT A" },
+    ],
+  };
+  const { previewVariables, workerVariables } = await evaluateTrace(
+    [
+      generation,
+      warning,
+      {
+        ...warning,
+        id: "tool-2",
+        startTime: new Date(4),
+        endTime: new Date(5),
+      },
+      replay,
+    ],
+    [
+      ...threadsMapping,
+      {
+        templateVariable: "firstResult",
+        selectedColumnId: TRACE_TRANSCRIPT_EVAL_COLUMN,
+        jsonSelector: "$[0].messages[2].parts[0].output.value",
+      },
+    ],
+  );
+  expect(previewVariables).toStrictEqual(workerVariables);
+  expect(workerVariables).toMatchObject({
+    ok: true,
+    variables: [expect.anything(), { var: "firstResult", value: "RESULT A" }],
+  });
+  expect(toolMessages(workerVariables)).toStrictEqual([
+    {
+      role: "tool",
+      parts: [
+        {
+          type: "tool-result",
+          toolCallId: "call-1",
+          output: { type: "text", value: "RESULT A" },
+        },
+      ],
+    },
+    searchResultMessage("call-2", { type: "json", value: null }, false),
   ]);
 });
 
