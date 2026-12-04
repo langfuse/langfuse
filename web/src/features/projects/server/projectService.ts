@@ -26,8 +26,8 @@ import type { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
   type CallerContext,
   deleteApiKeys,
-  withPrisma,
 } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 import { emitChbProjectEvent } from "@/src/ee/features/billing/server/chb/chbProjectEvents";
 
 type DeleteProjectParams = {

@@ -1,10 +1,6 @@
 import { type Session } from "next-auth";
 
-import {
-  prisma,
-  type Prisma,
-  type PrismaClient,
-} from "@langfuse/shared/src/db";
+import { type Prisma } from "@langfuse/shared/src/db";
 import {
   afterCommit,
   invalidateCachedApiKeys,
@@ -17,6 +13,7 @@ import {
   type AuditLogActor,
 } from "@/src/features/audit-logs/auditLog";
 import { type AuthorizationContext } from "@/src/features/auth/policy/types";
+import { type PrismaContext } from "@/src/features/context/withPrisma";
 
 /** adminApiKeyId names the instance admin key in audit records */
 const adminApiKeyId = "ADMIN_API_KEY";
@@ -49,14 +46,6 @@ export async function deleteApiKeys(
     }
     return apiKeys;
   });
-}
-
-/** withPrisma returns ctx with the service's writes routed through client, the default client when unset */
-export function withPrisma<C extends object>(
-  ctx: C,
-  client: PrismaClient | Prisma.TransactionClient = prisma,
-): C & PrismaContext {
-  return { ...ctx, prisma: client };
 }
 
 /** deleteApiKeyRows deletes the keys the params name; a key deleted by id is never an in-app agent key */
@@ -124,9 +113,6 @@ type SessionContext = { user: NonNullable<Session["user"]> } & Pick<
   Session,
   "policies"
 >;
-
-/** PrismaContext is the client or transaction the service writes through */
-type PrismaContext = { prisma: PrismaClient | Prisma.TransactionClient };
 
 /** CallerContext is the authenticated caller of the service */
 export type CallerContext = SessionContext | AuthorizationContext;

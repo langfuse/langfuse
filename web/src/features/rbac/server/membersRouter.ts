@@ -36,7 +36,8 @@ import { allMembersRoutes } from "@/src/features/rbac/server/allMembersRoutes";
 import { evictUserAccessCaches } from "@/src/features/rbac/server/evictUserAccessCaches";
 import { allInvitesRoutes } from "@/src/features/rbac/server/allInvitesRoutes";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
-import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 import { captureInviteRevoked } from "@/src/features/rbac/server/memberInviteEvents";
 import {
   deleteOrgMembership,

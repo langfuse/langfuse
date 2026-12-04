@@ -23,7 +23,8 @@ import {
   isInternalViewEnabled,
 } from "@/src/features/feature-flags/utils";
 import { advanceSessionsExpiredAtForUser } from "@/src/features/auth/lib/sessionExpiration";
-import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 import { withTransaction } from "@langfuse/shared/src/server";
 
 // Deleting a user fires a foreign-key action on every table that references

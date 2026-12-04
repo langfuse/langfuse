@@ -17,7 +17,8 @@ import { Role } from "@langfuse/shared";
 import { OrganizationId } from "@langfuse/shared/rbac";
 import { prisma } from "@langfuse/shared/src/db";
 import { withTransaction } from "@langfuse/shared/src/server";
-import { deleteApiKeys, withPrisma } from "@/src/features/apiKey/apiKeyService";
+import { deleteApiKeys } from "@/src/features/apiKey/apiKeyService";
+import { withPrisma } from "@/src/features/context/withPrisma";
 
 // Schema for request body validation
 const MembershipSchema = z.object({
