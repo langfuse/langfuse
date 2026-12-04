@@ -120,11 +120,7 @@ export default async function handler(
 async function deleteProjectApiKeys(projectIds: string[]) {
   await withTransaction(
     prisma,
-    async (tx) => {
-      for (const projectId of projectIds) {
-        await deleteApiKeys(withPrisma(adminContext(), tx), { projectId });
-      }
-    },
+    (tx) => deleteApiKeys(withPrisma(adminContext(), tx), { projectIds }),
     { timeout: deleteProjectApiKeysTimeoutMs },
   );
 }

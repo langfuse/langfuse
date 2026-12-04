@@ -310,7 +310,7 @@ export async function deleteApiKeys(
   prisma: PrismaClient | Prisma.TransactionClient,
   params: DeleteApiKeysParams,
 ): Promise<DeletedApiKey[]> {
-  return deleteMatchingApiKeys(prisma, params);
+  return deleteMatchingApiKeys(prisma, apiKeysWhere(params));
 }
 
 /** deleteMatchingApiKeys deletes the api keys matching where and returns them */
@@ -352,15 +352,22 @@ async function deleteMatchingApiKeys(
   });
 }
 
+/** apiKeysWhere filters the api keys the params select */
+function apiKeysWhere(params: DeleteApiKeysParams): Prisma.ApiKeyWhereInput {
+  if (!("projectIds" in params)) return params;
+  return { projectId: { in: params.projectIds } };
+}
+
 /** DeleteApiKeyParams names an api key and the project or organization it must belong to */
 type DeleteApiKeyParams = { id: string; isInAppAgentKey?: boolean } & (
   | { projectId: string }
   | { orgId: string }
 );
 
-/** DeleteApiKeysParams selects a project's api keys or a user's api keys, optionally in one organization */
+/** DeleteApiKeysParams selects the api keys of one project, of several projects, or of a user, optionally in one organization */
 type DeleteApiKeysParams =
   | { projectId: string }
+  | { projectIds: string[] }
   | { userId: string; orgId?: string };
 
 /** DeletedApiKey is the non-secret snapshot of a deleted api key */
