@@ -15,12 +15,27 @@ import { env } from "../env";
  * disables the integration and records this message instead of retrying.
  */
 class V3ExportSourceRemovedError extends Error {
-  constructor(legacyRemediation: string) {
+  constructor(readonly legacyRemediation: string) {
     super(
       `Please upgrade this integration: Langfuse Cloud no longer exports the Langfuse v3 traces and observations tables, so it was disabled. ${legacyRemediation} Then enable the integration again.`,
     );
     this.name = "V3ExportSourceRemovedError";
   }
+}
+
+/**
+ * The disable notification for an integration the Cloud v3 export cutoff turned
+ * off. Undefined for any other error, so the caller keeps its configuration-
+ * fault wording, which points at credentials and a plain re-enable.
+ */
+export function v3ExportCutoffDisabledNotice(params: {
+  error: unknown;
+  exportLabel: string;
+  projectName: string;
+}): string | undefined {
+  const { error, exportLabel, projectName } = params;
+  if (!(error instanceof V3ExportSourceRemovedError)) return undefined;
+  return `The ${exportLabel} for project "${projectName}" has been disabled because Langfuse Cloud no longer exports the Langfuse v3 traces and observations tables. ${error.legacyRemediation} Then re-enable the export in the integration settings and it will pick up right where it left off.`;
 }
 
 /**

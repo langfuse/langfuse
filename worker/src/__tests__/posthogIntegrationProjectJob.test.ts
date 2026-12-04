@@ -392,7 +392,16 @@ describe("handlePostHogIntegrationProjectJob v3 export cutoff", () => {
         }),
       }),
     );
-    expect(h.dispatchProjectNotification).toHaveBeenCalledTimes(1);
+    // The email names the removed source, not a host or API key fault.
+    expect(h.dispatchProjectNotification).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        event: expect.objectContaining({
+          message: expect.stringContaining(
+            "no longer exports the Langfuse v3 traces and observations tables",
+          ),
+        }),
+      }),
+    );
     expect(h.getTraces).not.toHaveBeenCalled();
     expect(h.getEvents).not.toHaveBeenCalled();
     expect(h.getScores).not.toHaveBeenCalled();

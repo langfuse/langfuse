@@ -31,7 +31,10 @@ import { decrypt } from "@langfuse/shared/encryption";
 import { PostHog } from "posthog-node";
 import { recordExportVolume } from "../../services/exportVolumeMetric";
 import { isExportCaughtUp } from "../../services/exportStalenessMetric";
-import { assertExportSourceWritable } from "../exportWriteModeGuard";
+import {
+  assertExportSourceWritable,
+  v3ExportCutoffDisabledNotice,
+} from "../exportWriteModeGuard";
 import { classifyCustomerFault } from "../integrations/customerFaultClassification";
 import { env, v4WritesToLegacyTables } from "../../env";
 
@@ -523,6 +526,11 @@ export const handlePostHogIntegrationProjectJob = async (
       projectId,
       postHogIntegration.project.name,
       hostnameForLog(postHogIntegration.posthogHostName),
+      v3ExportCutoffDisabledNotice({
+        error,
+        exportLabel: "PostHog export",
+        projectName: postHogIntegration.project.name,
+      }),
     );
     return;
   }
@@ -557,11 +565,13 @@ async function enqueuePostHogFollowUpSync(
 // cooldown of its own (matching blob's disabled path, which also bypasses it).
 // Swallows every failure: notification trouble must not turn the deliberate
 // RESOLVE back into a job failure. projectName/host are passed in rather than
-// re-read — the caller already holds them.
+// re-read — the caller already holds them. `message` replaces the
+// configuration-fault wording when the disable had a different cause.
 async function notifyPostHogExportFailed(
   projectId: string,
   projectName: string,
   host: string,
+  message?: string,
 ): Promise<void> {
   try {
     const settingsPath = `/project/${projectId}/settings/integrations/posthog`;
@@ -576,7 +586,9 @@ async function notifyPostHogExportFailed(
         // useful human label for the failing export destination.
         resourceId: projectId,
         resourceName: host || "PostHog integration",
-        message: `The PostHog export for project "${projectName}" has been disabled after a configuration fault. This usually means the PostHog host is no longer reachable or valid, or PostHog rejected the API key. Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
+        message:
+          message ??
+          `The PostHog export for project "${projectName}" has been disabled after a configuration fault. This usually means the PostHog host is no longer reachable or valid, or PostHog rejected the API key. Once you have fixed it, simply re-enable the export in the integration settings and it will pick up right where it left off.`,
         url: env.NEXTAUTH_URL
           ? `${env.NEXTAUTH_URL}${settingsPath}`
           : undefined,
