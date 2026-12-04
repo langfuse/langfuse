@@ -4495,3 +4495,66 @@ export const capturedTraceFixtures: NormalizedIOFixture[] = [
     },
   },
 ];
+
+// Some SDK wrappers log the Responses object inside a one-element array.
+export const openAiResponsesWrappedInArrayFixture: NormalizedIOFixture = {
+  name: "Responses object wrapped in a one-element array",
+  spanIO: {
+    input: [{ role: "user", content: "When does order 42 ship?" }],
+    output: [
+      {
+        id: "resp_1",
+        object: "response",
+        model: "gpt-4.1-mini",
+        status: "completed",
+        output: [
+          {
+            type: "function_call",
+            call_id: "call_1",
+            name: "lookup_order",
+            arguments: '{"id":"42"}',
+          },
+          {
+            type: "message",
+            role: "assistant",
+            content: [
+              { type: "output_text", text: "Order 42 ships on Monday." },
+            ],
+          },
+        ],
+        usage: { input_tokens: 21, output_tokens: 12, total_tokens: 33 },
+        error: null,
+        instructions: null,
+      },
+    ],
+    metadata: undefined,
+  },
+  expected: {
+    messages: [
+      {
+        source: "input",
+        role: "user",
+        parts: [{ type: "text", text: "When does order 42 ship?" }],
+      },
+      {
+        source: "output",
+        role: "assistant",
+        parts: [
+          {
+            type: "tool-call",
+            toolCallId: "call_1",
+            toolName: "lookup_order",
+            input: { id: "42" },
+            toolType: "function_call",
+          },
+        ],
+      },
+      {
+        source: "output",
+        role: "assistant",
+        parts: [{ type: "text", text: "Order 42 ships on Monday." }],
+      },
+    ],
+    toolDefinitions: [],
+  },
+};
