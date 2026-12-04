@@ -155,9 +155,14 @@ export type DedupSpec =
   | { strategy: "limitBy"; key: readonly string[]; version: string }
   | { strategy: "final" };
 
+/**
+ * One registry table. The `Dedup` parameter keeps each table's own strategy
+ * in the registry's type (`{ strategy: "perRead" }`, not `DedupSpec`), so
+ * {@link PerReadDedupTable} can pick the tables declared `perRead`.
+ */
 function defineTable<
   const Cols extends Record<string, ChColumnType>,
-  const Dedup extends DedupSpec,
+  Dedup extends DedupSpec,
 >(spec: {
   columns: Cols;
   /** Required, so registering a table decides who owns its dedup. */
