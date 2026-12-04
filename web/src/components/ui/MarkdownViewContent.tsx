@@ -51,6 +51,7 @@ import { exceedsMarkdownRenderLimits } from "@/src/components/ui/markdown-render
 import { useMarkdownRenderCharacterLimit } from "@/src/hooks/useMarkdownRenderCharacterLimit";
 import { classifyMediaValue } from "@/src/components/ui/media/mediaUtils";
 import { MediaReferenceTag } from "@/src/components/ui/media/MediaReferenceTag";
+import { remarkTextBindings } from "./markdownTextBindings";
 
 type ReactMarkdownNode = ReactMarkdownExtraProps["node"];
 type ReactMarkdownNodeChildren = Exclude<
@@ -423,7 +424,13 @@ const markdownComponents: NonNullable<Options["components"]> = {
   },
 };
 
-function MarkdownRenderer({ markdown }: { markdown: string }) {
+function MarkdownRenderer({
+  markdown,
+  textBindings,
+}: {
+  markdown: string;
+  textBindings?: Readonly<Record<string, string>>;
+}) {
   const promptReferenceProjectId = usePromptReferenceProjectId();
   const characterLimit = useMarkdownRenderCharacterLimit();
 
@@ -451,6 +458,19 @@ function MarkdownRenderer({ markdown }: { markdown: string }) {
     );
   }
 
+  const basePlugins = promptReferenceProjectId
+    ? remarkPluginsWithPromptRefs
+    : remarkPluginsDefault;
+  const plugins: Options["remarkPlugins"] = textBindings
+    ? [
+        ...basePlugins,
+        [
+          remarkTextBindings,
+          { values: textBindings, maxCharacters: characterLimit },
+        ],
+      ]
+    : basePlugins;
+
   // Try to parse markdown content
 
   try {
@@ -458,11 +478,7 @@ function MarkdownRenderer({ markdown }: { markdown: string }) {
     return (
       <div className="space-y-2 overflow-x-auto text-sm wrap-break-word">
         <MemoizedReactMarkdown
-          remarkPlugins={
-            promptReferenceProjectId
-              ? remarkPluginsWithPromptRefs
-              : remarkPluginsDefault
-          }
+          remarkPlugins={plugins}
           components={markdownComponents}
           urlTransform={markdownUrlTransform}
         >
@@ -487,10 +503,12 @@ function MarkdownRenderer({ markdown }: { markdown: string }) {
 export function MarkdownViewContent({
   state,
   muted = false,
+  textBindings,
 }: {
   state: MarkdownViewState;
   /** Body text in the muted colour, headings in the foreground colour, text closer under a heading. */
   muted?: boolean;
+  textBindings?: Readonly<Record<string, string>>;
 }) {
   const {
     markdown,
@@ -519,7 +537,7 @@ export function MarkdownViewContent({
             />
           ))
         ) : (
-          <MarkdownRenderer markdown={markdown} />
+          <MarkdownRenderer markdown={markdown} textBindings={textBindings} />
         )
       ) : (
         // content parts (multi-modal)

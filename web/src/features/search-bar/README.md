@@ -20,6 +20,12 @@ state remain canonical; both editors update the same state.
   deselecting a view after a user edit preserves them.
 - There is no search-bar feature toggle. A registry enables AI only when its
   backend has a matching prompt and the organization enables AI features.
+- Embedded hosts can pass `EventsTable.allowAiFilters={false}` to disable
+  both grammar-bar AI and the legacy filter action. Views use this opt-out and
+  a grammar-only registry for their filter widgets and request editors.
+- `TableSearchBar.onHasInvalidFiltersChange` lets an enclosing editor block
+  submission while the draft is invalid or differs from its applied filters.
+  The external draft-store subscription preserves the host's filter ownership.
 
 ## Query language
 

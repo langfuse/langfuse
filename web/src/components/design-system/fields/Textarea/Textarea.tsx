@@ -3,7 +3,13 @@ import { InputControl } from "../internal/InputControl/InputControl";
 
 type TextareaProps = Pick<
   ComponentProps<"textarea">,
-  "aria-label" | "disabled" | "onChange" | "onKeyDown" | "placeholder" | "value"
+  | "aria-label"
+  | "disabled"
+  | "onChange"
+  | "onKeyDown"
+  | "placeholder"
+  | "value"
+  | "ref"
 >;
 
 export function Textarea({ disabled, ...props }: TextareaProps) {

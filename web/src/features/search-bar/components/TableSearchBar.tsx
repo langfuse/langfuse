@@ -2,10 +2,15 @@ import type { FilterState, TracingSearchType } from "@langfuse/shared";
 import { EventsSearchBarRow } from "./EventsSearchBarRow";
 import { useEventsSearchBar } from "../hooks/useEventsSearchBar";
 import { DEFAULT_SEARCH_TYPE } from "../lib/commit";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 import type { FieldRegistry } from "../lib/fields";
-import type { ObservedOptions } from "../lib/observed-options";
+import {
+  scoreTypeContextFromObserved,
+  type ObservedOptions,
+} from "../lib/observed-options";
 import type { ManagedEnvironmentPolicyConfig } from "@/src/features/filters/lib/managedEnvironmentPolicy";
+import { filterStateToQueryText } from "../lib/filter-state-to-query";
+import { draftsSemanticallyEqual } from "../store/searchBarStore";
 
 const noSearchLane = () => {};
 
@@ -24,6 +29,7 @@ export function TableSearchBar({
   inset = false,
   size = "default",
   spacing,
+  onHasInvalidFiltersChange,
 }: {
   projectId?: string;
   tableName: string;
@@ -46,6 +52,8 @@ export function TableSearchBar({
   size?: ComponentProps<typeof EventsSearchBarRow>["size"];
   /** `page` on full-page lists, matching Tracing's 12px inset. */
   spacing?: ComponentProps<typeof EventsSearchBarRow>["spacing"];
+  /** Editors can block submission while the store has invalid or uncommitted text. */
+  onHasInvalidFiltersChange?: (invalid: boolean) => void;
 }) {
   // The host owns the applied query and scope; the bar edits both together.
   const { store, commit, applyFilters, hiddenFilters } = useEventsSearchBar({
@@ -63,6 +71,35 @@ export function TableSearchBar({
     analyticsSearchType: search?.setType ? undefined : (search?.type ?? []),
     setSearchType: search?.setType ?? noSearchLane,
   });
+  const committedText = onHasInvalidFiltersChange
+    ? filterStateToQueryText(
+        filterState,
+        {
+          searchQuery: search?.query ?? null,
+          searchType: search?.type ?? DEFAULT_SEARCH_TYPE,
+        },
+        registry,
+      ).text
+    : "";
+
+  // Subscribe to the external draft store; applied filters remain host-owned.
+  useEffect(() => {
+    if (!onHasInvalidFiltersChange) return;
+    const reportDraft = () => {
+      const state = store.getState();
+      onHasInvalidFiltersChange(
+        !state.draftValid ||
+          !draftsSemanticallyEqual(
+            state.draft,
+            committedText,
+            scoreTypeContextFromObserved(observed),
+            registry,
+          ),
+      );
+    };
+    reportDraft();
+    return store.subscribe(reportDraft);
+  }, [store, committedText, observed, registry, onHasInvalidFiltersChange]);
 
   return (
     <div className="flex min-w-0 items-center gap-2">

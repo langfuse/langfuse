@@ -8,12 +8,13 @@ export function eventsSearchRegistry(
   omittedColumns: readonly string[],
   useHostSearchScopes = false,
   topics = false,
+  allowAiFilters = true,
 ) {
   // Topics is gated by `topics`, not the omitted columns, and is not part of the Ask AI vocabulary.
   const omitted = new Set(
     omittedColumns.filter((column) => column !== "topics"),
   );
-  if (omitted.size === 0 && !useHostSearchScopes && !topics)
+  if (omitted.size === 0 && !useHostSearchScopes && !topics && allowAiFilters)
     return EVENTS_FIELD_REGISTRY;
   return createFieldRegistry({
     ...EVENTS_FIELD_REGISTRY,
@@ -44,6 +45,6 @@ export function eventsSearchRegistry(
       ? "IDs, user IDs and names"
       : EVENTS_FIELD_REGISTRY.freeTextScopeLabel,
     // A scoped registry cannot use the full events AI vocabulary.
-    aiFilterPrompt: omitted.size === 0,
+    aiFilterPrompt: allowAiFilters && omitted.size === 0,
   });
 }

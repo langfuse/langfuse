@@ -51,6 +51,26 @@ const renderMarkdown = (markdown: string) =>
   render(<MarkdownView markdown={markdown} />);
 
 describe("MarkdownView composition", () => {
+  it("binds result text without creating links, images, HTML, or prompt references", () => {
+    const value =
+      "**injected** ![tracker](https://example.com/image) <script>alert(1)</script> @@@langfusePrompt:name=secret@@@";
+    render(
+      <MarkdownView
+        markdown={
+          "**Result**\n\n{{row.value}}\n\n[Bound destination]({{row.url}})\n\n`{{row.code}}`"
+        }
+        textBindings={{
+          "row.value": value,
+          "row.url": "https://example.com/secret",
+          "row.code": "` **literal**",
+        }}
+      />,
+    );
+    expect(screen.getByText(value)).toBeInTheDocument();
+    expect(document.querySelectorAll("strong")).toHaveLength(1);
+    expect(document.querySelector("img,script,a[href]")).toBeNull();
+    expect(document.querySelector("code")?.textContent).toBe("` **literal**");
+  });
   it("renders content without a section header", () => {
     renderMarkdown("A **content-only** message");
     expect(screen.getByText("content-only")).toBeInTheDocument();

@@ -14,6 +14,23 @@ describe("events search scope", () => {
     expect(eventsSearchRegistry([])).toBe(EVENTS_FIELD_REGISTRY);
   });
 
+  it("lets embedded hosts disable AI without changing supported filters or search", () => {
+    const registry = eventsSearchRegistry([], false, false, false);
+    expect(registry.aiFilterPrompt).toBe(false);
+    expect(registry.defaultSearchType).toEqual(
+      EVENTS_FIELD_REGISTRY.defaultSearchType,
+    );
+    for (const query of [
+      "name:checkout",
+      "scores.quality:>0.8",
+      "refund policy",
+    ])
+      expect(planCommit(query, undefined, registry)).toEqual(
+        planCommit(query, undefined, EVENTS_FIELD_REGISTRY),
+      );
+    expect(eventsSearchRegistry([]).aiFilterPrompt).toBe(true);
+  });
+
   it("offers the topics syntax only when Topics is available, without touching Ask AI", () => {
     expect(EVENTS_FIELD_REGISTRY.resolveField("topics.Intent")).toBeNull();
     const hidden = eventsSearchRegistry(["topics"]);

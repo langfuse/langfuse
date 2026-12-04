@@ -1,6 +1,6 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "@langfuse/icons";
-import { useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, X } from "@langfuse/icons";
+import { useRef, useState, type ReactNode, type ComponentProps } from "react";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 import { useLayerContainer } from "@/src/context/LayerContext/useLayerContainer.pure";
 import { PopoverLayerProvider } from "@/src/context/LayerContext/PopoverLayerProvider";
@@ -15,6 +15,8 @@ export function ChartEditorDialog({
   onNameChange,
   description,
   onDescriptionChange,
+  nameField,
+  back,
   isSaving,
   children,
 }: {
@@ -22,7 +24,12 @@ export function ChartEditorDialog({
   name: string;
   onNameChange: (name: string) => void;
   description: string;
-  onDescriptionChange: (description: string) => void;
+  onDescriptionChange?: (description: string) => void;
+  nameField?: Pick<
+    ComponentProps<typeof InlineNameField>,
+    "label" | "placeholder" | "maxLength"
+  >;
+  back?: { label: string; onClick: () => void };
   isSaving: boolean;
   children: ReactNode;
 }) {
@@ -63,6 +70,14 @@ export function ChartEditorDialog({
       >
         <div className="isolate flex min-h-0 flex-1 flex-col overflow-hidden">
           <header className="flex shrink-0 items-center gap-3 p-4">
+            {back ? (
+              <IconButton
+                icon={ChevronLeft}
+                label={back.label}
+                onClick={back.onClick}
+                size="md"
+              />
+            ) : null}
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <DialogPrimitive.Title
                 ref={headingRef}
@@ -72,20 +87,32 @@ export function ChartEditorDialog({
               >
                 <InlineNameField
                   size="lg"
-                  label="Widget name"
-                  placeholder="Widget name (optional)"
+                  label={nameField?.label ?? "Widget name"}
+                  placeholder={
+                    nameField?.placeholder ?? "Widget name (optional)"
+                  }
+                  maxLength={nameField?.maxLength ?? 200}
                   value={name}
                   onChange={onNameChange}
                 />
               </DialogPrimitive.Title>
-              <InlineNameField
-                secondary
-                label="Widget description"
-                placeholder="Description (optional)"
-                maxLength={10000}
-                value={description}
-                onChange={onDescriptionChange}
-              />
+              {onDescriptionChange ? (
+                <InlineNameField
+                  secondary
+                  label="Widget description"
+                  placeholder="Description (optional)"
+                  maxLength={10000}
+                  value={description}
+                  onChange={onDescriptionChange}
+                />
+              ) : (
+                <p
+                  className="text-muted-foreground truncate text-sm"
+                  title={description}
+                >
+                  {description}
+                </p>
+              )}
             </div>
             {!isSaving && (
               <DialogPrimitive.Close asChild>
