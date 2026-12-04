@@ -1072,6 +1072,80 @@ describe("early media extraction rollout", () => {
   );
 });
 
+describe("legacy conversion failure", () => {
+  it.each([
+    ["dual", true],
+    ["events_only", false],
+  ] as const)(
+    "in %s mode, a failed conversion still runs the direct write and fails the job: %s",
+    async (writeMode, expectedToFail) => {
+      const original = {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED:
+          env.LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED,
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: env.LANGFUSE_MIGRATION_V4_WRITE_MODE,
+        LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR:
+          env.LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR,
+      };
+      Object.assign(env, {
+        LANGFUSE_OTEL_EARLY_MEDIA_EXTRACTION_ENABLED: "false",
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: writeMode,
+        LANGFUSE_MIGRATION_V4_NATIVE_OTEL_BEHAVIOUR: "direct",
+      });
+      vi.mocked(getS3EventStorageClient).mockReturnValue({
+        download: vi.fn().mockResolvedValue("[]"),
+      } as unknown as ReturnType<typeof getS3EventStorageClient>);
+      vi.spyOn(ClickhouseWriter, "getInstance").mockReturnValue(
+        {} as ClickhouseWriter,
+      );
+      const conversionError = new Error("Redis write failed");
+      vi.spyOn(
+        OtelIngestionProcessor.prototype,
+        "processToIngestionEvents",
+      ).mockRejectedValue(conversionError);
+      const directConversion = vi.spyOn(
+        OtelIngestionProcessor.prototype,
+        "processToEvent",
+      );
+
+      try {
+        const run = otelIngestionQueueProcessorBuilder(false)(
+          {
+            data: {
+              id: "legacy-conversion-failure",
+              timestamp: new Date(),
+              name: QueueJobs.OtelIngestionJob,
+              payload: {
+                data: { fileKey: "legacy-conversion-failure.json" },
+                authCheck: {
+                  validKey: true,
+                  scope: {
+                    projectId: "project",
+                    orgId: "org",
+                    accessLevel: "project",
+                  },
+                },
+              },
+            },
+          } as Job<TQueueJobTypes[QueueName.OtelIngestionQueue]>,
+          undefined,
+        );
+
+        if (expectedToFail) {
+          await expect(run).rejects.toBe(conversionError);
+        } else {
+          await expect(run).resolves.toBeUndefined();
+        }
+        expect(directConversion).toHaveBeenCalledOnce();
+      } finally {
+        Object.assign(env, original);
+        vi.mocked(getS3EventStorageClient).mockReset();
+        vi.restoreAllMocks();
+        vi.clearAllMocks();
+      }
+    },
+  );
+});
+
 describe("isOrgPastOtelDirectWriteCutoff", () => {
   const cutoff = "2026-08-06";
   const inScope = {

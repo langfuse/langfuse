@@ -462,6 +462,7 @@ async function prepareTypeScriptOtelEvents(params: {
 }): Promise<{
   traces: IngestionEventType[];
   observations: IngestionEventType[];
+  legacyConversionError?: Error;
 }> {
   const {
     processor,
@@ -474,9 +475,20 @@ async function prepareTypeScriptOtelEvents(params: {
     span,
   } = params;
 
-  // Generate events via OtelIngestionProcessor
-  const events: IngestionEventType[] =
-    await processor.processToIngestionEvents(resourceSpans);
+  let events: IngestionEventType[];
+  let legacyConversionError: Error | undefined;
+  try {
+    events = await processor.processToIngestionEvents(resourceSpans);
+  } catch (error) {
+    if (error instanceof ForbiddenError) throw error;
+    // The processor already logged the error. Without legacy writes the
+    // converted events only feed metrics, so the batch carries on.
+    if (writesToLegacyTables) {
+      legacyConversionError =
+        error instanceof Error ? error : new Error(String(error));
+    }
+    events = [];
+  }
   if (earlyBatch && writesToLegacyTables) {
     await restoreInlineMedia(
       earlyBatch,
@@ -542,7 +554,7 @@ async function prepareTypeScriptOtelEvents(params: {
     observations.length,
   );
 
-  return { traces, observations };
+  return { traces, observations, legacyConversionError };
 }
 
 export const otelIngestionQueueProcessorBuilder = (
@@ -772,18 +784,22 @@ export const otelIngestionQueueProcessorBuilder = (
       });
       let traces: IngestionEventType[] = [];
       let observations: IngestionEventType[] = [];
+      // Fails the job only after the direct write, so the events table does
+      // not depend on the legacy conversion.
+      let legacyConversionError: Error | undefined;
 
       if (parsedSpans) {
-        ({ traces, observations } = await prepareTypeScriptOtelEvents({
-          processor,
-          resourceSpans: parsedSpans,
-          isLangfuseInternal,
-          earlyBatch,
-          writesToLegacyTables,
-          projectId,
-          fileKey,
-          span,
-        }));
+        ({ traces, observations, legacyConversionError } =
+          await prepareTypeScriptOtelEvents({
+            processor,
+            resourceSpans: parsedSpans,
+            isLangfuseInternal,
+            earlyBatch,
+            writesToLegacyTables,
+            projectId,
+            fileKey,
+            span,
+          }));
       } else if (needsTypeScriptSpans) {
         throw new Error(
           "OTEL resource spans missing before TypeScript processing",
@@ -906,7 +922,7 @@ export const otelIngestionQueueProcessorBuilder = (
           true,
         );
         recordIncrement("langfuse.ingestion.otel.skipped_legacy_writes", 1);
-      } else {
+      } else if (!legacyConversionError) {
         const shouldForwardToEventsTable =
           !useDirectEventWrite && v4WritesToEventsTable(env);
 
@@ -1035,6 +1051,8 @@ export const otelIngestionQueueProcessorBuilder = (
           );
         }
       }
+
+      if (legacyConversionError) throw legacyConversionError;
     } catch (e) {
       const fileKey = job.data.payload.data.fileKey;
       if (e instanceof ForbiddenError) {
