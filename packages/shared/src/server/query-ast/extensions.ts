@@ -1032,15 +1032,19 @@ export function assumeNotNull<T>(value: Expression<T | null>): ChExpression<T> {
  * takes only SQL-standard type names.
  *
  * - `type`: a code constant, never user input, inlined as a quoted literal.
- *   It may be a type name whose optional arguments are type names, integers
- *   and quoted time zones (`DateTime64(3, 'UTC')`). Anything else throws
- *   here, at the call: `String} or 1=1`, but also valid types with `=`
- *   arguments (`Enum8('a' = 1)`, `JSON(max_dynamic_paths=10)`) and any type
- *   containing `identifier`.
+ *   The check at the call is by character only: a name, then parentheses
+ *   holding names, integers, commas, spaces and quoted words
+ *   (`DateTime64(3, 'UTC')`). It throws on `String} or 1=1`, but also on
+ *   valid types with `=` arguments (`Enum8('a' = 1)`,
+ *   `JSON(max_dynamic_paths=10)`) and any type containing `identifier`. It
+ *   does not balance parentheses or know type names: ClickHouse rejects
+ *   `Array(()` or `Flaot64` when it runs the query.
  * - `T`: the caller's claim about the result, not checked against `type`;
  *   without it the result is `unknown`.
  * - A bound value compared against the result has no registry type to
  *   borrow: pass it as `typedValue(…)`.
+ *
+ * @knipignore Keep this query compiler wrapper; it currently has only test callers.
  */
 export function cast<T = unknown>(
   value: Expression<unknown>,

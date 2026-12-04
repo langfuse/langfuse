@@ -231,7 +231,7 @@ db.selectFrom("events as e").select((eb) => [
 // select e.skills_available.skillName as names from events_core as e …
 ```
 
-Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, `cast` takes its target type as a string, checked at the call (type names, integers and quoted time zones as arguments; `Enum8('a' = 1)`, `JSON(max_dynamic_paths=10)` and names containing `identifier` throw), and `typedNull` as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
+Arguments ClickHouse requires to be constants are inlined, never bound: pass `literal(...)` for the `formatDateTime` format, `cast` takes its target type as a string, checked by character at the call (`Enum8('a' = 1)`, `JSON(max_dynamic_paths=10)` and names containing `identifier` throw; unbalanced parentheses and unknown names fail only in ClickHouse), and `typedNull` as a fixed string. Value arguments such as the `mapValue` key are ordinary expressions; a JS value there goes through `literal(...)` (inlined) or a bound parameter like any other.
 
 ## Migrating from the legacy builders
 
