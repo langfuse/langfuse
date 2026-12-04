@@ -147,12 +147,27 @@ export default {
         ],
         "@repo/no-exotic-operators": "warn",
         "@repo/no-length-as-boolean": "error",
+        "@repo/no-deprecated-bullmq-repeat": "error",
+        "@repo/no-gateway-spend-redis-key": "error",
         "@repo/no-restricted-prisma-writes": [
           "warn",
           {
             models: allowedPrismaWriters,
           },
         ],
+      },
+    },
+    {
+      files: ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
+      excludeFiles: [
+        "**/*.test.{ts,tsx}",
+        "**/*.servertest.{ts,tsx}",
+        "**/*.clienttest.{ts,tsx}",
+        "**/__tests__/**",
+      ],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-direct-event-bucket-storage": "error",
       },
     },
     {

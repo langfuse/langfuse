@@ -10,6 +10,27 @@ const config: OxlintConfig = {
       files: ["src/index.ts", "src/sso/index.ts"],
       rules: { "@repo/no-internal-barrel-files": "off" },
     },
+    {
+      files: ["**/*"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                regex: "^(web|worker)(/|$)",
+                message: "@langfuse/ee must not depend on web or worker.",
+              },
+              {
+                regex: "^(\\.\\./)+(web|worker)/",
+                message:
+                  "@langfuse/ee must not import from web or worker via relative paths.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
 };
 

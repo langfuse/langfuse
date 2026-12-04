@@ -1078,5 +1078,55 @@ export default defineConfig({
         "@repo/no-restricted-clickhouse-imports": "error",
       },
     },
+    {
+      files: ["src/**/*.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                regex: "^prettier/plugins/typescript(/|$)",
+                message:
+                  "Never import prettier/plugins/typescript in web code — it embeds the TypeScript compiler, which SWC miscompiles. Use parser: 'babel-ts' with prettier/plugins/babel instead.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: [
+        "src/components/**/*.{ts,tsx}",
+        "src/hooks/**/*.{ts,tsx}",
+        "src/context/**/*.{ts,tsx}",
+        "src/features/*/components/**/*.{ts,tsx}",
+        "src/features/*/hooks/**/*.{ts,tsx}",
+      ],
+      excludeFiles: [
+        "**/*.{test,spec,clienttest,servertest,stories,story}.{ts,tsx}",
+        "**/{__tests__,__mocks__,tests,test,__stories__,stories}/**",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              {
+                regex: "^prettier/plugins/typescript(/|$)",
+                message:
+                  "Never import prettier/plugins/typescript in web code — it embeds the TypeScript compiler, which SWC miscompiles. Use parser: 'babel-ts' with prettier/plugins/babel instead.",
+              },
+              {
+                regex: "^@langfuse/shared/src/(db|server)(/|$)",
+                allowTypeImports: true,
+                message:
+                  "Client UI modules must not runtime-import @langfuse/shared/src/db or @langfuse/shared/src/server. Use @langfuse/shared or `import type`.",
+              },
+            ],
+          },
+        ],
+      },
+    },
   ],
 });

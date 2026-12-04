@@ -492,10 +492,72 @@ describe("ClickHouse migration preparation", () => {
       expect(result.status, result.stderr).toBe(0);
       const renderedDirectory = result.stdout.trim();
       temporaryDirectories.push(renderedDirectory);
-      const renderedSql = historicalMigrationFiles(renderedDirectory)
-        .map((file) => readFileSync(join(renderedDirectory, file), "utf8"))
-        .join("\n");
-      expect(renderedSql).not.toMatch(/\{CLICKHOUSE_[A-Z_]+/);
+      const allRenderedFiles = readdirSync(renderedDirectory)
+        .filter((file) => file.endsWith(".sql"))
+        .sort();
+      expect(allRenderedFiles.length).toBeGreaterThanOrEqual(
+        historicalMigrationCount,
+      );
+      for (const file of allRenderedFiles) {
+        const renderedSql = readFileSync(join(renderedDirectory, file), "utf8");
+        expect(renderedSql, `${mode}/${file}`).not.toMatch(
+          /\{CLICKHOUSE_[A-Z_]+/,
+        );
+      }
+    }
+  });
+
+  it("enforces DDL invariants on canonical migrations from 0048 onward", () => {
+    const modernMigrations = readdirSync(migrationSourceDirectory)
+      .filter((file) => file.endsWith(".sql") && Number(file.slice(0, 4)) >= 48)
+      .sort();
+
+    for (const file of modernMigrations) {
+      const version = Number(file.slice(0, 4));
+      const sql = readFileSync(join(migrationSourceDirectory, file), "utf8");
+      const sqlWithoutComments = sql
+        .replace(/--[^\n]*/g, "")
+        .replace(/\/\*[\s\S]*?\*\//g, "");
+
+      expect(
+        sqlWithoutComments,
+        `${file}: never use CREATE OR REPLACE VIEW; use DROP VIEW IF EXISTS + CREATE VIEW or ALTER TABLE ... MODIFY QUERY`,
+      ).not.toMatch(/\bCREATE\s+OR\s+REPLACE\s+(?:MATERIALIZED\s+)?VIEW\b/i);
+
+      const statements = sqlWithoutComments
+        .split(";")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      for (const statement of statements) {
+        if (
+          /^(?:CREATE\s+(?:MATERIALIZED\s+)?(?:TABLE|VIEW)|ALTER\s+TABLE|DROP\s+(?:TABLE|VIEW))\b/i.test(
+            statement,
+          )
+        ) {
+          expect(
+            statement,
+            `${file}: cluster-aware DDL must include {CLICKHOUSE_CLUSTER_CLAUSE}`,
+          ).toContain("{CLICKHOUSE_CLUSTER_CLAUSE}");
+        }
+
+        if (
+          version >= 62 &&
+          /^ALTER\s+TABLE\b/i.test(statement) &&
+          /\b(?:ADD|DROP|MODIFY)\s+(?:COLUMN|INDEX)\b/i.test(statement)
+        ) {
+          expect(
+            statement,
+            `${file}: new column/index metadata ALTERs must include literal alter_sync = 2 (unclustered deployments can also use replicated tables)`,
+          ).toMatch(/\balter_sync\s*=\s*2\b/i);
+          expect(
+            statement,
+            `${file}: keep alter_sync = 2 literal outside {CLICKHOUSE_CLUSTERED_ONLY:...}`,
+          ).not.toMatch(
+            /\{CLICKHOUSE_CLUSTERED_ONLY:[^}]*\balter_sync\s*=\s*2\b[^}]*\}/i,
+          );
+        }
+      }
     }
   });
 });

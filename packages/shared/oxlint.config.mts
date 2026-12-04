@@ -8,6 +8,40 @@ const nextAuthValueImport = {
     "next-auth is a devDependency of @langfuse/shared, so `pnpm deploy --prod` leaves it out of the worker image. Use `import type`; a value import crashes the worker at startup.",
 };
 
+const sharedDependencyDirectionImports = [
+  {
+    regex: "^(@langfuse/ee|web|worker)(/|$)",
+    message:
+      "@langfuse/shared must not depend on web, worker, or @langfuse/ee.",
+  },
+  {
+    regex: "^(\\.\\./)+(web|worker)/",
+    message:
+      "@langfuse/shared must not import from web or worker via relative paths.",
+  },
+];
+
+const clientSafeSubpathRestrictions = [
+  {
+    regex: "^@langfuse/shared/src/(server|db)(/|$)",
+    allowTypeImports: true,
+    message:
+      "Client-safe shared subpaths must not runtime-import server or db modules.",
+  },
+  {
+    regex: "^(\\.\\./)+(server|db)(/|$)",
+    allowTypeImports: true,
+    message:
+      "Client-safe shared subpaths must not runtime-import server or db modules.",
+  },
+  {
+    regex: "^(@prisma/client|ioredis|@clickhouse/client)(/|$)",
+    allowTypeImports: true,
+    message:
+      "Client-safe shared subpaths must not runtime-import server database or Redis clients.",
+  },
+];
+
 const config: OxlintConfig = {
   ...baseConfig,
   overrides: [
@@ -49,6 +83,7 @@ const config: OxlintConfig = {
           {
             patterns: [
               nextAuthValueImport,
+              ...sharedDependencyDirectionImports,
               {
                 regex: "(^|/)passHarness(\\.[cm]?[jt]s)?$",
                 message:
@@ -62,7 +97,71 @@ const config: OxlintConfig = {
     {
       files: ["**/*.test.ts"],
       rules: {
-        "no-restricted-imports": ["error", { patterns: [nextAuthValueImport] }],
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              nextAuthValueImport,
+              ...sharedDependencyDirectionImports,
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: [
+        "src/query-ast/**/*.{ts,tsx}",
+        "src/in-app-agent/**/*.{ts,tsx}",
+        "src/features/dashboards/**/*.{ts,tsx}",
+        "src/topics/**/*.{ts,tsx}",
+        "src/utils/normalized-io/**/*.{ts,tsx}",
+        "src/features/rbac/index.ts",
+      ],
+      excludeFiles: [
+        "src/in-app-agent/server/**",
+        "**/*.test.{ts,tsx}",
+        "**/__tests__/**",
+      ],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              nextAuthValueImport,
+              ...sharedDependencyDirectionImports,
+              ...clientSafeSubpathRestrictions,
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["src/server/instrumentation/bootstrap/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}", "**/__tests__/**"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            patterns: [
+              nextAuthValueImport,
+              ...sharedDependencyDirectionImports,
+              {
+                regex:
+                  "^(\\.\\./\\.\\.(/index)?|@langfuse/shared/src/server(/index)?)$",
+                message:
+                  "Instrumentation bootstrap modules run before sdk.start() and must not import the server barrel.",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["scripts/seeder/scenarios/**/*.{ts,tsx}"],
+      excludeFiles: ["**/*.test.{ts,tsx}"],
+      jsPlugins: ["@repo/eslint-plugin"],
+      rules: {
+        "@repo/no-math-random": "error",
       },
     },
     {
