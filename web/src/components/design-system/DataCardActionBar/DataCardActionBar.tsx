@@ -48,7 +48,7 @@ export function DataCardActionBar({
             <IconButton
               label={label}
               icon={icon}
-              size="inline"
+              size="smTight"
               disabled={disabled}
               {...getTriggerProps({ onClick })}
             />
@@ -65,7 +65,7 @@ export function DataCardActionBar({
             <IconButton
               label="Card actions"
               icon={MoreVerticalIcon}
-              size="inline"
+              size="smTight"
               {...getTriggerProps()}
             />
           )}
