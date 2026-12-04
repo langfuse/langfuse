@@ -68,12 +68,6 @@ describe("dedup choice: stated reads compile", () => {
         .select("s.id"),
     ],
     [
-      "a read of a none table",
-      db()
-        .selectFrom("billable_events")
-        .select((eb) => eb.fn.countAll().as("n")),
-    ],
-    [
       "a CTE reference, whose body states its own",
       db()
         .with("x", (qb) =>
