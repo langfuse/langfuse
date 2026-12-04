@@ -8,6 +8,7 @@ import {
   getAppRootFallbackDecision,
   getAppRootSavedViewComparisonFilters,
   getAppRootSuppressionToPersist,
+  isAppRootDefaultEligible,
   removeAppRootDefaultFilter,
   shouldRunAppRootFallbackQuery,
   storedViewOwnsEventsTableState,
@@ -60,6 +61,28 @@ describe("app-root default policy", () => {
       expect(getSdkVersionCapability(sdkVersion, "appRootObservations")).toBe(
         expected === "supported",
       );
+    },
+  );
+
+  it.each([
+    [{}, true],
+    [{ enabled: false }, false],
+    [{ sdkCheckedAt: null }, false],
+    [{ appRootSupported: false }, false],
+    [{ preference: "suppressed" }, false],
+    [{ preference: "auto" }, true],
+  ])(
+    "resolves shared app-root default eligibility %#",
+    (override, eligible) => {
+      expect(
+        isAppRootDefaultEligible({
+          enabled: true,
+          appRootSupported: true,
+          sdkCheckedAt: basePolicy.sdkCheckedAt,
+          preference: null,
+          ...override,
+        }),
+      ).toBe(eligible);
     },
   );
 

@@ -2,14 +2,20 @@ import { type ComponentProps, type ReactNode, useState } from "react";
 import { keepPreviousData } from "@tanstack/react-query";
 
 import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
-import { GatewayAddBudgetDialog } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsHeaderActions/components/GatewayAddBudgetDialogController/components/GatewayAddBudgetDialog/GatewayAddBudgetDialog";
+import {
+  GatewayAddBudgetDialog,
+  type GroupBudgetScopeChoice,
+} from "@/src/features/ai-gateway/components/GatewayBudgetsPage/components/GatewayBudgetsHeaderActions/components/GatewayAddBudgetDialogController/components/GatewayAddBudgetDialog/GatewayAddBudgetDialog";
 import {
   GATEWAY_SPEND_TABS,
   type GatewaySpendTab,
 } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/constants/gatewaySpendTabs";
 import { useAddGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useAddGatewayBudgets";
+import { useSetGatewayBudgets } from "@/src/features/ai-gateway/components/GatewayBudgetsPage/hooks/useSetGatewayBudgets";
 import { useCaptureGatewayBudgetChange } from "@/src/features/ai-gateway/hooks/useCaptureGatewayBudgetChange";
 import { useGatewaySettingsAccess } from "@/src/features/ai-gateway/hooks/useGatewaySettingsAccess";
+import { GATEWAY_PAGE_SLUGS } from "@/src/features/ai-gateway/constants/gatewayPageSlugs";
+import { buildGatewayPagePath } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayPagePath";
 import { api, type RouterOutputs } from "@/src/utils/api";
 
 const TARGET_OPTION_LIMIT = 50;
@@ -48,15 +54,30 @@ export function GatewayAddBudgetDialogController({
   organizationId,
   children,
 }: GatewayAddBudgetDialogControllerProps) {
-  const { spendBudgetUnavailableReason } =
+  const { canManageGateway, spendBudgetUnavailableReason } =
     useGatewaySettingsAccess(organizationId);
-  const { addBudgets, mutation } = useAddGatewayBudgets(organizationId);
+  const modelsHref = canManageGateway
+    ? buildGatewayPagePath(organizationId, GATEWAY_PAGE_SLUGS.models)
+    : undefined;
+  const { addBudgets, mutation: addMutation } =
+    useAddGatewayBudgets(organizationId);
+  const { setBudgets, mutation: setMutation } =
+    useSetGatewayBudgets(organizationId);
   const captureBudgetChange = useCaptureGatewayBudgetChange(organizationId);
+  const isPending = addMutation.isPending || setMutation.isPending;
+  const resetMutations = () => {
+    addMutation.reset();
+    setMutation.reset();
+  };
+  const activeMutation = addMutation.isError ? addMutation : setMutation;
+  const errorMessage = activeMutation.isError
+    ? (activeMutation.error?.message ?? "Try again.")
+    : null;
 
   return (
     <DialogController<GatewayAddedBudgets>
-      onBeforeClose={() => !mutation.isPending}
-      onDismiss={() => mutation.reset()}
+      onBeforeClose={() => !isPending}
+      onDismiss={resetMutations}
       renderDialog={({ state, closeDialog }) => (
         <ConnectedGatewayAddBudgetDialog
           organizationId={organizationId}
@@ -65,25 +86,32 @@ export function GatewayAddBudgetDialogController({
             .map((row) => toTargetOption(state.targetType, row))
             .filter((option) => !option.disabled)}
           unavailableReason={spendBudgetUnavailableReason}
-          errorMessage={
-            mutation.isError ? (mutation.error?.message ?? "Try again.") : null
-          }
-          isSubmitting={mutation.isPending}
-          onSubmit={async ({ targetIds, spendLimit }) => {
-            const added = await addBudgets({
-              tab: state.targetType,
-              subjectIds: targetIds,
-              spendLimit,
-            });
-            if (!added) return;
+          modelsHref={modelsHref}
+          errorMessage={errorMessage}
+          isSubmitting={isPending}
+          onSubmit={async ({ targetIds, spendLimit, groupScope }) => {
+            const saved =
+              state.targetType === "groups"
+                ? await setBudgets({
+                    tab: "groups",
+                    scope: groupScope,
+                    subjects: { type: "ids", subjectIds: targetIds },
+                    spendLimit,
+                  })
+                : await addBudgets({
+                    tab: state.targetType,
+                    subjectIds: targetIds,
+                    spendLimit,
+                  });
+            if (!saved) return;
             captureBudgetChange({
               surface: "budgets_page",
-              scope: GATEWAY_SPEND_TABS[state.targetType].scope,
+              scope: groupScope ?? GATEWAY_SPEND_TABS[state.targetType].scope,
               subjectCount: targetIds.length,
               spendLimit,
             });
             closeDialog();
-            mutation.reset();
+            resetMutations();
           }}
         />
       )}
@@ -93,15 +121,27 @@ export function GatewayAddBudgetDialogController({
   );
 }
 
-/** Searches the keys or users the budget can be added to while the dialog is open. */
+/** Searches the keys, users, or groups the budget can be added to while the dialog is open. */
 function ConnectedGatewayAddBudgetDialog({
   organizationId,
+  onSubmit,
   ...props
-}: Omit<GatewayAddBudgetDialogProps, "targetPicker"> & {
+}: Omit<
+  GatewayAddBudgetDialogProps,
+  "targetPicker" | "groupScope" | "onSubmit"
+> & {
   organizationId: string;
+  onSubmit: (budget: {
+    targetIds: string[];
+    spendLimit: Parameters<
+      GatewayAddBudgetDialogProps["onSubmit"]
+    >[0]["spendLimit"];
+    groupScope?: GroupBudgetScopeChoice;
+  }) => void;
 }) {
   const { targetType } = props;
   const [search, setSearch] = useState("");
+  const [groupScope, setGroupScope] = useState<GroupBudgetScopeChoice>("GROUP");
 
   const candidates = api.aiGateway.listBudgets.useQuery(
     {
@@ -114,6 +154,7 @@ function ConnectedGatewayAddBudgetDialog({
     },
     { placeholderData: keepPreviousData },
   );
+  const effectiveGroupScope = targetType === "groups" ? groupScope : undefined;
   const options = (candidates.data?.rows ?? []).map((row) =>
     toTargetOption(targetType, row),
   );
@@ -121,21 +162,37 @@ function ConnectedGatewayAddBudgetDialog({
   return (
     <GatewayAddBudgetDialog
       {...props}
+      groupScope={
+        targetType === "groups"
+          ? { value: groupScope, onChange: setGroupScope }
+          : undefined
+      }
       targetPicker={{
         options,
         search,
         onSearchChange: setSearch,
         isLoading: candidates.isLoading,
       }}
+      onSubmit={(budget) =>
+        onSubmit({ ...budget, groupScope: effectiveGroupScope })
+      }
     />
   );
 }
 
-/** Keys show their user; users show their email. Those with a budget are disabled. */
+/** Keys show their user; users show their email; groups show their member count. Groups can always be overwritten. */
 function toTargetOption(
   targetType: GatewaySpendTab,
   row: GatewayBudgetRow,
 ): GatewayAddBudgetDialogProps["targetPicker"]["options"][number] {
+  if (targetType === "groups") {
+    const memberCount = row.memberCount ?? 0;
+    return {
+      value: row.subjectId,
+      label: row.name,
+      secondaryLabel: `${memberCount} ${memberCount === 1 ? "member" : "members"}`,
+    };
+  }
   const budgeted = toUnavailableTarget(row);
   if (targetType === "apiKeys") {
     return {

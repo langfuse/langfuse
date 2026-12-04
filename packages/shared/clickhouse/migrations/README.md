@@ -12,9 +12,10 @@ cluster name is rendered from `canonical/` into a temporary directory at
 runtime. Source checkouts contain only `canonical/`, so the migration scripts
 render a temporary directory for every mode during local development.
 
-Do not edit or treat the generated `clustered/` and `unclustered/` directories
-as migration sources. Migrations 0001-0047 render byte-for-byte identically to
-the files shipped before the canonical template was introduced.
+The compatibility test pins the rendered SQL for migrations 0001–0047.
+The only differences from the originally shipped SQL are `alter_sync = 2`
+settings on metadata ALTERs in both modes. A later statement can reach a
+replica before it has applied the preceding ALTER, even with `ON CLUSTER`.
 
 Use these explicit placeholders:
 
@@ -24,8 +25,8 @@ Use these explicit placeholders:
 - `{CLICKHOUSE_REPLICATION_PREFIX}` only on engines that should render as
   `Replicated*MergeTree` in clustered mode and `*MergeTree` in unclustered
   mode. Some tables intentionally remain non-replicated in both modes.
-- `{CLICKHOUSE_CLUSTERED_ONLY:...}` for settings required only by replicated
-  migrations, such as `alter_sync = 2` and `mutations_sync = 2`.
+- `{CLICKHOUSE_CLUSTERED_ONLY:...}` for SQL specific to clustered mode.
+  Use a literal setting when the migration needs it in both modes.
 - `{CLICKHOUSE_UNCLUSTERED_ONLY:...}` only for an intentional mode-specific
   difference. Existing uses preserve historical migration behavior.
 - `{CLICKHOUSE_HISTORICAL_FINAL_NEWLINES:...}` only in already-shipped

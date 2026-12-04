@@ -465,7 +465,7 @@ describe.skipIf(skip)("AI gateway OpenAI end-to-end", () => {
           await gatewayControlPlaneRequest({
             apiFormat,
             virtualSecretKey: secretKey,
-            model: gatewayModelSlug("ai-gateway-e2e"),
+            model: gatewayModelSlug(COMPLETIONS[0].model),
           }),
         );
 

@@ -166,4 +166,162 @@ chmod +x "${STUB_BIN}/open"
   fi
 )
 
+# 5. Advancing main after preflight is allowed for non-migration commits, blocked if a new Prisma/ClickHouse migration lands or base ref is not an ancestor
+(
+  cd "$WORK_DIR"
+  git push origin main:refs/heads/production >/dev/null 2>&1
+  preflight_sha="$(git rev-parse HEAD)"
+
+  printf 'doc update\n' > README.md
+  git add README.md
+  git commit -m "docs: advance main without migration" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  bash -c 'source ./scripts/release-preflight.sh && verify_no_release_since_ref "$1" HEAD && verify_no_new_migrations_since_ref "$1" HEAD' _ "$preflight_sha" >/dev/null
+
+  before_bump_sha="$(git rev-parse HEAD)"
+  printf '{\n  "name": "langfuse",\n  "version": "4.89.0"\n}\n' > package.json
+  git add package.json
+  git commit -m "chore: release v4.89.0" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_release_since_ref "$1" HEAD' _ "$before_bump_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_release_since_ref to reject already-bumped package.json"
+    exit 1
+  fi
+
+  mid_sha="$(git rev-parse HEAD)"
+  mkdir -p packages/shared/prisma/migrations/20261201_after_preflight
+  printf '%s\n' '-- prisma migration' > packages/shared/prisma/migrations/20261201_after_preflight/migration.sql
+  git add -A
+  git commit -m "feat: add prisma migration after preflight" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$mid_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject new Prisma migration"
+    exit 1
+  fi
+
+  after_prisma_sha="$(git rev-parse HEAD)"
+  printf '%s\n' '-- clickhouse migration' > packages/shared/clickhouse/migrations/unclustered/0002_after_preflight.up.sql
+  git add -A
+  git commit -m "feat: add clickhouse migration after preflight" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$after_prisma_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject new ClickHouse migration"
+    exit 1
+  fi
+
+  after_ch_add_sha="$(git rev-parse HEAD)"
+  printf '%s\n' '-- modified clickhouse migration' >> packages/shared/clickhouse/migrations/unclustered/0002_after_preflight.up.sql
+  git add -A
+  git commit -m "fix: modify clickhouse migration after preflight" >/dev/null
+  git push origin main >/dev/null 2>&1
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "$1" HEAD' _ "$after_ch_add_sha" >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject modified ClickHouse migration"
+    exit 1
+  fi
+
+  if bash -c 'source ./scripts/release-preflight.sh && verify_no_new_migrations_since_ref "0000000000000000000000000000000000000000" HEAD' >/dev/null 2>&1; then
+    echo "FAIL: expected verify_no_new_migrations_since_ref to reject unknown/non-ancestor base ref"
+    exit 1
+  fi
+)
+
+# 6. Push retry rebases + re-tags on non-migration concurrent push, and aborts if competing push adds a migration
+(
+  bare="${TMP_DIR}/retry-origin.git"
+  release_clone="${TMP_DIR}/retry-release"
+  competing_clone="${TMP_DIR}/retry-competing"
+  git init --bare -b main "$bare" >/dev/null 2>&1
+  git clone "$bare" "$release_clone" >/dev/null 2>&1
+
+  (
+    cd "$release_clone"
+    git config user.name "Test User"
+    git config user.email "test@example.com"
+    mkdir -p scripts packages/shared/prisma/migrations/20260101_init packages/shared/clickhouse/migrations/unclustered
+    cp "${REPO_ROOT}/scripts/release-preflight.sh" scripts/release-preflight.sh
+    printf '{\n  "name": "langfuse",\n  "version": "4.88.0"\n}\n' > package.json
+    printf '%s\n' '-- init' > packages/shared/prisma/migrations/20260101_init/migration.sql
+    printf '%s\n' '-- init' > packages/shared/clickhouse/migrations/unclustered/0001_init.up.sql
+    git add -A
+    git commit -m "chore: init" >/dev/null
+    git push -u origin main >/dev/null 2>&1
+  )
+
+  git clone "$bare" "$competing_clone" >/dev/null 2>&1
+  (
+    cd "$competing_clone"
+    git config user.name "Competing User"
+    git config user.email "competing@example.com"
+  )
+
+  # 6a. Competing non-migration commit lands before push -> retry rebases, re-tags, and pushes cleanly
+  base_sha="$(git -C "$release_clone" rev-parse HEAD)"
+  (
+    cd "$release_clone"
+    printf '{\n  "name": "langfuse",\n  "version": "4.89.0"\n}\n' > package.json
+    git add package.json
+    git commit -m "chore: release v4.89.0" >/dev/null
+    git tag -a "v4.89.0" -m "Release 4.89.0" HEAD
+  )
+
+  (
+    cd "$competing_clone"
+    printf 'competing change\n' > competing.txt
+    git add competing.txt
+    git commit -m "feat: competing non-migration PR" >/dev/null
+    git push origin main >/dev/null 2>&1
+  )
+  competing_sha="$(git -C "$competing_clone" rev-parse HEAD)"
+
+  (
+    cd "$release_clone"
+    bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry main v4.89.0 4.89.0 "$1"' _ "$base_sha" >/dev/null 2>&1
+  )
+
+  remote_main_sha="$(git --git-dir="$bare" rev-parse refs/heads/main)"
+  remote_tag_target="$(git --git-dir="$bare" rev-parse 'refs/tags/v4.89.0^{commit}')"
+  if [[ "$remote_main_sha" != "$remote_tag_target" ]]; then
+    echo "FAIL: expected v4.89.0 tag ($remote_tag_target) to point at rebased origin/main ($remote_main_sha)"
+    exit 1
+  fi
+  if ! git --git-dir="$bare" merge-base --is-ancestor "$competing_sha" refs/heads/main; then
+    echo "FAIL: expected rebased origin/main to preserve competing commit ($competing_sha)"
+    exit 1
+  fi
+
+  # 6b. Competing commit adds a Prisma migration -> retry must refuse to push
+  base_sha2="$(git -C "$release_clone" rev-parse HEAD)"
+  (
+    cd "$release_clone"
+    printf '{\n  "name": "langfuse",\n  "version": "4.90.0"\n}\n' > package.json
+    git add package.json
+    git commit -m "chore: release v4.90.0" >/dev/null
+    git tag -a "v4.90.0" -m "Release 4.90.0" HEAD
+  )
+
+  (
+    cd "$competing_clone"
+    git pull --ff-only origin main >/dev/null 2>&1
+    mkdir -p packages/shared/prisma/migrations/20261202_competing
+    printf '%s\n' '-- migration' > packages/shared/prisma/migrations/20261202_competing/migration.sql
+    git add -A
+    git commit -m "feat: competing migration PR" >/dev/null
+    git push origin main >/dev/null 2>&1
+  )
+
+  if (cd "$release_clone" && bash -c 'source ./scripts/release-preflight.sh && push_release_with_rebase_retry main v4.90.0 4.90.0 "$1"' _ "$base_sha2" >/dev/null 2>&1); then
+    echo "FAIL: expected push_release_with_rebase_retry to abort when competing commit adds a migration"
+    exit 1
+  fi
+  if git --git-dir="$bare" show-ref --verify --quiet refs/tags/v4.90.0; then
+    echo "FAIL: expected v4.90.0 tag not to be pushed when retry aborts on migration"
+    exit 1
+  fi
+)
+
 echo "PASS: release-preflight.sh and release.sh checks passed"

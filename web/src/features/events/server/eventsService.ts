@@ -22,11 +22,15 @@ import {
   getScoresForObservations,
   getScoresForTraces,
   logger,
-  EVENTS_APPROX_TOTAL_COUNT_MARKER,
   type EventBatchIOResult,
-  type EventFilterOptionColumn,
+  type EventsToolData,
   type ClickhouseQueryOpts,
 } from "@langfuse/shared/src/server";
+import {
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
+  EVENTS_APPROX_TOTAL_COUNT_MARKER,
+  type EventFilterOptionColumn,
+} from "@langfuse/shared/src/server/queries/clickhouse-sql";
 import { aggregateScores } from "@/src/features/scores/lib/aggregateScores";
 type TimeFilter = z.infer<typeof timeFilter>;
 
@@ -86,6 +90,8 @@ interface GetObservationsListBaseParams {
 interface GetObservationsListParams extends GetObservationsListBaseParams {
   orderBy: any;
   page: number;
+  /** Tool fields to return; defaults to `"none"`. */
+  toolData?: EventsToolData;
 }
 
 interface GetObservationsCursorListParams extends GetObservationsListBaseParams {
@@ -268,6 +274,7 @@ export async function getEventList(params: GetObservationsListParams) {
     limit: params.limit + 1,
     offset: (params.page - 1) * params.limit, // Page is 1-indexed (page 1 = offset 0)
     selectIOAndMetadata: false, // Exclude I/O for performance - fetched separately via batchIO endpoint
+    toolData: params.toolData,
     renderingProps: { truncated: true, shouldJsonParse: false },
   };
 

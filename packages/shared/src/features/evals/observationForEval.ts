@@ -26,7 +26,11 @@ export const observationForEvalSchema = z.object({
   type: z.string(),
   name: z.string(),
   environment: z.string().default(DEFAULT_TRACE_ENVIRONMENT),
-  version: z.string().nullish(),
+  // OTLP permits numeric or boolean version attributes; coerce scalars to string
+  version: z
+    .union([z.string(), z.number(), z.boolean()])
+    .transform(String)
+    .nullish(),
   level: z.string().default(ObservationLevel.DEFAULT),
   status_message: z.string().nullish(),
 
@@ -403,6 +407,7 @@ export {
 export {
   observationEvalFilterColumns,
   eventsEvalFilterColumns,
+  eventFilterDefinition,
   observationEvalFilterColsWithOptions,
   type ObservationEvalOptions,
 } from "./spanFilters";

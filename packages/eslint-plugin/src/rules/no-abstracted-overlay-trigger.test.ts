@@ -82,14 +82,14 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     `export default function () { return <main />; }`,
     `export default class Component {}`,
     `
-      import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+      import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController.pure";
 
       export function ControllerOnly() {
         return <ConfirmationDialogController />;
       }
     `,
     `
-      import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+      import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
       export function NonInteractivePresentation({ visible }) {
         return (
@@ -106,7 +106,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
       }
     `,
     `
-      import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+      import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
       export function ComplexPresentation({ visible }) {
         return (
@@ -125,14 +125,14 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
       }
     `,
     `
-      import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+      import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
       export function ControllerOnly() {
         return <DialogController />;
       }
     `,
     `
-      import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+      import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
       export function DelegatingController({ children }) {
         return (
@@ -166,7 +166,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
       }
     `,
     `
-      import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+      import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController.pure";
 
       export function IntegrationForm() {
         return (
@@ -329,7 +329,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
   invalid: [
     {
       code: `
-          import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+          import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
         export function DeletePrompt() {
           return (
@@ -343,7 +343,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-        import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+        import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
         export function LinkedPrompt() {
           return <DialogController>{() => <a href="#open">Open</a>}</DialogController>;
@@ -353,7 +353,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-        import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+        import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
         export function ConditionalPrompt({ visible }) {
           return (
@@ -369,7 +369,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-        import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+        import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
         export function InputPrompt() {
           return <DialogController>{() => <input type="button" />}</DialogController>;
@@ -379,7 +379,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-        import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+        import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
         export function DeletePrompt() {
           return (
@@ -398,7 +398,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-        import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+        import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
         export function DeletePrompt() {
           return (
@@ -419,7 +419,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-          import { DialogController } from "@/src/components/design-system/DialogController/DialogController";
+          import { DialogController } from "@/src/components/design-system/DialogController/DialogController.pure";
 
           export function DeletePrompt() {
             return (
@@ -440,7 +440,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
     },
     {
       code: `
-          import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController";
+          import { ConfirmationDialogController } from "@/src/components/design-system/ConfirmationDialogController/ConfirmationDialogController.pure";
 
         export function ArchiveButton({ children }) {
           return (
@@ -638,7 +638,7 @@ ruleTester.run("no-abstracted-overlay-trigger", rule, {
           DropdownMenu,
           DropdownMenuContent,
           DropdownMenuTrigger,
-        } from "@/src/components/ui/dropdown-menu";
+        } from "@/src/components/ui/dropdown-menu.pure";
 
         export const ActionsMenu = forwardRef(() => {
           return (

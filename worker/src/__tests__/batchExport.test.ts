@@ -3320,6 +3320,80 @@ describe("batch export test suite", () => {
       expect(rows[0].CSAT).toEqual([1]);
       expect(rows[0].sentiment).toEqual(["positive"]);
     });
+
+    it("filters the events export on a score at either level, and on a trace score at trace level only", async () => {
+      const { projectId } = await createOrgProjectAndApiKey();
+      const now = Date.now() * 1000;
+
+      const [obsHigh, obsLow, traceHigh] = [
+        "obs-high",
+        "obs-low",
+        "trace-high",
+      ].map((name) =>
+        createEvent({
+          project_id: projectId,
+          trace_id: randomUUID(),
+          type: "SPAN",
+          name,
+          start_time: now,
+        }),
+      );
+      await createEventsCh([obsHigh, obsLow, traceHigh]);
+
+      // Two observation-level scores and one trace-level score, all "quality".
+      await createScoresCh([
+        createTraceScore({
+          project_id: projectId,
+          trace_id: obsHigh.trace_id,
+          observation_id: obsHigh.span_id,
+          name: "quality",
+          value: 0.9,
+          data_type: "NUMERIC",
+        }),
+        createTraceScore({
+          project_id: projectId,
+          trace_id: obsLow.trace_id,
+          observation_id: obsLow.span_id,
+          name: "quality",
+          value: 0.1,
+          data_type: "NUMERIC",
+        }),
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceHigh.trace_id,
+          observation_id: null,
+          name: "quality",
+          value: 0.9,
+          data_type: "NUMERIC",
+        }),
+      ]);
+
+      const exportedNames = async (column: string) => {
+        const stream = await getEventsStream({
+          projectId,
+          cutoffCreatedAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+          filter: [
+            {
+              type: "numberObject",
+              column,
+              key: "quality",
+              operator: ">",
+              value: 0.5,
+            },
+          ],
+        });
+        const names: string[] = [];
+        for await (const row of stream) names.push(row.name);
+        return names.sort();
+      };
+
+      expect(await exportedNames("scores_avg")).toEqual([
+        "obs-high",
+        "trace-high",
+      ]);
+      expect(await exportedNames("trace_scores_avg")).toEqual(["trace-high"]);
+    });
+
     it("should export events with filters", async () => {
       const { projectId } = await createOrgProjectAndApiKey();
 

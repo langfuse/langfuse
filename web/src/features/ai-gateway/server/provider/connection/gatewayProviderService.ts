@@ -22,6 +22,8 @@ import {
 } from "@langfuse/shared/src/server";
 import { getDisplaySecretKey } from "@langfuse/shared/src/server/auth/apiKeys";
 import { GatewayApiKeyRepository } from "@/src/features/ai-gateway/server/apiKey/gatewayApiKeyRepository";
+import { GatewayModelAccessPolicyRepository } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyRepository";
+import { GatewayModelAccessPolicyService } from "@/src/features/ai-gateway/server/modelAccess/gatewayModelAccessPolicyService";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
 import { GATEWAY_CONNECTION_NAME_ERRORS } from "@/src/features/ai-gateway/constants/gatewayConnection";
@@ -39,6 +41,17 @@ import {
   getGatewayProviderDefinition,
   getGatewayUpstream,
 } from "@/src/features/ai-gateway/server/provider/registry";
+import {
+  alibabaCloudModelsUrl,
+  GatewayAlibabaCloudConfigSchema,
+  isSuccessfulAlibabaCloudModelList,
+} from "@/src/features/ai-gateway/server/provider/alibabaCloud";
+import {
+  encodeGatewayAzureCredential,
+  getGatewayAzureAccessToken,
+  rethrowAzureEntraValidationError,
+  toGatewayAzureDisplaySecret,
+} from "@/src/features/ai-gateway/server/provider/azure";
 import {
   assumeGatewayBedrockRoleCredentials,
   encodeBedrockCredential,
@@ -237,19 +250,35 @@ export class GatewayProviderService {
     });
     let connection;
     try {
-      connection = await this.repository.createConnection({
-        organizationId: params.organizationId,
-        name,
-        provider: params.provider,
-        encryptedCredential: encrypt(
-          toStoredCredential(params.provider, params.credential),
-        ),
-        displaySecret: toDisplaySecret(params.provider, params.credential),
-        externalId: externalId ?? null,
-        config,
-        ...toStoredEndpoint(endpoint),
-        createdById: params.session.user.id,
-        status: "ENABLED",
+      connection = await this.prisma.$transaction(async (tx) => {
+        const existingConnectionCount = await tx.gatewayAiConnection.count({
+          where: { organizationId: params.organizationId },
+        });
+        const created = await this.repository.createConnection(
+          {
+            organizationId: params.organizationId,
+            name,
+            provider: params.provider,
+            encryptedCredential: encrypt(
+              toStoredCredential(params.provider, params.credential),
+            ),
+            displaySecret: toDisplaySecret(params.provider, params.credential),
+            externalId: externalId ?? null,
+            config,
+            ...toStoredEndpoint(endpoint),
+            createdById: params.session.user.id,
+            status: "ENABLED",
+          },
+          tx,
+        );
+        await new GatewayModelAccessPolicyService(
+          this.prisma,
+        ).ensureDefaultPolicyForNewConnection(tx, {
+          organizationId: params.organizationId,
+          existingConnectionCount,
+          userId: params.session.user.id,
+        });
+        return created;
       });
     } catch (error) {
       rethrowConnectionMutationError(error);
@@ -368,6 +397,13 @@ export class GatewayProviderService {
         );
         if (name !== undefined) {
           await this.apiKeyRepository.renameConnectionInModelPatterns(tx, {
+            organizationId: params.organizationId,
+            previousName: existing.name,
+            name,
+          });
+          await new GatewayModelAccessPolicyRepository(
+            tx,
+          ).renameConnectionInModelPatterns(tx, {
             organizationId: params.organizationId,
             previousName: existing.name,
             name,
@@ -496,46 +532,6 @@ export class GatewayProviderService {
     }
   }
 
-  async updateAllowedModels(params: {
-    organizationId: string;
-    id: string;
-    allowedModels: string[] | null;
-    expectedUpdatedAt: Date;
-    session: OrgAuthedContext["session"];
-  }) {
-    const existing = await this.get({
-      organizationId: params.organizationId,
-      id: params.id,
-    });
-    const updated = await this.repository.updateAllowedModels({
-      organizationId: params.organizationId,
-      id: params.id,
-      expectedUpdatedAt: params.expectedUpdatedAt,
-      allowedModels:
-        params.allowedModels === null
-          ? null
-          : [...new Set(params.allowedModels)],
-    });
-    if (!updated) {
-      throw new LangfuseConflictError(
-        "Model access changed while this page was open. Reload and try again.",
-      );
-    }
-    await invalidateGatewayResolveCacheForOrganization(params.organizationId);
-    await auditLog(
-      {
-        session: params.session,
-        resourceType: "gatewayAiConnection",
-        resourceId: params.id,
-        action: "update",
-        before: existing,
-        after: updated,
-      },
-      this.prisma,
-    );
-    return updated;
-  }
-
   async testModel(params: {
     organizationId: string;
     id: string;
@@ -548,10 +544,12 @@ export class GatewayProviderService {
     if (!connection) throw new LangfuseNotFoundError("Provider connection");
     const provider = connection.provider as GatewayProviderName;
     // Vercel's catalog says whether a model is a decision model, which serves
-    // only Decisions, and Azure's which formats a deployment serves, so only
-    // their test routes depend on the catalog.
+    // only Decisions, Azure's which formats a deployment serves, and Alibaba
+    // Cloud's whether a model is an embedding model.
     const catalog =
-      provider === "VERCEL" || provider === "AZURE"
+      provider === "VERCEL" ||
+      provider === "AZURE" ||
+      provider === "ALIBABA_CLOUD"
         ? await this.modelCatalogService.getModelCatalog({
             organizationId: params.organizationId,
             connectionId: connection.id,
@@ -580,15 +578,9 @@ export class GatewayProviderService {
     if (existing.customModels.some(({ id }) => id === params.model)) {
       return existing;
     }
-    // A connection restricted to some models would otherwise list the new model disabled.
-    const allowedModels =
-      existing.allowedModels === null
-        ? null
-        : [...new Set([...existing.allowedModels, params.model])];
     return this.saveCustomModels({
       ...params,
       existing,
-      allowedModels,
       customModels: [...existing.customModels, { id: params.model }],
     });
   }
@@ -598,14 +590,12 @@ export class GatewayProviderService {
       organizationId: params.organizationId,
       id: params.id,
     });
-    const allowedModels =
-      existing.allowedModels === null
-        ? null
-        : existing.allowedModels.filter((model) => model !== params.model);
+    if (!existing.customModels.some(({ id }) => id === params.model)) {
+      return existing;
+    }
     return this.saveCustomModels({
       ...params,
       existing,
-      allowedModels,
       customModels: existing.customModels.filter(
         ({ id }) => id !== params.model,
       ),
@@ -615,15 +605,13 @@ export class GatewayProviderService {
   private async saveCustomModels(
     params: CustomModelChange & {
       existing: Awaited<ReturnType<GatewayProviderService["get"]>>;
-      allowedModels: string[] | null;
       customModels: GatewayCustomModel[];
     },
   ) {
-    const updated = await this.repository.updateAllowedModels({
+    const updated = await this.repository.updateCustomModels({
       organizationId: params.organizationId,
       id: params.id,
       expectedUpdatedAt: params.expectedUpdatedAt,
-      allowedModels: params.allowedModels,
       customModels: params.customModels,
     });
     if (!updated) {
@@ -697,6 +685,16 @@ function parseConnectionConfig(
     if (!parsed.success) {
       throw new InvalidRequestError(
         "Google Vertex AI connections need a location",
+      );
+    }
+    return parsed.data;
+  }
+  if (provider === "ALIBABA_CLOUD") {
+    const parsed = GatewayAlibabaCloudConfigSchema.safeParse(config);
+    if (!parsed.success) {
+      throw new InvalidRequestError(
+        parsed.error.issues[0]?.message ??
+          "Alibaba Cloud connections need a valid region",
       );
     }
     return parsed.data;
@@ -799,19 +797,24 @@ function toStoredCredential(provider: GatewayProvider, credential: string) {
   if (provider === "BEDROCK") {
     return encodeBedrockCredential(credential);
   }
+  if (provider === "AZURE") {
+    return encodeGatewayAzureCredential(credential);
+  }
   if (provider === "VERTEX") {
     return JSON.stringify(parseVertexServiceAccountKey(credential));
   }
   return credential;
 }
 
-// A service account key's private key must not be shown even in part, so
-// Vertex AI connections show the service account instead. Bedrock IAM role
-// connections display the role ARN.
+// A service account key's private key or Entra client secret must not be shown
+// even in part, so those connections display their non-secret identity instead.
 function toDisplaySecret(provider: GatewayProvider, credential: string) {
   if (provider === "BEDROCK") {
     const iamRole = parseBedrockIamRole(credential);
     if (iamRole) return iamRole.roleArn;
+  }
+  if (provider === "AZURE") {
+    return toGatewayAzureDisplaySecret(credential);
   }
   return provider === "VERTEX"
     ? parseVertexServiceAccountKey(credential).client_email
@@ -906,8 +909,8 @@ async function validateGatewayCredential(
     return { modelListingDenied: result.modelListingDenied ?? false };
   }
 
-  // Azure lists models for any valid resource key, whichever models the
-  // resource has deployed.
+  // Azure lists models for any valid resource key or Entra ID bearer token,
+  // whichever models the resource has deployed.
   if (params.provider === "AZURE") {
     const { baseUrl } = getGatewayUpstream({
       provider: "AZURE",
@@ -916,9 +919,19 @@ async function validateGatewayCredential(
       baseURL: params.baseURL,
       credential: params.credential,
     });
+    let bearerToken: string;
+    try {
+      bearerToken = await getGatewayAzureAccessToken({
+        credential: params.credential,
+        baseURL: params.baseURL,
+        forceRefresh: true,
+      });
+    } catch (error) {
+      rethrowAzureEntraValidationError(error);
+    }
     return checkCredentialEndpoint({
       url: new URL(`${baseUrl}/models`),
-      credential: params.credential,
+      credential: bearerToken,
       baseURL: params.baseURL,
       extraHeaders: params.extraHeaders,
     });
@@ -946,6 +959,22 @@ async function validateGatewayCredential(
       );
     }
     return { modelListingDenied: false };
+  }
+  // Listing one model proves the API key matches the selected region and
+  // workspace without depending on quota for a specific model.
+  if (params.provider === "ALIBABA_CLOUD") {
+    const url = alibabaCloudModelsUrl(
+      GatewayAlibabaCloudConfigSchema.parse(params.config),
+    );
+    url.searchParams.set("page_no", "1");
+    url.searchParams.set("page_size", "1");
+    return checkCredentialEndpoint({
+      url,
+      credential: params.credential,
+      baseURL: null,
+      extraHeaders: null,
+      usable: isSuccessfulAlibabaCloudModelList,
+    });
   }
 
   const definition = getGatewayProviderDefinition(params.provider);

@@ -187,7 +187,13 @@ describe("Topics tRPC access", () => {
     // that needs it. Inputs carry only projectId: the check must run before any handler work.
     const mutations = topicsProcedures("mutation");
     expect(mutations).toEqual(
-      expect.arrayContaining(["saveRule", "startAnalysis", "startRuleSetup"]),
+      expect.arrayContaining([
+        "saveRule",
+        "startAnalysis",
+        "startRuleSetup",
+        "deleteRule",
+        "deleteAnalysis",
+      ]),
     );
     for (const name of [...mutations, "costEstimate"])
       await expect(
@@ -195,6 +201,12 @@ describe("Topics tRPC access", () => {
           name
         ]!({ projectId }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      viewer.deleteRule({ projectId, id: a.ruleId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      viewer.deleteAnalysis({ projectId, id: a.executionId }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
 
     expect(
       await prisma.evaluator.count({ where: { projectId, type: "FACET" } }),
@@ -202,6 +214,10 @@ describe("Topics tRPC access", () => {
     expect(
       await prisma.topicConfig.findUniqueOrThrow({ where: { projectId } }),
     ).toMatchObject({ enabled: false });
+    expect(await getTopicRule(projectId, a.ruleId)).not.toBeNull();
+    expect(
+      await prisma.batchAction.findUnique({ where: { id: a.executionId } }),
+    ).not.toBeNull();
 
     // Positive control: MEMBER holds topics:CUD.
     const member = caller(userId, [[a.orgId, a.projectId, "MEMBER"]]);
@@ -343,9 +359,19 @@ describe("Topics tRPC access", () => {
           }),
         ).rejects.toThrow("Facet not found in this project."),
       saveRule: async () => {
+        // Topics is off in this fixture, so creating is refused before facets are read.
         await expect(
           admin.saveRule({
             projectId,
+            name: "Foreign facet",
+            filter: [],
+            facetIds: [b.facetId],
+          }),
+        ).rejects.toThrow("Turn on Topics in Settings to create live maps.");
+        await expect(
+          admin.saveRule({
+            projectId,
+            id: a.ruleId,
             name: "Foreign facet",
             filter: [],
             facetIds: [b.facetId],
@@ -365,6 +391,14 @@ describe("Topics tRPC access", () => {
         expect(
           admin.setRuleEnabled({ projectId, id: b.ruleId, enabled: false }),
         ).rejects.toMatchObject(ruleNotInProject),
+      deleteRule: () =>
+        expect(
+          admin.deleteRule({ projectId, id: b.ruleId }),
+        ).rejects.toMatchObject(ruleNotInProject),
+      deleteAnalysis: () =>
+        expect(
+          admin.deleteAnalysis({ projectId, id: b.executionId }),
+        ).rejects.toMatchObject(notFound),
       saveSetup: () =>
         expect(
           admin.saveSetup({
@@ -444,6 +478,16 @@ describe("Topics tRPC access", () => {
         expect(
           admin.mapMatches({ projectId, runId: b.runId, filter: [] }),
         ).rejects.toMatchObject(notFound),
+      applyFacetUpdates: () =>
+        expect(
+          admin.applyFacetUpdates({
+            projectId,
+            facetIds: [b.facetId],
+            mode: "going_forward",
+          }),
+        ).rejects.toThrow(
+          "Only built-in facets with an available update can be updated.",
+        ),
     };
     // Inputs that name nothing outside the project itself.
     const projectOnly = [
@@ -458,6 +502,7 @@ describe("Topics tRPC access", () => {
       "setupTraceCounts",
       "setupTraceNames",
       "ruleMapCosts",
+      "facetUpdates",
       // Resolves LLM providers in the project; see the connection test below.
       "testModelSettings",
     ];
@@ -485,6 +530,9 @@ describe("Topics tRPC access", () => {
         where: { projectId: b.projectId },
       }),
     ).toBe(bRunsBefore);
+    expect(
+      await prisma.batchAction.findUnique({ where: { id: b.executionId } }),
+    ).not.toBeNull();
   });
 
   it("rejects a one-off scan filter that a live scan could not save", async () => {
@@ -524,6 +572,16 @@ describe("Topics tRPC access", () => {
         ruleId: randomUUID(),
       }),
     ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      memberOfA.deleteRule({ projectId: b.projectId, id: b.ruleId }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(
+      memberOfA.deleteAnalysis({ projectId: b.projectId, id: b.executionId }),
+    ).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(await getTopicRule(b.projectId, b.ruleId)).not.toBeNull();
+    expect(
+      await prisma.batchAction.findUnique({ where: { id: b.executionId } }),
+    ).not.toBeNull();
   });
 
   it("resolves LLM connections by provider within the project, then its organization", async () => {

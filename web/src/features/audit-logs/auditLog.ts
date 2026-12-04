@@ -73,7 +73,9 @@ type AuditableResource =
   | "gatewayAiConnection"
   | "gatewaySpendLimit"
   | "gatewayGuardrail"
+  | "gatewayModelAccessPolicy"
   | "topicConfig"
+  | "group"
   | "supportAccess"
   // legacy resources
   | "membership";

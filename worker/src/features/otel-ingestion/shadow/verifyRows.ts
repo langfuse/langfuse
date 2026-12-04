@@ -1,12 +1,14 @@
 import { PreparedEvent } from "@langfuse/native";
 import {
   logger,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
   recordIncrement,
   TupleParam,
 } from "@langfuse/shared/src/server";
 import { classifyJobFailure } from "../../../queues/jobFailureReason";
 import { PeriodicRunner } from "../../../utils/PeriodicRunner";
+import { storedValueMismatchRule, SHADOW_VALUE_BYTES } from "./overflow";
 
 export type ShadowRowKey = {
   traceId: string;
@@ -46,9 +48,32 @@ type Comparison = {
   missing_ts: number;
   missing_rust: number;
   different: number;
+  matchedRules: string[];
   changedColumns: string[];
   exampleSpanIds: string[];
   readError?: string;
+};
+
+/** The columns whose differences a verifier rule can explain. */
+const EXPLAINABLE_COLUMNS = ["input", "output", "metadata_values"] as const;
+type ExplainableColumn = (typeof EXPLAINABLE_COLUMNS)[number];
+
+/** A changed column a rule may explain. The hashes identify the exact stored values seen by the comparison read. */
+type ChangedValue = [
+  column: ExplainableColumn,
+  tsHash: string,
+  rustHash: string,
+];
+type StoredDifference = [
+  id: RowId,
+  columns: string[],
+  explainable: ChangedValue[],
+];
+type StoredComparison = Omit<
+  Comparison,
+  "different" | "changedColumns" | "matchedRules"
+> & {
+  differences: StoredDifference[];
 };
 
 const METRIC = "langfuse.ingestion.otel.shadow.rows";
@@ -62,6 +87,7 @@ const SETTLE_MS = 20_000;
 const FIELD_BYTES = 100_000;
 const ID_FIELDS_PER_READ = 4;
 const READ_TIMEOUT_S = 60;
+const MAX_RULE_VALUES = 64;
 /**
  * A batch is sampled only while fewer rows than this wait to be compared, so
  * sampling slows down to what the comparison keeps up with.
@@ -208,7 +234,9 @@ function takeSettled(now: number): Sample[] {
  * names in one more. A full parameter starts the next one, and a full read
  * starts the next read, so a large file's rows can span several reads.
  */
-function packRowsIntoReads(samples: Sample[]): Read[] {
+function packRowsIntoReads(
+  samples: Pick<Sample, "fileKey" | "rows">[],
+): Read[] {
   const reads: Read[] = [];
   let read: Read = { idFields: [[]], fileKeys: [] };
   let idBytes = 0;
@@ -275,14 +303,25 @@ const inWantedGranules = `(project_id, toStartOfMinute(start_time), xxHash32(tra
 /** Exactly the wanted rows. An id starts with its file's position in {files}. */
 const isWantedRow = `(indexOf({files: Array(String)}, blob_storage_file_path), project_id, trace_id, span_id, start_time) IN ids`;
 
+const storedRowId = `(project_id, trace_id, span_id, toString(start_time, 'UTC'))`;
+const valueKey = (file: string, id: RowId, side: string, hash: string) =>
+  JSON.stringify([file, ...id, side, hash]);
+
 /** The wanted rows one table stores, each with its column hashes. */
 const storedRows = (side: "ts" | "rust", table: string) => `
     SELECT '${side}' AS side, blob_storage_file_path AS file,
-      trace_id, span_id, start_time, event_ts,
+      project_id, trace_id, span_id, start_time, event_ts,
       ${columnHashes} AS hashes
     FROM ${table}
     WHERE ${inWantedGranules}
       AND ${isWantedRow}`;
+
+const wantedIds = (idFields: number) =>
+  `arrayConcat(${Array.from(
+    { length: idFields },
+    (_, field) =>
+      `{ids${field}: Array(Tuple(UInt64, String, String, String, DateTime64(6, 'UTC')))}`,
+  ).join(", ")}) AS ids`;
 
 /**
  * Reads the given rows of many files from both tables in one pass and returns
@@ -298,19 +337,14 @@ const storedRows = (side: "ts" | "rust", table: string) => `
  * values for the same row.
  */
 const query = (idFields: number) => `
-WITH
-  arrayConcat(${Array.from(
-    { length: idFields },
-    (_, field) =>
-      `{ids${field}: Array(Tuple(UInt64, String, String, String, DateTime64(6, 'UTC')))}`,
-  ).join(", ")}) AS ids,
+WITH ${wantedIds(idFields)},
   ts_stored AS (${storedRows("ts", "events_full")}
   ),
   rust_stored AS (${storedRows("rust", "events_native_test")}
   ),
   paired AS (
     SELECT
-      file, trace_id, span_id, start_time,
+      file, project_id, trace_id, span_id, start_time,
       countIf(side = 'ts') AS ts_rows,
       countIf(side = 'rust') AS rust_rows,
       argMaxIf(hashes, event_ts, side = 'ts') AS ts,
@@ -318,16 +352,20 @@ WITH
       if(ts_rows > 0 AND rust_rows > 0,
          arrayFilter(name -> ts[name] != rust[name], mapKeys(ts)), []) AS changed
     FROM (SELECT * FROM ts_stored UNION ALL SELECT * FROM rust_stored)
-    GROUP BY file, trace_id, span_id, start_time
+    GROUP BY file, project_id, trace_id, span_id, start_time
   )
 SELECT
   file,
   toUInt32(count()) AS found,
   toUInt32(countIf(ts_rows = 0)) AS missing_ts,
   toUInt32(countIf(rust_rows = 0)) AS missing_rust,
-  toUInt32(countIf(notEmpty(changed))) AS different,
-  groupUniqArrayArray(changed) AS changedColumns,
-  groupArrayIf(3)(span_id, ts_rows = 0 OR rust_rows = 0 OR notEmpty(changed)) AS exampleSpanIds
+  groupArrayIf(3)(span_id, ts_rows = 0 OR rust_rows = 0) AS exampleSpanIds,
+  groupArrayIf((${storedRowId}, changed,
+      arrayMap(name -> (name, toString(ts[name]), toString(rust[name])),
+               arrayFilter(name -> has(changed, name)
+                 AND (name != 'metadata_values' OR NOT has(changed, 'metadata_names')),
+                 [${EXPLAINABLE_COLUMNS.map((name) => `'${name}'`).join(", ")}]))),
+    notEmpty(changed)) AS differences
 FROM paired
 GROUP BY file`;
 
@@ -337,42 +375,196 @@ const nothingFound = (file: string): Comparison => ({
   missing_ts: 0,
   missing_rust: 0,
   different: 0,
+  matchedRules: [],
   changedColumns: [],
   exampleSpanIds: [],
 });
 
-/** Run one read. A failed read answers for each of its files with the failure class. */
-async function compare({ idFields, fileKeys }: Read): Promise<Comparison[]> {
+function queryRows<T>({ idFields, fileKeys }: Read, sql: string) {
+  return queryClickhouse<T>({
+    query: sql,
+    params: {
+      ...Object.fromEntries(
+        idFields.map((ids, field) => [
+          `ids${field}`,
+          ids.map((id) => new TupleParam(id)),
+        ]),
+      ),
+      files: fileKeys,
+    },
+    useMultipartParamsAuto: true,
+    // Read where the rows were written, before replicas catch up.
+    preferredClickhouseService: "ReadWrite",
+    // The client waits longer than the server limit, so that limit is what ends a slow read.
+    clickhouseConfigs: { request_timeout: (READ_TIMEOUT_S + 10) * 1000 },
+    clickhouseSettings: {
+      enable_named_columns_in_function_tuple: 1,
+      // Columns ClickHouse derives follow from the compared ones.
+      asterisk_include_alias_columns: 0,
+      asterisk_include_materialized_columns: 0,
+      max_threads: 2,
+      max_execution_time: READ_TIMEOUT_S,
+      timeout_overflow_mode: "throw",
+    },
+  });
+}
+
+/** The changed columns a rule may explain, up to the number the follow-up reads cover. */
+function selectRuleCandidates(files: StoredComparison[]) {
+  return files
+    .flatMap(({ file, differences }) =>
+      differences.flatMap(([id, , explainable]) =>
+        explainable.map((value) => ({ file, id, value })),
+      ),
+    )
+    .slice(0, MAX_RULE_VALUES);
+}
+
+/** What both tables store in one column of the given rows, each value up to a size limit. */
+async function readCandidateValues(
+  read: Read,
+  column: ExplainableColumn,
+  bytesPerValue: number,
+) {
+  // An empty array skips the rule. Count metadata strings and their array offsets
+  // against the budget, and keep invalid UTF-8 from being replaced during transport.
+  const boundedValues =
+    column === "metadata_values"
+      ? `if(length(metadata_names) = length(metadata_values)
+          AND byteSize(metadata_values) <= ${bytesPerValue}
+          AND arrayAll(v -> isValidUTF8(v), metadata_values), metadata_values, [])`
+      : `if(length(${column}) <= ${bytesPerValue}, [${column}], [])`;
+  const select = (side: "ts" | "rust", table: string) => `
+    SELECT '${side}' AS side, blob_storage_file_path AS file, ${storedRowId} AS id,
+      argMax((toString(sipHash64(tuple(${column}))), ${boundedValues}), event_ts) AS stored
+    FROM ${table}
+    WHERE ${inWantedGranules} AND ${isWantedRow}
+    GROUP BY blob_storage_file_path, project_id, trace_id, span_id, start_time`;
+  const values = await queryRows<{
+    file: string;
+    id: RowId;
+    side: string;
+    stored: [string, string[]];
+  }>(
+    read,
+    `WITH ${wantedIds(read.idFields.length)}
+        ${select("ts", "events_full")} UNION ALL ${select("rust", "events_native_test")}`,
+  );
+  return new Map<string, string[]>(
+    values.map(({ file, id, side, stored: [hash, value] }) => [
+      valueKey(file, id, side, hash),
+      value,
+    ]),
+  );
+}
+
+/** Explain a column only when a rule accounts for every changed string in it. */
+async function explainDifferences(files: StoredComparison[]) {
+  const candidates = selectRuleCandidates(files);
+  const explained = new Map<ChangedValue, string[]>();
+  if (candidates.length === 0) return explained;
+  // Split the payload budget equally across both copies of each column.
+  const bytesPerValue = Math.floor(
+    SHADOW_VALUE_BYTES / (2 * candidates.length),
+  );
+  // Each differing metadata entry uses one native check, just like an input or output.
+  let remainingChecks = MAX_RULE_VALUES;
+
+  async function matchValues(
+    left: string[],
+    right: string[],
+    row: {
+      fileKey: string;
+      traceId: string;
+      spanId: string;
+      column: ExplainableColumn;
+    },
+  ) {
+    if (left.length !== right.length) return [];
+    const rules: string[] = [];
+    for (const [index, ts] of left.entries()) {
+      const rust = right[index];
+      if (ts === rust) continue;
+      if (remainingChecks === 0) return [];
+      remainingChecks--;
+      const rule = await storedValueMismatchRule(ts, rust, row);
+      if (!rule) return [];
+      rules.push(rule);
+    }
+    return rules;
+  }
+
   try {
-    return await queryClickhouse<Comparison>({
-      query: query(idFields.length),
-      params: {
-        ...Object.fromEntries(
-          idFields.map((ids, field) => [
-            `ids${field}`,
-            ids.map((id) => new TupleParam(id)),
-          ]),
-        ),
-        files: fileKeys,
-      },
-      useMultipartParamsAuto: true,
-      // Read where the rows were written, before replicas catch up.
-      preferredClickhouseService: "ReadWrite",
-      // The client waits longer than the server limit, so that limit is what ends a slow read.
-      clickhouseConfigs: { request_timeout: (READ_TIMEOUT_S + 10) * 1000 },
-      clickhouseSettings: {
-        enable_named_columns_in_function_tuple: 1,
-        // Columns ClickHouse derives follow from the compared ones.
-        asterisk_include_alias_columns: 0,
-        asterisk_include_materialized_columns: 0,
-        max_threads: 2,
-        max_execution_time: READ_TIMEOUT_S,
-        timeout_overflow_mode: "throw",
-      },
+    for (const column of EXPLAINABLE_COLUMNS) {
+      const ofColumn = candidates.filter(({ value }) => value[0] === column);
+      const [read] = packRowsIntoReads(
+        ofColumn.map(({ file, id }) => ({ fileKey: file, rows: [id] })),
+      );
+      if (!read) continue;
+      const values = await readCandidateValues(read, column, bytesPerValue);
+      for (const { file, id, value } of ofColumn) {
+        const [, tsHash, rustHash] = value;
+        const ts = values.get(valueKey(file, id, "ts", tsHash));
+        const rust = values.get(valueKey(file, id, "rust", rustHash));
+        if (ts && rust) {
+          const rules = await matchValues(ts, rust, {
+            fileKey: file,
+            traceId: id[1],
+            spanId: id[2],
+            column,
+          });
+          if (rules.length > 0) explained.set(value, rules);
+        }
+      }
+    }
+  } catch (error) {
+    logger.warn("OTEL shadow value comparison unavailable", {
+      reason: classifyJobFailure(error),
     });
+  }
+  return explained;
+}
+
+function summarizeComparison(
+  { differences, ...counts }: StoredComparison,
+  explained: Map<ChangedValue, string[]>,
+): Comparison {
+  const summary: Comparison = {
+    ...counts,
+    different: 0,
+    matchedRules: [],
+    changedColumns: [],
+  };
+  for (const [id, columns, explainable] of differences) {
+    const explainedColumns = new Set<string>();
+    for (const value of explainable) {
+      const rules = explained.get(value);
+      if (rules) {
+        summary.matchedRules.push(...rules);
+        explainedColumns.add(value[0]);
+      }
+    }
+    const remaining = columns.filter((name) => !explainedColumns.has(name));
+    if (remaining.length > 0) {
+      summary.different++;
+      summary.changedColumns.push(...remaining);
+      if (summary.exampleSpanIds.length < 3) summary.exampleSpanIds.push(id[2]);
+    }
+  }
+  return summary;
+}
+
+async function compare(read: Read): Promise<Comparison[]> {
+  try {
+    const files = await queryRows<StoredComparison>(
+      read,
+      query(read.idFields.length),
+    );
+    const explained = await explainDifferences(files);
+    return files.map((file) => summarizeComparison(file, explained));
   } catch (error) {
     const readError = classifyJobFailure(error);
-    return fileKeys.map((file) => ({ ...nothingFound(file), readError }));
+    return read.fileKeys.map((file) => ({ ...nothingFound(file), readError }));
   }
 }
 
@@ -397,6 +589,7 @@ function totalsByFile(found: Comparison[]): Map<string, Comparison> {
       missing_ts: total.missing_ts + read.missing_ts,
       missing_rust: total.missing_rust + read.missing_rust,
       different: total.different + read.different,
+      matchedRules: total.matchedRules.concat(read.matchedRules),
       changedColumns: total.changedColumns.concat(read.changedColumns),
       exampleSpanIds: total.exampleSpanIds.concat(read.exampleSpanIds),
       readError: total.readError ?? read.readError,
@@ -426,6 +619,11 @@ function reportFile(
   const changedColumns = [...new Set(total.changedColumns)];
   for (const column of changedColumns) {
     recordIncrement(`${METRIC}.changed_column`, 1, { column });
+  }
+  if (total.matchedRules.length > 0) {
+    const rules: Record<string, number> = {};
+    for (const rule of total.matchedRules) rules[rule] = (rules[rule] ?? 0) + 1;
+    logger.info("OTEL shadow differences explained", { fileKey, rules });
   }
   if (unmatched > 0) {
     logger.warn("OTEL shadow rows differ", {

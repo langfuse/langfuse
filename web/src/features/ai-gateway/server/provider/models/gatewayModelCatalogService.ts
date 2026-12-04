@@ -10,6 +10,7 @@ import {
 import { decrypt } from "@langfuse/shared/encryption";
 import {
   decryptAndParseExtraHeaders,
+  findOrganizationModelPrices,
   logger,
   redis as defaultRedis,
   safeMultiDel,
@@ -218,6 +219,16 @@ export class GatewayModelCatalogService {
     });
   }
 
+  getModelPrices(params: {
+    organizationId: string;
+    models: readonly string[];
+  }) {
+    return findOrganizationModelPrices({
+      ...params,
+      prismaClient: this.prisma,
+    });
+  }
+
   async clearModelCache(organizationId: string, connectionId: string) {
     if (!this.redis) return;
     try {
@@ -319,27 +330,27 @@ export class GatewayModelCatalogService {
 
   /**
    * Read-only roles reach the provider at most once per refresh window, even when discovery fails,
-   * because a failure keeps the connection ENABLED and is not cached. Otherwise they see the allowlist.
+   * because a failure keeps the connection ENABLED and is not cached. Otherwise they see custom models.
    */
   private async discoverModelsReadOnly(
     connection: ConnectionWithCredential,
     params: CatalogRefreshParams,
   ): Promise<ModelCatalogRefreshResult> {
-    const allowedModels = {
+    const fallbackModels = {
       connectionId: connection.id,
       success: true as const,
-      models: (connection.allowedModels ?? []).map((id) =>
+      models: connection.customModels.map(({ id }) =>
         toCatalogEntry(connection.provider as GatewayProviderName, id),
       ),
       catalogUnavailable: true,
     };
     if (!(await this.claimRefresh(params.organizationId, connection.id))) {
-      return allowedModels;
+      return fallbackModels;
     }
     const result = await this.discoverModels(connection, params);
     if (result.success) return result;
     logDiscoveryFailure(params, result.error);
-    return allowedModels;
+    return fallbackModels;
   }
 
   private async refreshInBackground(params: CatalogRefreshParams) {

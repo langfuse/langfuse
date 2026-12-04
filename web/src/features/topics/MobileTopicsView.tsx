@@ -2,7 +2,7 @@ import { useContext, useMemo, useState, type ComponentProps } from "react";
 import { type FilterState } from "@langfuse/shared";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { Tabs } from "@/src/components/design-system/Tabs/Tabs";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import {
   type Facet,
   type UseTopicTraces,
@@ -10,7 +10,12 @@ import {
   topicTracesHref,
   useTracesWithSelection,
 } from "./facet-topics";
-import { filterTopicTraces, pickedTopicFilters } from "./topic-trace-filters";
+import {
+  filterTopicTraces,
+  partitionTopicTraceFilters,
+  pickedTopicFilters,
+  topicTracingFilters,
+} from "./topic-trace-filters";
 import { TopicMobileList } from "./TopicMobileList";
 import { TopicsEmptyActions } from "./TopicsEmptyActions";
 import { type TopicsActions } from "./prepare-topics-actions";
@@ -24,8 +29,8 @@ import { type MobileTopicsVisualization } from "./TopicsResultsViewSelect";
 import { useTopicsCapture } from "./useTopicsCapture";
 
 const VISUALIZATIONS = [
-  { value: "treemap", label: "Treemap" },
   { value: "map", label: "Scatter" },
+  { value: "treemap", label: "Treemap" },
 ] as const;
 
 type MobileTopicsViewProps = {
@@ -111,18 +116,28 @@ export function MobileTopicsView({
         : new Set<string>(JSON.parse(matchingTraceKey)),
     [matchingTraceKey],
   );
-  // Only a plain topic selection maps to the tracing filter; analysis snapshots have their own topics.
-  const isAnalysis = Boolean(useContext(FacetTraceSource)?.analysisId);
+  const traceSource = useContext(FacetTraceSource);
+  // Mobile lists the active facet only, so sibling-facet filters stay out of the link too.
+  const isAnalysis = Boolean(traceSource?.analysisId);
+  const { activeFacetFilters, traceFieldFilters } = partitionTopicTraceFilters(
+    filters,
+    facet,
+    [facet],
+  );
+  const tracingFilters = isAnalysis
+    ? undefined
+    : topicTracingFilters(
+        [...activeFacetFilters, ...traceFieldFilters],
+        searchQuery,
+        facet,
+        [facet],
+        { assignedOnly: !showUnassigned },
+      );
   const tracingHref = topicTracesHref(
     projectId,
-    visible,
     isV4,
-    selectedTopic &&
-      selectedTopic.id !== UNASSIGNED_TOPIC_ID &&
-      !searchQuery &&
-      !isAnalysis
-      ? { facet, topicId: selectedTopic.id }
-      : undefined,
+    tracingFilters ? { facet, filters: tracingFilters } : undefined,
+    traceSource?.defaultToRootObservations,
   );
 
   function showAllTraces() {

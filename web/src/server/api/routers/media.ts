@@ -15,7 +15,7 @@ import type {
 
 import { createExternalMediaStorageService } from "@/src/ee/features/external-media-storage/server/service";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
-import { InvalidRequestError } from "@langfuse/shared";
+import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { getMediaDownloadUrl, logger } from "@langfuse/shared/src/server";
 
 export const mediaRouter = createTRPCRouter({
@@ -181,9 +181,6 @@ export const mediaRouter = createTRPCRouter({
         return [];
       }
 
-      const mediaStorageClient = getMediaStorageServiceClient(
-        media[0].bucket_name,
-      );
       const ttlSeconds = env.LANGFUSE_S3_MEDIA_DOWNLOAD_URL_EXPIRY_SECONDS;
       const urlExpiry = new Date(Date.now() + ttlSeconds * 1000).toISOString();
 
@@ -191,10 +188,13 @@ export const mediaRouter = createTRPCRouter({
       return await Promise.all(
         media.map<Promise<MediaReturnType>>(async (m) => {
           const url = await getMediaDownloadUrl({
-            storageService: mediaStorageClient,
+            storageService: getMediaStorageServiceClient(m.bucket_name),
             bucketPath: m.bucket_path,
             contentType: m.content_type,
             ttlSeconds,
+          }).catch((err: unknown) => {
+            if (err instanceof LangfuseNotFoundError) return null;
+            throw err;
           });
           return {
             mediaId: m.id,

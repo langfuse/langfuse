@@ -2,7 +2,7 @@
 import Header from "@/src/components/layouts/header";
 import { Button } from "@/src/components/ui/button";
 import { DisabledActionTooltip } from "@/src/components/design-system/DisabledActionTooltip/DisabledActionTooltip";
-import { InfoTooltip } from "@/src/components/ui/InfoTooltip/InfoTooltip";
+import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
 import { ConnectedMembershipInvitesSettingsTable } from "@/src/features/rbac/components/MembershipInvitesSettingsTable/ConnectedMembershipInvitesSettingsTable";
 import { ConnectedMembersSettingsTable } from "@/src/features/rbac/components/MembersSettingsTable/ConnectedMembersSettingsTable";
 import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
@@ -15,6 +15,7 @@ import { BillingSettings } from "@/src/ee/features/billing/components/BillingSet
 import { OrganizationUsageBreakdown } from "@/src/features/organization-usage/components/OrganizationUsageBreakdown";
 import { useHasEntitlement, usePlan } from "@/src/features/entitlements/hooks";
 import { SSOSettings } from "@/src/ee/features/sso-settings/components/SSOSettings";
+import { GroupsSettings } from "@/src/features/groups/components/GroupsSettings";
 import { type CloudConfigSchema, isCloudPlan } from "@langfuse/shared";
 import { Building2 } from "@langfuse/icons";
 import { useQueryProjectOrOrganization } from "@/src/features/projects/hooks";
@@ -49,6 +50,11 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     scope: "organization:CRUD_apiKeys",
   });
   const showOrgApiKeySettings = hasAdminApiEntitlement && hasOrgApiKeyAccess;
+  const canReadGroups = useHasOrganizationAccess({
+    organizationId: organization?.id,
+    scope: "groups:read",
+  });
+  const showGroups = canReadGroups;
   const hasAuditLogsEntitlement = useHasEntitlement("audit-logs");
   const canReadSettings = useHasOrganizationAccess({
     organizationId: organization?.id,
@@ -87,6 +93,7 @@ export function useOrganizationSettingsPages(): OrganizationSettingsPage[] {
     // covers deployments without one (self-hosted).
     showUsageSettings: canReadUsage && !showBillingPage,
     showOrgApiKeySettings,
+    showGroups,
     showAuditLogs: hasAuditLogsEntitlement && canReadSettings,
     showSsoSettings: isLangfuseCloud && canReadSettings,
     showV4Migration: showV4Migration && canReadSettings,
@@ -105,6 +112,7 @@ const getOrganizationSettingsPages = ({
   showBillingSettings,
   showUsageSettings,
   showOrgApiKeySettings,
+  showGroups,
   showAuditLogs,
   showSsoSettings,
   showV4Migration,
@@ -129,6 +137,7 @@ const getOrganizationSettingsPages = ({
   showBillingSettings: boolean;
   showUsageSettings: boolean;
   showOrgApiKeySettings: boolean;
+  showGroups: boolean;
   showAuditLogs: boolean;
   showSsoSettings: boolean;
   showV4Migration: boolean;
@@ -238,10 +247,10 @@ const getOrganizationSettingsPages = ({
           toolbarContent={
             <div className="flex items-center gap-1">
               <Header title="Organization LLM Connections" className="mb-0!" />
-              <InfoTooltip label="About organization connections">
-                Connections are available to all current and future projects.
-                Project connections with the same provider take precedence.
-              </InfoTooltip>
+              <InfoHint
+                label="About organization connections"
+                content="Connections are available to all current and future projects. Project connections with the same provider take precedence."
+              />
             </div>
           }
           emptyState={
@@ -271,6 +280,14 @@ const getOrganizationSettingsPages = ({
     cmdKKeywords: ["invite", "user", "rbac"],
     content: <OrganizationMembersSettings orgId={organization.id} />,
     show: showMembers,
+  },
+  {
+    title: "Groups",
+    slug: "groups",
+    section: "Organization",
+    cmdKKeywords: ["scim", "groups", "okta", "entra", "azure", "idp"],
+    content: <GroupsSettings orgId={organization.id} />,
+    show: showGroups,
   },
   {
     title: "Audit Logs",

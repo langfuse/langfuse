@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { LangfuseNotFoundError } from "@langfuse/shared";
 import { prisma } from "@langfuse/shared/src/db";
 import {
   EventsDispatchQueue,
@@ -11,14 +12,14 @@ import {
 import {
   countTopicTraceSummaries,
   enqueueTopicExecution,
-  readTopicExecutionSummary,
+  readTopicExecution,
   readTopicSnapshotSummarizing,
   topicMatchingTraceIdsQuery,
   writeTopicExecution,
   writeTopicSnapshotSummarizing,
   type TopicSnapshotSummarizing,
 } from "@langfuse/shared/topics/server";
-import type { TopicExecutionSummary } from "@langfuse/shared/topics";
+import type { TopicExecution } from "@langfuse/shared/topics";
 import { env } from "../../env";
 import { traceKey } from "../eventsDispatch/traceEvents";
 import { resolveTraceIdleMs } from "../traceDispatch/traceReadiness";
@@ -41,17 +42,16 @@ const spreadFor = (traces: number) =>
   Math.min(MAX_SPREAD_MS, traces * SPREAD_MS_PER_TRACE);
 const MAX_FAILED_TICKS = 3;
 
-type SnapshotExecution = TopicExecutionSummary & {
-  input: Extract<TopicExecutionSummary["input"], { operation: "update" }>;
+type SnapshotExecution = TopicExecution & {
+  input: Extract<TopicExecution["input"], { operation: "update" }>;
 };
 
-/** A snapshot still summarizing: an update with summarize settings, before its fit. */
+/** A snapshot still summarizing: one with summarize settings, before its fit. */
 function summarizingSnapshot(
-  execution: TopicExecutionSummary | null,
+  execution: TopicExecution | null,
 ): execution is SnapshotExecution {
   return (
-    execution?.input.operation === "update" &&
-    !!execution.input.analysis?.summarize &&
+    !!execution?.input.analysis.summarize &&
     execution.phase === "summarizing" &&
     (execution.status === "queued" || execution.status === "running")
   );
@@ -67,7 +67,7 @@ export async function tickTopicSnapshotSetup(
   executionId: string,
   now = new Date(),
 ): Promise<boolean> {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
+  const execution = await readTopicExecution(projectId, executionId);
   if (!summarizingSnapshot(execution)) return false;
   // The latest saved state, so a failure after seeding never re-seeds and pays twice.
   let state = await readTopicSnapshotSummarizing(projectId, executionId);
@@ -75,6 +75,7 @@ export async function tickTopicSnapshotSetup(
     if (!state?.traceIds) state = await seed(execution, now);
     return await settle(execution, state, now);
   } catch (error) {
+    if (error instanceof LangfuseNotFoundError) return false;
     const failedTicks = (state?.failedTicks ?? 0) + 1;
     const message = error instanceof Error ? error.message : String(error);
     logger.warn("Topics snapshot summarizing tick failed", {

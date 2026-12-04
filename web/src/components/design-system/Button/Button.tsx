@@ -11,20 +11,22 @@ import { Spinner } from "@/src/components/design-system/Spinner/Spinner";
 import { cn } from "@/src/utils/tailwind";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md transition-colors focus-visible:outline-hidden focus-visible:ring-3 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "bg-primary text-primary-foreground hover:bg-primary/90",
+        primary:
+          "bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-foreground/20",
         secondary:
-          "bg-secondary text-secondary-foreground hover:bg-secondary/80",
+          "bg-secondary text-secondary-foreground hover:bg-secondary/80 focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         outline:
-          "border border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground",
+          "border border-border-contrast bg-background hover:bg-accent hover:text-accent-foreground focus-visible:border-foreground/40 focus-visible:ring-foreground/10",
         destructive:
-          "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+          "bg-destructive text-destructive-foreground hover:bg-destructive/90 focus-visible:ring-foreground/20",
+        ghost:
+          "hover:bg-accent hover:text-accent-foreground focus-visible:inset-ring focus-visible:inset-ring-foreground/40 focus-visible:ring-foreground/10",
         /** Inline text action: muted, underlined, no box. */
-        text: "text-muted-foreground hover:text-foreground underline",
+        text: "text-muted-foreground hover:text-foreground underline focus-visible:ring-foreground/20",
       },
       size: {
         default: "h-8 px-3 py-1 text-sm",
@@ -35,7 +37,13 @@ const buttonVariants = cva(
       },
     },
     compoundVariants: [
-      { variant: "text", class: "h-auto px-0 py-0" },
+      {
+        variant: "text",
+        // Keyboard focus adds padding so the focus halo clears the letters;
+        // the negative margin cancels it in layout.
+        class:
+          "h-auto px-0 py-0 focus-visible:-mx-1 focus-visible:-my-0.5 focus-visible:px-1 focus-visible:py-0.5",
+      },
       {
         variant: "outline",
         class: "aria-pressed:border-primary aria-pressed:bg-primary/5",
@@ -69,6 +77,8 @@ type ButtonProps = {
       icon?: IconComponent;
       form?: never;
       onClick?: never;
+      /** Reports clicks to analytics; it cannot change navigation. */
+      onAnalyticsEvent?: (event: "click") => void;
       type?: never;
     }
   | ({
@@ -79,6 +89,7 @@ type ButtonProps = {
       icon?: IconComponent;
       loading?: boolean;
       onClick?: MouseEventHandler<HTMLButtonElement>;
+      onAnalyticsEvent?: never;
       type?: "button" | "submit";
       "data-state"?: string;
     } & Pick<
@@ -104,6 +115,10 @@ export function Button(props: ButtonProps) {
 
   if (props.href !== undefined) {
     const Icon = props.icon;
+    const { onAnalyticsEvent } = props;
+    const onClick = onAnalyticsEvent
+      ? () => onAnalyticsEvent("click")
+      : undefined;
     const isExternal =
       props.href.startsWith("https://") || props.href.startsWith("http://");
 
@@ -117,6 +132,7 @@ export function Button(props: ButtonProps) {
           className={`${className} gap-1`}
           href={props.href}
           ref={props.ref}
+          onClick={onClick}
           target="_blank"
           rel={isLangfuseDomain ? "noopener" : "noopener noreferrer"}
         >
@@ -128,7 +144,12 @@ export function Button(props: ButtonProps) {
     }
 
     return (
-      <Link className={className} href={props.href} ref={props.ref}>
+      <Link
+        className={className}
+        href={props.href}
+        ref={props.ref}
+        onClick={onClick}
+      >
         {Icon ? <Icon color={iconColor} aria-hidden /> : null}
         {props.text}
       </Link>

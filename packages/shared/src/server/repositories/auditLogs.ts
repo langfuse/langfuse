@@ -24,6 +24,7 @@ import {
 } from "../clickhouse/client";
 import {
   parseClickhouseUTCDateTimeFormat,
+  // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
   queryClickhouse,
 } from "./clickhouse";
 import type { AuditLogRecordInsertType } from "./definitions";
@@ -457,18 +458,18 @@ export async function getAuditLogsCount(scope: AuditLogScope): Promise<number> {
 }
 
 /**
- * One page of a project's audit log export: events older than
+ * One page of a scope's audit log export: events older than
  * `timestampBefore`, newest first by `(timestamp, id)`. Pass the last row of
  * the previous page as `after`.
  */
-export async function getAuditLogsForExport(args: {
-  orgId: string;
-  projectId: string;
-  limit: number;
-  timestampBefore: Date;
-  after?: { timestamp: Date; id: string };
-  preferredClickhouseService?: PreferredClickhouseService;
-}): Promise<AuditLogExportEntry[]> {
+export async function getAuditLogsForExport(
+  args: AuditLogScope & {
+    limit: number;
+    timestampBefore: Date;
+    after?: { timestamp: Date; id: string };
+    preferredClickhouseService?: PreferredClickhouseService;
+  },
+): Promise<AuditLogExportEntry[]> {
   const scope = toScopeFilter(args);
   const rows = await queryClickhouse<AuditLogExportRow>({
     query: `
@@ -509,6 +510,34 @@ export async function getAuditLogsForExport(args: {
     params: emptyToNull(row.params),
   }));
 }
+
+/** The columns an audit log export file has, in order. */
+export const toAuditLogExportRow = (log: AuditLogExportEntry) => ({
+  id: log.id,
+  createdAt: log.timestamp,
+  eventKind: log.eventKind,
+  outcome: log.outcome,
+  outcomeReason: log.outcomeReason,
+  type: log.actorType,
+  apiKeyId: log.apiKeyId,
+  userId: log.userId,
+  actorName: log.actorName,
+  actorEmail: log.actorEmail,
+  orgId: log.orgId,
+  userOrgRole: log.userOrgRole,
+  projectId: log.projectId,
+  userProjectRole: log.userProjectRole,
+  resourceType: log.resourceType,
+  resourceId: log.resourceId,
+  resourceRefs: log.resourceRefs,
+  action: log.action,
+  surface: log.surface,
+  route: log.route,
+  params: log.params,
+  resultCount: log.resultCount,
+  before: log.before,
+  after: log.after,
+});
 
 /**
  * Returns the dotted paths of object keys in `input` that are missing from

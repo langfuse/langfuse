@@ -1,13 +1,18 @@
 import type { GatewayProvider, PrismaClient } from "@langfuse/shared/src/db";
-import { logger, redis as defaultRedis } from "@langfuse/shared/src/server";
+import {
+  findOrganizationModelPrices,
+  logger,
+  redis as defaultRedis,
+} from "@langfuse/shared/src/server";
 import type { Cluster, Redis } from "ioredis";
 
 import type { GatewayApiKeyAuthContext } from "@/src/features/ai-gateway/server/auth/gatewayApiKeyAuthenticator";
+import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { formatGatewayModelSlug } from "@/src/features/ai-gateway/fns/formatGatewayModelSlug";
+import { matchesGatewayModelPatterns } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { getBedrockModelApiFormats } from "@/src/features/ai-gateway/fns/getBedrockModelApiFormats";
 import { isGatewayApiFamily } from "@/src/features/ai-gateway/fns/isGatewayApiFamily";
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
+import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { GatewayControlPlaneError } from "@/src/features/ai-gateway/server/gatewayControlPlaneError";
 import {
   type GatewayApiFormat,
@@ -22,6 +27,7 @@ import {
 import { GatewayModelsRepository } from "./gatewayModelsRepository";
 
 export class GatewayModelsService {
+  private readonly prisma: PrismaClient;
   private readonly repository: GatewayModelsRepository;
   private readonly modelCatalogService: GatewayModelCatalogService;
 
@@ -29,6 +35,7 @@ export class GatewayModelsService {
     prisma: PrismaClient,
     redis: Redis | Cluster | null = defaultRedis,
   ) {
+    this.prisma = prisma;
     this.repository = new GatewayModelsRepository(prisma);
     this.modelCatalogService = new GatewayModelCatalogService(prisma, redis);
   }
@@ -72,27 +79,56 @@ export class GatewayModelsService {
       );
     }
 
+    const policy = compileGatewayModelAccessPolicies(
+      params.context.modelAccessPolicies,
+    );
+    const modelsNeedingPriceCheck = new Set<string>();
+    const evaluated = successfulResults.map(({ connection, catalog }) => {
+      if (!catalog.success) return { connection, models: [] };
+      const reportsBilledCost = providerReportsBilledCost(connection.provider);
+      const models = catalog.models.flatMap((model) => {
+        if (!modelMatchesApiFormat(model, params.apiFormat)) {
+          return [];
+        }
+        const slug = formatGatewayModelSlug(connection.name, model.id);
+        if (
+          !matchesGatewayModelPatterns(params.context.keyAllowedModels, slug)
+        ) {
+          return [];
+        }
+        const verdict = policy.evaluate(slug);
+        if (verdict === "denied") return [];
+        const needsPrice = verdict === "needs_price" && !reportsBilledCost;
+        if (needsPrice) modelsNeedingPriceCheck.add(model.id);
+        return [{ model, needsPrice }];
+      });
+      return { connection, models };
+    });
+
+    const orgPrices =
+      modelsNeedingPriceCheck.size > 0
+        ? await findOrganizationModelPrices({
+            organizationId: params.context.organizationId,
+            models: [...modelsNeedingPriceCheck],
+            prismaClient: this.prisma,
+          })
+        : null;
+
     return {
-      data: successfulResults
-        .flatMap(({ connection, catalog }) => {
-          if (!catalog.success) return [];
-          const allowedModels = toGatewayAllowedModelsSet(
-            connection.allowedModels,
-          );
-          return catalog.models
+      data: evaluated
+        .flatMap(({ connection, models }) =>
+          models
             .filter(
-              (model) =>
-                isGatewayModelAllowed(allowedModels, model.id, {
-                  connectionName: connection.name,
-                  allowedModels: params.context.keyAllowedModels,
-                }) && modelMatchesApiFormat(model, params.apiFormat),
+              ({ model, needsPrice }) =>
+                !needsPrice ||
+                (orgPrices !== null && Object.hasOwn(orgPrices, model.id)),
             )
-            .map(({ apiFormats: _apiFormats, ...model }) => ({
+            .map(({ model: { apiFormats: _apiFormats, ...model } }) => ({
               ...model,
               id: formatGatewayModelSlug(connection.name, model.id),
               provider: toCatalogFamily(model.provider, params.apiFormat),
-            }));
-        })
+            })),
+        )
         .sort(compareModels),
     };
   }

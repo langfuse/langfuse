@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { OtelProcessingContext } from "@langfuse/native";
 import { context as otelContext, SpanStatusCode } from "@opentelemetry/api";
-import { stableJsonStringify } from "@langfuse/shared";
+import { MediaAssociationOrigin, stableJsonStringify } from "@langfuse/shared";
 import {
   getMediaId,
   instrumentAsync,
@@ -19,6 +19,7 @@ import {
 } from "../../../services/ClickhouseWriter";
 import { getDeterministicSamplingValue } from "../../evaluation/deterministicSampling";
 import type { EvalWrites } from "../../evaluation/scheduleEvals";
+import { otelDirectImplementation } from "../directImplementation";
 import type { RustOtelWrites } from "../otelWrites";
 import { prepareOtelBatch } from "../prepareOtelBatch";
 import { processOtelEvents } from "../processOtelEvents";
@@ -29,12 +30,15 @@ import {
   type ShadowRowKey,
   storedStartTime,
 } from "./verifyRows";
+import { threadCpuMsSince } from "./threadCpu";
+import { overflowId, rememberOverflowBody } from "./overflow";
 
 const SHADOW_RUN = "otel-rust-shadow";
 const METRIC_PREFIX = "langfuse.ingestion.otel.shadow.";
 
 type Sample = {
   input: Buffer;
+  parseMs?: number;
   context: Omit<OtelProcessingContext, "now">;
   /** The time TypeScript gave spans without a start and end time. */
   fallbackTime: string;
@@ -72,6 +76,7 @@ type TypeScriptRun = {
   /** The failure class; absent when the direct step completed. */
   error?: string;
   processMs: number;
+  assembleMs?: number;
 };
 
 type RustRun = {
@@ -105,7 +110,7 @@ export function admitOtelShadowBatch(
   const rate = env.LANGFUSE_OTEL_NATIVE_SHADOW_SAMPLE_RATE;
   const selected =
     rate > 0 &&
-    env.LANGFUSE_OTEL_DIRECT_IMPLEMENTATION === "ts" &&
+    otelDirectImplementation(projectId) === "ts" &&
     // The Rust run would send the batch to the masking callback a second time.
     !isIngestionMaskingEnabled() &&
     getDeterministicSamplingValue(
@@ -155,14 +160,18 @@ export async function withOtelShadow(sample: Sample, direct: DirectStep) {
   const { step, recorded } = recordTypeScriptWrites(direct);
   const startedAt = performance.now();
   let error: string | undefined;
+  let assembleMs: number | undefined;
   try {
-    return await processOtelEvents(step);
+    const start = process.threadCpuUsage();
+    const eventInputs = step.processor.processToEvent(step.resourceSpans);
+    assembleMs = threadCpuMsSince(start);
+    return await processOtelEvents({ ...step, eventInputs });
   } catch (failure) {
     error = errorClass(failure);
     throw failure;
   } finally {
     const processMs = performance.now() - startedAt;
-    startRustComparison(sample, { recorded, error, processMs });
+    startRustComparison(sample, { recorded, error, processMs, assembleMs });
   }
 }
 
@@ -188,6 +197,21 @@ function recordTypeScriptWrites(direct: DirectStep): {
       writeEventRecord: async (...args) => {
         try {
           const row = await direct.ingestionService.writeEventRecord(...args);
+          for (const field of ["input", "output"] as const) {
+            if (row[field] !== args[0][field]) {
+              rememberOverflowBody(
+                {
+                  fileKey: direct.fileKey,
+                  traceId: row.trace_id,
+                  spanId: row.span_id,
+                  column: field,
+                },
+                "ts",
+                overflowId(row[field]),
+                args[0][field],
+              );
+            }
+          }
           recorded.rows.push({
             traceId: row.trace_id,
             spanId: row.span_id,
@@ -301,7 +325,11 @@ async function runRust(sample: Sample): Promise<RustRun> {
         { name: SHADOW_RUN, startNewTrace: true },
         async (span): Promise<RustRun> => {
           span.setAttribute("fileKey", sample.context.fileKey);
-          const { writes, recorded } = shadowRustWrites(writer);
+          span.setAttribute("input_bytes", sample.input.byteLength);
+          const { writes, recorded } = shadowRustWrites(
+            writer,
+            sample.context.fileKey,
+          );
           const startedAt = performance.now();
           let failedAt: RustRun["failedAt"] = "prepare";
           let prepareMs: number | undefined;
@@ -321,7 +349,11 @@ async function runRust(sample: Sample): Promise<RustRun> {
                 batch,
                 // Rust gives spans without a start and end time this time,
                 // so they get the start time TypeScript gave them.
-                context: { ...sample.context, now: sample.fallbackTime },
+                context: {
+                  ...sample.context,
+                  now: sample.fallbackTime,
+                  shadowTimings: true,
+                },
                 writes,
               });
             } finally {
@@ -357,18 +389,36 @@ const dryEvalWrites: EvalWrites = {
  */
 function shadowRustWrites(
   writer: ReturnType<typeof ClickhouseWriter.getNativeTestInstance>,
+  fileKey: string,
 ): { writes: RustOtelWrites; recorded: Recorded } {
   const recorded = newRecorded();
   const writes: RustOtelWrites = {
-    uploadMedia: async ({ contentBytes, sha256Hash }) => {
+    uploadMedia: async ({
+      contentBytes,
+      sha256Hash,
+      origin,
+      field,
+      observationId,
+      traceId,
+    }) => {
       recorded.mediaUploads++;
-      return {
-        mediaId: getMediaId(
-          sha256Hash ??
-            createHash("sha256").update(contentBytes).digest("base64"),
-        ),
-        outcome: "uploaded",
-      };
+      const mediaId = getMediaId(
+        sha256Hash ??
+          createHash("sha256").update(contentBytes).digest("base64"),
+      );
+      if (
+        origin === MediaAssociationOrigin.INGESTION_FIELD_OVERFLOW &&
+        field !== "metadata" &&
+        observationId !== undefined
+      ) {
+        rememberOverflowBody(
+          { fileKey, traceId, spanId: observationId, column: field },
+          "rust",
+          mediaId,
+          contentBytes,
+        );
+      }
+      return { mediaId, outcome: "uploaded" };
     },
     linkMedia: async () => {},
     evalWrites: () => recordEvalWrites(recorded, dryEvalWrites),
@@ -391,6 +441,18 @@ function report(
 ): void {
   const { projectId, fileKey } = sample.context;
   const bothOk = typeScript.error === undefined && rust.failedAt === undefined;
+  const { parseMs } = sample;
+  const { assembleMs } = typeScript;
+  if (bothOk && parseMs !== undefined && assembleMs !== undefined) {
+    const totalMs = parseMs + assembleMs;
+    recordDistribution(`${METRIC_PREFIX}ts_decode_thread_cpu_ms`, totalMs);
+    logger.info("OTEL TypeScript decode and event assembly", {
+      fileKey,
+      parse_thread_cpu_ms: parseMs,
+      assemble_thread_cpu_ms: assembleMs,
+      thread_cpu_ms: totalMs,
+    });
+  }
   // A failed side stopped part-way, so its writes say nothing about parity.
   // The same holds for a span TypeScript skipped, and for evaluation writes
   // after one of TypeScript's failed.

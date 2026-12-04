@@ -151,10 +151,7 @@ export function calculateModelUsageCosts({
   const { cost_details, total_cost } =
     calculateProvidedCosts(providedCostDetails ?? {}) ??
     calculateInferredCosts(usageDetails, matchedTier);
-  if (
-    !Object.prototype.hasOwnProperty.call(cost_details, "total") &&
-    total_cost != null
-  ) {
+  if (!Object.hasOwn(cost_details, "total") && total_cost != null) {
     cost_details.total = total_cost;
   }
   return {

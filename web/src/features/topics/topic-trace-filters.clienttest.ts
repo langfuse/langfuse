@@ -11,7 +11,9 @@ import { runSearchBarInvariants } from "@/src/features/search-bar/__tests__/sear
 import {
   createTopicTraceRegistry,
   filterTopicTraces,
+  partitionTopicTraceFilters,
   topicTraceQuery,
+  topicTracingFilters,
   getTopicAssignment,
   pickedTopicFilters,
   pickedTopicId,
@@ -450,5 +452,166 @@ describe("topic search registry", () => {
         freeTextValues: ["refund policy", "or", "a*b", "trace-one"],
       }),
     ).toEqual([]);
+  });
+});
+
+describe("cross-facet topic filtering", () => {
+  const intentFacet = {
+    facetId: "facet-intent",
+    name: "Intent",
+    topics: [
+      { id: "billing", name: "Billing questions" },
+      { id: "support", name: "Support" },
+    ],
+  };
+  const sentimentFacet = {
+    facetId: "facet-sentiment",
+    name: "Sentiment",
+    topics: [
+      { id: "pos", name: "Positive" },
+      { id: "neg", name: "Negative" },
+    ],
+  };
+  const allFacets = [intentFacet, sentimentFacet];
+
+  it("partitions active-facet, sibling-facet, and trace filters and builds cross-facet queries", () => {
+    const filters: FilterState = [
+      topicFilter("any of", ["billing"], "Intent"),
+      topicFilter("any of", ["neg"], "sentiment"),
+      {
+        column: "environment",
+        type: "stringOptions",
+        operator: "any of",
+        value: ["production"],
+      },
+    ];
+    const partitioned = partitionTopicTraceFilters(
+      filters,
+      intentFacet,
+      allFacets,
+    );
+    expect(partitioned).toEqual({
+      activeFacetFilters: [topicFilter("any of", ["billing"], "Intent")],
+      otherFacetFilters: [topicFilter("any of", ["neg"], "sentiment")],
+      otherFacetTopics: [
+        { facetId: "facet-sentiment", operator: "any of", topicIds: ["neg"] },
+      ],
+      traceFieldFilters: [filters[2]],
+    });
+    expect(topicTraceQuery(filters, null, intentFacet, { allFacets })).toEqual({
+      topicIds: { operator: "any of", values: ["billing"] },
+      otherFacetTopics: [
+        { facetId: "facet-sentiment", operator: "any of", topicIds: ["neg"] },
+      ],
+      filter: [filters[2]],
+    });
+    // An unknown sibling facet or topic under `any of` cannot match anything.
+    expect(
+      topicTraceQuery(
+        [topicFilter("any of", ["Missing"], "Sentiment")],
+        null,
+        intentFacet,
+        { allFacets },
+      ),
+    ).toBeNull();
+    expect(
+      topicTraceQuery(
+        [topicFilter("any of", ["Anything"], "UnknownFacet")],
+        null,
+        intentFacet,
+        { allFacets },
+      ),
+    ).toBeNull();
+  });
+
+  it("hydrates stable-ID options and enables cross-facet syntax across all facets", () => {
+    const multiRegistry = createTopicTraceRegistry("Intent", {
+      topics: intentFacet.topics,
+      allFacets,
+    });
+    expect(multiRegistry.promoteKeyedOptionKeys).toBe(true);
+    const parsed = astToFilterState(
+      parse(
+        'topics.Intent:"Billing questions" topics.Sentiment:Negative',
+        multiRegistry,
+      ).ast,
+      undefined,
+      multiRegistry,
+    );
+    expect(parsed.errors).toEqual([]);
+    expect(parsed.filters).toEqual([
+      topicFilter("any of", ["billing"], "Intent"),
+      topicFilter("any of", ["neg"], "Sentiment"),
+    ]);
+    expect(filterStateToQueryText(parsed.filters, {}, multiRegistry).text).toBe(
+      'topics.Intent:"Billing questions" topics.Sentiment:Negative',
+    );
+  });
+
+  it("rejects a topics key that matches no facet in a multi-facet map", () => {
+    const multiRegistry = createTopicTraceRegistry("Intent", {
+      topics: intentFacet.topics,
+      allFacets,
+    });
+    const parsed = astToFilterState(
+      parse("topics.Sentimnt:Negative", multiRegistry).ast,
+      undefined,
+      multiRegistry,
+    );
+    expect(parsed.errors).toEqual([
+      "This map has no topics.Sentimnt facet. Use topics.Intent or topics.Sentiment.",
+    ]);
+  });
+
+  it("builds Open in Tracing filters for cross-facet selections and assigned-only views", () => {
+    const crossFilters: FilterState = [
+      topicFilter("any of", ["billing"], "Intent"),
+      topicFilter("any of", ["neg"], "Sentiment"),
+    ];
+    expect(
+      topicTracingFilters(crossFilters, null, intentFacet, allFacets, {
+        assignedOnly: true,
+      }),
+    ).toEqual(crossFilters);
+
+    // Assigned-only views add every active-facet topic, so Tracing leaves out unassigned traces.
+    const assignedInIntent = topicFilter(
+      "any of",
+      ["billing", "support"],
+      "Intent",
+    );
+    const siblingOnly = [topicFilter("any of", ["neg"], "Sentiment")];
+    expect(
+      topicTracingFilters(siblingOnly, null, intentFacet, allFacets, {
+        assignedOnly: false,
+      }),
+    ).toEqual(siblingOnly);
+    expect(
+      topicTracingFilters(siblingOnly, null, intentFacet, allFacets, {
+        assignedOnly: true,
+      }),
+    ).toEqual([...siblingOnly, assignedInIntent]);
+    expect(
+      topicTracingFilters([], null, intentFacet, allFacets, {
+        assignedOnly: true,
+      }),
+    ).toEqual([assignedInIntent]);
+    // With unassigned traces shown, no topic filter selects only this map's traces.
+    expect(
+      topicTracingFilters([], null, intentFacet, allFacets),
+    ).toBeUndefined();
+
+    // Negation-only, assignment, trace-field, or search-text selections get no link.
+    expect(
+      topicTracingFilters(
+        [topicFilter("none of", ["neg"], "Sentiment")],
+        null,
+        intentFacet,
+        allFacets,
+      ),
+    ).toBeUndefined();
+    expect(
+      topicTracingFilters(crossFilters, "invoice", intentFacet, allFacets),
+    ).toBeUndefined();
   });
 });

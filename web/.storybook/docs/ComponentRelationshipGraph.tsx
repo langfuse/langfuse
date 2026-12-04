@@ -5,9 +5,9 @@ import type { ElkNode } from "elkjs";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AsyncSelectInput } from "@/src/components/design-system/AsyncSelectInput/AsyncSelectInput";
+import { ControlledSelectInput } from "@/src/components/design-system/fields/ControlledSelectInput/ControlledSelectInput";
 import { Button } from "@/src/components/design-system/Button/Button";
-import { SelectInput } from "@/src/components/design-system/SelectInput/SelectInput";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 
 import {
   buildComponentRelationshipGraph,
@@ -259,6 +259,7 @@ export function ComponentRelationshipGraph() {
   const { selection, collapsedGroups, viewTarget } = request;
   const highlightedNodeId = selection?.nodeId;
   const focusDirection = selection?.focusDirection;
+  const [selectOpen, setSelectOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const visibleGraph = useMemo(
     () =>
@@ -385,7 +386,8 @@ export function ComponentRelationshipGraph() {
     <div className="component-relationship-graph flex min-h-0 flex-1 flex-col gap-3">
       <div className="bg-muted/30 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border p-2">
         <div className="min-w-0 flex-[1_1_14rem]">
-          <AsyncSelectInput
+          <ControlledSelectInput
+            openState={{ open: selectOpen, onOpenChange: setSelectOpen }}
             aria-label="Search components or files"
             placeholder="Search components or files…"
             emptyMessage="No matching components or files."
@@ -627,7 +629,7 @@ export function ComponentRelationshipGraph() {
                       className={
                         node.id === highlightedNodeId
                           ? "fill-foreground text-[12px] font-bold"
-                          : "fill-foreground text-[11px] font-medium"
+                          : "fill-foreground text-[11px] font-bold"
                       }
                     >
                       {node.label}
