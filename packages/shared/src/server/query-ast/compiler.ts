@@ -142,7 +142,9 @@ const DATE_WRAPPER_FNS = new Set([
 
 // Interning key for a bound value: equal keys share one placeholder within a
 // compile. E.g. `TupleParam(["a", 1])` → `t:["a",1]` and `TupleParam(["b", 2])`
-// → `t:["b",2]` bind as two placeholders.
+// → `t:["b",2]` bind as two placeholders. A `Map` or plain object keys on its
+// entries in the order the client writes them: `{ k: "a" }` →
+// `m:[["string:k","string:a"]]`.
 function canonicalParamValue(value: unknown): string {
   if (value instanceof TypedParam) {
     return `typed:${canonicalParamValue(value.value)}`;
@@ -153,6 +155,11 @@ function canonicalParamValue(value: unknown): string {
   }
   if (Array.isArray(value)) {
     return `a:${JSON.stringify(value)}`;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries: [unknown, unknown][] =
+      value instanceof Map ? [...value.entries()] : Object.entries(value);
+    return `m:${JSON.stringify(entries.map((entry) => entry.map(canonicalParamValue)))}`;
   }
   return `${typeof value}:${String(value)}`;
 }
