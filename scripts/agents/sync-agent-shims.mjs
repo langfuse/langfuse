@@ -273,7 +273,11 @@ const backtickedPathPattern =
   /`([A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|mjs|json|prisma|sql|md|mdx|css|yaml|yml))`/g;
 const placeholderPattern = /[*{}[\]<>?]/;
 
-const collectReferencedPaths = (filePath, contents) => {
+const collectReferencedPaths = (
+  filePath,
+  contents,
+  { includeBackticks = true } = {},
+) => {
   const fileDirectory = dirname(filePath);
   const references = [];
 
@@ -295,6 +299,10 @@ const collectReferencedPaths = (filePath, contents) => {
       escapesUpward: cleaned.startsWith("../"),
       candidates: [resolve(fileDirectory, cleaned)],
     });
+  }
+
+  if (!includeBackticks) {
+    return references;
   }
 
   for (const [, target] of contents.matchAll(backtickedPathPattern)) {
@@ -328,16 +336,68 @@ const isInsideRepoDirectory = (candidate) => {
   return existsSync(resolve(repoRoot, topLevel));
 };
 
-const findBrokenReferences = () => {
-  const broken = [];
-  const guidanceFiles = [
+const internalTrackerPattern =
+  /\b(?:LFE|LFINT|CLI-Q\d+)-\d+\b|https?:\/\/linear\.app\//;
+
+const findNestedSkillAgentsFiles = (startDirectory) => {
+  const forbidden = [];
+  const skipDirs = new Set([
+    "node_modules",
+    "dist",
+    "build",
+    "generated",
+    ".git",
+    ".next",
+    ".turbo",
+  ]);
+
+  const walk = (directory, insideSkills) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const child = resolve(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (skipDirs.has(entry.name)) continue;
+        walk(child, insideSkills || entry.name === "skills");
+      } else if (insideSkills && entry.name === "AGENTS.md") {
+        forbidden.push(child);
+      }
+    }
+  };
+
+  walk(startDirectory, false);
+  return forbidden.sort((left, right) => left.localeCompare(right));
+};
+
+const findInternalTrackerLeaks = () => {
+  const leaks = [];
+  const agentsFiles = [
     resolve(repoRoot, ".agents/AGENTS.md"),
     ...findDirectoriesWithAgentsFile(repoRoot).map((directory) =>
       resolve(directory, "AGENTS.md"),
     ),
   ];
 
-  for (const filePath of guidanceFiles) {
+  for (const filePath of agentsFiles) {
+    const contents = readFileSync(filePath, "utf8");
+    const match = contents.match(internalTrackerPattern);
+    if (match) {
+      leaks.push({ filePath, match: match[0] });
+    }
+  }
+
+  return leaks;
+};
+
+const findBrokenReferences = () => {
+  const broken = [];
+  const agentsFiles = [
+    resolve(repoRoot, ".agents/AGENTS.md"),
+    ...findDirectoriesWithAgentsFile(repoRoot).map((directory) =>
+      resolve(directory, "AGENTS.md"),
+    ),
+  ];
+
+  for (const filePath of agentsFiles) {
     const contents = readFileSync(filePath, "utf8");
 
     for (const reference of collectReferencedPaths(filePath, contents)) {
@@ -345,17 +405,29 @@ const findBrokenReferences = () => {
         continue;
       }
 
-      // A `../`-relative reference is reported only when it resolves, because
-      // it usually points at a sibling checkout (`../langfuse-docs/**`) that a
-      // standalone clone legitimately lacks.
       if (reference.escapesUpward) {
         continue;
       }
 
-      // Otherwise police anything landing under a top-level directory that
-      // exists. Testing the immediate parent instead would miss a path whose
-      // entire directory was renamed or removed, which is exactly the rot
-      // worth catching.
+      if (!reference.candidates.some(isInsideRepoDirectory)) {
+        continue;
+      }
+
+      broken.push({ filePath, raw: reference.raw });
+    }
+  }
+
+  for (const name of sharedSkillNames) {
+    const filePath = resolve(skillsRoot, name, "SKILL.md");
+    const contents = readFileSync(filePath, "utf8");
+
+    for (const reference of collectReferencedPaths(filePath, contents, {
+      includeBackticks: false,
+    })) {
+      if (reference.candidates.some((candidate) => existsSync(candidate))) {
+        continue;
+      }
+
       if (!reference.candidates.some(isInsideRepoDirectory)) {
         continue;
       }
@@ -512,6 +584,20 @@ for (const directory of managedDirectoryEntries) {
 }
 
 if (checkPaths) {
+  for (const forbiddenPath of findNestedSkillAgentsFiles(repoRoot)) {
+    hasMismatch = true;
+    console.error(
+      `Forbidden AGENTS.md inside skills directory: ${relative(repoRoot, forbiddenPath)} (auto-injected into agent system prompts; move essential guidance to SKILL.md or executable lints).`,
+    );
+  }
+
+  for (const { filePath, match } of findInternalTrackerLeaks()) {
+    hasMismatch = true;
+    console.error(
+      `Internal tracker reference "${match}" in ${relative(repoRoot, filePath)} (keep internal ticket IDs and Linear URLs out of AGENTS.md).`,
+    );
+  }
+
   for (const { filePath, raw } of findBrokenReferences()) {
     hasMismatch = true;
     console.error(

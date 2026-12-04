@@ -613,9 +613,15 @@ type TypedEventMap = AnnotationEventMap &
   MembersEventMap &
   ToastEventMap;
 
-type EventProperties = TypedEventMap & {
-  [E in Exclude<EventName, keyof TypedEventMap>]: Record<string, any> | null;
-};
+// Compile-time check: every key in TypedEventMap must be declared in `events`.
+type EventProperties = [Exclude<keyof TypedEventMap, EventName>] extends [never]
+  ? TypedEventMap & {
+      [E in Exclude<EventName, keyof TypedEventMap>]: Record<
+        string,
+        any
+      > | null;
+    }
+  : never;
 
 export const usePostHogClientCapture = () => {
   const posthog = usePostHog();

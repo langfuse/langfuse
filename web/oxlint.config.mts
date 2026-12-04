@@ -888,7 +888,7 @@ export default defineConfig({
                 regex: "^@sentry/nextjs$",
                 importNames: ["captureException", "captureMessage"],
                 message:
-                  "Do not capture directly — route through the reportError seam (@/src/utils/reportError) or a helper that wraps it (captureUnknownError, reportParserWorkerError), so one seam owns error classification. See the reportError doc comment and .agents/skills/sentry-instrumentation/SKILL.md.",
+                  "Do not capture directly — route through the reportError seam (@/src/utils/reportError) or a helper that wraps it (captureUnknownError, reportParserWorkerError), so one seam owns error classification. See the reportError doc comment.",
               },
               {
                 regex: "^sonner(?:/|$)",
@@ -927,7 +927,7 @@ export default defineConfig({
                 regex: "^@sentry/nextjs$",
                 importNames: ["captureException", "captureMessage"],
                 message:
-                  "Do not capture directly — route through the reportError seam (@/src/utils/reportError) or a helper that wraps it (captureUnknownError, reportParserWorkerError), so one seam owns error classification. See the reportError doc comment and .agents/skills/sentry-instrumentation/SKILL.md.",
+                  "Do not capture directly — route through the reportError seam (@/src/utils/reportError) or a helper that wraps it (captureUnknownError, reportParserWorkerError), so one seam owns error classification. See the reportError doc comment.",
               },
               {
                 regex: "^sonner(?:/|$)",
@@ -1026,7 +1026,7 @@ export default defineConfig({
                 regex: "^@sentry/nextjs$",
                 importNames: ["captureException", "captureMessage"],
                 message:
-                  "Do not capture directly — route through the reportError seam (@/src/utils/reportError) or a helper that wraps it (captureUnknownError, reportParserWorkerError), so one seam owns error classification. See the reportError doc comment and .agents/skills/sentry-instrumentation/SKILL.md.",
+                  "Do not capture directly — route through the reportError seam (@/src/utils/reportError) or a helper that wraps it (captureUnknownError, reportParserWorkerError), so one seam owns error classification. See the reportError doc comment.",
               },
               {
                 regex: "(^|/)design-system/internal(?:/|$)",

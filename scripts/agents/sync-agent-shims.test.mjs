@@ -65,13 +65,14 @@ test("sync keeps root and nested instructions in AGENTS.md without translation",
   assert.ok(mcp.mcpServers["langfuse-docs"]);
 });
 
-test("nested guidance paths are validated only when requested", (t) => {
-  const { write, run } = createFixture(t);
+test("nested guidance paths, skill AGENTS.md bans, and tracker-id checks run only when requested", (t) => {
+  const { root, write, run } = createFixture(t);
   write("web/src/feature/AGENTS.md", "Read `scripts/agents/missing.mjs`.\n");
   write(
     "web/.agents/skills/vendor/AGENTS.md",
     "Read `scripts/agents/vendor.mjs`.\n",
   );
+  write("web/AGENTS.md", "See LFE-12345 for context.\n");
   assertSuccess(run());
   assertSuccess(run("--check"));
 
@@ -79,10 +80,19 @@ test("nested guidance paths are validated only when requested", (t) => {
   assert.equal(result.status, 1);
   assert.match(
     result.stderr,
-    /Broken path reference in web\/src\/feature\/AGENTS.md/,
+    /Broken path reference in web\/src\/feature\/AGENTS\.md/,
   );
-  assert.doesNotMatch(result.stderr, /vendor.mjs/);
+  assert.match(
+    result.stderr,
+    /Forbidden AGENTS\.md inside skills directory: web\/\.agents\/skills\/vendor\/AGENTS\.md/,
+  );
+  assert.match(
+    result.stderr,
+    /Internal tracker reference "LFE-12345" in web\/AGENTS\.md/,
+  );
 
   write("scripts/agents/missing.mjs", "// Referenced file.\n");
+  rmSync(join(root, "web/.agents/skills/vendor/AGENTS.md"));
+  write("web/AGENTS.md", "# Web instructions\n");
   assertSuccess(run("--check", "--check-paths"));
 });
