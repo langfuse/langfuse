@@ -1,9 +1,96 @@
 import { expect, it } from "vitest";
-import type { ExecutionIssue, Transcript } from "../../transcript/types";
+import {
+  fromStoredTranscriptV1,
+  toStoredTranscriptV1,
+} from "../../eventsDispatch/serialization";
+import { traceTranscriptV1Schema } from "../../eventsDispatch/versions/v1";
+import { toEvalVariables } from "../../transcript/eval-threads";
+import { orderObservations } from "../../transcript/ordering";
+import { assembleTranscript } from "../../transcript/transcript";
+import type {
+  ExecutionIssue,
+  Transcript,
+  TranscriptObservation,
+} from "../../transcript/types";
 import {
   prepareAssembledTopicTranscript,
   renderStoredTopicText,
 } from "./model-input";
+
+it("preserves pending calls and explicit JSON null results through a V1 snapshot", () => {
+  const generation: TranscriptObservation = {
+    id: "generation",
+    traceId: "trace",
+    parentObservationId: null,
+    type: "GENERATION",
+    name: "generate",
+    startTime: new Date(0),
+    endTime: new Date(1),
+    input: "Approve the operation",
+    output: {
+      role: "assistant",
+      tool_calls: [
+        {
+          id: "call-1",
+          type: "function",
+          function: { name: "approve", arguments: "{}" },
+        },
+      ],
+    },
+    metadata: {},
+  };
+  const tool: TranscriptObservation = {
+    ...generation,
+    id: "tool",
+    parentObservationId: generation.id,
+    type: "TOOL",
+    name: "approve",
+    startTime: new Date(2),
+    endTime: null,
+    input: {},
+    output: null,
+    statusMessage: "Waiting for approval",
+  };
+  const result = {
+    type: "tool-result",
+    toolCallId: "call-1",
+    toolName: "approve",
+    output: { type: "json", value: null },
+    isError: false,
+  };
+  function readSnapshot(execution: TranscriptObservation) {
+    const transcript = assembleTranscript(
+      orderObservations([generation, execution]),
+    )!;
+    const stored = traceTranscriptV1Schema.parse(
+      JSON.parse(
+        JSON.stringify({
+          schemaVersion: 1,
+          transcript: toStoredTranscriptV1(transcript),
+          traceContext: {
+            sessionId: null,
+            traceTimestamp: generation.startTime.toISOString(),
+            environment: "default",
+            traceName: null,
+          },
+        }),
+      ),
+    );
+    return fromStoredTranscriptV1(stored.transcript!);
+  }
+  const pending = readSnapshot(tool);
+  const completed = readSnapshot({
+    ...tool,
+    endTime: new Date(3),
+    output: { ...result, output: null },
+    statusMessage: null,
+  });
+  expect(renderStoredTopicText(pending, []).response).toBe("pending_tool_call");
+  expect(renderStoredTopicText(completed, []).response).toBe("tool_result");
+  expect(toEvalVariables(pending.threads)).toStrictEqual(
+    toEvalVariables(completed.threads),
+  );
+});
 
 it("keeps canonical conversation evidence without provenance or opaque payloads", () => {
   const answer = "Useful answer. ".repeat(1_000);

@@ -1,11 +1,24 @@
 import { z } from "zod";
-import { normalizedMessageSchema } from "../../utils/normalized-io/schema";
+import {
+  normalizedMessageSchema,
+  toolResultPartSchema,
+} from "../../utils/normalized-io/schema";
 import {
   ObservationLevelDomain,
   ObservationTypeDomain,
 } from "../../domain/observations";
 
-export const threadMessageSchema = normalizedMessageSchema.extend({
+const transcriptMessageSchema = normalizedMessageSchema.extend({
+  /** A matched status-only TOOL execution carries no conversation content. */
+  toolStatus: z
+    .object({
+      observationId: z.string(),
+      placeholder: toolResultPartSchema,
+    })
+    .optional(),
+});
+
+export const threadMessageSchema = transcriptMessageSchema.extend({
   /** Observation that first emitted this message. */
   observationId: z.string(),
   /** Trace of the emitting observation, including transcripts spanning several traces. */
@@ -27,7 +40,7 @@ export const turnSchema = z.object({
 
 export const threadSchema = z.object({
   /** Messages replayed from earlier turns, in replay order, without provenance. */
-  conversationHistory: z.array(normalizedMessageSchema),
+  conversationHistory: z.array(transcriptMessageSchema),
   /** Messages the supplied observations added to the conversation. */
   currentTurn: turnSchema,
 });

@@ -7,6 +7,7 @@ import {
   assembleTranscriptContext,
   MAX_OBSERVATIONS_PER_TRACE,
   orderObservations,
+  serializeTraceTranscriptInputs,
   type CodeEvalTraceThread,
 } from "@langfuse/shared/src/server";
 import type { TranscriptObservation } from "@langfuse/shared/src/server/transcript/types";
@@ -53,6 +54,16 @@ async function evaluateTrace(observations: TranscriptObservation[]) {
   });
   const { transcript: preview } = await loadTraceTranscript(trace);
   const worker = assembleTranscriptContext(orderObservations(observations));
+  const { json } = serializeTraceTranscriptInputs({
+    transcript: worker?.transcript ?? null,
+    executionIssues: worker?.executionIssues ?? [],
+    traceContext: {
+      sessionId: null,
+      traceTimestamp: trace.timestamp.toISOString(),
+      environment: "default",
+      traceName: null,
+    },
+  });
   return {
     preview,
     worker,
@@ -61,7 +72,7 @@ async function evaluateTrace(observations: TranscriptObservation[]) {
       threadsMapping,
     ),
     workerVariables: extractTranscriptEvalVariables(
-      worker?.transcript.threads,
+      JSON.parse(json).transcript?.threads,
       threadsMapping,
     ),
   };
@@ -173,9 +184,13 @@ it.each([
     const tool = { ...searchTool, output, level, statusMessage };
     const observations = [searchGeneration, tool];
     const snapshot = structuredClone(observations);
-    const { preview, worker, previewVariables, workerVariables } =
+    const { worker, previewVariables, workerVariables } =
       await evaluateTrace(observations);
-    expect(preview?.threads[0]?.currentTurn.messages.at(-1)).toMatchObject({
+    const { transcript } = await loadTraceTranscript({
+      ...traceSource,
+      context: "session",
+    });
+    expect(transcript?.threads[0]?.currentTurn.messages.at(-1)).toMatchObject({
       observationId: tool.id,
       level,
       statusMessage: tool.statusMessage,
@@ -226,6 +241,44 @@ const replayedSearchGeneration = {
   ],
   output: "Try again later",
 };
+
+it("keeps the original tool warning in Sessions when evaluations use a replayed result", async () => {
+  const tool = {
+    ...searchTool,
+    level: "WARNING" as const,
+    statusMessage: "Search returned a warning",
+  };
+  const { previewVariables, workerVariables } = await evaluateTrace([
+    searchGeneration,
+    tool,
+    replayedSearchGeneration,
+  ]);
+  const { transcript } = await loadTraceTranscript({
+    ...traceSource,
+    context: "session",
+  });
+  const rows = groupTranscriptMessages(
+    transcript!.threads[0]!.currentTurn.messages,
+  );
+  expect(rows.filter(({ type }) => type === "tool")).toEqual([
+    expect.objectContaining({
+      message: expect.objectContaining({
+        observationId: tool.id,
+        level: tool.level,
+        statusMessage: tool.statusMessage,
+      }),
+      result: expect.objectContaining({ isError: false }),
+    }),
+  ]);
+  expect(previewVariables).toStrictEqual(workerVariables);
+  expect(toolMessages(workerVariables)).toStrictEqual([
+    searchResultMessage(
+      "call-1",
+      { type: "text", value: "Search timed out" },
+      true,
+    ),
+  ]);
+});
 
 it.each([
   {

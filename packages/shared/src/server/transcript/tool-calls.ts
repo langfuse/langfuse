@@ -64,10 +64,11 @@ export function createToolCallRegistry() {
     parts: NormalizedMessage["parts"],
   ) {
     if (
+      call.response &&
       call.responseSource &&
       responsePriority[call.responseSource] >= responsePriority[source]
     )
-      return;
+      return call.response;
 
     const response: ThreadMessage = {
       role: "tool",
@@ -91,6 +92,7 @@ export function createToolCallRegistry() {
     }
     call.responseSource = source;
     addContributor(call.thread, observation);
+    return call.response;
   }
 
   /**
@@ -214,6 +216,21 @@ export function createToolCallRegistry() {
     const call = queue.calls[queue.next];
     if (!call) return;
     queue.next++;
+    if (statusOnly) {
+      const response = setResponse(call, observation, "status", []);
+      response.toolStatus = {
+        observationId: observation.id,
+        placeholder: {
+          type: "tool-result",
+          toolCallId: call.part.toolCallId,
+          toolName: call.part.toolName,
+          output: { type: "json", value: null },
+          isError: observation.level === "ERROR",
+        },
+      };
+      addContributor(call.thread, observation);
+      return;
+    }
     // Already-normalized results retain their output; ordinary content belongs
     // to the matched execution. Mixed call/result siblings remain separate parts.
     if (parts.length === 1 && parts[0]!.type === "tool-result") {
@@ -230,13 +247,12 @@ export function createToolCallRegistry() {
           part.type !== "tool-call" && part.type !== "tool-result",
       )
     ) {
-      setResponse(call, observation, statusOnly ? "status" : "tool", [
+      setResponse(call, observation, "tool", [
         {
           type: "tool-result",
           toolCallId: call.part.toolCallId,
           toolName: call.part.toolName,
-          output: toolResultOutput(parts, statusOnly ? null : parts),
-          ...(statusOnly && { isError: observation.level === "ERROR" }),
+          output: toolResultOutput(parts, parts),
         },
       ]);
     } else {

@@ -143,7 +143,10 @@ export function splitTurn({
   const current = messages.slice(turnStart);
   const currentContributors = contributors.filter(({ id, traceId }) =>
     current.some(
-      (message) => message.observationId === id && message.traceId === traceId,
+      (message) =>
+        message.traceId === traceId &&
+        (message.observationId === id ||
+          message.toolStatus?.observationId === id),
     ),
   );
   const firstGeneration = currentContributors.find(

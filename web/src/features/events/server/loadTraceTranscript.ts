@@ -201,7 +201,10 @@ export async function loadTraceTranscript(
     }
   }
   return {
-    transcript: withToolObservationStatus(transcript, contentById),
+    transcript:
+      context === "session"
+        ? withToolObservationStatus(transcript, contentById)
+        : transcript,
     cutoff:
       structure.totalCount > MAX_OBSERVATIONS_PER_TRACE ||
       content.totalCount > MAX_TRANSCRIPT_OBSERVATIONS,
@@ -301,19 +304,29 @@ function withToolObservationStatus(
       ...thread,
       currentTurn: {
         ...thread.currentTurn,
-        messages: thread.currentTurn.messages.map((message) => {
-          const observation = observationsById.get(message.observationId);
-          if (
-            observation?.type !== "TOOL" ||
-            observation.traceId !== message.traceId
-          )
-            return message;
-          return {
-            ...message,
-            level: observation.level,
-            statusMessage: observation.statusMessage,
-          };
-        }),
+        messages: thread.currentTurn.messages.map(
+          ({ toolStatus, ...message }) => {
+            const observation = observationsById.get(
+              toolStatus?.observationId ?? message.observationId,
+            );
+            if (
+              observation?.type !== "TOOL" ||
+              observation.traceId !== message.traceId
+            )
+              return message;
+            return {
+              ...message,
+              ...(toolStatus && {
+                parts: [toolStatus.placeholder],
+                observationId: observation.id,
+                startTime: observation.startTime,
+                endTime: observation.endTime,
+              }),
+              level: observation.level,
+              statusMessage: observation.statusMessage,
+            };
+          },
+        ),
       },
     })),
   };

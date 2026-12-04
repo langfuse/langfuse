@@ -127,6 +127,12 @@ const message = z.object({
   parts: z.array(messagePart),
   finishReason: finishReason.optional(),
   source: z.enum(["input", "output"]),
+  toolStatus: z
+    .object({
+      observationId: z.string(),
+      placeholder: toolResultPart,
+    })
+    .optional(),
 });
 
 const threadMessage = message.extend({
