@@ -62,17 +62,27 @@ type WireValue<T> = T extends Date
  * Cause, either of:
  * - a `scopedToEvents` helper passed directly, `.select(helper)`. Its
  *   `ReadsEvents` parameter defeats inference, and the row comes out as
- *   `never` for a plain select, an index signature under `$if`. In a CTE,
- *   FROM or join subquery body it types that relation `never` in the
- *   outer query, whatever the outer query selects; a `tsc` error on an
- *   outer clause then shows the relation as `{ t: never }`. Not caught: a
- *   scalar subquery in a select list, whose column comes out `null`;
+ *   `never` for a plain select, an index signature under `$if`;
  * - an alias that is a `string`, not a literal,
  *   `.select((eb) => eb.ref("e.span_id").as(alias))`: the row has no static
  *   keys.
  *
  * Fix: `.select((eb) => helper(eb))` types the row; alias with string
- * literals.
+ * literals. The callback is the rule; `WireRow` only names it where it can.
+ *
+ * One level down, a best-effort net: a helper passed directly in a CTE,
+ * FROM or join subquery body of the outer query types that relation
+ * `never`, and `WireRow` gives this row whatever the outer query selects (a
+ * `tsc` error on an outer clause shows `{ t: never }`). Not caught, the row
+ * stays typed with no error:
+ * - deeper nesting: a CTE inside a subquery, a `with` inside a CTE body, a
+ *   subquery inside a subquery;
+ * - a join added under `$if`;
+ * - a scalar subquery in a select list (its column types `null`).
+ * A join `ON` over the `never` relation raises no error; later clauses and
+ * row reads do. False positive: a CTE named like a registry table whose
+ * column has another type (`with("scores", …literal("").as("value"))`) makes
+ * the relation `never` and gets this row, with no helper involved.
  */
 type SelectHelperNeedsCallback_UseSelectEbToHelperEb = {
   wireRowError: "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
