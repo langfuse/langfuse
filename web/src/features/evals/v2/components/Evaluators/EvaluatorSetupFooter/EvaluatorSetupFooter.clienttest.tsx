@@ -3,6 +3,7 @@ import { ScoreDataTypeEnum } from "@langfuse/shared";
 import { describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@/src/components/ui/tooltip";
+import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import { createEvaluatorSetupStore } from "@/src/features/evals/v2/store/evaluatorSetupStore/evaluatorSetupStore";
 import { EvaluatorSetupStoreProvider } from "@/src/features/evals/v2/store/evaluatorSetupStore/EvaluatorSetupStoreProvider";
 import { EvaluatorSetupFooter } from "./EvaluatorSetupFooter";
@@ -31,6 +32,7 @@ describe("EvaluatorSetupFooter", () => {
           />
         </EvaluatorSetupStoreProvider>
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
 
     expect(
@@ -62,6 +64,7 @@ describe("EvaluatorSetupFooter", () => {
           />
         </EvaluatorSetupStoreProvider>
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
 
     const createButton = screen.getByRole("button", {
@@ -107,6 +110,7 @@ describe("EvaluatorSetupFooter", () => {
           />
         </EvaluatorSetupStoreProvider>
       </TooltipProvider>,
+      { wrapper: LayerProvider },
     );
 
     const createButton = screen.getByRole("button", {

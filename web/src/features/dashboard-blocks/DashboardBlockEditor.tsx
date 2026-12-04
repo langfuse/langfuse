@@ -227,6 +227,7 @@ export function DashboardBlockEditor({
     <MultiQueryEditor
       isNew={!request.definition}
       initial={savedConfig ?? chosenChart ?? firstChart}
+      chartType={request.chartType}
       projectId={projectId}
       dateRange={dateRange}
       filterState={filterState}

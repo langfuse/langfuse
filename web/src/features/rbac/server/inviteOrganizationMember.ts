@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import { Prisma, Role } from "@langfuse/shared";
+import { InvalidRequestError, Prisma, Role } from "@langfuse/shared";
 import { logger, traceException } from "@langfuse/shared/src/server";
 
 import { auditLog } from "@/src/features/audit-logs/auditLog";
@@ -22,6 +22,10 @@ import {
   assertValidProjectOwnershipChange,
 } from "@/src/features/rbac/server/ownershipChange";
 import { requireGatewayEnabledForRole } from "@/src/features/ai-gateway/server/availability";
+import {
+  captureInviteCreated,
+  type MemberInviteSource,
+} from "@/src/features/rbac/server/memberInviteEvents";
 import type { OrgAuthedContext } from "@/src/server/api/trpc";
 
 type MemberInviteContext = Pick<OrgAuthedContext, "session" | "prisma">;
@@ -39,12 +43,12 @@ type MemberInviteTarget = {
   project: { id: string } | null;
 };
 
-/** Why one email of a request was not invited; codes and messages stay the ones callers show. */
-export class MemberInviteError extends TRPCError {
+/** Why one email of a request was not invited; a 400 whose message callers show. */
+export class MemberInviteError extends InvalidRequestError {
   readonly reason: "already_member" | "pending_invite";
 
   constructor(reason: MemberInviteError["reason"], message: string) {
-    super({ code: "BAD_REQUEST", message });
+    super(message);
     this.reason = reason;
   }
 }
@@ -52,6 +56,7 @@ export class MemberInviteError extends TRPCError {
 type InviteMemberParams = {
   ctx: MemberInviteContext;
   input: MemberInviteRoles & { email: string };
+  source: MemberInviteSource;
   /** Callers pick the email, e.g. the generic organization invite or the AI Gateway invite. */
   sendInvitationEmail: (recipient: {
     to: string;
@@ -184,9 +189,22 @@ export async function inviteMember({
   ctx,
   target: { org, project },
   input,
+  source,
   sendInvitationEmail,
   syncSfdcUserRole,
 }: InviteMemberParams & { target: MemberInviteTarget }) {
+  const recordCreated = (outcome: "invited" | "added" | "addedToProject") => {
+    captureInviteCreated(ctx.session.user.id, {
+      kind: outcome === "invited" ? "invitation" : "direct_membership",
+      orgRole: input.orgRole,
+      hasProjectRole: Boolean(
+        project && input.projectRole && input.projectRole !== Role.NONE,
+      ),
+      source,
+    });
+    return outcome;
+  };
+
   const user = await ctx.prisma.user.findUnique({
     where: {
       email: input.email.toLowerCase(),
@@ -243,7 +261,7 @@ export async function inviteMember({
               after: newProjectMembership,
             }),
         ]);
-        return "addedToProject";
+        return recordCreated("addedToProject");
       }
       throw new MemberInviteError(
         "already_member",
@@ -398,7 +416,7 @@ export async function inviteMember({
       }
     }
   }
-  return user ? "added" : "invited";
+  return recordCreated(user ? "added" : "invited");
 }
 
 /**

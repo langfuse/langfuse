@@ -84,7 +84,7 @@ export const CreateRuleSchema = RuleMetadataSchema.extend({
   evaluatorAssignments: z.array(RuleAssignmentInputSchema).max(100),
 });
 
-/** Assignment shape matches CreateRuleSchema; trace mapping checks live in assertTraceTranscriptAssignments. */
+/** Assignment shape matches CreateRuleSchema; trace mapping checks live in RuleService.prepareAssignments. */
 export const CreateTraceTranscriptRuleSchema = RuleMetadataSchema.extend({
   projectId: z.string(),
   targetObject: z.literal(TopicsTargetObject),

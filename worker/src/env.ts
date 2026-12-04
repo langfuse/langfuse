@@ -190,13 +190,6 @@ const EnvSchema = z.object({
     .int()
     .positive()
     .default(20),
-  // 04:00 UTC is early morning in Europe and late evening in the Americas.
-  LANGFUSE_TOPICS_NIGHTLY_REFIT_HOUR_UTC: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(23)
-    .default(4),
   // Rendered transcript characters per Topics summary request; ~135k-150k o200k tokens at typical density.
   LANGFUSE_TOPICS_MAX_INPUT_CHARACTERS: z.coerce
     .number()

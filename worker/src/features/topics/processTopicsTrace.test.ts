@@ -9,7 +9,7 @@ import type {
 import {
   listTopicFacets,
   listTopicRules,
-  readTopicExecutionSummary,
+  readTopicExecution,
 } from "@langfuse/shared/topics/server";
 import { processTopicsTrace } from "./processTopicsTrace";
 import { summarizeAssembledTrace } from "./summarizeAssembledTrace";
@@ -47,7 +47,7 @@ vi.mock("@langfuse/shared/topics/server", async (importOriginal) => {
     isValidTopicSummary: () => true,
     listTopicFacets: vi.fn(),
     listTopicRules: vi.fn(),
-    readTopicExecutionSummary: vi.fn(),
+    readTopicExecution: vi.fn(),
     topicSummaryRecord: (row: unknown) => ({ summary: row }),
     topicAssignmentRecord: (row: unknown) => ({ assignment: row }),
   };
@@ -190,7 +190,7 @@ describe("processTopicsTrace", () => {
   });
 
   it("summarizes a snapshot's facets without a rule and tags the summaries with the snapshot", async () => {
-    vi.mocked(readTopicExecutionSummary).mockResolvedValue({
+    vi.mocked(readTopicExecution).mockResolvedValue({
       status: "running",
       input: { operation: "update", facets: [{ facetId: "tone", version: 2 }] },
     } as never);

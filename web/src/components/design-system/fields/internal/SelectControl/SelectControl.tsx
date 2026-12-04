@@ -12,9 +12,9 @@ const triggerPadding = {
   compact: "pl-1.5 pr-6",
 } as const;
 
-type SelectControlProps = Omit<
+type SelectControlProps = Pick<
   ComponentProps<typeof InputControl>,
-  "contentLayout" | "trailingAction" | "children" | "focusTarget"
+  "disabled" | "error" | "height" | "prefix" | "ref"
 > & {
   children: ReactNode;
   /** `compact` matches tag inputs, whose content sits closer to the border. */
@@ -59,6 +59,7 @@ export function SelectControl({
           className={cn(
             "flex h-full min-w-0 flex-1 items-center gap-1 text-left outline-hidden focus:ring-0",
             triggerPadding[inset],
+            clear && "pr-7",
           )}
         >
           {children}

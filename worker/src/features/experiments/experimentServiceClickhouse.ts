@@ -102,7 +102,6 @@ async function processItem(
     validKey: true as const,
     scope: {
       projectId: config.projectId,
-      accessLevel: "project" as const,
     },
   };
 
@@ -237,7 +236,7 @@ async function processLLMCall(
     ...(config.structuredOutputSchema
       ? { output: createLLMOutput(config.structuredOutputSchema) }
       : config.tools.length > 0
-        ? { tools: createLLMToolSet(config.tools) }
+        ? { tools: { ...llmParams.tools, ...createLLMToolSet(config.tools) } }
         : {}),
     trace: traceSinkParams,
   }).catch(() => undefined); // catch errors and do not retry
@@ -484,7 +483,6 @@ async function createAllDatasetRunItemsWithConfigError(
       validKey: true as const,
       scope: {
         projectId,
-        accessLevel: "project" as const,
       },
     };
 

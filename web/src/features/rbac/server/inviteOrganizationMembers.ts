@@ -4,6 +4,7 @@ import { logger, traceException } from "@langfuse/shared/src/server";
 import {
   getSfdcService,
   type SetUserRoleInput,
+  type SfdcService,
 } from "@/src/ee/features/sfdc-sync/server/sfdcService";
 import { EntitlementLimitExceededError } from "@/src/features/entitlements/server/hasEntitlementLimit";
 import {
@@ -58,6 +59,7 @@ export async function inviteOrganizationMembers({
         ctx,
         target,
         input: { ...roles, email },
+        source: "members",
         sendInvitationEmail: async (email) => {
           invitationEmails.push(email);
         },
@@ -81,7 +83,7 @@ export async function inviteOrganizationMembers({
     }
   }
   // Not awaited: the response doesn't wait for SFDC; failures are logged inside.
-  syncSfdcUserRolesInBackground(sfdcUserRoles);
+  syncSfdcUserRolesInBackground(getSfdcService(), sfdcUserRoles);
   await sendInvitationEmails(
     invitationEmails,
     sendInvitationEmail,
@@ -123,8 +125,10 @@ function getFailureReason(error: unknown): MemberInviteFailureReason {
  * the response for minutes. They run in the background instead; each sync
  * logs its own delivery failure, and the batch logs how many weren't synced.
  */
-async function syncSfdcUserRolesInBackground(inputs: SetUserRoleInput[]) {
-  const sfdc = getSfdcService();
+export async function syncSfdcUserRolesInBackground(
+  sfdc: SfdcService | null,
+  inputs: SetUserRoleInput[],
+) {
   if (!sfdc || inputs.length === 0) return;
   const results = await Promise.allSettled(
     inputs.map((input) => sfdc.setUserRole(input)),

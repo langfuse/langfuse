@@ -38,12 +38,18 @@ export { createPublicApiTracesColumnMapping } from "./public-api-filter-builder"
 export { deriveFilters } from "./public-api-filter-builder";
 export { type ApiColumnMapping } from "./public-api-filter-builder";
 export { ALL_SESSION_EVENTS_FIELDS } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { CTEQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsAggQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsSessionAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { EventsQueryBuilder } from "./event-query-builder";
 export { ExperimentsAggregationQueryBuilder } from "./event-query-builder";
+// oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
 export { buildEventsFullTableSplitQuery } from "./event-query-builder";
 export { type CTESchema } from "./event-query-builder";
 export { type CTEWithSchema } from "./event-query-builder";

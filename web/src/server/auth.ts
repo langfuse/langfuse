@@ -93,7 +93,6 @@ import {
   isLangfuseAITracingConfigured,
   shouldSkipScoresDedup,
   isForceV3ExperienceProject,
-  isTraceEvalsProjectEnabled,
   getOrganizationPlanServerSide,
   getSelfHostedInstancePlanServerSide,
 } from "@langfuse/shared/src/server";
@@ -1008,10 +1007,8 @@ export async function getAuthOptions(
               selfHostedInstancePlan: getSelfHostedInstancePlanServerSide(),
               v4WriteMode,
               apiKeyProjectRoleSelectionEnabled:
-                env.API_AUTH_MIGRATION === "enforce" &&
                 env.API_KEY_PROJECT_ROLES_ENABLE === "true",
               apiKeyOrgRoleSelectionEnabled:
-                env.API_AUTH_MIGRATION === "enforce" &&
                 env.API_KEY_ORG_ROLES_ENABLE === "true",
               accessAuditLogMode: env.LANGFUSE_AUDIT_LOG_ACCESS_EVENTS,
               publicSharingDisabledByInstance:
@@ -1099,9 +1096,6 @@ export async function getAuthOptions(
                                 name: project.name,
                                 retentionDays: project.retentionDays,
                                 hasTraces: project.hasTraces,
-                                traceEvalsEnabled: isTraceEvalsProjectEnabled(
-                                  project.id,
-                                ),
                                 scoreEditsDisabled: shouldSkipScoresDedup(
                                   project.id,
                                 ),

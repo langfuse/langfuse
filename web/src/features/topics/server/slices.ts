@@ -6,8 +6,6 @@ import {
   TOPICS_ANALYSIS_SMALL_SAMPLE_MIN_TRACES,
   TOPICS_SLICE_MAX_TRACES,
   type TopicSnapshotSummarize,
-  type TopicAnalysisConfig,
-  type TopicExecutionSummary,
   type TopicFacetRef,
   type TopicRule,
   type TopicTimeRange,
@@ -23,24 +21,14 @@ import {
   getTopicsModels,
   listTopicAnalysisExecutions,
   listTopicRules,
-  readTopicExecutionSummary,
+  nightlyRefitSlot,
+  readTopicExecution,
   topicAnalysisCohort,
 } from "@langfuse/shared/topics/server";
 import { logger } from "@langfuse/shared/src/server";
 import { countUnsummarizedTopicTraces } from "./traceSelection";
 
 type Filter = TopicRule["filter"];
-type AnalysisExecution = TopicExecutionSummary & {
-  input: Extract<TopicExecutionSummary["input"], { operation: "update" }> & {
-    analysis: TopicAnalysisConfig;
-  };
-};
-
-const isAnalysis = (
-  execution: TopicExecutionSummary,
-): execution is AnalysisExecution =>
-  execution.input.operation === "update" && !!execution.input.analysis;
-
 /** Rules with their last update, and one-off analyses, for the map picker. */
 export async function topicMapsOverview(projectId: string) {
   const [rules, refits, executions] = await Promise.all([
@@ -52,13 +40,16 @@ export async function topicMapsOverview(projectId: string) {
     projectId,
     rules.map((rule) => rule.id),
   );
+  // The project's latest nightly slot; its time of day repeats every day.
+  const dailyRefitAt = nightlyRefitSlot(projectId, new Date()).toISOString();
   return {
     rules: rules.map((rule, index) => ({
       ...rule,
       lastRefitAt: refits.get(rule.id)?.toISOString() ?? null,
+      dailyRefitAt,
       refresh: refreshes[index],
     })),
-    analyses: executions.filter(isAnalysis).map((execution) => ({
+    analyses: executions.map((execution) => ({
       id: execution.id,
       label: execution.input.analysis.label,
       summarize: execution.input.analysis.summarize,
@@ -77,9 +68,8 @@ export async function topicMapsOverview(projectId: string) {
 }
 
 export async function requireAnalysis(projectId: string, executionId: string) {
-  const execution = await readTopicExecutionSummary(projectId, executionId);
-  if (!execution || !isAnalysis(execution))
-    throw new LangfuseNotFoundError("Analysis not found.");
+  const execution = await readTopicExecution(projectId, executionId);
+  if (!execution) throw new LangfuseNotFoundError("Analysis not found.");
   return execution;
 }
 

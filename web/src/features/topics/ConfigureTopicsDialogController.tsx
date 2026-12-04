@@ -288,7 +288,7 @@ function ConfigureTopicsSettings({
       }}
       onSave={onSave}
       processingControl={
-        rules.length > 0 && stored.enabled !== null
+        stored.enabled !== null
           ? {
               enabled: stored.enabled,
               rules: rules.map((rule) => ({

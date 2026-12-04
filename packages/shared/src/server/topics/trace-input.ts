@@ -50,6 +50,7 @@ export async function loadTopicTranscript(params: {
 }) {
   const { projectId, traceId, timestamp } = params;
   // ID-only requests first discover source bounds without reading transcript payloads.
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const boundsBuilder = new EventsQueryBuilder({ projectId })
     .selectRaw(
       "count() AS count",
@@ -80,6 +81,7 @@ export async function loadTopicTranscript(params: {
   });
   if (!bounds || Number(bounds.count) === 0)
     return { transcript: null, executionIssues: [] };
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   const builder = new EventsQueryBuilder({ projectId })
     .selectRaw(
       "e.project_id",

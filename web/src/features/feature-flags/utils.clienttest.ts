@@ -74,19 +74,6 @@ describe("parseFlags", () => {
     ).toEqual([]);
   });
 
-  it.each(["traceTranscriptEvals"] as const)(
-    "requires personal opt-in for %s and ignores organization defaults",
-    (flag) => {
-      const context = {
-        v4BetaEnabled: true,
-      };
-      expect(
-        parseFlagsWithOrganizationDefaults([], [flag], context)[flag],
-      ).toBe(false);
-      expect(parseFlags([flag], context)[flag]).toBe(true);
-    },
-  );
-
   it("enables both session previews by default for every user", () => {
     const flags = parseFlags([], {
       v4BetaEnabled: true,

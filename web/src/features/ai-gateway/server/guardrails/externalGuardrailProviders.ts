@@ -3,8 +3,6 @@ import { decrypt } from "@langfuse/shared/encryption";
 import { decryptAndParseExtraHeaders } from "@langfuse/shared/src/server";
 import type { z } from "zod/v4";
 
-import { isGatewayModelAllowed } from "@/src/features/ai-gateway/fns/isGatewayModelAllowed";
-import { toGatewayAllowedModelsSet } from "@/src/features/ai-gateway/fns/toGatewayAllowedModelsSet";
 import { formatDecisionModelPredicateInstructions } from "@/src/fns/formatDecisionModelPredicateInstructions";
 import {
   decodeBedrockStoredCredential,
@@ -113,14 +111,6 @@ export const EXTERNAL_GUARDRAIL_PROVIDERS = {
     getConnectionId: (config) => config.connectionId,
     toCachedFields: (config, connection) => {
       if (!providerSupportsApiFormat(connection.provider, "openai.decisions")) {
-        return null;
-      }
-      if (
-        !isGatewayModelAllowed(
-          toGatewayAllowedModelsSet(connection.allowedModels),
-          config.model,
-        )
-      ) {
         return null;
       }
       const upstream = getGatewayUpstream({

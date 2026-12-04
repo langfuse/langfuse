@@ -3,6 +3,8 @@ import type { z } from "zod";
 import { singleFilterList } from "@langfuse/shared";
 import {
   isNumericMetadataFilter,
+  mappedViewFilters,
+  type MappedViewFilter,
   unsupportedFilterReason,
   viewDeclarations,
   viewHasMetadata,
@@ -553,11 +555,18 @@ export const partitionWidgetQueryFiltersToView = (
   };
 };
 
+/**
+ * mapLegacyUiTableFilterToView renames dashboard filters to the view's
+ * columns and drops the ones it cannot query. The result is marked as mapped,
+ * so a typed query takes it without checking its run-time columns.
+ */
 export const mapLegacyUiTableFilterToView = (
   view: z.infer<typeof views>,
   filters: z.infer<typeof FilterArray>,
-): z.infer<typeof FilterArray> => {
-  return partitionStoredUiTableFiltersToView(view, filters).mappedFilters;
+): MappedViewFilter[] => {
+  return mappedViewFilters(
+    partitionStoredUiTableFiltersToView(view, filters).mappedFilters,
+  );
 };
 
 export const mapWidgetUiTableFilterToView = (

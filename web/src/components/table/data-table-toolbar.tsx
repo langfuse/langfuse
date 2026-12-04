@@ -274,10 +274,18 @@ export function DataTableMobileFilterControls({
   filterState,
   columnOrder,
   columnVisibility,
-  searchQuery,
   timeRange,
   setTimeRange,
-}: Partial<TableViewControlProps> & {
+}: Partial<
+  Pick<
+    TableViewControlProps,
+    | "viewConfig"
+    | "orderByState"
+    | "filterState"
+    | "columnOrder"
+    | "columnVisibility"
+  >
+> & {
   timeRange?: TimeRange;
   setTimeRange?: (timeRange: TimeRange) => void;
 }) {
@@ -290,7 +298,6 @@ export function DataTableMobileFilterControls({
           filterState={filterState}
           columnOrder={columnOrder}
           columnVisibility={columnVisibility}
-          searchQuery={searchQuery}
         />
       )}
       {timeRange && setTimeRange && (
