@@ -26,16 +26,6 @@ type TopicFacetFormProps = {
   lockName?: boolean;
 };
 
-const MATCH_OPTIONS = [
-  { value: "one", label: "One label per trace" },
-  {
-    value: "several",
-    label: "Several labels per trace",
-    disabled: true as const,
-    disabledReason: "Not supported yet",
-  },
-];
-
 const RETURN_OPTIONS = [
   { value: "summary", label: "a summary" },
   { value: "label", label: "a summary and a label" },
@@ -102,16 +92,6 @@ export function TopicFacetForm({
           </div>
           {draft.withLabels && (
             <div className="flex flex-col gap-2 pl-[4.5rem]">
-              <div className="w-64">
-                <SelectInput
-                  aria-label="Labels per trace"
-                  placeholder="Labels per trace"
-                  value="one"
-                  options={MATCH_OPTIONS}
-                  disabled={definitionLocked}
-                  onValueChange={() => undefined}
-                />
-              </div>
               <Input
                 aria-label="Label guidance"
                 placeholder="How to choose a label (optional)"
@@ -207,6 +187,14 @@ export function TopicFacetForm({
               />
               {advancedOpen && (
                 <div className="flex flex-col gap-3 rounded-md border p-3 text-sm">
+                  <label className="text-muted-foreground flex items-center gap-2">
+                    <Checkbox
+                      aria-label="Allow several labels per trace"
+                      checked={false}
+                      disabled
+                    />
+                    Allow several labels per trace (not supported yet)
+                  </label>
                   <div className="flex items-center gap-3">
                     <span className="text-muted-foreground">Find topics</span>
                     <Tabs
