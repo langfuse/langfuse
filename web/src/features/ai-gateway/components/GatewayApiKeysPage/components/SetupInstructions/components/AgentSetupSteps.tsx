@@ -38,7 +38,7 @@ export function AgentSetupSteps({
             number={index + 1}
             title={step.title}
             description={describeStep(step, secretKey)}
-            variant="outline"
+            variant="soft"
             size="sm"
             isCollapsible={false}
             compactBottomSpacing
