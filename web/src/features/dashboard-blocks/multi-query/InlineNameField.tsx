@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { type ComponentProps, useRef } from "react";
 import { Pencil } from "@langfuse/icons";
 import { IconButton } from "@/src/components/design-system/IconButton/IconButton";
 
@@ -13,7 +13,7 @@ export function InlineNameField({
   emptyFallback,
   placeholderIsName = false,
   secondary = false,
-  explicitSave,
+  inputHandlers,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -27,12 +27,13 @@ export function InlineNameField({
   placeholderIsName?: boolean;
   /** A muted line under a name, in regular weight and without the pencil. */
   secondary?: boolean;
-  /** Saves the trimmed name on Enter or blur and cancels on Escape; a click selects the text. Without it every change is final. */
-  explicitSave?: { onSave: (value: string) => void; onCancel: () => void };
+  /** Handlers on the input, for a caller with its own keys and selection. */
+  inputHandlers?: Pick<
+    ComponentProps<"input">,
+    "onMouseDown" | "onClick" | "onKeyDown" | "onBlur"
+  >;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const cancelled = useRef(false);
-  const selectOnClick = useRef(false);
   return (
     <span className="group/name flex min-w-0 items-center gap-1">
       <input
@@ -42,37 +43,12 @@ export function InlineNameField({
         value={value}
         maxLength={maxLength}
         onChange={(event) => onChange(event.target.value)}
-        onMouseDown={(event) => {
-          selectOnClick.current =
-            Boolean(explicitSave) &&
-            document.activeElement !== event.currentTarget;
-        }}
-        onClick={(event) => {
-          const field = event.currentTarget;
-          if (
-            selectOnClick.current &&
-            field.selectionStart === field.selectionEnd
-          )
-            field.select();
-          selectOnClick.current = false;
-        }}
-        onKeyDown={(event) => {
-          if (!explicitSave || event.nativeEvent.isComposing) return;
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") {
-            cancelled.current = true;
-            explicitSave.onCancel();
-            event.currentTarget.blur();
-          }
-        }}
-        onBlur={() => {
-          if (cancelled.current) {
-            cancelled.current = false;
-            return;
-          }
-          const name = emptyFallback && !value.trim() ? emptyFallback : value;
-          if (name !== value) onChange(name);
-          explicitSave?.onSave(name.trim());
+        onMouseDown={inputHandlers?.onMouseDown}
+        onClick={inputHandlers?.onClick}
+        onKeyDown={inputHandlers?.onKeyDown}
+        onBlur={(event) => {
+          if (emptyFallback && !value.trim()) onChange(emptyFallback);
+          inputHandlers?.onBlur?.(event);
         }}
         className={`${placeholderIsName ? "placeholder:text-foreground" : "placeholder:text-muted-foreground"} group-hover/name:bg-border focus:bg-border -mx-1 field-sizing-content max-w-full min-w-8 cursor-text rounded-sm border-0 bg-transparent px-1 py-0.5 ${secondary ? "text-muted-foreground" : "font-bold"} shadow-none outline-hidden focus:ring-0 ${size === "lg" ? "text-lg leading-tight" : "text-sm"}`}
       />
