@@ -279,7 +279,7 @@ export class GatewayApiKeyAuthenticator {
         includeGroups: hasGroupsEntitlement,
       }),
       // Any organization key may call the gateway when its roles grant
-      // gateway:invoke, so this check must not depend on API_AUTH_MIGRATION.
+      // gateway:invoke.
       assertCanInvokeGateway(this.prisma, row, organizationId),
       row.userId && hasGroupsEntitlement
         ? this.spendLimits.resolveGroupLimitsForUser({

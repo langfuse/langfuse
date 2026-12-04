@@ -32,7 +32,10 @@ import {
 
 // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
 import { createFilterFromFilterState } from "../queries/clickhouse-sql/factory";
-import { compileClickhouseQuery } from "../query-ast/compile";
+import {
+  compileClickhouseQuery,
+  mergeClickhouseParams,
+} from "../query-ast/compile";
 import { getClickhouseKysely } from "../query-ast/dialect";
 import {
   // oxlint-disable-next-line @repo/no-restricted-clickhouse-imports -- existing use of the legacy ClickHouse query layer
@@ -114,22 +117,22 @@ export const getSessionTracesFromEvents = async (props: {
   const observationFilters = filters.filter(
     (filter) => filter.column !== "traceName",
   );
-  const sessionTraceIdsQuery = compileClickhouseQuery(
-    builder.clearSelect().select("e.trace_id").clearGroupBy().clearOrderBy(),
-    projectId,
-  );
   let observationQuery: {
     query: string;
     params: Record<string, unknown>;
   } | null = null;
   if (observationFilters.length > 0) {
+    const sessionTraceIdsQuery = compileClickhouseQuery(
+      builder.clearSelect().select("e.trace_id").clearGroupBy().clearOrderBy(),
+      projectId,
+      "sti_",
+    );
     const { queryBuilder } = buildEventsObservationRowSelection({
       projectId,
       filter: observationFilters,
     });
     observationQuery = queryBuilder
       .selectRaw("e.trace_id")
-      .whereRaw("e.is_deleted = 0")
       .whereRaw(
         `e.trace_id IN (${sessionTraceIdsQuery.sql})`,
         sessionTraceIdsQuery.params,
@@ -150,13 +153,11 @@ export const getSessionTracesFromEvents = async (props: {
   const params =
     filters.length === 0
       ? tracesParams
-      : {
-          ...tracesParams,
-          ...traceFilters.params,
-          ...observationQuery?.params,
-          ...sessionTraceIdsQuery.params,
-          projectId,
-        };
+      : mergeClickhouseParams(
+          tracesParams,
+          traceFilters.params,
+          observationQuery?.params ?? {},
+        );
 
   const rows = await queryClickhouse<{
     id: string;
@@ -338,6 +339,7 @@ const getSessionsTableFromEventsGeneric = async <T>(
     }
 
     // Compose query using CTEQueryBuilder
+    // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
     let queryBuilder = new CTEQueryBuilder()
       .withCTEFromBuilder(cteName, sessionsBuilder)
       .from(cteName, "s");

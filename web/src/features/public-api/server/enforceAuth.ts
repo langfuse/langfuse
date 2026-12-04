@@ -25,10 +25,10 @@ import {
 
 import { authorize } from "@/src/features/rbac/authorize";
 import { authenticator } from "@/src/features/apiKey/authenticator";
+import { infrastructureError } from "@/src/features/auth/policy/infrastructureError";
 import { toApiAccessScope } from "@/src/features/public-api/server/toApiAccessScope";
 import {
   forbiddenError,
-  internalServerError,
   notFoundError,
   type AuthorizationContext,
   type Decision,
@@ -55,7 +55,7 @@ export type EnforceAuthParams = {
 };
 
 /** ApiAction is the action a route authorizes at the connection, or the explicit opt-out. */
-export type ApiAction = Action | typeof __dangerouslySkipAuthz;
+type ApiAction = Action | typeof __dangerouslySkipAuthz;
 
 /** AccessResult is the seam's success outcome: the resolved ApiAccessScope and the context that authorized it. */
 type AccessResult = Success & {
@@ -103,7 +103,7 @@ export async function enforceAuth({
       case "apiKey":
         return enforceApiKeyAuthz(context, req, action, span);
       default:
-        return internalServerError(`Unexpected principal on the public api`);
+        return infrastructureError(`Unexpected principal on the public api`);
     }
   });
 }
@@ -142,7 +142,7 @@ function enforceApiKeyAuthz(
   span: Span,
 ): EnforceAuthResult {
   if (context.principal.kind !== "apiKey") {
-    return internalServerError(`Unexpected principal on the public api`);
+    return infrastructureError(`Unexpected principal on the public api`);
   }
   const { apiKeyId, publicKey } = context.principal;
   addUserToSpan({ apiKeyId, publicKey }, span);
@@ -195,7 +195,7 @@ function enforceProjectAuthz(
   }
 
   const orgId = getBoundOrgId(context);
-  if (!orgId) return internalServerError(`Missing bound org on api-key`);
+  if (!orgId) return infrastructureError(`Missing bound org on api-key`);
   addUserToSpan({ orgId }, span);
 
   const decision = authorizeAction(
@@ -256,15 +256,24 @@ function getProjectId(
 /** lookupProjectOrgId reads a project's org from the database, 404ing when the project is absent. */
 async function lookupProjectOrgId(
   projectId: string,
-): Promise<ResolvedOrg | ErrorResult<LangfuseNotFoundError>> {
-  const project = await prisma.project.findUnique({
-    where: { id: projectId, deletedAt: null },
-    select: { orgId: true },
-  });
-  if (!project) {
-    return notFoundError("Project not found");
+): Promise<
+  | ResolvedOrg
+  | ErrorResult<
+      LangfuseNotFoundError | InternalServerError | ServiceUnavailableError
+    >
+> {
+  try {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId, deletedAt: null },
+      select: { orgId: true },
+    });
+    if (!project) {
+      return notFoundError("Project not found");
+    }
+    return { success: true, orgId: project.orgId };
+  } catch (error) {
+    return infrastructureError(`failed to load project ${projectId}`, error);
   }
-  return { success: true, orgId: project.orgId };
 }
 
 /** getBoundOrgId returns the org an api key is bound to. */

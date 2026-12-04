@@ -1101,9 +1101,7 @@ export const aiGatewayRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ input, ctx }) => {
-      // Legacy public API auth ignores key roles, so a gateway key passes as an
-      // organization admin key there; only managers may mint one outside enforce.
-      if (env.API_AUTH_MIGRATION === "enforce" && input.issuedAs === "user") {
+      if (input.issuedAs === "user") {
         requireGatewayInvoke({ session: ctx.session, orgId: input.orgId });
       } else {
         requireGatewayAdmin({ session: ctx.session, orgId: input.orgId });

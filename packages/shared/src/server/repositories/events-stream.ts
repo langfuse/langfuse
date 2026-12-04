@@ -128,6 +128,7 @@ async function resolveEvalSpans(props: EvalStreamProps) {
 
 /** Keeps the rows behind `after`, in stream order. */
 function orderBehind(
+  // oxlint-disable-next-line typescript/no-deprecated -- existing use of the legacy ClickHouse query layer
   queryBuilder: EventsQueryBuilder,
   after: EventsStreamCursor | undefined,
 ) {
