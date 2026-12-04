@@ -492,7 +492,9 @@ async function handlePut(
 ) {
   // Okta profile pushes send `roles` without `active`.
   const active =
-    resource.active ?? (resource.roles.length > 0 ? true : undefined);
+    resource.active === undefined && resource.roles.length > 0
+      ? true
+      : resource.active;
   if (active === true) {
     const outcome = await provisionMembership({
       userId: user.id,

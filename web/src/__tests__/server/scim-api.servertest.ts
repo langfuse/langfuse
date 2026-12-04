@@ -1719,20 +1719,19 @@ describe("SCIM API", () => {
         expect(created.status).toBe(201);
         testUserId = created.body.id;
 
-        const put = await makeAPICall(
-          "PUT",
-          `/api/public/scim/Users/${testUserId}`,
-          {
-            schemas: [userSchema],
-            displayName: null,
-            name: "Ada",
-            active: "False",
-            roles: ["ADMIN", "Engineering"],
-          },
-          auth(),
-        );
-        expect(put.status).toBe(200);
-        expect(await membershipRole(testUserId)).toBe("MEMBER");
+        for (const loose of [
+          { displayName: null, name: "Ada", active: "False", roles: ["ADMIN"] },
+          { roles: ["ADMIN", "Engineering"] },
+        ]) {
+          const put = await makeAPICall(
+            "PUT",
+            `/api/public/scim/Users/${testUserId}`,
+            { schemas: [userSchema], ...loose },
+            auth(),
+          );
+          expect(put.status).toBe(200);
+          expect(await membershipRole(testUserId)).toBe("MEMBER");
+        }
       });
 
       it("follows Entra PUT: role object and boolean active", async () => {

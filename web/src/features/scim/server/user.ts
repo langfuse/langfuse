@@ -101,7 +101,11 @@ export function readScimUser(body: unknown) {
     schemas: Array.isArray(user.schemas) ? user.schemas : [],
     userName: text(user.userName),
     name: readName(user.name, user.displayName),
-    active: typeof user.active === "boolean" ? user.active : undefined,
+    // `undefined` means omitted; a non-boolean `active` is `null` and a no-op.
+    active:
+      user.active === undefined || typeof user.active === "boolean"
+        ? user.active
+        : null,
     roles: Array.isArray(user.roles) ? readRoles(user.roles) : [],
   };
 }
