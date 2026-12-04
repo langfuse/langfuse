@@ -19,6 +19,7 @@ import {
   type FacetDraft,
 } from "./topic-facet-draft";
 import { TopicFacetForm } from "./TopicFacetForm";
+import { TopicFacetTestPanel } from "./TopicFacetTestPanel";
 
 export const NEW_TOPIC_FACET_ID = "new";
 
@@ -184,53 +185,64 @@ function TopicFacetPageContent({
 
   return (
     <Page
+      scrollable={false}
       headerProps={{
         title,
         breadcrumb: [{ name: "Topics", href: `/project/${projectId}/topics` }],
         actionButtonsRight: actions,
       }}
     >
-      <div className="flex max-w-3xl flex-col gap-4 p-6">
-        {builtIn && (
-          <p className="bg-muted/40 text-muted-foreground rounded-md border px-3 py-2.5 text-sm">
-            Langfuse maintains built-in facets, so their instructions and labels
-            are fixed. You can change how maps and views use the labels, or
-            duplicate the facet to adapt it.
-          </p>
-        )}
-        {facet && !builtIn && (
-          <p className="bg-muted/40 text-muted-foreground rounded-md border px-3 py-2.5 text-sm">
-            Changing the instructions or labels creates version {version + 1}:
-            new traces are summarized with it, and maps refit on their next run.
-            Settings under Advanced keep the version.
-          </p>
-        )}
-        <TopicFacetForm
-          draft={draft}
-          onChange={setDraft}
-          editable={editable}
-          lockName={Boolean(facet)}
-        />
-        {rule && (
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm">
-            <Checkbox
-              checked={addToRule}
-              onCheckedChange={(checked) => setAddToRule(checked === true)}
-            />
-            <span className="flex flex-col gap-0.5">
-              <span className="text-xs font-bold">
-                Add to live map “{rule.name}”
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-2">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r p-6">
+          {builtIn && (
+            <p className="bg-muted/40 text-muted-foreground rounded-md border px-3 py-2.5 text-sm">
+              Langfuse maintains built-in facets, so their instructions and
+              labels are fixed. You can change how maps and views use the
+              labels, or duplicate the facet to adapt it.
+            </p>
+          )}
+          {facet && !builtIn && (
+            <p className="bg-muted/40 text-muted-foreground rounded-md border px-3 py-2.5 text-sm">
+              Changing the instructions or labels creates version {version + 1}:
+              new traces are summarized with it, and maps refit on their next
+              run. Settings under Advanced keep the version.
+            </p>
+          )}
+          <TopicFacetForm
+            draft={draft}
+            onChange={setDraft}
+            editable={editable}
+            lockName={Boolean(facet)}
+          />
+          {rule && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 text-sm">
+              <Checkbox
+                checked={addToRule}
+                onCheckedChange={(checked) => setAddToRule(checked === true)}
+              />
+              <span className="flex flex-col gap-0.5">
+                <span className="text-xs font-bold">
+                  Add to live map “{rule.name}”
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  New traces and refits of this map include the facet.
+                </span>
               </span>
-              <span className="text-muted-foreground text-xs">
-                New traces and refits of this map include the facet.
-              </span>
-            </span>
-          </label>
-        )}
-        {dirty && !builtIn && draftError && (
-          <p className="text-muted-foreground text-sm">{draftError}</p>
-        )}
-        {saveError && <TopicsErrorMessage message={saveError} />}
+            </label>
+          )}
+          {dirty && !builtIn && draftError && (
+            <p className="text-muted-foreground text-sm">{draftError}</p>
+          )}
+          {saveError && <TopicsErrorMessage message={saveError} />}
+        </div>
+        <div className="bg-muted/20 min-h-0 overflow-y-auto">
+          <TopicFacetTestPanel
+            projectId={projectId}
+            prompt={draft.prompt}
+            outputDefinition={facetDraftOutputDefinition(draft)}
+            canRun={canWrite}
+          />
+        </div>
       </div>
     </Page>
   );

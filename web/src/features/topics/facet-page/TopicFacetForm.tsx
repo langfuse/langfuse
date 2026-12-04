@@ -101,7 +101,7 @@ export function TopicFacetForm({
               />
               {draft.options.map((option, index) => (
                 <div key={option.id} className="flex items-start gap-2">
-                  <div className="w-40 shrink-0">
+                  <div className="w-32 shrink-0">
                     <Input
                       aria-label={`Label ${index + 1}`}
                       placeholder={`Label ${index + 1}`}

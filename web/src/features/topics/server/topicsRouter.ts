@@ -75,6 +75,7 @@ import {
 } from "@/src/server/api/trpc";
 import { throwIfNoProjectAccess } from "@/src/features/rbac/utils/checkProjectAccess";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import { testTopicFacet } from "./facetTest";
 import { JOB_CONFIGURATION_AUDIT_LOG_RESOURCE_TYPE } from "@/src/features/evals/server/audit-log-resource-types";
 import { canViewTopics } from "@/src/features/topics/topicsAccess";
 import { createsSummaries } from "../topic-run-labels";
@@ -559,6 +560,17 @@ export const topicsRouter = createTRPCRouter({
         return createTopicFacetVersion({ ...input, facetId: input.facetId });
       return createTopicFacet(input);
     }),
+  /** Summarizes one trace with an unsaved facet; nothing is stored. */
+  testFacet: topicsWriteProcedure
+    .input(
+      projectInput.extend({
+        prompt: z.string().trim().min(10).max(4000),
+        outputDefinition: topicFacetOutputDefinitionSchema.nullable(),
+        traceId: z.string().min(1),
+        timestamp: z.date(),
+      }),
+    )
+    .mutation(({ input }) => testTopicFacet(input)),
   /** Clustering and display settings; built-in facets accept them too. */
   saveFacetSettings: topicsWriteProcedure
     .input(
