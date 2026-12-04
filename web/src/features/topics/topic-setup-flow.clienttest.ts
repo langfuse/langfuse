@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -68,6 +69,7 @@ it("offers no retired gecko models for Google connections", () => {
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
@@ -77,6 +79,60 @@ it("offers no retired gecko models for Google connections", () => {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers only embedding models a connection can serve, and the saved one under its own connection", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    baseURL: string | null,
+    customModels: string[] = [],
+  ) => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  });
+  const embeddingConnections = [
+    connection("OpenAI", "openai", null),
+    connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+    connection("DeepSeek", "openai", "https://api.deepseek.com/v1"),
+    connection("Gateway", "openai", "https://llm.example.com/v1", ["vectors"]),
+    connection("Azure", "azure", "https://acme.openai.azure.com", ["acme-vec"]),
+    connection("Anthropic", "anthropic", null, ["claude-embedder"]),
+    connection("TypeSafe", "typesafe", null),
+  ];
+  const groups = new Map(
+    topicProviderGroups(embeddingConnections, "embedding", {
+      provider: "Gateway",
+      model: "text-embedding-3-small",
+    }),
+  );
+  expect([...groups.keys()]).toEqual([
+    "OpenAI",
+    "OpenAI EU",
+    "Gateway",
+    "Azure",
+  ]);
+  expect(groups.get("OpenAI")).toContain("text-embedding-3-small");
+  expect(groups.get("OpenAI")).not.toContain("gpt-4o");
+  expect(groups.get("OpenAI EU")).toEqual(groups.get("OpenAI"));
+  expect(groups.get("Gateway")).toEqual(["text-embedding-3-small", "vectors"]);
+  expect(groups.get("Azure")).toEqual(["acme-vec"]);
+  expect(
+    initialTopicSetupDraft({
+      stored: { summary: null, embedding: null, clustering: null },
+      connections: embeddingConnections.slice(2),
+      facets: [],
+      enabledFacetIds: null,
+      traceIdleMs: null,
+    }).embedding,
+  ).toBeNull();
+  expect(
+    new Map(topicProviderGroups(embeddingConnections, "chat")).get("OpenAI"),
+  ).toContain("gpt-4o");
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {

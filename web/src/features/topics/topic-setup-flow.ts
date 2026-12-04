@@ -33,6 +33,7 @@ export type TopicSetupConnection = {
   id: string;
   provider: string;
   adapter: string;
+  baseURL: string | null;
   customModels: string[];
   withDefaultModels: boolean;
 };
@@ -98,6 +99,10 @@ const GOOGLE_AI_STUDIO_EMBEDDING_MODELS = [
   "gemini-embedding-2",
 ];
 const VERTEX_AI_EMBEDDING_MODELS = ["gemini-embedding-001"];
+const ADAPTERS_WITHOUT_EMBEDDINGS: string[] = [
+  LLMAdapter.Anthropic,
+  LLMAdapter.TypeSafe,
+];
 
 export function isRecommendedTopicModel(
   slot: "summary" | "embedding" | "clustering",
@@ -132,42 +137,31 @@ export function topicModelsFor(
   kind: "chat" | "embedding",
   savedModel?: string | null,
 ) {
+  if (kind === "embedding")
+    return embeddingModelsFor(connection, savedModel ?? null);
   const chat = connection.withDefaultModels
     ? (supportedModels[connection.adapter as keyof typeof supportedModels] ??
       [])
     : [];
-  const embedding =
-    kind === "embedding" && connection.withDefaultModels
-      ? embeddingModelsFor(connection.adapter)
-      : [];
-  const models = Array.from(
-    new Set(
-      [savedModel, ...embedding, ...connection.customModels, ...chat].filter(
-        (model): model is string => Boolean(model),
-      ),
-    ),
-  );
-  if (kind === "chat") return models;
-  // Chat models stay pickable for embedding, but embedding-named ones come first.
-  const isEmbedding = (model: string) => /embed/i.test(model);
-  return [
-    ...models.filter(isEmbedding),
-    ...models.filter((m) => !isEmbedding(m)),
-  ];
+  return uniqueModels([savedModel, ...connection.customModels, ...chat]);
 }
 
 export function topicProviderGroups(
   connections: TopicSetupConnection[],
   kind: "chat" | "embedding",
-  savedModel?: string | null,
-) {
-  return connections.map(
-    (connection) =>
-      [connection.provider, topicModelsFor(connection, kind, savedModel)] as [
-        string,
-        string[],
-      ],
-  );
+  saved?: { provider: string; model: string } | null,
+): Array<[string, string[]]> {
+  const groups = connections.map((connection): [string, string[]] => [
+    connection.provider,
+    topicModelsFor(
+      connection,
+      kind,
+      saved?.provider === connection.provider ? saved.model : null,
+    ),
+  ]);
+  return kind === "embedding"
+    ? groups.filter(([, models]) => models.length > 0)
+    : groups;
 }
 
 /** @internal */
@@ -240,17 +234,17 @@ export function initialTopicSetupDraft(input: {
   const summaryGroups = topicProviderGroups(
     input.connections,
     "chat",
-    input.stored.summary?.model,
+    input.stored.summary,
   );
   const embeddingGroups = topicProviderGroups(
     input.connections,
     "embedding",
-    input.stored.embedding?.model,
+    input.stored.embedding,
   );
   const clusteringGroups = topicProviderGroups(
     input.connections,
     "chat",
-    input.stored.clustering?.model,
+    input.stored.clustering,
   );
   return {
     step: "questions",
@@ -381,11 +375,52 @@ function topicQuestionDescription(name: string, stored: string | undefined) {
   );
 }
 
-function embeddingModelsFor(adapter: string) {
-  if (adapter === LLMAdapter.OpenAI || adapter === LLMAdapter.Azure)
-    return OPENAI_EMBEDDING_MODELS;
-  if (adapter === LLMAdapter.GoogleAIStudio)
+function uniqueModels(models: Array<string | null | undefined>) {
+  return Array.from(
+    new Set(models.filter((model): model is string => Boolean(model))),
+  );
+}
+
+function embeddingModelsFor(
+  connection: TopicSetupConnection,
+  savedModel: string | null,
+) {
+  if (ADAPTERS_WITHOUT_EMBEDDINGS.includes(connection.adapter)) return [];
+  const defaults = connection.withDefaultModels
+    ? defaultEmbeddingModels(connection)
+    : [];
+  const models = uniqueModels([
+    savedModel,
+    ...defaults,
+    ...connection.customModels,
+  ]);
+  const isEmbedding = (model: string) => /embed/i.test(model);
+  return [
+    ...models.filter(isEmbedding),
+    ...models.filter((m) => !isEmbedding(m)),
+  ];
+}
+
+// Azure deployments and OpenAI-compatible hosts name their own models.
+function defaultEmbeddingModels(connection: TopicSetupConnection) {
+  if (connection.adapter === LLMAdapter.OpenAI)
+    return isOpenAIHost(connection.baseURL) ? OPENAI_EMBEDDING_MODELS : [];
+  if (connection.adapter === LLMAdapter.GoogleAIStudio)
     return GOOGLE_AI_STUDIO_EMBEDDING_MODELS;
-  if (adapter === LLMAdapter.VertexAI) return VERTEX_AI_EMBEDDING_MODELS;
+  if (connection.adapter === LLMAdapter.VertexAI)
+    return VERTEX_AI_EMBEDDING_MODELS;
   return [];
+}
+
+/** A connection without a base URL calls `api.openai.com`. */
+function isOpenAIHost(baseURL: string | null) {
+  if (!baseURL) return true;
+  try {
+    const hostname = new URL(baseURL).hostname.replace(/\.$/, "");
+    return (
+      hostname === "api.openai.com" || hostname.endsWith(".api.openai.com")
+    );
+  } catch {
+    return false;
+  }
 }
