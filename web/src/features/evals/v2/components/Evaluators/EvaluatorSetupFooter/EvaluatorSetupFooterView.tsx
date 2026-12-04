@@ -1,4 +1,4 @@
-import { Button } from "@/src/components/ui/button";
+import { Button } from "@/src/components/design-system/Button/Button";
 import { Tooltip } from "@/src/components/design-system/Tooltip/Tooltip";
 
 export type EvaluatorSetupFooterViewProps = {
@@ -24,20 +24,22 @@ export function EvaluatorSetupFooterView(props: EvaluatorSetupFooterViewProps) {
   const saveButton = (
     <Button
       type="button"
+      variant="primary"
       disabled={saveDisabled}
       loading={isSaving}
-      className={disabledReason ? "pointer-events-none" : undefined}
       onClick={onSave}
-    >
-      {saveLabel}
-    </Button>
+      text={saveLabel}
+    />
   );
 
   return (
     <div className="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-2.5">
-      <Button type="button" variant="outline" onClick={onClose}>
-        {closeLabel}
-      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onClose}
+        text={closeLabel}
+      />
       {disabledReason ? (
         <Tooltip label={disabledReason}>
           {({ getTriggerProps }) => (
