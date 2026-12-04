@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { findViolations, parseAddedLines } from "./check-diff-rules.mjs";
 
 // Samples are assembled at runtime so this file's own diff stays clean.
@@ -33,6 +38,42 @@ test("parses added lines with their new-file line numbers", () => {
     { path: "web/a.ts", line: 4, text: "const y = 2;" },
     { path: "web/a.ts", line: 5, text: "const z = 3;" },
     { path: "web/a.ts", line: 12, text: "new" },
+  ]);
+});
+
+test("a moved file is judged only on the lines its move changed", (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "diff-rules-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  const body = Array.from({ length: 20 }, (_, i) => `const v${i} = ${i};`);
+  git("init", "--quiet");
+  git("config", "user.email", "test@example.com");
+  git("config", "user.name", "test");
+  writeFileSync(join(repo, "a.ts"), [`// ${disable} x`, ...body].join("\n"));
+  git("add", ".");
+  git("commit", "--quiet", "-m", "base");
+  git("mv", "a.ts", "b.ts");
+  writeFileSync(
+    join(repo, "b.ts"),
+    [`// ${disable} x`, ...body, `// ${ticket}`].join("\n"),
+  );
+  git("commit", "--quiet", "-am", "move");
+
+  const run = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./check-diff-rules.mjs", import.meta.url)),
+      "--base",
+      "HEAD^1",
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
+  assert.equal(run.status, 1);
+  assert.deepEqual(run.stderr.match(/^\S+:\d+: \[[\w-]+\]/gm), [
+    "b.ts:22: [ticket-id]",
   ]);
 });
 

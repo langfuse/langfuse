@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 /**
  * Repo rules that only make sense for new lines: thousands of older lines
  * predate them, so the check reads the added side of a diff instead of
- * scanning the tree.
+ * scanning the tree. Renames are detected so a moved file adds only the
+ * lines its move changed.
  *
  * Usage: node scripts/ci/check-diff-rules.mjs [--base <rev>] [--allow <rule>]...
  * Without --base the diff starts at the merge base with origin/main. The
@@ -127,7 +128,7 @@ function main() {
     "--unified=0",
     "--no-color",
     "--no-ext-diff",
-    "--no-renames",
+    "--find-renames",
     from,
   ]);
   const violations = findViolations(parseAddedLines(diff), approvals);
