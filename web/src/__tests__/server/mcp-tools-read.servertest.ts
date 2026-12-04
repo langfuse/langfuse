@@ -56,6 +56,7 @@ import {
   createTraceScore,
   getS3EventStorageClient,
   getScoreById,
+  queryClickhouse,
   buildDashboardUrl,
   buildDashboardWidgetUrl,
   buildEvaluatorUrl,
@@ -3890,6 +3891,57 @@ describe("MCP Read Tools", () => {
         secondScore.id,
       ]);
       expect(limitedPage.meta).toEqual({ limit: 10 });
+    });
+
+    it("should match the batch and value of the latest score version before merges", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const oldBatchId = randomUUID();
+      const newBatchId = randomUUID();
+      const batchKey = EvalExecutionMetadataKey.BATCH_ACTION_ID;
+      const now = Date.now();
+      const original = createTraceScore({
+        project_id: projectId,
+        // Keep both versions in one part in a month unused by other tests.
+        timestamp: Date.UTC(2100, 0, 1),
+        source: "EVAL",
+        event_ts: now - 1,
+        value: 1,
+        metadata: { [batchKey]: oldBatchId },
+      });
+      const updated = createTraceScore({
+        ...original,
+        event_ts: now,
+        value: 2,
+        metadata: { [batchKey]: newBatchId },
+      });
+      await createScoresCh([original, updated], {
+        async_insert: 0,
+        optimize_on_insert: 0,
+      });
+      await expect(
+        queryClickhouse<{ count: string }>({
+          query: `SELECT count() AS count FROM scores
+            WHERE project_id = {projectId: String} AND id = {id: String}`,
+          params: { projectId, id: original.id },
+          tags: { projectId },
+        }),
+      ).resolves.toEqual([{ count: "2" }]);
+
+      await expect(
+        handleListScores({ batchActionId: oldBatchId, limit: 1 }, context),
+      ).resolves.toEqual({ data: [], meta: { limit: 1 } });
+      await expect(
+        handleListScores({ batchActionId: newBatchId, limit: 1 }, context),
+      ).resolves.toMatchObject({
+        data: [{ id: original.id, value: 2 }],
+        meta: { limit: 1 },
+      });
+      await expect(
+        handleListScores(
+          { batchActionId: oldBatchId, valueMax: 1, limit: 1 },
+          context,
+        ),
+      ).resolves.toEqual({ data: [], meta: { limit: 1 } });
     });
 
     it("should enforce v3 cross-field validation and reject dropped v2 params", async () => {

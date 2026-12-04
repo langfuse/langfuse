@@ -3377,22 +3377,6 @@ function buildDynamicFilters(params: ListFilterParams): {
       );
     }
   }
-  if (params.batchActionId !== undefined) {
-    filterList.push(
-      ...createFilterFromFilterState(
-        [
-          {
-            type: "stringObject",
-            column: "metadata",
-            key: EvalExecutionMetadataKey.BATCH_ACTION_ID,
-            operator: "=",
-            value: params.batchActionId,
-          },
-        ],
-        scoresTableUiColumnDefinitions,
-      ),
-    );
-  }
   if (params.fromTimestamp !== undefined)
     filterList.push(
       new DateTimeFilter({
@@ -3498,30 +3482,49 @@ const buildV3ListQuery = (
   fields: ScoreFieldGroupV3[],
   filterClause: string,
   skipDedup: boolean,
-) => `
-  SELECT
-    ${buildSelectColumns(fields)}
-  FROM scores s
-  WHERE s.project_id = {projectId: String}
-  ${
-    // The simple timestamp bound is redundant with the tuple comparison but
-    // required for index pruning: ClickHouse does not decompose tuple
-    // comparisons, so only the simple bound activates the partition key and
-    // the (project_id, toDate(timestamp)) primary-key prefix.
-    withCursor
-      ? "AND (s.timestamp, s.id) < ({lastTimestamp: DateTime64(3)}, {lastId: String}) AND s.timestamp <= {lastTimestamp: DateTime64(3)}"
-      : ""
+  batchScopeClause?: string,
+) => {
+  // The simple timestamp bound enables pruning on the partition key and the
+  // (project_id, toDate(timestamp)) primary-key prefix.
+  const cursorClause = withCursor
+    ? "AND (s.timestamp, s.id) < ({lastTimestamp: DateTime64(3)}, {lastId: String}) AND s.timestamp <= {lastTimestamp: DateTime64(3)}"
+    : "";
+  const scoreScope = `s.project_id = {projectId: String} ${cursorClause}`;
+  const selectColumns = buildSelectColumns(fields);
+  const orderBy = "s.timestamp DESC, s.id DESC";
+  const dedupOrder = `${orderBy}, s.event_ts DESC`;
+
+  if (batchScopeClause !== undefined) {
+    // Select the current version before testing batch membership and other
+    // row filters, since score updates can change metadata and values.
+    return `
+      SELECT ${selectColumns}
+      FROM (
+        SELECT *
+        FROM scores s
+        WHERE ${scoreScope}
+        ${batchScopeClause ? `AND ${batchScopeClause}` : ""}
+        ORDER BY ${dedupOrder}
+        LIMIT 1 BY s.id, s.project_id
+      ) s
+      WHERE s.metadata[{batchActionMetadataKey: String}] = {batchActionId: String}
+      ${filterClause ? `AND ${filterClause}` : ""}
+      ORDER BY ${orderBy}
+      LIMIT {limit: Int32}
+    `;
   }
-  ${filterClause ? `AND ${filterClause}` : ""}
-  ${
-    // Without dedup the scan reads the table directly; the day first keeps the
-    // order but lets ClickHouse read the newest days first and stop after the page.
-    skipDedup
-      ? "ORDER BY toDate(s.timestamp) DESC, s.timestamp DESC, s.id DESC, s.event_ts DESC"
-      : "ORDER BY s.timestamp DESC, s.id DESC, s.event_ts DESC\n  LIMIT 1 BY s.id, s.project_id"
-  }
-  LIMIT {limit: Int32}
-`;
+
+  // Ordering by day first lets the scan without deduplication stop after the page.
+  return `
+    SELECT ${selectColumns}
+    FROM scores s
+    WHERE ${scoreScope}
+    ${filterClause ? `AND ${filterClause}` : ""}
+    ORDER BY ${skipDedup ? "toDate(s.timestamp) DESC, " : ""}${dedupOrder}
+    ${skipDedup ? "" : "LIMIT 1 BY s.id, s.project_id"}
+    LIMIT {limit: Int32}
+  `;
+};
 
 export function polymorphicValueForV3(score: {
   dataType: ScoreDataTypeType;
@@ -3632,8 +3635,15 @@ export async function listScoresV3ForPublicApi(
   } & ListFilterParams,
   options?: Pick<ClickhouseQueryOpts, "clickhouseSettings">,
 ): Promise<{ data: APIScoreV3[]; cursor?: string }> {
-  const { query: filterClause, params: filterParams } =
-    buildDynamicFilters(params);
+  const { batchActionId, id, fromTimestamp, toTimestamp, ...rowFilters } =
+    params;
+  const batchScope =
+    batchActionId === undefined
+      ? undefined
+      : buildDynamicFilters({ id, fromTimestamp, toTimestamp });
+  const { query: filterClause, params: filterParams } = buildDynamicFilters(
+    batchScope ? rowFilters : params,
+  );
 
   const input = {
     params: {
@@ -3646,6 +3656,11 @@ export async function listScoresV3ForPublicApi(
         lastId: params.cursor.lastId,
       }),
       ...filterParams,
+      ...(batchScope && {
+        ...batchScope.params,
+        batchActionMetadataKey: EvalExecutionMetadataKey.BATCH_ACTION_ID,
+        batchActionId,
+      }),
     },
     tags: { projectId: params.projectId },
   };
@@ -3655,6 +3670,7 @@ export async function listScoresV3ForPublicApi(
       params.fields,
       filterClause,
       shouldSkipScoresDedup(params.projectId),
+      batchScope?.query,
     ),
     params: input.params,
     tags: input.tags,
