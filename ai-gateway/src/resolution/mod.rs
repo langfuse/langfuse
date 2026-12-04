@@ -10,7 +10,9 @@ pub use contracts::{
     ApiFormat, IngestionGrant, IngestionMode, MetadataValue, OrganizationId, ProjectId, Provider,
     ProviderConnection, ProviderCredential, RequestAttribution, ResolvedRequestContext,
 };
-pub(crate) use contracts::{SpendLimit, string_enum, valid_extra_header};
+pub(crate) use contracts::{
+    ReasoningLevel, RequestPolicyLimits, SpendLimit, string_enum, valid_extra_header,
+};
 use reqwest::{
     Client, Method, Url,
     header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue, RETRY_AFTER},
@@ -703,6 +705,10 @@ pub enum ResolutionError {
     Forbidden,
     #[error("model is not allowed")]
     ModelNotAllowed,
+    #[error("reasoning level is not allowed")]
+    ReasoningLevelNotAllowed,
+    #[error("fast mode is not allowed")]
+    FastModeNotAllowed,
     #[error("no eligible connection")]
     NoRoute,
     #[error("organization rate limit exceeded")]

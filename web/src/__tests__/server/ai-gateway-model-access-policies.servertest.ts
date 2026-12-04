@@ -1047,4 +1047,94 @@ describe("AI Gateway model access policies", () => {
       }),
     ).rejects.toThrow("Model is not allowed for this provider connection");
   });
+
+  it("persists allowFastMode and maxReasoningLevel and merges them across overlapping policies", async () => {
+    Object.assign(env, {
+      LANGFUSE_AI_GATEWAY_ENABLED: "true",
+      LANGFUSE_AI_GATEWAY_DEPLOYED: "true",
+    });
+
+    const orgId = await createOrganization();
+    const admin = await createUser("Admin");
+    const alice = await createUser("Alice");
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+    });
+    await createOrgMembership(prisma, {
+      orgId,
+      userId: alice.id,
+      role: Role.MEMBER,
+    });
+    await createOpenAiConnection(orgId, admin.id, "openai-a");
+    const aliceKey = await createGatewayKey(orgId, alice.id);
+    const adminCaller = createCaller({
+      orgId,
+      userId: admin.id,
+      role: Role.OWNER,
+      plan: "cloud:enterprise",
+    });
+
+    const defaultPolicy = (
+      await adminCaller.aiGateway.modelAccessPolicies.list({ orgId })
+    ).policies[0]!;
+    expect(defaultPolicy.allowFastMode).toBe(true);
+    expect(defaultPolicy.maxReasoningLevel).toBeNull();
+
+    const updatedDefault =
+      await adminCaller.aiGateway.modelAccessPolicies.update({
+        orgId,
+        id: defaultPolicy.id,
+        name: defaultPolicy.name,
+        allowedModels: ["*"],
+        onlyPricedModels: false,
+        allowFastMode: false,
+        maxReasoningLevel: "low",
+        assignments: [{ scope: "ORGANIZATION" }],
+      });
+    expect(updatedDefault.allowFastMode).toBe(false);
+    expect(updatedDefault.maxReasoningLevel).toBe("low");
+
+    const authenticator = new GatewayApiKeyAuthenticator(prisma);
+    const defaultAuth = await authenticator.authenticateRequest({
+      fastHashedSecretKey: aliceKey.fastHashedSecretKey,
+      apiFormat: "openai.responses",
+      model: "openai-a:gpt-5",
+    });
+    expect(defaultAuth.requestOptions).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "low",
+    });
+
+    // Two overlapping specific policies replace Everyone: fast mode ORs, unset cap cannot bypass explicit cap.
+    await adminCaller.aiGateway.modelAccessPolicies.create({
+      orgId,
+      name: "Alice capped",
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "medium",
+      assignments: [{ scope: "USER", userId: alice.id }],
+    });
+    await adminCaller.aiGateway.modelAccessPolicies.create({
+      orgId,
+      name: "Alice fast",
+      allowedModels: ["openai-a:*"],
+      onlyPricedModels: false,
+      allowFastMode: true,
+      maxReasoningLevel: null,
+      assignments: [{ scope: "USER", userId: alice.id }],
+    });
+
+    const mergedAuth = await authenticator.authenticateRequest({
+      fastHashedSecretKey: aliceKey.fastHashedSecretKey,
+      apiFormat: "openai.responses",
+      model: "openai-a:gpt-5",
+    });
+    expect(mergedAuth.requestOptions).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: "medium",
+    });
+  });
 });

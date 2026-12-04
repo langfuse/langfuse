@@ -1,4 +1,8 @@
-import type { Prisma, PrismaClient } from "@langfuse/shared/src/db";
+import type {
+  GatewayReasoningLevel as PrismaGatewayReasoningLevel,
+  Prisma,
+  PrismaClient,
+} from "@langfuse/shared/src/db";
 import { escapeSqlLikePattern } from "@langfuse/shared/src/server";
 
 import { toGatewayTargetAssignmentCreateData } from "@/src/features/ai-gateway/server/gatewayTargetAssignments";
@@ -10,6 +14,8 @@ const POLICY_SELECT = {
   name: true,
   allowedModels: true,
   onlyPricedModels: true,
+  allowFastMode: true,
+  maxReasoningLevel: true,
   createdBy: true,
   createdAt: true,
   updatedAt: true,
@@ -110,6 +116,8 @@ export class GatewayModelAccessPolicyRepository {
         id: true,
         allowedModels: true,
         onlyPricedModels: true,
+        allowFastMode: true,
+        maxReasoningLevel: true,
         assignments: {
           select: { scope: true },
         },
@@ -125,6 +133,8 @@ export class GatewayModelAccessPolicyRepository {
         name: true,
         allowedModels: true,
         onlyPricedModels: true,
+        allowFastMode: true,
+        maxReasoningLevel: true,
         assignments: { select: { scope: true } },
         _count: { select: { assignments: true } },
       },
@@ -221,6 +231,8 @@ export class GatewayModelAccessPolicyRepository {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    allowFastMode: boolean;
+    maxReasoningLevel: PrismaGatewayReasoningLevel | null;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
     createdBy: string | null;
   }) {
@@ -230,6 +242,8 @@ export class GatewayModelAccessPolicyRepository {
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
+        allowFastMode: params.allowFastMode,
+        maxReasoningLevel: params.maxReasoningLevel,
         createdBy: params.createdBy,
         assignments: {
           create: params.assignments.map((assignment) =>
@@ -250,6 +264,8 @@ export class GatewayModelAccessPolicyRepository {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
+    allowFastMode: boolean;
+    maxReasoningLevel: PrismaGatewayReasoningLevel | null;
     expectedUpdatedAt?: Date;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
   }) {
@@ -264,6 +280,8 @@ export class GatewayModelAccessPolicyRepository {
           name: params.name,
           allowedModels: params.allowedModels,
           onlyPricedModels: params.onlyPricedModels,
+          allowFastMode: params.allowFastMode,
+          maxReasoningLevel: params.maxReasoningLevel,
           updatedAt: new Date(),
         },
       });
@@ -295,6 +313,8 @@ export class GatewayModelAccessPolicyRepository {
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
+        allowFastMode: params.allowFastMode,
+        maxReasoningLevel: params.maxReasoningLevel,
         assignments: {
           create: params.assignments.map((assignment) =>
             toGatewayTargetAssignmentCreateData(

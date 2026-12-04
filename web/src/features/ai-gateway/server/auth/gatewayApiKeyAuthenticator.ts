@@ -47,6 +47,12 @@ import {
 } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
+import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+
+const UNRESTRICTED_REQUEST_OPTIONS: GatewayPolicyRequestOptions = {
+  allowFastMode: true,
+  maxReasoningLevel: null,
+};
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -54,6 +60,7 @@ export type GatewayApiKeyAuthContext = Omit<
 > & {
   connection: CachedResolveContext["connections"][number] | null;
   providerModel: string | null;
+  requestOptions: GatewayPolicyRequestOptions;
   /** True when the caller's policy requires a price check that was deferred to run alongside rate limiting. */
   requiresModelPriceCheck?: boolean;
 };
@@ -103,6 +110,7 @@ export class GatewayApiKeyAuthenticator {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
     let requiresModelPriceCheck = false;
+    let requestOptions = UNRESTRICTED_REQUEST_OPTIONS;
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
     if (route.connection) {
@@ -125,6 +133,7 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
+      requestOptions = policyMatcher.resolveRequestOptions(slug);
       if (
         policyVerdict === "needs_price" &&
         !providerReportsBilledCost(route.connection.provider)
@@ -144,6 +153,7 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: route.providerModel,
       connection: route.connection,
+      requestOptions,
       requiresModelPriceCheck,
     };
   }
@@ -192,6 +202,7 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: null,
       connection: null,
+      requestOptions: UNRESTRICTED_REQUEST_OPTIONS,
     };
   }
 
