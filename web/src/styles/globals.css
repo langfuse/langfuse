@@ -1130,39 +1130,54 @@
   }
 }
 
-/* A scrollport that says so. Overlay scrollbars — the platform default on
-   macOS, and Chrome's default everywhere — paint nothing until a scroll is
-   already under way, so a region holding more than it shows is
-   indistinguishable from one whose content was truncated: the reader has no
-   reason to try the wheel. This paints a thin scrollbar whenever the content
-   overflows, and still nothing when it fits. `scrollbar-color` also opts
-   Firefox out of overlay scrollbars, which it uses by default too. */
-@utility scrollbar-visible {
-  &::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+@property --scrollbar-thumb-alpha {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+/* Every scrollbar is thin and shows only around a scroll. The thumb paints
+   while its element carries `data-scrolling` (set by `useAutoHideScrollbars`,
+   which also runs the fade-out) or sits under the pointer. Sizing
+   `::-webkit-scrollbar` opts a scrollport out of overlay scrollbars, so the
+   bar keeps its layout width while hidden. */
+@layer base {
+  [data-scrolling] {
+    --scrollbar-thumb-alpha: 0.5;
   }
 
-  &::-webkit-scrollbar-track {
+  ::-webkit-scrollbar {
+    width: calc(var(--spacing) * 1.5);
+    height: calc(var(--spacing) * 1.5);
+  }
+
+  ::-webkit-scrollbar-track {
     background-color: transparent;
   }
 
-  &::-webkit-scrollbar-thumb {
+  ::-webkit-scrollbar-thumb {
+    --scrollbar-thumb-alpha: inherit;
     border-radius: 9999px;
-    background-color: hsl(var(--muted-foreground) / 0.4);
+    background-color: hsl(
+      var(--muted-foreground) / var(--scrollbar-thumb-alpha)
+    );
   }
 
-  &::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(var(--muted-foreground) / 0.6);
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.5);
   }
 
   /* Firefox has no `::-webkit-scrollbar`, so the standard properties are its
-     only way in — and they must NOT reach Chrome, where they take precedence
-     and switch the always-painted scrollbar above back off for an overlay one.
-     Hence the gate rather than declaring both unconditionally. */
+     only way in. They must not reach Chrome, where they take precedence and
+     swap the bar above for an overlay one. */
   @supports not selector(::-webkit-scrollbar) {
-    scrollbar-width: thin;
-    scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(
+          var(--muted-foreground) / var(--scrollbar-thumb-alpha)
+        )
+        transparent;
+    }
   }
 }
 
