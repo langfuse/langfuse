@@ -15,9 +15,7 @@ import { throwIfNoEntitlement } from "@/src/features/entitlements/server/hasEnti
 import { TRPCError } from "@trpc/server";
 import { projectNameSchema } from "@/src/features/auth/lib/projectNameSchema";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
-import { ApiAuthService } from "@/src/features/public-api/server/apiAuth";
 import {
-  redis,
   getEnvironmentsForProject,
   invalidateCachedOrgApiKeys,
 } from "@langfuse/shared/src/server";
@@ -121,10 +119,7 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).update({
+      await new ProjectService(ctx.prisma).update({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         data: { name: input.newName },
@@ -154,10 +149,7 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).update({
+      await new ProjectService(ctx.prisma).update({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         data: { retentionDays: input.retention },
@@ -196,13 +188,11 @@ export const projectsRouter = createTRPCRouter({
         projectId: ctx.session.projectId,
         scope: "project:delete",
       });
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).delete({
+      await new ProjectService(ctx.prisma).delete({
         organizationId: ctx.session.orgId,
         projectId: input.projectId,
         actor: { session: ctx.session },
+        context: ctx.session,
         canManageGateway: hasOrganizationAccess({
           session: ctx.session,
           organizationId: ctx.session.orgId,
@@ -247,10 +237,7 @@ export const projectsRouter = createTRPCRouter({
         });
       }
 
-      await new ProjectService(
-        ctx.prisma,
-        new ApiAuthService(ctx.prisma, redis),
-      ).transfer({
+      await new ProjectService(ctx.prisma).transfer({
         organizationId: ctx.session.orgId,
         targetOrganizationId: input.targetOrgId,
         projectId: input.projectId,

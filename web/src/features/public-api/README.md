@@ -14,4 +14,4 @@ The authenticator reads the context from Redis first. On a miss, it resolves the
 
 ### Invalidation
 
-Deleting a key, or changing the org or project state a context depends on, evicts the affected entries through `invalidateCachedApiKeys`, `invalidateCachedOrgApiKeys` and `invalidateCachedProjectApiKeys` on `ApiAuthService`.
+Deleting a key, or changing the org or project state a context depends on, evicts the affected entries through `invalidateCachedApiKeys`, `invalidateCachedOrgApiKeys` and `invalidateCachedProjectApiKeys` from `@langfuse/shared/src/server`.

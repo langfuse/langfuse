@@ -1,5 +1,6 @@
 /* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { Button } from "@/src/components/ui/button";
+import { Button as DesignSystemButton } from "@/src/components/design-system/Button/Button";
 import {
   Dialog,
   DialogBody,
@@ -24,7 +25,8 @@ export const StripeCancellationButton = ({
   className,
 }: {
   orgId: string;
-  variant: "secondary" | "default";
+  /** "quiet-link" is small grey text: for a cancel that should be findable, not inviting. */
+  variant: "secondary" | "default" | "quiet-link";
   className?: string;
 }) => {
   const { cancellation } = useBillingInformation();
@@ -119,14 +121,23 @@ export const StripeCancellationButton = ({
     return (
       <Dialog>
         <DialogTrigger asChild>
-          <Button
-            variant={variant}
-            disabled={loading}
-            title="Reactivate Subscription"
-            className={className}
-          >
-            {loading ? "Working…" : "Reactivate Subscription"}
-          </Button>
+          {variant === "quiet-link" ? (
+            <DesignSystemButton
+              variant="text"
+              size="sm"
+              text={loading ? "Working…" : "Reactivate Subscription"}
+              disabled={loading}
+            />
+          ) : (
+            <Button
+              variant={variant}
+              disabled={loading}
+              title="Reactivate Subscription"
+              className={className}
+            >
+              {loading ? "Working…" : "Reactivate Subscription"}
+            </Button>
+          )}
         </DialogTrigger>
         <DialogContent>
           <DialogHeader>
@@ -162,13 +173,22 @@ export const StripeCancellationButton = ({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button
-          variant={variant}
-          disabled={loading}
-          title="Cancel Subscription"
-        >
-          Cancel Subscription
-        </Button>
+        {variant === "quiet-link" ? (
+          <DesignSystemButton
+            variant="text"
+            size="sm"
+            text="Cancel Subscription"
+            disabled={loading}
+          />
+        ) : (
+          <Button
+            variant={variant}
+            disabled={loading}
+            title="Cancel Subscription"
+          >
+            Cancel Subscription
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
