@@ -322,19 +322,28 @@ export function HeatmapCard() {
             )}
           />
         ) : (
-          <HeatmapSkeleton
-            rows={numRows}
-            cols={
-              dataType === "NUMERIC"
-                ? 10
-                : heatmap && "cols" in heatmap
-                  ? (heatmap.cols as number)
-                  : 10
-            }
-            cellHeight={calculatedCellHeight}
-            showLabels={true}
-            showAxisLabels={true}
-          />
+          <>
+            <HeatmapSkeleton
+              rows={numRows}
+              cols={
+                dataType === "NUMERIC"
+                  ? 10
+                  : heatmap && "cols" in heatmap
+                    ? (heatmap.cols as number)
+                    : 10
+              }
+              cellHeight={calculatedCellHeight}
+              showLabels={true}
+              showAxisLabels={true}
+            />
+            {totalMatchedPairs === 0 && score2 && (
+              <p className="text-muted-foreground text-center text-sm">
+                No {score1.name} and {score2.name} scores share the same trace,
+                observation, or session yet. Score the same items with both to
+                compare them.
+              </p>
+            )}
+          </>
         )}
       </CardContent>
     </Card>
