@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 // Export source form field of the blob storage integration settings.
 
 import { useWatch } from "react-hook-form";

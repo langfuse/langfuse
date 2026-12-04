@@ -14,12 +14,13 @@ const tooltipVariants = cva(
       width: {
         compact: "max-w-xs",
         spacious: "max-w-96",
-        responsiveFixed: "w-180 max-w-11/12",
+        responsiveFixed: "w-180 max-w-[calc(100vw-3rem)]",
         fitContent: "w-fit max-w-[calc(100vw-2rem)]",
       },
       overflow: {
         hidden: "overflow-hidden",
         scroll: "overflow-x-hidden overflow-y-auto overscroll-contain",
+        scrollBoth: "overflow-auto overscroll-contain",
       },
     },
   },
@@ -66,7 +67,7 @@ function ControlledCustomTooltip({
       closeDelay={0}
       placement={placement}
       hoverableContent={hoverableContent}
-      isScrollable={overflow === "scroll"}
+      isScrollable={overflow !== "hidden"}
       renderContent={(floatingProps) => (
         <div
           {...floatingProps}

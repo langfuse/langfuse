@@ -18,6 +18,7 @@ const meta = preview.meta({
 });
 
 export const KeyboardNavigation = meta.story({
+  name: "(Test) Keyboard navigation",
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);

@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import {
   EvalTemplateSourceCodeLanguage,
   EvalTemplateType,
@@ -180,10 +179,10 @@ export function EvaluatorSelector({
                     <CustomTooltip
                       hideWhenDetached
                       width="responsiveFixed"
-                      overflow="scroll"
+                      overflow="scrollBoth"
                       placement="right"
                       content={
-                        <div className="ph-no-capture max-h-[70dvh] overflow-y-auto">
+                        <div className="ph-no-capture">
                           <TemplatePreviewTooltipContent template={template} />
                         </div>
                       }
@@ -265,10 +264,10 @@ export function EvaluatorSelector({
                     <CustomTooltip
                       hideWhenDetached
                       width="responsiveFixed"
-                      overflow="scroll"
+                      overflow="scrollBoth"
                       placement="right"
                       content={
-                        <div className="ph-no-capture max-h-[70dvh] overflow-y-auto">
+                        <div className="ph-no-capture">
                           <TemplatePreviewTooltipContent template={template} />
                         </div>
                       }

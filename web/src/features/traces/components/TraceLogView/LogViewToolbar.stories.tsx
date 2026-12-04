@@ -1,4 +1,4 @@
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import preview from "@/.storybook/preview";
 import { LogViewToolbar } from "./LogViewToolbar";
@@ -27,8 +27,11 @@ export const NestedCopyOverlays = meta.story({
     await expect(
       await page.findByText("Copy as JSON (cache only)"),
     ).toBeVisible();
-    await expect(await page.findByText("Cache-only mode")).toBeVisible();
-    await expect(page.getByText("5 of 10")).toBeVisible();
+    const cacheDetails = within(await page.findByRole("dialog"));
+    await expect(cacheDetails.getByText("Cache-only mode")).toBeVisible();
+    await waitFor(() =>
+      expect(cacheDetails.getByText("5 of 10")).toBeVisible(),
+    );
   },
 });
 

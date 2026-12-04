@@ -155,8 +155,7 @@ export function Heatmap({
           >
             {rowLabels.map((label, idx) => {
               // Apply adaptive thinning for division points
-              const shouldShow =
-                !isDivisionPointMode || idx % labelStep === 0;
+              const shouldShow = !isDivisionPointMode || idx % labelStep === 0;
               if (!shouldShow) {
                 return <div key={idx} className="h-0" />;
               }
@@ -258,8 +257,7 @@ export function Heatmap({
           >
             {colLabels.map((label, idx) => {
               // Apply adaptive thinning for division points
-              const shouldShow =
-                !isDivisionPointMode || idx % labelStep === 0;
+              const shouldShow = !isDivisionPointMode || idx % labelStep === 0;
               if (!shouldShow) {
                 return <div key={idx} className="w-0" />;
               }
@@ -308,9 +306,7 @@ export function Heatmap({
           </div>
 
           {/* Spacer for alignment */}
-          {rowLabels && rowLabels.length > 0 && (
-            <div className="w-0 sm:w-2" />
-          )}
+          {rowLabels && rowLabels.length > 0 && <div className="w-0 sm:w-2" />}
         </div>
       )}
 
