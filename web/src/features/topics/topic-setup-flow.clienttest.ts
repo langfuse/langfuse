@@ -17,6 +17,7 @@ const connections = [
     id: "bedrock",
     provider: "Amazon Bedrock",
     adapter: "bedrock",
+    baseURL: null,
     customModels: [
       "us.anthropic.claude-haiku-5-5",
       "us.anthropic.claude-sonnet-5-5",
@@ -68,6 +69,7 @@ it("offers no retired gecko models for Google connections", () => {
       id: adapter,
       provider: adapter,
       adapter,
+      baseURL: null,
       customModels: [],
       withDefaultModels: true,
     })),
@@ -77,6 +79,51 @@ it("offers no retired gecko models for Google connections", () => {
     expect(models.some((model) => /gecko/.test(model))).toBe(false);
     expect(models.some((model) => /embed/.test(model))).toBe(true);
   }
+});
+
+it("offers each connection only the embedding models it can serve", () => {
+  const connection = (
+    provider: string,
+    adapter: string,
+    baseURL: string | null,
+    customModels: string[] = [],
+  ) => ({
+    id: provider,
+    provider,
+    adapter,
+    baseURL,
+    customModels,
+    withDefaultModels: true,
+  });
+  const openAIDefaults = [
+    "text-embedding-3-small",
+    "text-embedding-3-large",
+    "text-embedding-ada-002",
+  ];
+  expect(
+    topicProviderGroups(
+      [
+        connection("OpenAI", "openai", null),
+        connection("OpenAI EU", "openai", "https://eu.api.openai.com/v1"),
+        connection("DeepSeek", "openai", "https://api.deepseek.com/v1", [
+          "deepseek-chat",
+        ]),
+        connection("Gateway", "openai", "https://api.openai.com.gw.example/v1"),
+        connection("Azure", "azure", "https://acme.openai.azure.com", [
+          "team-vectors",
+        ]),
+        connection("Anthropic", "anthropic", null, ["claude-embed"]),
+        connection("TypeSafe", "typesafe", null),
+      ],
+      "embedding",
+      { provider: "DeepSeek", model: "saved-embed" },
+    ),
+  ).toEqual([
+    ["OpenAI", openAIDefaults],
+    ["OpenAI EU", openAIDefaults],
+    ["DeepSeek", ["saved-embed", "deepseek-chat"]],
+    ["Azure", ["team-vectors"]],
+  ]);
 });
 
 it("preselects the highest-ranked recommended model across connections", () => {
