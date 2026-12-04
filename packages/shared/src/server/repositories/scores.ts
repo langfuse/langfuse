@@ -27,6 +27,7 @@ import {
   eventsTableTraceNameSql,
   eventsTableTraceNameAggregationSql,
 } from "../../eventsTable";
+import { EvalExecutionMetadataKey } from "../../features/evals/evalExecutionMetadata";
 import type { APIScoreV3 } from "../../features/scores/interfaces/api/v3/schemas";
 import type { ScoreFieldGroupV3 } from "../../features/scores/interfaces/api/v3/endpoints";
 import { filterAndValidateV3GetScoreList } from "../../features/scores/interfaces/api/v3/validation";
@@ -3270,6 +3271,7 @@ type ListFilterParams = {
   sessionId?: string[];
   observationId?: string[];
   experimentId?: string[];
+  batchActionId?: string;
   fromTimestamp?: Date;
   toTimestamp?: Date;
 };
@@ -3374,6 +3376,22 @@ function buildDynamicFilters(params: ListFilterParams): {
         }),
       );
     }
+  }
+  if (params.batchActionId !== undefined) {
+    filterList.push(
+      ...createFilterFromFilterState(
+        [
+          {
+            type: "stringObject",
+            column: "metadata",
+            key: EvalExecutionMetadataKey.BATCH_ACTION_ID,
+            operator: "=",
+            value: params.batchActionId,
+          },
+        ],
+        scoresTableUiColumnDefinitions,
+      ),
+    );
   }
   if (params.fromTimestamp !== undefined)
     filterList.push(

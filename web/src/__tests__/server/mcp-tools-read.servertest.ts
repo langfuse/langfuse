@@ -73,6 +73,7 @@ import {
   UserId,
 } from "@langfuse/shared/rbac";
 import {
+  EvalExecutionMetadataKey,
   LLMAdapter,
   ScoreConfigDataType,
   supportedModels,
@@ -3764,8 +3765,145 @@ describe("MCP Read Tools", () => {
       ).rejects.toThrow(/invalid cursor format/i);
     });
 
+    it("should paginate scores from a single batch action within the project and access window", async () => {
+      const { context, projectId } = await createMcpTestSetup();
+      const otherProject = await createMcpTestSetup();
+      const unrestrictedContext = { ...context, plan: "oss" as const };
+      const batchActionId = `batch-${randomUUID()}`;
+      const batchMetadata = {
+        [EvalExecutionMetadataKey.BATCH_ACTION_ID]: batchActionId,
+      };
+      const otherBatchMetadata = {
+        [EvalExecutionMetadataKey.BATCH_ACTION_ID]: `${batchActionId}-other`,
+      };
+      const now = Date.now();
+      const traceId = randomUUID();
+      const firstObservationId = randomUUID();
+      const secondObservationId = randomUUID();
+      const makeScore = (overrides: Parameters<typeof createTraceScore>[0]) =>
+        createTraceScore({
+          project_id: projectId,
+          trace_id: traceId,
+          observation_id: firstObservationId,
+          name: "quality",
+          source: "EVAL",
+          timestamp: now,
+          metadata: batchMetadata,
+          ...overrides,
+        });
+
+      const firstScore = makeScore({ id: `${batchActionId}-z` });
+      const secondScore = makeScore({
+        id: `${batchActionId}-a`,
+        observation_id: secondObservationId,
+      });
+      const oldScore = makeScore({
+        timestamp: now - 40 * 24 * 60 * 60 * 1000,
+      });
+      const otherBatchScore = makeScore({
+        timestamp: now + 2,
+        metadata: otherBatchMetadata,
+      });
+      const projectScores = [
+        secondScore,
+        otherBatchScore,
+        firstScore,
+        makeScore({
+          observation_id: secondObservationId,
+          timestamp: now - 1,
+          metadata: otherBatchMetadata,
+        }),
+        makeScore({ timestamp: now + 1, metadata: {} }),
+        oldScore,
+      ];
+      const crossProjectScore = makeScore({
+        project_id: otherProject.projectId,
+        timestamp: now + 3,
+      });
+      await createScoresCh([...projectScores, crossProjectScore]);
+
+      const scoreIds = projectScores.map((score) => score.id);
+      await vi.waitFor(async () => {
+        await expect(
+          handleListScores(
+            { limit: scoreIds.length, scoreIds },
+            unrestrictedContext,
+          ),
+        ).resolves.toMatchObject({
+          data: expect.arrayContaining(
+            scoreIds.map((id) => expect.objectContaining({ id })),
+          ),
+        });
+        await expect(
+          handleListScores(
+            { limit: 1, scoreIds: [crossProjectScore.id] },
+            otherProject.context,
+          ),
+        ).resolves.toMatchObject({ data: [{ id: crossProjectScore.id }] });
+      });
+
+      const input = { batchActionId: `  ${batchActionId}  `, limit: 1 };
+      type ScorePage = {
+        data: { id: string }[];
+        meta: { limit: number; cursor?: string };
+      };
+      let cursor: string | undefined;
+      for (const [index, score] of [
+        firstScore,
+        secondScore,
+        oldScore,
+      ].entries()) {
+        const page = (await handleListScores(
+          { ...input, cursor },
+          unrestrictedContext,
+        )) as ScorePage;
+        expect(page.data.map((entry) => entry.id)).toEqual([score.id]);
+        if (index === 2) {
+          expect(page.meta).toEqual({ limit: 1 });
+        } else {
+          expect(page.meta.cursor).toEqual(expect.any(String));
+        }
+        cursor = page.meta.cursor;
+      }
+
+      for (const excludedId of [randomUUID(), batchActionId.toUpperCase()]) {
+        await expect(
+          handleListScores(
+            { batchActionId: excludedId, limit: 1 },
+            unrestrictedContext,
+          ),
+        ).resolves.toEqual({ data: [], meta: { limit: 1 } });
+      }
+      await expect(
+        handleListScores(
+          { ...input, scoreIds: [secondScore.id, otherBatchScore.id] },
+          unrestrictedContext,
+        ),
+      ).resolves.toMatchObject({ data: [{ id: secondScore.id }] });
+
+      const limitedPage = (await handleListScores(
+        { ...input, limit: 10 },
+        { ...context, plan: "cloud:hobby" },
+      )) as ScorePage;
+      expect(limitedPage.data.map((score) => score.id)).toEqual([
+        firstScore.id,
+        secondScore.id,
+      ]);
+      expect(limitedPage.meta).toEqual({ limit: 10 });
+    });
+
     it("should enforce v3 cross-field validation and reject dropped v2 params", async () => {
       const { context } = await createMcpTestSetup();
+
+      for (const batchActionId of ["", "  ", null, ["batch"], 123]) {
+        await expect(
+          handleListScores({ limit: 10, batchActionId } as any, context),
+        ).rejects.toMatchObject({
+          issues: expect.arrayContaining([
+            expect.objectContaining({ path: ["batchActionId"] }),
+          ]),
+        });
+      }
 
       await expect(
         handleListScores({ limit: 10, value: ["0.5"] }, context),
