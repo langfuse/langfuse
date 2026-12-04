@@ -62,14 +62,14 @@ describe("compileGatewayModelAccessPolicies", () => {
     );
   });
 
-  it("merges request options across matching policies using Datadog precedence rules", () => {
+  it("merges request options across matching policies by taking the most permissive values", () => {
     const restricted = {
       allowedModels: ["*"],
       onlyPricedModels: false,
       allowFastMode: false,
       maxReasoningLevel: "medium" as const,
     };
-    const unsetCapAllowsFast = {
+    const uncappedAllowsFast = {
       allowedModels: ["openai:*"],
       onlyPricedModels: false,
       allowFastMode: true,
@@ -82,21 +82,23 @@ describe("compileGatewayModelAccessPolicies", () => {
       maxReasoningLevel: "high" as const,
     };
 
-    // Unset cap on one policy cannot bypass an explicit cap on another; fast mode ORs.
-    const withUnset = compileGatewayModelAccessPolicies([
+    // No cap (`null`) is the highest level; fast mode is allowed if any matching policy allows it.
+    const withUncapped = compileGatewayModelAccessPolicies([
       restricted,
-      unsetCapAllowsFast,
+      uncappedAllowsFast,
     ]);
-    expect(withUnset.resolveRequestOptions("openai:gpt-5")).toEqual({
+    expect(withUncapped.resolveRequestOptions("openai:gpt-5")).toEqual({
       allowFastMode: true,
-      maxReasoningLevel: "medium",
+      maxReasoningLevel: null,
     });
-    expect(withUnset.resolveRequestOptions("anthropic:claude-opus-5")).toEqual({
+    expect(
+      withUncapped.resolveRequestOptions("anthropic:claude-opus-5"),
+    ).toEqual({
       allowFastMode: false,
       maxReasoningLevel: "medium",
     });
 
-    // Highest explicit cap wins among policies matching the model slug.
+    // Highest cap wins among matching capped policies.
     const withHigherCap = compileGatewayModelAccessPolicies([
       restricted,
       higherCap,
@@ -111,7 +113,7 @@ describe("compileGatewayModelAccessPolicies", () => {
     });
 
     // When no matching policy sets a cap, maxReasoningLevel stays null.
-    const allUnset = compileGatewayModelAccessPolicies([unsetCapAllowsFast]);
+    const allUnset = compileGatewayModelAccessPolicies([uncappedAllowsFast]);
     expect(allUnset.resolveRequestOptions("openai:gpt-5")).toEqual({
       allowFastMode: true,
       maxReasoningLevel: null,

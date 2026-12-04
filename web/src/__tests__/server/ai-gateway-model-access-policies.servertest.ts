@@ -1107,7 +1107,7 @@ describe("AI Gateway model access policies", () => {
       maxReasoningLevel: "low",
     });
 
-    // Two overlapping specific policies replace Everyone: fast mode ORs, unset cap cannot bypass explicit cap.
+    // Two overlapping specific policies replace Everyone: max reasoning level and fast mode win.
     await adminCaller.aiGateway.modelAccessPolicies.create({
       orgId,
       name: "Alice capped",
@@ -1123,7 +1123,7 @@ describe("AI Gateway model access policies", () => {
       allowedModels: ["openai-a:*"],
       onlyPricedModels: false,
       allowFastMode: true,
-      maxReasoningLevel: null,
+      maxReasoningLevel: "high",
       assignments: [{ scope: "USER", userId: alice.id }],
     });
 
@@ -1134,7 +1134,7 @@ describe("AI Gateway model access policies", () => {
     });
     expect(mergedAuth.requestOptions).toEqual({
       allowFastMode: true,
-      maxReasoningLevel: "medium",
+      maxReasoningLevel: "high",
     });
 
     // Updating a policy without sending request-option fields (e.g. a stale pre-deploy tab) preserves them.
