@@ -85,7 +85,11 @@ export function getGatewayModelPatternSuggestions(
       ? [{ kind: "all-models" as const, pattern: null }]
       : [];
   const connections = connectionNames
-    .filter((name) => `${name.toLowerCase()}:`.includes(needle))
+    .filter((name) =>
+      needle.endsWith(":")
+        ? `${name.toLowerCase()}:` === needle
+        : name.toLowerCase().includes(needle),
+    )
     .map((name) => ({
       kind: "connection" as const,
       pattern: `${prefix}${name}:*`,

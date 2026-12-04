@@ -50,7 +50,10 @@ describe("getGatewayModelPatternSuggestions", () => {
 
   it("suggests wildcard and exclude syntaxes alongside models while typing", () => {
     const anthropicModels: GatewayEnabledModels = {
-      connections: [{ name: "anthropic", isCatalogUnknown: false }],
+      connections: [
+        { name: "my-anthropic", isCatalogUnknown: true },
+        { name: "anthropic", isCatalogUnknown: false },
+      ],
       models: [
         {
           slug: "anthropic:claude-opus-5-5",
