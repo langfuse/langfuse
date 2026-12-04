@@ -477,9 +477,10 @@ export function literal<T extends string | number | boolean | null>(
 }
 
 /**
- * A reference to an alias that is not a schema column, such as a subquery's
- * output (`per_span.name` read as `name`), as an aliasable column reference
- * node. The name is not type-checked.
+ * The bare name `alias` (`aliasRef("name")` → `name`): a reference to an
+ * alias that is not a schema column, such as a subquery's output
+ * (`per_span.name` read as `name`), as an aliasable column reference node.
+ * The name is not type-checked.
  */
 export function aliasRef<T = unknown>(alias: string): ChExpression<T> {
   return new ExpressionWrapper(
@@ -1612,7 +1613,11 @@ export function latestNonEmpty(
 /**
  * Lower `metadata[key]` to a subscript of {@link metadataMap} over the events
  * `metadata_names` / `metadata_values` columns, so the last entry of a
- * duplicated key wins. Keys follow {@link mapValue}: a string is bound, a
+ * duplicated key wins:
+ *
+ *     mapFromArrays(arrayReverse(names), arrayReverse(values))[key]
+ *
+ * Keys follow {@link mapValue}: a string is bound, a
  * `literal(...)` is inlined. `names` / `values` must be one relation's
  * `metadata_names` / `metadata_values` refs; anything else throws.
  */
@@ -1809,7 +1814,8 @@ export function arrayJoin<
 
 /**
  * LIMIT BY clause as a `$call` step:
- * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`.
+ * `qb.$call(limitBy({ count: 1, columns: (eb) => [eb.ref("e.span_id")] }))`
+ * → `limit 1 by e.span_id`, after ORDER BY and before LIMIT.
  * `columns` receives the builder's expression builder, so its references are
  * checked against the query's tables.
  */
