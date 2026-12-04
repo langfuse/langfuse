@@ -7,6 +7,219 @@ import { testFeatureFlags } from "@/src/__tests__/fixtures/feature-flags";
 import { createSession } from "@/src/__tests__/fixtures/session-factory";
 import { createInnerTRPCContext } from "@/src/server/api/trpc";
 import { appRouter } from "@/src/server/api/root";
+import { getEnabledTool, canCallTool } from "@/src/features/mcp/server/tools";
+import {
+  createInAppAgentMcpContext,
+  createMcpTestSetup,
+  createUserWithOrgRole,
+} from "./mcp-helpers";
+
+it("converts a legacy MCP placement into its four model views without changing its population", async () => {
+  const setup = await createMcpTestSetup();
+  const other = await createMcpTestSetup();
+  try {
+    const placement = {
+      type: "preset" as const,
+      id: randomUUID(),
+      presetId: "home-model-usage",
+      x: 6,
+      y: 0,
+      width: 6,
+      height: 4,
+    };
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId: setup.projectId,
+        name: "Legacy model views",
+        description: "",
+        definition: {
+          widgets: [
+            {
+              type: placement.type,
+              id: placement.id,
+              presetId: placement.presetId,
+              x: placement.x,
+              y: placement.y,
+              x_size: placement.width,
+              y_size: placement.height,
+            },
+          ],
+        },
+      },
+    });
+    const tool = await getEnabledTool(
+      "convertDashboardPlacement",
+      setup.context,
+    );
+    expect(tool).toBeDefined();
+    if (!tool) throw new Error("Missing legacy placement conversion tool");
+    const input = { dashboardId: dashboard.id, expectedPlacement: placement };
+    const selected = { ...input, models: ["model-one", "model-two"] };
+    expect(
+      canCallTool(tool, {
+        ...setup.context,
+        inAppAgent: { permissions: "read" },
+      }),
+    ).toBe(false);
+    await expect(tool.handler(input, setup.context)).rejects.toThrow(
+      /select.*model/i,
+    );
+    await expect(tool.handler(selected, other.context)).rejects.toThrow(
+      /not found/i,
+    );
+    await expect(
+      tool.handler(
+        { ...selected, expectedPlacement: { ...placement, y: 8 } },
+        setup.context,
+      ),
+    ).rejects.toThrow(/changed|moved/i);
+    expect(
+      await prisma.dashboardWidget.count({
+        where: { projectId: setup.projectId },
+      }),
+    ).toBe(0);
+    await tool.handler(selected, setup.context);
+    const widgets = await prisma.dashboardWidget.findMany({
+      where: { projectId: setup.projectId },
+    });
+    expect(widgets).toHaveLength(4);
+    expect(widgets.map((widget) => widget.name).sort()).toEqual([
+      "Cost by model",
+      "Cost by type",
+      "Usage by model",
+      "Usage by type",
+    ]);
+    for (const widget of widgets) {
+      expect(widget.definition).toMatchObject({
+        schemaVersion: 1,
+        kind: "multiQuery",
+        config: {
+          queries: [
+            {
+              filters: expect.arrayContaining([
+                {
+                  column: "providedModelName",
+                  type: "stringOptions",
+                  operator: "any of",
+                  value: selected.models,
+                },
+              ]),
+            },
+          ],
+        },
+      });
+    }
+    const saved = await prisma.dashboard.findUniqueOrThrow({
+      where: { id: dashboard.id },
+    });
+    expect(saved.definition).toMatchObject({
+      widgets: [
+        { id: placement.id, type: "widget", x: 6, y: 0, x_size: 6, y_size: 4 },
+        { type: "widget", x: 0, y: 4 },
+        { type: "widget", x: 6, y: 4 },
+        { type: "widget", x: 0, y: 8 },
+      ],
+    });
+    await expect(tool.handler(selected, setup.context)).rejects.toThrow(
+      /changed|moved/i,
+    );
+    expect(
+      await prisma.dashboardWidget.count({
+        where: { projectId: setup.projectId },
+      }),
+    ).toBe(4);
+  } finally {
+    await prisma.organization.deleteMany({
+      where: { id: { in: [setup.orgId, other.orgId] } },
+    });
+  }
+});
+
+it("requires the Halo author and approval for legacy MCP placement conversion", async () => {
+  const setup = await createMcpTestSetup();
+  const { userId } = await createUserWithOrgRole({
+    orgId: setup.orgId,
+    role: "ADMIN",
+  });
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        email: `${userId}@example.com`,
+        featureFlags: ["dashboardWidgets"],
+      },
+    });
+    const halo = await createInAppAgentMcpContext({
+      ...setup,
+      createdByUserId: userId,
+    });
+    const context = {
+      ...halo.context,
+      inAppAgent: { permissions: "read" as const },
+    };
+    const approved = {
+      ...context,
+      inAppAgent: {
+        permissions: "tool-allowlist" as const,
+        allowedToolNames: ["convertDashboardPlacement" as const],
+      },
+    };
+    const tool = await getEnabledTool("convertDashboardPlacement", context);
+    if (!tool) throw new Error("Missing legacy placement conversion tool");
+    const placement = {
+      type: "preset" as const,
+      id: randomUUID(),
+      presetId: "home-users",
+      x: 0,
+      y: 0,
+      width: 6,
+      height: 4,
+    };
+    const { width, height, ...stored } = placement;
+    const dashboard = await prisma.dashboard.create({
+      data: {
+        projectId: setup.projectId,
+        name: "Users",
+        description: "",
+        definition: { widgets: [{ ...stored, x_size: width, y_size: height }] },
+      },
+    });
+    const input = { dashboardId: dashboard.id, expectedPlacement: placement };
+    await expect(tool.handler(input, context)).rejects.toThrow(/approval/i);
+    await expect(
+      tool.handler(input, {
+        ...approved,
+        inAppAgent: {
+          permissions: "tool-allowlist",
+          allowedToolNames: ["saveDashboardWidget"],
+        },
+      }),
+    ).rejects.toThrow(/approval/i);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { featureFlags: [] },
+    });
+    await expect(tool.handler(input, approved)).rejects.toThrow(/not enabled/i);
+    expect(
+      await prisma.dashboardWidget.count({
+        where: { projectId: setup.projectId },
+      }),
+    ).toBe(0);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { featureFlags: ["dashboardWidgets"] },
+    });
+    await tool.handler(input, approved);
+    const widgets = await prisma.dashboardWidget.findMany({
+      where: { projectId: setup.projectId },
+    });
+    expect(widgets.length).toBeGreaterThan(0);
+    expect(widgets.every((widget) => widget.createdBy === userId)).toBe(true);
+  } finally {
+    await prisma.organization.delete({ where: { id: setup.orgId } });
+    await prisma.user.delete({ where: { id: userId } });
+  }
+});
 
 describe("project dashboard blocks", () => {
   const orgId = randomUUID();

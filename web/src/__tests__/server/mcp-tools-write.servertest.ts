@@ -68,6 +68,7 @@ import {
   createPromptInDb,
   createUserWithOrgRole,
   mcpEvalOutputDefinition,
+  mcpWidgetDefinition,
   protectPromptLabel,
   verifyAuditLog,
   verifyToolAnnotations,
@@ -1647,14 +1648,7 @@ describe("MCP Write Tools", () => {
 
       const result = (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
       )) as { id: string; name: string; url: string };
@@ -1686,26 +1680,17 @@ describe("MCP Write Tools", () => {
       ).resolves.toMatchObject({ resourceId: result.id, action: "create" });
     });
 
-    it("should list supported fields when widget dimensions are invalid", async () => {
+    it("rejects an unknown widget breakdown field", async () => {
       const { context } = await createMcpTestSetup();
+      const definition = mcpWidgetDefinition(`mcp-widget-${nanoid()}`);
+      definition.config.queries[0].dimensions = [
+        { field: "notAViewDimension" },
+      ];
+      definition.config.display.chartType = "BAR_TIME_SERIES";
 
       await expect(
-        handleCreateDashboardWidget(
-          {
-            name: `mcp-widget-${nanoid()}`,
-            description: "Created by MCP",
-            view: "observations",
-            dimensions: [{ field: "notAViewDimension" }],
-            metrics: [{ measure: "count", agg: "count" }],
-            filters: [],
-            chartType: "BAR_TIME_SERIES",
-            chartConfig: { type: "BAR_TIME_SERIES" },
-          },
-          context,
-        ),
-      ).rejects.toThrow(
-        /supported dimensions for "observations":.*name.*getMetricsSchema/i,
-      );
+        handleCreateDashboardWidget({ definition }, context),
+      ).rejects.toThrow(/Unknown breakdown field: notAViewDimension/i);
     });
   });
 
@@ -1715,17 +1700,10 @@ describe("MCP Write Tools", () => {
     ) =>
       (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
-      )) as { id: string };
+      )) as { id: string; revision: number };
 
     it("runs the dashboard and placement write lifecycle", async () => {
       const setup = await createMcpTestSetup();
@@ -1734,7 +1712,11 @@ describe("MCP Write Tools", () => {
 
       await expect(
         handleUpdateDashboardWidget(
-          { widgetId: created.id, name: newName },
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition: mcpWidgetDefinition(newName),
+          },
           setup.context,
         ),
       ).resolves.toMatchObject({ id: created.id, name: newName });
@@ -1866,7 +1848,11 @@ describe("MCP Write Tools", () => {
       ).rejects.toThrow(/not found/i);
       await expect(
         handleUpdateDashboardWidget(
-          { widgetId: created.id, name: "Cross-project widget rename" },
+          {
+            widgetId: created.id,
+            expectedRevision: created.revision,
+            definition: mcpWidgetDefinition("Cross-project widget rename"),
+          },
           other.context,
         ),
       ).rejects.toThrow(/not found/i);
