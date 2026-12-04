@@ -85,6 +85,7 @@ import {
   createPromptInDb,
   findCallableTool,
   mcpEvalOutputDefinition,
+  mcpWidgetDefinition,
   mockServerContext,
   verifyAuditLog,
   verifyToolAnnotations,
@@ -5417,6 +5418,107 @@ describe("MCP Read Tools", () => {
       }
     });
 
+    it("adapts classic widgets without writing and keeps unsupported widgets visible", async () => {
+      const setup = await createMcpTestSetup();
+      try {
+        const classic = await prisma.dashboardWidget.create({
+          data: {
+            projectId: setup.projectId,
+            name: "Observation count",
+            description: "Classic saved widget",
+            view: "OBSERVATIONS",
+            metrics: [{ measure: "count", agg: "count" }],
+            dimensions: [],
+            filters: [
+              {
+                type: "string",
+                column: "Release",
+                operator: "=",
+                value: "stable",
+              },
+            ],
+            chartType: "NUMBER",
+            chartConfig: { type: "NUMBER" },
+          },
+        });
+        const invalid = await prisma.dashboardWidget.create({
+          data: {
+            projectId: setup.projectId,
+            name: "Unsupported widget",
+            description: "",
+            view: "OBSERVATIONS",
+            metrics: [],
+            dimensions: [],
+            filters: [],
+            chartType: "NUMBER",
+            chartConfig: { type: "NUMBER" },
+            definition: {
+              schemaVersion: 999,
+              kind: "markdown",
+              config: { content: "Keep me" },
+            },
+          },
+        });
+        const read = await handleGetDashboardWidget(
+          { widgetId: classic.id },
+          setup.context,
+        );
+        expect(read).toMatchObject({
+          id: classic.id,
+          definition: {
+            schemaVersion: 1,
+            kind: "multiQuery",
+            config: {
+              title: classic.name,
+              queries: [
+                expect.objectContaining({
+                  filters: [
+                    {
+                      type: "string",
+                      column: "traceRelease",
+                      operator: "=",
+                      value: "stable",
+                    },
+                  ],
+                }),
+              ],
+            },
+          },
+        });
+        expect(read).not.toHaveProperty("metrics");
+        const listed = (await handleListDashboardWidgets(
+          { page: 1, limit: 50 },
+          setup.context,
+        )) as {
+          data: Array<{ id: string }>;
+        };
+        expect(
+          listed.data.find((item) => item.id === classic.id),
+        ).toMatchObject({
+          definition: expect.objectContaining({ schemaVersion: 1 }),
+        });
+        expect(
+          listed.data.find((item) => item.id === invalid.id),
+        ).toMatchObject({
+          invalid: true,
+          definition: null,
+          error: expect.any(String),
+        });
+        expect(
+          await prisma.dashboardWidget.findUnique({
+            where: { id: classic.id },
+          }),
+        ).toEqual(classic);
+        expect(
+          await prisma.dashboardWidget.findUnique({
+            where: { id: invalid.id },
+          }),
+        ).toEqual(invalid);
+      } finally {
+        await prisma.organization.delete({ where: { id: setup.orgId } });
+      }
+    });
+
     it("should list and get dashboards and widgets with product URLs", async () => {
       const setup = await createMcpTestSetup();
       const dashboard = (await handleCreateDashboard(
@@ -5425,14 +5527,7 @@ describe("MCP Read Tools", () => {
       )) as { id: string };
       const widget = (await handleCreateDashboardWidget(
         {
-          name: `mcp-widget-${nanoid()}`,
-          description: "Created by MCP",
-          view: "observations",
-          dimensions: [],
-          metrics: [{ measure: "count", agg: "count" }],
-          filters: [],
-          chartType: "NUMBER",
-          chartConfig: { type: "NUMBER" },
+          definition: mcpWidgetDefinition(`mcp-widget-${nanoid()}`),
         },
         setup.context,
       )) as { id: string };

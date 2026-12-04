@@ -29,6 +29,7 @@ export function ConnectedGatewayApiKeyDialog({
     useGatewaySettingsAccess(organizationId);
   const enabledModels = useGatewayEnabledModels(organizationId, {
     enabled: showModels && isOpen,
+    filterByViewerPolicies: !canManageGateway,
   });
 
   return (

@@ -1,4 +1,4 @@
-/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger, @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
+/* eslint-disable @repo/no-style-props, @repo/no-abstracted-overlay-trigger -- Legacy UI usage retained during migration to design-system components. */
 import { type EvalTemplate } from "@langfuse/shared";
 
 import {
@@ -25,14 +25,9 @@ import {
 import { cn } from "@/src/utils/tailwind";
 import { Button } from "@/src/components/ui/button";
 import { useState, type MouseEvent } from "react";
-import Link from "next/link";
 import { useExperimentEvaluatorSelection } from "@/src/features/experiments/hooks/useExperimentEvaluatorSelection";
 import { useTemplatesValidation } from "@/src/features/evals/hooks/useTemplatesValidation";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/src/components/ui/tooltip";
+import { MissingModelHoverCard } from "@/src/features/evals/components/MissingModelHoverCard/MissingModelHoverCard";
 import { useSingleTemplateValidation } from "@/src/features/evals/hooks/useSingleTemplateValidation";
 import { getMaintainer } from "@/src/features/evals/utils/typeHelpers";
 import { MaintainerTooltip } from "@/src/features/evals/components/MaintainerTooltip";
@@ -229,26 +224,32 @@ export const TemplateSelector = ({
                             </span>
                           )}
                           {isInvalid && (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <AlertCircle
-                                  size="base"
-                                  __rawClassName="ml-1 text-yellow-500"
-                                />
-                              </TooltipTrigger>
-                              <TooltipContent className="max-h-[50dvh] overflow-y-auto text-xs break-normal whitespace-normal">
-                                <p>Requires project-level evaluation model</p>
-                                <Link
-                                  href={`/project/${projectId}/evals/default-model`}
-                                  className="mt-2 flex items-center gap-1 text-blue-600 hover:underline"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                            <MissingModelHoverCard projectId={projectId}>
+                              {({ getTriggerProps }) => (
+                                <button
+                                  type="button"
+                                  className="rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
+                                  aria-label="Why is an evaluation model required?"
+                                  {...getTriggerProps({
+                                    onClick: (event) => event.stopPropagation(),
+                                    onKeyDown: (event) => {
+                                      if (
+                                        event.key === "Enter" ||
+                                        event.key === " "
+                                      ) {
+                                        event.stopPropagation();
+                                      }
+                                    },
+                                  })}
                                 >
-                                  <SquareArrowOutUpRight size="base" />
-                                  Configure default model
-                                </Link>
-                              </TooltipContent>
-                            </Tooltip>
+                                  <AlertCircle
+                                    size="base"
+                                    __rawClassName="ml-1 text-yellow-500"
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              )}
+                            </MissingModelHoverCard>
                           )}
                           {isInactive && (
                             <div
@@ -325,26 +326,32 @@ export const TemplateSelector = ({
                           </span>
                         )}
                         {isInvalid && (
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <AlertCircle
-                                size="base"
-                                __rawClassName="ml-1 text-yellow-500"
-                              />
-                            </TooltipTrigger>
-                            <TooltipContent className="max-h-[50dvh] overflow-y-auto text-xs break-normal whitespace-normal">
-                              <p>Requires project-level evaluation model</p>
-                              <Link
-                                href={`/project/${projectId}/evals/default-model`}
-                                className="mt-2 flex items-center gap-1 text-blue-600 hover:underline"
-                                target="_blank"
-                                rel="noopener noreferrer"
+                          <MissingModelHoverCard projectId={projectId}>
+                            {({ getTriggerProps }) => (
+                              <button
+                                type="button"
+                                className="rounded-sm focus-visible:ring-2 focus-visible:outline-hidden"
+                                aria-label="Why is an evaluation model required?"
+                                {...getTriggerProps({
+                                  onClick: (event) => event.stopPropagation(),
+                                  onKeyDown: (event) => {
+                                    if (
+                                      event.key === "Enter" ||
+                                      event.key === " "
+                                    ) {
+                                      event.stopPropagation();
+                                    }
+                                  },
+                                })}
                               >
-                                <SquareArrowOutUpRight size="base" />
-                                Configure default model
-                              </Link>
-                            </TooltipContent>
-                          </Tooltip>
+                                <AlertCircle
+                                  size="base"
+                                  __rawClassName="ml-1 text-yellow-500"
+                                  aria-hidden="true"
+                                />
+                              </button>
+                            )}
+                          </MissingModelHoverCard>
                         )}
                         {isInactive && (
                           <div

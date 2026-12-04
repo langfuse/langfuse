@@ -457,8 +457,8 @@ export const [renderWidgetTool, handleRenderWidget] = defineTool({
   description: [
     "Render a saved Langfuse widget, including multiple queries, computed formulas and Markdown, inline in the chat. Also supports ad-hoc big numbers, time series, breakdowns, tables and histograms.",
     "Use it whenever a metrics question is better answered visually, e.g. 'what is our average cost?', 'latency by model this week', or to show a saved dashboard widget (pass widgetId).",
-    "For an unsaved multi-query chart or Markdown, pass definition with version, kind and config; it is rendered without saving. When available, read getDashboardWidgetGuide for examples and use saveDashboardWidget to save the same definition.",
-    "For an ad-hoc chart pass a widget definition in the same shape as createDashboardWidget (view, metrics with agg, dimensions, filters, chartType, chartConfig); it is rendered, not saved. To save the chart, pass the same arguments to createDashboardWidget.",
+    "For an unsaved multi-query chart or Markdown, pass definition with schemaVersion, kind and config; it is rendered without saving. Read getDashboardWidgetGuide for examples, named formula-only tenant comparisons and query limits. Use saveDashboardWidget to save the same definition.",
+    "Legacy ad-hoc inputs (view, metrics with agg, dimensions, filters, chartType, chartConfig) remain supported for rendering only. To save, express the chart as a schemaVersion: 1 multiQuery definition and call createDashboardWidget or saveDashboardWidget; classic create/update inputs are no longer accepted by MCP.",
     "Pick the time range with timeRange, or a custom window with fromTimestamp and toTimestamp, and call the tool again for another range. The text result summarizes the chart (totals, peaks, latest values per series) and links to Langfuse; no follow-up query is needed to describe it.",
   ].join(" "),
   baseSchema: RenderWidgetBaseSchema,

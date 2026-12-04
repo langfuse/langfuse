@@ -44,7 +44,6 @@ type SelectInputProps<V extends string> = Pick<
     query: string;
   }) => SelectOption<V> | undefined;
   error?: boolean;
-  muted?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 };
 
@@ -60,7 +59,6 @@ export function SelectInput<V extends string>({
   align,
   dropdownWidth,
   error,
-  muted,
   prefix,
   clearAction,
   ref,
@@ -117,7 +115,7 @@ export function SelectInput<V extends string>({
               <span
                 className={cn(
                   "min-w-0 flex-1 truncate text-left",
-                  muted && "text-muted-foreground",
+                  label === undefined && "text-muted-foreground",
                 )}
                 title={label}
               >
@@ -188,7 +186,6 @@ export function SelectInput<V extends string>({
         onValueChange: setSearchValue,
       }}
       error={error}
-      muted={muted}
       prefix={prefix}
       clearAction={clear}
     />

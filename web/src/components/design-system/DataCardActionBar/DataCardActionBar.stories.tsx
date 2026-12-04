@@ -5,7 +5,7 @@ import { DataCardActionBar } from "./DataCardActionBar";
 
 const meta = preview.meta({
   component: DataCardActionBar,
-  // The card owns the hover/focus group and the overlay's positioning context.
+  // The card owns the hover/focus group.
   render: (args) => (
     <section
       aria-label="Example card"
@@ -17,9 +17,8 @@ const meta = preview.meta({
   ),
 });
 
-export const Inline = meta.story({
+export const Default = meta.story({
   args: {
-    placement: "inline",
     actions: {
       draggable: true,
       buttons: [
@@ -37,11 +36,7 @@ export const Inline = meta.story({
   },
 });
 
-export const Overlay = Inline.extend({
-  args: { placement: "overlay" },
-});
-
-export const KeyboardActions = Inline.extend({
+export const KeyboardActions = Default.extend({
   name: "(Test) Keyboard actions",
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);

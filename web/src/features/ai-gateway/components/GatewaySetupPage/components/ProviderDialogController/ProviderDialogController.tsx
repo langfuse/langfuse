@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-deprecated -- Legacy UI usage retained during migration to design-system components. */
 import { useState, type ReactNode } from "react";
-import { useRouter } from "next/router";
 import { type MutationStatus } from "@tanstack/react-query";
 import {
   AZURE_TENANT_ID_PATTERN,
@@ -41,7 +40,6 @@ import {
 } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/AzureResourceField/AzureResourceField";
 import { ConnectionTestStatus } from "@/src/features/ai-gateway/components/ConnectionTestStatus/ConnectionTestStatus";
 import { type ConnectionTestFailure } from "@/src/features/ai-gateway/components/ConnectionTestStatus/components/ConnectionTestDetails/ConnectionTestDetails";
-import { ConnectionConnectedSummary } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionConnectedSummary/ConnectionConnectedSummary";
 import { ConnectionNameField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/ConnectionNameField/ConnectionNameField";
 import { FieldHeader } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/FieldHeader";
 import { RegionField } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/components/RegionField/RegionField";
@@ -53,7 +51,6 @@ import {
   alibabaCloudRegionGroups,
 } from "@/src/features/ai-gateway/constants/alibabaCloudRegions";
 import { bedrockRegionGroups } from "@/src/features/ai-gateway/constants/bedrockRegions";
-import { providerIcons } from "@/src/features/ai-gateway/constants/providerIcons";
 import { providerLabels } from "@/src/features/ai-gateway/constants/providerLabels";
 import { vertexLocationGroups } from "@/src/features/ai-gateway/constants/vertexLocations";
 import { ModelListingDeniedAlert } from "@/src/features/ai-gateway/components/ModelListingDeniedAlert/ModelListingDeniedAlert";
@@ -69,15 +66,11 @@ import {
 } from "@/src/features/ai-gateway/fns/azureResource";
 import { parseAzureDisplayClientId } from "@/src/features/ai-gateway/fns/parseAzureDisplayClientId";
 import { getAvailableGatewayProviders } from "@/src/features/ai-gateway/fns/getAvailableGatewayProviders";
-import { buildGatewayModelsUrl } from "@/src/features/ai-gateway/fns/gatewayUrls/buildGatewayModelsUrl";
 import { isAlibabaCloudWorkspaceId } from "@/src/features/ai-gateway/fns/isAlibabaCloudWorkspaceId";
-import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
 import { supportsCustomEndpoint } from "@/src/features/ai-gateway/fns/supportsCustomEndpoint";
 import { isGatewayConnectionNameError } from "@/src/features/ai-gateway/fns/isGatewayConnectionNameError";
 import { isGatewayHipaaNoticeVisible } from "@/src/features/ai-gateway/fns/isGatewayHipaaNoticeVisible";
-import { useCanEditModels } from "@/src/features/models/modelOwner";
 import { useLangfuseCloudRegion } from "@/src/features/organizations/hooks";
-import { useHasOrganizationAccess } from "@/src/features/rbac/utils/checkOrganizationAccess";
 import { suggestGatewayConnectionName } from "@/src/features/ai-gateway/fns/suggestGatewayConnectionName";
 import type {
   GatewayConnection,
@@ -92,10 +85,6 @@ import {
 import type { GatewayCredentialSurface } from "@/src/features/ai-gateway/types/aiGatewayAnalytics";
 import { usePostHogClientCapture } from "@/src/features/posthog-analytics/usePostHogClientCapture";
 import { getLiveConnectionNameError } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/fns/getLiveConnectionNameError";
-import {
-  useConnectedConnectionPriceSummary,
-  type ConnectedConnectionSummary,
-} from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/hooks/useConnectedConnectionPriceSummary";
 import { useExistingConnectionNames } from "@/src/features/ai-gateway/components/GatewaySetupPage/components/ProviderDialogController/hooks/useExistingConnectionNames";
 
 const EMPTY_AZURE_RESOURCE: AzureResourceFieldValue = { name: "", project: "" };
@@ -142,13 +131,11 @@ function getStoredConfigFields(
 
 export function ProviderDialogController({
   organizationId,
-  connection,
   surface,
   onAfterCreate,
   children,
 }: {
   organizationId: string;
-  connection?: GatewayConnection;
   surface: GatewayCredentialSurface;
   onAfterCreate?: (created: { provider: GatewayProvider }) => void;
   children: (control: {
@@ -158,24 +145,14 @@ export function ProviderDialogController({
     openEditDialog: (connection: GatewayConnection) => void;
   }) => ReactNode;
 }) {
-  const [provider, setProvider] = useState<GatewayProvider>(
-    connection?.provider ?? "OPENAI",
-  );
+  const [provider, setProvider] = useState<GatewayProvider>("OPENAI");
   /** `null` until the user types, so the name follows the provider's suggestion. */
-  const [nameDraft, setNameDraft] = useState<string | null>(
-    connection?.name ?? null,
-  );
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [credential, setCredential] = useState("");
   const [awsRegion, setAwsRegion] = useState("");
   const [bedrockAuthMethod, setBedrockAuthMethod] =
-    useState<GatewayBedrockAuthMethod>(
-      connection?.bedrockAuthMethod ?? "api_key",
-    );
-  const [bedrockRoleArn, setBedrockRoleArn] = useState(
-    connection?.bedrockAuthMethod === "iam_role"
-      ? connection.displaySecret
-      : "",
-  );
+    useState<GatewayBedrockAuthMethod>("api_key");
+  const [bedrockRoleArn, setBedrockRoleArn] = useState("");
   const [bedrockExternalIdNonce, setBedrockExternalIdNonce] = useState(() =>
     crypto.randomUUID(),
   );
@@ -188,41 +165,16 @@ export function ProviderDialogController({
   const [azureResource, setAzureResource] =
     useState<AzureResourceFieldValue>(EMPTY_AZURE_RESOURCE);
   const [azureAuthMethod, setAzureAuthMethod] =
-    useState<GatewayAzureAuthMethod>(connection?.azureAuthMethod ?? "api_key");
+    useState<GatewayAzureAuthMethod>("api_key");
   const [azureTenantId, setAzureTenantId] = useState("");
   const [azureClientId, setAzureClientId] = useState("");
   const [azureClientSecret, setAzureClientSecret] = useState("");
   const [azureManagedIdentityClientId, setAzureManagedIdentityClientId] =
-    useState(
-      connection?.azureAuthMethod === "managed_identity"
-        ? parseAzureDisplayClientId(connection.displaySecret)
-        : "",
-    );
+    useState("");
   const [extraHeaders, setExtraHeaders] = useState<ExtraHeaderRow[]>([]);
-  const priceSummary = useConnectedConnectionPriceSummary(organizationId);
-  const {
-    summary: connectedSummary,
-    setSummary: setConnectedSummary,
-    isCheckingPrices,
-    isUpdatingDisableUnpriced,
-    loadSummary: loadUnpricedConnectionSummary,
-    toggleDisableUnpriced: handleToggleDisableUnpriced,
-    resetMutation: resetUpdateModelsMutation,
-  } = priceSummary;
-  const router = useRouter();
   const utils = api.useUtils();
   const capture = usePostHogClientCapture();
   const existingNames = useExistingConnectionNames(organizationId);
-  const canReadOrganizationModels = useHasOrganizationAccess({
-    organizationId,
-    scope: "organizationModels:read",
-  });
-  const canEditOrganizationModels = useCanEditModels({
-    scope: "organization",
-    organizationId,
-  });
-  const canCheckMissingPrices =
-    canReadOrganizationModels && canEditOrganizationModels;
   const { region, isLangfuseCloud } = useLangfuseCloudRegion();
   const name =
     nameDraft ?? suggestGatewayConnectionName(provider, existingNames);
@@ -238,10 +190,10 @@ export function ProviderDialogController({
     onError: (error) =>
       reportTrpcErrorWithoutToast(error, "ai-gateway-providers"),
   });
-  const isSaving = create.isPending || update.isPending || isCheckingPrices;
+  const isSaving = create.isPending || update.isPending;
   /** Stays true until reset, while the dialog awaits the list refetch before closing. */
   const isSaved = create.isSuccess || update.isSuccess;
-  const isPending = test.isPending || isSaving || isUpdatingDisableUnpriced;
+  const isPending = test.isPending || isSaving;
   const saveError = create.error ?? update.error;
   const serverNameError =
     saveError && isGatewayConnectionNameError(saveError.message)
@@ -362,7 +314,6 @@ export function ProviderDialogController({
     test.reset();
     create.reset();
     update.reset();
-    resetUpdateModelsMutation();
   };
 
   const reset = () => {
@@ -475,7 +426,6 @@ export function ProviderDialogController({
     const resolved = resolveDialogCredential(selectedConnection, true);
     try {
       let saved;
-      let summary: ConnectedConnectionSummary | null = null;
       if (selectedConnection) {
         saved = await update.mutateAsync({
           orgId: organizationId,
@@ -513,13 +463,6 @@ export function ProviderDialogController({
           ...toEndpointUsage(saved),
         });
         onAfterCreate?.({ provider });
-        if (
-          !saved.modelListingDenied &&
-          canCheckMissingPrices &&
-          !providerReportsBilledCost(saved.provider)
-        ) {
-          summary = await loadUnpricedConnectionSummary(saved);
-        }
       }
       if (saved.modelListingDenied) {
         showToast({
@@ -543,19 +486,16 @@ export function ProviderDialogController({
           orgId: organizationId,
         }),
         utils.aiGateway.refreshModels.invalidate({ orgId: organizationId }),
-        ...(summary
-          ? [
-              utils.aiGateway.getConnection.invalidate({
-                orgId: organizationId,
-                id: summary.connectionId,
-              }),
-            ]
-          : []),
+        utils.aiGateway.modelAccessPolicies.list.invalidate({
+          orgId: organizationId,
+        }),
+        utils.aiGateway.modelAccessPolicies.getEffectiveForViewer.invalidate({
+          orgId: organizationId,
+        }),
+        utils.aiGateway.modelAccessPolicies.getOrgEffective.invalidate({
+          orgId: organizationId,
+        }),
       ]);
-      if (summary) {
-        setConnectedSummary(summary);
-        return;
-      }
       closeDialog();
       reset();
     } catch (error) {
@@ -565,68 +505,11 @@ export function ProviderDialogController({
 
   return (
     <DialogController<GatewayConnection | null>
-      size={connectedSummary ? "default" : "md"}
+      size="md"
       closeOnInteractionOutside={false}
       onDismiss={reset}
       onBeforeClose={() => !isPending}
       renderContent={({ state: selectedConnection, closeDialog }) => {
-        if (connectedSummary) {
-          const ProviderIcon = providerIcons[connectedSummary.provider];
-          const setPricesLabel =
-            connectedSummary.unpricedModels.length === 1
-              ? "Set price"
-              : "Set prices";
-          const handleSetPrices = () => {
-            const targetConnectionId = connectedSummary.connectionId;
-            closeDialog();
-            router.push(
-              buildGatewayModelsUrl(organizationId, targetConnectionId, {
-                priceFilter: "unpriced",
-              }),
-            );
-          };
-
-          return (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  <span className="inline-flex items-center gap-2">
-                    <ProviderIcon size="base" aria-hidden />
-                    <span className="ph-no-capture">
-                      {connectedSummary.connectionName} connected
-                    </span>
-                  </span>
-                </DialogTitle>
-              </DialogHeader>
-              <DialogBody>
-                <ConnectionConnectedSummary
-                  totalModelCount={connectedSummary.totalModelCount}
-                  unpricedModels={connectedSummary.unpricedModels}
-                  disableUnpriced={connectedSummary.disableUnpriced}
-                  isUpdatingDisableUnpriced={isUpdatingDisableUnpriced}
-                  onToggleDisableUnpriced={handleToggleDisableUnpriced}
-                  onSetPrices={handleSetPrices}
-                />
-              </DialogBody>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  disabled={isUpdatingDisableUnpriced}
-                  onClick={closeDialog}
-                >
-                  Later
-                </Button>
-                <Button
-                  disabled={isUpdatingDisableUnpriced}
-                  onClick={handleSetPrices}
-                >
-                  {setPricesLabel}
-                </Button>
-              </DialogFooter>
-            </>
-          );
-        }
-
         const nameError = getNameError(selectedConnection);
         const config = getConfig(selectedConnection);
         const isMissingRegion =
@@ -947,22 +830,20 @@ export function ProviderDialogController({
       {({ openDialog }) => {
         const openAddDialogFor = (selectedProvider: GatewayProvider) => {
           setProvider(selectedProvider);
-          setNameDraft(connection?.name ?? null);
+          setNameDraft(null);
           setCredential("");
           setAwsRegion("");
-          loadBedrockRoleState(connection ?? null);
-          loadAzureAuthState(connection ?? null);
+          loadBedrockRoleState(null);
+          loadAzureAuthState(null);
           setVertexLocation(DEFAULT_VERTEX_LOCATION);
           setAlibabaRegion(ALIBABA_CLOUD_DEFAULT_REGION);
           setAlibabaWorkspaceId("");
-          loadEndpoint(connection ?? null);
-          setConnectedSummary(null);
+          loadEndpoint(null);
           resetMutations();
-          openDialog(connection ?? null);
+          openDialog(null);
         };
         return children({
-          openAddDialog: () =>
-            openAddDialogFor(connection?.provider ?? "OPENAI"),
+          openAddDialog: () => openAddDialogFor("OPENAI"),
           openAddDialogFor,
           openEditDialog: (selectedConnection) => {
             setProvider(selectedConnection.provider);
@@ -975,7 +856,6 @@ export function ProviderDialogController({
             setAlibabaRegion(ALIBABA_CLOUD_DEFAULT_REGION);
             setAlibabaWorkspaceId("");
             loadEndpoint(selectedConnection);
-            setConnectedSummary(null);
             resetMutations();
             openDialog(selectedConnection);
           },

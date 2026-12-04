@@ -38,7 +38,6 @@ export function ControlledSelectInput<V extends string>({
   dropdownWidth = "trigger",
   emptyMessage = "No options available.",
   error,
-  muted,
   prefix,
   clearAction,
   ref,
@@ -82,7 +81,6 @@ export function ControlledSelectInput<V extends string>({
   align?: "start" | "center" | "end";
   dropdownWidth?: "trigger" | "wide";
   error?: boolean;
-  muted?: boolean;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const container = useLayerContainer("popover");
@@ -214,7 +212,7 @@ export function ControlledSelectInput<V extends string>({
               title={value?.label}
               className={cn(
                 "min-w-0 flex-1 truncate text-left",
-                (muted || !value) && "text-muted-foreground",
+                !value && "text-muted-foreground",
               )}
             >
               {value?.label ?? placeholder}

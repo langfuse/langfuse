@@ -8,7 +8,6 @@ import {
 } from "@testing-library/react";
 import { ScanSearch } from "@langfuse/icons";
 import { InAppAgentRunStatus } from "@langfuse/shared/in-app-agent";
-import { TooltipProvider } from "@/src/components/ui/tooltip";
 import { LayerProvider } from "@/src/context/LayerContext/LayerContext";
 import {
   InAppAgentWindow,
@@ -151,9 +150,9 @@ function windowElement(
   };
 
   return (
-    <TooltipProvider>
+    <LayerProvider>
       <InAppAgentWindow {...props} />
-    </TooltipProvider>
+    </LayerProvider>
   );
 }
 
@@ -340,14 +339,14 @@ describe("ControlledInAppAgentWindow composer", () => {
     controlledAgent.value.pendingToolApprovals = [];
     controlledAgent.value.submit = onSubmit;
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ControlledInAppAgentWindow
           isExpanded={false}
           onClose={vi.fn()}
           onDeleteConversation={vi.fn()}
           onExpandedChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     const input = screen.getByRole("textbox", {
@@ -374,14 +373,14 @@ describe("ControlledInAppAgentWindow composer", () => {
     controlledAgent.value.submit = vi.fn();
 
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ControlledInAppAgentWindow
           isExpanded={false}
           onClose={vi.fn()}
           onDeleteConversation={vi.fn()}
           onExpandedChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     expect(screen.getByRole("textbox", { name: "Message Halo" })).toBeEnabled();
@@ -412,14 +411,14 @@ describe("ControlledInAppAgentWindow stop", () => {
     };
 
     render(
-      <TooltipProvider>
+      <LayerProvider>
         <ControlledInAppAgentWindow
           isExpanded={false}
           onClose={vi.fn()}
           onDeleteConversation={vi.fn()}
           onExpandedChange={vi.fn()}
         />
-      </TooltipProvider>,
+      </LayerProvider>,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Stop run" }));
@@ -462,14 +461,12 @@ describe("ControlledInAppAgentWindow internal session menu", () => {
   function renderControlledWindow() {
     return render(
       <LayerProvider>
-        <TooltipProvider>
-          <ControlledInAppAgentWindow
-            isExpanded={false}
-            onClose={vi.fn()}
-            onDeleteConversation={vi.fn()}
-            onExpandedChange={vi.fn()}
-          />
-        </TooltipProvider>
+        <ControlledInAppAgentWindow
+          isExpanded={false}
+          onClose={vi.fn()}
+          onDeleteConversation={vi.fn()}
+          onExpandedChange={vi.fn()}
+        />
       </LayerProvider>,
     );
   }

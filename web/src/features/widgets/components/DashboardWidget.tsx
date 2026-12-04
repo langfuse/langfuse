@@ -561,15 +561,6 @@ function ClassicDashboardWidget({
         chartType={widgetData.chartType}
         title={widgetData.name}
         description={widgetData.description}
-        badge={
-          dashboardOwner === "PROJECT" && widgetData.owner === "LANGFUSE"
-            ? {
-                text: "Langfuse",
-                description:
-                  "Maintained by Langfuse — editing creates your own copy",
-              }
-            : undefined
-        }
         content={(() => {
           if (!queryValidation.valid)
             return {
