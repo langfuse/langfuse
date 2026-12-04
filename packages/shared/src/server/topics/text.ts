@@ -32,7 +32,7 @@ import type { TopicsModel } from "./model-config";
 
 const TIMEOUT_MS = 60_000;
 /** Output floor when Topics cannot turn reasoning off; common models cap output at or above it. */
-export const TOPICS_REASONING_OUTPUT_TOKENS = 4_096;
+export const TOPICS_REASONING_OUTPUT_TOKENS = 8_192;
 
 // Error identity and lifetime are preserved, including for frozen SDK errors.
 const responseMetadataByError = new WeakMap<
