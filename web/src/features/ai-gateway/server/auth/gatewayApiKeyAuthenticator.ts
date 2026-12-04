@@ -47,6 +47,12 @@ import {
 } from "@/src/features/ai-gateway/server/spendLimits/gatewayDefaultSpendLimits";
 import { GATEWAY_ORGANIZATION_SPEND_LIMIT_SCOPE } from "@/src/features/ai-gateway/server/spendLimits/gatewayOrganizationSpendLimitScope";
 import { GatewaySpendLimitRepository } from "@/src/features/ai-gateway/server/spendLimits/gatewaySpendLimitRepository";
+import type { GatewayPolicyRequestOptions } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+
+const UNRESTRICTED_REQUEST_OPTIONS: GatewayPolicyRequestOptions = {
+  allowFastMode: true,
+  maxReasoningLevel: null,
+};
 
 export type GatewayApiKeyAuthContext = Omit<
   CachedResolveContext,
@@ -54,6 +60,7 @@ export type GatewayApiKeyAuthContext = Omit<
 > & {
   connection: CachedResolveContext["connections"][number] | null;
   providerModel: string | null;
+  requestOptions: GatewayPolicyRequestOptions;
   /** True when the caller's policy requires a price check that was deferred to run alongside rate limiting. */
   requiresModelPriceCheck?: boolean;
 };
@@ -103,6 +110,7 @@ export class GatewayApiKeyAuthenticator {
       throw new GatewayControlPlaneError("Invalid gateway model", 400);
     }
     let requiresModelPriceCheck = false;
+    let requestOptions = UNRESTRICTED_REQUEST_OPTIONS;
     // Policies govern which models a caller may use, and a key's own patterns
     // narrow them further; a denial reads the same either way.
     if (route.connection) {
@@ -125,10 +133,13 @@ export class GatewayApiKeyAuthenticator {
           "model_not_allowed",
         );
       }
-      if (
-        policyVerdict === "needs_price" &&
-        !providerReportsBilledCost(route.connection.provider)
-      ) {
+      const isBilledCostProvider = providerReportsBilledCost(
+        route.connection.provider,
+      );
+      if (policyVerdict === "needs_price" && !isBilledCostProvider) {
+        requestOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
         if (params.deferModelPriceCheck) {
           requiresModelPriceCheck = true;
         } else {
@@ -137,6 +148,29 @@ export class GatewayApiKeyAuthenticator {
             route.providerModel,
           );
         }
+      } else if (isBilledCostProvider) {
+        requestOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
+      } else {
+        const unpricedOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: false,
+        });
+        const pricedOptions = policyMatcher.resolveRequestOptions(slug, {
+          isPriced: true,
+        });
+        if (
+          unpricedOptions.allowFastMode === pricedOptions.allowFastMode &&
+          unpricedOptions.maxReasoningLevel === pricedOptions.maxReasoningLevel
+        ) {
+          requestOptions = unpricedOptions;
+        } else {
+          const isPriced = await this.isModelPriced(
+            context.organizationId,
+            route.providerModel,
+          );
+          requestOptions = isPriced ? pricedOptions : unpricedOptions;
+        }
       }
     }
 
@@ -144,6 +178,7 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: route.providerModel,
       connection: route.connection,
+      requestOptions,
       requiresModelPriceCheck,
     };
   }
@@ -165,16 +200,23 @@ export class GatewayApiKeyAuthenticator {
     return check;
   }
 
-  private async assertModelPriced(
+  private async isModelPriced(
     organizationId: string,
     providerModel: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const prices = await findOrganizationModelPrices({
       organizationId,
       models: [providerModel],
       prismaClient: this.prisma,
     });
-    if (!Object.hasOwn(prices, providerModel)) {
+    return Object.hasOwn(prices, providerModel);
+  }
+
+  private async assertModelPriced(
+    organizationId: string,
+    providerModel: string,
+  ): Promise<void> {
+    if (!(await this.isModelPriced(organizationId, providerModel))) {
       throw new GatewayControlPlaneError(
         "Model is not allowed for this provider connection",
         403,
@@ -192,6 +234,7 @@ export class GatewayApiKeyAuthenticator {
       ...context,
       providerModel: null,
       connection: null,
+      requestOptions: UNRESTRICTED_REQUEST_OPTIONS,
     };
   }
 

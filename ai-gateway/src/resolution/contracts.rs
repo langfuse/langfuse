@@ -479,6 +479,54 @@ struct ResolutionResponse {
     /// versions predating response guardrails.
     #[serde(default)]
     response_guardrails: Vec<crate::guardrails::Guardrail>,
+    /// Checked on incoming inference requests; unrestricted when omitted by older Web versions.
+    #[serde(default)]
+    request_limits: RequestPolicyLimits,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Ordered reasoning effort levels enforced by model access policies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ReasoningLevel {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+/// Cap deserialized from `/resolve`. Unknown future strings fail closed on
+/// explicit reasoning requests instead of failing resolution for every request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReasoningLevelCap {
+    Known(ReasoningLevel),
+    Unknown,
+}
+
+/// Request-parameter limits merged across the caller's matching model access policies.
+/// Unknown fields are ignored so newer Web versions can evolve `request_limits`
+/// without breaking older gateways during rolling deploys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub(crate) struct RequestPolicyLimits {
+    #[serde(default = "default_true")]
+    pub allow_fast_mode: bool,
+    #[serde(default, deserialize_with = "option_reasoning_level_cap")]
+    pub max_reasoning_level: Option<ReasoningLevelCap>,
+}
+
+impl Default for RequestPolicyLimits {
+    fn default() -> Self {
+        Self {
+            allow_fast_mode: true,
+            max_reasoning_level: None,
+        }
+    }
 }
 
 fn default_alert_thresholds() -> Vec<u8> {
@@ -527,6 +575,25 @@ pub(crate) fn string_enum<'de, D: Deserializer<'de>, T: DeserializeOwned>(
     T::deserialize(String::deserialize(deserializer)?.into_deserializer())
 }
 
+fn option_reasoning_level_cap<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<ReasoningLevelCap>, D::Error> {
+    let Some(value) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    let cap = match value.as_str() {
+        "none" => ReasoningLevelCap::Known(ReasoningLevel::None),
+        "minimal" => ReasoningLevelCap::Known(ReasoningLevel::Minimal),
+        "low" => ReasoningLevelCap::Known(ReasoningLevel::Low),
+        "medium" => ReasoningLevelCap::Known(ReasoningLevel::Medium),
+        "high" => ReasoningLevelCap::Known(ReasoningLevel::High),
+        "xhigh" => ReasoningLevelCap::Known(ReasoningLevel::Xhigh),
+        "max" => ReasoningLevelCap::Known(ReasoningLevel::Max),
+        _ => ReasoningLevelCap::Unknown,
+    };
+    Ok(Some(cap))
+}
+
 impl ResolvedRequestContext {
     pub fn connection(&self) -> &ProviderConnection {
         &self.0.connection
@@ -551,6 +618,9 @@ impl ResolvedRequestContext {
     }
     pub(crate) fn response_guardrails(&self) -> &[crate::guardrails::Guardrail] {
         &self.0.response_guardrails
+    }
+    pub(crate) fn request_limits(&self) -> RequestPolicyLimits {
+        self.0.request_limits
     }
     pub(crate) fn has_active_guardrails(&self) -> bool {
         self.0

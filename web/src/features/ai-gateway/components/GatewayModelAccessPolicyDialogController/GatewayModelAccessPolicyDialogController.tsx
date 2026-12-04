@@ -236,6 +236,8 @@ function PolicyDialogContent({
           name: values.name,
           allowedModels: values.allowedModels,
           onlyPricedModels: values.onlyPricedModels,
+          allowFastMode: values.allowFastMode,
+          maxReasoningLevel: values.maxReasoningLevel,
           assignments,
         });
       } else {
@@ -245,6 +247,8 @@ function PolicyDialogContent({
           name: values.name,
           allowedModels: values.allowedModels,
           onlyPricedModels: values.onlyPricedModels,
+          allowFastMode: values.allowFastMode,
+          maxReasoningLevel: values.maxReasoningLevel,
           expectedUpdatedAt: state.policy.updatedAt,
           assignments,
         });
@@ -262,12 +266,16 @@ function PolicyDialogContent({
           name: "",
           allowedModels: [],
           onlyPricedModels: false,
+          allowFastMode: true,
+          maxReasoningLevel: null,
           targets: [],
         }
       : {
           name: state.policy.name,
           allowedModels: state.policy.allowedModels,
           onlyPricedModels: state.policy.onlyPricedModels,
+          allowFastMode: state.policy.allowFastMode,
+          maxReasoningLevel: state.policy.maxReasoningLevel,
           targets: assignmentsToTargetOptions(state.policy.assignments, {
             everyoneLabel: GATEWAY_MODEL_ACCESS_POLICY_EVERYONE_LABEL,
           }),

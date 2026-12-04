@@ -8,8 +8,10 @@ import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Dialog } from "@/src/components/design-system/Dialog/Dialog";
 import { Form } from "@/src/components/design-system/Form/Form";
 import { FormField } from "@/src/components/design-system/FormField/FormField";
+import { Switch } from "@/src/components/design-system/Switch/Switch";
 import { SwitchInput } from "@/src/components/design-system/SwitchInput/SwitchInput";
 import { Input } from "@/src/components/design-system/fields/Input/Input";
+import { SelectInput } from "@/src/components/design-system/fields/SelectInput/SelectInput";
 import { AllowedModelsPreview } from "@/src/features/ai-gateway/components/AllowedModelsPreview/AllowedModelsPreview";
 import {
   GatewayTargetsInput,
@@ -23,13 +25,24 @@ import {
   GATEWAY_MODEL_ACCESS_POLICY_MAX_PATTERNS,
   GATEWAY_MODEL_ACCESS_POLICY_MAX_TARGETS,
   GATEWAY_MODEL_ACCESS_POLICY_PATTERN_MAX_LENGTH,
+  GATEWAY_REASONING_LEVEL_DEFAULT_CAP,
+  GATEWAY_REASONING_LEVEL_LABELS,
+  GATEWAY_REASONING_LEVELS,
 } from "@/src/features/ai-gateway/constants/gatewayModelAccessPolicies";
 import { GATEWAY_MODEL_PATTERN_HELP } from "@/src/features/ai-gateway/constants/gatewayModelPatternHelp";
 import { compileGatewayModelAccessPolicies } from "@/src/features/ai-gateway/fns/compileGatewayModelAccessPolicies";
 import { isGatewayModelExcludePattern } from "@/src/features/ai-gateway/fns/gatewayModelPatterns";
 import { providerReportsBilledCost } from "@/src/features/ai-gateway/fns/providerReportsBilledCost";
-import { GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE } from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
+import {
+  GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
+  type GatewayReasoningLevel,
+} from "@/src/features/ai-gateway/types/gatewayModelAccessPolicy";
 import type { GatewayEnabledModels } from "@/src/features/ai-gateway/types/gatewayEnabledModels";
+
+const REASONING_LEVEL_OPTIONS = GATEWAY_REASONING_LEVELS.map((level) => ({
+  value: level,
+  label: GATEWAY_REASONING_LEVEL_LABELS[level],
+}));
 
 const formSchema = z.object({
   name: z
@@ -56,6 +69,8 @@ const formSchema = z.object({
       GATEWAY_POLICY_INCLUDE_REQUIRED_MESSAGE,
     ),
   onlyPricedModels: z.boolean(),
+  allowFastMode: z.boolean(),
+  maxReasoningLevel: z.enum(GATEWAY_REASONING_LEVELS).nullable(),
   targets: z
     .array(z.custom<AsyncAutocompleteOption>())
     .min(1, "Select who this policy applies to")
@@ -100,6 +115,30 @@ export function GatewayModelAccessPolicyFormDialog({
 
   const patterns = form.watch("allowedModels");
   const onlyPricedModels = form.watch("onlyPricedModels");
+  const allowFastMode = form.watch("allowFastMode");
+  const maxReasoningLevel = form.watch("maxReasoningLevel");
+
+  const handleAllowFastModeChange = (checked: boolean) => {
+    form.setValue("allowFastMode", checked, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
+
+  const handleLimitReasoningChange = (checked: boolean) => {
+    form.setValue(
+      "maxReasoningLevel",
+      checked ? GATEWAY_REASONING_LEVEL_DEFAULT_CAP : null,
+      { shouldDirty: true, shouldValidate: true },
+    );
+  };
+
+  const handleMaxReasoningLevelChange = (level: GatewayReasoningLevel) => {
+    form.setValue("maxReasoningLevel", level, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  };
 
   const hasNonBilledModels =
     enabledModels?.models.some(
@@ -239,6 +278,14 @@ export function GatewayModelAccessPolicyFormDialog({
             )}
           </FormField>
 
+          <RequestOptionsSection
+            allowFastMode={allowFastMode}
+            maxReasoningLevel={maxReasoningLevel}
+            onAllowFastModeChange={handleAllowFastModeChange}
+            onLimitReasoningChange={handleLimitReasoningChange}
+            onMaxReasoningLevelChange={handleMaxReasoningLevelChange}
+          />
+
           <FormField control={form.control} name="targets" label="Applies to">
             {({ id, inputDescribedById, error, value, onChange }) => (
               <GatewayTargetsInput
@@ -261,5 +308,96 @@ export function GatewayModelAccessPolicyFormDialog({
         </Form>
       </Dialog.Body>
     </Dialog>
+  );
+}
+
+function RequestOptionToggle({
+  label,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  const descriptionId = `${id}-description`;
+
+  return (
+    <div className="flex items-start gap-2.5">
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        aria-describedby={descriptionId}
+      />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <label
+          htmlFor={id}
+          className="text-foreground cursor-pointer text-sm leading-5"
+        >
+          {label}
+        </label>
+        <p
+          id={descriptionId}
+          className="text-muted-foreground text-xs leading-4"
+        >
+          {description}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function RequestOptionsSection({
+  allowFastMode,
+  maxReasoningLevel,
+  onAllowFastModeChange,
+  onLimitReasoningChange,
+  onMaxReasoningLevelChange,
+}: {
+  allowFastMode: boolean;
+  maxReasoningLevel: GatewayReasoningLevel | null;
+  onAllowFastModeChange: (checked: boolean) => void;
+  onLimitReasoningChange: (checked: boolean) => void;
+  onMaxReasoningLevelChange: (level: GatewayReasoningLevel) => void;
+}) {
+  const hasReasoningCap = maxReasoningLevel !== null;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-foreground text-sm font-bold">Request options</h3>
+
+      <RequestOptionToggle
+        label="Allow fast mode"
+        description="Lets eligible callers request provider fast modes."
+        checked={allowFastMode}
+        onCheckedChange={onAllowFastModeChange}
+      />
+
+      <RequestOptionToggle
+        label="Limit maximum reasoning level"
+        description="Off means no cap. A cap of “none” disables reasoning."
+        checked={hasReasoningCap}
+        onCheckedChange={onLimitReasoningChange}
+      />
+
+      {hasReasoningCap ? (
+        <FormField label="Maximum reasoning level">
+          {({ id, inputDescribedById }) => (
+            <SelectInput
+              id={id}
+              aria-describedby={inputDescribedById}
+              value={maxReasoningLevel}
+              options={REASONING_LEVEL_OPTIONS}
+              placeholder="Select maximum reasoning level"
+              onValueChange={onMaxReasoningLevelChange}
+            />
+          )}
+        </FormField>
+      ) : null}
+    </div>
   );
 }
