@@ -149,38 +149,7 @@ export async function loadTraceTranscript(
   // them out beats rendering them as empty turns. `cutoff` tells the caller.
   const observations = structure.observations.flatMap((o) => {
     const withContent = contentById.get(o.id);
-    if (withContent) {
-      // Status-only executions still need a response row. Use normal assembly
-      // matching without recovering IDs from metadata or inventing calls.
-      if (
-        withContent.type === "TOOL" &&
-        (withContent.level === "ERROR" ||
-          withContent.level === "WARNING" ||
-          withContent.statusMessage) &&
-        normalizeIO({
-          kind: "io",
-          io: {
-            input: undefined,
-            output: withContent.output,
-            metadata: withContent.metadata,
-          },
-        }).messages.every((message) => message.parts.length === 0)
-      ) {
-        return [
-          {
-            ...withContent,
-            output: {
-              type: "tool-result",
-              toolCallId: null,
-              toolName: withContent.name,
-              output: null,
-              isError: withContent.level === "ERROR",
-            },
-          },
-        ];
-      }
-      return [withContent];
-    }
+    if (withContent) return [withContent];
     return TRANSCRIPT_OBSERVATION_TYPES.has(o.type) ? [] : [o];
   });
   const assembled = assembleTranscriptContext(orderObservations(observations));

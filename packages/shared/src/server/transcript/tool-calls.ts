@@ -11,12 +11,15 @@ import {
   type TranscriptObservation,
 } from "./threads";
 
+const responsePriority = { status: 0, generation: 1, tool: 2 };
+type ResponseSource = keyof typeof responsePriority;
+
 type Call = {
   part: ToolCallPart;
   thread: ThreadState;
   message: ThreadMessage;
   response?: ThreadMessage;
-  fromTool?: boolean;
+  responseSource?: ResponseSource;
 };
 type Part = NormalizedMessage["parts"][number];
 const key = (traceId: string, id: string) => JSON.stringify([traceId, id]);
@@ -57,10 +60,14 @@ export function createToolCallRegistry() {
   function setResponse(
     call: Call,
     observation: TranscriptObservation,
+    source: ResponseSource,
     parts: NormalizedMessage["parts"],
   ) {
-    const fromTool = observation.type === "TOOL";
-    if (call.response && (!fromTool || call.fromTool)) return;
+    if (
+      call.responseSource &&
+      responsePriority[call.responseSource] >= responsePriority[source]
+    )
+      return;
 
     const response: ThreadMessage = {
       role: "tool",
@@ -82,7 +89,7 @@ export function createToolCallRegistry() {
       responseTails.set(call.message, response);
       call.response = response;
     }
-    call.fromTool = fromTool;
+    call.responseSource = source;
     addContributor(call.thread, observation);
   }
 
@@ -170,7 +177,7 @@ export function createToolCallRegistry() {
           const call =
             claimed.get(part) ??
             calls.get(key(observation.traceId, part.toolCallId));
-          if (call) setResponse(call, observation, [part]);
+          if (call) setResponse(call, observation, "generation", [part]);
         }
       },
     };
@@ -181,21 +188,28 @@ export function createToolCallRegistry() {
     output: NormalizedMessage[],
   ) {
     const parts = output.flatMap((message) => message.parts);
-    if (parts.length === 0) return;
+    const statusOnly = parts.length === 0;
+    if (
+      statusOnly &&
+      observation.level !== "ERROR" &&
+      observation.level !== "WARNING" &&
+      !observation.statusMessage
+    )
+      return;
 
     let hasId = false;
     for (const part of parts) {
       if (part.type !== "tool-result" || !part.toolCallId) continue;
       hasId = true;
       const call = calls.get(key(observation.traceId, part.toolCallId));
-      if (call) setResponse(call, observation, [part]);
+      if (call) setResponse(call, observation, "tool", [part]);
     }
     if (hasId) return;
     if (!observation.name) return;
 
     const queue = pending.get(key(observation.traceId, observation.name));
     if (!queue) return;
-    while (queue.calls[queue.next]?.fromTool) queue.next++;
+    while (queue.calls[queue.next]?.responseSource === "tool") queue.next++;
     // Without result IDs, assume execution order matches same-name call order.
     const call = queue.calls[queue.next];
     if (!call) return;
@@ -203,7 +217,7 @@ export function createToolCallRegistry() {
     // Already-normalized results retain their output; ordinary content belongs
     // to the matched execution. Mixed call/result siblings remain separate parts.
     if (parts.length === 1 && parts[0]!.type === "tool-result") {
-      setResponse(call, observation, [
+      setResponse(call, observation, "tool", [
         {
           ...parts[0]!,
           toolCallId: call.part.toolCallId,
@@ -216,16 +230,17 @@ export function createToolCallRegistry() {
           part.type !== "tool-call" && part.type !== "tool-result",
       )
     ) {
-      setResponse(call, observation, [
+      setResponse(call, observation, statusOnly ? "status" : "tool", [
         {
           type: "tool-result",
           toolCallId: call.part.toolCallId,
           toolName: call.part.toolName,
-          output: toolResultOutput(parts, parts),
+          output: toolResultOutput(parts, statusOnly ? null : parts),
+          ...(statusOnly && { isError: observation.level === "ERROR" }),
         },
       ]);
     } else {
-      setResponse(call, observation, parts);
+      setResponse(call, observation, "tool", parts);
     }
   }
 
