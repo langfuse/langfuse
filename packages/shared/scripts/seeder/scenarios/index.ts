@@ -26,6 +26,7 @@ import { timelineShapesScenario } from "./timeline-shapes";
 import { topicsScenario } from "./topics";
 import { topicsMapScenario } from "./topics-map";
 import { traceTreeScenario } from "./trace-tree";
+import { viewsAgentsDemoScenario } from "./views-agents-demo";
 import { ScenarioDefinition } from "./types";
 
 /**
@@ -35,6 +36,7 @@ export const scenarios: Record<string, ScenarioDefinition> = {
   "trace-tree": traceTreeScenario,
   "agent-timeline": agentTimelineScenario,
   "agent-graph": agentGraphScenario,
+  "views-agents-demo": viewsAgentsDemoScenario,
   "assistant-skills": assistantSkillsScenario,
   "deep-chain": deepChainScenario,
   "evaluator-gallery": evaluatorGalleryScenario,
