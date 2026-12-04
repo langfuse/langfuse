@@ -24,8 +24,7 @@ export function CreateLLMApiKeyDialog({
    * Hide the built-in "Add LLM Connection" trigger button and render only the
    * (controlled) dialog. Use this when the dialog is opened from elsewhere — e.g.
    * from inside a Select/dropdown, where the dialog must live OUTSIDE the
-   * dropdown content so it survives the dropdown closing. See the overlay
-   * lifecycle note in web/AGENTS.md.
+   * dropdown content so it survives the dropdown closing.
    */
   hideTrigger?: boolean;
 }) {

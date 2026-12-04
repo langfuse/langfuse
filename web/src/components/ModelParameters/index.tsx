@@ -644,14 +644,13 @@ const ProviderOptionsInput = ({
  * Coordinates a provider/model `Select` that offers an inline "Add LLM
  * Connection" action which opens the {@link CreateLLMApiKeyDialog}.
  *
- * A dropdown should not stay open while it spawns a modal (see the overlay
- * lifecycle note in web/AGENTS.md): the still-open Radix Select content sits in
- * the `popover` layer, above the `modal` layer, so it would paint over the
- * dialog and the two focus/dismiss scopes would fight. We therefore control the
- * Select's open state, close it as the dialog opens, and — because a Radix
- * Select unmounts its content when it closes (which would tear down a dialog
- * nested inside it) — the dialog is rendered as a SIBLING of the Select, not a
- * child of its content.
+ * A dropdown should not stay open while it spawns a modal: the still-open Radix
+ * Select content sits in the `popover` layer, above the `modal` layer, so it
+ * would paint over the dialog and the two focus/dismiss scopes would fight. We
+ * therefore control the Select's open state, close it as the dialog opens, and
+ * — because a Radix Select unmounts its content when it closes (which would
+ * tear down a dialog nested inside it) — the dialog is rendered as a SIBLING of
+ * the Select, not a child of its content.
  *
  * When the dialog closes we reopen the dropdown, but only if the user hasn't
  * committed a selection in the meantime, so they can finish the pick they came
