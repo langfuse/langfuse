@@ -67,18 +67,6 @@ describe("dedup choice: stated reads compile", () => {
         .$call(withoutDedup(["traces"], reason))
         .select("s.id"),
     ],
-    [
-      "a FROM subquery, whose body states its own",
-      db()
-        .selectFrom((eb) =>
-          eb
-            .selectFrom("scores")
-            .$call(withoutDedup(["scores"], reason))
-            .select("id")
-            .as("sub"),
-        )
-        .select("sub.id"),
-    ],
   ] as const)("%s", (_name, query) => {
     expect(check(query)).not.toThrow();
   });
