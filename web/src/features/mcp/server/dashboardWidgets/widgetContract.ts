@@ -1,12 +1,25 @@
 import { z } from "zod";
-import { ForbiddenError } from "@langfuse/shared";
-import { widgetDefinitionSaveSchema } from "@langfuse/shared/dashboards";
+import {
+  ForbiddenError,
+  InvalidRequestError,
+  LangfuseConflictError,
+  LangfuseNotFoundError,
+} from "@langfuse/shared";
+import { prisma } from "@langfuse/shared/src/db";
+import {
+  getWidgetQueryView,
+  widgetDefinitionSaveSchema,
+} from "@langfuse/shared/dashboards";
 import {
   buildDashboardWidgetUrl,
   DashboardService,
   type WidgetReadDomain,
 } from "@langfuse/shared/src/server";
 import { auditLog } from "@/src/features/audit-logs/auditLog";
+import {
+  getWidgetImportFilterConfig,
+  partitionStoredUiTableFiltersToView,
+} from "@/src/features/dashboard/lib/dashboardUiTableToViewMapping";
 import { toSavedWidgetEditorDefinition } from "@/src/features/widgets/utils/widget-definition";
 import type { ServerContext } from "@/src/features/mcp/types";
 import { getDashboardAuthoringUser } from "./authoringAccess";
@@ -107,9 +120,53 @@ export async function saveMcpWidget(
       throw new ForbiddenError("Widget changes require user approval.");
     userId = user.id;
   }
+  const definition =
+    input.definition.kind === "multiQuery"
+      ? {
+          ...input.definition,
+          config: {
+            ...input.definition.config,
+            queries: input.definition.config.queries.map((query) => {
+              const view = getWidgetQueryView(query.view);
+              const { mappedFilters, unsupportedFilters } =
+                partitionStoredUiTableFiltersToView(view, query.filters);
+              const { allowedColumns, columnAliases } =
+                getWidgetImportFilterConfig(view);
+              const filters = mappedFilters.map((filter) => ({
+                ...filter,
+                column: columnAliases[filter.column] ?? filter.column,
+              }));
+              const invalid = [
+                ...unsupportedFilters,
+                ...filters.filter(
+                  (filter) => !allowedColumns.has(filter.column),
+                ),
+              ];
+              if (invalid.length > 0)
+                throw new InvalidRequestError(
+                  `Unsupported filter column for query "${query.id}" on view "${query.view}": ${invalid.map((filter) => filter.column).join(", ")}. Use canonical filter fields supported by this view.`,
+                );
+              return { ...query, filters };
+            }),
+          },
+        }
+      : input.definition;
+  const before = input.widgetId
+    ? await prisma.dashboardWidget.findFirst({
+        where: { id: input.widgetId, projectId: context.projectId },
+      })
+    : undefined;
+  if (input.widgetId) {
+    if (!before) throw new LangfuseNotFoundError("Dashboard widget not found");
+    if (before.revision !== input.expectedRevision)
+      throw new LangfuseConflictError(
+        "This widget changed or is unavailable. Reload it and try again.",
+      );
+  }
+  // The save's revision check ensures a successful write replaces this snapshot.
   const result = await DashboardService.saveWidgetDefinition(
     context.projectId,
-    input,
+    { ...input, definition },
     userId,
   );
   await auditLog({
@@ -119,6 +176,7 @@ export async function saveMcpWidget(
     projectId: context.projectId,
     orgId: context.orgId,
     apiKeyId: context.apiKeyId,
+    before,
     after: result.widget,
   });
   return {

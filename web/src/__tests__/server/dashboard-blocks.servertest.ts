@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { env } from "@/src/env.mjs";
 import { HOME_DASHBOARD_PRESET_IDS } from "@langfuse/shared";
 import { flattenMultiQueryTab } from "@langfuse/shared/dashboards";
 import { buildHomeWidgetRecipe } from "@/src/features/dashboard-blocks/homeWidgetRecipes";
@@ -53,8 +54,55 @@ it("converts a legacy MCP placement into its four model views without changing i
     );
     expect(tool).toBeDefined();
     if (!tool) throw new Error("Missing legacy placement conversion tool");
-    const input = { dashboardId: dashboard.id, expectedPlacement: placement };
+    await expect(
+      tool.handler(
+        {
+          dashboardId: dashboard.id,
+          expectedPlacement: placement,
+          models: ["model-one", "model-two"],
+        },
+        setup.context,
+      ),
+    ).rejects.toThrow(/queryVersion/i);
+    expect(
+      await prisma.dashboardWidget.count({
+        where: { projectId: setup.projectId },
+      }),
+    ).toBe(0);
+    const input = {
+      dashboardId: dashboard.id,
+      expectedPlacement: placement,
+      queryVersion: "v2",
+    };
     const selected = { ...input, models: ["model-one", "model-two"] };
+    const previousPreviewAccess =
+      env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN;
+    const previousWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+    try {
+      Object.assign(env, {
+        LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "false",
+      });
+      await expect(tool.handler(selected, setup.context)).rejects.toThrow(
+        /unavailable.*deployment/i,
+      );
+      Object.assign(env, {
+        LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: "true",
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: "legacy",
+      });
+      await expect(tool.handler(selected, setup.context)).rejects.toThrow(
+        /unavailable.*deployment/i,
+      );
+      expect(
+        await prisma.dashboardWidget.count({
+          where: { projectId: setup.projectId },
+        }),
+      ).toBe(0);
+    } finally {
+      Object.assign(env, {
+        LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: previousPreviewAccess,
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: previousWriteMode,
+      });
+    }
     expect(
       canCallTool(tool, {
         ...setup.context,
@@ -128,6 +176,45 @@ it("converts a legacy MCP placement into its four model views without changing i
         where: { projectId: setup.projectId },
       }),
     ).toBe(4);
+    const timeSeriesPlacement = {
+      ...placement,
+      id: randomUUID(),
+      presetId: "home-traces-obs-time-series",
+    };
+    const { width, height, ...stored } = timeSeriesPlacement;
+    const timeSeriesDashboard = await prisma.dashboard.create({
+      data: {
+        projectId: setup.projectId,
+        name: "Legacy traces and observations",
+        description: "",
+        definition: { widgets: [{ ...stored, x_size: width, y_size: height }] },
+      },
+    });
+    await tool.handler(
+      {
+        dashboardId: timeSeriesDashboard.id,
+        expectedPlacement: timeSeriesPlacement,
+        queryVersion: "v1",
+      },
+      setup.context,
+    );
+    const timeSeriesWidgets = await prisma.dashboardWidget.findMany({
+      where: {
+        projectId: setup.projectId,
+        id: { notIn: widgets.map((widget) => widget.id) },
+      },
+      orderBy: { name: "asc" },
+    });
+    expect(timeSeriesWidgets.map((widget) => widget.name)).toEqual([
+      "Observations by level",
+      "Traces",
+    ]);
+    expect(timeSeriesWidgets[0]?.definition).toMatchObject({
+      config: { queries: [{ view: "observations" }] },
+    });
+    expect(timeSeriesWidgets[1]?.definition).toMatchObject({
+      config: { queries: [{ view: "traces" }] },
+    });
   } finally {
     await prisma.organization.deleteMany({
       where: { id: { in: [setup.orgId, other.orgId] } },
@@ -147,6 +234,7 @@ it("requires the Halo author and approval for legacy MCP placement conversion", 
       data: {
         email: `${userId}@example.com`,
         featureFlags: ["dashboardWidgets"],
+        v4BetaEnabled: false,
       },
     });
     const halo = await createInAppAgentMcpContext({
@@ -185,6 +273,9 @@ it("requires the Halo author and approval for legacy MCP placement conversion", 
       },
     });
     const input = { dashboardId: dashboard.id, expectedPlacement: placement };
+    await expect(
+      tool.handler({ ...input, queryVersion: "v2" }, approved),
+    ).rejects.toThrow(/match.*read path/i);
     await expect(tool.handler(input, context)).rejects.toThrow(/approval/i);
     await expect(
       tool.handler(input, {

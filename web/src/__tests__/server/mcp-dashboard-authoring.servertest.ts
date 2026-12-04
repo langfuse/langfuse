@@ -1,4 +1,9 @@
 import { updateOrgMembership } from "@langfuse/shared/memberships";
+import {
+  LANGFUSE_HOME_DASHBOARD_ID,
+  LANGFUSE_HOME_DASHBOARD_DEFINITION,
+} from "@langfuse/shared";
+import { env } from "@/src/env.mjs";
 import { afterAll, expect, it } from "vitest";
 import {
   compileMultiQueryFormula,
@@ -335,4 +340,105 @@ it("offers Halo chart authoring only to eligible authors and rechecks access on 
     data: { featureFlags: [], email: `${userId}@langfuse.com` },
   });
   expect(await getEnabledTool("saveDashboardWidget", approved)).toBeUndefined();
+});
+
+it("uses the deployment's trace read path for external managed dashboards", async () => {
+  const setup = await createMcpTestSetup();
+  cleanup.push({ orgId: setup.orgId });
+  const existingHome = await prisma.dashboard.findUnique({
+    where: { id: LANGFUSE_HOME_DASHBOARD_ID },
+  });
+  if (!existingHome) {
+    await prisma.dashboard.create({
+      data: {
+        id: LANGFUSE_HOME_DASHBOARD_ID,
+        projectId: null,
+        name: "Langfuse Home",
+        description: "Curated home dashboard",
+        definition: LANGFUSE_HOME_DASHBOARD_DEFINITION,
+      },
+    });
+  }
+  const previousPreviewAccess = env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN;
+  const previousWriteMode = env.LANGFUSE_MIGRATION_V4_WRITE_MODE;
+  try {
+    for (const deployment of [
+      { preview: "false", writeMode: "legacy", observationEvents: false },
+      { preview: "true", writeMode: "legacy", observationEvents: false },
+      { preview: "true", writeMode: "dual", observationEvents: true },
+    ]) {
+      Object.assign(env, {
+        LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: deployment.preview,
+        LANGFUSE_MIGRATION_V4_WRITE_MODE: deployment.writeMode,
+      });
+      const dashboard = (await handleGetDashboard(
+        { dashboardId: LANGFUSE_HOME_DASHBOARD_ID },
+        setup.context,
+      )) as { definition: { widgets: Array<{ widgetId: string }> } };
+      const widgets = await Promise.all(
+        dashboard.definition.widgets.map(({ widgetId }) =>
+          handleGetDashboardWidget({ widgetId }, setup.context),
+        ),
+      );
+      const definitions = widgets.map((widget) =>
+        widgetDefinitionSaveSchema.parse(
+          (widget as { definition: unknown }).definition,
+        ),
+      );
+      const traces = definitions.find(
+        (definition) =>
+          definition.kind === "multiQuery" &&
+          definition.config.title === "Traces",
+      );
+      if (!traces || traces.kind !== "multiQuery")
+        throw new Error("Missing managed trace total");
+      expect(traces.config.queries).toMatchObject([
+        deployment.observationEvents
+          ? {
+              view: "observations",
+              metrics: [{ measure: "traceId", aggregation: "uniq" }],
+            }
+          : {
+              view: "traces",
+              metrics: [{ measure: "count", aggregation: "count" }],
+            },
+      ]);
+      const guide = await getEnabledTool(
+        "getDashboardWidgetGuide",
+        setup.context,
+      );
+      if (!guide) throw new Error("Missing external widget guide");
+      const instructions = (await guide.handler({}, setup.context)) as {
+        workflow: string[];
+        examples: Record<string, unknown>;
+      };
+      for (const example of Object.values(instructions.examples)) {
+        expect(widgetDefinitionSaveSchema.safeParse(example).success).toBe(
+          true,
+        );
+      }
+      if (deployment.preview === "false") {
+        const tools = (await getEnabledTools(setup.context)).map(
+          (tool) => tool.definition.name,
+        );
+        expect(tools).not.toContain("queryMetrics");
+        expect(tools).not.toContain("renderWidget");
+      }
+      if (!deployment.observationEvents) {
+        expect(instructions.workflow.join("\n")).toMatch(
+          /does not support v2 analytics previews/,
+        );
+      }
+    }
+  } finally {
+    Object.assign(env, {
+      LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN: previousPreviewAccess,
+      LANGFUSE_MIGRATION_V4_WRITE_MODE: previousWriteMode,
+    });
+    if (!existingHome) {
+      await prisma.dashboard.delete({
+        where: { id: LANGFUSE_HOME_DASHBOARD_ID },
+      });
+    }
+  }
 });

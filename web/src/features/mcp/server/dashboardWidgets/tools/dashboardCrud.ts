@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { env } from "@/src/env.mjs";
 import { InvalidRequestError, LangfuseNotFoundError } from "@langfuse/shared";
 import { defineTool } from "@/src/features/mcp/core/define-tool";
 import { runMcpTool } from "@/src/features/mcp/core/run-mcp-tool";
@@ -291,7 +292,10 @@ export const [listDashboardsTool, handleListDashboards] = defineTool({
                   await resolveCuratedDashboard(
                     dashboard,
                     true,
-                    author?.v4BetaEnabled ?? true,
+                    env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+                      (author?.v4BetaEnabled ??
+                        env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN ===
+                          "true"),
                   ),
                 ),
                 owner: dashboard.owner,
@@ -331,7 +335,7 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
   name: "getDashboard",
   action: "dashboards:read",
   description:
-    "Get a project dashboard by ID, or a read-only Langfuse-managed example. External MCP always exposes the new curated examples. Its definition.widgets array places widgets on a 12-column grid. Existing legacy preset cards are preserved; use convertDashboardPlacement to convert them before editing their charts. To copy a managed example, first getDashboardWidget for each unique widgetId, save each definition with saveDashboardWidget without widgetId or expectedRevision, then createDashboard with the returned project widget IDs and original placement coordinates. Do not reuse managed widget IDs for an editable copy. See getDashboardWidgetGuide.",
+    "Get a project dashboard by ID, or a read-only Langfuse-managed example. External MCP exposes new-format curated examples for the deployment’s supported data version. Its definition.widgets array places widgets on a 12-column grid. Existing legacy preset cards are preserved; use convertDashboardPlacement to convert them before editing their charts. To copy a managed example, first getDashboardWidget for each unique widgetId, save each definition with saveDashboardWidget without widgetId or expectedRevision, then createDashboard with the returned project widget IDs and original placement coordinates. Do not reuse managed widget IDs for an editable copy. See getDashboardWidgetGuide.",
   baseSchema: DashboardIdQuery,
   inputSchema: DashboardIdQuery,
   annotations: { readOnlyHint: true },
@@ -353,7 +357,9 @@ export const [getDashboardTool, handleGetDashboard] = defineTool({
               await resolveCuratedDashboard(
                 dashboard,
                 true,
-                author?.v4BetaEnabled ?? true,
+                env.LANGFUSE_MIGRATION_V4_WRITE_MODE !== "legacy" &&
+                  (author?.v4BetaEnabled ??
+                    env.LANGFUSE_MIGRATION_V4_ALLOW_PREVIEW_OPT_IN === "true"),
               ),
             ),
             owner: dashboard.owner,
