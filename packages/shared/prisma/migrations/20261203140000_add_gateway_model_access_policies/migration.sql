@@ -63,32 +63,23 @@ CREATE TABLE IF NOT EXISTS "gateway_model_access_policy_assignments" (
         )
 );
 
-CREATE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_organization_id_scope_idx"
-    ON "gateway_model_access_policy_assignments"("organization_id", "scope");
-
-CREATE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_api_key_id_idx"
-    ON "gateway_model_access_policy_assignments"("api_key_id");
-
-CREATE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_user_id_organization_id_idx"
-    ON "gateway_model_access_policy_assignments"("user_id", "organization_id");
-
-CREATE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_group_id_organization_id_idx"
-    ON "gateway_model_access_policy_assignments"("group_id", "organization_id");
+CREATE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_org_policy_idx"
+    ON "gateway_model_access_policy_assignments"("organization_id", "policy_id");
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_organization_key"
     ON "gateway_model_access_policy_assignments"("organization_id")
     WHERE "scope" = 'ORGANIZATION';
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_api_key_key"
-    ON "gateway_model_access_policy_assignments"("policy_id", "api_key_id")
+    ON "gateway_model_access_policy_assignments"("api_key_id", "policy_id")
     WHERE "api_key_id" IS NOT NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_user_key"
-    ON "gateway_model_access_policy_assignments"("policy_id", "user_id")
+    ON "gateway_model_access_policy_assignments"("user_id", "policy_id")
     WHERE "user_id" IS NOT NULL;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "gateway_model_access_policy_assignments_group_key"
-    ON "gateway_model_access_policy_assignments"("policy_id", "group_id")
+    ON "gateway_model_access_policy_assignments"("group_id", "policy_id")
     WHERE "group_id" IS NOT NULL;
 
 -- Backfill a normal "Default" (Everyone) policy for every existing gateway

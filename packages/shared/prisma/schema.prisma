@@ -661,10 +661,7 @@ model GatewayModelAccessPolicyAssignment {
   group          Group?                            @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdAt      DateTime                          @default(now()) @map("created_at")
 
-  @@index([organizationId, scope])
-  @@index([apiKeyId])
-  @@index([userId, organizationId])
-  @@index([groupId, organizationId])
+  @@index([organizationId, policyId], map: "gateway_model_access_policy_assignments_org_policy_idx")
   @@map("gateway_model_access_policy_assignments")
 }
 
