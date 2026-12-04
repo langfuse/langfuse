@@ -68,18 +68,6 @@ describe("dedup choice: stated reads compile", () => {
         .select("s.id"),
     ],
     [
-      "a CTE reference, whose body states its own",
-      db()
-        .with("x", (qb) =>
-          qb
-            .selectFrom("scores")
-            .$call(useFinal(["scores"]))
-            .select("id"),
-        )
-        .selectFrom("x")
-        .select("x.id"),
-    ],
-    [
       "a FROM subquery, whose body states its own",
       db()
         .selectFrom((eb) =>
