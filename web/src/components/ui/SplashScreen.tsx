@@ -6,7 +6,6 @@ import { ActionButton } from "@/src/components/ActionButton";
 import { Banner } from "@/src/components/design-system/Banner/Banner";
 import { Button } from "@/src/components/design-system/Button/Button";
 import { InfoHint } from "@/src/components/design-system/InfoHint/InfoHint";
-import { StatusBadge } from "@/src/components/ui/StatusBadge/StatusBadge";
 
 export interface ValueProposition {
   title: string;
@@ -38,7 +37,6 @@ interface Step {
 export interface SplashScreenProps {
   title: string;
   description: string | React.ReactNode;
-  waitingFor?: string;
   videoSrc?: string;
   steps?: Step[];
   valuePropositions?: ValueProposition[];
@@ -91,7 +89,6 @@ function VideoPlayer({ videoSrc }: { videoSrc: string }) {
 export function SplashScreen({
   title,
   description,
-  waitingFor,
   videoSrc,
   steps,
   valuePropositions = [],
@@ -102,13 +99,6 @@ export function SplashScreen({
   return (
     <div className="mx-auto flex max-w-4xl flex-col items-center p-8">
       <div className="mb-6 text-center">
-        {waitingFor && (
-          <div className="mb-3">
-            <StatusBadge type="waiting" showText={false} size="lg">
-              {waitingFor}
-            </StatusBadge>
-          </div>
-        )}
         <h2 className="mb-2 text-2xl font-bold">{title}</h2>
         {/* text-base: without a size token this fell through to the 16px
             browser default — off the type scale. */}
