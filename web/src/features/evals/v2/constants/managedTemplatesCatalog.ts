@@ -295,7 +295,8 @@ Last user message: {{last_user_message}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "All CAPS" — true when the latest user message has >= 4 letters and
    * >= 70% of them are uppercase. Counts ASCII letters only, so digits,
@@ -373,7 +374,6 @@ Last user message: {{last_user_message}}`,
     ],
   };
 }`,
-        sourceByLanguage: {
           PYTHON: `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   """
   "All CAPS" — true when the latest user message has >= 4 letters and
@@ -385,9 +385,7 @@ Last user message: {{last_user_message}}`,
     if isinstance(value, str):
       return value
     if isinstance(value, list):
-      return "\\n".join(
-        text for item in value if (text := extract_text(item))
-      )
+      return "\\n".join(text for item in value if (text := extract_text(item)))
     if isinstance(value, dict):
       if "content" in value:
         return extract_text(value["content"])
@@ -401,9 +399,7 @@ Last user message: {{last_user_message}}`,
   input_value = ctx.observation.input
   if isinstance(input_value, list):
     messages = input_value
-  elif isinstance(input_value, dict) and isinstance(
-    input_value.get("messages"), list
-  ):
+  elif isinstance(input_value, dict) and isinstance(input_value.get("messages"), list):
     messages = input_value["messages"]
   else:
     messages = []
@@ -432,9 +428,7 @@ Last user message: {{last_user_message}}`,
 
   letters = [ch for ch in text if ch.isascii() and ch.isalpha()]
   uppercase_letters = [ch for ch in letters if ch.isupper()]
-  uppercase_ratio = (
-    0.0 if not letters else len(uppercase_letters) / len(letters)
-  )
+  uppercase_ratio = 0.0 if not letters else len(uppercase_letters) / len(letters)
   # 4-letter floor keeps "OK" and "WTF" out; 0.7 allows one lowercase word.
   is_all_caps = len(letters) >= 4 and uppercase_ratio >= 0.7
 
@@ -616,7 +610,8 @@ Expected output: {{expected_output}}`,
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "Exact match" on one graded field.
    *
@@ -699,7 +694,6 @@ Expected output: {{expected_output}}`,
     ],
   };
 }`,
-        sourceByLanguage: {
           PYTHON: `import json
 
 
@@ -730,9 +724,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
 
   # Sort keys recursively so {a,b} and {b,a} serialize identically.
   def serialize(value: object) -> str:
-    return json.dumps(
-      value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
   def preview(value: object) -> str:
     serialized = serialize(value)
@@ -746,9 +738,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   actual_value, output_unwrapped = pick(ctx.observation.output)
 
   has_expected = expected_value is not None
-  matches = has_expected and serialize(actual_value) == serialize(
-    expected_value
-  )
+  matches = has_expected and serialize(actual_value) == serialize(expected_value)
 
   # Comment records both the verdict and which field was actually compared.
   scope = (
@@ -762,8 +752,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
     verdict = f"match: {preview(expected_value)}"
   else:
     verdict = (
-      f"mismatch: expected {preview(expected_value)}, "
-      f"got {preview(actual_value)}"
+      f"mismatch: expected {preview(expected_value)}, got {preview(actual_value)}"
     )
 
   return EvaluationResult(
@@ -797,7 +786,8 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
       evaluator: {
         type: "CODE",
         language: "TYPESCRIPT",
-        source: `function evaluate(ctx: EvaluationContext): EvaluationResult {
+        sourceByLanguage: {
+          TYPESCRIPT: `function evaluate(ctx: EvaluationContext): EvaluationResult {
   /**
    * "Keyword overlap" — fraction of expected keywords present in the output.
    *
@@ -885,7 +875,6 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
     ],
   };
 }`,
-        sourceByLanguage: {
           PYTHON: `def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   """
   "Keyword overlap" — fraction of expected keywords present in the output.
@@ -923,14 +912,10 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
         return flatten(value["text"])
       if "parts" in value:
         return flatten(value["parts"])
-      return "\\n".join(
-        text for item in value.values() if (text := flatten(item))
-      )
+      return "\\n".join(text for item in value.values() if (text := flatten(item)))
     return ""
 
-  expected = (
-    ctx.experiment.item_expected_output if ctx.experiment is not None else None
-  )
+  expected = ctx.experiment.item_expected_output if ctx.experiment is not None else None
   if isinstance(expected, dict) and keywords_key in expected:
     raw = expected[keywords_key]
   elif isinstance(expected, list):

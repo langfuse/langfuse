@@ -81,16 +81,13 @@ describe("managed evaluator templates catalog", () => {
         }
       }
       if (template.evaluator.type === "CODE") {
-        const sourcesByLanguage = {
-          ...template.evaluator.sourceByLanguage,
-          [template.evaluator.language]: template.evaluator.source,
-        };
-        expect(sourcesByLanguage.TYPESCRIPT).toBeTruthy();
-        expect(sourcesByLanguage.PYTHON).toBeTruthy();
+        const { sourceByLanguage } = template.evaluator;
+        expect(sourceByLanguage.TYPESCRIPT).toBeTruthy();
+        expect(sourceByLanguage.PYTHON).toBeTruthy();
 
         for (const { name } of template.previewScores) {
-          expect(sourcesByLanguage.TYPESCRIPT).toContain(`name: "${name}"`);
-          expect(sourcesByLanguage.PYTHON).toContain(`name="${name}"`);
+          expect(sourceByLanguage.TYPESCRIPT).toContain(`name: "${name}"`);
+          expect(sourceByLanguage.PYTHON).toContain(`name="${name}"`);
         }
       }
     }
@@ -106,11 +103,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("All-caps code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        "function evaluate(ctx: EvaluationContext): EvaluationResult",
-        "function evaluate(ctx)",
-      )
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      "function evaluate(ctx: EvaluationContext): EvaluationResult",
+      "function evaluate(ctx)",
+    )
       .replace("(value: unknown): string =>", "(value) =>")
       .replaceAll(" as Record<string, unknown>", "");
     const createEvaluator = new Function(
@@ -167,11 +163,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Exact-match code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        "function evaluate(ctx: EvaluationContext): EvaluationResult",
-        "function evaluate(ctx)",
-      )
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      "function evaluate(ctx: EvaluationContext): EvaluationResult",
+      "function evaluate(ctx)",
+    )
       .replace("(value: unknown): value is Record<string, unknown>", "(value)")
       .replaceAll("(value: unknown): unknown", "(value)")
       .replaceAll("(value: unknown)", "(value)")
@@ -259,11 +254,10 @@ describe("managed evaluator templates catalog", () => {
       throw new Error("Keyword-overlap code evaluator template not found");
     }
 
-    const javascript = template.evaluator.source
-      .replace(
-        "function evaluate(ctx: EvaluationContext): EvaluationResult",
-        "function evaluate(ctx)",
-      )
+    const javascript = template.evaluator.sourceByLanguage.TYPESCRIPT.replace(
+      "function evaluate(ctx: EvaluationContext): EvaluationResult",
+      "function evaluate(ctx)",
+    )
       .replace("(value: unknown): value is Record<string, unknown>", "(value)")
       .replaceAll("(value: unknown): string", "(value)")
       .replaceAll("(value: unknown)", "(value)")
@@ -526,10 +520,12 @@ describe("managed evaluator templates catalog", () => {
     });
 
     // Mirror code_based_eval_handler.py, which only exposes the contract
-    // dataclasses in the exec() namespace.
+    // dataclasses in the exec() namespace, and the editor's Ruff settings.
     const pythonRunnerScopeWorkspace = new Workspace(
       {
         "target-version": "py313",
+        "line-length": 88,
+        "indent-width": 2,
         builtins: [
           "EvaluationContext",
           "ObservationContext",
@@ -549,17 +545,12 @@ describe("managed evaluator templates catalog", () => {
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
       if (template.evaluator.type !== "CODE") continue;
 
-      const sourcesByLanguage = {
-        ...template.evaluator.sourceByLanguage,
-        [template.evaluator.language]: template.evaluator.source,
-      };
-
       for (const sourceCodeLanguage of ["TYPESCRIPT", "PYTHON"] as const) {
-        const source = sourcesByLanguage[sourceCodeLanguage];
+        const source = template.evaluator.sourceByLanguage[sourceCodeLanguage];
         expect(source, `${template.key}:${sourceCodeLanguage}`).toBeTruthy();
 
         const result = await validateCodeEvalSourceWithLanguage({
-          source: source!,
+          source,
           sourceCodeLanguage,
           traceEvalsAvailable: template.target === "trace",
         });
@@ -571,9 +562,13 @@ describe("managed evaluator templates catalog", () => {
 
         if (sourceCodeLanguage === "PYTHON") {
           expect(
-            pythonRunnerScopeWorkspace.check(source!),
+            pythonRunnerScopeWorkspace.check(source),
             `${template.key}:PYTHON runner scope`,
           ).toEqual([]);
+          expect(
+            pythonRunnerScopeWorkspace.format(source).trimEnd(),
+            `${template.key}:PYTHON ruff formatting`,
+          ).toBe(source);
         }
       }
     }
