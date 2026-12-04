@@ -709,12 +709,34 @@ function pickSelects<M extends Record<string, EventsSelection>>(
  * - an `e` missing an events column: `observations as e`, a narrower
  *   subquery, a left-joined `e` (its columns turn nullable).
  *
- * The `[DB] extends [EventsDb]` check rejects the narrower `e`, which
- * `ExpressionBuilder<DB, TB>` accepts since it is contravariant in `DB`.
- *
  * Joins need no type check: the helpers write every column `e.…`, and the
  * compiler rejects an unqualified column in a select that reads several
  * relations (`compiler.ts`, README "Qualify every column…").
+ *
+ * `DB = unknown` passes: Kysely infers the row of `.select(helper)` by
+ * relating the generic helper to `(eb: any) => …`, which instantiates `DB` as
+ * `unknown`; a `never` parameter there types the row (and a CTE's columns)
+ * `never`.
+ *
+ * The cost: a helper passes over any scope, in `select`, `where` and
+ * `selectNoFrom`, wherever the builder's `DB` is `unknown` or `any`:
+ * - an untyped detached `expressionBuilder()`;
+ * - an `any`-typed `eb`: `(eb: any) => helper(eb)`;
+ * - the builders of a `Kysely<any>` or `Kysely<unknown>` db;
+ * - a function type or parameter typed with `any`: assigning or passing a
+ *   helper to `(eb: any) => R`, or a `SelectQueryBuilder<any, "t", O>` or
+ *   `ExpressionBuilder<any, "t">` parameter over a non-`e` alias.
  */
 type ReadsEvents<DB, TB extends keyof DB> = ExpressionBuilder<DB, TB> &
-  ([DB] extends [EventsDb] ? (["e"] extends [TB] ? unknown : never) : never);
+  (unknown extends DB ? unknown : EventsScopeCheck<DB, TB>);
+
+/**
+ * `unknown` when `DB` has a full events row as `e` in scope, else `never`.
+ * The `[DB] extends [EventsDb]` check rejects the narrower `e`, which
+ * `ExpressionBuilder<DB, TB>` accepts since it is contravariant in `DB`.
+ */
+type EventsScopeCheck<DB, TB> = [DB] extends [EventsDb]
+  ? ["e"] extends [TB]
+    ? unknown
+    : never
+  : never;

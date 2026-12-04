@@ -93,6 +93,11 @@ export function eventsSelectsScopeTypeAssertions(): void {
     ifNull(detached.ref("e.trace_name"), literal("")).as("name"),
   );
 
+  // Intentionally valid too: an untyped detached builder is
+  // `ExpressionBuilder<unknown, never>`, the instantiation Kysely uses to infer
+  // the row of `.select(helper)`, which `ReadsEvents` therefore accepts.
+  eventsTraceName(expressionBuilder());
+
   // Intentionally valid too: upcasting the query's builder to the plain events
   // builder (here, under a join) drops what the guard checks. Use
   // scopedToEvents instead of typing a parameter as `ExpressionBuilder`.
@@ -109,7 +114,8 @@ export function eventsSelectsScopeTypeAssertions(): void {
 
 /**
  * Compile-time assertions that keyed select lists type a query's wire row:
- * only the picked keys, through the callback form. `tsc` is the test.
+ * only the picked keys, passed through a callback or directly. `tsc` is the
+ * test.
  */
 export function eventsSelectsWireRowTypeAssertions(): void {
   const db = getClickhouseKysely();
@@ -122,19 +128,31 @@ export function eventsSelectsWireRowTypeAssertions(): void {
     { id: string; trace_id: string; type: string; start_time: string }
   > = true;
 
-  // Passed directly, a scoped helper types the row `never`; `WireRow` names
-  // the fix instead of letting every column read fail on `never`.
-  const _direct = db
-    .selectFrom("events as e")
-    .select(observationIdentitySelects);
-  const _directRow: WireRow<typeof _direct>["wireRowError"] =
-    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+  // Passed directly inside a CTE, a keyed helper types the CTE's columns, so
+  // the outer select checks the names it reads.
+  const traceCte = db.with("t", (qb) =>
+    qb
+      .selectFrom("events as e")
+      .select(traceAggregationSelects(["id", "name"])),
+  );
+  const _cte = traceCte.selectFrom("t").select(["t.id", "t.name"]);
+  const _cteRow: Equal<
+    WireRow<typeof _cte>,
+    { id: string; name: string | null }
+  > = true;
+  traceCte
+    .selectFrom("t")
+    // @ts-expect-error `t` has no column `does_not_exist`
+    .select(["t.does_not_exist"]);
 
-  // Under `$if`, Kysely widens the `never` selection to an index signature.
-  const _directIf = db
+  // Aliased with a `string`, the row is `{ wireRowError }`: its message says to
+  // alias with string literals.
+  const alias = String("id");
+  const _stringAlias = db
     .selectFrom("events as e")
-    .select("e.span_id")
-    .$if(true, (qb) => qb.select(observationIdentitySelects));
-  const _directIfRow: WireRow<typeof _directIf>["wireRowError"] =
-    "row type not inferred: call select helpers as .select((eb) => helper(eb)), alias with string literals";
+    .select((eb) => eb.ref("e.span_id").as(alias));
+  const _stringAliasRow: Equal<
+    WireRow<typeof _stringAlias>,
+    { wireRowError: "row type not inferred: alias with string literals" }
+  > = true;
 }
