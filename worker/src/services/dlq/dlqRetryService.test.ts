@@ -30,12 +30,26 @@ vi.mock("../../env", () => ({
 
 import { DlqRetryService } from "./dlqRetryService";
 
+type TestJobData = {
+  payload: { projectId: string };
+  timestamp: unknown;
+  dlqRetryCount?: number;
+};
+
+type TestJob = {
+  id: string;
+  data: TestJobData;
+  retry: () => Promise<void>;
+  updateData: ReturnType<typeof vi.fn>;
+};
+
 function createFailedJob(params: {
   timestamp: unknown;
   dlqRetryCount?: number;
   retry?: () => Promise<void>;
-}) {
-  const job = {
+}): TestJob {
+  let job: TestJob;
+  job = {
     id: "job-1",
     data: {
       payload: { projectId: "project-1" },
@@ -45,8 +59,8 @@ function createFailedJob(params: {
         : { dlqRetryCount: params.dlqRetryCount }),
     },
     retry: params.retry ?? vi.fn().mockResolvedValue(undefined),
-    updateData: vi.fn(async (data: Record<string, unknown>) => {
-      job.data = data as typeof job.data;
+    updateData: vi.fn(async (data: TestJobData) => {
+      job.data = data;
     }),
   };
   return job;
