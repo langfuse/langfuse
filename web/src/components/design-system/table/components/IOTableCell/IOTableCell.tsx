@@ -137,9 +137,7 @@ export const IOTableCell = memo(function IOTableCell({
     : "";
 
   // The multi-line branches scroll inside the cell, so their scrollport is
-  // marked `scrollbar-visible`: a region that scrolls without ever painting a
-  // scrollbar is indistinguishable from one whose content was cut off, and
-  // nobody reaches for the wheel on content they read as truncated.
+  // marked `scrollbar-visible`: it paints a thin bar while it scrolls.
   const content = useMemo(() => {
     if (!stringifiedJson) {
       // The payload arrived and is empty. Handing that to the JSON viewer renders

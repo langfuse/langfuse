@@ -507,8 +507,7 @@ export const ExperimentGridCell = ({
   // The cell is the scrollport in this layout: the output section keeps its
   // content's height as its base, so a long output remains scrollable beneath
   // the scores and metrics.
-  // `scrollbar-visible` is what says so — under the platform's overlay
-  // scrollbars a cell with more to show reads as one that was cut off.
+  // `scrollbar-visible` paints a thin bar while it scrolls.
   return (
     <div
       className={cn(

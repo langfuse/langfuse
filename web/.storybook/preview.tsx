@@ -15,6 +15,7 @@ import { SessionProvider } from "next-auth/react";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import { LayerProvider } from "../src/context/LayerContext/LayerContext";
 import { ThemeProvider } from "../src/features/theming/ThemeProvider";
+import { useAutoHideScrollbars } from "../src/hooks/useAutoHideScrollbars";
 import { fontVariables } from "../src/styles/fonts";
 import { cn } from "../src/utils/tailwind";
 import "./storybook.css";
@@ -46,6 +47,8 @@ function StorybookThemeProvider({
   fullHeight: boolean;
   theme: "light" | "dark";
 }) {
+  useAutoHideScrollbars();
+
   // Reproduce the app's DOM scaffold so the layout rules in globals.css that are
   // scoped to `div#__next` / `div#__next > div` (height: 100%) and
   // `div#__next { isolation: isolate }` actually apply — the app's tables live
