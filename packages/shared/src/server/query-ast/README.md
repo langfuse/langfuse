@@ -252,8 +252,6 @@ db.selectFrom("scores as s")
 // … from scores as s final
 ```
 
-**Filter on a metadata value** (`metadataValue` — lowers `metadata[key]` to a subscript of `metadataMap`, so the last duplicate key wins; like `mapValue`, a string key is bound and a `literal(...)` key is inlined; `names` / `values` must be one relation's `metadata_names` / `metadata_values` refs, anything else throws. Events reads use `eventsMetadataValue(eb, key)` from `../repositories/events-selects.ts`):
-
 Or say why this read may see old row versions (`withoutDedup`). A flag that turns FINAL off for some projects is a ternary: `$call(skip ? withoutDedup(["scores"], SKIP_SCORES_DEDUP_REASON) : useFinal(["scores"]))`.
 
 <!-- region: without-dedup -->
@@ -270,6 +268,8 @@ db.selectFrom("scores")
   );
 // … from scores, no FINAL: the reason is for the reader, nothing is emitted
 ```
+
+**Filter on a metadata value** (`metadataValue` — lowers `metadata[key]` to a subscript of `metadataMap`, so the last duplicate key wins; like `mapValue`, a string key is bound and a `literal(...)` key is inlined; `names` / `values` must be one relation's `metadata_names` / `metadata_values` refs, anything else throws. Events reads use `eventsMetadataValue(eb, key)` from `../repositories/events-selects.ts`):
 
 <!-- region: metadata-value -->
 
