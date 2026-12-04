@@ -65,7 +65,7 @@ export class HaloAutomationScheduler {
   }
 
   private heartbeat() {
-    void heartbeatHaloAutomationScheduler().catch((error) => {
+    heartbeatHaloAutomationScheduler().catch((error) => {
       logger.warn("Halo automation scheduler heartbeat failed", { error });
     });
   }
