@@ -74,6 +74,24 @@ export type GetMediaUploadUrlResponse = z.infer<
   typeof GetMediaUploadUrlResponseSchema
 >;
 
+export const MAX_MEDIA_BATCH_SIZE = 100;
+
+export const GetMediaUploadUrlsBatchBodySchema = z.object({
+  items: z.array(GetMediaUploadUrlQuerySchema).min(1).max(MAX_MEDIA_BATCH_SIZE),
+});
+
+export type GetMediaUploadUrlsBatchBody = z.infer<
+  typeof GetMediaUploadUrlsBatchBodySchema
+>;
+
+export const GetMediaUploadUrlsBatchResponseSchema = z
+  .object({ results: z.array(GetMediaUploadUrlResponseSchema.strict()) })
+  .strict();
+
+export type GetMediaUploadUrlsBatchResponse = z.infer<
+  typeof GetMediaUploadUrlsBatchResponseSchema
+>;
+
 export const PatchMediaBodySchema = z.object({
   uploadedAt: z.coerce.date(),
   uploadHttpStatus: z.number().positive().int(),
