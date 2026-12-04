@@ -131,9 +131,10 @@ function ChartStatusState({
         <div className="flex flex-col items-center gap-2">
           <div className="flex flex-col gap-1">
             <p
-              className={
-                isTight || layout === "compact" ? "text-sm" : "text-base"
-              }
+              className={cn(
+                "text-foreground font-bold",
+                isTight ? "text-xs" : "text-sm",
+              )}
             >
               {title}
             </p>
