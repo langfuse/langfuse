@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { initSync as initRuffWasm } from "@astral-sh/ruff-wasm-web";
+import {
+  initSync as initRuffWasm,
+  PositionEncoding,
+  Workspace,
+} from "@astral-sh/ruff-wasm-web";
 import {
   DecisionModelQuestionsSchema,
   observationVariableMappingList,
@@ -521,6 +525,27 @@ describe("managed evaluator templates catalog", () => {
       ),
     });
 
+    // Mirror scripts/code-eval-runners/python/code_based_eval_handler.py, which
+    // only exposes the contract dataclasses in the exec() namespace.
+    const pythonRunnerScopeWorkspace = new Workspace(
+      {
+        "target-version": "py313",
+        builtins: [
+          "EvaluationContext",
+          "ObservationContext",
+          "ExperimentContext",
+          "TraceContext",
+          "EvaluationResult",
+          "Score",
+          "ToolCall",
+        ],
+        lint: {
+          select: ["F821"],
+        },
+      },
+      PositionEncoding.Utf16,
+    );
+
     for (const template of MANAGED_TEMPLATES_CATALOG.templates) {
       if (template.evaluator.type !== "CODE") continue;
 
@@ -543,6 +568,13 @@ describe("managed evaluator templates catalog", () => {
           result.diagnostics,
           `${template.key}:${sourceCodeLanguage}`,
         ).toEqual([]);
+
+        if (sourceCodeLanguage === "PYTHON") {
+          expect(
+            pythonRunnerScopeWorkspace.check(source!),
+            `${template.key}:PYTHON runner scope`,
+          ).toEqual([]);
+        }
       }
     }
   });

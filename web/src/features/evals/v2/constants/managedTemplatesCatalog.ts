@@ -485,7 +485,7 @@ Last user message: {{last_user_message}}`,
   punctuation, and emoji don't affect the ratio.
   """
 
-  def extract_text(value: Any) -> str:
+  def extract_text(value: object) -> str:
     if isinstance(value, str):
       return value
     if isinstance(value, list):
@@ -827,16 +827,16 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   result_key = "expected_result"
 
   # Unwrap the graded field when present, otherwise grade the whole value.
-  def pick(value: Any) -> tuple[Any, bool]:
+  def pick(value: object) -> tuple[object, bool]:
     if isinstance(value, dict) and result_key in value:
       return value[result_key], True
     return value, False
 
   # Sort keys recursively so {a,b} and {b,a} serialize identically.
-  def serialize(value: Any) -> str:
+  def serialize(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
-  def preview(value: Any) -> str:
+  def preview(value: object) -> str:
     serialized = serialize(value)
     return f"{serialized[:77]}..." if len(serialized) > 80 else serialized
 
@@ -1007,7 +1007,7 @@ def evaluate(ctx: EvaluationContext) -> EvaluationResult:
   keywords_key = "keyword_overlap"
 
   # Collapse the output into one searchable string, whatever shape it has.
-  def flatten(value: Any) -> str:
+  def flatten(value: object) -> str:
     if value is None:
       return ""
     if isinstance(value, str):
