@@ -273,6 +273,8 @@ const main = async (): Promise<number> => {
     const { values } = parseArgs({
       args: argv.slice(1),
       options: buildParseOptions(allFlags),
+      // `--no-<flag>` turns a default-on boolean off, for example `--no-v4`.
+      allowNegative: true,
     });
     params = coerceValues(allFlags, values);
   } catch (error) {
