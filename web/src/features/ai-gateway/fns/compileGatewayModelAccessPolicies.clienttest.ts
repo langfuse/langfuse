@@ -116,5 +116,37 @@ describe("compileGatewayModelAccessPolicies", () => {
       allowFastMode: true,
       maxReasoningLevel: null,
     });
+
+    // Priced-only policies must not contribute request options for unpriced models.
+    const pricedPermissive = {
+      allowedModels: ["*"],
+      onlyPricedModels: true,
+      allowFastMode: true,
+      maxReasoningLevel: "max" as const,
+    };
+    const unpricedStrict = {
+      allowedModels: ["*"],
+      onlyPricedModels: false,
+      allowFastMode: false,
+      maxReasoningLevel: "low" as const,
+    };
+    const mixedPricing = compileGatewayModelAccessPolicies([
+      pricedPermissive,
+      unpricedStrict,
+    ]);
+    expect(
+      mixedPricing.resolveRequestOptions("openai:unpriced", {
+        isPriced: false,
+      }),
+    ).toEqual({
+      allowFastMode: false,
+      maxReasoningLevel: "low",
+    });
+    expect(
+      mixedPricing.resolveRequestOptions("openai:priced", { isPriced: true }),
+    ).toEqual({
+      allowFastMode: true,
+      maxReasoningLevel: "max",
+    });
   });
 });

@@ -264,11 +264,19 @@ export class GatewayModelAccessPolicyRepository {
     name: string;
     allowedModels: string[];
     onlyPricedModels: boolean;
-    allowFastMode: boolean;
-    maxReasoningLevel: PrismaGatewayReasoningLevel | null;
+    allowFastMode?: boolean;
+    maxReasoningLevel?: PrismaGatewayReasoningLevel | null;
     expectedUpdatedAt?: Date;
     assignments: GatewayModelAccessPolicyAssignmentInput[];
   }) {
+    const requestOptionUpdates = {
+      ...(params.allowFastMode !== undefined
+        ? { allowFastMode: params.allowFastMode }
+        : {}),
+      ...(params.maxReasoningLevel !== undefined
+        ? { maxReasoningLevel: params.maxReasoningLevel }
+        : {}),
+    };
     if (params.expectedUpdatedAt !== undefined) {
       const result = await this.prisma.gatewayModelAccessPolicy.updateMany({
         where: {
@@ -280,8 +288,7 @@ export class GatewayModelAccessPolicyRepository {
           name: params.name,
           allowedModels: params.allowedModels,
           onlyPricedModels: params.onlyPricedModels,
-          allowFastMode: params.allowFastMode,
-          maxReasoningLevel: params.maxReasoningLevel,
+          ...requestOptionUpdates,
           updatedAt: new Date(),
         },
       });
@@ -313,8 +320,7 @@ export class GatewayModelAccessPolicyRepository {
         name: params.name,
         allowedModels: params.allowedModels,
         onlyPricedModels: params.onlyPricedModels,
-        allowFastMode: params.allowFastMode,
-        maxReasoningLevel: params.maxReasoningLevel,
+        ...requestOptionUpdates,
         assignments: {
           create: params.assignments.map((assignment) =>
             toGatewayTargetAssignmentCreateData(

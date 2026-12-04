@@ -6,7 +6,7 @@ use serde_json::value::RawValue;
 
 use crate::{
     providers::Route,
-    resolution::{ReasoningLevel, RequestPolicyLimits, ResolutionError},
+    resolution::{ReasoningLevel, ReasoningLevelCap, RequestPolicyLimits, ResolutionError},
 };
 
 /// Byte location of a top-level request member checked against policy limits.
@@ -28,6 +28,9 @@ pub(crate) struct PolicyRequestFields {
     pub output_config: RawField,
     pub thinking: RawField,
     pub speed: RawField,
+    pub extra_body: RawField,
+    pub enable_thinking: RawField,
+    pub thinking_budget: RawField,
 }
 
 /// Enforces `limits` against explicit request parameters only; omitted reasoning
@@ -45,28 +48,35 @@ pub(crate) fn check_request(
         Route::OpenAiChatCompletions => {
             if !limits.allow_fast_mode {
                 check_openai_service_tier(body, &fields.service_tier)?;
+                check_anthropic_speed(body, &fields.speed)?;
             }
-            if let Some(max_level) = limits.max_reasoning_level {
-                check_effort_field(body, &fields.reasoning_effort, max_level)?;
+            if let Some(cap) = limits.max_reasoning_level {
+                check_effort_field(body, &fields.reasoning_effort, cap)?;
+                check_reasoning_object(body, &fields.reasoning, cap)?;
+                check_google_extra_body(body, &fields.extra_body, cap)?;
+                check_enable_thinking(body, &fields.enable_thinking, cap)?;
+                check_budget_field(body, &fields.thinking_budget, cap)?;
             }
             Ok(())
         }
         Route::OpenAiResponses => {
             if !limits.allow_fast_mode {
                 check_openai_service_tier(body, &fields.service_tier)?;
+                check_anthropic_speed(body, &fields.speed)?;
             }
-            if let Some(max_level) = limits.max_reasoning_level {
-                check_nested_effort(body, &fields.reasoning, max_level)?;
+            if let Some(cap) = limits.max_reasoning_level {
+                check_reasoning_object(body, &fields.reasoning, cap)?;
             }
             Ok(())
         }
         Route::AnthropicMessages => {
             if !limits.allow_fast_mode {
                 check_anthropic_speed(body, &fields.speed)?;
+                check_openai_service_tier(body, &fields.service_tier)?;
             }
-            if let Some(max_level) = limits.max_reasoning_level {
-                check_nested_effort(body, &fields.output_config, max_level)?;
-                check_anthropic_thinking(body, &fields.thinking, max_level)?;
+            if let Some(cap) = limits.max_reasoning_level {
+                check_output_config_effort(body, &fields.output_config, cap)?;
+                check_anthropic_thinking(body, &fields.thinking, cap)?;
             }
             Ok(())
         }
@@ -115,18 +125,144 @@ fn check_anthropic_speed(body: &[u8], field: &RawField) -> Result<(), Resolution
 fn check_effort_field(
     body: &[u8],
     field: &RawField,
-    max_level: ReasoningLevel,
+    cap: ReasoningLevelCap,
 ) -> Result<(), ResolutionError> {
     let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
         return Ok(());
     };
-    check_effort_bytes(slice, max_level)
+    check_effort_bytes(slice, cap)
 }
 
-fn check_nested_effort(
+fn check_reasoning_object(
     body: &[u8],
     field: &RawField,
-    max_level: ReasoningLevel,
+    cap: ReasoningLevelCap,
+) -> Result<(), ResolutionError> {
+    let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
+        return Ok(());
+    };
+    if slice == b"null" {
+        return Ok(());
+    }
+    let ObjectScan::Members([effort, max_tokens, enabled]) =
+        extract_object_members(slice, &["effort", "max_tokens", "enabled"])
+    else {
+        return Ok(());
+    };
+    match effort {
+        NestedField::Absent => {}
+        NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) => check_effort_bytes(raw.get().as_bytes(), cap)?,
+    }
+    match max_tokens {
+        NestedField::Absent => {}
+        NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) => check_budget_bytes(raw.get().as_bytes(), cap)?,
+    }
+    match enabled {
+        NestedField::Absent => Ok(()),
+        NestedField::Duplicated => Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) => check_enable_bool_bytes(raw.get().as_bytes(), cap),
+    }
+}
+
+fn check_google_extra_body(
+    body: &[u8],
+    field: &RawField,
+    cap: ReasoningLevelCap,
+) -> Result<(), ResolutionError> {
+    let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
+        return Ok(());
+    };
+    if slice == b"null" {
+        return Ok(());
+    }
+    let ObjectScan::Members([google]) = extract_object_members(slice, &["google"]) else {
+        return Ok(());
+    };
+    let google_raw = match google {
+        NestedField::Absent => return Ok(()),
+        NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) if raw.get() == "null" => return Ok(()),
+        NestedField::Present(raw) => raw.get().as_bytes(),
+    };
+    let ObjectScan::Members([thinking_config]) =
+        extract_object_members(google_raw, &["thinking_config"])
+    else {
+        return Ok(());
+    };
+    let config_raw = match thinking_config {
+        NestedField::Absent => return Ok(()),
+        NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) if raw.get() == "null" => return Ok(()),
+        NestedField::Present(raw) => raw.get().as_bytes(),
+    };
+    let ObjectScan::Members([thinking_level, thinking_budget]) =
+        extract_object_members(config_raw, &["thinking_level", "thinking_budget"])
+    else {
+        return Ok(());
+    };
+    match thinking_level {
+        NestedField::Absent => {}
+        NestedField::Duplicated => return Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) => check_effort_bytes(raw.get().as_bytes(), cap)?,
+    }
+    match thinking_budget {
+        NestedField::Absent => Ok(()),
+        NestedField::Duplicated => Err(ResolutionError::ReasoningLevelNotAllowed),
+        NestedField::Present(raw) => check_budget_bytes(raw.get().as_bytes(), cap),
+    }
+}
+
+fn check_enable_thinking(
+    body: &[u8],
+    field: &RawField,
+    cap: ReasoningLevelCap,
+) -> Result<(), ResolutionError> {
+    let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
+        return Ok(());
+    };
+    check_enable_bool_bytes(slice, cap)
+}
+
+fn check_enable_bool_bytes(slice: &[u8], cap: ReasoningLevelCap) -> Result<(), ResolutionError> {
+    if slice == b"null" {
+        return Ok(());
+    }
+    let Ok(enabled) = serde_json::from_slice::<bool>(slice) else {
+        return Ok(());
+    };
+    if enabled && !allows_non_disabled_thinking(cap) {
+        return Err(ResolutionError::ReasoningLevelNotAllowed);
+    }
+    Ok(())
+}
+
+fn check_budget_field(
+    body: &[u8],
+    field: &RawField,
+    cap: ReasoningLevelCap,
+) -> Result<(), ResolutionError> {
+    let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
+        return Ok(());
+    };
+    check_budget_bytes(slice, cap)
+}
+
+fn check_budget_bytes(slice: &[u8], cap: ReasoningLevelCap) -> Result<(), ResolutionError> {
+    if slice == b"null" {
+        return Ok(());
+    }
+    let Ok(budget) = serde_json::from_slice::<i64>(slice) else {
+        return Err(ResolutionError::ReasoningLevelNotAllowed);
+    };
+    check_level(budget_tokens_to_level(budget), cap)
+}
+
+fn check_output_config_effort(
+    body: &[u8],
+    field: &RawField,
+    cap: ReasoningLevelCap,
 ) -> Result<(), ResolutionError> {
     let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
         return Ok(());
@@ -139,7 +275,7 @@ fn check_nested_effort(
         ObjectScan::Members([member]) => match member {
             NestedField::Absent => Ok(()),
             NestedField::Duplicated => Err(ResolutionError::ReasoningLevelNotAllowed),
-            NestedField::Present(raw) => check_effort_bytes(raw.get().as_bytes(), max_level),
+            NestedField::Present(raw) => check_effort_bytes(raw.get().as_bytes(), cap),
         },
     }
 }
@@ -147,7 +283,7 @@ fn check_nested_effort(
 fn check_anthropic_thinking(
     body: &[u8],
     field: &RawField,
-    max_level: ReasoningLevel,
+    cap: ReasoningLevelCap,
 ) -> Result<(), ResolutionError> {
     let Some(slice) = field_slice(body, field, ResolutionError::ReasoningLevelNotAllowed)? else {
         return Ok(());
@@ -178,10 +314,10 @@ fn check_anthropic_thinking(
 
     if let Some(kind) = kind.as_deref() {
         if kind.eq_ignore_ascii_case("disabled") {
-            return Ok(());
+            return check_level(ReasoningLevel::None, cap);
         }
         if kind.eq_ignore_ascii_case("adaptive") || kind.eq_ignore_ascii_case("between_tools") {
-            if max_level == ReasoningLevel::None {
+            if !allows_non_disabled_thinking(cap) {
                 return Err(ResolutionError::ReasoningLevelNotAllowed);
             }
             return Ok(());
@@ -193,17 +329,10 @@ fn check_anthropic_thinking(
 
     match budget_field {
         NestedField::Present(raw) if raw.get() != "null" => {
-            let Ok(budget) = serde_json::from_str::<i64>(raw.get()) else {
-                return Err(ResolutionError::ReasoningLevelNotAllowed);
-            };
-            let level = budget_tokens_to_level(budget);
-            if level > max_level {
-                return Err(ResolutionError::ReasoningLevelNotAllowed);
-            }
-            Ok(())
+            check_budget_bytes(raw.get().as_bytes(), cap)
         }
         NestedField::Absent | NestedField::Present(_) => {
-            if kind.is_some() && max_level < ReasoningLevel::Max {
+            if kind.is_some() && !matches!(cap, ReasoningLevelCap::Known(ReasoningLevel::Max)) {
                 return Err(ResolutionError::ReasoningLevelNotAllowed);
             }
             Ok(())
@@ -212,7 +341,7 @@ fn check_anthropic_thinking(
     }
 }
 
-fn check_effort_bytes(slice: &[u8], max_level: ReasoningLevel) -> Result<(), ResolutionError> {
+fn check_effort_bytes(slice: &[u8], cap: ReasoningLevelCap) -> Result<(), ResolutionError> {
     if slice == b"null" {
         return Ok(());
     }
@@ -222,10 +351,20 @@ fn check_effort_bytes(slice: &[u8], max_level: ReasoningLevel) -> Result<(), Res
     let Some(level) = parse_reasoning_level(&raw_level) else {
         return Err(ResolutionError::ReasoningLevelNotAllowed);
     };
-    if level > max_level {
-        return Err(ResolutionError::ReasoningLevelNotAllowed);
+    check_level(level, cap)
+}
+
+fn check_level(level: ReasoningLevel, cap: ReasoningLevelCap) -> Result<(), ResolutionError> {
+    match cap {
+        ReasoningLevelCap::Known(max_level) if level <= max_level => Ok(()),
+        ReasoningLevelCap::Known(_) | ReasoningLevelCap::Unknown => {
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        }
     }
-    Ok(())
+}
+
+fn allows_non_disabled_thinking(cap: ReasoningLevelCap) -> bool {
+    matches!(cap, ReasoningLevelCap::Known(max_level) if max_level > ReasoningLevel::None)
 }
 
 fn parse_reasoning_level(value: &str) -> Option<ReasoningLevel> {
@@ -391,6 +530,9 @@ mod tests {
             output_config: locate(body, "output_config"),
             thinking: locate(body, "thinking"),
             speed: locate(body, "speed"),
+            extra_body: locate(body, "extra_body"),
+            enable_thinking: locate(body, "enable_thinking"),
+            thinking_budget: locate(body, "thinking_budget"),
         }
     }
 
@@ -398,12 +540,16 @@ mod tests {
         check_request(route, limits, body.as_bytes(), &fields_from(body))
     }
 
+    fn cap(level: ReasoningLevel) -> RequestPolicyLimits {
+        RequestPolicyLimits {
+            allow_fast_mode: true,
+            max_reasoning_level: Some(ReasoningLevelCap::Known(level)),
+        }
+    }
+
     #[test]
     fn omitted_effort_always_passes_on_every_format_including_anthropic() {
-        let cap_none = RequestPolicyLimits {
-            allow_fast_mode: true,
-            max_reasoning_level: Some(ReasoningLevel::None),
-        };
+        let cap_none = cap(ReasoningLevel::None);
         for (route, body) in [
             (Route::OpenAiChatCompletions, r#"{"model":"gpt-5"}"#),
             (
@@ -430,10 +576,7 @@ mod tests {
 
     #[test]
     fn rejects_reasoning_above_cap_and_allows_at_or_below_across_formats() {
-        let cap_medium = RequestPolicyLimits {
-            allow_fast_mode: true,
-            max_reasoning_level: Some(ReasoningLevel::Medium),
-        };
+        let cap_medium = cap(ReasoningLevel::Medium);
         assert_eq!(
             check(
                 Route::OpenAiChatCompletions,
@@ -493,15 +636,83 @@ mod tests {
     }
 
     #[test]
+    fn enforces_openrouter_google_and_alibaba_reasoning_fields_on_chat_completions() {
+        let cap_medium = cap(ReasoningLevel::Medium);
+        let cap_none = cap(ReasoningLevel::None);
+
+        // OpenRouter / Vercel `reasoning.effort` and `reasoning.max_tokens` on Chat Completions.
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"openrouter:openai/gpt-5","reasoning":{"effort":"high"}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"openrouter:openai/gpt-5","reasoning":{"effort":"low"}}"#,
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"openrouter:anthropic/claude","reasoning":{"max_tokens":16000}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        // Google AI Studio / Vertex `extra_body.google.thinking_config`.
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"vertex:google/gemini-3","extra_body":{"google":{"thinking_config":{"thinking_level":"HIGH"}}}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"vertex:google/gemini-2.5","extra_body":{"google":{"thinking_config":{"thinking_budget":12000}}}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"vertex:google/gemini-2.5","extra_body":{"google":{"thinking_config":{"thinking_budget":4096}}}}"#,
+            ),
+            Ok(())
+        );
+        // Alibaba Cloud top-level `enable_thinking` and `thinking_budget`.
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_none,
+                r#"{"model":"alibaba:qwen3","enable_thinking":true}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                cap_medium,
+                r#"{"model":"alibaba:qwen3","thinking_budget":20000}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+    }
+
+    #[test]
     fn maps_anthropic_legacy_thinking_budget_and_adaptive_mode() {
-        let cap_medium = RequestPolicyLimits {
-            allow_fast_mode: true,
-            max_reasoning_level: Some(ReasoningLevel::Medium),
-        };
-        let cap_none = RequestPolicyLimits {
-            allow_fast_mode: true,
-            max_reasoning_level: Some(ReasoningLevel::None),
-        };
+        let cap_medium = cap(ReasoningLevel::Medium);
+        let cap_none = cap(ReasoningLevel::None);
         assert_eq!(
             check(
                 Route::AnthropicMessages,
@@ -562,6 +773,11 @@ mod tests {
                 Err(ResolutionError::FastModeNotAllowed),
                 "{tier}"
             );
+            assert_eq!(
+                check(Route::AnthropicMessages, no_fast, &body),
+                Err(ResolutionError::FastModeNotAllowed),
+                "{tier}"
+            );
         }
         for tier in ["default", "auto", "flex"] {
             let body = format!(r#"{{"model":"gpt-5","service_tier":"{tier}"}}"#);
@@ -572,6 +788,14 @@ mod tests {
                 Route::AnthropicMessages,
                 no_fast,
                 r#"{"model":"claude-opus-5-5","speed":"fast"}"#,
+            ),
+            Err(ResolutionError::FastModeNotAllowed)
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                no_fast,
+                r#"{"model":"openrouter:anthropic/claude","speed":"fast"}"#,
             ),
             Err(ResolutionError::FastModeNotAllowed)
         );
@@ -591,15 +815,32 @@ mod tests {
             ),
             Err(ResolutionError::FastModeNotAllowed)
         );
-        let cap_medium = RequestPolicyLimits {
-            allow_fast_mode: true,
-            max_reasoning_level: Some(ReasoningLevel::Medium),
-        };
         assert_eq!(
             check(
                 Route::OpenAiResponses,
-                cap_medium,
+                cap(ReasoningLevel::Medium),
                 r#"{"model":"gpt-5","reasoning":{"effort":"low","effort":"high"}}"#,
+            ),
+            Err(ResolutionError::ReasoningLevelNotAllowed)
+        );
+    }
+
+    #[test]
+    fn unknown_future_cap_and_extra_fields_deserialize_and_fail_closed_on_explicit_effort() {
+        let limits: RequestPolicyLimits = serde_json::from_str(
+            r#"{"allow_fast_mode":true,"max_reasoning_level":"supermax","future_field":123}"#,
+        )
+        .unwrap();
+        assert_eq!(limits.max_reasoning_level, Some(ReasoningLevelCap::Unknown));
+        assert_eq!(
+            check(Route::OpenAiChatCompletions, limits, r#"{"model":"gpt-5"}"#),
+            Ok(())
+        );
+        assert_eq!(
+            check(
+                Route::OpenAiChatCompletions,
+                limits,
+                r#"{"model":"gpt-5","reasoning_effort":"low"}"#,
             ),
             Err(ResolutionError::ReasoningLevelNotAllowed)
         );
